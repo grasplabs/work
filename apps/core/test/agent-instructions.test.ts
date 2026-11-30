@@ -4,15 +4,13 @@ import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
 import { installShippedSkills } from "../src/brain-skills.ts";
-import { keepMadeInChat } from "../src/drafts.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
-import { workflowKind } from "../src/workflow-resources.ts";
 import { chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { keptAgent, saveInstructions } from "./instruction-saves.ts";
+import { saveInstructions } from "./instruction-saves.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // What a chat's agent reads before each question, and what its answer is
@@ -47,26 +45,18 @@ const saveFile = async (
 
 /**
  * Keeps chat `chatId` of workspace `workspaceId`, `personId`'s, as having
- * worked on `subject` last, as Build it does for what it made there
- * (`keepMadeInChat`): the chat's work, as its turns read it (`chatWork`).
+ * worked on App `id` last, as Build it does for what it made there
+ * (`ChatSession.keepMade`): the chat's work, as its turns read it.
  */
 const workedOn = async (
   { workspaceId, chatId }: { workspaceId: WorkspaceId; chatId: string },
   personId: string,
-  subject: { kind: "app" | "workflow"; id: string }
+  subject: { kind: "app"; id: string }
 ) => {
-  await keepMadeInChat(
-    env,
-    subject.kind === "app" ? appKind : workflowKind,
-    subject.id,
-    personId,
-    {
-      workspaceId,
-      chatId: chatIdSchema.parse(chatId),
-      turnId: null,
-      callId: null,
-    }
-  );
+  await chatSession(env, {
+    workspaceId,
+    chatId: chatIdSchema.parse(chatId),
+  }).keepMade(personId, subject, "call-plan");
 };
 
 describe("a chat's instructions", setUpTime, () => {
@@ -76,7 +66,7 @@ describe("a chat's instructions", setUpTime, () => {
     await installShippedSkills(env);
   });
 
-  it("give the agent the company's, its own and its person's instruction files, the skills it may read and how to build, and an edit from the next turn", async () => {
+  it("give the agent the company's and its person's instruction files, never the first agent's, the skills it may read and how to build, and an edit from the next turn", async () => {
     const admin = await signedInApi(idp, "admin");
     // A builder: only a turn that builds is told how.
     const person = await signedInApi(idp, "builder");
@@ -90,7 +80,7 @@ describe("a chat's instructions", setUpTime, () => {
       says("Kort."),
       says("Nog steeds kort.")
     );
-    await keptAgent(agent.agentId);
+    // Written for the first agent on the agents pages: no chat reads it.
     await saveFile(
       admin,
       { scope: "agent", agentId: agent.agentId },
@@ -134,9 +124,9 @@ describe("a chat's instructions", setUpTime, () => {
       // Nothing changed since: the same prompt as the turn before.
       unchanged: third === second,
     }).toStrictEqual({
-      first: [rule, `Facts ${u}`, `Agent ${u}`, `Prefers long answers ${u}.`],
+      first: [rule, `Facts ${u}`, `Prefers long answers ${u}.`],
       // The person's edit, from the very next turn.
-      second: [rule, `Facts ${u}`, `Agent ${u}`, `Prefers short answers ${u}.`],
+      second: [rule, `Facts ${u}`, `Prefers short answers ${u}.`],
       skills: true,
       builds: true,
       unchanged: true,
@@ -158,11 +148,7 @@ describe("a chat's instructions", setUpTime, () => {
         stub,
         provider,
       } = await chatOf(personId, says("Hi."));
-      const chat = await stub.createChat(
-        "About the App",
-        personId,
-        crypto.randomUUID()
-      );
+      const chat = await stub.createChat("About the App", personId);
       if (onApp) {
         // Ben's too, though no write of his could name it: the turn checks
         // who builds it whatever the chat's work says.
@@ -207,11 +193,7 @@ describe("a chat's instructions", setUpTime, () => {
       stub,
       provider,
     } = await chatOf(ada.userId, says("Woken."), says("Asked."));
-    const chat = await stub.createChat(
-      "About the App",
-      ada.userId,
-      crypto.randomUUID()
-    );
+    const chat = await stub.createChat("About the App", ada.userId);
     await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
       kind: "app",
       id: appId,
@@ -234,7 +216,7 @@ describe("a chat's instructions", setUpTime, () => {
     });
   });
 
-  it("give the file of the one App the chat worked on last, to someone who builds it at that turn, and none for a workflow worked on last", async () => {
+  it("give the file of the one App the chat worked on last, to someone who builds it at that turn", async () => {
     const owner = await signedInApi(idp, "builder");
     const ada = await signedInApi(idp, "builder");
     const u = unique();
@@ -254,7 +236,6 @@ describe("a chat's instructions", setUpTime, () => {
     if (desk === undefined || ledger === undefined) {
       throw new TypeError("Expected two Apps");
     }
-    const workflow = await owner.api.workflowResources.create(`quotes-${u}`);
     const {
       id: workspaceId,
       stub,
@@ -263,7 +244,7 @@ describe("a chat's instructions", setUpTime, () => {
       ada.userId,
       ...Array.from({ length: 6 }, () => says("Noted."))
     );
-    const chat = await stub.createChat("Work", ada.userId, crypto.randomUUID());
+    const chat = await stub.createChat("Work", ada.userId);
     const held = async () => {
       await stub.ask(chat.id, { text: "Hi.", model });
       const system = systemOf(provider.requests.at(-1)?.body);
@@ -284,11 +265,6 @@ describe("a chat's instructions", setUpTime, () => {
     });
     const onLedger = await held();
     await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
-      kind: "workflow",
-      id: workflow.id,
-    });
-    const onWorkflow = await held();
-    await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
       kind: "app",
       id: desk,
     });
@@ -304,7 +280,6 @@ describe("a chat's instructions", setUpTime, () => {
       none,
       onDesk,
       onLedger,
-      onWorkflow,
       backOnDesk,
       leftDesk,
     }).toStrictEqual({
@@ -312,7 +287,6 @@ describe("a chat's instructions", setUpTime, () => {
       onDesk: [`Desk ${u}`],
       // Never two Apps' files: the one it worked on last.
       onLedger: [`Ledger ${u}`],
-      onWorkflow: [],
       backOnDesk: [`Desk ${u}`],
       leftDesk: [],
     });
@@ -328,11 +302,7 @@ describe("a chat's instructions", setUpTime, () => {
       stub,
       provider,
     } = await chatOf(owner.userId, says("Noted."), says("Noted."));
-    const chat = await stub.createChat(
-      "Work",
-      owner.userId,
-      crypto.randomUUID()
-    );
+    const chat = await stub.createChat("Work", owner.userId);
     await workedOn({ workspaceId, chatId: chat.id }, owner.userId, {
       kind: "app",
       id: appId,
@@ -392,7 +362,8 @@ describe("a chat's instructions", setUpTime, () => {
             action === "agent.call" &&
             actor.type === "agent" &&
             actor.agentId === agent.agentId &&
-            detail.turn === true
+            detail.turn === true &&
+            detail.chat === chat.id
         );
         expect(found).toHaveLength(2);
         return found;
@@ -409,23 +380,5 @@ describe("a chat's instructions", setUpTime, () => {
         reason: null,
       }))
     );
-  });
-
-  it("label each answer with what the chat read, and whether it read restricted data", async () => {
-    const person = await signedInApi(idp, "user");
-    const { stub, chat, ask } = await chatOf(
-      person.userId,
-      says("Hi."),
-      says("Still here.")
-    );
-
-    const plain = await ask("Hi.");
-    await stub.restrictChat(chat.id);
-    const restricted = await ask("And now?");
-
-    expect({
-      plain: plain.provenance.restricted,
-      restricted: restricted.provenance.restricted,
-    }).toStrictEqual({ plain: false, restricted: true });
   });
 });

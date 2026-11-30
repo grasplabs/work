@@ -2,6 +2,7 @@ import type {
   ChatListUpdate,
   ChatMessage,
   ChatSummary,
+  ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { RpcStub } from "capnweb";
@@ -22,7 +23,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { reopenJitter } from "../src/upstream.ts";
-import { model, pausedReply, says } from "./agent-chat.ts";
+import { model, pausedReply, says, steeredObjects } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { callAuth, openRpc, signedInApi } from "./sign-in.ts";
@@ -114,6 +115,51 @@ const listOverFlakySession = async (someone: Person) => {
     fail: (times: number) => {
       failing = times;
     },
+  };
+};
+
+/**
+ * Follows `someone`'s chat `chatId` as their connection does, its chats'
+ * own objects reached through `chatSessions`, as a reset or a release
+ * behind leaves them: each update the page takes, and how to let go.
+ */
+const chatOverObjects = async (
+  someone: Person,
+  chatId: string,
+  chatSessions: object
+) => {
+  const identity = await someone.api.whoami();
+  // SAFETY: core reaches the chats' objects only through `jurisdiction`,
+  // `getByName` and `get`, which `steeredObjects` answers as the binding.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+  const coreEnv = { ...env, CHAT_SESSIONS: chatSessions } as unknown as Env;
+  const closed = new AbortController();
+  onTestFinished(() => {
+    closed.abort();
+  });
+  const chats = new ChatsRpc(
+    coreEnv,
+    async () => await Promise.resolve(identity),
+    closed.signal
+  );
+  const updates: ChatUpdate[] = [];
+  // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- a stub, as in `listOverFlakySession`
+  const onUpdate: (update: ChatUpdate) => void = new RpcStub(
+    (update: ChatUpdate) => {
+      updates.push(update);
+    }
+  );
+  const subscription = await chats.watch(chatId, null, onUpdate);
+  return {
+    updates,
+    /** What the person said and was answered, as the page shows it. */
+    said: () =>
+      updates
+        .flatMap(({ messages }) => messages)
+        .filter(({ role }) => role === "user" || role === "assistant")
+        .map(({ text }) => text)
+        .filter((text) => text !== ""),
+    subscription,
   };
 };
 
@@ -304,7 +350,15 @@ describe("a person's list of chats", () => {
       await runInDurableObject(
         workspace(env, personalWorkspaceId(ann.userId)),
         (instance) => {
-          instance.turnRunning(chatIdSchema.parse(own.id), true);
+          instance.chatChanged(
+            {
+              workspaceId: personalWorkspaceId(ann.userId),
+              chatId: chatIdSchema.parse(own.id),
+            },
+            null,
+            [],
+            { running: true }
+          );
         }
       );
       // What the page would have had by now, had it been pushed.
@@ -365,6 +419,39 @@ describe("a person's list of chats", () => {
       { timeout: 20_000 }
     );
   }, 30_000);
+
+  it("follows a chat whose own object can't be reached as the page first follows it, once it can: its first page, then each message", async () => {
+    const ann = await person();
+    await fakeProvider(says("Still here."));
+    const chat = await startedChat(ann, "Out of reach");
+    let unreached = 0;
+    const follower = await chatOverObjects(
+      ann,
+      chat.id,
+      steeredObjects(env.CHAT_SESSIONS, {
+        fetch:
+          (own) =>
+          async (...args) => {
+            if (unreached > 0) {
+              return await own(...args);
+            }
+            unreached += 1;
+            throw new Error("Network connection lost.");
+          },
+      })
+    );
+    await until(() => {
+      expect(follower.updates.length).toBeGreaterThan(0);
+    });
+
+    await ann.api.chats.send(chat.id, { text: "Still there?", model });
+
+    await until(() => {
+      expect(follower.said()).toStrictEqual(["Still there?", "Still here."]);
+    });
+    expect(unreached).toBe(1);
+    await follower.subscription.release();
+  });
 
   it("keeps coming when the session can't be read a moment, as a push goes out or as it is taken up again after a reset", async () => {
     const ann = await person();
@@ -494,7 +581,15 @@ describe("a person's list of chats", () => {
     await expect(ann.closed).resolves.toBe(sessionEndedCloseCode);
     // Its agent starts working, which the list would show.
     await runInDurableObject(object, (instance) => {
-      instance.turnRunning(chatIdSchema.parse(own.id), true);
+      instance.chatChanged(
+        {
+          workspaceId: personalWorkspaceId(ann.userId),
+          chatId: chatIdSchema.parse(own.id),
+        },
+        null,
+        [],
+        { running: true }
+      );
     });
     await scheduler.wait(200);
 

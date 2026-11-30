@@ -34,6 +34,7 @@ import {
   racingDb,
 } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // An App's code is versioned as a whole: its builders write its draft and
@@ -433,7 +434,7 @@ export const Route = createFileRoute("/")({ component: Page });
     } catch (error) {
       refusal = error;
     }
-    const seal = await outcome(versions.rollback(subjectOf(app.id), 1));
+    const seal = await outcome(makeLive(env, await api.whoami(), app.id, 1));
     const listed = await versions.list(subjectOf(app.id));
     expect({
       write: appErrors.codeOf(refusal),
@@ -631,22 +632,12 @@ export const Route = createFileRoute("/")({ component: Page });
       role: "builder",
     });
 
-    // Rolling back is making an earlier version live again, under its
-    // label.
-    const rolledBack = await versions.rollback(subject, 1);
-    expect(rolledBack).toMatchObject({ version: 1, label: `${month}1` });
     await expect(
       Promise.all([versions.files(subject, 1), versions.files(subject, 2)])
     ).resolves.toStrictEqual([
       first.files,
       withFiles(first, { "AGENTS.md": "# Changed\n" }).files,
     ]);
-    await expect(
-      Promise.all([
-        outcome(versions.rollback(subject, 3)),
-        outcome(versions.rollback(subject, 0)),
-      ])
-    ).resolves.toStrictEqual(["app.version_not_found", "draft.invalid"]);
   });
 
   it("names the pages of the version that runs, and only those", async () => {
@@ -690,8 +681,6 @@ export const Route = createFileRoute("/archive")({ component: Page });
         ...sourceParts(first).files,
         "AGENTS.md": "# Secret plans\n",
       });
-      // Already current: nothing changes, nothing is recorded.
-      await versions.rollback(subjectOf(app.id), 1);
     });
     // The App's own events but its draft's; indexing it into the Apps
     // collection records its entry's (apps-collection.test.ts).
@@ -790,7 +779,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
       outcome(userApi.drafts.files(subject)),
       outcome(userVersions.list(subject)),
       outcome(userVersions.diff(subject, 1, 1)),
-      outcome(userVersions.rollback(subject, 1)),
+      outcome(userVersions.restore(subject, 1, 0)),
     ]);
     expect(new Set(refused)).toStrictEqual(new Set(["app.not_found"]));
     await expect(api.drafts.files(subject)).resolves.toStrictEqual(first.files);

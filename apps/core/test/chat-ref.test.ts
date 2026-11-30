@@ -4,18 +4,22 @@ import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { revokedSince } from "../src/agent-scope.ts";
+import { chatAgentId, revokedSince } from "../src/agent-scope.ts";
 import { keepAudience } from "../src/chat-audiences.ts";
 import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
 import type { chatsWorkedOn } from "../src/drafts.ts";
-import { chatWork, turnSubjects } from "../src/drafts.ts";
-import type { chatSession } from "../src/durable-objects.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
-import { codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
+import {
+  codeStep,
+  model,
+  personalChatsOf,
+  says,
+  testRunOpening,
+} from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -48,18 +52,13 @@ const columnsIn = (create: string): string[] =>
   );
 
 /** `person`'s chat under ID `chatId`, as a page starts one. */
-const chatUnder = async (
-  someone: Person,
-  chatId: string,
-  agentId = chatAgentId
-): Promise<ChatRef> => {
+const chatUnder = async (someone: Person, chatId: string): Promise<ChatRef> => {
   await workspace(env, personalWorkspaceId(someone.userId)).startChat(
     chatId,
     someone.userId,
     {
       key: crypto.randomUUID(),
       title: "Under one ID",
-      agentId,
       by: actorOf({ userId: someone.userId, staff: false }),
     }
   );
@@ -125,16 +124,19 @@ const heldStart = (
     Date.now() + 86_400_000
   );
 
-/** A checkpoint of `subjectId`'s draft its agent wrote in chat `chat`. */
-const checkpoint = (chat: ChatRef, personId: string, subjectId: string) =>
-  env.DB.prepare(
-    `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, content_hash, person_id, workspace_id, chat_id, turn_id, call_id, created_at)
-     VALUES ('app', ?, 1, 1, 'hash', ?, ?, ?, 'turn-1', 'call-1', ?)`
-  ).bind(subjectId, personId, chat.workspaceId, chat.chatId, Date.now());
+/**
+ * Keeps App `subjectId` as chat `chat`'s work, as its agent's write in its
+ * turn `turn-1` does (`codeRunOf`).
+ */
+const keptWork = async (chat: ChatRef, personId: string, subjectId: string) => {
+  const object = chatSession(env, chat);
+  const run = await object.openCodeRun(personId, "turn-1", testRunOpening);
+  await object.codeRunOf(personId, run, { kind: "app", id: subjectId });
+};
 
-/** What chat `chat` worked on, by subject ID (`chatWork`). */
-const workOf = async (chat: ChatRef): Promise<string[]> => {
-  const work = await chatWork(env, chat);
+/** What chat `chat` of `personId`'s worked on, by subject ID. */
+const workOf = async (chat: ChatRef, personId: string): Promise<string[]> => {
+  const work = await chatSession(env, chat).worked(personId);
   return work.map(({ id }) => id);
 };
 
@@ -267,8 +269,6 @@ describe("a chat outside its Workspace object", () => {
     }
     expectTypeOf<ChatId>().not.toExtend<ChatRef>();
     expectTypeOf<Halves>().not.toExtend<ChatRef>();
-    expectTypeOf<string>().not.toExtend<Parameters<typeof chatWork>[1]>();
-    expectTypeOf<string>().not.toExtend<Parameters<typeof turnSubjects>[1]>();
     expectTypeOf<ChatId>().not.toExtend<Parameters<typeof chatRequests>[2]>();
     expectTypeOf<ChatId>().not.toExtend<Parameters<typeof decideInChat>[2]>();
     expectTypeOf<Halves>().not.toExtend<Parameters<typeof keepAudience>[1]>();
@@ -296,17 +296,19 @@ describe("a chat outside its Workspace object", () => {
     const since = Date.now() - 1000;
     const annsApp = `anns-${crypto.randomUUID()}`;
     const bensApp = `bens-${crypto.randomUUID()}`;
-    await env.DB.batch([
-      checkpoint(anns, ann.userId, annsApp),
-      checkpoint(bens, ben.userId, bensApp),
-      chatPermission({ chat: anns, by: ann.userId, status: "revoked" }),
-    ]);
+    await keptWork(anns, ann.userId, annsApp);
+    await keptWork(bens, ben.userId, bensApp);
+    await chatPermission({
+      chat: anns,
+      by: ann.userId,
+      status: "revoked",
+    }).run();
 
     expect({
-      annsWork: await workOf(anns),
-      bensWork: await workOf(bens),
-      annsTurn: await turnSubjects(env, anns, "turn-1"),
-      bensTurn: await turnSubjects(env, bens, "turn-1"),
+      annsWork: await workOf(anns, ann.userId),
+      bensWork: await workOf(bens, ben.userId),
+      annsTurn: await chatSession(env, anns).turnWorked(ann.userId, "turn-1"),
+      bensTurn: await chatSession(env, bens).turnWorked(ben.userId, "turn-1"),
       annsRunsEnd: await revokedSince(
         env,
         { agentId: chatAgentId, ...anns },
@@ -347,7 +349,7 @@ describe("a chat outside its Workspace object", () => {
     );
     // Ann's chat under the ID holds as many waiting requests as a chat
     // may, and turned the same request down.
-    const anns = await chatUnder(ann, chatId, chats.agent.agentId);
+    const anns = await chatUnder(ann, chatId);
     await env.DB.batch([
       ...Array.from({ length: 5 }, () =>
         chatPermission({
@@ -366,7 +368,7 @@ describe("a chat outside its Workspace object", () => {
         status: "revoked",
       }),
     ]);
-    await chatUnder(ben, chatId, chats.agent.agentId);
+    await chatUnder(ben, chatId);
     await chats.stub.ask(chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
       ben.api.chats.connectionRequests(chatId),
@@ -424,8 +426,8 @@ describe("a chat outside its Workspace object", () => {
       chatPermission({ chat: anns, by: ann.userId, status: "active" }),
       chatPermission({ chat: anns, by: ann.userId, status: "requested" }),
       heldStart(anns, ann.userId, workflow),
-      checkpoint(anns, ann.userId, annsApp),
     ]);
+    await keptWork(anns, ann.userId, annsApp);
     await keepAudience(env, anns, ann.userId, {
       members: ["ann-colleague"],
       outsiders: false,
@@ -447,7 +449,7 @@ describe("a chat outside its Workspace object", () => {
         granted: await statusesIn(anns.chatId, ann.userId),
         held: held.results,
         audience: audience.results,
-        work: await workOf(anns),
+        work: await workOf(anns, ann.userId),
       };
     };
     const before = await annsRows();
@@ -502,7 +504,7 @@ describe("a chat's Workspace object", () => {
     const by = actorOf({ userId: ben.userId, staff: false });
 
     expect({
-      made: await anns.createChat("Ben's", ben.userId, chatAgentId).then(
+      made: await anns.createChat("Ben's", ben.userId).then(
         () => "made",
         (error: unknown) => (error instanceof Error ? error.message : "")
       ),
@@ -510,7 +512,6 @@ describe("a chat's Workspace object", () => {
         .startChat(crypto.randomUUID(), ben.userId, {
           key: crypto.randomUUID(),
           title: "Ben's",
-          agentId: chatAgentId,
           by,
         })
         .then(

@@ -42,9 +42,8 @@ import {
 // at the foot. Night in both modes, as the website's. Every way in is a
 // button that leaves for an identity provider and comes back. The way used
 // last time in this browser comes first, ringed in mint, with a small
-// "Last used" tag. While the pointer or the keyboard is on a way in, the
-// green dims a little; chosen, the rest fades and the door opens at that
-// way, then the page leaves (`onChoose`).
+// "Last used" tag. Chosen, the rest fades and the door opens at that way,
+// then the page leaves (`onChoose`).
 //
 // The order of a press: `onPress` at once, then the door opens (Damsko's
 // `duration.arrive`, at once under reduced motion), then the chosen way
@@ -69,14 +68,11 @@ export interface SignInNotice {
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
-// The sign-in page's own sizes and its veil: the website's, which no
-// Damsko token holds.
+// The sign-in page's own sizes: the website's, which no Damsko token holds.
 /** The widest the title and the ways in run. */
 const COLUMN = "26rem";
 /** The width of a way in: 320px, as the website's. */
 const WAYS = "20rem";
-/** What dims the green while a way in is aimed at. */
-const VEIL = "oklch(0.131 0.021 174.91 / 0.32)";
 
 // The website's corner for a way in, and its ring 3px outside it.
 const wayCorner = `min(${radius.base}, calc(${size.controlLg} / 2))`;
@@ -109,19 +105,6 @@ const styles = stylex.create({
     height: "100%",
     pointerEvents: "none",
   },
-  // While a way in is under the pointer or the keyboard, the green dims a little.
-  veil: {
-    position: "absolute",
-    inset: 0,
-    zIndex: -1,
-    pointerEvents: "none",
-    backgroundColor: VEIL,
-    opacity: 0,
-    transitionProperty: "opacity",
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  veilOn: { opacity: 1 },
   top: {
     display: "flex",
     alignItems: "center",
@@ -303,7 +286,6 @@ interface WaysProps {
   last: string;
   leaving: string | undefined;
   choose: (id: string, event: MouseEvent<HTMLElement>) => void;
-  aim: (on: boolean) => void;
   /** The first way's button, to put focus on. */
   first: RefObject<HTMLButtonElement | null>;
 }
@@ -316,7 +298,6 @@ const SignInWays = ({
   last,
   leaving,
   choose,
-  aim,
   first,
 }: WaysProps) => {
   const { t } = useLingui();
@@ -329,18 +310,6 @@ const SignInWays = ({
             key={way.id}
             data-way={way.id}
             data-mode="light"
-            onPointerEnter={() => {
-              aim(true);
-            }}
-            onPointerLeave={() => {
-              aim(false);
-            }}
-            onFocus={() => {
-              aim(true);
-            }}
-            onBlur={() => {
-              aim(false);
-            }}
             {...stylex.props(
               styles.way,
               styles.fades,
@@ -491,7 +460,6 @@ export const SignIn = ({
   const [pressed, setPressed] = useState<string>();
   // The door has opened at the chosen way: that way fades too, and the page leaves.
   const [opened, setOpened] = useState(false);
-  const [aimed, setAimed] = useState(false);
   const leaving = pressed ?? leavingGiven;
   // A kept provider that is no longer offered is no "Last used".
   const last = providers.some((provider) => provider.id === kept) ? kept : "";
@@ -509,7 +477,6 @@ export const SignIn = ({
       return;
     }
     setPressed(id);
-    setAimed(false);
     onPress(id);
     if (id !== "staff") {
       writeLastUsed(lastUsedKey, id);
@@ -553,10 +520,6 @@ export const SignIn = ({
         ref={canvas}
         {...stylex.props(styles.canvas)}
       />
-      <span
-        aria-hidden="true"
-        {...stylex.props(styles.veil, aimed && styles.veilOn)}
-      />
       <div {...stylex.props(styles.top, styles.fades, gone && styles.gone)}>
         <span {...stylex.props(styles.brand)}>
           <Icon icon={GraspLogo} />
@@ -573,7 +536,6 @@ export const SignIn = ({
         <NoticeRoom gone={gone} notice={notice} said={said} />
         <div {...stylex.props(styles.act)}>
           <SignInWays
-            aim={setAimed}
             choose={choose}
             first={first}
             gone={gone}

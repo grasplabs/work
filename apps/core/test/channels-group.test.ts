@@ -4,10 +4,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { keepMadeInChat } from "../src/drafts.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -137,7 +136,7 @@ describe("in a group chat", setUpTime, () => {
     ]);
   });
 
-  it("starts from the company's and the agent's instruction files in a group, never a person's, the asker's own included, and adds her own in her direct message", async () => {
+  it("starts from the company's instruction files in a group, never a person's, the asker's own included, nor the first agent's, and adds her own in her direct message", async () => {
     const admin = await signedInApi(idp, "admin");
     const ann = await member(idp, says("In private."), says("In the group."));
     const u = unique();
@@ -146,6 +145,7 @@ describe("in a group chat", setUpTime, () => {
       { scope: "company", name: "instructions" },
       `Company ${u}`
     );
+    // Written for the first agent on the agents pages: no chat reads it.
     await save(admin, { scope: "agent", agentId: chatAgentId }, `Agent ${u}`);
     await save(ann, { scope: "person", personId: ann.userId }, `Ann's ${u}`);
     const group = newGroup();
@@ -164,8 +164,8 @@ describe("in a group chat", setUpTime, () => {
       // Her direct message is her own chat, as in Grasp (GRA-1821,
       // workspace.ts `answersAlone`); a group chat is read by all in it,
       // though its roster holds her alone.
-      direct: [`Company ${u}`, `Agent ${u}`, `Ann's ${u}`],
-      group: [`Company ${u}`, `Agent ${u}`],
+      direct: [`Company ${u}`, `Ann's ${u}`],
+      group: [`Company ${u}`],
     });
   });
 
@@ -181,12 +181,10 @@ describe("in a group chat", setUpTime, () => {
     await save(ada, { scope: "app", appId }, `App ${u}`);
     /** Keeps chat `chatId` as having worked on the App last, as Build it does. */
     const workedOn = async (chatId: string) => {
-      await keepMadeInChat(env, appKind, appId, ada.userId, {
+      await chatSession(env, {
         workspaceId: personalWorkspaceId(ada.userId),
         chatId: chatIdSchema.parse(chatId),
-        turnId: null,
-        callId: null,
-      });
+      }).keepMade(ada.userId, { kind: "app", id: appId }, "call-plan");
     };
     await post(messageFrom(ada.teams, { text: "Hi." }));
     const [direct] = await chatsOf(ada.userId);
@@ -196,7 +194,7 @@ describe("in a group chat", setUpTime, () => {
     await workedOn(direct.id);
     await post(messageFrom(ada.teams, { text: "And now?" }));
     const own = workspace(env, personalWorkspaceId(ada.userId));
-    const web = await own.createChat("In Grasp", ada.userId, chatAgentId);
+    const web = await own.createChat("In Grasp", ada.userId);
     await workedOn(web.id);
     await own.ask(web.id, { text: "And here?", model });
 

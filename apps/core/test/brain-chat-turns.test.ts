@@ -31,10 +31,10 @@ import {
   producersOf,
   relayHandOvers,
 } from "../src/brain-sources.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { codeStep, model, says } from "./agent-chat.ts";
+import { codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
@@ -55,8 +55,8 @@ import { startedChat } from "./started-chats.ts";
 //   read, or an answer, which can quote it (this turn's step, an earlier
 //   turn's, the recall, whatever the prompt held) and would outlive it
 //   being erased or the person losing it (threat 2; review rounds 1, 2).
-// - A chat platform's chat, a woken turn or a restricted chat is handed
-//   over (threats 3, 4, 5).
+// - A chat platform's chat or a woken turn is handed over (threats 3,
+//   4).
 // - A deleted chat's turns stay, or come back with a hand-over that lands
 //   after the delete (threat 6).
 // - A delete whose erasure failed lets the chat go (threat 7).
@@ -599,20 +599,17 @@ describe("a person's chat turn", () => {
       },
     ];
 
-    const kept = await runInDurableObject(stub, (instance, state) => {
-      let last = 0;
-      for (const row of rows) {
-        ({ id: last } = state.storage.sql
-          .exec<{ id: number }>(
-            "INSERT INTO chat_messages (chat_id, message, created_at) VALUES (?, ?, ?) RETURNING id",
-            chatId,
-            JSON.stringify(row),
-            Date.now()
-          )
-          .one());
-      }
-      return instance.turnForBrain(chatId, person.userId, last);
-    });
+    const ids = await storedInChat(
+      stub,
+      chatId,
+      person.userId,
+      rows.map((message) => ({ message }))
+    );
+    const kept = await stub.turnForBrain(
+      chatId,
+      person.userId,
+      ids.at(-1) ?? 0
+    );
 
     expect(kept).toStrictEqual({ kind: "question", question: "Second?" });
   });
@@ -625,8 +622,7 @@ describe("a person's chat turn", () => {
     const marker = word();
     const person = await signedInApi(idp, "user");
     const stub = workspace(env, personalWorkspaceId(person.userId));
-    const agentId = crypto.randomUUID();
-    const made = await stub.createChat("Questions", person.userId, agentId);
+    const made = await stub.createChat("Questions", person.userId);
     const teamId = crypto.randomUUID();
     const db = drizzle(env.DB);
     await db.insert(teams).values({
@@ -668,39 +664,12 @@ describe("a person's chat turn", () => {
     await expect(recalled(person.userId, marker)).resolves.toStrictEqual([]);
   });
 
-  // The re-check as it is handed over (threat 5): the reviewer's probe.
-  it("is not handed over once its chat was restricted after it was noted, and its note ends in why", async () => {
-    const marker = word();
-    const { person, stub, chatId, ask } = await chatter(says("Before."));
-    await ask(`Before ${marker}?`);
-    await vi.waitFor(
-      async () => {
-        await expect(notedEvents(person.userId, chatId)).resolves.toHaveLength(
-          1
-        );
-      },
-      { timeout: 15_000, interval: 200 }
-    );
-
-    await stub.restrictChat(chatId);
-    await handOverNow();
-    await handOverNow();
-
-    const [noted] = await notedEvents(person.userId, chatId);
-    await expect(recalled(person.userId, marker)).resolves.toStrictEqual([]);
-    // Once: the item was done, so the second tick hands nothing over.
-    await expect(endingsFor(noted?.target?.id ?? "")).resolves.toStrictEqual([
-      "brain.source.handover_skipped:restricted",
-    ]);
-  });
-
-  it("is handed over from their direct message on a chat app as from their chat in Grasp, and never from a thread others share, a turn nothing but a wake asked for, or a restricted chat", async () => {
+  it("is handed over from their direct message on a chat app as from their chat in Grasp, and never from a thread others share, or a turn nothing but a wake asked for", async () => {
     const marker = word();
     const { person, stub, chatId, ask } = await chatter(
       says(`Woken ${marker}.`),
       says(`Direct ${marker}.`),
       says(`Shared ${marker}.`),
-      says(`Restricted ${marker}.`),
       says(`Asked ${marker}.`)
     );
     await stub.askUnattended(chatId, { text: `Wake ${marker}`, model });
@@ -708,7 +677,6 @@ describe("a person's chat turn", () => {
     // share is not, though its roster holds them alone.
     const direct = await stub.askThrough(
       person.userId,
-      chatAgentId,
       "teams",
       `Direct ${marker}?`,
       undefined,
@@ -716,7 +684,6 @@ describe("a person's chat turn", () => {
     );
     await stub.askThrough(
       person.userId,
-      chatAgentId,
       "slack",
       `Shared ${marker}?`,
       undefined,
@@ -726,12 +693,6 @@ describe("a person's chat turn", () => {
         audience: { members: [person.userId], outsiders: false },
       }
     );
-    const restricted = await startedChat(person, "Restricted");
-    await stub.restrictChat(chatIdSchema.parse(restricted.id));
-    await stub.ask(chatIdSchema.parse(restricted.id), {
-      text: `Restricted ${marker}?`,
-      model,
-    });
     // A turn of their own chat after them, handed over as ever.
     await ask(`Asked ${marker}?`);
     const both = [direct.chatId, chatId].toSorted(byText);
@@ -1405,7 +1366,12 @@ describe("a turn delivered again", () => {
       { timeout: 15_000, interval: 100 }
     );
     const answerId = Number(first?.target?.id.split("/").at(-1));
-    const capture = { outcome: "answered", answerId, attended: true } as const;
+    const capture = {
+      outcome: "answered",
+      answerId,
+      attended: true,
+      answeredAt: Date.parse(first?.at ?? ""),
+    } as const;
     // Delivered again after the drain took the first, twice at once, as a
     // call retried and a capture whose retire failed deliver it.
     await Promise.all([

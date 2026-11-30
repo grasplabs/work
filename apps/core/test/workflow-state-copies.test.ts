@@ -339,8 +339,7 @@ const keptFromChat = async (
   const agentId = `agent-${unique()}`;
   const chat = await workspace(env, workspaceId).createChat(
     "Questions",
-    personId,
-    agentId
+    personId
   );
   await env.DB.batch([
     env.DB.prepare(

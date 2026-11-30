@@ -112,11 +112,15 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * The chat, App or run making the call has read restricted data (threat
-   * model R12, Q12): connect lets it read, as a tool declares, and holds
-   * every side effect for the person. Only the capability says it.
+   * RELEASE WINDOW (contract #2926: remove the field, and connect's holding by
+   * it). The retired restricted mode (GRA-1940): a core a release behind
+   * still signs it for up to 15 minutes after a deploy, and an unknown
+   * field would make its capability invalid; connect holds such a call's
+   * side effects as that release expects (call.ts `mustHold`). This
+   * release's core never signs it, and a connect a release behind reads
+   * it as false when it is left out.
    */
-  restricted: z.boolean().default(false),
+  restricted: z.boolean().optional(),
   /**
    * The call comes from work that may only read (an App call through an
    * export marked `read`): connect refuses every side effect of it, before
@@ -215,8 +219,6 @@ export interface CapabilityCall {
 
 /** The call a capability is for, and what core signs with it. */
 export interface CapabilityScope extends CapabilityCall {
-  /** The caller's context is in restricted mode: signed, not compared. */
-  restricted?: boolean | undefined;
   /** The caller may only read: signed, not compared. */
   readOnly?: boolean | undefined;
   unattended?: boolean | undefined;
@@ -294,7 +296,6 @@ export const signCapability = async (
     resource: scope.resource ?? null,
     action: scope.action,
     idempotencyKey: scope.idempotencyKey ?? null,
-    restricted: scope.restricted === true,
     readOnly: scope.readOnly === true,
     ...(scope.unattended === true ? { unattended: true } : {}),
     sensitive: scope.sensitive === true,
@@ -485,6 +486,7 @@ export const modelGrantClaimsSchema = z.strictObject({
     "mistral",
     "openrouter",
     "openai-compatible",
+    "elevenlabs",
   ]),
   /** The host the request goes to, lowercase. */
   host: z.string().min(1).max(253),
@@ -497,11 +499,11 @@ export const modelGrantClaimsSchema = z.strictObject({
    */
   body: z.string().regex(/^[\da-f]{64}$/u),
   /**
-   * The request's method where it isn't POST: reading (GET) or closing
-   * (DELETE) a live voice session, whose body is empty. Absent for every
+   * The request's method where it isn't POST: the GET that asks for an
+   * agent's conversation token, whose body is empty. Absent for every
    * other request, which is a POST.
    */
-  method: z.enum(["GET", "DELETE"]).optional(),
+  method: z.literal("GET").optional(),
 });
 export type ModelGrantClaims = z.infer<typeof modelGrantClaimsSchema>;
 

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
+import type { CoreApi } from "@grasp-os/shared/rpc";
+import { RpcSession, RpcTarget } from "capnweb";
 import {
   afterEach,
   beforeEach,
@@ -18,14 +20,20 @@ import {
   frameReadMs,
   heartbeatMs,
   heldPingMs,
+  readWithin,
   shellStatus,
   signOut,
 } from "./core-connection.ts";
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
-import { CoreTimeoutError } from "./core.ts";
+import { changeFailureText } from "./core-dropped-error.ts";
+import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
+import { keptKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
+
+/** The socket's own words when it closes under what was on its way. */
+const socketClosed = "Peer closed WebSocket: 1006";
 
 // The tab's one connection to core (spec 11.2), shared by the shell and
 // every App frame, with a stand-in for core: what each new connection
@@ -101,7 +109,7 @@ const tab = (answers: Answer[]) => {
       if (answer === undefined) {
         throw new Error("No answer scripted.");
       }
-      let broken: (() => void) | undefined;
+      let broken: ((error: unknown) => void) | undefined;
       let silent = false;
       const held: (() => void)[] = [];
       const session = {
@@ -124,12 +132,12 @@ const tab = (answers: Answer[]) => {
         answer,
         disposed: false,
         break: () => {
-          broken?.();
+          broken?.(new Error(socketClosed));
         },
         endSession: () => {
           // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
           signedOut.add(stub);
-          broken?.();
+          broken?.(new Error(socketClosed));
         },
         silence: () => {
           silent = true;
@@ -173,7 +181,7 @@ const tab = (answers: Answer[]) => {
           asked.push("signInOptions");
           return await Promise.resolve([]);
         },
-        onRpcBroken: (onBroken: () => void) => {
+        onRpcBroken: (onBroken: (error: unknown) => void) => {
           broken = onBroken;
         },
         [Symbol.dispose]: () => {
@@ -419,6 +427,29 @@ describe("the tab's one connection to core", () => {
     await expect(refusal(frame.link.session())).resolves.toBe(
       "auth.unauthenticated"
     );
+  });
+
+  it("forgets the setup an admin left half done, with the message they wrote to their employees, when they sign out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await Promise.resolve(new Response("{}")))
+    );
+    const { core } = tab([one]);
+    await core.session();
+    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
+    localStorage.setItem(keptKey("their-account"), draft);
+    localStorage.setItem(keptKey("an-earlier-account"), draft);
+    localStorage.setItem("grasp.voice.on", "off");
+
+    await signOut(core);
+
+    expect({
+      theirs: localStorage.getItem(keptKey("their-account")),
+      earlier: localStorage.getItem(keptKey("an-earlier-account")),
+      // What isn't anyone's words stays.
+      voice: localStorage.getItem("grasp.voice.on"),
+    }).toStrictEqual({ theirs: null, earlier: null, voice: "off" });
+    localStorage.clear();
   });
 
   it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more", async () => {
@@ -942,5 +973,413 @@ describe("who the shell knows is signed in", () => {
 
     expect([meanwhile, old, afterAsk]).toStrictEqual([before, before, before]);
     expect(before).toMatchObject({ connected: true, identity: one });
+  });
+});
+
+// A call on its way when the tab's connection drops, as Cloudflare ends
+// the invocation that holds it (`loadShed`), with core a real Cap'n Web
+// session over a socket in memory: what the page hears, and in which
+// order, is the library's own. How it could go wrong, each tried below:
+// a read the drop costs the page; a change made twice by a retry; a
+// change that fails with the socket's own words, or as if core refused
+// it; a read tried for good on a connection that keeps dropping; a session
+// that ended under the call reported as a drop; the page's own failure
+// taken for one.
+
+/** One end of a socket in memory: what it was sent, read in order. */
+const socketEnd = () => {
+  const inbox: string[] = [];
+  let waiting: PromiseWithResolvers<string> | undefined;
+  let closed: Error | undefined;
+  return {
+    deliver: (message: string): void => {
+      if (waiting === undefined) {
+        inbox.push(message);
+        return;
+      }
+      waiting.resolve(message);
+      waiting = undefined;
+    },
+    close: (reason: Error): void => {
+      closed ??= reason;
+      waiting?.reject(closed);
+      waiting = undefined;
+    },
+    receive: async (): Promise<string> => {
+      const next = inbox.shift();
+      if (next !== undefined) {
+        return next;
+      }
+      if (closed !== undefined) {
+        throw closed;
+      }
+      waiting = Promise.withResolvers<string>();
+      return await waiting.promise;
+    },
+  };
+};
+
+/**
+ * A socket in memory between the page and core: `drop` closes it under
+ * both, as a shed does, and each side's read fails with the socket's words.
+ */
+const socketPair = () => {
+  const toPage = socketEnd();
+  const toCore = socketEnd();
+  let open = true;
+  const drop = (): void => {
+    open = false;
+    const reason = new Error(socketClosed);
+    toPage.close(reason);
+    toCore.close(reason);
+  };
+  const side = (
+    mine: ReturnType<typeof socketEnd>,
+    theirs: ReturnType<typeof socketEnd>
+  ) => ({
+    send: (message: string): void => {
+      if (open) {
+        theirs.deliver(message);
+      }
+    },
+    receive: async (): Promise<string> => await mine.receive(),
+    abort: drop,
+  });
+  return { page: side(toPage, toCore), core: side(toCore, toPage), drop };
+};
+
+/**
+ * What core does with a call on one connection: answers it; or takes it
+ * and drops the connection under it before its answer leaves, as a shed
+ * does, at once or after a long while (a question's files going up); or,
+ * the person's session ended, closes the connection as signed out (close
+ * code 4401) under it.
+ */
+type Outcome = "answers" | "drops" | "drops late" | "ends" | "hangs";
+
+/** How long a call that drops late runs first: past a wait's few seconds. */
+const lateMs = 3 * timeoutMs;
+
+/** A call, as core makes it on connection `index`: what it took. */
+type Take = (call: string) => Promise<string>;
+
+/**
+ * Core on one connection, as the person's session reaches it: their
+ * session, its chats and the connection's own calls on one target, as
+ * Cap'n Web serves a target's prototype methods and getters.
+ */
+class CoreOnConnection extends RpcTarget {
+  readonly #take: Take;
+
+  constructor(take: Take) {
+    super();
+    this.#take = take;
+  }
+
+  authenticate(): this {
+    return this;
+  }
+
+  get chats(): this {
+    return this;
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- Cap'n Web exposes prototype methods only
+  whoami(): { userId: string } {
+    return { userId: "one" };
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- Cap'n Web exposes prototype methods only
+  ping(): string {
+    return "pong";
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- Cap'n Web exposes prototype methods only
+  signInOptions(): never[] {
+    return [];
+  }
+
+  async list(): Promise<string> {
+    return await this.#take("chats.list");
+  }
+
+  async setName(name: string): Promise<string> {
+    return await this.#take(`setName ${name}`);
+  }
+}
+
+/**
+ * A tab on a core whose connections, in turn, do with each call as
+ * `outcomes` says, the last for every connection after: what core took,
+ * by connection, and whether the page ended.
+ */
+const tabOverSockets = (outcomes: Outcome[]) => {
+  const took: string[] = [];
+  const signedOut = new WeakSet<object>();
+  /** What the page hears of coming back, and of going offline. */
+  const pageEvents: { back?: () => void; offline?: () => void } = {};
+  let ended = false;
+  let made = 0;
+  const core = new CoreConnection({
+    onSessionEnded: () => {
+      ended = true;
+    },
+    connect: () => {
+      const index = made;
+      made += 1;
+      const outcome = outcomes[Math.min(index, outcomes.length - 1)];
+      const socket = socketPair();
+      const page = new RpcSession<CoreApi>(socket.page).getRemoteMain();
+      const take: Take = async (call) => {
+        took.push(`${call} on ${index}`);
+        if (outcome === "answers") {
+          return await Promise.resolve(`${call} answered on ${index}`);
+        }
+        if (outcome === "hangs") {
+          // As a socket the network died under: nothing comes back.
+          return await Promise.withResolvers<never>().promise;
+        }
+        if (outcome === "ends") {
+          signedOut.add(page);
+        }
+        if (outcome === "drops late") {
+          await wait(lateMs);
+        }
+        socket.drop();
+        return await Promise.withResolvers<never>().promise;
+      };
+      // oxlint-disable-next-line no-new -- the session serves core's side
+      new RpcSession(socket.core, new CoreOnConnection(take));
+      return page;
+    },
+    watchPage: (onBack, onOffline) => {
+      pageEvents.back = onBack;
+      pageEvents.offline = onOffline;
+    },
+    signedOut: (api) => signedOut.has(api),
+  });
+  return {
+    core,
+    took,
+    ended: () => ended,
+    goOffline: () => {
+      pageEvents.offline?.();
+    },
+  };
+};
+
+/** How `promise` ends: its answer, or what it was refused with. */
+const outcomeOf = async (promise: Promise<unknown>) => {
+  try {
+    return { answer: await promise };
+  } catch (error) {
+    return {
+      refused: error instanceof Error ? error.name : "not an error",
+      message: error instanceof Error ? error.message : String(error),
+      code: authErrors.codeOf(error),
+      // What a change that failed so says (`useCoreAction`).
+      asChange: changeFailureText(error),
+    };
+  }
+};
+
+describe("a call on its way when the tab's connection drops", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads again on the next connection, and the page gets its answer from there", async () => {
+    const { core, took } = tabOverSockets(["drops", "answers"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    // Up to the first reconnect's pause, which a person waiting cuts short.
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: { answer: "chats.list answered on 1" },
+      took: ["chats.list on 0", "chats.list on 1"],
+    });
+  });
+
+  it("says Grasp can't be reached once the next connection drops under the read too, and reads no more", async () => {
+    const { core, took } = tabOverSockets(["drops", "drops", "answers"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "CoreTimeoutError",
+        message: "Grasp can't be reached right now. Try again in a moment.",
+        code: undefined,
+        asChange: "Grasp can't be reached right now. Try again in a moment.",
+      },
+      took: ["chats.list on 0", "chats.list on 1"],
+    });
+  });
+
+  it("fails a change once, saying it may have gone through, and never makes it again by itself", async () => {
+    const { core, took } = tabOverSockets(["drops", "answers"]);
+
+    const changing = outcomeOf(
+      core.withSession(async (session) => {
+        await session.setName("Ada");
+      })
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    const failed = await changing;
+    // The person, told, looks and asks again: on the connection made since.
+    const again = await outcomeOf(
+      core.withSession(async (session) => {
+        await session.setName("Ada");
+      })
+    );
+
+    expect({ failed, again, took }).toStrictEqual({
+      failed: {
+        refused: "CoreDroppedError",
+        message: "Grasp can't be reached right now. Try again in a moment.",
+        code: undefined,
+        asChange:
+          "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.",
+      },
+      again: { answer: undefined },
+      took: ["setName Ada on 0", "setName Ada on 1"],
+    });
+  });
+
+  it("asks a call safe twice again on the next connection when its first try ran long before it dropped, as a question's files going up do", async () => {
+    const { core, took } = tabOverSockets(["drops late", "answers"]);
+
+    const asking = outcomeOf(
+      core.withSession(
+        async (session) => {
+          await session.setName("Ada");
+        },
+        undefined,
+        { repeatable: true }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(lateMs + 1000);
+
+    expect({ asked: await asking, took }).toStrictEqual({
+      asked: { answer: undefined },
+      took: ["setName Ada on 0", "setName Ada on 1"],
+    });
+  });
+
+  it("reads again on the next connection when the page lets go of one gone silent, as going offline does", async () => {
+    const { core, took, goOffline } = tabOverSockets(["hangs", "answers"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: { answer: "chats.list answered on 1" },
+      took: ["chats.list on 0", "chats.list on 1"],
+    });
+  });
+
+  it("sends a dropped read no more once the page that wanted it was left while it waits to read again", async () => {
+    const { core, took } = tabOverSockets(["drops", "answers"]);
+    const left = new AbortController();
+
+    const reading = outcomeOf(
+      readWithin(
+        core,
+        async (session) => await session.chats.list(),
+        left.signal
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    left.abort(new Error("The page was left."));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "Error",
+        message: "The page was left.",
+        code: undefined,
+        asChange: "The page was left.",
+      },
+      took: ["chats.list on 0"],
+    });
+  });
+
+  it("refuses a call as signed out, not dropped, when core closed the connection under it because the session ended", async () => {
+    const { core, took, ended } = tabOverSockets(["ends"]);
+
+    const changing = outcomeOf(
+      core.withSession(async (session) => {
+        await session.setName("Ada");
+      })
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ change: await changing, took, ended: ended() }).toStrictEqual({
+      change: {
+        refused: "Error",
+        message: "Sign in to continue.",
+        code: "auth.unauthenticated",
+        asChange: "Sign in to continue.",
+      },
+      took: ["setName Ada on 0"],
+      ended: true,
+    });
+  });
+
+  it("leaves the page's own failure as it is, while the connection holds and when it dropped meanwhile", async () => {
+    const own = new TypeError("The page read its answer wrong.");
+    const holding = tabOverSockets(["answers"]);
+    const dropping = tabOverSockets(["drops", "answers"]);
+
+    const whileHolding = outcomeOf(
+      holding.core.withSession(async (session) => {
+        await session.chats.list();
+        throw own;
+      })
+    );
+    // The page catches the drop itself and fails on its own account: its
+    // own error, not the connection's, so no drop, made once.
+    const whileDropped = outcomeOf(
+      dropping.core.withSession(
+        async (session) => {
+          await session.chats.list().catch(() => {
+            throw own;
+          });
+        },
+        undefined,
+        { repeatable: true }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const theirs = {
+      refused: "TypeError",
+      message: own.message,
+      code: undefined,
+      asChange: own.message,
+    };
+    expect({
+      whileHolding: await whileHolding,
+      whileDropped: await whileDropped,
+      took: dropping.took,
+    }).toStrictEqual({
+      whileHolding: theirs,
+      whileDropped: theirs,
+      took: ["chats.list on 0"],
+    });
   });
 });

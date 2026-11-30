@@ -37,7 +37,7 @@ import type { Sealed, Tries } from "./sealed-run-harness.ts";
 // (a key more or less, a literal changed, a sensitive parameter, a record
 // of another shape); a write by an attempt that failed, or a round its
 // retry ran again; a write repeated when its step runs again or is
-// replayed; a test run, or a restricted one, writing; a state too large;
+// replayed; a test run writing; a state too large;
 // and a run's snapshot changing under it as other runs write. Each test
 // runs a module of its own as the run's code, on the run host, against a
 // real published build whose table the test gives state (`keeping`), as
@@ -88,16 +88,14 @@ const taskStep = (id: string, record: string, options = ""): string =>
 const keepFetch = (state: string): string =>
   `return ${taskStep("fetch", `{ output: { status: "done" }, state: ${state} }`)};`;
 
-/** How many times run `runId`'s steps' state was written, and withheld. */
+/** How many times run `runId`'s steps' state was written. */
 const stateEvents = async (runId: string) => {
   const events = await allEvents();
-  const of = (action: string) =>
-    events.filter(
-      (event) => event.action === action && event.target?.id === runId
-    ).length;
   return {
-    written: of("workflow.state.written"),
-    withheld: of("workflow.state.withheld"),
+    written: events.filter(
+      (event) =>
+        event.action === "workflow.state.written" && event.target?.id === runId
+    ).length,
   };
 };
 
@@ -159,7 +157,7 @@ describe("a sealed run's state between runs on the run host", () => {
         tampered: [],
       },
       state: { count: 1, seen: "Ada", kind: "visit" },
-      events: { written: 1, withheld: 0 },
+      events: { written: 1 },
     });
   });
 
@@ -326,8 +324,8 @@ return null;`),
         state: { count: 3, seen: "Ada", kind: "visit" },
       },
       state: { count: 3, seen: "Ada", kind: "visit" },
-      events: { written: 1, withheld: 0 },
-      failed: { written: 0, withheld: 0 },
+      events: { written: 1 },
+      failed: { written: 0 },
     });
   });
 
@@ -368,7 +366,7 @@ return null;`),
       draft: { ended: "workflow.state_too_large", tampered: [] },
       sent: { ended: "workflow.failed_after_effect", tampered: [] },
       state: {},
-      events: { written: 0, withheld: 0 },
+      events: { written: 0 },
     });
   });
 
@@ -408,7 +406,7 @@ return null;`),
     });
   });
 
-  it("writes nothing for a draft's test run or a restricted run, which still checks its state; a restricted run's skip is audited", async () => {
+  it("writes nothing for a draft's test run, which still checks its state", async () => {
     const as = async (calling: (frozen: CallingRun) => CallingRun) => {
       const runId = await waitingRun(sealed);
       const valid = await ranAs(
@@ -429,18 +427,12 @@ return null;`),
     };
     expect({
       draft: await as(asDraft),
-      restricted: await as((frozen) => ({ ...frozen, restricted: true })),
       state: await workflowStateOf(env, sealed.workflow.id),
     }).toStrictEqual({
       draft: {
         ended: [],
         tampered: ["workflow.invalid"],
-        events: { written: 0, withheld: 0 },
-      },
-      restricted: {
-        ended: [],
-        tampered: ["workflow.invalid"],
-        events: { written: 0, withheld: 1 },
+        events: { written: 0 },
       },
       state: {},
     });

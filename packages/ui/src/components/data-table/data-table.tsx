@@ -2477,37 +2477,40 @@ const DataRow = <Row extends RowData>({
             detail={detail !== undefined}
           />
         ))}
-        {props.rowActions !== undefined && (
-          <TableCell align="end">
-            <span data-row-actions={row.id} {...stylex.props(styles.inLine)}>
-              <DropdownMenu>
-                <span {...stylex.props(styles.inRow)}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={words.actionsFor(name)}
-                    >
-                      <Icon icon={EllipsisIcon} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </span>
-                <DropdownMenuContent align="end">
-                  {props.rowActions(row.original).map((action) => (
-                    <DropdownMenuItem
-                      key={action.label}
-                      onSelect={() => {
-                        ctx.onRowAction(row.id, action);
-                      }}
-                    >
-                      {action.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </span>
-          </TableCell>
-        )}
+        {props.rowActions !== undefined &&
+          props.rowActions(row.original).length === 0 && <TableCell />}
+        {props.rowActions !== undefined &&
+          props.rowActions(row.original).length > 0 && (
+            <TableCell align="end">
+              <span data-row-actions={row.id} {...stylex.props(styles.inLine)}>
+                <DropdownMenu>
+                  <span {...stylex.props(styles.inRow)}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={words.actionsFor(name)}
+                      >
+                        <Icon icon={EllipsisIcon} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </span>
+                  <DropdownMenuContent align="end">
+                    {props.rowActions(row.original).map((action) => (
+                      <DropdownMenuItem
+                        key={action.label}
+                        onSelect={() => {
+                          ctx.onRowAction(row.id, action);
+                        }}
+                      >
+                        {action.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            </TableCell>
+          )}
       </TableRow>
       {detail !== undefined &&
         model.flags.expanding &&

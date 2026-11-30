@@ -11,18 +11,18 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { sweepTestFixtures } from "../src/app-tests.ts";
-import { appKind, createApp, findApp } from "../src/apps.ts";
+import { createApp, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   discardFixtureStore,
   openFixtureStore,
   openStore,
 } from "../src/data-stores.ts";
-import { rollback } from "../src/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
@@ -240,7 +240,7 @@ const refusal = async (
   on: Env = env
 ): Promise<{ code: unknown; failures: unknown }> => {
   try {
-    await rollback(on, appKind, owner, app, 1);
+    await makeLive(on, owner, app, 1);
   } catch (error) {
     if (!isExpectedError(error)) {
       throw error;
@@ -286,7 +286,7 @@ describe("an App's tests", { timeout: 180_000 }, () => {
         "tests/notes.test.ts": passingSuite,
       })
     );
-    await rollback(env, appKind, built.owner, built.app, 1);
+    await makeLive(env, built.owner, built.app, 1);
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });
@@ -370,7 +370,7 @@ export default appTest(schema, {
         }
       )
     );
-    await rollback(env, appKind, built.owner, built.app, 1);
+    await makeLive(env, built.owner, built.app, 1);
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });
@@ -488,7 +488,7 @@ export default appTest(schema, {
 `,
       })
     );
-    await rollback(env, appKind, built.owner, built.app, 1);
+    await makeLive(env, built.owner, built.app, 1);
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });
@@ -588,9 +588,8 @@ export default appTest(schema, {
       },
     });
     const started = Date.now();
-    await rollback(
+    await makeLive(
       envWith({ DATA_STORES: stalling, APP_TEST_LIMITS_MS: "///1000" }),
-      appKind,
       built.owner,
       built.app,
       1
@@ -690,7 +689,7 @@ export default appTest(schema, {
     // Sealed where App code may run; made current where it may not.
     await sealRelease(env, { app: built.app, version: 1, by: built.owner });
     await expect(
-      rollback(unbounded, appKind, built.owner, built.app, 1)
+      makeLive(unbounded, built.owner, built.app, 1)
     ).rejects.toMatchObject({ code: "version.tests_unavailable" });
   });
 
@@ -708,7 +707,7 @@ export default appTest(schema, {
       })
     );
     await expect(
-      rollback(unbounded, appKind, helpers.owner, helpers.app, 1)
+      makeLive(unbounded, helpers.owner, helpers.app, 1)
     ).resolves.toMatchObject({ version: 1 });
 
     const stray = await sealedWith(
@@ -717,7 +716,7 @@ export default appTest(schema, {
       })
     );
     await expect(
-      rollback(unbounded, appKind, stray.owner, stray.app, 1)
+      makeLive(unbounded, stray.owner, stray.app, 1)
     ).rejects.toMatchObject({
       code: "version.tests_failed",
       details: {
@@ -727,26 +726,12 @@ export default appTest(schema, {
       },
     });
   });
-
-  it("don't run again when the current version is made current again", async () => {
-    const built = await appWith(
-      withFiles(appFiles, {
-        "tests/notes.test.ts": passingSuite,
-      })
-    );
-    await rollback(env, appKind, built.owner, built.app, 1);
-    // Where the tests can't run at all, the current version is still
-    // made current again: nothing ran them.
-    await expect(
-      rollback(unbounded, appKind, built.owner, built.app, 1)
-    ).resolves.toMatchObject({ version: 1 });
-  });
 });
 
 /** A sealed App's release, for fixture stores with its schema. */
 const sealed = async (): Promise<{ built: Built; release: Release }> => {
   const built = await appWith(appFiles);
-  await rollback(env, appKind, built.owner, built.app, 1);
+  await makeLive(env, built.owner, built.app, 1);
   return { built, release: await loadRelease(env, built.app, 1) };
 };
 

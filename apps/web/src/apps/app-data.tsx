@@ -418,7 +418,9 @@ const RecordSheet = ({
           ),
           // Names for whoever made a change, once: none where they can't be listed.
           before === null ? readPeople(session) : undefined,
-        ])
+        ]),
+      undefined,
+      { repeatable: true }
     );
     const [page, named] = read ?? [];
     if (named !== undefined) {
@@ -559,7 +561,9 @@ const ImportDialog = ({
     const text = await file.text();
     const read = await run(
       async (session) =>
-        await session.apps.data.previewImport(app, table.name, text)
+        await session.apps.data.previewImport(app, table.name, text),
+      undefined,
+      { repeatable: true }
     );
     if (read !== undefined) {
       setCsv(text);
@@ -880,7 +884,9 @@ const useRecordPages = (
                   from
                 ),
               onStale
-            ))
+            )),
+      undefined,
+      { repeatable: true }
     );
     if (page !== undefined) {
       setRecords([...(from === null ? [] : (records ?? [])), ...page.records]);

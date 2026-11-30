@@ -91,7 +91,7 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
-import { log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 import {
   deploymentPrefix,
   platformWorkerName,
@@ -107,6 +107,7 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
+import { safeText } from "../alerts/alert.ts";
 import { coreAddressOf } from "../clients/core-address.ts";
 import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
@@ -133,7 +134,7 @@ import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
-import { errorCode } from "../deploy/errors.ts";
+import { DeployError, errorCode } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
@@ -160,6 +161,7 @@ import {
   workerAssets,
 } from "../deploy/upload.ts";
 import { deployOrder, pendingMigrations } from "../deploy/versions.ts";
+import { reasonOf } from "../releases/import-refusals.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import { holdsClient, releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
@@ -394,6 +396,8 @@ export interface ProvisionContext {
   observe?: { retryDelayMs?: number };
   /** How long a call that changes a client's Workers may wait (`sendHolding`). */
   sendTimeoutMs?: number;
+  /** How long a Worker's static files may take to upload (`defaultAssetsTimeoutMs`). */
+  assetsTimeoutMs?: number;
 }
 
 /**
@@ -1277,6 +1281,16 @@ const sendSettleMs = 5 * 60_000;
  * still open, waited for, when a runner that took the client over goes on.
  */
 const defaultSendTimeoutMs = 150_000;
+
+/**
+ * How long a Worker's static files may take to upload, all of them,
+ * before they're aborted (`assets_upload_timed_out`): each is read from R2
+ * as it goes out, so thousands take minutes (a release's 3,856 new files
+ * outlasted 150 s on staging, 29 November 2026). Inside `install`'s 10
+ * minutes (src/rollout/org-rollout.ts), whose timeout ends an attempt in
+ * the run's journal but cancels nothing it still has on its way.
+ */
+const defaultAssetsTimeoutMs = 8 * 60_000;
 
 /**
  * One sender's mark: the change it sent for, and when (ms). A null change
@@ -2229,22 +2243,38 @@ const sendUpload = async (
       async () => await targetMigrationState(api, target),
       (state) => isUploadLive(state, before, lastTag)
     );
-  // Its static files first, with a deadline of their own: they're named
-  // by their content and change nothing a script runs until its upload
-  // names them, so they need no mark (`sendHolding`) and don't spend the
-  // upload's. Each request checks this attempt still holds the client.
+  // Its static files first: they're named by their content and change
+  // nothing a script runs until its upload names them, so they need no
+  // mark (`sendHolding`) nor its limit, which thousands of them outlast.
+  // They have a deadline of their own, which aborts every request still
+  // out, and each request checks this attempt still holds the client.
   const assets = workerAssets(store, worker);
-  const assetsJwt =
-    assets === undefined
-      ? undefined
-      : await uploadTargetAssets(api, target, assets, {
-          signal: AbortSignal.timeout(
-            context.sendTimeoutMs ?? defaultSendTimeoutMs
-          ),
-          beforeSend: async () => {
-            await assertHolds(db, loaded.held);
-          },
-        });
+  const assetsDeadline = AbortSignal.timeout(
+    context.assetsTimeoutMs ?? defaultAssetsTimeoutMs
+  );
+  let assetsJwt: string | undefined;
+  try {
+    assetsJwt =
+      assets === undefined
+        ? undefined
+        : await uploadTargetAssets(api, target, assets, {
+            signal: assetsDeadline,
+            beforeSend: async () => {
+              await assertHolds(db, loaded.held);
+            },
+          });
+  } catch (error) {
+    if (assetsDeadline.aborted) {
+      // Retried (src/workflow-steps.ts): the next try's session asks only
+      // for the files Cloudflare doesn't hold yet.
+      throw new DeployError(
+        "assets_upload_timed_out",
+        `${target.scriptName}'s static files didn't finish uploading in time`,
+        { cause: error }
+      );
+    }
+    throw error;
+  }
   await noteSuperseded(db, loaded, progress, app);
   if (revoked.length > 0) {
     progress.revoking = { ...progress.revoking, [app]: [...revoked] };
@@ -3359,6 +3389,8 @@ export const runOperationPhase = async (
     return undefined;
   }
   const at: Reached = { step: firstSteps[phase] };
+  const clock = context.now ?? (() => new Date());
+  const startedAt = clock().getTime();
   let unstarted = true;
   try {
     // Before anything is read or asked of Cloudflare: an admin whose
@@ -3401,11 +3433,16 @@ export const runOperationPhase = async (
     // (src/hosting/provision.ts) included, stops the run here: recorded on
     // the operation with its step and code, audited, for its Setup to show.
     const code = operationErrorCode(error);
+    // What threw too, as a code (`unexpected` above all) can't say why.
     log.error("provision.failed", {
       operation: operation.id,
       clientId: held.clientId,
       step: at.step,
       error: code,
+      errorName: errorName(error),
+      // Its innermost cause's words, never a query's SQL and parameters.
+      errorMessage: safeText(reasonOf(error)),
+      elapsedMs: clock().getTime() - startedAt,
     });
     // A phase called out of order changed nothing: the operation keeps
     // how it stands, and why it last stopped.

@@ -156,6 +156,13 @@ export const stopModelProviders = (): void => {
   running.clear();
 };
 
+/**
+ * Each request a test's provider got after its script ran out, as its
+ * URL: answered as a provider that failed, and read by the network guard
+ * (test/network-guard.ts) as a call nobody scripted.
+ */
+export const unscriptedRequests: string[] = [];
+
 /** The model the tests use unless they choose others. */
 export const testModel = "anthropic/claude-sonnet-4-5";
 
@@ -352,15 +359,40 @@ export const answeringProvider = async (
   respond: (
     requests: readonly SentRequest[]
   ) => ProviderReply | undefined | Promise<ProviderReply | undefined>,
-  { models = [testModel] }: { models?: readonly string[] } = {}
+  {
+    models = [testModel],
+    platformKeys = [],
+  }: {
+    models?: readonly string[];
+    /**
+     * Keys of Grasp's own (test/connect-providers.ts) whose text requests
+     * it answers too, in the same script: the onboarding interview runs
+     * on Grasp's Mistral key whatever the organization connected.
+     */
+    platformKeys?: readonly string[];
+  } = {}
 ): Promise<FakeProvider> => {
   stopModelProviders();
   const key = `test-model-key-${crypto.randomUUID()}`;
-  const bridged = await internet().fetch(bridgeUrl, {
-    method: "POST",
-    body: JSON.stringify({ key }),
-  });
-  await bridged.body?.cancel();
+  for (const each of [key, ...platformKeys]) {
+    // oxlint-disable-next-line no-await-in-loop -- one key at a time
+    const bridged = await internet().fetch(bridgeUrl, {
+      method: "POST",
+      body: JSON.stringify({ key: each }),
+    });
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await bridged.body?.cancel();
+  }
+  // A key of Grasp's is every test's: a request an earlier test left
+  // unanswered is taken here, and answered by no script.
+  for (const each of platformKeys) {
+    // oxlint-disable-next-line no-await-in-loop -- one key at a time
+    const left = await internet().fetch(
+      `${bridgeUrl}?key=${encodeURIComponent(each)}`
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await left.body?.cancel();
+  }
   await connectModels(key, models);
   const requests: SentRequest[] = [];
   const analysisReplies: ProviderReply[] = [];
@@ -442,6 +474,9 @@ export const answeringProvider = async (
       signal: controller.signal,
     });
     const reply = await relabelled(await respond(requests), body);
+    if (reply === undefined) {
+      unscriptedRequests.push(`https://${taken.host}${taken.path}`);
+    }
     // None left: refused, as a provider that failed (the call fails).
     await answerWith(
       taken.id,
@@ -464,11 +499,11 @@ export const answeringProvider = async (
       }
     }
   };
-  const look = async (): Promise<void> => {
+  const look = async (looked: string): Promise<void> => {
     while (!state.stopped) {
       // oxlint-disable-next-line no-await-in-loop -- one look at a time
       const response = await internet().fetch(
-        `${bridgeUrl}?key=${encodeURIComponent(key)}`
+        `${bridgeUrl}?key=${encodeURIComponent(looked)}`
       );
       const { requests: fresh, gone } = lookSchema.parse(
         // oxlint-disable-next-line no-await-in-loop -- one look at a time
@@ -486,7 +521,9 @@ export const answeringProvider = async (
       await scheduler.wait(pollMs);
     }
   };
-  void look();
+  for (const each of [key, ...platformKeys]) {
+    void look(each);
+  }
   return {
     key,
     models,

@@ -52,17 +52,27 @@ const retryAfterMs = (response: Response | null): number | undefined => {
 };
 
 /**
- * Cloudflare's `Ratelimit` header, as every answer of the REST API
- * carries it (API limits): `"default";r=<requests left>;t=<seconds until
- * the window resets>`.
+ * Cloudflare's `Ratelimit` header (API limits): a list of the limits the
+ * call counted under, each its name, the requests left (`r`) and the
+ * seconds until its window resets (`t`; its bucket full again, as
+ * Cloudflare's own MCP server measured it), such as
+ * `"default";r=1147;t=14`. `default` is the user's or account token's
+ * limit, which every endpoint without one of its own counts under: the
+ * one the budget is about. Others come on some calls (R2's
+ * `rtwo_gw_apigw`, `workers_script_modify`) with their own counts, and are
+ * not read. The name is read quoted, as Cloudflare sends it, or bare (a
+ * token); the first item so named wins. Its values are integers, so an
+ * item ends at the next comma.
  */
-const ratelimitParts = /(?:^|;)\s*(?<key>[rt])=(?<value>\d+)/gu;
+const tokenLimit =
+  /(?:^|,)\s*(?:"default"|default)(?<parameters>(?:;[^,]*)?)(?:,|$)/u;
+const ratelimitParts = /;\s*(?<key>[rt])=(?<value>\d+)/gu;
 
 /** What the client last saw of the token's limit. */
 export interface RateLimitSeen {
   /** Requests left in the window. */
   remaining: number;
-  /** When the window resets. */
+  /** When the window resets: its bucket is full again. */
   resetAt: Date;
   /** When it was seen. */
   at: Date;
@@ -72,9 +82,9 @@ export interface RateLimitSeen {
 export interface ApiUsage {
   /** Requests sent, each retry one more. */
   calls: number;
-  /** Of their answers, those that carried a `Ratelimit` header. */
+  /** Of their answers, those whose `Ratelimit` header carried the token's limit. */
   rated: number;
-  /** The last `Ratelimit` header read; null while none was. */
+  /** The token's limit as the last header that carried it said; null while none did. */
   limit: RateLimitSeen | null;
   /** The header as it was last read, as Cloudflare wrote it; null while none was. */
   header: string | null;
@@ -82,10 +92,11 @@ export interface ApiUsage {
   blockedUntil: Date | null;
 }
 
-/** `header` read as a `Ratelimit` value at `at`; null when it lacks `r` or `t`. */
+/** The token's limit in `header`, a `Ratelimit` value read at `at`; null when it names none, or lacks `r` or `t`. */
 const rateLimitOf = (header: string, at: Date): RateLimitSeen | null => {
+  const parameters = tokenLimit.exec(header)?.groups?.parameters ?? "";
   const parts = new Map(
-    Array.from(header.matchAll(ratelimitParts), ({ groups }) => [
+    Array.from(parameters.matchAll(ratelimitParts), ({ groups }) => [
       groups?.key,
       Number(groups?.value),
     ])
@@ -329,9 +340,12 @@ export const cloudflareApi = ({
     const at = new Date();
     const header = response.headers.get("ratelimit");
     if (header !== null) {
-      seen.rated += 1;
       seen.header = header;
-      seen.limit = rateLimitOf(header, at) ?? seen.limit;
+    }
+    const limit = header === null ? null : rateLimitOf(header, at);
+    if (limit !== null) {
+      seen.rated += 1;
+      seen.limit = limit;
     }
     if (response.status === 429) {
       seen.blockedUntil = new Date(

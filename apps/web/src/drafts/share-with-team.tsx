@@ -44,9 +44,8 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n as pageI18n } from "@lingui/core";
 import type { I18n } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
+import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -88,12 +87,9 @@ import { hasChanges } from "./use-draft.ts";
 // builders see what everyone it is shared with opens, with core's own
 // call (`drafts.publish`, over the revision the dialog read, so a draft
 // someone changed meanwhile is refused with `draft.conflict` and read
-// again rather than published unseen). A toast says it is live, with Undo
-// over a version the team had before: that version is theirs again
-// (`versions.rollback` over the one just made, so a colleague's since
-// stays), and the changes published are the builders' draft again
-// (`drafts.restore`); confirmed first when it changed since. The toasts
-// outlive the page, so Undo works after leaving it.
+// again rather than published unseen). A toast says it is live. Nothing
+// but a publish changes what is live: to go back, a builder restores an
+// earlier version from History as the draft and publishes it.
 //
 // Once it is shared, changes stay its builders' until they publish them:
 // one slim line under the bar (`UnpublishedChanges`) says how many and of
@@ -152,11 +148,12 @@ type ReviewRead =
 
 /**
  * The draft's changes, read at each write of the draft (`revision`) and
- * each time the dialog asks (`again`), while `reading` (someone looks at
- * them, the draft has changes, and Grasp isn't writing it); otherwise the
- * last read stays. A read under way when `reading` ends still lands, so
- * the dialog opened after finds it; one asked for before another never
- * replaces it, whichever lands first. Publish never takes it for a later
+ * each time the dialog asks (`again`: Try again after a read that failed,
+ * such as a check still building, which drops the read before), while
+ * `reading` (someone looks at them, the draft has changes, and Grasp isn't
+ * writing it); otherwise the last read stays. A read under way when
+ * `reading` ends still lands, so the dialog opened after finds it; one
+ * asked for before another never replaces it, whichever lands first. Publish never takes it for a later
  * revision than it was read at.
  */
 const useReview = (
@@ -170,9 +167,13 @@ const useReview = (
   const [reads, setReads] = useState(0);
   const [read, setRead] = useState<{
     key: string;
-    /** Which read it was, counted as they are asked for. */
+    /**
+     * Which read it was, counted as they are asked for: no read asked for
+     * before it replaces it.
+     */
     asked: number;
-    read: ReviewRead;
+    /** None once Try again dropped it, until the read it asked for lands. */
+    read?: ReviewRead;
   }>();
   const asks = useRef(0);
   useEffect(() => {
@@ -201,7 +202,10 @@ const useReview = (
   }, [core, kind, id, revision, reads, reading]);
   return {
     read: read?.key === key ? read.read : undefined,
+    // The dialog says it is checking until the new read lands, which is
+    // the next asked for: none asked for before it may replace it.
     again: () => {
+      setRead({ key, asked: asks.current + 1 });
       setReads((before) => before + 1);
     },
   };
@@ -402,137 +406,6 @@ const ChangesNotes = ({
 );
 
 /**
- * What Undo puts back, when publishing made a new version live over one
- * the team had (`before`) from the draft at `revision`: that version again
- * over the new one (`made`), with the draft as it was published.
- */
-interface Back {
-  before: number;
-  made: number;
-  revision: number;
-}
-
-/**
- * What Undo works with: none of it state of a component, gone with it;
- * its words are read from the page's i18n, outside any component.
- */
-interface UndoTools {
-  core: ReturnType<typeof useCore>;
-  router: ReturnType<typeof useRouter>;
-  /** Told once it was undone, while the page still listens. */
-  onDone: () => void;
-}
-
-/** Says Undo failed, in the page's words. */
-const undoFailed = (error: unknown): void => {
-  toast.error(publishFailureText(error));
-};
-
-/**
- * The draft as it was published (its checkpoint at `revision`) made the
- * draft again, over the draft as it is now: nothing, should no checkpoint
- * be at that revision.
- */
-const restorePublished = async (
-  session: Session,
-  subject: Subject,
-  revision: number
-): Promise<void> => {
-  const [checkpoints, now] = await Promise.all([
-    session.drafts.checkpoints(subject),
-    session.drafts.get(subject),
-  ]);
-  const published = checkpoints.find(
-    (checkpoint) => checkpoint.revision === revision
-  );
-  if (published !== undefined) {
-    await session.drafts.restore(subject, published.number, now.revision);
-  }
-};
-
-/**
- * The version the team had before, live again over the draft at
- * `revision`, while the one publishing made still is: a colleague's since
- * stays. Then the draft as it was published is the draft again, over that
- * version, so nothing of the builders' work is left only in History: read
- * again and tried once more should someone write the draft in between
- * (`draft.conflict`). Should that fail too, the team has the version back
- * all the same, and the person is told the changes are in History, to
- * restore from there.
- */
-const takeBack = async (
-  { core, router, onDone }: UndoTools,
-  subject: Subject,
-  back: Back,
-  revision: number
-): Promise<void> => {
-  const rolled = await settled(core, async (session) => {
-    await session.versions.rollback(subject, back.before, revision, back.made);
-  });
-  const restore = async () =>
-    await settled(core, async (session) => {
-      await restorePublished(session, subject, back.revision);
-    });
-  let restored = rolled.ok ? await restore() : rolled;
-  if (rolled.ok && !restored.ok && isConflict(restored.error)) {
-    restored = await restore();
-  }
-  onDone();
-  await router.invalidate({ sync: true });
-  if (!rolled.ok) {
-    undoFailed(rolled.error);
-    return;
-  }
-  if (!restored.ok) {
-    toast.warning(pageI18n._(msg`Your team has the version they had before`), {
-      description: pageI18n._(
-        msg`The changes you published couldn't be put back as the draft. They're in its History, to restore from there.`
-      ),
-    });
-    return;
-  }
-  toast.success(pageI18n._(msg`Publishing undone`));
-};
-
-/**
- * Undo, from the toast that says it is live: puts back the version the
- * team had before, once the person confirms in a toast of its own when it
- * changed since. Works from the toast alone, after the page was left.
- */
-const undoPublish = async (
-  tools: UndoTools,
-  subject: Subject,
-  back: Back
-): Promise<void> => {
-  const draft = await settled(
-    tools.core,
-    async (session) => await session.drafts.get(subject)
-  );
-  if (!draft.ok) {
-    undoFailed(draft.error);
-    return;
-  }
-  const { revision } = draft.value;
-  if (!hasChanges(draft.value)) {
-    await takeBack(tools, subject, back, revision);
-    return;
-  }
-  toast.warning(pageI18n._(msg`Give your team the version they had before?`), {
-    description: pageI18n._(
-      msg`It changed since you published it. Going back drops those changes, for everyone who builds it.`
-    ),
-    // It stays until it is answered: it asks something.
-    duration: Number.POSITIVE_INFINITY,
-    action: {
-      label: pageI18n._(msg`Drop them and go back`),
-      onAction: () => {
-        void takeBack(tools, subject, back, revision);
-      },
-    },
-  });
-};
-
-/**
  * The version publishing makes live as it is, with nothing live yet and
  * changes over it that change nothing (the first of an App made from a
  * blueprint); none otherwise, when the changes are what is published.
@@ -542,6 +415,8 @@ const versionToPublish = (
   draft: Draft | undefined
 ): number | undefined =>
   draft !== undefined &&
+  // Only an App's: one made from a blueprint has a version never live.
+  draft.subject.kind === "app" &&
   !hasChanges(draft) &&
   live === null &&
   draft.base !== null
@@ -560,8 +435,8 @@ interface Shared {
 
 /**
  * Publishes it: its changes (as `review` read them) or, with none, its
- * first version as it is; `onPublished` and a toast once done, with Undo
- * where the team had a version before; why not otherwise, and `again`
+ * first version as it is; `onPublished` and a toast once done; why not
+ * otherwise, and `again`
  * when it moved, so its changes are read again.
  */
 const usePublishing = (
@@ -586,14 +461,14 @@ const usePublishing = (
     setFailure(undefined);
     const before = live;
     const published = await settled(core, async (session) => {
+      // Its first version as it is: core makes it live, nothing being
+      // live yet and the draft changing nothing over it.
       if (version !== undefined) {
-        const rolled = await session.versions.rollback(
+        const made = await session.drafts.publish(
           subject,
-          version,
-          draft?.revision ?? 0,
-          null
+          draft?.revision ?? 0
         );
-        return rolled.version;
+        return made.version;
       }
       if (review !== undefined) {
         const made = await session.drafts.publish(subject, review.revision);
@@ -612,29 +487,7 @@ const usePublishing = (
     }
     onPublished();
     await router.invalidate({ sync: true });
-    const made = published.value;
-    // Nothing to go back to after a first version: Undo only over one.
-    const back =
-      before === null ||
-      made === null ||
-      made === before ||
-      review === undefined
-        ? undefined
-        : { before, made, revision: review.revision };
-    const tools = { core, router, onDone: onPublished };
-    toast.success(
-      t`${name} is live`,
-      back === undefined
-        ? {}
-        : {
-            action: {
-              label: t`Undo`,
-              onAction: () => {
-                void undoPublish(tools, subject, back);
-              },
-            },
-          }
-    );
+    toast.success(t`${name} is live`);
     return true;
   };
   return {
@@ -889,6 +742,17 @@ const PublishDialog = ({
             {publishable.read?.state === "failed" ? (
               <Alert variant="destructive">
                 <AlertTitle>{publishable.read.text}</AlertTitle>
+                <AlertAction>
+                  <Button
+                    onClick={() => {
+                      publishable.again();
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    {t`Try again`}
+                  </Button>
+                </AlertAction>
               </Alert>
             ) : null}
             {publishable.review === undefined ? null : (

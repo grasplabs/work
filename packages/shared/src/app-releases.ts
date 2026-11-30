@@ -237,6 +237,8 @@ export const versionErrors = defineErrorFamily({
   "version.artifact_corrupt":
     "One of this version's sealed artifacts no longer matches its hash.",
   "version.revoked": "This version was revoked and no longer runs.",
+  "version.content_revoked":
+    "This holds the same code and definition as a version an admin revoked.",
   "version.mismatch":
     "That reference belongs to another version or contract than the one that runs.",
   "version.functions_in_use":

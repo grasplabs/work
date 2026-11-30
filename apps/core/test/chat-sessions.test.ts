@@ -1,6 +1,5 @@
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatUpdate } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -14,6 +13,7 @@ import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
@@ -23,12 +23,14 @@ import {
   readResult,
   says,
   setObjectEnv,
+  transcript,
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
 import { runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { mockIdp } from "./idp.ts";
@@ -95,10 +97,10 @@ const decidingWhile = async (
   await Promise.all([ended, ...decided]);
 };
 
-/** A turn's answer, or the message of the error it was refused with. */
-const outcomeOf = async (turn: Promise<{ answer: string }>): Promise<string> =>
+/** How a turn ended, or the message of the error it was refused with. */
+const outcomeOf = async (turn: Promise<{ outcome: string }>): Promise<string> =>
   await turn.then(
-    ({ answer }) => answer,
+    ({ outcome }) => outcome,
     (error: unknown) => z.object({ message: z.string() }).parse(error).message
   );
 
@@ -130,25 +132,18 @@ const sessionOf = (
   }),
 });
 
-/** The chat's messages as its Workspace keeps them: each role, and how it stopped. */
+/** The chat's messages as its own object keeps them: each role, and how it stopped. */
 const keptOf = async (
   stub: ReturnType<typeof workspace>,
   chatId: string
-): Promise<string[]> =>
-  await runInDurableObject(stub, (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>(
-        "SELECT message FROM chat_messages WHERE chat_id = ? ORDER BY id",
-        chatId
-      )
-      .toArray()
-      .map(({ message }) => {
-        const { role, stopReason } = z
-          .object({ role: z.string(), stopReason: z.string().optional() })
-          .parse(JSON.parse(message));
-        return stopReason === undefined ? role : `${role}:${stopReason}`;
-      })
+): Promise<string[]> => {
+  const kept = await transcript(stub, chatId);
+  return kept.map((message) =>
+    message.role === "assistant"
+      ? `${message.role}:${message.stopReason}`
+      : message.role
   );
+};
 
 /** How many attempts `callObject` makes when the first throws `error`. */
 const attemptsAfter = async (error: Error): Promise<number> => {
@@ -172,6 +167,36 @@ const platformError = (message: string, marks: Record<string, boolean>) =>
   Object.assign(new Error(message), marks);
 
 describe("a chat's ChatSession", () => {
+  it("keeps its own tables beside pi's, and none once erased", async () => {
+    const { id, chat } = await chatOf(`own-tables-${crypto.randomUUID()}`);
+    const chatId = chat.id;
+    const object = chatSession(env, {
+      workspaceId: id,
+      chatId: chatIdSchema.parse(chatId),
+    });
+    // Made as the object first serves its chat.
+    await object.holdsChat();
+    const before = await tablesOf(id, chatId);
+    await object.erase();
+    expect({
+      before: before.toSorted(),
+      after: await tablesOf(id, chatId),
+    }).toStrictEqual({
+      before: [
+        "audit_outbox",
+        "code_runs",
+        "files",
+        "held_app_calls",
+        "messages",
+        "run_sources",
+        "sources",
+        "tool_events",
+        "work",
+      ],
+      after: [],
+    });
+  });
+
   it("takes one question at a time: another turn's is refused before it is taken, and the same turn's joins it", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
@@ -271,6 +296,35 @@ describe("a chat's ChatSession", () => {
     ).resolves.toMatchObject({ outcome: "answered", answer: "Hi again." });
   });
 
+  it("answers an ask asked again while its turn is still being prepared with that turn's answer, the turn taken once", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { id, chat, provider } = await chatOf(userId, says("Once."));
+    const asked = {
+      unattended: false,
+      turnId: crypto.randomUUID(),
+    } as const;
+    // Its asker's way broke as the turn was prepared, and it asks again.
+    const [first, again] = await runInDurableObject(
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      }),
+      async (instance) => {
+        const listed = { title: chat.title, make: null };
+        const question = { text: "Hello?", model };
+        const asking = instance.ask(userId, listed, question, asked);
+        const askedAgain = instance.ask(userId, listed, question, asked);
+        return await Promise.all([asking, askedAgain]);
+      }
+    );
+
+    expect({
+      first: first.answer.answer,
+      again: again.answer.answer,
+      requests: provider.requests.length,
+    }).toStrictEqual({ first: "Once.", again: "Once.", requests: 1 });
+  });
+
   it("keeps a stopped turn's end once, however often the turn is asked again", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
@@ -330,10 +384,8 @@ describe("a chat's ChatSession", () => {
       // The first turn's stop, sent again after the way back broke.
       await session().abort("turn-a");
       second.release();
-      await expect(asked).resolves.toMatchObject({
-        outcome: "answered",
-        answer: "Second.",
-      });
+      const end = await asked;
+      expect(end.answer).toBe("Second.");
     } finally {
       second.release();
     }
@@ -407,11 +459,11 @@ describe("a chat's ChatSession", () => {
     // the thinking's start. How long the turn took to get there is no part
     // of it.
     const shown = Promise.withResolvers<number>();
-    await stub.watch(chat.id, userId, null, async (update: ChatUpdate) => {
+    const object = chatObjectOf(stub, chat.id);
+    await followedChat(object, userId, null, null, (update) => {
       if ((update.partial?.reasoning.text ?? "") !== "") {
         shown.resolve(Date.now());
       }
-      await Promise.resolve();
     });
     const reply = ask("How many days?");
     const since = await shown.promise;
@@ -420,11 +472,10 @@ describe("a chat's ChatSession", () => {
     const held = Date.now() - since;
     thought.resolve(true);
     await reply;
-    const [kept] = await runInDurableObject(stub, (_instance, state) =>
+    const [kept] = await runInDurableObject(object, (_instance, state) =>
       state.storage.sql
         .exec<{ thinking_ms: number | null }>(
-          "SELECT thinking_ms FROM chat_messages WHERE chat_id = ? AND thinking_ms IS NOT NULL",
-          chat.id
+          "SELECT thinking_ms FROM messages WHERE thinking_ms IS NOT NULL"
         )
         .toArray()
     );
@@ -1199,7 +1250,7 @@ describe("a chat's ChatSession", () => {
         () => "refused"
       );
     expect({
-      before: before.length > 0,
+      before: before.some((name) => name.startsWith("pi_")),
       late,
       after: await tablesOf(id, chat.id),
     }).toStrictEqual({ before: true, late: "refused", after: [] });
@@ -1221,7 +1272,7 @@ describe("a chat's ChatSession", () => {
     const before = await Promise.all(
       chats.map(async (chat) => {
         const tables = await tablesOf(id, chat.id);
-        return tables.length > 0;
+        return tables.some((name) => name.startsWith("pi_"));
       })
     );
     const [first] = chats;
@@ -1430,19 +1481,10 @@ describe("a turn a restart cuts off", () => {
       const restore = await setObjectEnv(session(), vars);
       try {
         const end = await session().run(request("turn-a", "Fail?"));
-        const failed = await runInDurableObject(
-          asking.stub,
-          (_instance, state) =>
-            state.storage.sql
-              .exec<{ message: string }>(
-                "SELECT message FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1",
-                asking.chat.id
-              )
-              .one().message
-        );
+        const failed = await transcript(asking.stub, asking.chat.id);
         const answer = z
           .object({ errorMessage: z.string() })
-          .parse(JSON.parse(failed));
+          .parse(failed.at(-1));
         expect({
           outcome: end.outcome,
           requests: provider.requests.length,

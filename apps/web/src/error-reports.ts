@@ -1,4 +1,5 @@
 import {
+  entryBuild,
   errorReportLimits,
   errorReportMaxBytes,
   errorReportPath,
@@ -7,13 +8,11 @@ import type { ErrorReport } from "@grasp-os/shared/error-reports";
 import { messageOf } from "@grasp-os/shared/errors";
 import { requestIdHeader } from "@grasp-os/shared/http";
 
+import { CoreDroppedError } from "./core-dropped-error.ts";
 import { CoreTimeoutError } from "./core.ts";
 
-/** The build this page runs, set when it was built. */
-const build = import.meta.env.VITE_GRASP_BUILD.slice(
-  0,
-  errorReportLimits.build
-);
+/** The build this page runs (`entryBuild`), once `reportUncaughtErrors` is told it. */
+let build = "unknown";
 
 /**
  * How each browser says a page's own script file couldn't be fetched
@@ -31,8 +30,9 @@ export const isFileGone = (error: unknown): boolean =>
  * Whether `error` is a fault of the page's own, worth core's logs: not an
  * answer core gave (any error with a code, where an unplanned one is in
  * core's logs already under its request ID), not core being out of
- * reach, which the page says to the person and isn't a fault, and not a
- * file a new release took away, which loading Grasp anew mends.
+ * reach or the connection to it dropping under a call (the platform ends
+ * it at times), which the page says to the person and isn't a fault, and
+ * not a file a new release took away, which loading Grasp anew mends.
  */
 export const isPageFault = (error: unknown): boolean => {
   const coded =
@@ -40,7 +40,12 @@ export const isPageFault = (error: unknown): boolean => {
     error !== null &&
     "code" in error &&
     typeof error.code === "string";
-  return !(coded || error instanceof CoreTimeoutError || isFileGone(error));
+  return !(
+    coded ||
+    error instanceof CoreTimeoutError ||
+    error instanceof CoreDroppedError ||
+    isFileGone(error)
+  );
 };
 
 /**
@@ -164,10 +169,15 @@ export const reportError = async (
 /**
  * Reports what the page throws and never catches, and promises that
  * reject with nobody to handle them. `route` says which route's pattern
- * the page is on when one comes.
+ * the page is on when one comes; `entry` is the URL of the page's entry
+ * module (its `import.meta.url`), whose file names the build.
  */
-export const reportUncaughtErrors = (route: () => string | undefined): void => {
+export const reportUncaughtErrors = (
+  route: () => string | undefined,
+  entry: string
+): void => {
   routeNow = () => route() ?? "unknown";
+  build = entryBuild(entry);
   window.addEventListener("error", (event) => {
     // A resource that failed to load has no error: not a fault of code.
     if (event.error !== undefined && event.error !== null) {

@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { memberErrors } from "@grasp-os/shared/members";
 import type {
   Guest,
@@ -72,6 +71,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useId, useState, useSyncExternalStore } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PersonCell } from "../frame/person-cell.tsx";
@@ -246,7 +246,7 @@ const MemberActions = ({
       }, refresh);
     } catch (error) {
       // Core's reason, with its reference to quote; the item says it failed.
-      toast.error(failureText(error));
+      toast.error(changeFailureText(error));
       throw error;
     }
     toast.success(t`${name} is signed out everywhere.`);
@@ -267,7 +267,7 @@ const MemberActions = ({
       // Removed, with some connections still to disconnect: the row goes
       // all the same, and the toast says why.
       // Core's reason, with its reference to quote, either way.
-      toast.error(failureText(error));
+      toast.error(changeFailureText(error));
       if (memberErrors.codeOf(error) !== "member.connections_pending") {
         await refresh();
         throw error;

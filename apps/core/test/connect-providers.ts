@@ -26,7 +26,7 @@ import {
   outsideApiSlowMs,
 } from "../../connect/test/outside-api-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
-import { aiProvidersFake } from "./ai-providers-fake.ts";
+import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
 import { botConnectorFake } from "./bot-connector-fake.ts";
 import { composioApiScript, composioLogoScript } from "./composio-api.ts";
 import { driveSyncControlUrl, driveSyncFake } from "./drive-sync-fake.ts";
@@ -41,13 +41,14 @@ import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
 
 /**
- * Grasp's own keys at OpenAI, Anthropic and Mistral, for platform
+ * Grasp's own keys at OpenAI, Anthropic, Mistral and ElevenLabs, for platform
  * features, as set on connect in the tests; none for the other providers,
  * which aren't offered for them.
  */
 export const platformOpenAiKey = "test-platform-openai-key-0001";
 export const platformAnthropicKey = "test-platform-anthropic-key-0001";
 export const platformMistralKey = "test-platform-mistral-key-0001";
+export const platformElevenLabsKey = "test-platform-elevenlabs-key-0001";
 
 /**
  * The vendors that answer from their connectors' recorded answers
@@ -389,6 +390,14 @@ export const botConnectorFailOnceUrl =
 
 /** Where tests read the paths the fake npm registry was asked for, in order. */
 export const npmAskedUrl = "https://npm-control.test/asked";
+
+/**
+ * Where tests read what reached the internet behind connect that no fake
+ * here serves, in order, each as its method and URL: a host none answers
+ * for, and a model provider's request with a key no test planned or
+ * bridged (test/network-guard.ts).
+ */
+export const unplannedUrl = "https://providers-control.test/unplanned";
 
 /** The tokens the fake issues for `subject`, to look for where they mustn't be. */
 export const tokensFor = (subject: string): string[] => [
@@ -803,10 +812,22 @@ const documentsGraph = (url) => {
 };
 const osv = (${osvFake.toString()})();
 const aiProviders = (${aiProvidersFake.toString()})();
+/** What no fake here served, in order (\`unplannedUrl\`). */
+const unplanned = [];
 
-export default {
+const handler = {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.href === ${JSON.stringify(unplannedUrl)}) {
+      return Response.json(unplanned);
+    }
+    const answered = await handler.served(request, env, url);
+    if (answered.headers.has(${JSON.stringify(unplannedHeader)})) {
+      unplanned.push(request.method + " " + url.href);
+    }
+    return answered;
+  },
+  async served(request, env, url) {
     // Linear's MCP server, run in Node (test/linear-service.ts), at a
     // public address as its names resolve.
     if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}].includes(url.href)) {
@@ -1221,7 +1242,10 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (request.method !== "POST" || url.hostname !== "login.microsoftonline.com") {
-      return new Response("Not found", { status: 404 });
+      return new Response("Not found", {
+        status: 404,
+        headers: { ${JSON.stringify(unplannedHeader)}: "1" },
+      });
     }
     const form = new URLSearchParams(await request.text());
     // The directory's app renewing its tokens, as Entra does: granted what
@@ -1294,4 +1318,5 @@ export default {
     });
   },
 };
+export default handler;
 `;

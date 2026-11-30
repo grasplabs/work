@@ -3,7 +3,6 @@ import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows, generatedPaths } from "@grasp-os/runtime/host";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -12,7 +11,7 @@ import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind, appFor, versionFiles } from "../src/apps.ts";
+import { appFor, versionFiles } from "../src/apps.ts";
 import type { SourceRef } from "../src/brain-next.ts";
 import {
   answerDecision,
@@ -25,14 +24,13 @@ import {
   withheldAskText,
 } from "../src/decisions/decisions.ts";
 import { withDraftReferences } from "../src/draft-references.ts";
-import { appHost, inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { withPageReferences } from "../src/page-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { rollback } from "../src/publish.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import {
   publishCatalogContract,
@@ -58,6 +56,7 @@ import {
   queryCall,
   startCommand,
 } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import {
   resumed,
   runInstance,
@@ -281,7 +280,7 @@ const publishedUnbound = async (fixture: Fixture): Promise<void> => {
     fixture.app,
     files()
   );
-  await rollback(env, appKind, fixture.owner, fixture.app, version);
+  await makeLive(env, fixture.owner, fixture.app, version);
 };
 
 /** An App bound, as `review`, to a workflow version waiting for a page's event. */
@@ -478,7 +477,7 @@ const answerOf = (result: FunctionResult): unknown =>
 const decisionInbox = async (looped = false) => {
   const { fixture, workflowId } = await boundApp(looped);
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   const [reviewer, starter, outsider] = await Promise.all([
     person("admin"),
     person("admin"),
@@ -504,13 +503,11 @@ const decisionInbox = async (looped = false) => {
     at: number,
     {
       step = "ask:task",
-      restricted = false,
       version = 1,
       input = { amount: 5 },
       principal = starter.userId,
     }: {
       step?: string;
-      restricted?: boolean;
       version?: number;
       input?: unknown;
       /** Whom it acts for: the starter, unless the test says otherwise. */
@@ -533,16 +530,8 @@ const decisionInbox = async (looped = false) => {
         at
       ),
       env.DB.prepare(
-        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, restricted, created_at) VALUES (?, ?, ?, ?, 'b', ?, 'running', ?, ?)"
-      ).bind(
-        runId,
-        workflowId,
-        version,
-        manifestHash,
-        principal,
-        restricted ? 1 : 0,
-        at
-      ),
+        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, ?, ?, 'b', ?, 'running', ?)"
+      ).bind(runId, workflowId, version, manifestHash, principal, at),
       env.DB.prepare(
         "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, ?, 'role:admin', 'Approve this invoice?', 'open', ?, ?, ?)"
       ).bind(
@@ -628,8 +617,7 @@ const startedFromChat = async (
   const workspaceId = personalWorkspaceId(personId);
   const chat = await workspace(env, workspaceId).createChat(
     "Questions",
-    personId,
-    agentId
+    personId
   );
   await env.DB.prepare(
     "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, ?, ?, ?, ?, ?)"
@@ -1264,13 +1252,10 @@ describe(
       });
     });
 
-    it("leave out a restricted run's decisions unless the App is restricted, and ask removed members and staff nothing", async () => {
+    it("ask removed members and staff nothing", async () => {
       const { fixture, opened, reviewer, runAsking, ask } =
         await decisionInbox();
       const open = await runAsking(fixture.app, opened);
-      const restricted = await runAsking(fixture.app, opened + 1000, {
-        restricted: true,
-      });
       const listed = async (who: typeof reviewer) => {
         const page = await ask(who, "decisions", { pagination: {} });
         return (
@@ -1294,14 +1279,11 @@ describe(
       )
         .bind(fixture.app, staff.userId, fixture.owner.userId, Date.now())
         .run();
-      const unrestricted = {
+      const before = {
         listed: await listed(reviewer),
-        restrictedDetail: await detail(reviewer, restricted),
         staffListed: await listed(staff),
         staffDetail: await detail(staff, open),
       };
-      await appHost(env, appIdSchema.parse(fixture.app)).restrict();
-      const whileRestricted = await listed(reviewer);
       // The reviewer, removed from the organization: asked nothing more.
       const removed = await env.DB.prepare(
         "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
@@ -1310,17 +1292,14 @@ describe(
         .run();
 
       expect({
-        ...unrestricted,
-        whileRestricted,
+        ...before,
         removedWritten: removed.success,
         removedListed: await listed(reviewer),
         removedDetail: await detail(reviewer, open),
       }).toStrictEqual({
         listed: [open.decisionId],
-        restrictedDetail: "workflow.decision_unavailable",
         staffListed: [],
         staffDetail: "workflow.decision_unavailable",
-        whileRestricted: [open.decisionId, restricted.decisionId],
         removedWritten: true,
         removedListed: [],
         removedDetail: "workflow.decision_unavailable",
@@ -1328,15 +1307,13 @@ describe(
     });
 
     it("answer an independent run's decision from the App's page once, after the page's confirmation, and refuse every decision the App may not answer alike", async () => {
-      const { fixture, opened, reviewer, outsider, runAsking, ask } =
+      const { fixture, opened, reviewer, outsider, runAsking } =
         await decisionInbox();
       const { app } = fixture;
       // The page's App, at the release its frame runs.
       const page = { app, version: 1 };
       const asked = await runAsking(app, opened);
-      const restricted = await runAsking(app, opened + 1000, {
-        restricted: true,
-      });
+      const other = await runAsking(app, opened + 1000);
       const elsewhere = await runAsking(`other-${unique()}`, opened + 2000);
       const answer = { approved: true, payload: { comment: "Looks right" } };
       const review = async (
@@ -1355,11 +1332,10 @@ describe(
             )
         );
       const refusals = {
-        restricted: await review(reviewer, restricted),
         elsewhere: await review(reviewer, elsewhere),
         // Its ID with another run of the App's: never the decision's.
         mismatched: await review(reviewer, {
-          runId: restricted.runId,
+          runId: other.runId,
           decisionId: asked.decisionId,
         }),
         outsider: await review(outsider, asked),
@@ -1439,24 +1415,9 @@ describe(
       )
         .bind(asked.decisionId)
         .first();
-      // The App no longer binds the workflow: its runs' decisions aren't
-      // its pages' to answer.
-      const later = await runAsking(app, opened + 3000);
-      // Once the App reads restricted data, a run it started before stays
-      // unrestricted: an answer its page composes may carry what it read.
-      await appHost(env, appIdSchema.parse(app)).restrict();
-      const afterRestricting = {
-        answer: await review(reviewer, later),
-        listed: await ask(reviewer, "decisions", {
-          runId: later.runId,
-          pagination: {},
-        }),
-      };
-      // A run as restricted as the App is now: its page may answer it,
-      // until the App no longer binds the workflow.
-      const matching = await runAsking(app, opened + 4000, {
-        restricted: true,
-      });
+      // Another run's: its page may answer it, until the App no longer
+      // binds the workflow.
+      const matching = await runAsking(app, opened + 4000);
       const beforeUnbinding = await review(reviewer, matching);
       await publishedUnbound(fixture);
 
@@ -1468,11 +1429,9 @@ describe(
         changed,
         stored,
         answeredBy: answeredEvent?.detail,
-        afterRestricting,
         beforeUnbinding,
         unbound: await review(reviewer, matching),
       }).toMatchObject({
-        restricted: "decision.not_found",
         elsewhere: "decision.not_found",
         mismatched: "decision.not_found",
         outsider: "decision.forbidden",
@@ -1487,13 +1446,6 @@ describe(
         },
         // Which App's page answered: an independent run names none.
         answeredBy: { via: "page", app },
-        afterRestricting: {
-          answer: "decision.not_found",
-          // Still shown to the reviewer, as one their page can't answer.
-          listed: {
-            items: [{ wait: { id: later.decisionId, canRespond: false } }],
-          },
-        },
         beforeUnbinding: "answered",
         unbound: "decision.not_found",
       });
@@ -1752,22 +1704,14 @@ describe(
         DB: endsRunAfterAdmission(env.DB, endingRun.runId),
       };
       const ending = await watched(reviewer, endingRun.runId, racing);
-      // Read before restricting the App, which refuses these on its own.
       const stopped = {
         answered: await watched(reviewer, answeredRun.runId),
         closed: await watched(reviewer, closedRun.runId),
         reassigned: await watched(reviewer, reassignedRun.runId),
       };
-      // The App in restricted mode: the run, unrestricted, isn't its
-      // page's to answer, so not the reviewer's to watch.
-      const unrestrictedBefore = await watched(reviewer, asked.runId);
-      await appHost(env, appIdSchema.parse(app)).restrict();
 
       expect({
         ...before,
-        unrestrictedBefore:
-          unrestrictedBefore === null ? null : typeof unrestrictedBefore,
-        afterRestricting: await watched(reviewer, asked.runId),
         ...stopped,
         ending,
       }).toStrictEqual({
@@ -1801,8 +1745,6 @@ describe(
         outsider: null,
         staff: null,
         cancel: "workflow.run_unavailable",
-        unrestrictedBefore: "object",
-        afterRestricting: null,
         ending: null,
         answered: null,
         closed: null,
@@ -1821,7 +1763,7 @@ describe(
         reviewed: { version: 1 },
       });
       const release = await seal(fixture);
-      await rollback(env, appKind, owner, app, 1);
+      await makeLive(env, owner, app, 1);
       const asked = await requestPermission(
         env,
         owner,
@@ -2007,7 +1949,7 @@ describe(
       ).resolves.toBe("answered");
     });
 
-    it("say a run's decision wait is answerable only by whom it asks, never staff, and only where the run's restricted mode is the App's", async () => {
+    it("say a run's decision wait is answerable only by whom it asks, never staff", async () => {
       const { fixture, opened, reviewer, starter, outsider, runAsking } =
         await decisionInbox();
       const asked = await runAsking(fixture.app, opened);
@@ -2041,24 +1983,16 @@ describe(
       const shown = {
         reviewer: await respond({
           userId: reviewer.userId,
-          sameRestriction: true,
         }),
         starter: await respond({
           userId: starter.userId,
-          sameRestriction: true,
         }),
         outsider: await respond({
           userId: outsider.userId,
-          sameRestriction: true,
         }),
         staff: await respond({
           userId: reviewer.userId,
           staff: true,
-          sameRestriction: true,
-        }),
-        otherRestriction: await respond({
-          userId: reviewer.userId,
-          sameRestriction: false,
         }),
       };
       await env.DB.prepare(
@@ -2071,14 +2005,12 @@ describe(
         ...shown,
         answered: await respond({
           userId: reviewer.userId,
-          sameRestriction: true,
         }),
       }).toStrictEqual({
         reviewer: [true, undefined],
         starter: [false, undefined],
         outsider: [false, undefined],
         staff: [false, undefined],
-        otherRestriction: [false, undefined],
         answered: [false, undefined],
       });
     });

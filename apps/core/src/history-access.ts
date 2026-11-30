@@ -29,6 +29,7 @@ import { audienceOf } from "./chat-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
+import { refusedOr } from "./refused.ts";
 import {
   readsWithoutGrant,
   sharedFor,
@@ -42,7 +43,7 @@ import {
 // it read of the Brain (below). Before every model request the chat asks
 // which of those its agent may still read for its person, as a read made
 // now would be decided, and withholds the results of every run that read
-// one it may not (`withheld` in chat-agent.ts, then `rebase`): a person
+// one it may not (`withheld` in chat-agent.ts, then `withhold`): a person
 // who left a team or an App, an agent whose grant was revoked (the one a
 // connection call was made under, whatever other grant on that connection
 // stays), an App deleted. A source no check here names (one an earlier
@@ -786,14 +787,12 @@ const readableApps = async (
       if (!granted) {
         return [];
       }
-      try {
-        // Refused as a read would be: no such App, no role, or a shared
-        // App whose sources the person can't read.
+      // Refused as a read would be: no such App, no role, or a shared App
+      // whose sources the person can't read. A failure throws.
+      return await refusedOr(async () => {
         await appFor(env, person, appId, role);
         return [source];
-      } catch {
-        return [];
-      }
+      }, []);
     })
   );
   return readable.flat();
@@ -824,8 +823,8 @@ const obsoleteBrainGrantPin = "brain-grant";
  * Anything else, an unknown source or a bare connection included, is
  * not. With why the chat's audience cuts what a recall as the company
  * handed over, when it holds any (`audience`). Throws what the reads
- * throw (a person who left, a database away): the caller withholds
- * everything then.
+ * throw (a person who left, a database away): the caller refuses then
+ * (`agent.history_unchecked`).
  */
 export const readableSources = async (
   env: Env,

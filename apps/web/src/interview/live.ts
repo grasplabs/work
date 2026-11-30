@@ -1,0 +1,788 @@
+import type { PartialOptions, VoiceConversation } from "@elevenlabs/client";
+import {
+  interviewLimits,
+  interviewPhases,
+} from "@grasp-os/shared/interview-links";
+import type { InterviewPhase } from "@grasp-os/shared/interview-turn";
+import { partFunction } from "@grasp-os/shared/interview-voice";
+import type {
+  InterviewVoiceRequest,
+  VoiceLine,
+  VoiceSessionJoin,
+} from "@grasp-os/shared/interview-voice";
+
+import { closeVoice, isRefused, openVoice } from "./api.ts";
+import type { Refused } from "./api.ts";
+
+// The interview held as one live conversation with Grasp's ElevenLabs
+// agent (core's onboarding/voice.ts), as core opens it. ElevenLabs's own
+// SDK takes the microphone and plays Stephen's voice; ElevenLabs listens,
+// Stephen answers there, and they can talk over him. What the conversation
+// tells is handed to the loop (loop.ts) as it happens: their words and his
+// as they are heard and said, what he is doing, and the part he goes to.
+//
+// Whoever can't or won't talk types to the same agent, in a conversation
+// without sound (`textOnly`): no microphone is asked for, nothing is
+// played, and his answers come as text. The agent must allow that
+// override in its dashboard, or ElevenLabs refuses the conversation.
+//
+// The page starts the conversation with the token core asked for on
+// Grasp's key, and tells the agent who it talks with as context: its
+// prompt and first line are its own. What was said core can't read there:
+// the page sends it with each answer (`said`).
+//
+// Nothing said leaves the page but to ElevenLabs and core. The SDK and the
+// audio transport it brings are loaded when a conversation begins, never
+// with the page: they are large, and only a talk needs them.
+
+/** What the session says Stephen is doing. */
+export type LiveDoing =
+  | "initializing"
+  | "idle"
+  | "listening"
+  | "thinking"
+  | "speaking";
+
+/** A stretch of the conversation as it is heard: all its words so far. */
+export interface LiveSegment {
+  id: string;
+  from: "person" | "stephen";
+  text: string;
+  /** No more of it comes. */
+  final: boolean;
+}
+
+/** What the session tells, as it happens. */
+export interface LiveHandlers {
+  segment: (segment: LiveSegment) => void;
+  doing: (doing: LiveDoing) => void;
+  /** Stephen goes to another part of the interview (`partFunction`). */
+  part: (part: InterviewPhase) => void;
+  /** It ended without the page closing it: dropped, or it broke off. */
+  ended: () => void;
+  /** Stephen ended it himself after his summary and goodbye: the interview is through. */
+  finished: () => void;
+  /**
+   * Stephen heard it isn't the person the link is for, said so, and the
+   * conversation ended (`notThemFunction`): nothing of it is theirs to keep.
+   */
+  notThem: () => void;
+  /**
+   * They want to stop for now (ill, called away, had enough): Stephen asked
+   * whether they are sure, heard yes, said they can carry on any time with
+   * the same link, and the conversation ended (`stopFunction`). What was
+   * said is theirs and kept; the interview waits, paused.
+   */
+  stopped: () => void;
+  /**
+   * They asked to type from now on, and Stephen said he'd go on in writing (`typeFunction`): the
+   * page goes on typed, once his line is said.
+   */
+  typeInstead: () => void;
+  /**
+   * It began, but Stephen never said his first line: the provider refused
+   * part of it, or said nothing in time. The session is closed already.
+   */
+  failed: () => void;
+}
+
+/** A conversation the page is in. */
+export interface Live {
+  /** What core is sent back with each answer and the close. */
+  pass: string;
+  /** Held without sound: they type, and his answers come as text. */
+  textOnly: boolean;
+  /** The conversation as the page heard it, for core to write down from. */
+  said: () => VoiceLine[];
+  /** Hands what they typed to Stephen in the conversation, as their turn. */
+  type: (text: string) => void;
+  /** They are typing: he waits for it, and doesn't ask whether they are still there. */
+  typing: () => void;
+  /** Tells him something mid-conversation, as context, not as their words: time is up. */
+  nudge: (note: string) => void;
+  setMuted: (muted: boolean) => Promise<void>;
+  /**
+   * Stops his voice here at once, or lets it be heard again: what is
+   * said in the room goes on, but nothing of it is played.
+   */
+  hush: (hushed: boolean) => void;
+  /**
+   * Their words as our own ear's live line sends them while they talk: no longer shown (the
+   * agent's own words for their turn are), only taken as a sign they are still talking.
+   */
+  overheard: (text: string, settled: boolean) => void;
+  /** How loud he is and how loud they are, 0 to 1, as the conversation hears it now. */
+  levels: () => { his: number; theirs: number };
+  /** Ends the conversation; again does nothing. */
+  close: () => Promise<void>;
+}
+
+const isPhase = (value: unknown): value is InterviewPhase =>
+  interviewPhases.some((phase) => phase === value);
+
+/**
+ * How long his first line may take to come once the conversation began,
+ * in ms: past it, the conversation counts as failed.
+ */
+const firstLineMs = 10_000;
+
+/** What a client tool answers ElevenLabs: that the page took it. */
+const tookIt = "ok";
+
+/**
+ * The agent's client tool for whoever isn't the person the link is for:
+ * it calls it, says it can't go on with them, and ends the call.
+ */
+export const notThemFunction = "not_the_person";
+/**
+ * The agent's client tool for someone who wants to stop for now: once they
+ * said yes to "are you sure?", it calls it, says goodbye for now, and the
+ * call ends.
+ */
+export const stopFunction = "stop_for_now";
+/**
+ * The agent's client tool for someone who asks to type from now on: it calls it as it says it
+ * goes on in writing, and the page goes on typed once that line is said.
+ */
+export const typeFunction = "type_instead";
+/**
+ * Asking out loud to type instead, in the languages of the interview: a wish ("I want", "ik wil",
+ * "lieber") with typing or writing in the same sentence, or typing "instead". The page's own ear for
+ * it, beside the agent's tool, so a spoken "I wanna type instead" always switches (Ruben,
+ * 2026-11-30).
+ */
+const typeAsks = [
+  // "I wanna type", "let me type", "can I just type", "I'd rather type": type as what they'd do.
+  /\b(?:wanna|want to|like to|prefer to|let me|can i|could i|may i|rather|i'll|i will|go on and)\s+(?:just\s+)?type\b/iu,
+  /\btype (?:it )?(?:instead|from now on)\b/iu,
+  /\b(?:want|wanna|like|prefer|rather|let me|can i|switch to|go to)\b.*\btyping\b/iu,
+  /\b(?:wil|wilde|liever|mag ik|kan ik|zou|laat me)\b.*\b(?:typen|tikken)\b/iu,
+  /\b(?:möchte|will|lieber|kann ich|darf ich|lass mich)\b.*\btippen\b/iu,
+  /\b(?:quiero|prefiero|preferiría|puedo|déjame)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
+  /\b(?:veux|voudrais|préfère|préférerais|peux|laissez-moi)\b.*\btaper\b/iu,
+];
+
+/** Whether what they said asks to type instead of talk. */
+export const asksToType = (said: string): boolean =>
+  typeAsks.some((ask) => ask.test(said));
+
+/** However his line goes, how long after the call the page goes on typed, at most, in ms. */
+const typeAtMostMs = 6000;
+/**
+ * Their turns that held no words in a row, after which the page ends the
+ * conversation as stopped for now: Stephen asking "are you there?" without
+ * end only spends the voice (Ruben). They carry on from the paused screen.
+ */
+const quietTurnsMost = 3;
+/** However the turns go, how long without a word or a key from them before it ends the same way, in ms. */
+const quietMostMs = 150_000;
+/** A turn the agent heard as theirs that holds no words: silence, or its "...". */
+const isQuiet = (message: string): boolean => /^[\s.…]*$/u.test(message);
+/** How long the agent must stay quiet before his turn counts as over, in ms: his breaths mid-sentence are shorter. */
+const turnEndsMs = 700;
+/** A summary of his, seen without `part("readback")`: at least this long, after at least these many turns of theirs. */
+const summaryLineChars = 200;
+const summaryAfterTurns = 1;
+
+/** After his last line to them, how long until the page ends it if the agent hasn't, in ms. */
+const notThemAfterMs = 1500;
+/** Typed, how long his last line is given to be read before the page ends it: per character, and at most. */
+const readMsPerChar = 40;
+const readMostMs = 8000;
+/** However it goes, how long after he knew until it is ended, in ms. */
+const notThemAtMostMs = 20_000;
+
+/** What starts a conversation with the agent: the SDK's own, loaded once it is needed (`loadAgentSdk`). */
+export type StartAgent = (
+  options: PartialOptions
+) => Promise<
+  Pick<
+    VoiceConversation,
+    | "sendContextualUpdate"
+    | "sendUserMessage"
+    | "sendUserActivity"
+    | "setMicMuted"
+    | "setVolume"
+    | "getInputVolume"
+    | "getOutputVolume"
+    | "endSession"
+  >
+>;
+
+/** Where ElevenLabs holds a conversation whose token was asked at its EU residency host. */
+const euResidency = {
+  origin: "wss://api.eu.residency.elevenlabs.io",
+  livekitUrl: "wss://livekit.rtc.eu.residency.elevenlabs.io",
+} as const;
+
+/**
+ * The SDK, over WebRTC, with its audio worklets served from this site: the
+ * page's policy lets scripts come from nowhere else, and refuses them
+ * inline.
+ */
+const loadSdkOnce = async (): Promise<StartAgent> => {
+  const [{ Conversation }, raw, concat] = await Promise.all([
+    import("@elevenlabs/client"),
+    import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+    import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+  ]);
+  return async (options) =>
+    await Conversation.startSession({
+      ...options,
+      workletPaths: {
+        rawAudioProcessor: raw.default,
+        audioConcatProcessor: concat.default,
+      },
+    });
+};
+
+let sdkLoading: Promise<StartAgent> | null = null;
+const loadAgentSdk = async (): Promise<StartAgent> => {
+  sdkLoading ??= loadSdkOnce();
+  return await sdkLoading;
+};
+
+/** Fetches the SDK ahead, while the guide plays: the conversation then opens without waiting for its code. */
+export const warmAgent = (): void => {
+  void (async () => {
+    try {
+      await loadAgentSdk();
+    } catch {
+      // Fetched again when the conversation opens.
+      sdkLoading = null;
+    }
+  })();
+};
+
+/**
+ * Joins the conversation core opened with the agent, started by `start`;
+ * null when it can't be. With `textOnly`, without sound: they type.
+ */
+/**
+ * How the page opens the agent's conversation: its dynamic variables (his
+ * `{{opening}}`, their name), and a note told after the conversation
+ * before, on a resume.
+ */
+export interface AgentOpening {
+  variables: Record<string, string>;
+  note: string | null;
+}
+const noOpening: AgentOpening = { variables: {}, note: null };
+
+export const joinAgent = async (
+  join: VoiceSessionJoin,
+  on: LiveHandlers,
+  textOnly: boolean,
+  start?: StartAgent,
+  opening: AgentOpening = noOpening
+): Promise<Live | null> => {
+  let closed = false;
+  /** The conversation as heard here: what core writes down from. */
+  const said: VoiceLine[] = [];
+  /** Their stretch being heard now, and how many came before. */
+  let theirs = 0;
+  let hisCount = 0;
+  /** What they typed last, not yet heard back from the agent, if it echoes it. */
+  let typed: string | null = null;
+  /** Whether his first line came. */
+  let begun = false;
+  /** Whether he went on to sum it up (`part("readback")`): only after that is his hang-up the end. */
+  let summing = false;
+  /**
+   * Where a summary of his stands without that call: a long line of his, well into the
+   * conversation, ending in a question (whether it is right), as their turns stood then. The agent
+   * sometimes sums up, hears their yes and says goodbye without calling `part` (a simulated
+   * interview, 2026-11-28): answered, his hang-up is the end too.
+   */
+  let summaryAt: number | null = null;
+  /** Their turns so far in this conversation, typed or said: the summary is seen against them. */
+  let turns = 0;
+  /** Ends a conversation his first line never came in: set once it began. */
+  let fail: ((why: string) => void) | null = null;
+  /**
+   * The agent's own words for their turn so far, while they talk (its `tentative_user_transcript`):
+   * the same ear that writes their turn down, so the same quality. Our own live ear's words are no
+   * longer shown: they came quicker but read badly next to the words kept a moment later (Ruben,
+   * 2026-11-28: "genuinely bad" while talking, "very good" once saved). Our ear still tells the
+   * agent they are talking, so it waits for them (loop.ts `overhearLive`).
+   */
+  let tentative = "";
+  /** Their turn's words so far, over the box, as the agent hears them. */
+  const showOverheard = (): void => {
+    on.segment({
+      id: `you-${theirs}`,
+      from: "person",
+      text: tentative,
+      final: false,
+    });
+  };
+  /** The agent took their turn up: its words for it are the turn's now. */
+  const takeUpOverheard = (): void => {
+    tentative = "";
+  };
+  const keep = (line: VoiceLine): void => {
+    said.push({
+      from: line.from,
+      text: line.text.slice(0, interviewLimits.line),
+      ...(line.typed === true ? { typed: true as const } : {}),
+    });
+    if (said.length > interviewLimits.lines) {
+      said.splice(0, said.length - interviewLimits.lines);
+    }
+  };
+  /**
+   * How he is ending it himself, once he said his last line: it isn't them, or they stop for
+   * now. It ends then, and the page says why.
+   */
+  let ending: "notThem" | "stopped" | null = null;
+  /** They asked to type from now on: once his line is said, the page goes on typed. */
+  let toType: number | undefined;
+  let typeAsked = false;
+  const goTyped = (): void => {
+    window.clearTimeout(toType);
+    if (typeAsked && !closed) {
+      typeAsked = false;
+      on.typeInstead();
+    }
+  };
+  let endNotThem: (() => void) | null = null;
+  let notThemTimer: number | undefined;
+  /** Their turns without words in a row, and when they last said or typed anything. */
+  let quietTurns = 0;
+  let heardAt = performance.now();
+  let quietWatch: number | undefined;
+  const heardThem = (): void => {
+    quietTurns = 0;
+    heardAt = performance.now();
+  };
+  /** Nobody answers: it ends now, as stopped for now, whatever he is saying. */
+  const stopQuiet = (): void => {
+    if (closed) {
+      return;
+    }
+    ending = "stopped";
+    endNotThem?.();
+  };
+  const endAs = (how: "notThem" | "stopped"): void => {
+    if (how === "stopped") {
+      on.stopped();
+    } else {
+      on.notThem();
+    }
+  };
+  /** His turn ends once the agent has been quiet this long, not at each breath. */
+  let listeningSoon: number | undefined;
+  try {
+    const startSession = start ?? (await loadAgentSdk());
+    const conversation = await startSession({
+      // Spoken, over WebRTC with a token; typed, over a WebSocket with a signed address, which
+      // ElevenLabs's text-only conversations need: over WebRTC, without a microphone published,
+      // the agent answered his first line and then nothing, and hung up some 20 s in.
+      ...("signedUrl" in join
+        ? { signedUrl: join.signedUrl, connectionType: "websocket" as const }
+        : {
+            conversationToken: join.conversationToken,
+            connectionType: "webrtc" as const,
+            // The token is of the host core asked it at: joined in the EU, the audio stays there.
+            ...(join.location === "eu-residency" ? euResidency : {}),
+          }),
+      // Without sound the SDK asks for no microphone, and the agent sends text alone.
+      textOnly,
+      // The agent's own prompt stands; its first line too, but on a resume. Who they are comes as context.
+      stripAudioTags: true,
+      // Not overrides, which the agent refuses: slots its own first line ({{opening}}) and prompt
+      // leave open, each with its placeholder there. What core knows, then what the page knows.
+      dynamicVariables: { ...join.variables, ...opening.variables },
+      clientTools: {
+        // He goes to another part: the page follows; the notes hear of it from the page.
+        [partFunction]: (parameters: unknown) => {
+          const part =
+            typeof parameters === "object" &&
+            parameters !== null &&
+            "part" in parameters
+              ? parameters.part
+              : null;
+          if (!closed && isPhase(part)) {
+            summing ||= part === "readback";
+            on.part(part);
+          }
+          return tookIt;
+        },
+        // Not the person the link is for: he says so, and it ends, never as a failure.
+        [notThemFunction]: () => {
+          if (!closed && ending === null) {
+            ending = "notThem";
+            // Typed, his last line comes whole and is soon read: no voice to wait out.
+            notThemTimer = window.setTimeout(
+              () => {
+                endNotThem?.();
+              },
+              textOnly ? readMostMs : notThemAtMostMs
+            );
+          }
+          return tookIt;
+        },
+        // They want to type from now on: once he said so, the page goes on typed.
+        [typeFunction]: () => {
+          if (!closed && !textOnly && ending === null && !typeAsked) {
+            typeAsked = true;
+            toType = window.setTimeout(goTyped, typeAtMostMs);
+          }
+          return tookIt;
+        },
+        // They want to stop for now, and said yes when he asked: his goodbye, then it ends, paused.
+        [stopFunction]: () => {
+          if (!closed && ending === null) {
+            ending = "stopped";
+            // Typed, his last line comes whole and is soon read: no voice to wait out.
+            notThemTimer = window.setTimeout(
+              () => {
+                endNotThem?.();
+              },
+              textOnly ? readMostMs : notThemAtMostMs
+            );
+          }
+          return tookIt;
+        },
+      },
+      onStatusChange: ({ status }) => {
+        if (!closed && status === "connecting") {
+          on.doing("initializing");
+        }
+      },
+      onModeChange: ({ mode }) => {
+        window.clearTimeout(listeningSoon);
+        if (closed || mode === "speaking") {
+          // Without sound he never speaks: what he does follows his lines (`onMessage`).
+          if (!closed && !textOnly) {
+            on.doing("speaking");
+          }
+          return;
+        }
+        // A breath in the middle of what he says isn't the end of his turn: only a silence
+        // that lasts is (the owner's ask, 2026-11-27).
+        listeningSoon = window.setTimeout(() => {
+          if (closed) {
+            return;
+          }
+          if (!textOnly) {
+            on.doing("listening");
+          }
+          // He said he goes on in writing: now it does.
+          goTyped();
+          // His last line to whoever isn't them is said: if the agent doesn't end it, the page does.
+          if (ending !== null) {
+            window.clearTimeout(notThemTimer);
+            notThemTimer = window.setTimeout(() => {
+              endNotThem?.();
+            }, notThemAfterMs);
+          }
+        }, turnEndsMs);
+      },
+      onIncomingEvent: (event: unknown) => {
+        // Their words as they are heard, before the agent settles on them.
+        if (
+          closed ||
+          typeof event !== "object" ||
+          event === null ||
+          !("type" in event) ||
+          event.type !== "tentative_user_transcript" ||
+          !("tentative_user_transcription_event" in event)
+        ) {
+          return;
+        }
+        const heard = event.tentative_user_transcription_event;
+        const text =
+          typeof heard === "object" &&
+          heard !== null &&
+          "user_transcript" in heard &&
+          typeof heard.user_transcript === "string"
+            ? heard.user_transcript
+            : "";
+        // An empty guess says nothing: what stands stays.
+        if (text.trim() !== "") {
+          heardAt = performance.now();
+          tentative = text.trim();
+          showOverheard();
+        }
+      },
+      onMessage: ({ role, message }) => {
+        if (closed) {
+          return;
+        }
+        if (role === "user") {
+          if (isQuiet(message)) {
+            // Nothing said: no line of theirs, and after a few, it stops for now.
+            quietTurns += 1;
+            if (quietTurns >= quietTurnsMost) {
+              stopQuiet();
+            }
+            return;
+          }
+          heardThem();
+          // They asked out loud to type from now on: once his answer is said, it goes on typed,
+          // whether or not his agent has the tool for it.
+          if (
+            !textOnly &&
+            ending === null &&
+            !typeAsked &&
+            asksToType(message)
+          ) {
+            typeAsked = true;
+            toType = window.setTimeout(goTyped, typeAtMostMs);
+          }
+          if (typed !== null && message.trim() === typed) {
+            // What they typed, heard back: it stands already.
+            typed = null;
+            return;
+          }
+          keep({ from: "person", text: message });
+          turns += 1;
+          // The agent's words for their turn stand in for what our ear heard of it.
+          takeUpOverheard();
+          on.segment({
+            id: `you-${theirs}`,
+            from: "person",
+            text: message,
+            final: true,
+          });
+          theirs += 1;
+          // Heard: he thinks of his answer until his voice comes.
+          on.doing("thinking");
+          return;
+        }
+        begun = true;
+        if (
+          turns >= summaryAfterTurns &&
+          message.trim().length >= summaryLineChars &&
+          message.trim().endsWith("?")
+        ) {
+          summaryAt = turns;
+        }
+        keep({ from: "stephen", text: message });
+        on.segment({
+          id: `his-${hisCount}`,
+          from: "stephen",
+          text: message,
+          final: true,
+        });
+        hisCount += 1;
+        if (textOnly) {
+          // His line stands, whole: their turn.
+          on.doing("listening");
+          if (ending !== null) {
+            // Typed, nothing says when his last line is over (no turn of his voice to end): once it
+            // has had time to be read, the page ends it, if the agent hasn't.
+            window.clearTimeout(notThemTimer);
+            notThemTimer = window.setTimeout(
+              () => {
+                endNotThem?.();
+              },
+              Math.min(
+                readMostMs,
+                notThemAfterMs + message.length * readMsPerChar
+              )
+            );
+          }
+        }
+      },
+      onAgentResponseCorrection: ({ corrected_agent_response }) => {
+        // Talked over: what was said of his line is what was played.
+        const at = said.findLastIndex(({ from }) => from === "stephen");
+        if (!closed && at !== -1) {
+          said[at] = {
+            from: "stephen",
+            text: corrected_agent_response.slice(0, interviewLimits.line),
+          };
+        }
+      },
+      onError: (message: string) => {
+        // What ElevenLabs said went wrong, for whoever looks: never what was said.
+        console.warn("[interview] ElevenLabs:", message);
+        if (!begun) {
+          fail?.(message);
+        }
+      },
+      onDisconnect: (details) => {
+        window.clearInterval(quietWatch);
+        if (!closed) {
+          closed = true;
+          window.clearTimeout(notThemTimer);
+          if (ending !== null) {
+            // Not them, or stopping for now: it ends here, however it ended.
+            endAs(ending);
+            return;
+          }
+          if (begun && quietTurns > 0) {
+            // He hung up on a silence (the agent's own "nobody there"): stopped for now, never the end.
+            endAs("stopped");
+            return;
+          }
+          if (begun && details.reason === "agent") {
+            if (summing || (summaryAt !== null && turns > summaryAt)) {
+              // He summed it up, they answered, he said goodbye and ended it: the interview is through.
+              on.finished();
+            } else {
+              // He hung up before any summary (a timeout of the agent's, or it broke off): never
+              // the end of the interview, nor anything agreed to. It waits for them, paused.
+              endAs("stopped");
+            }
+            return;
+          }
+          // Dropped from the other side.
+          on.ended();
+        }
+      },
+    });
+    const close = async (): Promise<void> => {
+      window.clearInterval(quietWatch);
+      if (closed) {
+        return;
+      }
+      closed = true;
+      try {
+        await conversation.endSession();
+      } catch {
+        // Nothing more to let go of: the agent ends it by itself.
+      }
+    };
+    // Long without a word or a key from them, however the turns went: it stops for now too.
+    quietWatch = window.setInterval(() => {
+      if (!closed && performance.now() - heardAt > quietMostMs) {
+        stopQuiet();
+      }
+    }, 5000);
+    endNotThem = () => {
+      if (closed) {
+        return;
+      }
+      window.clearTimeout(notThemTimer);
+      void close();
+      endAs(ending ?? "notThem");
+    };
+    // Who they are, and where they left off: the agent's own prompt does the rest.
+    const context = [join.context, opening.note ?? ""]
+      .filter((part) => part !== "")
+      .join("\n\n");
+    if (context !== "") {
+      conversation.sendContextualUpdate(context);
+    }
+    // Begun, but without his first line, it is no conversation: closed, and the page goes on without it.
+    fail = (why) => {
+      if (closed || begun) {
+        return;
+      }
+      console.warn("[interview] Stephen's first line never came:", why);
+      void close();
+      on.failed();
+    };
+    window.setTimeout(() => {
+      fail?.("nothing in time");
+    }, firstLineMs);
+    return {
+      pass: join.pass,
+      textOnly,
+      said: () => [...said],
+      overheard: () => {
+        // Their words as our ear hears them: never shown (above), only that they are talking.
+        if (!closed) {
+          heardAt = performance.now();
+        }
+      },
+      levels: () =>
+        closed
+          ? { his: 0, theirs: 0 }
+          : {
+              his: conversation.getOutputVolume(),
+              theirs: conversation.getInputVolume(),
+            },
+      type: (text) => {
+        if (closed) {
+          return;
+        }
+        typed = text.trim();
+        // Typed turns count as theirs too (they never come back as a spoken one): without it a
+        // typed interview's summary was never seen, and his goodbye paused it (2026-11-28).
+        turns += 1;
+        heardThem();
+        keep({ from: "person", text: typed, typed: true });
+        conversation.sendUserMessage(typed);
+        on.doing("thinking");
+      },
+      nudge: (note) => {
+        if (!closed) {
+          conversation.sendContextualUpdate(note);
+        }
+      },
+      typing: () => {
+        heardThem();
+        if (!closed) {
+          conversation.sendUserActivity();
+        }
+      },
+      // A conversation without sound has no microphone to mute and no voice to hush.
+      setMuted: async (muted) => {
+        if (!closed && !textOnly) {
+          conversation.setMicMuted(muted);
+        }
+        await Promise.resolve();
+      },
+      hush: (hushed) => {
+        if (!closed && !textOnly) {
+          conversation.setVolume({ volume: hushed ? 0 : 1 });
+        }
+      },
+      close,
+    };
+  } catch {
+    closed = true;
+    return null;
+  }
+};
+
+/**
+ * Joins a live conversation for `request`, without sound when `textOnly`:
+ * the conversation, or why core opened none; null when core opened one but
+ * the page couldn't join it, or the browser has nothing to join it with.
+ * Core is told when the page leaves it.
+ */
+export const joinLive = async (
+  request: Omit<Extract<InterviewVoiceRequest, { action: "open" }>, "textOnly">,
+  on: LiveHandlers,
+  textOnly: boolean,
+  opening: AgentOpening = noOpening
+): Promise<Live | Refused | null> => {
+  // Spoken it needs WebRTC; typed, only a WebSocket, which every browser has.
+  if (!textOnly && typeof RTCPeerConnection === "undefined") {
+    return null;
+  }
+  const opened = await openVoice({ ...request, textOnly });
+  if (isRefused(opened)) {
+    return opened;
+  }
+  const { pass } = opened;
+  let told = false;
+  const tellClosed = async (): Promise<void> => {
+    if (told) {
+      return;
+    }
+    told = true;
+    try {
+      await closeVoice({ action: "close", secret: request.secret, pass });
+    } catch {
+      // Core holds nothing open for it: nothing is lost.
+    }
+  };
+  const live = await joinAgent(opened, on, textOnly, undefined, opening);
+  if (live === null) {
+    await tellClosed();
+    return null;
+  }
+  return {
+    ...live,
+    close: async () => {
+      await live.close();
+      await tellClosed();
+    },
+  };
+};

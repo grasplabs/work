@@ -28,21 +28,25 @@
 # push to main, whose caches every pull request can read. Every job saving
 # would have them all pack the same 2 GB at once, for one to win.
 #
-# Then oxc.wasm, which the compiler builds in (.github/actions/oxc-wasm),
-# with no token: every workflow that sets up can build. Restored from its
-# own cache by its pin, which the same jobs save.
+# Then oxc.wasm and tsrs.wasm, which the compiler builds in
+# (.github/actions/oxc-wasm, .github/actions/tsrs-wasm), with no token:
+# every workflow that sets up can build. Each restored from its own cache
+# by its pin, which the same jobs save.
 name: Set up
-description: Install Vite+ and Node.js, restore or install node_modules, and restore or download oxc.wasm
+description: Install Vite+ and Node.js, restore or install node_modules, and restore or download oxc.wasm and tsrs.wasm
 
 inputs:
   save:
-    description: "Save node_modules and pnpm's store, and oxc.wasm, when their cache missed: true or false"
+    description: "Save node_modules and pnpm's store, oxc.wasm and tsrs.wasm, when their cache missed: true or false"
     default: "false"
   store:
     description: "Restore pnpm's store even when node_modules hit, for tests that install offline from it: true or false"
     default: "false"
-  oxc-wasm:
-    description: "Download oxc.wasm, for a job that builds or tests the compiler: true or false"
+  wasm:
+    description: "Download oxc.wasm and tsrs.wasm, for a job that builds or tests the compiler: true or false"
+    default: "true"
+  cache:
+    description: "Restore node_modules and pnpm's store from the cache: true, or false to install from the registry, never from a cache main's runs wrote (the merge queue's tested release build, ci.yml's e2e-build)"
     default: "true"
 
 runs:
@@ -93,7 +97,7 @@ runs:
     # own store, as with an older one an install that found node_modules
     # up to date wouldn't fetch what the store lacks.
     - id: store-first
-      if: inputs.store == 'true'
+      if: inputs.cache != 'false' && inputs.store == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.keys.outputs.store-path }}
@@ -102,7 +106,7 @@ runs:
     # Every node_modules of the workspace's packages (pnpm-workspace.yaml):
     # each holds links into the root's virtual store.
     - id: modules
-      if: inputs.store != 'true' || steps.store-first.outputs.cache-hit == 'true'
+      if: inputs.cache != 'false' && (inputs.store != 'true' || steps.store-first.outputs.cache-hit == 'true')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -113,7 +117,7 @@ runs:
         key: ${{ steps.keys.outputs.modules }}
     # A job that doesn't read the store needs it only to install.
     - id: store-late
-      if: inputs.store != 'true' && steps.modules.outputs.cache-hit != 'true'
+      if: inputs.cache != 'false' && inputs.store != 'true' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.keys.outputs.store-path }}
@@ -137,7 +141,11 @@ runs:
           packages/*/node_modules
           packages/connectors/*/node_modules
         key: ${{ steps.keys.outputs.modules }}
-    - if: inputs.oxc-wasm == 'true'
+    - if: inputs.wasm == 'true'
       uses: ./.github/actions/oxc-wasm
+      with:
+        save: ${{ inputs.save }}
+    - if: inputs.wasm == 'true'
+      uses: ./.github/actions/tsrs-wasm
       with:
         save: ${{ inputs.save }}

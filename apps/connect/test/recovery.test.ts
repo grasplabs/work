@@ -390,8 +390,9 @@ describe("a Microsoft 365 write of unknown outcome", () => {
     graph.loseWriteAnswer();
     await outcome(draft(connection, "run-8:draft"));
     await claimedAgo(connection);
-    // The same run's call, from a context that has since read restricted
-    // data: its side effects wait for its person.
+    // The same run's call, as a core a release behind signs it for a
+    // context in the retired restricted mode: its side effects wait for
+    // its person.
     const ended = await outcome(
       callAs(
         agentFor(connection.person.userId),

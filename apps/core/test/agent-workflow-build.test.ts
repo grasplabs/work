@@ -1,5 +1,4 @@
 import { checkExpression } from "@grasp-os/runtime/check";
-import { chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
@@ -8,12 +7,10 @@ import {
   stepListPaths,
   workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatWork } from "../src/drafts.ts";
 import {
   buildingApisIn,
   chatOf,
@@ -37,8 +34,7 @@ import { publishOverRpc } from "./workflow-publishing.ts";
 // agent builds without a permission of its own, or past what its person
 // may do (a workflow they have no role in, an App they don't build, any
 // workflow for someone who doesn't build); it asks for a permission for
-// itself rather than the workflow; a chat that read restricted data writes
-// it into a definition others read; a turn creates without end; what it
+// itself rather than the workflow; a turn creates without end; what it
 // changes isn't recorded as its own; and it follows runs it wasn't let to.
 
 const idp = mockIdp();
@@ -132,7 +128,8 @@ describe("the agent building an independent workflow", () => {
     // agent creates and publishes none.
     const made = await person.api.workflowResources.create(name);
     await publishOverRpc(person.api, made.id, definitionOf("first"));
-    const before = await allEvents();
+    const subject = { kind: "workflow", id: made.id } as const;
+    const before = await allEvents(subject);
     const earlier = new Set(before.map(({ id }) => id));
     const build = `export default async (self, env) => {
       const created = { id: ${JSON.stringify(made.id)} };
@@ -171,11 +168,12 @@ describe("the agent building an independent workflow", () => {
       problems: [],
       test: { status: "completed", result: { status: "done" } },
     });
-    // Its edit is the chat's work, waiting in the draft for the person to
-    // publish: the workflow's live version is still the person's.
-    const worked = await chatWork(env, {
-      workspaceId: chat.id,
-      chatId: chat.chat.id,
+    // Its edit is the chat's, whose page carries on in it, waiting in the
+    // draft for the person to publish: the workflow's live version is
+    // still the person's.
+    const worked = await person.api.chats.forSubject({
+      kind: "workflow",
+      id: made.id,
     });
     const draft = await person.api.drafts.get({
       kind: "workflow",
@@ -185,18 +183,31 @@ describe("the agent building an independent workflow", () => {
       kind: "workflow",
       id: made.id,
     });
+    // Its write names the code step that made it, from the run's own
+    // record in the chat's object.
+    const checkpoints = await person.api.drafts.checkpoints({
+      kind: "workflow",
+      id: made.id,
+    });
+    const written = checkpoints.filter(({ chatId }) => chatId === chat.chat.id);
+    // The chat lists it as its work, in that same code step.
+    const listed = await person.api.chats.worked(chat.chat.id);
     expect({
-      worked: worked.map(({ kind, id }) => ({ kind, id })),
+      worked: worked?.id,
       changed: draft.changed,
       versions: versions.length,
+      written: written.map(({ callId }) => ({ step: callId !== null })),
+      listed: listed.map(({ kind, id, callId }) => ({ kind, id, callId })),
     }).toStrictEqual({
-      worked: [{ kind: "workflow", id: made.id }],
+      worked: chat.chat.id,
       changed: ["workflow.json"],
       versions: 1,
+      written: [{ step: true }],
+      listed: [{ kind: "workflow", id: made.id, callId: written[0]?.callId }],
     });
     // What it changed, each the agent's, acting for the person.
     const events = await vi.waitFor(async () => {
-      const all = await allEvents();
+      const all = await allEvents(subject);
       const changes = all.filter(
         ({ id, action, target }) =>
           !earlier.has(id) &&
@@ -406,13 +417,20 @@ describe("the agent building an independent workflow", () => {
     await chat.ask("Change their workflow");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      draft: unavailable,
-      write: unavailable,
-      define: unavailable,
-      startTest: unavailable,
-      testRun: unavailable,
-      requestTheirs: unavailable,
+    expect({
+      results: returned(result?.text),
+      // Refused before its turn and step are asked: not the chat's work.
+      worked: await builder.api.chats.worked(chat.chat.id),
+    }).toStrictEqual({
+      results: {
+        draft: unavailable,
+        write: unavailable,
+        define: unavailable,
+        startTest: unavailable,
+        testRun: unavailable,
+        requestTheirs: unavailable,
+      },
+      worked: [],
     });
   });
 
@@ -451,31 +469,6 @@ describe("the agent building an independent workflow", () => {
         status: "requested",
         requested_by: builder.userId,
       },
-    });
-  });
-
-  it("writes no workflow from a restricted chat, though building needs no grant", async () => {
-    const { chat, person } = await setUp([]);
-    const own = await person.api.workflowResources.create(
-      `restricted-${unique()}`
-    );
-    await fakeProvider(
-      codeStep(
-        tryEach({
-          write: `(await env.workflowBuild.write(${JSON.stringify(own.id)}, ${JSON.stringify(definitionOf())}, { revision: 0 })).revision`,
-        })
-      ),
-      says("No.")
-    );
-    await runInDurableObject(chat.stub, (instance) =>
-      instance.restrictChat(chatIdSchema.parse(chat.chat.id))
-    );
-
-    await chat.ask("Build a workflow now");
-
-    const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      write: permissionErrors.create("permission.restricted").message,
     });
   });
 });

@@ -86,6 +86,12 @@ export const connectCallSchema = z.strictObject({
 });
 export type ConnectCall = z.infer<typeof connectCallSchema>;
 
+/**
+ * The tenant a directory's connection starts with to be connected for any
+ * organization: the one the admin signs in to, which its ID token names.
+ */
+export const anyTenant = "any";
+
 /** What an action returns. */
 export interface ConnectResult {
   /**
@@ -113,8 +119,8 @@ export interface ConnectResult {
   keep?: true;
   /**
    * Set when connect held the call for the person it acts for to confirm
-   * (a side effect from chat, from a person using an App, or from a context
-   * that read restricted data): nothing was done yet, so `output` is the
+   * (a side effect from chat, from a person using an App, or from a turn
+   * nobody was there for): nothing was done yet, so `output` is the
    * JSON text `"null"` and `provenance` is empty. A repeat with the same
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
@@ -406,7 +412,9 @@ export const startConnectionSchema = z.strictObject({
   /**
    * The organization at the provider, from the deployment's sign-in config:
    * its Entra tenant ID, or its Google Workspace domain. Only accounts in
-   * it can be connected. Required for those suites; an app has none.
+   * it can be connected. Required for those suites; an app has none. For a
+   * directory's connection only, `anyTenant`: whichever organization the
+   * admin signs in to, read from the sign-in itself.
    */
   tenant: identifierSchema.optional(),
   /** A path on the deployment's origin; core checks it. */
@@ -457,6 +465,12 @@ export const finishConnectionSchema = z.strictObject({
 });
 export type FinishConnection = z.input<typeof finishConnectionSchema>;
 
+/** Which flow's start page to ask for, as `flowReturn` takes it: the person and the flow's state. */
+export const flowReturnSchema = finishConnectionSchema.pick({
+  person: true,
+  state: true,
+});
+export type FlowReturn = z.input<typeof flowReturnSchema>;
 /**
  * Why a Composio connection didn't start or finish, for support: one word of a
  * fixed set, never Composio's text, an ID or anything from the browser.
@@ -1848,9 +1862,9 @@ export type CatalogToolsRequest = z.input<typeof catalogToolsRequestSchema>;
 export const catalogLogoRequestSchema = catalogToolsRequestSchema;
 export type CatalogLogoRequest = CatalogToolsRequest;
 
-// Side effects held for their person (threat model R7, R12). Connect
-// holds a side effect from chat, from a person using an App, or from any
-// context that read restricted data, until the person it acts for confirms
+// Side effects held for their person (threat model R7). Connect holds a
+// side effect from chat, from a person using an App, or from a turn nobody
+// was there for, until the person it acts for confirms
 // it on a view of the exact input it will run with; confirming runs that
 // input, once; declining drops it. Core names the person from their
 // session, as for connecting accounts, and signs the confirmed call's
@@ -1939,12 +1953,13 @@ export interface PendingAction {
   /** The chat, App or run it came from. */
   context: WorkContext;
   /**
-   * Asked for by a chat, App or run that had read restricted data, or, as
-   * core lists it, from one that has read restricted data by now: what it
-   * sends out may carry that data. Show the person a warning; the
-   * confirmation and its events record it.
+   * Only as core lists it, what to warn the person of before they confirm
+   * it: `privateRead`, it comes from a chat that read what only its person
+   * may read by now (core's private-reads.ts), so what it sends out may
+   * carry that; `unknown`, where it comes from couldn't be checked (a
+   * context that can't be read, an App's action naming no version).
    */
-  restricted: boolean;
+  warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
    * (core's ungranted-reads.ts), held because it would visit a web address.
@@ -2661,6 +2676,13 @@ export interface ConnectApi
    */
   abandonFlow: (state: string) => Promise<void>;
   /**
+   * Where a live flow the same person started was going back to (its
+   * `returnTo`), read before finishing it: a flow that then fails still
+   * returns them to the page they started from, with why. Nothing for a
+   * flow that isn't theirs, isn't live, or isn't one; it is only read.
+   */
+  flowReturn: (request: FlowReturn) => Promise<string | undefined>;
+  /**
    * The catalog: the native providers, the connectors admins made from a
    * URL, then Composio's toolkits if connect has a Composio key. Composio
    * failing to answer leaves the others listed.
@@ -3230,10 +3252,8 @@ export const connectErrors = defineErrorFamily({
   "connect.catalog_entry_not_found": "There's no such entry in the catalog.",
   "connect.catalog_unavailable":
     "Composio's toolkits can't be listed right now. Try again shortly.",
-  "connect.agent_app_off":
-    "This agent doesn't have this app. Whoever manages it can add the app on its page.",
   "connect.class_off":
-    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, on the company's first agent's page under What he may do (for another agent, on that agent's page). There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
+    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, under Agents, on the company's first agent's Access part, under What he may do. There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
   "connect.class_unknown":
     "It isn't known what kind of action this is, so it wasn't done: a tool of an app its admin didn't allow, or set to Never (each tool's Never, Read or Write, on the app's page in Grasp under Connectors), or one Grasp doesn't know.",
   "connect.class_changed":

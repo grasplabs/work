@@ -11,14 +11,14 @@ import { z } from "zod";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { fixtureHostFor } from "../src/app-tests.ts";
-import { appKind, releaseIdsOf } from "../src/apps.ts";
+import { releaseIdsOf } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { rollback } from "../src/publish.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
+import { makeLive } from "./live-version.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { resumed, sleeping, stopped } from "./runs.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
@@ -247,7 +247,7 @@ const activated = async (
   app: string
 ): Promise<unknown> => {
   try {
-    await rollback(env, appKind, by, app, 1);
+    await makeLive(env, by, app, 1);
     return "current";
   } catch (error) {
     if (!isExpectedError(error)) {

@@ -30,10 +30,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-import { moduleKey } from "@grasp-os/shared/release";
-
 import { nativeWorkerd } from "../workerd-sandbox.ts";
-import { verifyRelease } from "./manifest-lib.ts";
+import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
@@ -196,7 +194,8 @@ if (releaseDir === undefined) {
   throw new Error("usage: vp run release:startup <release dir>");
 }
 
-const { manifest, blobs } = await verifyRelease(path.resolve(releaseDir));
+const release = await verifyRelease(path.resolve(releaseDir));
+const { manifest } = release;
 const { core } = manifest.workers;
 if (core === undefined) {
   throw new Error("the release has no core");
@@ -209,20 +208,15 @@ try {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, bytes);
   };
-  const coreModules: string[] = [];
-  for (const { name, type, sha256 } of core.modules) {
-    if (type === "sourcemap") {
-      continue;
-    }
-    const bytes = blobs.get(moduleKey(sha256));
-    if (bytes === undefined) {
-      throw new Error(`the release lacks ${name}`);
-    }
-    write(`core/${name}`, bytes);
-    coreModules.push(
-      `(name = "${name}", ${capnpTypes[type]} = embed "core/${name}")`
-    );
-  }
+  const coreModules = writeWorkerModules(
+    release,
+    "core",
+    path.join(dir, "core")
+  ).flatMap(({ name, type }) =>
+    type === "sourcemap"
+      ? []
+      : [`(name = "${name}", ${capnpTypes[type]} = embed "core/${name}")`]
+  );
   write("core/starter.js", starter(core.mainModule));
   write("empty/starter.js", starter("empty.js"));
   write("empty/empty.js", "export default {};\n");

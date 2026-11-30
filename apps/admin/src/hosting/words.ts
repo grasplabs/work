@@ -123,10 +123,17 @@ const startWords: Readonly<Record<string, string>> = {
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
 
+/** Why a deploy stopped, for the deploy's codes the generic words don't explain. */
+const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  assets_upload_timed_out:
+    "Its web pages' files took more than 8 minutes to upload to Cloudflare, so the upload was stopped. The next try sends only the files Cloudflare doesn't have yet.",
+};
+
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
   ...operationWords,
   ...startWords,
+  ...deployWords,
 };
 
 /** What a secret missing from Secrets Store is recorded as, before its name. */
@@ -134,6 +141,19 @@ const storeSecretMissing = /^store_secret_missing: (?<name>\w+)$/u;
 
 /** What a lost attempt is recorded as, before the step it reached (`attemptLostCode`). */
 const attemptLost = /^attempt_lost: (?<step>\w+)$/u;
+
+/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
+const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
+
+/** What Cloudflare answering a request the deploy needed with `status` means, in plain words. */
+const cloudflareWords = (status: number): string => {
+  if (status === 429) {
+    return "Cloudflare refused a request the deploy needed: too many requests at once.";
+  }
+  return status >= 500
+    ? "Cloudflare failed a request the deploy needed, on its side."
+    : "Cloudflare refused a request the deploy needed.";
+};
 
 /**
  * Why an operation stopped, by the code it recorded: its own, the
@@ -152,9 +172,11 @@ export const operationErrorWords = (code: string): string => {
   if (step !== undefined) {
     return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
   }
-  return code.startsWith("cloudflare_")
-    ? "Cloudflare refused a request the deploy needed: the code names its status and error."
-    : "A step of the deploy stopped it: the code says why.";
+  const status = cloudflareStatus.exec(code)?.groups?.status;
+  if (status !== undefined) {
+    return cloudflareWords(Number(status));
+  }
+  return "A step of the deploy stopped it: the code says why.";
 };
 
 /**
@@ -241,6 +263,7 @@ const failureCauses = {
   hostname_taken: "staff",
   generation_behind: "retry",
   router_entry_invalid: "staff",
+  assets_upload_timed_out: "retry",
 } as const satisfies Record<
   ProvisionOperationErrorCode | InventoryErrorCode | DeployErrorCode,
   FailureCause
@@ -249,9 +272,6 @@ const failureCauses = {
 const causesByCode: ReadonlyMap<string, FailureCause> = new Map(
   Object.entries(failureCauses)
 );
-
-/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
-const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
 
 /**
  * What a provisioning that stopped with `code` needs (`FailureCause`).

@@ -26,8 +26,7 @@ import { defineNotes, notesCode } from "./notes-client-app.ts";
 // and a builder publishing what it wrote.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
-// doesn't build), or not at all for someone who does; a chat that read
-// restricted data writes it into code others read; the agent writes a
+// doesn't build), or not at all for someone who does; the agent writes a
 // workflow into an App, whose calls no admin approves binding by binding;
 // the agent's draft and a builder's commits overwrite each other; a draft
 // that doesn't pass reaches the App; and a repair loop that never ends.

@@ -7,7 +7,6 @@ import {
   fetchClientGrid,
 } from "../src/clients/functions.ts";
 import { clientDeploys, clients } from "../src/db/schema.ts";
-import { pinClient } from "../src/rollout/channels.ts";
 import { mockAccess } from "./access.ts";
 import {
   cloudflare,
@@ -18,6 +17,7 @@ import {
   liveClient,
 } from "./admin-frame.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { pin } from "./edge.ts";
 import { callServerFn } from "./pages.ts";
 import { placedRelease } from "./placed.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -83,44 +83,71 @@ describe("what the admin's frame reads", () => {
     });
   });
 
-  it("reads a live organization's failed deploy nobody retried, and how many releases behind its pin it runs", async () => {
+  it("reads a live organization's failed deploy only while it waits for staff, never one the pass makes again by itself, and how many releases behind its pin it runs", async () => {
+    // Each live client brings its own release: these two first, so the
+    // one counted behind has only the three below after its own.
     const failing = await liveClient();
-    failing.core.admin = readySnapshot("Failing");
+    const faulted = await liveClient();
+    const moved = await liveClient();
+    moved.core.admin = readySnapshot("Moved");
     // Its deploy of a newer release failed, and nobody retried it.
     const next = await placedRelease("feat(core): failed to deploy");
-    const now = new Date();
-    await db.insert(clientDeploys).values({
-      clientId: failing.clientId,
-      releaseId: next,
-      runId: `run-${crypto.randomUUID()}`,
-      status: "failed",
-      error: "attempt_lost: core",
-      startedAt: now,
-      endedAt: now,
-    });
-    // Three releases on, pinned to the last: three behind.
+    // Three releases on, each pinned to the last: three behind.
     await placedRelease("feat(core): one on");
     const last = await placedRelease("feat(core): three on");
-    await pinClient(env, staff, {
-      clientId: failing.clientId,
-      releaseId: last,
+    const at = new Date(Date.UTC(2026, 10, 30, 12, 0));
+    /** `clientId`'s last deploy, of `releaseId`, failed with `error`. */
+    const failedWith = (
+      clientId: string,
+      releaseId: string,
+      error: string
+    ) => ({
+      clientId,
+      releaseId,
+      runId: `run-${crypto.randomUUID()}`,
+      status: "failed" as const,
+      error,
+      startedAt: at,
+      endedAt: at,
     });
+    await db
+      .insert(clientDeploys)
+      .values([
+        failedWith(moved.clientId, next, "attempt_lost: core"),
+        failedWith(failing.clientId, last, "probe_unanswered"),
+        failedWith(faulted.clientId, last, "cloudflare_429_971"),
+      ]);
+    for (const { clientId } of [moved, failing, faulted]) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      await pin(env, staff, { clientId, releaseId: last });
+    }
     const current = await liveClient();
 
     const grid = await callServerFn(fetchClientGrid, undefined, caller);
     const rolloutOf = (clientId: string) =>
       grid.find(({ id }) => id === clientId)?.rollout;
 
+    const failedOf = (clientId: string) => {
+      const rollout = rolloutOf(clientId);
+      return rollout && { failed: rollout.failed, retried: rollout.retried };
+    };
+
     expect({
-      failing: rolloutOf(failing.clientId),
+      moved: rolloutOf(moved.clientId),
+      failing: failedOf(failing.clientId),
+      faulted: failedOf(faulted.clientId),
       current: rolloutOf(current.clientId),
     }).toStrictEqual({
+      // Pinned on since: the pass gives it its new release by itself.
+      moved: { failed: null, retried: next, behind: 3, channelStopped: null },
+      // On its target, for the release: it waits for staff.
       failing: {
-        failed: { releaseId: next, error: "attempt_lost: core" },
-        behind: 3,
-        channelStopped: null,
+        failed: { releaseId: last, error: "probe_unanswered" },
+        retried: null,
       },
-      current: { failed: null, behind: 0, channelStopped: null },
+      // A platform fault: the pass tries it again by itself.
+      faulted: { failed: null, retried: last },
+      current: { failed: null, retried: null, behind: 0, channelStopped: null },
     });
   });
 });

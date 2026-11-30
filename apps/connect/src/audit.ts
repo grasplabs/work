@@ -344,8 +344,6 @@ export const auditCall = async (
   // Which of the App's versions made the call, for a call from App code.
   add("appVersion", claims?.authority.appVersion);
   add("sideEffect", sideEffect);
-  // Only when it is: from a context that had read restricted data.
-  add("restricted", claims?.restricted === true ? true : undefined);
   add("reason", reason);
   // Only when it is: a repeat answered from the earlier call's outcome.
   add("replayed", record.replayed === true ? true : undefined);

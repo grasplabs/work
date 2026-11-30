@@ -77,10 +77,10 @@ import type { DecidedCall } from "./decisions.ts";
 import { erasureBegan } from "./erased-people.ts";
 import { heldDeletions } from "./held-deletions.ts";
 
-// Side effects that wait for their person (threat model R7, R12). A side
+// Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
-// using an App), and every side effect of a context that read restricted
-// data, is stored here, exactly, bound to the person it acts for and to the
+// using an App), and every side effect of a turn nobody was there for, is
+// stored here, exactly, bound to the person it acts for and to the
 // connection's account, and connect returns a reference to it instead of
 // carrying it out. The person sees it, with its exact input, through core,
 // from their own session; confirming runs that stored input through the
@@ -96,8 +96,7 @@ import { heldDeletions } from "./held-deletions.ts";
 //
 // A read that would visit web addresses its person didn't type (call.ts
 // `visitsOf`) is a side effect too, held with those addresses, which its
-// card names (`visits`). A restricted context's held actions are marked
-// `restricted`, so the person sees a warning and every event records it.
+// card names (`visits`).
 // A workflow run's held side effect answers its call with `connect.held`;
 // core then waits before running the step again, under the same key,
 // until the person decided (workflows/host.ts): confirmed, the repeat gets
@@ -380,7 +379,6 @@ const summaryOf = ({
     appVersion: row.appVersion,
     mode: row.mode,
     context: workContextSchema.parse(JSON.parse(row.context)),
-    restricted: row.restricted,
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
@@ -401,15 +399,8 @@ const summaryOf = ({
   };
 };
 
-/**
- * What a held action's events say of it: identifiers, never its input;
- * `restricted` when it was asked for, or is confirmed, in a restricted
- * context.
- */
-const detailOf = (
-  row: Row,
-  restricted = row.restricted
-): Record<string, AuditDetailValue> => ({
+/** What a held action's events say of it: identifiers, never its input. */
+const detailOf = (row: Row): Record<string, AuditDetailValue> => ({
   pendingActionId: row.id,
   action: row.action,
   resource: row.resource,
@@ -418,7 +409,6 @@ const detailOf = (
   onBehalfOf: row.onBehalfOf,
   mode: row.mode,
   inputHash: row.inputHash,
-  ...(restricted ? { restricted: true } : {}),
 });
 
 /**
@@ -636,7 +626,10 @@ export const hold = async (
           inputHash: value(inputHash, "input_hash"),
           permissionId: value(permissionId, "permission_id"),
           context: value(context, "context"),
-          restricted: value(claims.restricted ? 1 : 0, "restricted"),
+          // False on every row: RELEASE WINDOW (contract after #2926: drop column
+          // pending_actions.restricted). An insert from a select names
+          // every column.
+          restricted: value(0, "restricted"),
           createdAt: value(heldAt, "created_at"),
           binding: value(
             origin.binding === undefined
@@ -740,7 +733,6 @@ export const auditRefusedDecision = async (
   id: string,
   reason: string,
   row?: HeldAction,
-  restricted = false,
   via?: ChatPlatform
 ): Promise<void> => {
   try {
@@ -750,9 +742,7 @@ export const auditRefusedDecision = async (
         `connection.action.${decision}_refused`,
         row?.connectionId,
         {
-          ...(row === undefined
-            ? {}
-            : detailOf(row, row.restricted || restricted)),
+          ...(row === undefined ? {} : detailOf(row)),
           pendingActionId: id,
           reason,
         },
@@ -792,7 +782,6 @@ export const heldFor = async (
       id,
       "connect.pending_not_found",
       row,
-      false,
       via
     );
     throw connectErrors.create("connect.pending_not_found");
@@ -803,15 +792,13 @@ export const heldFor = async (
 /**
  * Takes the held action out of waiting, with its event, in one batch: only
  * while it is there, so it is taken at most once. Refused as not found
- * when a concurrent decision took it first. `restricted`: confirmed for a
- * context in restricted mode by now.
+ * when a concurrent decision took it first.
  */
 export const take = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,
   decision: Decision,
-  restricted = false,
   via?: ChatPlatform
 ): Promise<void> => {
   const taken = await deleteWith(
@@ -823,7 +810,7 @@ export const take = async (
         ? "connection.action.confirmed"
         : "connection.action.declined",
       row.connectionId,
-      detailOf(row, row.restricted || restricted),
+      detailOf(row),
       via
     ),
     decision === "decline" ? "declined" : undefined
@@ -836,7 +823,6 @@ export const take = async (
       row.id,
       "connect.pending_not_found",
       row,
-      restricted,
       via
     );
     throw connectErrors.create("connect.pending_not_found");

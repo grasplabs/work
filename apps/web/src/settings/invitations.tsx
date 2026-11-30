@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { Invitation } from "@grasp-os/shared/members";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
@@ -51,6 +50,7 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { copyText } from "../copy.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -101,7 +101,7 @@ const inviteEach = async (
         );
         return { email, why: undefined };
       } catch (error) {
-        return { email, why: failureText(error) };
+        return { email, why: changeFailureText(error) };
       }
     })
   );

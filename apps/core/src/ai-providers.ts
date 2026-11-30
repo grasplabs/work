@@ -43,6 +43,7 @@ import {
   choiceNow,
   choiceOf,
   graspAiAvailable,
+  graspAiOf,
   isConnectedModel,
   readAiSource,
   readModelChoice,
@@ -101,9 +102,6 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 
 /** The line a provider's test asks: no one's data. */
 const testLine = "Reply with the single word OK.";
-
-/** The most a test's answer may take: a word or two. */
-const testMaxTokens = 16;
 
 /** How long a test may take. */
 const testTimeoutMs = 30_000;
@@ -211,18 +209,22 @@ const platformProvider = (
  * switch them off here, but they see where that data goes.
  */
 const platformUses = (env: Env): AiPlatformUse[] => {
-  const { transcription, speech, conversation } = platformAi;
+  const { transcription, speech, interview, agent } = platformAi;
   return [
     {
       feature: "transcription",
       provider: platformProvider(env, transcription.provider),
     },
     { feature: "speech", provider: platformProvider(env, speech.provider) },
-    // An interview's live voice session: its audio goes from the browser
+    {
+      feature: "interview",
+      provider: platformProvider(env, interview.provider),
+    },
+    // An interview's live conversation: its audio goes from the browser
     // to the provider directly.
     {
       feature: "conversation",
-      provider: platformProvider(env, conversation.provider),
+      provider: platformProvider(env, agent.provider),
     },
   ];
 };
@@ -233,15 +235,18 @@ const graspListed = (
   routes: AiProviderRoutes,
   month: GraspAiListed["month"]
 ): GraspAiListed => {
-  const model = catalogModelsOf(graspAi.provider).find(
-    (each) => each.model === graspAi.model
+  // Where Grasp has no key for it, the first it would run on, shown as not available.
+  const here = graspAiOf(routes);
+  const grasp = here ?? graspAi.models[0];
+  const model = catalogModelsOf(grasp.provider).find(
+    (each) => each.model === grasp.model
   );
   return {
-    available: model !== undefined && graspAiAvailable(routes),
-    model: model ?? { model: graspAi.model, name: graspAi.model },
+    available: model !== undefined && here !== undefined,
+    model: model ?? { model: grasp.model, name: grasp.model },
     whereItRuns:
-      platformRouteOf(graspAi.provider, usualHostsOf(env))?.whereItRuns ??
-      aiProviders[graspAi.provider].whereItRuns,
+      platformRouteOf(grasp.provider, usualHostsOf(env))?.whereItRuns ??
+      aiProviders[grasp.provider].whereItRuns,
     month,
   };
 };
@@ -348,7 +353,6 @@ const testProvider = async (
         trigger: actorOf(by),
         work: { platform: "provider_test" },
         input: testLine,
-        maxTokens: testMaxTokens,
         timeoutMs: testTimeoutMs,
         providerRetries: false,
       },

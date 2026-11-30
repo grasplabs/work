@@ -12,6 +12,7 @@ import { confirmPendingAction } from "../src/pending-actions.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
 import {
   call,
@@ -195,8 +196,10 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     await commitApp(mailer.builder.api, mailer.release.manifest.resourceId, {
       "README.md": "Mailer.",
     });
-    await mailer.builder.api.versions.rollback(
-      { kind: "app", id: mailer.release.manifest.resourceId },
+    await makeLive(
+      env,
+      await mailer.builder.api.whoami(),
+      mailer.release.manifest.resourceId,
       2
     );
     const next = {

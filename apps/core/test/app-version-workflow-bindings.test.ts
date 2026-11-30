@@ -27,11 +27,11 @@ import { publishOverRpc } from "./workflow-publishing.ts";
 // the App version the draft becomes, and bound as that version is made
 // current, in the same switch, never before (app-workflow-bindings.ts);
 // like any binding, its starts run the workflow's live version. These
-// tests start from the ways that can fail: a roll back by someone with
-// no role in a workflow the older version binds; the version's
-// declaration and the workflow's live version no longer agreeing; and a
-// roll back leaving the App's pages and its starts on different
-// workflows.
+// tests start from the ways that can fail: an older version restored and
+// published by someone with no role in a workflow it binds; the
+// version's declaration and the workflow's live version no longer
+// agreeing; and an older version restored leaving the App's pages and its
+// starts on different workflows.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);
@@ -133,11 +133,30 @@ const pinnedEarlier = async (app: AppId, version: number): Promise<string> => {
   return hash;
 };
 
+/**
+ * Version `version` of App `app` restored from History as its draft, and
+ * published, by `person`: going back to it, as a builder does.
+ */
+const restoredAndPublished = async (
+  person: Person,
+  app: string,
+  version: number
+) => {
+  const subject = { kind: "app", id: app } as const;
+  const { revision } = await person.api.drafts.get(subject);
+  const restored = await person.api.versions.restore(
+    subject,
+    version,
+    revision
+  );
+  return await person.api.drafts.publish(subject, restored.revision);
+};
+
 describe(
   "a workflow binding recorded with an App version",
   { timeout: 180_000 },
   () => {
-    it("binds as its version goes live, its release sealing the same workflow for its pages, audited with the App version, and a roll back binds what the older version sealed again", async () => {
+    it("binds as its version goes live, its release sealing the same workflow for its pages, audited with the App version, and an older version restored and published binds what it sealed again", async () => {
       const [admin, builder] = await Promise.all([
         signedIn("admin"),
         signedIn("builder"),
@@ -167,20 +186,20 @@ describe(
           workflowId: detail.workflowId,
           replacedWorkflowId: detail.replacedWorkflowId,
         }));
-      await builder.api.versions.rollback({ kind: "app", id: app }, current);
+      await restoredAndPublished(builder, app, current);
 
       expect({
         before,
         after,
         sealed: await sealedOf(app, proposed),
         audited,
-        rolledBack: await boundOf(builder, app),
+        restored: await boundOf(builder, app),
       }).toStrictEqual({
         before: { review: first },
         after: { review: then },
         sealed: { review: then },
         audited: [{ workflowId: then, replacedWorkflowId: first }],
-        rolledBack: { review: first },
+        restored: { review: first },
       });
     });
 
@@ -245,7 +264,7 @@ describe(
       });
     });
 
-    it("refuses a roll back by someone with no role in a workflow the older version binds, leaving the version live and its binding", async () => {
+    it("refuses an older version restored and published by someone with no role in a workflow it binds, leaving the version live and its binding", async () => {
       const [admin, owner, author] = await Promise.all([
         signedIn("admin"),
         signedIn("builder"),
@@ -267,9 +286,7 @@ describe(
       );
       const live = await rebound(author, app, then);
 
-      const refused = await outcome(
-        author.api.versions.rollback({ kind: "app", id: app }, older)
-      );
+      const refused = await outcome(restoredAndPublished(author, app, older));
       const { currentVersion } = await owner.api.apps.get(app);
 
       expect({
@@ -283,7 +300,7 @@ describe(
       });
     });
 
-    it("refuses a roll back to a version declaring what the workflow it binds no longer has live", async () => {
+    it("refuses an older version restored and published that declares what the workflow it binds no longer has live", async () => {
       const [admin, builder] = await Promise.all([
         signedIn("admin"),
         signedIn("builder"),
@@ -306,9 +323,7 @@ describe(
         jobWaitingOf(events, { task: "awaitJob" })
       );
 
-      const refused = await outcome(
-        builder.api.versions.rollback({ kind: "app", id: app }, older)
-      );
+      const refused = await outcome(restoredAndPublished(builder, app, older));
       const { currentVersion } = await builder.api.apps.get(app);
 
       expect({

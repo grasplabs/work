@@ -291,9 +291,11 @@ const storedOriginSchema = z.strictObject({
   permissionId: z.string().min(1).nullable(),
   context: workContextSchema,
   /**
-   * Recovering it needs its person: its context had read restricted data,
-   * so every side effect of it waits, or a recovery was refused since for
-   * needing their confirmation (`requireConfirmation`).
+   * Recovering it needs its person: a recovery was refused since for
+   * needing their confirmation (`requireConfirmation`), or its capability
+   * said `restricted` (call.ts `mustHold`, the retired restricted mode,
+   * GRA-1940), as a core before the retirement, or a release behind in
+   * the window, signs it.
    */
   restricted: z.boolean(),
   /**
@@ -312,7 +314,7 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,
-    restricted: claims.restricted,
+    restricted: claims.restricted === true,
     ...(claims.origin.binding === undefined
       ? {}
       : { binding: claims.origin.binding }),
@@ -706,7 +708,7 @@ export const idempotencyStore = (
 
     /**
      * Records on the row that recovering its call needs its person to
-     * confirm it now (a call of a restricted context): `recoverableNow`
+     * confirm it now (a call connect holds, `mustHold`): `recoverableNow`
      * then reads it as never recoverable.
      */
     requireConfirmation: async (): Promise<void> => {

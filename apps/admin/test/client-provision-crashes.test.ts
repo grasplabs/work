@@ -9,7 +9,6 @@ import {
   runClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
-import { pinClient } from "../src/rollout/channels.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { currentRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
@@ -33,6 +32,7 @@ import {
   crashedAt,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { pin } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import { ended, startsOf } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -183,7 +183,7 @@ describe("a release's runner crashing, and another action on the client after", 
     });
     const hostname = `${clientId}.${domain}`;
     // Pinned to a later release: the rollout pass's next run deploys it.
-    await pinClient(env, staff, { clientId, releaseId: later.releaseId });
+    await pin(env, staff, { clientId, releaseId: later.releaseId });
     using deploys = startsOf(adminWorkflows.orgRollout);
     const [offboarded] = await Promise.all([
       codeOf(offboardPlacedClient(env, staff, clientId)),
@@ -221,7 +221,7 @@ describe("a release's runner crashing, and another action on the client after", 
     const later = await importRelease({
       notes: "feat(core): later",
     });
-    await pinClient(env, staff, { clientId, releaseId: later.releaseId });
+    await pin(env, staff, { clientId, releaseId: later.releaseId });
     using deploys = startsOf(adminWorkflows.orgRollout);
     let ticked = false;
     const remove = env.ROUTER_HOSTS.delete.bind(env.ROUTER_HOSTS);

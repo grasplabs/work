@@ -43,6 +43,7 @@ import type {
   RevocationsByHand,
   ErasePersonal,
   FinishConnection,
+  FlowReturn,
   HeldCall,
   HeldIn,
   HeldOutcome,
@@ -170,6 +171,7 @@ import {
 } from "./npm.ts";
 import {
   abandonFlow,
+  flowReturn,
   connectWithKey,
   disconnect,
   disconnectPersonal,
@@ -526,6 +528,10 @@ export default class Connect
 
   async abandonFlow(state: string): Promise<void> {
     await abandonFlow(this.env, state);
+  }
+
+  async flowReturn(request: FlowReturn): Promise<string | undefined> {
+    return await flowReturn(this.env, request);
   }
 
   // Connecting a Composio toolkit (src/composio-connections.ts), for an
@@ -967,7 +973,6 @@ export default class Connect
       person,
       await heldFor(this.env, person, id, "decline", via),
       "decline",
-      false,
       via
     );
   }
@@ -1025,12 +1030,11 @@ export default class Connect
         id,
         codeOf(error) ?? "internal",
         held,
-        claims?.restricted,
         via
       );
       throw error;
     }
-    await take(this.env, person, held, "confirm", claims.restricted, via);
+    await take(this.env, person, held, "confirm", via);
     try {
       return await this.#carryOutAudited(
         attachments === undefined ? call : { ...call, attachments },
@@ -1169,6 +1173,9 @@ export default class Connect
     // as held, and core waits for the person's decision before running it
     // again under the same key (workflows/host.ts), which then finds the
     // answer, or `connect.declined`.
+    // RELEASE WINDOW (contract #2926: what a run's held call feeds goes;
+    // this answer stays for a call signed as a run's). Nothing may change
+    // the run-held path until then.
     if (claims.authority.mode === "workflow") {
       throw connectErrors.create("connect.held", {
         pendingActionId: done.pending.id,

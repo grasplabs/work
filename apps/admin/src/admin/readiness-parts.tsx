@@ -164,9 +164,14 @@ export const ReadinessBanner = ({
   readiness: Readiness;
   onClose: () => void;
 }) => {
-  if (readiness.blocking === 0) {
+  const { blocking, importFailures } = readiness;
+  if (blocking === 0 && importFailures === 0) {
     return null;
   }
+  const imports =
+    importFailures === 0
+      ? ""
+      : `${importFailures} ${importFailures === 1 ? "release didn't import" : "releases didn't import"}.`;
   return (
     <Alert
       appearance="banner"
@@ -175,13 +180,21 @@ export const ReadinessBanner = ({
       variant="warning"
     >
       <AlertTitle>
-        {`Grasp can't onboard an organization yet: ${readiness.blocking} ${readiness.blocking === 1 ? "thing to fix" : "things to fix"}.`}
+        {blocking === 0
+          ? imports
+          : `Grasp can't onboard an organization yet: ${blocking} ${blocking === 1 ? "thing to fix" : "things to fix"}.${imports === "" ? "" : ` ${imports}`}`}
       </AlertTitle>
       <AlertAction>
         <Button asChild size="xs" variant="outline">
-          <Link hash={readinessId} to="/platform">
-            Open Readiness
-          </Link>
+          {blocking === 0 ? (
+            <Link hash="needs-a-look" to="/platform">
+              See why
+            </Link>
+          ) : (
+            <Link hash={readinessId} to="/platform">
+              Open Readiness
+            </Link>
+          )}
         </Button>
       </AlertAction>
     </Alert>

@@ -55,6 +55,16 @@ export interface Opportunity {
   steps: string[];
   /** How many come in a week, for the whole team: none when nobody said. */
   casesPerWeek: number | null;
+  /**
+   * The same in a quiet week and a busy one, when it is sized from people's own counts (their
+   * middle, times how many do the work): the range it lies in. None otherwise.
+   */
+  casesRange?: { low: number; high: number } | null;
+  /**
+   * How many people's own counts the size rests on (for "based on 1 person"): none when it is a
+   * count for the whole team, or nobody gave one.
+   */
+  countFrom?: number | null;
   /** The hours a week it takes, from how often and how long: what it is ranked by. */
   hoursPerWeek: number | null;
   /** Where its evidence comes from. */

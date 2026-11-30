@@ -135,7 +135,7 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * What the preview shows, which a viewer has open now: the draft, over
    * the version it began from; while the draft changes nothing (none
-   * written yet, or published, discarded or rolled back), the version it
+   * written yet, or published or discarded), the version it
    * is over (the live one), at the draft's revision, so the
    * preview always shows the App and the draft's next write comes into
    * the frame showing it. With `fallback`, that version whatever the

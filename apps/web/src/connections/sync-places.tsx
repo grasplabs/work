@@ -101,7 +101,9 @@ const readPlaces = async (
   try {
     const places = await core.withSession(
       async (session: Session) =>
-        await session.connections.syncPlaces(connectionId)
+        await session.connections.syncPlaces(connectionId),
+      undefined,
+      { repeatable: true }
     );
     return places === null ? { state: "none" } : { state: "ready", places };
   } catch (error) {

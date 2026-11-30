@@ -166,8 +166,6 @@ export const workflowResourceErrors = defineErrorFamily({
   "brain.revoked":
     "Evidence this run recalled can no longer be read. Recall again before using it.",
   "brain.budget_exceeded": "This request is over the Brain's limits for it.",
-  "workflow.state_restricted":
-    "A run in restricted mode keeps no state for later runs: what it read stays with it, so the step that set it failed.",
   "workflow.state_too_large":
     "The workflow's state would pass 64 KB, so the step that set it failed. Keep less in it, or reset it from the workflow's page.",
   "workflow.state_unchecked":
@@ -1257,8 +1255,8 @@ export interface WorkflowResourcesApi {
   terminateRun: (id: string, runId: string) => Promise<WorkflowResourceRun>;
   /**
    * Run `runId`'s finished files, oldest first, to download: for the run's
-   * person and, unless the run is restricted, the organization's admins;
-   * null for anyone else who may see the run, and once its details are
+   * person and the organization's admins; null for anyone else who may see the
+   * run, and once its details are
    * gone.
    */
   runFiles: (id: string, runId: string) => Promise<RunFileListing[] | null>;

@@ -54,10 +54,6 @@ import {
 //   only as its builders or the organization's admins (never Grasp staff
 //   resetting it): what one person's run kept is no other user's, as its
 //   results aren't (workflows/resource-runs.ts, workflow-own.ts).
-// - What a restricted run read reaching other runs (restricted.ts): such a
-//   run shares nothing with the workflow's other runs, so it keeps no
-//   state. Its write is refused (`workflow.state_restricted`), by the
-//   run's pinned flag, read in the batch.
 // - Oversized values: keys are names (`workflowStateKeySchema`) and values
 //   JSON; one workflow's state takes at most `workflowStateMaxBytes` in
 //   all, counted in the batch that writes it, after its own writes and
@@ -214,8 +210,7 @@ export const readableStateOf = async (
  * nothing, whatever it carries. For the run host, only after the step
  * succeeded and its record was accepted. Refused: values that aren't named
  * JSON (`workflow.state_invalid`), a state that would pass its cap
- * (`workflow.state_too_large`), a restricted run
- * (`workflow.state_restricted`), a run that isn't one of a live workflow
+ * (`workflow.state_too_large`), a run that isn't one of a live workflow
  * (`workflow.run_unavailable`) or has ended (`workflow.run_ended`).
  */
 export const writeWorkflowState = async (
@@ -249,18 +244,12 @@ export const writeWorkflowState = async (
   }
   const db = drizzle(env.DB);
   const run = await db
-    .select({
-      workflowId: workflowResourceRuns.workflowResourceId,
-      restricted: workflowResourceRuns.restricted,
-    })
+    .select({ workflowId: workflowResourceRuns.workflowResourceId })
     .from(workflowResourceRuns)
     .where(eq(workflowResourceRuns.id, runId))
     .get();
   if (run === undefined) {
     throw workflowResourceErrors.create("workflow.run_unavailable");
-  }
-  if (run.restricted) {
-    throw workflowResourceErrors.create("workflow.state_restricted");
   }
   const { workflowId } = run;
   const writeId = crypto.randomUUID();
@@ -277,8 +266,7 @@ export const writeWorkflowState = async (
           sql`SELECT ${stepKey}, ${workflowId}, ${runId}, ${writeId}, 0, ${now}
             WHERE NOT EXISTS (SELECT 1 FROM workflow_state_writes WHERE step_key = ${stepKey})
               AND EXISTS (SELECT 1 FROM workflow_resource_runs WHERE id = ${runId}
-                AND workflow_resource_id = ${workflowId} AND ended_at IS NULL
-                AND restricted = 0)
+                AND workflow_resource_id = ${workflowId} AND ended_at IS NULL)
               AND EXISTS (SELECT 1 FROM workflow_resources WHERE id = ${workflowId}
                 AND deleted_at IS NULL)`
         )

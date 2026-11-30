@@ -132,7 +132,7 @@ export interface SessionApi {
    * its builders and their chats' agents, published by a person.
    */
   readonly drafts: DraftsApi;
-  /** The versions of Apps and workflows: compared, and rolled back to. */
+  /** The versions of Apps and workflows: compared, and restored as the draft. */
   readonly versions: VersionsApi;
   /**
    * What the company brain is built from, assembled from the onboarding,
@@ -240,7 +240,7 @@ export interface SessionApi {
   /**
    * Side effects the person's agents, Apps and runs asked for, held until
    * the person confirms or declines them: from chat, from a person using
-   * an App, and from any of them once it read restricted data.
+   * an App, and from a turn nobody was there for.
    */
   readonly pendingActions: PendingActionsApi;
   /**

@@ -44,7 +44,10 @@ import { teamsWithMembers } from "./organization-teams.ts";
 // list is built for its reader when asked, from what is kept, at once.
 //
 // - Size: cases a week (the whole team's count; a month's in weeks) times
-//   how long one takes (the middle of the quickest and the longest).
+//   how long one takes (the middle of the quickest and the longest). Where
+//   nobody gave the team's count, the middle of three or more people's own
+//   counts times how many do the work by the team's map, with the range of a
+//   quiet and a busy week (Grasp's owner, 2026-11-29).
 // - Fit: the systems its steps name; one not connected for the company is
 //   a setup step, never a lower rank.
 // - Risk: a step that touches money, legal matters or customers keeps a
@@ -95,14 +98,100 @@ const middleOf = (low: number, high: number): number => (low + high) / 2;
 /** One decimal: what a figure is shown with. */
 const roundedOf = (value: number): number => Math.round(value * 10) / 10;
 
-/** How many come in a week, as the whole team counts them: none when nobody gave the team's count. */
-const casesPerWeekOf = ({ volumes }: WorkflowVersionRecord): number | null => {
+/** What one person gave as their own count of a piece of work (the store's `ownCountsOfWorkflows`). */
+interface OwnCount {
+  weekly: number;
+  minutes: number | null;
+}
+
+/** Most hours a week one person's own figure can be: more is no one's week, and left out. */
+const weekHoursMost = 40;
+
+/** The middle value of some numbers, none of them none. */
+const medianOf = (values: readonly number[]): number => {
+  const sorted = values.toSorted((one, other) => one - other);
+  const half = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[half] ?? 0)
+    : middleOf(sorted[half - 1] ?? 0, sorted[half] ?? 0);
+};
+
+/** How big a piece of work is for the whole team, and what that rests on. */
+interface Sized {
+  cases: number;
+  range: { low: number; high: number } | null;
+  /** Hours a week, when it could be told from people's own counts and times. */
+  hours: number | null;
+  /** How many people's own counts it rests on: none when it is the team's own count. */
+  countFrom: number | null;
+}
+
+/**
+ * How many come in a week for the whole team, as much as can be told: a lead's (or anyone's)
+ * count for the whole team first. Without one, each person's own count: the middle of them times
+ * how many do it (`doers`, never fewer than gave a count), the range from the quietest person to
+ * the busiest, hours from each person's count times their own time. Anyone whose own figure comes
+ * to more than a working week is left out. One person's count is enough, said as such
+ * (`countFrom`). None when nobody gave a count.
+ */
+const sizedOf = (
+  { volumes }: WorkflowVersionRecord,
+  doers: number | null,
+  own: readonly OwnCount[],
+  minutes: number | null
+): Sized | null => {
+  const weekly = (value: number, per: "week" | "month") =>
+    per === "week" ? value : value / weeksPerMonth;
   const team = volumes.find(({ of }) => of === "team");
-  if (team === undefined) {
-    return null;
+  if (team !== undefined) {
+    const cases = weekly(middleOf(team.low, team.high), team.per);
+    return {
+      cases,
+      range: null,
+      hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
+      countFrom: null,
+    };
   }
-  const cases = middleOf(team.low, team.high);
-  return team.per === "week" ? cases : cases / weeksPerMonth;
+  const fits = own.filter(
+    (count) =>
+      (count.weekly * (count.minutes ?? minutes ?? 0)) / minutesPerHour <=
+      weekHoursMost
+  );
+  const mine = volumes.find(({ of }) => of === "me");
+  if (fits.length === 0) {
+    // Counts drawn before they were kept per person: the drawing's own middle of them.
+    if (mine === undefined || doers === null) {
+      return null;
+    }
+    const cases = weekly(middleOf(mine.low, mine.high) * doers, mine.per);
+    return {
+      cases,
+      range: {
+        low: roundedOf(weekly(mine.low * doers, mine.per)),
+        high: roundedOf(weekly(mine.high * doers, mine.per)),
+      },
+      hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
+      countFrom: null,
+    };
+  }
+  const many = Math.max(doers ?? 0, fits.length);
+  const counts = fits.map(({ weekly: count }) => count);
+  const hours = fits.flatMap((count) => {
+    const time = count.minutes ?? minutes;
+    return time === null ? [] : [(count.weekly * time) / minutesPerHour];
+  });
+  return {
+    cases: medianOf(counts) * many,
+    range:
+      fits.length === 1 && doers === null
+        ? null
+        : {
+            low: roundedOf(Math.min(...counts) * many),
+            high: roundedOf(Math.max(...counts) * many),
+          },
+    hours: hours.length === 0 ? null : medianOf(hours) * many,
+    countFrom: fits.length,
+  };
 };
 
 /** How many minutes one whole one takes: none when nobody said. */
@@ -113,6 +202,16 @@ const minutesOf = ({ takes }: WorkflowVersionRecord): number | null => {
   const middle = middleOf(takes.quickest, takes.longest);
   return takes.unit === "hours" ? middle * minutesPerHour : middle;
 };
+
+/**
+ * A drawing with nothing to go on yet: fewer than three steps and no number of how often or how
+ * long. Not an opportunity until someone told more ("booking shipments" stood as an empty card
+ * from one interview, 2026-11-29).
+ */
+const isShell = ({ drawing }: StandingDrawing): boolean =>
+  drawing.steps.length < 3 &&
+  drawing.volumes.length === 0 &&
+  drawing.takes === null;
 
 /** A text's own characters, escaped for a pattern. */
 const escaped = (text: string): string =>
@@ -224,7 +323,6 @@ const propose = async (
     system: proposeSystem,
     input: `<data>\n${JSON.stringify({ routine: text, apps: listed })}\n</data>`,
     schema: answerSchema,
-    maxTokens: 4000,
   });
   const held = heldOf(
     output,
@@ -528,10 +626,17 @@ const opportunityOf = (
   drawing: StandingDrawing,
   proposal: Proposal | null,
   appNames: ReadonlyMap<string, string>,
-  connected: readonly string[]
+  connected: readonly string[],
+  doers: Readonly<Record<string, number>>,
+  own: Readonly<Record<string, readonly OwnCount[]>>
 ): Omit<Opportunity, "dismissed"> => {
-  const cases = casesPerWeekOf(drawing.drawing);
   const minutes = minutesOf(drawing.drawing);
+  const sized = sizedOf(
+    drawing.drawing,
+    doers[drawing.workflow] ?? null,
+    own[drawing.workflow] ?? [],
+    minutes
+  );
   return {
     routine: drawing.workflow,
     evidence: drawing.source,
@@ -539,11 +644,11 @@ const opportunityOf = (
     ...(drawing.local === undefined ? {} : { local: drawing.local }),
     team: drawing.team,
     steps: drawing.drawing.steps.map(({ text }) => text),
-    casesPerWeek: cases === null ? null : roundedOf(cases),
+    casesPerWeek: sized === null ? null : roundedOf(sized.cases),
+    casesRange: sized?.range ?? null,
+    countFrom: sized?.countFrom ?? null,
     hoursPerWeek:
-      cases === null || minutes === null
-        ? null
-        : roundedOf((cases * minutes) / minutesPerHour),
+      sized === null || sized.hours === null ? null : roundedOf(sized.hours),
     basis: "described",
     seen: null,
     differs: null,
@@ -625,7 +730,11 @@ export const listOpportunities = async (
   // An admin looking makes every proposal given up owed again: the
   // onboarding's alarm asks it once more, as before, never this request.
   await store.proposalsWanted();
-  const drawings = await store.standingDrawings();
+  const [drawings, doers, own] = await Promise.all([
+    store.standingDrawings(),
+    store.doersOfWorkflows(),
+    store.ownCountsOfWorkflows(),
+  ]);
   const kept = await keptOf(env);
   const listed = await listApps(env, admin);
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
@@ -691,7 +800,7 @@ export const listOpportunities = async (
       ),
     });
   }
-  for (const drawing of drawings) {
+  for (const drawing of drawings.filter((each) => !isShell(each))) {
     const key = keyOf(drawing.workflow, drawing.source);
     // Only what is kept: the proposal is asked apart (`proposerOf`), never
     // here. One pointing at an App removed since proposes nothing any
@@ -706,7 +815,7 @@ export const listOpportunities = async (
     const pair = pairs.get(drawing);
     if (pair === undefined) {
       opportunities.push({
-        ...opportunityOf(drawing, proposal, appNames, connected),
+        ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
         dismissed: kept.dismissed.has(key),
       });
       continue;
@@ -718,7 +827,7 @@ export const listOpportunities = async (
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
-      ...opportunityOf(drawing, proposal, appNames, connected),
+      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

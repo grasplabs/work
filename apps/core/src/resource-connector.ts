@@ -41,13 +41,13 @@ import type {
 //   sees it, and sends the normalized arguments;
 // - goes through `signedCall`, so the permission is checked again (active,
 //   allowing exactly this tool) and connect gets a capability for this one
-//   call, carrying the App's restricted mode and the invocation's
-//   deadline; the person's own connection stays theirs alone (connect);
+//   call, carrying the invocation's deadline; the person's own connection stays
+//   theirs alone (connect);
 // - carries the host's derived idempotency key, so the same call made
 //   again replays connect's stored answer instead of a second effect, and
 //   an outcome connect couldn't confirm stays `effect.outcome_unknown`;
 // - is held by connect for the person when it has a side effect and the
-//   person is there (or the App read restricted data): App code gets
+//   person is there: App code gets
 //   `permission.awaiting_confirmation`, and the same call made again finds
 //   the same held action, or its answer once the person confirmed it. A
 //   workflow run's side effect connect holds without an answer

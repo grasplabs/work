@@ -20,12 +20,14 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
+  agentConfigPath,
+  agentTokenQuery,
   aiProviderIdSchema,
   aiProviders,
-  graspAi,
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
 import type {
+  AiProviderId,
   AiProviderRoutes,
   PlatformRoute,
   ProviderTrouble,
@@ -69,6 +71,7 @@ import { z } from "zod";
 
 import {
   aiRoutesOf,
+  graspAiOf,
   readAiSource,
   readModelChoice,
   smallModelOf,
@@ -95,19 +98,19 @@ import type {
 } from "./model-transport.ts";
 import { recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
-import { platformAi } from "./platform-ai.ts";
+import { isInterviewModel, platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
   charactersOf,
   conversationCostOf,
   hearingCostOf,
-  parseConversingRef,
+  parseAgentRef,
   parseHearingRef,
+  alignedWordsOf,
   parseVoiceRef,
   speechCostOf,
-  wordsOf,
 } from "./voice-models.ts";
-import type { ConversingRef, HearingRef, VoiceRef } from "./voice-models.ts";
+import type { AgentRef, HearingRef, VoiceRef } from "./voice-models.ts";
 
 // The model gateway: every model call in a deployment goes through here,
 // and from here through a model transport (model-transport.ts), never
@@ -144,37 +147,60 @@ import type { ConversingRef, HearingRef, VoiceRef } from "./voice-models.ts";
 // lineage's host calls).
 
 /**
- * How long an answer may be when the call doesn't say: enough for a long
- * answer, well below what most models could write (and bill) in one go.
+ * The most tokens a request's answer may take: the call's cap, never above
+ * the model's own maximum; none for a call that names none. Without one,
+ * pi asks for the model's maximum, as its own agent does, and fits every
+ * request's cap into the window left after its input
+ * (`clampMaxTokensToContext`), its thinking within it as each API counts
+ * it. Anthropic's adaptive thinking, OpenAI's responses and chat
+ * completions count the thinking inside the cap, so a cap of ours would
+ * leave a model that thinks long no room for its answer.
  */
-const defaultMaxTokens = 16_384;
-
-/**
- * An answer takes at most one in this many of the model's window. Some
- * providers count the answer's cap against the window and refuse a request
- * whose total is over it, so on a small one an answer of the whole window
- * would leave nothing for the request itself.
- */
-const windowPerAnswer = 4;
-
-/**
- * The longest answer `model` can usefully give one request: its own
- * maximum, and no more than its share of the window. The one measure both
- * a model binding's approval and every call go by.
- */
-const usableAnswer = (model: Model<Api>): number =>
-  model.contextWindow > 0
-    ? Math.min(
-        model.maxTokens,
-        Math.floor(model.contextWindow / windowPerAnswer)
-      )
-    : model.maxTokens;
-
-/** The most tokens a request's answer may take, as the request says it. */
 const answerTokens = (
   call: { maxTokens?: number },
   model: Model<Api>
-): number => Math.min(call.maxTokens ?? defaultMaxTokens, usableAnswer(model));
+): number | undefined =>
+  call.maxTokens === undefined
+    ? undefined
+    : Math.min(call.maxTokens, model.maxTokens);
+
+/**
+ * A catalog maximum at this share of the window or more is no limit of
+ * the model's own: pi's catalog fills an OpenRouter model whose limit
+ * OpenRouter doesn't report with 90% of its window, and gives Mistral's
+ * models their window.
+ */
+const ownMaximumShare = 0.9;
+
+/** Whether `model`'s catalog maximum is a limit of its own (`ownMaximumShare`). */
+const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
+  contextWindow <= 0 || maxTokens < Math.floor(contextWindow * ownMaximumShare);
+
+/**
+ * `route` sending its requests with no cap on the answer: for a model with
+ * no limit of its own, which writes until it is done or the window is
+ * full. pi would send the catalog's filler, which the window then bounds
+ * with its estimate of the input: OpenRouter and Mistral refuse a request
+ * whose input and cap pass the window, by their own count of the input,
+ * and OpenRouter prices a request at its cap before it routes it, which a
+ * key's limit or a small balance can refuse (402). Only chat completions
+ * reach such models (model-catalog.ts).
+ */
+const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
+  ...route,
+  onPayload: (payload) => {
+    const sent = route.onPayload?.(payload) ?? payload;
+    if (!isRecord(sent)) {
+      return sent;
+    }
+    const {
+      max_tokens: _maxTokens,
+      max_completion_tokens: _maxCompletionTokens,
+      ...uncapped
+    } = sent;
+    return uncapped;
+  },
+});
 
 /**
  * How long a call read whole (`call`) may take, retries included, when it
@@ -198,8 +224,9 @@ const streamIdleMs = 5 * 60_000;
 
 /**
  * The longest a streamed request may take in all, however much it sends:
- * its grant to connect ends then (`notAfter`), well past any answer a
- * request's token limit allows.
+ * its grant to connect ends then (`notAfter`). An answer still being
+ * written then ends as one cut off at a limit, its words kept
+ * (`cutAnswer`).
  */
 const streamCeilingMs = maxTimeoutMs;
 
@@ -327,8 +354,9 @@ const sessionShape = {
   /** `<provider>/<model>`, one the deployment allows. */
   model: z.string().min(1),
   /**
-   * The most tokens the answer may take: capped at what the model can
-   * usefully give (`usableAnswer`), or refused for a call through a binding.
+   * The most tokens the answer may take, its thinking's among them where
+   * the API counts it there: capped at the model's maximum, or refused for
+   * a call through a binding. Without one, pi's default ({@link answerTokens}).
    */
   maxTokens: z.int().positive().optional(),
   /**
@@ -537,15 +565,39 @@ export interface ModelAnswer<Output> {
 }
 
 /**
- * The longest answer model `<provider>/<model>` can usefully give one
- * request (`usableAnswer`); undefined for a model the gateway doesn't
+ * An App's bound takes at most one in this many of the model's window, so
+ * an approved bound leaves the rest for the request it answers.
+ */
+const windowPerBound = 4;
+
+/**
+ * The longest answer `model` can promise an App's request: its own
+ * maximum, and no more than its share of the window (`windowPerBound`).
+ * The share is what a model whose catalog maximum is no limit of its own
+ * (`statesOwnMaximum`) is held to, and what keeps any bound from taking
+ * the room its request needs.
+ */
+const promisedAnswer = (model: Model<Api>): number =>
+  model.contextWindow > 0
+    ? Math.min(
+        model.maxTokens,
+        Math.floor(model.contextWindow / windowPerBound)
+      )
+    : model.maxTokens;
+
+/**
+ * The longest answer model `<provider>/<model>` can promise an App's
+ * request (`promisedAnswer`); undefined for a model the gateway doesn't
  * offer. A model binding is approved only when its declaration's longest
  * request fits (resource-model.ts), and a call through a binding that asks
- * for more is refused, never cut short.
+ * for more is refused, as its approval would be now. Each request is sent
+ * with its bound; pi still fits it into the window the prompt leaves, so
+ * only a prompt that takes more than the rest of the window gets a
+ * shorter answer, which says it was cut off (`truncated`).
  */
 export const usableAnswerTokens = (model: string): number | undefined => {
   const ref = parseModelRef(model);
-  return ref === undefined ? undefined : usableAnswer(ref.catalog);
+  return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
 const noUsage: Usage = {
@@ -1100,18 +1152,25 @@ const open = async (
     return answered;
   };
   const { model } = route;
-  const events = await streamRoute(endpoint, context, {
-    fetch: measured,
-    maxTokens: answerTokens(call, model),
-    // Without a level pi turns reasoning off.
-    reasoning: thinkingOf(model, call.effort),
-    signal,
-    cache,
-    onResponse: ({ status, headers }) => {
-      response.status = status;
-      response.logId = endpoint.logIdOf(headers);
-    },
-  });
+  const maxTokens = answerTokens(call, model);
+  const events = await streamRoute(
+    maxTokens === undefined && !statesOwnMaximum(model)
+      ? withoutAnswerCap(endpoint)
+      : endpoint,
+    context,
+    {
+      fetch: measured,
+      maxTokens,
+      // Without a level pi turns reasoning off.
+      reasoning: thinkingOf(model, call.effort),
+      signal,
+      cache,
+      onResponse: ({ status, headers }) => {
+        response.status = status;
+        response.logId = endpoint.logIdOf(headers);
+      },
+    }
+  );
   return { events, response };
 };
 
@@ -1715,7 +1774,11 @@ const refuse = async (
  * as long as a step waits for its AI at all (`aiKeyHoldMsOf`,
  * workflows/host.ts): past that the step fails.
  */
-const refuseAtLimit = async (env: Env, call: Session): Promise<never> => {
+const refuseAtLimit = async (
+  env: Env,
+  call: Session,
+  provider: AiProviderId
+): Promise<never> => {
   log.warn("model.refused", { reason: "model.grasp_limit_reached" });
   await keepAuditEvent(
     env,
@@ -1724,7 +1787,7 @@ const refuseAtLimit = async (env: Env, call: Session): Promise<never> => {
   );
   throw modelErrors.create("model.grasp_limit_reached", {
     model: call.model,
-    provider: graspAi.provider,
+    provider,
     trouble: "limiting",
     unbilled: true,
   });
@@ -1748,6 +1811,9 @@ const parseCall = <Schema extends z.ZodType>(
  *   admins chose, of an AI provider it connected, with its key.
  * - `test`: an admin's test of a provider the organization connected
  *   (ai-providers.ts): any of that provider's models, with its key.
+ * - `interview`: a turn of an onboarding interview (onboarding/
+ *   interview.ts), Grasp's own feature: one of the models fixed for it in
+ *   src/platform-ai.ts, with Grasp's key, whatever the organization chose.
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
  *   to its default's small model (`smallModelOf`) alone, with no fallback:
  *   of the default's maker, on the same key, and cheaper. Only core's own
@@ -1758,9 +1824,11 @@ const parseCall = <Schema extends z.ZodType>(
 type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
+  | { kind: "interview" }
   | { kind: "small" };
 
 const chosenVia: Via = { kind: "chosen" };
+const interviewVia: Via = { kind: "interview" };
 
 /** Where an admitted call goes, and how. */
 interface Routing {
@@ -1779,7 +1847,8 @@ const connectRouting = async (
   call: Session,
   ref: ModelRef,
   target: ConnectTarget,
-  fallbacks: readonly string[]
+  fallbacks: readonly string[],
+  feature: PlatformAiFeature = "organization"
 ): Promise<Routing> => {
   const endpoint = connectRoute(env, target, ref);
   if (endpoint === undefined) {
@@ -1792,9 +1861,10 @@ const connectRouting = async (
       provider: target.provider,
       region: target.platform?.region ?? aiProviders[target.provider].region,
       credential: target.credential,
-      // A text call on Grasp's key is only ever the organization's own, on
-      // Grasp's AI (`graspRouting`), which it pays Grasp for.
-      ...(target.credential === "platform" ? { feature: "organization" } : {}),
+      // A text call on Grasp's key is the organization's own, on Grasp's
+      // AI (`graspRouting`), which it pays Grasp for, or a feature of
+      // Grasp's own (`interviewRouting`), which Grasp pays for.
+      ...(target.credential === "platform" ? { feature } : {}),
     },
     fallbacks,
   };
@@ -1833,13 +1903,18 @@ const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
 const graspRouting = async (
   env: Env,
   call: Session,
+  routes: AiProviderRoutes,
   ref: ModelRef | undefined
 ): Promise<{ ref: ModelRef; routing: Routing }> => {
-  // Grasp's AI: its one model, on Grasp's key, and nothing else. The
-  // organization's own key is never used in its place, nor Grasp's for
-  // any model but this one.
-  const platform = platformRouteOf(graspAi.provider, usualHostsOf(env));
-  if (ref === undefined || call.model !== graspAi.model) {
+  // Grasp's AI: its one model on this deployment (`graspAiOf`), on Grasp's
+  // key, and nothing else. The organization's own key is never used in its
+  // place, nor Grasp's for any model but this one.
+  const grasp = graspAiOf(routes);
+  if (grasp === undefined) {
+    throw modelErrors.create("model.unconfigured");
+  }
+  const platform = platformRouteOf(grasp.provider, usualHostsOf(env));
+  if (ref === undefined || call.model !== grasp.model) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
   if (platform === undefined) {
@@ -1850,17 +1925,71 @@ const graspRouting = async (
   // call already out when the limit is reached still ends.
   const month = await graspAiMonth(env, spendMonth(env));
   if (month.reached) {
-    return await refuseAtLimit(env, call);
+    return await refuseAtLimit(env, call, grasp.provider);
   }
   const target = {
     credential: "platform",
-    provider: graspAi.provider,
+    provider: grasp.provider,
     baseUrl: null,
     platform,
   } as const;
   return {
     ref,
     routing: await connectRouting(env, call, ref, target, []),
+  };
+};
+
+/**
+ * Where Grasp's own key for `provider` goes, as `routes` and the
+ * deployment's hosts have it, or the code it is refused with: Grasp has no
+ * key for it here, or it has no fixed host. The one decision a call and
+ * `canListen` share, so neither says what the other doesn't.
+ */
+const platformTargetOf = (
+  env: Env,
+  routes: AiProviderRoutes,
+  provider: ConnectTarget["provider"]
+):
+  | (ConnectTarget & { platform: PlatformRoute })
+  | "model.not_allowed"
+  | "model.unconfigured" => {
+  if (!routes.platform.includes(provider)) {
+    return "model.not_allowed";
+  }
+  const platform = platformRouteOf(provider, usualHostsOf(env));
+  if (platform === undefined) {
+    return "model.unconfigured";
+  }
+  return { credential: "platform", provider, baseUrl: null, platform };
+};
+
+/**
+ * Where a turn of an interview goes: to one of the models fixed for it
+ * (src/platform-ai.ts), on Grasp's key for their provider, and nothing
+ * else. Only core's own onboarding asks, never an App or a person's chat;
+ * a provider Grasp has no key for leaves it refused, never served by the
+ * organization's own.
+ */
+const interviewRouting = async (
+  env: Env,
+  call: Session,
+  routes: AiProviderRoutes,
+  ref: ModelRef | undefined
+): Promise<{ ref: ModelRef; routing: Routing }> => {
+  const onboarding = call.work !== undefined && "onboarding" in call.work;
+  if (ref === undefined || !onboarding || !isInterviewModel(call.model)) {
+    return await refuse(env, call, { code: "model.not_allowed" });
+  }
+  const target = platformTargetOf(env, routes, platformAi.interview.provider);
+  if (target === "model.not_allowed") {
+    return await refuse(env, call, { code: target, because: "platform" });
+  }
+  if (target === "model.unconfigured") {
+    throw modelErrors.create(target);
+  }
+  return {
+    ref,
+    routing: await connectRouting(env, call, ref, target, [], "interview"),
   };
 };
 
@@ -1879,6 +2008,9 @@ const routingOf = async (
   const connected = routes.organization.find(
     (route) => route.provider === provider
   );
+  if (via.kind === "interview") {
+    return await interviewRouting(env, call, routes, ref);
+  }
   if (via.kind === "test") {
     if (
       ref === undefined ||
@@ -1905,7 +2037,7 @@ const routingOf = async (
     });
   }
   if (source === "grasp") {
-    return await graspRouting(env, call, ref);
+    return await graspRouting(env, call, routes, ref);
   }
   const at = chosen.indexOf(call.model);
   const allowed =
@@ -1949,12 +2081,12 @@ const admit = async (
     // field is bounded. Refused, so no request goes unrecorded.
     throw modelErrors.create("model.invalid_call");
   }
-  // A binding's bound is the App's to rely on: a request it can't fit is
-  // refused, as its approval would be now, never cut short.
+  // A binding's bound is the App's to rely on: a request for more than
+  // the model can promise is refused, as its approval would be now.
   if (
     call.binding !== undefined &&
     call.maxTokens !== undefined &&
-    call.maxTokens > usableAnswer(endpoint.model)
+    call.maxTokens > promisedAnswer(endpoint.model)
   ) {
     return await refuse(env, call, { code: "model.answer_too_long" });
   }
@@ -2415,9 +2547,9 @@ export const contextWindowOf = (model: string): number | undefined =>
   catalogWindowOf(model);
 
 /**
- * What a stream ends with once its provider went silent for too long, or
- * it ran past the longest a stream may take (`streamIdleMs`,
- * `streamCeilingMs`).
+ * What a stream ends with once its provider went silent for too long
+ * (`streamIdleMs`), or it ran past the longest a stream may take
+ * (`streamCeilingMs`) before any words came.
  */
 const streamTimeoutMessage =
   "Your AI provider sent nothing for too long (model.timeout).";
@@ -2459,6 +2591,27 @@ const streamFailureMessage = (
 };
 
 /**
+ * `answer`, cut off at the stream's ceiling, as an answer the model's
+ * limit ended: its words and its signed thinking, which a next request
+ * carries back as they are, and not what was left half made (thinking
+ * without its signature, a tool call), which pi drops from an answer
+ * that failed. None when no words came.
+ */
+const cutAnswer = (answer: AssistantMessage): AssistantMessage | undefined => {
+  const content = answer.content.filter(
+    (block) =>
+      (block.type === "text" && block.text !== "") ||
+      (block.type === "thinking" &&
+        (block.redacted === true || Boolean(block.thinkingSignature)))
+  );
+  if (!content.some((block) => block.type === "text")) {
+    return undefined;
+  }
+  const { errorMessage: _failed, ...kept } = answer;
+  return { ...kept, content, stopReason: "length" };
+};
+
+/**
  * Streams one admitted request to `out`, event by event, and records it
  * before its last event: the loop sees an answer only once its audit event
  * is stored (`record`; its usage follows in the background). A failure
@@ -2477,6 +2630,17 @@ const relayEvents = async (
     if (event.type === "error") {
       const sent: Sent = { answer: event.error, ...response };
       const stopped = limit.stopped();
+      // Still streaming when the ceiling came: cut off at a limit, as a
+      // provider's own cap ends an answer, with its words kept.
+      const cut =
+        stopped === "timeout" && Date.now() >= limit.endsAt
+          ? cutAnswer(chargedAnswer(route, sent))
+          : undefined;
+      if (cut !== undefined) {
+        await record(env, route, sent, 1, "truncated");
+        out.push({ type: "done", reason: "length", message: cut });
+        return undefined;
+      }
       const failure = failureOf(sent, stopped);
       log.warn("model.failed", failureFields(route.call.model, sent, failure));
       await record(
@@ -2555,6 +2719,16 @@ const relayEvents = async (
   return undefined;
 };
 
+/** {@link streamCeilingMs}, or less where the env says (tests). */
+const streamCeilingMsOf = (
+  env: Pick<Env, "MODEL_STREAM_CEILING_MS">
+): number => {
+  const set = Number(env.MODEL_STREAM_CEILING_MS);
+  return Number.isInteger(set) && set > 0 && set < streamCeilingMs
+    ? set
+    : streamCeilingMs;
+};
+
 /** {@link streamIdleMs}, or less where the env says (tests). */
 const streamIdleMsOf = (env: Pick<Env, "MODEL_STREAM_IDLE_MS">): number => {
   const set = Number(env.MODEL_STREAM_IDLE_MS);
@@ -2578,6 +2752,7 @@ const relay = async (
   out: AssistantMessageEventStream,
   caller: AbortSignal | undefined,
   cache: RequestCache,
+  via: Via,
   onWait: Route["onWait"]
 ): Promise<void> => {
   if (caller?.aborted === true) {
@@ -2592,7 +2767,7 @@ const relay = async (
   let route: Route | undefined = undefined;
   try {
     route = {
-      ...(await admit(env, session)),
+      ...(await admit(env, session, via)),
       ...(onWait === undefined ? {} : { onWait }),
     };
   } catch (error) {
@@ -2607,7 +2782,11 @@ const relay = async (
     });
     return;
   }
-  const limit = idleDeadline(streamIdleMsOf(env), streamCeilingMs, caller);
+  const limit = idleDeadline(
+    streamIdleMsOf(env),
+    streamCeilingMsOf(env),
+    caller
+  );
   const waitsUntil = waitsUntilOf(limit.endsAt);
   try {
     let current: Route | undefined = route;
@@ -2648,10 +2827,11 @@ const relayOrFail = async (
   out: AssistantMessageEventStream,
   caller: AbortSignal | undefined,
   cache: RequestCache,
+  via: Via,
   onWait: Route["onWait"]
 ): Promise<void> => {
   try {
-    await relay(env, session, model, context, out, caller, cache, onWait);
+    await relay(env, session, model, context, out, caller, cache, via, onWait);
   } catch (error) {
     log.error("model.stream_failed", errorFields(error));
     // Ignored if the loop already has the request's last event.
@@ -2714,26 +2894,64 @@ export type SpeechCall = z.input<typeof speechSchema> & {
 const speechTimeoutMs = 60_000;
 
 /**
- * Retries for a line the provider refused for a moment (429 or 5xx):
- * Mistral says so many lines at a time and turns the rest away, which is
- * over in a moment.
+ * Retries for a line the provider refused for a moment (429 or 5xx): it
+ * says so many lines at a time and turns the rest away, which is over in
+ * a moment.
  */
 const speechRetries = 1;
 
 /** The wait before a line turned away is asked for again. */
 const speechRetryMs = 500;
 
+/** The audio asked of ElevenLabs: MP3 at 44.1 kHz, 128 kbit/s, its default. */
+const elevenLabsFormat = {
+  query: "mp3_44100_128",
+  mime: "audio/mpeg",
+} as const;
+
 /**
- * The audio asked for: a WAV file, whose size says how long the line
- * takes to say, which Mistral's answer doesn't otherwise tell.
+ * Steadier than ElevenLabs's default: a voice says many separate lines,
+ * so one line should sound like the next more than it should surprise.
  */
-const speechFormat = { name: "wav", mime: "audio/wav" } as const;
+const elevenLabsVoiceSettings = { stability: 0.7, similarity_boost: 0.8 };
 
-/** Where a line is said: Mistral's speech endpoint, the whole file at once. */
-const speechPath = "/v1/audio/speech";
+/** The same seed for every line ElevenLabs says, so the same words sound the same. */
+const elevenLabsSeed = 7;
 
-/** Mistral's answer: the audio. */
-const spokenSchema = z.object({ audio_data: z.string().min(1) });
+/** ElevenLabs's answer: the audio, and when each character is said. */
+const elevenLabsSpokenSchema = z.object({
+  audio_base64: z.string().min(1),
+  alignment: z.object({
+    characters: z.array(z.string()),
+    character_start_times_seconds: z.array(z.number().nonnegative()),
+    character_end_times_seconds: z.array(z.number().nonnegative()),
+  }),
+});
+
+/**
+ * A line's provider request: ElevenLabs's, which tells when each
+ * character is said, with the line's language, and kept by neither side
+ * (`enable_logging=false`).
+ */
+const speechRequestOf = (
+  call: SpeechSession,
+  ref: VoiceRef
+): { path: string; body: string } => {
+  const query = new URLSearchParams({
+    enable_logging: "false",
+    output_format: elevenLabsFormat.query,
+  });
+  return {
+    path: `/v1/text-to-speech/${call.voice}/with-timestamps?${query.toString()}`,
+    body: JSON.stringify({
+      text: call.text,
+      model_id: ref.id,
+      language_code: call.language,
+      seed: elevenLabsSeed,
+      voice_settings: elevenLabsVoiceSettings,
+    }),
+  };
+};
 
 /** Base64 as bytes; `undefined` for text that isn't base64. */
 const bytesOf = (base64: string): Uint8Array | undefined => {
@@ -2839,30 +3057,6 @@ interface SpeechRoute {
 }
 
 /**
- * Where Grasp's own key for `provider` goes, as `routes` and the
- * deployment's hosts have it, or the code it is refused with: Grasp has no
- * key for it here, or it has no fixed host. The one decision a call and
- * `canListen` share, so neither says what the other doesn't.
- */
-const platformTargetOf = (
-  env: Env,
-  routes: AiProviderRoutes,
-  provider: ConnectTarget["provider"]
-):
-  | (ConnectTarget & { platform: PlatformRoute })
-  | "model.not_allowed"
-  | "model.unconfigured" => {
-  if (!routes.platform.includes(provider)) {
-    return "model.not_allowed";
-  }
-  const platform = platformRouteOf(provider, usualHostsOf(env));
-  if (platform === undefined) {
-    return "model.unconfigured";
-  }
-  return { credential: "platform", provider, baseUrl: null, platform };
-};
-
-/**
  * Where a platform voice feature goes: Grasp's own key for `provider`,
  * through connect; refused, and audited, when Grasp has no key for it.
  */
@@ -2906,14 +3100,7 @@ const admitSpeech = async (
   if (!verdict.ok) {
     return await refuse(env, call, verdict);
   }
-  // No language is named: Voxtral says a line in the language it is
-  // written in.
-  const body = JSON.stringify({
-    model: ref.id,
-    input: call.text,
-    voice_id: call.voice,
-    response_format: speechFormat.name,
-  });
+  const { path, body } = speechRequestOf(call, ref);
   return {
     env,
     call,
@@ -2923,7 +3110,7 @@ const admitSpeech = async (
       await connectRequest(
         env,
         target,
-        speechPath,
+        path,
         {
           headers: {
             "content-type": "application/json",
@@ -3002,71 +3189,33 @@ const sendSpeech = async (
   return sent;
 };
 
-/** The four letters at `at` of a file, such as a WAV chunk's name. */
-const tagAt = (bytes: Uint8Array, at: number): string =>
-  String.fromCodePoint(...bytes.subarray(at, at + 4));
-
-/**
- * How long a WAV file of plain samples takes to play, in seconds, from
- * its `fmt ` chunk's bytes a second and its `data` chunk's size;
- * `undefined` for bytes that aren't such a file. A file written as it was
- * made may name a size it didn't know yet: its samples then run to its end.
- */
-const wavSeconds = (bytes: Uint8Array): number | undefined => {
-  if (tagAt(bytes, 0) !== "RIFF" || tagAt(bytes, 8) !== "WAVE") {
-    return undefined;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let bytesPerSecond: number | undefined = undefined;
-  for (let at = 12; at + 8 <= bytes.byteLength;) {
-    const size = view.getUint32(at + 4, true);
-    const tag = tagAt(bytes, at);
-    if (tag === "fmt " && at + 20 <= bytes.byteLength) {
-      bytesPerSecond = view.getUint32(at + 16, true);
-    }
-    if (tag === "data") {
-      const samples = Math.min(size, bytes.byteLength - at - 8);
-      return bytesPerSecond === undefined || bytesPerSecond === 0
-        ? undefined
-        : samples / bytesPerSecond;
-    }
-    // A chunk of an odd size is followed by one byte of padding.
-    at += 8 + size + (size % 2);
-  }
-  return undefined;
-};
-
 /**
  * What a line's answer holds, read; `undefined` when it isn't a line. Its
- * words are those of the `line` asked for, timed over the audio's length.
+ * words are timed as ElevenLabs aligned them.
  */
-const readSpeech = async (
-  answered: Response,
-  line: string
-): Promise<Speech | undefined> => {
-  const parsed = spokenSchema.safeParse(
-    await answered.json().catch(() => null)
-  );
-  if (!parsed.success) {
+const readSpeech = async (answered: Response): Promise<Speech | undefined> => {
+  const answer: unknown = await answered.json().catch(() => null);
+  const aligned = elevenLabsSpokenSchema.safeParse(answer);
+  if (!aligned.success) {
     return undefined;
   }
-  const audio = bytesOf(parsed.data.audio_data);
-  const seconds = audio === undefined ? undefined : wavSeconds(audio);
-  return audio === undefined || seconds === undefined
+  const audio = bytesOf(aligned.data.audio_base64);
+  const words = alignedWordsOf(aligned.data.alignment);
+  return audio === undefined || words === undefined
     ? undefined
-    : { audio, mime: speechFormat.mime, words: wordsOf(line, seconds) };
+    : { audio, mime: elevenLabsFormat.mime, words };
 };
 
 /** The line the provider answered with, read; none when it said nothing. */
-const heardSpeech = async (
-  { answered, answering }: SpeechSent,
-  line: string
-): Promise<Speech | undefined> => {
+const heardSpeech = async ({
+  answered,
+  answering,
+}: SpeechSent): Promise<Speech | undefined> => {
   if (answered === undefined || answering === undefined) {
     return undefined;
   }
   try {
-    return await readSpeech(answered, line);
+    return await readSpeech(answered);
   } catch {
     // Cut off while its answer came in: said and billed all the same.
     return undefined;
@@ -3384,47 +3533,46 @@ const canListen = async (env: Env, model: string): Promise<boolean> => {
   return typeof platformTargetOf(env, routes, ref.provider) !== "string";
 };
 
-// A live voice session (Mistral's voice agents: listening, the model and
-// the voice in one session, which the browser joins itself): admitted,
-// judged and refused like a listening; once open, recorded as one model
-// call, with what the session is expected to last and cost, estimated, as
-// its length is known only to Mistral. Its audio never passes core or
-// connect; what core sends is the session's set-up, and later its reads
-// and its close (`voiceSessions`), never anything said.
+// A conversation with one of Grasp's own voice agents (ElevenLabs's
+// agents: listening, the model and the voice in one live conversation,
+// which the browser joins itself with a token): admitted, judged and
+// refused like a listening; once its token is asked, recorded as one model
+// call, with what the conversation is expected to last and cost,
+// estimated, as its length is known only to ElevenLabs. Its audio never
+// passes core or connect; what core sends is the agent's ID, never
+// anything said.
 
-/** The longest a voice session's cost is estimated at. */
+/** The longest a conversation's cost is estimated at. */
 const maxConversationSeconds = 60 * 60;
 
-/** Where Mistral opens its voice sessions, and reads and closes each by its ID. */
-const voiceSessionsPath = "/v1/audio/sessions";
-
-/** How long opening, reading or closing a voice session may take. */
-const voiceSessionRequestMs = 20_000;
+/** How long asking for a conversation's token may take. */
+const agentTokenRequestMs = 20_000;
 
 const conversingSchema = z.strictObject({
+  /** `<provider>/<agent's ID>`: one of Grasp's own agents (`parseAgentRef`). */
   model: sessionShape.model,
   purpose: sessionShape.purpose,
   trigger: sessionShape.trigger,
   provenance: sessionShape.provenance,
   work: sessionShape.work,
   requestId: sessionShape.requestId,
-  /** How long the session is expected to last: what its cost is estimated at. */
+  /** How long the conversation is expected to last: what its cost is estimated at. */
   seconds: z.int().positive().max(maxConversationSeconds),
   /**
-   * The session as its provider's API takes it, but for its model, which
-   * the gateway names from `model`: its instructions, voices, turns.
+   * Without sound, typed: held over a WebSocket, so the provider is asked
+   * for a signed address to join it with (`agentSignedUrls`), not a token.
    */
-  session: z.record(z.string(), z.unknown()),
+  textOnly: z.boolean().default(false),
 });
 type ConversingSession = z.output<typeof conversingSchema>;
 
-/** A voice session asked to open. */
+/** A conversation with a voice agent asked to open. */
 export type ConversingCall = z.input<typeof conversingSchema> & {
   /** Where the call works: required, so no caller can leave it out. */
   work: NonNullable<z.input<typeof conversingSchema>["work"]>;
 };
 
-/** What the audit log records of one voice session as it opened. */
+/** What the audit log records of one conversation as it opened. */
 interface ConversedRecord {
   /** The seconds its cost is estimated at. */
   seconds: number;
@@ -3434,10 +3582,10 @@ interface ConversedRecord {
   status: number | undefined;
 }
 
-/** A voice session's audit entry: a `model.call`, as any model call's. */
+/** A conversation's audit entry: a `model.call`, as any model call's. */
 const conversingEntry = (
   call: ConversingSession,
-  ref: ConversingRef,
+  ref: AgentRef,
   recorded: ConversedRecord
 ): AuditEntry =>
   keepingProvenance(call.provenance, (provenance, dropped) => ({
@@ -3445,7 +3593,8 @@ const conversingEntry = (
     action: "model.call",
     requestId: call.requestId,
     provenance,
-    // A voice session is billed by the minute, not by tokens (`seconds`).
+    // A conversation is billed by the minute, not by tokens (`seconds`),
+    // and named by its agent, which holds its models.
     model: {
       provider: ref.provider,
       model: ref.id,
@@ -3469,7 +3618,7 @@ const conversingEntry = (
     },
   }));
 
-/** The most a voice session can add to its audit event (`largestRecord`). */
+/** The most a conversation can add to its audit event (`largestRecord`). */
 const largestConversed: ConversedRecord = {
   seconds: maxConversationSeconds,
   region: "custom",
@@ -3478,12 +3627,77 @@ const largestConversed: ConversedRecord = {
   status: 599,
 };
 
+/** How long the voice an agent was read with stands before it is read again, in ms. */
+const agentVoiceMs = 10 * 60_000;
+/** The voice each agent was read with, and when, in this isolate. */
+const agentVoices = new Map<string, { voice: string; at: number }>();
+
+const agentSetupSchema = z.object({
+  conversation_config: z.object({
+    tts: z.object({ voice_id: z.string().regex(voiceIdPattern) }),
+  }),
+});
+
 /**
- * Opens a voice session through the gateway: refused, and audited, before
- * anything is sent when the rules or Grasp's keys don't let it through, as
- * a listening is; otherwise asked of the provider once, and recorded as
- * one model call whatever came of it. Answers the provider's response,
- * which the caller reads; throws when none came.
+ * The voice one of Grasp's own agents speaks with, as its dashboard sets
+ * it: read from the agent through connect with Grasp's key (no model is
+ * called, nothing is said), and kept a few minutes. Undefined when it
+ * can't be read; the caller keeps the voice fixed in code.
+ */
+const agentVoice = async (
+  env: Env,
+  model: string
+): Promise<string | undefined> => {
+  const ref = parseAgentRef(model);
+  if (ref === undefined) {
+    return undefined;
+  }
+  const path = `/v1/convai/agents/${ref.id}`;
+  const kept = agentVoices.get(model);
+  if (kept !== undefined && Date.now() - kept.at < agentVoiceMs) {
+    return kept.voice;
+  }
+  const target = platformTargetOf(env, await routesOrFailed(env), ref.provider);
+  if (typeof target === "string" || !agentConfigPath.test(path)) {
+    return kept?.voice;
+  }
+  try {
+    const answered = await connectRequest(
+      env,
+      target,
+      path,
+      { method: "GET", headers: { accept: "application/json" } },
+      {
+        providerRequest: crypto.randomUUID(),
+        endsAt: Date.now() + agentTokenRequestMs,
+      }
+    );
+    const setup = agentSetupSchema.safeParse(
+      answered.ok ? await answered.json() : null
+    );
+    if (!setup.success) {
+      log.warn("model.agent_voice_unread", { status: answered.status });
+      return kept?.voice;
+    }
+    const voice = setup.data.conversation_config.tts.voice_id;
+    agentVoices.set(model, { voice, at: Date.now() });
+    return voice;
+  } catch (error) {
+    log.warn("model.agent_voice_unread", errorFields(error));
+    return kept?.voice;
+  }
+};
+
+/**
+ * Opens a conversation with one of Grasp's own voice agents through the
+ * gateway: asks its provider for a conversation token with Grasp's key,
+ * through connect, which the browser joins the conversation with, never
+ * the key. Refused, and audited, before anything is sent when the rules or
+ * Grasp's keys don't let it through, as a listening is; otherwise asked
+ * once, and recorded as one model call whatever came of it. The agent is
+ * the caller's own, Grasp's (src/platform-ai.ts), never one a page names.
+ * Answers the provider's response, which the caller reads; throws when
+ * none came.
  */
 const openConversation = async (
   env: Env,
@@ -3491,8 +3705,16 @@ const openConversation = async (
   signal?: AbortSignal
 ): Promise<Response> => {
   const call = parseCall(conversingSchema, fields);
-  const ref = parseConversingRef(call.model);
-  if (ref === undefined) {
+  const ref = parseAgentRef(call.model);
+  const spec = ref === undefined ? undefined : aiProviders[ref.provider];
+  const tokens = call.textOnly ? spec?.agentSignedUrls : spec?.agentTokens;
+  const query =
+    ref === undefined ? "" : `?agent_id=${encodeURIComponent(ref.id)}`;
+  if (
+    ref === undefined ||
+    tokens === undefined ||
+    !agentTokenQuery.test(query)
+  ) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
   try {
@@ -3506,33 +3728,25 @@ const openConversation = async (
   if (!verdict.ok) {
     return await refuse(env, call, verdict);
   }
+  const way = platformWay(ref.provider, target.platform, "conversation");
   const id = crypto.randomUUID();
   let answered: Response | undefined = undefined;
   try {
     answered = await connectRequest(
       env,
       target,
-      voiceSessionsPath,
-      {
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json",
-        },
-        body: JSON.stringify({
-          ...call.session,
-          llm: { model: ref.id },
-        }),
-      },
+      `${tokens}${query}`,
+      { method: "GET", headers: { accept: "application/json" } },
       {
         providerRequest: id,
-        endsAt: Date.now() + voiceSessionRequestMs,
+        endsAt: Date.now() + agentTokenRequestMs,
         ...(signal === undefined ? {} : { signal }),
       }
     );
     return answered;
   } finally {
     const opened = answered?.ok === true;
-    const cost = opened ? conversationCostOf(ref, call.seconds) : 0;
+    const cost = opened ? conversationCostOf(call.seconds) : 0;
     await recordResponse(
       env,
       {
@@ -3549,57 +3763,23 @@ const openConversation = async (
           id,
           model: call.model,
           purpose: call.purpose,
-          credential: "platform",
+          credential: way.credential,
           feature: "conversation",
           inputTokens: opened ? call.seconds : 0,
           outputTokens: 0,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
           cost,
-          // Its length is Mistral's to know: the cost is what it is expected to last.
+          // Its length is ElevenLabs's to know: the cost is what it is expected to last.
           estimated: true,
         },
         ...(opened
-          ? { health: { provider: ref.provider, credential: "platform" } }
+          ? { health: { provider: way.provider, credential: way.credential } }
           : {}),
       },
       { awaited: true }
     );
   }
-};
-
-/**
- * A voice session the gateway opened, read or closed by its ID, with
- * Grasp's key for `provider`, through connect: what Mistral kept of it
- * (its transcript), or its end. Nothing billed and nothing new decided,
- * so neither is judged nor audited; the session's ID is the caller's to
- * have checked as one it opened for whoever asks.
- */
-const sessionRequest = async (
-  env: Env,
-  method: "GET" | "DELETE",
-  sessionId: string,
-  signal?: AbortSignal
-): Promise<Response> => {
-  const target = platformTargetOf(
-    env,
-    await routesOrFailed(env),
-    platformAi.conversation.provider
-  );
-  if (typeof target === "string") {
-    throw modelErrors.create(target);
-  }
-  return await connectRequest(
-    env,
-    target,
-    `${voiceSessionsPath}/${encodeURIComponent(sessionId)}`,
-    { method, headers: { accept: "application/json" } },
-    {
-      providerRequest: crypto.randomUUID(),
-      endsAt: Date.now() + voiceSessionRequestMs,
-      ...(signal === undefined ? {} : { signal }),
-    }
-  );
 };
 
 /**
@@ -3617,7 +3797,7 @@ const speakLine = async (
   const limit = deadline(call.timeoutMs ?? speechTimeoutMs, signal);
   try {
     const sent = await sendSpeech(route, limit);
-    const speech = await heardSpeech(sent, route.call.text);
+    const speech = await heardSpeech(sent);
     const stopped = limit.stopped();
     const outcome = speechOutcome(
       speech,
@@ -3645,15 +3825,11 @@ export interface AgentModel {
   /** The model at the deployment's gateway, as the loop names it. */
   model: Model<Api>;
   /**
-   * The tokens a request may send: the model's context window, as pi's
-   * catalog gives it, less what each request keeps for the answer.
-   * `undefined` when the catalog gives the model no window.
-   */
-  inputTokens: number | undefined;
-  /**
    * Streams one request, with the tools its transcript declares. Whatever
    * model the loop passes, the request goes to this one, through the
-   * gateway. Never throws: a failure is the stream's last event.
+   * gateway, with the cap the loop asks for (pi's compaction asks for
+   * one), else the session's. Never throws: a failure is the stream's
+   * last event.
    */
   stream: (
     model: Model<Api>,
@@ -3672,22 +3848,20 @@ const agentModel = async (
   env: Env,
   fields: AgentSession,
   provenance: () => readonly string[],
-  onWait: Route["onWait"]
+  onWait: Route["onWait"],
+  via: Via = chosenVia
 ): Promise<AgentModel> => {
   const session = parseCall(sessionSchema, fields);
   // Refused up front, before the loop keeps or sends anything.
-  const { model } = await admit(env, session);
+  const { model } = await admit(env, session, via);
   return {
     model,
-    inputTokens:
-      model.contextWindow > 0
-        ? Math.max(model.contextWindow - answerTokens(session, model), 0)
-        : undefined,
     stream: (_model, context, options) => {
       const out = createAssistantMessageEventStream();
       // What fed this request: whatever the loop has read by now.
       const request: Session = {
         ...session,
+        maxTokens: options?.maxTokens ?? session.maxTokens,
         provenance: [...new Set([...session.provenance, ...provenance()])],
       };
       // The loop reads the answer from `out` as it streams in.
@@ -3704,6 +3878,7 @@ const agentModel = async (
           sessionId: options?.sessionId,
           retention: options?.cacheRetention,
         },
+        via,
         onWait
       );
       return out;
@@ -3723,8 +3898,8 @@ const agentModel = async (
  * onWait)` is the same for an agent loop: a model that streams and calls
  * tools. The session is refused up front, before the loop keeps or sends
  * anything, and each request is admitted again by the rules as they stand
- * then (the context's restricted mode, what `provenance` says it has read
- * by then), sent and audited like a call's. A request fails once its
+ * then (the context, what `provenance` says it has read by then), sent
+ * and audited like a call's. A request fails once its
  * provider goes silent for too long, never for how long it streams, and
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`).
@@ -3775,6 +3950,20 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
+  /**
+   * The onboarding interview's own calls (onboarding/interview.ts,
+   * story.ts): to the models fixed for it (src/platform-ai.ts), on
+   * Grasp's key, whatever the organization chose; judged, metered and
+   * audited like any, and recorded as Grasp's `interview` feature.
+   */
+  interview: {
+    call: async <Output = undefined>(
+      call: ModelCall<Output>
+    ): Promise<ModelAnswer<Output>> => await callModel(env, call, interviewVia),
+    agent: async (session: AgentSession): Promise<AgentModel> =>
+      await agentModel(env, session, () => [], undefined, interviewVia),
+  },
+  /** Says a line. */
   speak: async (call: SpeechCall, signal?: AbortSignal): Promise<Speech> =>
     await speakLine(env, call, signal),
   listen: async (call: ListeningCall): Promise<Listening> =>
@@ -3786,22 +3975,19 @@ export const models = (env: Env) => ({
   canListen: async (model: string): Promise<boolean> =>
     await canListen(env, model),
   /**
-   * Opens a live voice session (`openConversation`): judged, refused and
-   * audited like a listening; answers the provider's response.
+   * Opens a conversation with one of Grasp's own voice agents
+   * (`openConversation`): judged, refused and audited like a listening;
+   * answers the provider's response, which holds the token to join it with,
+   * or for a typed one (`textOnly`) its signed address.
    */
   converse: async (
     call: ConversingCall,
     signal?: AbortSignal
   ): Promise<Response> => await openConversation(env, call, signal),
-  /** Reads what the provider kept of a voice session it opened (`sessionRequest`). */
-  readConversation: async (
-    sessionId: string,
-    signal?: AbortSignal
-  ): Promise<Response> => await sessionRequest(env, "GET", sessionId, signal),
-  /** Closes a voice session it opened (`sessionRequest`). */
-  closeConversation: async (
-    sessionId: string,
-    signal?: AbortSignal
-  ): Promise<Response> =>
-    await sessionRequest(env, "DELETE", sessionId, signal),
+  /**
+   * The voice one of Grasp's own agents speaks with (`agentVoice`), as its
+   * dashboard sets it; undefined when it can't be read.
+   */
+  agentVoice: async (model: string): Promise<string | undefined> =>
+    await agentVoice(env, model),
 });

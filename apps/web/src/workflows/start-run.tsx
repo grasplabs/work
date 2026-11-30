@@ -37,6 +37,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatList } from "../format.ts";
 import { roleLabel } from "../labels.ts";
@@ -310,7 +311,7 @@ const StartDialog = ({
       // Another start is another run.
       setKey(crypto.randomUUID());
     } catch (error) {
-      setFailure(failureText(error));
+      setFailure(changeFailureText(error));
       setUnapproved(isUnapprovedStart(error));
     }
     setBusy(false);
@@ -467,7 +468,10 @@ export const StartIndependentRun = ({
       }
       try {
         const given = await core.withSession(
-          async (session) => await session.workflowResources.startForm(workflow)
+          async (session) =>
+            await session.workflowResources.startForm(workflow),
+          undefined,
+          { repeatable: true }
         );
         if (!stopped) {
           setForm(given);
@@ -504,6 +508,9 @@ export const StartIndependentRun = ({
       onFiles={onFiles}
       onOpenRun={onOpenRun}
       start={async (input, key) => {
+        // Keyed (`key`, a new one per start): core starts it once
+        // however often it is asked, so it is asked again on the next
+        // connection when the one it went on dropped.
         const started = await core.withSession(
           async (session) =>
             await session.workflowResources.start(workflow, {
@@ -512,7 +519,9 @@ export const StartIndependentRun = ({
               expected: version,
               args: input,
               key,
-            })
+            }),
+          undefined,
+          { repeatable: true }
         );
         // Its runs, as core lists them now: the new one among them.
         await router.invalidate({ sync: true });

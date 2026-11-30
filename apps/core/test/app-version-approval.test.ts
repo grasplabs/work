@@ -13,7 +13,7 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 // is of access, never of a version: what was granted stays granted
 // whichever version runs, and only access the App doesn't have yet waits
 // for an admin (permissions.ts). These tests start from the ways that can
-// fail: a publish or a roll back taking access away, or asking an admin
+// fail: a publish, an older version's restored included, taking access away, or asking an admin
 // again for what they granted; new access going live with a publish
 // unasked; and an admin granting over code they never saw.
 
@@ -87,7 +87,7 @@ const permissionsOf = async (admin: Person, app: AppId) => {
 };
 
 describe("An App's next version", { timeout: 60_000 }, () => {
-  it("keeps every grant when a builder publishes it or rolls back to an older one, asking nothing again", async () => {
+  it("keeps every grant when a builder publishes it or restores an older one and publishes that, asking nothing again", async () => {
     const [admin, builder] = await Promise.all([
       personApi("admin"),
       personApi("builder"),
@@ -97,7 +97,10 @@ describe("An App's next version", { timeout: 60_000 }, () => {
 
     const events = await auditedDuring(async () => {
       await changedBy(builder, app, "Another page.");
-      await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+      const subject = { kind: "app", id: app } as const;
+      const { revision } = await builder.api.drafts.get(subject);
+      const restored = await builder.api.versions.restore(subject, 1, revision);
+      await builder.api.drafts.publish(subject, restored.revision);
     });
 
     expect({

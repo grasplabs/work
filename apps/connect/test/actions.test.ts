@@ -8,7 +8,6 @@ import {
   agentFor,
   callAs,
   capabilityFor,
-  chatOrigin,
   outcome,
   serverUrl,
 } from "./connect.ts";
@@ -184,22 +183,6 @@ describe("a call on a connection", () => {
         })
       )
     ).resolves.toBe("connect.resource_out_of_scope");
-    expect(server.ran).toStrictEqual([]);
-  });
-
-  it("holds every call of a restricted context on a Composio server, whatever the server declares", async () => {
-    const connectionId = await addConnection();
-    // `mail.list` says it is read-only, but a server's word counts for
-    // nothing: the admin allowed it by name alone, so it may act, and the
-    // person decides.
-    await expect(
-      outcome(
-        callAs(anna, write(connectionId), {
-          restricted: true,
-          origin: chatOrigin,
-        })
-      )
-    ).resolves.toBe("connect.held");
     expect(server.ran).toStrictEqual([]);
   });
 

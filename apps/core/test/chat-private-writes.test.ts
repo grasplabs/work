@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
@@ -16,13 +16,14 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain-next.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { appHost, inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,
+  chatObjectOf,
   codeResults,
   codeStep,
   model,
@@ -100,7 +101,9 @@ const notesChat = async (
     subject: chats.agent,
     object: { type: "app", appId: app },
     actions: ["read", "write"],
-    binding: "NOTES",
+    // A name of its own: every chat's agent is the same subject, and a test
+    // may hold notes of several Apps at once.
+    binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
   });
   const { chat, ask } = await chats.newChat();
   /** The App's notes, as its builder's page reads them. */
@@ -277,9 +280,9 @@ describe("App writes held in one chat", () => {
     const chats = await personalChatsOf(userId);
     const { chat } = await chats.newChat();
     const now = Date.now();
+    const object = chatObjectOf(chats.stub, chat.id);
     const holdOf = async (title: string) =>
-      await chats.stub.holdAppCall(
-        chat.id,
+      await object.holdAppCall(
         userId,
         {
           agentId: chats.agent.agentId,
@@ -293,7 +296,7 @@ describe("App writes held in one chat", () => {
       );
     const first = await holdOf("first");
     const second = await holdOf("second");
-    const listed = await chats.stub.heldAppCalls(chat.id, userId, "web", now);
+    const listed = await object.heldAppCalls(userId, "web", now);
 
     expect({
       later: second.heldAt > first.heldAt,
@@ -499,11 +502,7 @@ describe("what a chat writes for others once it used something only its person m
           binding: "NOTES",
         });
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
-        const chat = await stub.createChat(
-          "Questions",
-          builder.userId,
-          agentId
-        );
+        const chat = await stub.createChat("Questions", builder.userId);
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
         await stub.ask(chat.id, {
@@ -573,7 +572,7 @@ describe("what a chat writes for others once it used something only its person m
         handed: JSON.stringify(
           chats.provider.requests.map(({ body }) => body)
         ).includes(long),
-        marked: await chats.stub.isChatPrivateRead(chat.id),
+        marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
         after: await titles(),
       }).toStrictEqual({
         answers: ["written"],
@@ -745,13 +744,13 @@ describe("what a chat writes for others once it used something only its person m
       const notes = await heldNote();
       const { person, chats, chat, held, titles } = notes;
       // Read a day and a moment later: the hold lapses on that read.
-      const later = await chats.stub.heldAppCalls(
-        chat.id,
+      const object = chatObjectOf(chats.stub, chat.id);
+      const later = await object.heldAppCalls(
         person.userId,
         "web",
         Date.now() + heldStartMs + 1
       );
-      const kept = await runInDurableObject(chats.stub, (_instance, state) =>
+      const kept = await runInDurableObject(object, (_instance, state) =>
         state.storage.sql
           .exec<{
             status: string;
@@ -810,31 +809,6 @@ describe("what a chat writes for others once it used something only its person m
       } finally {
         await comeBack();
       }
-    }
-  );
-
-  it(
-    "carries restricted mode both ways on a confirmed write, as on the agent's own: a restricted chat restricts the App, a restricted App the chat",
-    slow,
-    async () => {
-      const fromChat = await heldNote();
-      await fromChat.chats.stub.restrictChat(fromChat.chat.id);
-      const fromApp = await heldNote();
-      await appHost(env, fromApp.app).restrict();
-
-      expect({
-        fromChat: await confirmedAsShown(fromChat),
-        appRestricted: await appHost(env, fromChat.app).isRestricted(),
-        fromApp: await confirmedAsShown(fromApp),
-        chatRestricted: await fromApp.chats.stub.isChatRestricted(
-          fromApp.chat.id
-        ),
-      }).toStrictEqual({
-        fromChat: "ok",
-        appRestricted: true,
-        fromApp: "ok",
-        chatRestricted: true,
-      });
     }
   );
 
@@ -989,14 +963,13 @@ describe("what a chat writes for others once it used something only its person m
       await ownSource(person.userId, `Depot ${depot} opens at seven.`);
       const { chatId } = await chats.stub.askThrough(
         person.userId,
-        chats.agent.agentId,
         "teams",
         `When does depot ${depot} open? Note it.`,
         undefined,
         { kind: "direct" }
       );
-      const [held] = await chats.stub.heldAppCalls(
-        chatId,
+      const direct = chatObjectOf(chats.stub, chatId);
+      const [held] = await direct.heldAppCalls(
         person.userId,
         "teams",
         Date.now()
@@ -1015,8 +988,7 @@ describe("what a chat writes for others once it used something only its person m
           person.api.chats.declineHeldCall(chatId, held?.id ?? "")
         ),
       };
-      const stillHeld = await chats.stub.heldAppCalls(
-        chatId,
+      const stillHeld = await direct.heldAppCalls(
         person.userId,
         "teams",
         Date.now()
@@ -1072,7 +1044,10 @@ describe("what a chat writes for others once it used something only its person m
         { id: chats.id, stub: chats.stub, chat },
         ask("Send ben@acme.test the invoice."),
         async ({ step, held: [sent] }) => {
-          markedWhileHeld = await chats.stub.isChatPrivateRead(chat.id);
+          markedWhileHeld = await chatObjectOf(
+            chats.stub,
+            chat.id
+          ).isPrivateRead();
           await person.api.chats.decide(chat.id, step.step, [
             {
               id: sent?.id ?? "",
@@ -1082,7 +1057,7 @@ describe("what a chat writes for others once it used something only its person m
           ]);
         }
       );
-      const marked = await chats.stub.isChatPrivateRead(chat.id);
+      const marked = await chatObjectOf(chats.stub, chat.id).isPrivateRead();
       await ask(`Note what became of the ${word()} invoice.`);
       const results = await codeResults(chats.stub, chat.id);
 
@@ -1120,52 +1095,6 @@ describe("what a chat writes for others once it used something only its person m
         held: notes.held.function,
         after: await notes.titles(),
       }).toStrictEqual({ held: "notes.create", after: [] });
-    }
-  );
-
-  it(
-    "records a confirmed write as done when it ran, though restricting the chat after it failed",
-    slow,
-    async () => {
-      const notes = await heldNote({ path: "notes.holdThenCreate" });
-      const { builder, chats, chat, app, release, title, titles } = notes;
-      const confirming = confirmedAsShown(notes);
-      // Running: the App says it started.
-      await vi.waitFor(
-        async () => {
-          await expect(titles()).resolves.toContain("started");
-        },
-        { timeout: 20_000, interval: 100 }
-      );
-      // Restricting the chat after the call now fails: the App is
-      // restricted, and the chat names another agent than the hold.
-      await appHost(env, app).restrict();
-      await runInDurableObject(chats.stub, (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE chats SET agent_id = ? WHERE id = ?",
-          crypto.randomUUID(),
-          chat.id
-        );
-      });
-      await callAppFunction(
-        env,
-        { userId: builder.userId, role: "builder", teams: [] },
-        app,
-        callOf(release, "notes.create", { title: "go" })
-      );
-      const confirmed = await confirming;
-      const [ended] = await eventsOf("chat.app_call.ended", chat.id, 1);
-      const after = await titles();
-
-      expect({
-        confirmed,
-        ran: after.includes(title),
-        ended: ended?.detail.outcome,
-      }).toStrictEqual({
-        confirmed: "permission.context_invalid",
-        ran: true,
-        ended: "ok",
-      });
     }
   );
 
@@ -1276,8 +1205,7 @@ describe("what a chat writes for others once it used something only its person m
       );
       for (const [at, request] of requests.entries()) {
         // oxlint-disable-next-line no-await-in-loop -- held one after another
-        await chats.stub.holdAppCall(
-          chat.id,
+        await chatObjectOf(chats.stub, chat.id).holdAppCall(
           person.userId,
           {
             agentId: chats.agent.agentId,

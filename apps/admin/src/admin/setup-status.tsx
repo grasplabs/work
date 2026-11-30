@@ -165,8 +165,21 @@ export const secretsWaiting = (account: ClientSetup["account"]): boolean =>
   (account.rotationLiveAt === null ||
     account.rotationLiveAt < account.rotatedAt);
 
+/**
+ * Whether its last deploy failed and waits for staff: failed or set aside
+ * where the pass leaves it to them (its row's state, `standingOf`), never
+ * one the pass deploys again by itself. One the pass doesn't read (not
+ * placed: no row) is never deployed again by it, so its failure on the
+ * release it should run waits for staff.
+ */
+const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
+  deploy !== null &&
+  (standing === null
+    ? deploy.status === "failed" && deploy.releaseId === target
+    : standing.state === "failed" || standing.state === "set_aside");
+
 export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
-  const { provisioning, deploy, target } = setup;
+  const { provisioning, deploy } = setup;
   const needs: PlatformNeed[] = [];
   if (provisioning.phase === "failed") {
     needs.push(
@@ -182,8 +195,7 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   if (provisioning.phase === "placing") {
     needs.push({ kind: "not_started", why: provisioning.notStarted });
   }
-  // Failed on its target: the reconciler leaves it until staff retry.
-  if (deploy?.status === "failed" && deploy.releaseId === target) {
+  if (deploy !== null && deployNeedsStaff(setup)) {
     needs.push({ kind: "deploy", deploy });
   }
   const active = provisioning.client?.status === "active";

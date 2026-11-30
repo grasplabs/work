@@ -1,5 +1,6 @@
 import { applyOperation, readDefinition } from "@grasp-os/runtime/definition";
 import type { DefinitionOperation } from "@grasp-os/runtime/definition";
+import { appErrors } from "@grasp-os/shared/apps";
 import type { Json } from "@grasp-os/shared/json";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { executionErrors } from "@grasp-os/shared/workflows";
@@ -8,8 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind } from "../src/apps.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { rollback } from "../src/publish.ts";
+import { draftOf } from "../src/drafts.ts";
+import { publish, restoreVersion } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appCallKey } from "../src/workflows/app-calls.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
@@ -19,6 +20,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp, racingDb, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 
 // A workflow's run calling one of an App's functions by the stable ID the
@@ -26,7 +28,7 @@ import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 // app-function-bindings.ts). Starts from the ways it can fail: a workflow
 // calling a function it wasn't granted; a forged or stale ID, or one from
 // another App; a rename that would swap what an ID means; `__proto__`
-// for a name or an ID; a replayed call; and a publish, or a rollback,
+// for a name or an ID; a replayed call; and a publish
 // taking away or changing what a bound workflow calls.
 
 const idp = mockIdp();
@@ -46,7 +48,10 @@ export const ${create} = mutation({
 export const titles = query({
   args: {},
   returns: v.array(v.string()),
-  handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.map((note) => note.title);
+  },
 });
 `;
 
@@ -121,7 +126,7 @@ const published = async (
 ): Promise<unknown> => {
   try {
     const { version } = await commitApp(builder.api, id, app);
-    return await builder.api.versions.rollback({ kind: "app", id }, version);
+    return await makeLive(env, await builder.api.whoami(), id, version);
   } catch (error) {
     return error;
   }
@@ -155,11 +160,7 @@ const callRequest = (
 });
 
 /** A run of workflow `workflowId` acting for `principal`, as its calls know it. */
-const runOf = (
-  workflowId: string,
-  principal: string,
-  restricted = false
-): CallingRun => {
+const runOf = (workflowId: string, principal: string): CallingRun => {
   const runId = crypto.randomUUID();
   return {
     runId,
@@ -170,7 +171,6 @@ const runOf = (
     principal,
     invoker: { type: "person", id: principal, appVersion: null },
     bindings: new Map(),
-    restricted,
   };
 };
 
@@ -354,20 +354,26 @@ export const create = mutation({
     const run = runOf(workflow.id, builder.userId);
 
     await called(run, app, create, { title: "Still mine" });
-    // Rolled back past the rename, the ID is `create` at its old path
-    // again: the function it always was.
-    const rolledBack = await admin.api.versions
-      .rollback({ kind: "app", id: app }, 1)
-      .then(
-        ({ version }) => version,
-        (error: unknown) => error
-      );
+    // Version 1 restored from History and published, past the rename, is
+    // refused: it would give `create`'s old path back to its ID while the
+    // live version's other function holds it, which only a version of its
+    // own may undo. The ID still calls the function it always was.
+    const by = await admin.api.whoami();
+    const { revision } = await draftOf(env, appKind, app);
+    const restored = await restoreVersion(env, appKind, by, app, 1, revision);
+    const back = await publish(env, appKind, by, app, restored.revision).then(
+      ({ version }) => version,
+      (error: unknown) => appErrors.codeOf(error)
+    );
     await called(run, app, create, { title: "Mine again" });
 
     expect({
-      rolledBack,
+      back,
       titles: await titlesOf(run, app, await idOf(app, "notes.titles")),
-    }).toStrictEqual({ rolledBack: 1, titles: ["Still mine", "Mine again"] });
+    }).toStrictEqual({
+      back: "app.definition_invalid",
+      titles: ["Still mine", "Mine again"],
+    });
   });
 
   it("answers a retried or replayed mutation from its receipt, writing once", async () => {
@@ -387,7 +393,7 @@ export const create = mutation({
     await expect(titlesOf(run, app, titles)).resolves.toStrictEqual(["Once"]);
   });
 
-  it("stops at a revoked grant, and keeps restricted data from an unrestricted run", async () => {
+  it("stops at a revoked grant", async () => {
     const source = notes();
     const { builder, app, workflow } = await setUp(source);
     const create = await idOf(app, "notes.create");
@@ -401,30 +407,19 @@ export const create = mutation({
       builder,
       callRequest(workflow.id, app, await idOf(app, "notes.titles"))
     );
-    const restrictedRun = runOf(workflow.id, builder.userId, true);
     const run = runOf(workflow.id, builder.userId);
 
-    // A restricted run's query keeps none of what it sends: the App stays
-    // as it was.
-    await titlesOf(restrictedRun, app, await idOf(app, "notes.titles"));
-    await expect(appHost(env, app).isRestricted()).resolves.toBeFalsy();
-    // A restricted run's mutation restricts the App before its arguments
-    // reach it; from then on the App answers an unrestricted run nothing.
     await expect(
-      outcome(called(restrictedRun, app, create, { title: "Secret" }))
+      outcome(called(run, app, create, { title: "Before" }))
     ).resolves.toBe("ok");
-    await expect(appHost(env, app).isRestricted()).resolves.toBeTruthy();
-    await expect(
-      outcome(called(run, app, create, { title: "x" }))
-    ).resolves.toBe("permission.restricted");
     const admin = await signedInApi(idp, "admin");
     await admin.api.permissions.revoke(grant);
     await expect(
-      outcome(called(restrictedRun, app, create, { title: "x" }))
+      outcome(called(run, app, create, { title: "After" }))
     ).resolves.toBe("workflow.call_denied");
   });
 
-  it("refuses a publish or rollback that takes away or breaks a function a workflow calls, naming the workflow", async () => {
+  it("refuses a publish that takes away or breaks a function a workflow calls, naming the workflow", async () => {
     // Version 1 has no `create`; version 2 brings it, and its ID.
     const second = notes();
     const bare = withFiles(second, {
@@ -466,9 +461,8 @@ import { query } from "@server/_generated/server";
         "args: { title: v.string().min(1).max(200), due: v.string() },"
       )
     );
-    const rolledBackTo = await refusal(
-      builder.api.versions.rollback({ kind: "app", id: app }, 1)
-    );
+    // Version 1's code again, as restoring it from History brings it.
+    const restored = await published(builder, app, bare);
 
     // A new optional argument serves every call the workflow makes.
     const optional = await published(
@@ -483,7 +477,7 @@ import { query } from "@server/_generated/server";
     await admin.api.permissions.revoke(grant);
     const unbound = await published(builder, app, removed);
 
-    expect({ removal, required, rolledBackTo }).toMatchObject({
+    expect({ removal, required, restored }).toMatchObject({
       removal: {
         code: "version.functions_in_use",
         details: {
@@ -498,11 +492,11 @@ import { query } from "@server/_generated/server";
           issues: [expect.stringContaining("no longer takes the arguments")],
         },
       },
-      rolledBackTo: { code: "version.functions_in_use" },
+      restored: { code: "version.functions_in_use" },
     });
     expect({ optional, unbound }).toMatchObject({
-      optional: { subject: { kind: "app", id: app }, version: 5 },
-      unbound: { subject: { kind: "app", id: app }, version: 6 },
+      optional: { subject: { kind: "app", id: app }, version: 6 },
+      unbound: { subject: { kind: "app", id: app }, version: 7 },
     });
   });
 
@@ -634,9 +628,8 @@ export const stamp = action({
         /update "apps" set "current_version"/u
       );
       const refused = await refusal(
-        rollback(
+        makeLive(
           { ...env, DB: racing },
-          appKind,
           await builder.api.whoami(),
           app,
           version

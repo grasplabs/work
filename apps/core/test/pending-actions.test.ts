@@ -5,8 +5,8 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
-import { restrict } from "../src/restricted.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -25,11 +25,11 @@ import {
 // Side effects from chat, as a person sees and decides them through core
 // (threat model R7, CN8). Connect holds the write; core shows it only to
 // the person it acts for and runs it only on their word, after checking
-// the agent's permission, its chat's restricted mode and the person again.
+// the agent's permission, its chat and the person again.
 // The ways it can fail come first: the write goes out before the person
 // confirms; confirming twice sends twice; someone else confirms it (another
 // member, Grasp staff, a person who was removed); it is confirmed after its
-// permission was revoked or its chat read restricted data.
+// permission was revoked.
 
 const idp = mockIdp();
 
@@ -48,14 +48,14 @@ const setUp = async () => {
   const mail = await mailConnection([], ["mail.send"], {
     audience: "everyone",
   });
-  const agent = { type: "agent" as const, agentId: `agent-${unique()}` };
+  const agent = { type: "agent" as const, agentId: chatAgentId };
   const permissionId = await requestGranted(idp, admin, {
     subject: agent,
     object: { type: "connection", connectionId: mail.id },
     actions: ["mail.send"],
     binding: "MAIL",
   });
-  const chat = await newChat(agent);
+  const chat = await newChat(owner.userId);
   const key = `chat:${unique()}`;
   /** The agent asks to send the mail, with the same key each time. */
   const send = async (): Promise<ConnectResult> => {
@@ -213,43 +213,6 @@ describe("a side effect an agent asks for in chat", () => {
         actor: { type: "person", userId: owner.userId },
         reason: "permission.denied",
       },
-    ]);
-  });
-
-  it("warns once its chat read restricted data, and records the confirmation as restricted", async () => {
-    const { owner, agent, chat, mail, send } = await setUp();
-    await send();
-    await restrict(
-      env,
-      authoritySchema.parse({
-        subject: agent,
-        onBehalfOf: owner.userId,
-        mode: "interactive",
-      }),
-      chat,
-      ["collection-payroll"]
-    );
-    const held = await heldFor(owner);
-    const confirmed = await confirm(owner, held);
-    expect({
-      warned: held.restricted,
-      confirmed,
-      sent: await mail.did(),
-    }).toStrictEqual({
-      warned: true,
-      confirmed: "ok",
-      sent: { calls: 1, sent: [invoiceMail] },
-    });
-    const events = await eventsOf(held.id, 3);
-    // Held before the chat was restricted; confirmed and sent after.
-    expect(
-      events
-        .map(({ action, detail }) => `${action} ${String(detail.restricted)}`)
-        .toSorted()
-    ).toStrictEqual([
-      "connection.action.confirmed true",
-      "connection.call true",
-      "connection.call undefined",
     ]);
   });
 

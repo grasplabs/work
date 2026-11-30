@@ -46,6 +46,9 @@ import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
+import type { ClientProgress } from "../rollout/progress.ts";
+import { WhenItTakesReleases } from "./maintenance-window.tsx";
+import { clientWords } from "./rollout-words.ts";
 import {
   ApplySettings,
   ChannelChange,
@@ -102,6 +105,14 @@ const liveFact = (setup: ClientSetup): Fact[] =>
 
 // ---- Releases -----------------------------------------------------------
 
+/** The states "Where it is" names on an organization's Setup. */
+const wherePlaces: ReadonlySet<ClientProgress["state"]> = new Set([
+  "deploying",
+  "waiting",
+  "window",
+  "set_aside",
+]);
+
 /** Where it gets its releases: its channel and pin, what it runs and should, and changing either. */
 const WhereReleases = ({
   clientId,
@@ -120,7 +131,7 @@ const WhereReleases = ({
   const pinned = client?.pinnedReleaseId ?? null;
   return (
     <Group
-      description="A pinned company stays on its release: promotions skip it."
+      description="A pinned organization stays on its release: promotions skip it."
       id="where"
       title="Where it gets releases"
     >
@@ -138,12 +149,30 @@ const WhereReleases = ({
                 : `Pinned to ${pinned}: promotions skip it`,
             attention: pinned !== null,
           },
-          { label: "Runs now", value: runs ?? "–" },
+          // While a deploy is checked, it still serves the release before.
+          {
+            label: "Runs now",
+            value:
+              deploy?.status === "deploying"
+                ? (setup.movingFrom ?? runs ?? "–")
+                : (runs ?? "–"),
+          },
           {
             label: "Should run",
             value: target ?? "No release on its channel yet",
             attention: target === null,
           },
+          // Only while it says more than the facts around it: a failure is
+          // the last deploy's, a pin the release's.
+          ...(setup.standing === null || !wherePlaces.has(setup.standing.state)
+            ? []
+            : [
+                {
+                  label: "Where it is",
+                  value: clientWords(setup.standing, setup.readAt),
+                  attention: setup.standing.state === "set_aside",
+                },
+              ]),
           {
             label: "Last deploy",
             value: deploy === null ? "None yet" : deployFact(deploy),
@@ -155,12 +184,14 @@ const WhereReleases = ({
         <ChannelChange
           channel={client.channel}
           clientId={clientId}
+          pinned={pinned}
           refresh={refresh}
         />
       )}
       {/* Only a live company is pinned: one being set up gets the release it was added with. */}
       {client?.status === "active" ? (
         <PinRelease
+          channel={client.channel}
           clientId={clientId}
           pinned={pinned}
           refresh={refresh}
@@ -320,7 +351,7 @@ const TeamsBot = ({
       <TeamsBotChange bot={bot} clientId={clientId} refresh={refresh} />
       <SealedSecretChange
         clientId={clientId}
-        description="The bot app's client secret, from its registration in the company's own Entra. It is sealed and never shown again, here or anywhere; its connect gets it with the next deploy."
+        description="The bot app's client secret, from its registration in the organization's own Entra. It is sealed and never shown again, here or anywhere; its connect gets it with the next deploy."
         label="Client secret"
         name="TEAMS_BOT_SECRET"
         refresh={refresh}
@@ -380,8 +411,8 @@ const SlackApp = ({
               Copy app manifest
             </CopyButton>
             <Text as="span" color="muted" size="sm">
-              In the company&apos;s Slack, create an app from it, install it,
-              then set its bot token and signing secret below.
+              In the organization&apos;s Slack, create an app from it, install
+              it, then set its bot token and signing secret below.
             </Text>
           </Actions>
         </>
@@ -449,7 +480,7 @@ const Settings = ({
         )}
       </Group>
       <Group
-        description="While it is open, Grasp's staff can bring in the kickoff and steer the onboarding from here. It reaches the company once its settings are applied, and its own admin can end it."
+        description="While it is open, Grasp's staff can bring in the kickoff and steer the onboarding from here. It reaches the organization once its settings are applied, and its own admin can end it."
         id="staff-window"
         title="Grasp's staff window"
       >
@@ -543,17 +574,17 @@ const working: ReadonlySet<ProvisioningView["phase"]> = new Set([
 ]);
 
 /**
- * Whether the rollout pass is deploying it, or will at its next run
- * (src/rollout/scheduler.ts): a deploy is out, or one of its Workers
- * runs another release than it should and that release didn't fail on it
- * (a failed deploy waits for staff).
+ * Whether the rollout pass is deploying it, or will once a slot lets it
+ * (src/rollout/scheduler.ts), as its row says (`standingOf`): a deploy is
+ * out, or it waits in line. One waiting for its window, failed or set
+ * aside moves only later, or once staff act; one the pass doesn't read
+ * (no row) only while a deploy of it is out.
  */
-const deployMoves = ({ provisioning, deploy, target, workers }: ClientSetup) =>
+const deployMoves = ({ provisioning, standing, deploy }: ClientSetup) =>
   provisioning.client?.status === "active" &&
-  (deploy?.status === "deploying" ||
-    (target !== null &&
-      workers.some(({ releaseId }) => releaseId !== target) &&
-      !(deploy?.status === "failed" && deploy.releaseId === target)));
+  (standing === null
+    ? deploy?.status === "deploying"
+    : standing.state === "deploying" || standing.state === "waiting");
 
 /**
  * How often the Setup reads itself again, in milliseconds; null when
@@ -683,6 +714,14 @@ export const OrgSetup = ({
             refresh={refresh}
             setup={setup}
           />
+          {setup.provisioning.client?.status === "active" ? (
+            <WhenItTakesReleases
+              clientId={clientId}
+              refresh={refresh}
+              runs={releaseOf(setup)}
+              setup={setup}
+            />
+          ) : null}
           <RecentReleases setup={setup} />
         </div>
       ) : null}

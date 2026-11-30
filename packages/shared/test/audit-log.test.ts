@@ -252,7 +252,7 @@ describe("audit event types", () => {
     expect(typeOf("model.refused")).toBe("model_call");
   });
 
-  it("files a restricted context and a staff sign-in under permissions", () => {
+  it("files a past restricted context and a staff sign-in under permissions", () => {
     expect(typeOf("context.restricted")).toBe("permission");
     expect(typeOf("staff.session.started")).toBe("permission");
     expect(typeOf("permission.granted")).toBe("permission");

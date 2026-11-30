@@ -21,10 +21,11 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { droppedChangeText } from "../core-dropped-error.ts";
 import { isFileGone } from "../error-reports.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { ErrorState } from "../frame/page-states.tsx";
-import { useRouteErrorReason } from "../route-error.tsx";
+import { useRouteErrorReason } from "../route-error-reason.ts";
 
 // Settings' own small parts, composed of Damsko's: a Settings page is its
 // name as the page's one header (the layout draws it), then a group per
@@ -266,6 +267,12 @@ export const SettingRow = ({
   children: ReactNode;
 }) => {
   const { t } = useLingui();
+  // A save whose connection dropped may have gone through: its error says
+  // so (`changeFailureText`), and is then the row's one sentence, in place
+  // of its own that it didn't save, which would contradict it. Told from
+  // the error itself, so no row can leave it out.
+  const unconfirmed =
+    status === "failed" && error === droppedChangeText() ? error : undefined;
   const row = (
     <Field orientation="responsive">
       <FieldContent>
@@ -287,19 +294,18 @@ export const SettingRow = ({
           {...(onRetry === undefined ? {} : { onRetry })}
         />
       )}
-      {error === undefined ? null : (
+      {error === undefined || unconfirmed !== undefined ? null : (
         <Alert style={styles.across} variant="destructive">
           {error}
         </Alert>
       )}
     </Field>
   );
-  return failed === undefined ? (
+  const statusError = unconfirmed ?? failed;
+  return statusError === undefined ? (
     row
   ) : (
-    <OwnWords
-      words={({ field }) => ({ field: { ...field, statusError: failed } })}
-    >
+    <OwnWords words={({ field }) => ({ field: { ...field, statusError } })}>
       {row}
     </OwnWords>
   );

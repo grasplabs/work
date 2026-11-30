@@ -19,6 +19,7 @@ import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { openRpc, routed, signedInApi } from "./sign-in.ts";
@@ -96,7 +97,7 @@ const openedApp = async () => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   const { lease } = await builder.api.pages.open(id);
   const release = await loadRelease(env, id, version);
   return {
@@ -503,10 +504,7 @@ describe("live paginated lists", { timeout: 180_000 }, () => {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// Second.\n`,
       })
     );
-    await opened.builder.api.versions.rollback(
-      { kind: "app", id: opened.app },
-      version
-    );
+    await makeLive(env, await opened.builder.api.whoami(), opened.app, version);
     // A write reads every page again, under the new version: the list
     // starts again with one first page as long as it was, showing what it
     // showed meanwhile.

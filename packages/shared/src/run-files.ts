@@ -236,8 +236,8 @@ export interface RunFileRef {
 /**
  * Where a run's finished files are downloaded from its run sheet:
  * `<runFilesPath>/<workflow>/<run>/<file>/content`, only for the run's
- * person and, unless the run is restricted, the organization's admins
- * (core's workflows/run-file-downloads.ts).
+ * person and the organization's admins (core's
+ * workflows/run-file-downloads.ts).
  */
 export const runFilesPath = "/api/run-files";
 

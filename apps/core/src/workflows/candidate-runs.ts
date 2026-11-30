@@ -369,7 +369,7 @@ export const startCandidateRun = async (
     workflowCandidateStartSchema,
     input
   );
-  const source = await draftText(env, workflow.id, revision);
+  const source = await draftText(env, workflow, revision);
   const built = await candidateBuildOf(env, by, workflow, source);
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
@@ -591,7 +591,6 @@ const loadedCandidateRun = async (
         invoker: { type: "person", id: row.principalId, appVersion: null },
         // None frozen: every call is answered from its fixtures.
         bindings: new Map(),
-        restricted: false,
         candidate: new Map([
           // The Brain's reads by default, under its alias, unless the
           // draft declares a permission there (GRA-2228).

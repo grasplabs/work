@@ -5,14 +5,13 @@ import { askedWith, questionKeyFor } from "./use-ask.ts";
 // Asking again after a question failed to send, which may have reached
 // core with only its answer lost on the way: the same question goes with
 // the same key, which core takes once. These start from the ways it can
-// go wrong: a question changed since (another file, model, agent or chat)
+// go wrong: a question changed since (another file, model or chat)
 // swallowed by core as the first one, or a key going to another chat
 // (core refuses a key another chat took).
 
 const asked = {
   question: "Who owes us?",
   chatId: undefined,
-  agentId: "claire",
   model: "openai/gpt-5",
   effort: undefined,
   files: ["file-1"],
@@ -57,11 +56,10 @@ describe("asking again after a question failed to send", () => {
     const keys = [
       { question: "Something else" },
       { chatId: "chat-2" },
-      { agentId: "organization" },
       { model: "anthropic/claude-sonnet-4-6" },
       { effort: "high" },
       { files: ["file-1", "file-2"] },
-      { mentions: [{ kind: "agent", id: "claire" }] },
+      { mentions: [{ kind: "app", id: "app-1" }] },
     ].map((changed) => {
       const now = { ...asked, ...changed };
       return questionKeyFor(unsent, now.question, askedWith(now));

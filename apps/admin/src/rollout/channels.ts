@@ -19,7 +19,9 @@
  *   tried again (`resumeRollout`); Retry tries one client's failed deploy
  *   again, pinned or not, from its Setup (`retryClient`).
  * - Pin, unpin and move change one client's fields (`pinClient`,
- *   `setClientChannel`).
+ *   `setClientChannel`), and so do its maintenance window
+ *   (`setMaintenanceWindow`) and letting its release deploy outside it,
+ *   by hand, for an urgent one (`deployOutsideWindow`).
  *
  * A channel's history is its `channel.promote` events in the audit log.
  */
@@ -42,13 +44,16 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
+import { noticeAlert } from "../alerts/notice.ts";
+import type { NoticeEvent } from "../alerts/notice.ts";
 import { actIfChanged, adminDatabase, auditIfChanged } from "../db/act.ts";
-import type { Actor, AdminDatabase } from "../db/act.ts";
+import type { Actor, AdminDatabase, AdminEvent } from "../db/act.ts";
 import {
   auditEvents,
   channels,
   clientDeploys,
   clients,
+  clientWorkers,
   releases,
   rollouts,
 } from "../db/schema.ts";
@@ -59,7 +64,9 @@ import { previousChannel, promotionRefusal } from "./desired.ts";
 import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
 import { liveRolloutStatuses } from "./plan.ts";
-import { channelReleases } from "./targets.ts";
+import { secretsBehindOf } from "./shared-secrets.ts";
+import { channelReleases, runningSql, targetReleaseOf } from "./targets.ts";
+import { isWindowOpen, maintenanceWindowSchema, windowOf } from "./windows.ts";
 
 /** The audit action every change of a channel's release is recorded as. */
 const promoteAction = "channel.promote";
@@ -254,8 +261,43 @@ const pointChannel = async (
           .update(channels)
           .set({ releaseId, updatedAt: now, stoppedBy: null })
           .where(and(eq(channels.id, channel), when));
+  // Whoever moves Stable, staff or the admin itself, is told.
+  const alerted =
+    channel === "stable"
+      ? [
+          noticeAlert(
+            db,
+            {
+              kind: "stable_change",
+              changeId: rolloutId,
+              change: {
+                action: "channel.promote",
+                fromReleaseId: from,
+                releaseId,
+              },
+              by: typeof actor === "string" ? actor : actor.email,
+            },
+            now
+          ),
+        ]
+      : [];
   const results = await db.batch([
     ...startRollout(db, actor, { channel, releaseId, rolloutId }, when, now),
+    // Before the move, while `when` still reads the channel as it was.
+    // A leave to deploy outside a window is for one release: it goes
+    // once the channel moves to another, never to apply if it returns.
+    db
+      .update(clients)
+      .set({ outsideWindowReleaseId: null })
+      .where(
+        and(
+          eq(clients.channel, channel),
+          isNull(clients.pinnedReleaseId),
+          isNotNull(clients.outsideWindowReleaseId),
+          ne(clients.outsideWindowReleaseId, releaseId),
+          when
+        )
+      ),
     move,
     auditIfChanged(db, actor, {
       action: promoteAction,
@@ -267,8 +309,9 @@ const pointChannel = async (
         rollout: rolloutId,
       },
     }),
+    ...alerted,
   ]);
-  return results[3].length > 0;
+  return results[4].length > 0;
 };
 
 /**
@@ -307,6 +350,11 @@ const assertPreviousGoing = async (
 export const promoteSchema = z.object({
   channel: z.enum(channelIds),
   releaseId: releaseIdSchema,
+  /**
+   * The release the channel had when staff chose this, as the page showed
+   * it (null for none yet): the move is made only from that release.
+   */
+  fromReleaseId: releaseIdSchema.nullable(),
 });
 export type PromoteInput = z.infer<typeof promoteSchema>;
 
@@ -320,8 +368,10 @@ export type PromoteInput = z.infer<typeof promoteSchema>;
  * its clients' deploys would each refuse it), for a release the admin
  * doesn't have or no longer has the bundle of, for a promotion while the
  * release's rollout on the channel before is halted
- * (`previous_channel_halted`), and when the channel changed as it was set
- * (`channel_changed`). Starts the channel's rollout of the release.
+ * (`previous_channel_halted`), and when the channel isn't on the release
+ * the page showed, or changed as it was set (`channel_changed`): two staff
+ * moving it at once move it once. Starts the channel's rollout of the
+ * release. A move of Stable is alerted too (`noticeAlert`).
  */
 export const promoteRelease = async (
   env: Env,
@@ -329,10 +379,17 @@ export const promoteRelease = async (
   input: PromoteInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel, releaseId } = promoteSchema.parse(input);
+  const { channel, releaseId, fromReleaseId } = promoteSchema.parse(input);
   await assertDeployable(db, releaseId);
   const pointing = await channelReleases(db);
   const current = pointing[channel];
+  // Moved since the page showed it, by someone else: they look again.
+  if (current !== fromReleaseId) {
+    throw new RolloutError(
+      "channel_changed",
+      `${channel} is on ${current ?? "no release"}, not ${fromReleaseId ?? "no release"}`
+    );
+  }
   const history = await promotionHistory(db, { releaseIds: [releaseId] });
   const refusal = promotionRefusal(channel, releaseId, current, history);
   if (refusal !== null) {
@@ -527,28 +584,119 @@ export const retryClient = async (
 const assertClient = async (
   db: AdminDatabase,
   clientId: string
-): Promise<void> => {
+): Promise<{ channel: Channel; pinnedReleaseId: string | null }> => {
   const client = await db
-    .select({ id: clients.id })
+    .select({
+      channel: clients.channel,
+      pinnedReleaseId: clients.pinnedReleaseId,
+    })
     .from(clients)
     .where(eq(clients.id, clientId))
     .get();
   if (client === undefined) {
     throw new RolloutError("unknown_client", `No client ${clientId}`);
   }
+  return client;
 };
 
-/** Moving a client to a channel. */
+/**
+ * Statement `change` to a client, as `staff`, audited with `event`, and,
+ * when it touches Stable, alerted with `stable`, in one batch, each only
+ * when the change landed: whether it did.
+ */
+const changeClient = async (
+  db: AdminDatabase,
+  staff: Staff,
+  change: BatchItem<"sqlite">,
+  event: AdminEvent,
+  stable: Extract<NoticeEvent, { kind: "stable_change" }>["change"] | null
+): Promise<boolean> => {
+  const now = new Date();
+  const alerted =
+    stable === null
+      ? []
+      : [
+          noticeAlert(
+            db,
+            {
+              kind: "stable_change",
+              changeId: crypto.randomUUID(),
+              change: stable,
+              by: staff.email,
+            },
+            now
+          ),
+        ];
+  return await actIfChanged(db, staff, change, event, alerted);
+};
+
+/**
+ * What the page showed of a client when staff chose a change to it: its
+ * channel and pin. The change is made only while they're still so; one
+ * that changed in between is refused (`client_changed`), to look again.
+ */
+const shownSchema = {
+  fromChannel: z.enum(channelIds),
+  fromPinnedReleaseId: releaseIdSchema.nullable(),
+  /**
+   * The release it ran, when the confirmation showed what the change does
+   * compared with it (src/admin/change-dialog.tsx); left out where nothing
+   * was shown of it.
+   */
+  fromRunningReleaseId: releaseIdSchema.nullable().optional(),
+};
+
+/** Moving a client to a channel, from the channel and pin the page showed. */
 export const channelSchema = z.object({
   clientId: z.string().min(1),
   channel: z.enum(channelIds),
+  ...shownSchema,
 });
 export type ChannelInput = z.infer<typeof channelSchema>;
 
+/** Whether client `clientId` is still as the page showed it: `shown`'s channel and pin. */
+const asShown = (
+  clientId: string,
+  shown: Pick<
+    ChannelInput,
+    "fromChannel" | "fromPinnedReleaseId" | "fromRunningReleaseId"
+  >
+): SQL | undefined =>
+  and(
+    eq(clients.id, clientId),
+    eq(clients.channel, shown.fromChannel),
+    sql`${clients.pinnedReleaseId} IS ${shown.fromPinnedReleaseId}`,
+    shown.fromRunningReleaseId === undefined
+      ? undefined
+      : sql`${runningSql} IS ${shown.fromRunningReleaseId}`
+  );
+
 /**
- * Moves client `input.clientId` to `input.channel`, as `staff`, audited:
- * the rollout pass then takes it to the channel's release, unless it's
- * pinned. Nothing when it follows that channel already.
+ * After a change that landed nothing: nothing to do when the client is
+ * already as asked (`isAsked`), else it changed since the page showed it.
+ */
+const assertAsked = async (
+  db: AdminDatabase,
+  clientId: string,
+  isAsked: (client: {
+    channel: Channel;
+    pinnedReleaseId: string | null;
+  }) => boolean
+): Promise<void> => {
+  if (!isAsked(await assertClient(db, clientId))) {
+    throw new RolloutError(
+      "client_changed",
+      `${clientId} changed since the page showed it`
+    );
+  }
+};
+
+/**
+ * Moves client `input.clientId` to `input.channel`, as `staff`, audited
+ * with the channel it left, only while it's still on the channel and pin
+ * the page showed (`client_changed` otherwise): the rollout pass then
+ * takes it to the channel's release, unless it's pinned. Nothing when it
+ * follows that channel already. A move onto or off Stable is alerted too.
  */
 export const setClientChannel = async (
   env: Env,
@@ -556,31 +704,52 @@ export const setClientChannel = async (
   input: ChannelInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, channel } = channelSchema.parse(input);
-  await assertClient(db, clientId);
-  await actIfChanged(
-    db,
-    staff,
-    db
-      .update(clients)
-      .set({ channel, updatedAt: new Date() })
-      .where(and(eq(clients.id, clientId), ne(clients.channel, channel))),
-    { action: "client.channel", clientId, detail: { channel } }
-  );
+  const { clientId, channel, ...shown } = channelSchema.parse(input);
+  const { fromChannel } = shown;
+  const changed =
+    fromChannel !== channel &&
+    (await changeClient(
+      db,
+      staff,
+      db
+        .update(clients)
+        // Its leave to deploy outside its window was for its old channel's release.
+        .set({ channel, outsideWindowReleaseId: null, updatedAt: new Date() })
+        .where(asShown(clientId, shown)),
+      {
+        action: "client.channel",
+        clientId,
+        detail: { channel, from: fromChannel },
+      },
+      fromChannel === "stable" || channel === "stable"
+        ? {
+            action: "client.channel",
+            clientId,
+            channel: fromChannel,
+            toChannel: channel,
+          }
+        : null
+    ));
+  if (!changed) {
+    await assertAsked(db, clientId, (client) => client.channel === channel);
+  }
 };
 
-/** Pinning a client: to a release, or to none (unpinned). */
+/** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
 export const pinSchema = z.object({
   clientId: z.string().min(1),
   releaseId: releaseIdSchema.nullable(),
+  ...shownSchema,
 });
 export type PinInput = z.infer<typeof pinSchema>;
 
 /**
  * Pins client `input.clientId` to release `input.releaseId`, as `staff`,
- * or unpins it (`null`), audited: the rollout pass then takes it to the
- * pinned release, or once unpinned to its channel's. Nothing when it
- * changes nothing.
+ * or unpins it (`null`), audited with the pin it had, only while it's
+ * still on the channel and pin the page showed (`client_changed`
+ * otherwise): the rollout pass then takes it to the pinned release, or
+ * once unpinned to its channel's. Nothing when it changes nothing. A pin
+ * or unpin of an organization on Stable is alerted too.
  */
 export const pinClient = async (
   env: Env,
@@ -588,28 +757,219 @@ export const pinClient = async (
   input: PinInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId } = pinSchema.parse(input);
-  await assertClient(db, clientId);
+  const { clientId, releaseId, ...shown } = pinSchema.parse(input);
+  const { fromChannel, fromPinnedReleaseId } = shown;
   if (releaseId !== null) {
     await assertDeployable(db, releaseId);
   }
-  const pinned = clients.pinnedReleaseId;
+  const from = fromPinnedReleaseId;
+  const changed =
+    from !== releaseId &&
+    (await changeClient(
+      db,
+      staff,
+      db
+        .update(clients)
+        // Its leave to deploy outside its window was for the release before.
+        .set({
+          pinnedReleaseId: releaseId,
+          outsideWindowReleaseId: null,
+          updatedAt: new Date(),
+        })
+        .where(asShown(clientId, shown)),
+      {
+        ...(releaseId === null
+          ? { action: "client.unpin" }
+          : { action: "client.pin", target: releaseId }),
+        clientId,
+        ...(from === null ? {} : { detail: { from } }),
+      },
+      fromChannel === "stable"
+        ? { action: "client.pin", clientId, fromReleaseId: from, releaseId }
+        : null
+    ));
+  if (!changed) {
+    await assertAsked(
+      db,
+      clientId,
+      (client) => client.pinnedReleaseId === releaseId
+    );
+  }
+};
+
+/** Setting a client's maintenance window, or taking it away (`null`). */
+export const windowSchema = z.object({
+  clientId: z.string().min(1),
+  window: maintenanceWindowSchema.nullable(),
+});
+export type WindowInput = z.infer<typeof windowSchema>;
+
+/**
+ * Sets client `input.clientId`'s maintenance window, as `staff`, audited
+ * (`client.maintenance_window`, with the window, or `cleared`): from the
+ * next rollout pass, it takes deploys only while it's open, and a leave
+ * to deploy outside the window it had is taken back. Nothing when it
+ * changes nothing.
+ */
+export const setMaintenanceWindow = async (
+  env: Env,
+  staff: Staff,
+  input: WindowInput
+): Promise<void> => {
+  const db = adminDatabase(env.DB);
+  const { clientId, window } = windowSchema.parse(input);
+  await assertClient(db, clientId);
+  const stored = window === null ? null : JSON.stringify(window);
+  const current = clients.maintenanceWindow;
   await actIfChanged(
     db,
     staff,
     db
       .update(clients)
-      .set({ pinnedReleaseId: releaseId, updatedAt: new Date() })
+      // A leave to deploy outside the window it had goes with it.
+      .set({
+        maintenanceWindow: stored,
+        outsideWindowReleaseId: null,
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(clients.id, clientId),
-          releaseId === null
-            ? isNotNull(pinned)
-            : or(isNull(pinned), ne(pinned, releaseId))
+          stored === null
+            ? isNotNull(current)
+            : or(isNull(current), ne(current, stored))
         )
       ),
-    releaseId === null
-      ? { action: "client.unpin", clientId }
-      : { action: "client.pin", clientId, target: releaseId }
+    {
+      action: "client.maintenance_window",
+      clientId,
+      detail:
+        window === null
+          ? { cleared: true }
+          : {
+              days: window.days.join(","),
+              from: window.from,
+              to: window.to,
+              timeZone: window.timeZone,
+            },
+    }
+  );
+};
+
+/**
+ * Letting a client's release deploy outside its maintenance window: the
+ * release the staff member confirmed.
+ */
+export const outsideWindowSchema = z.object({
+  clientId: z.string().min(1),
+  releaseId: releaseIdSchema,
+});
+
+/**
+ * Lets client `input.clientId` take release `input.releaseId`, the one it
+ * should run now, outside its maintenance window, as `staff`, audited
+ * (`client.outside_window`, the release its target): for an urgent
+ * release, one organization by hand. The rollout pass then deploys it in
+ * its turn, window or not; once it's done, or the window changes, that
+ * leave is taken back (src/rollout/deploy.ts, `setMaintenanceWindow`).
+ * Refused for a client with no window (`no_window`) or whose window is
+ * open now (`window_open`), with no release to take (`no_target`), for a
+ * release that isn't the one it should run now (`target_changed`: the
+ * page staff confirmed on is out of date), and when it runs that release
+ * already (`up_to_date`).
+ */
+export const deployOutsideWindow = async (
+  env: Env,
+  staff: Staff,
+  input: z.infer<typeof outsideWindowSchema>,
+  now = new Date()
+): Promise<void> => {
+  const db = adminDatabase(env.DB);
+  const { clientId, releaseId } = outsideWindowSchema.parse(input);
+  const client = await db
+    .select({
+      window: clients.maintenanceWindow,
+      channel: clients.channel,
+      pinnedReleaseId: clients.pinnedReleaseId,
+    })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  if (client === undefined) {
+    throw new RolloutError("unknown_client", `No client ${clientId}`);
+  }
+  const window = windowOf(client.window);
+  if (window === null) {
+    throw new RolloutError("no_window", `${clientId} has no window`);
+  }
+  if (isWindowOpen(window, now)) {
+    throw new RolloutError("window_open", `${clientId}'s window is open`);
+  }
+  const target = await targetReleaseOf(db, clientId);
+  if (target?.releaseId === null || target === undefined) {
+    throw new RolloutError("no_target", `${clientId} has no release to take`);
+  }
+  if (target.releaseId !== releaseId) {
+    throw new RolloutError(
+      "target_changed",
+      `${clientId} should run ${target.releaseId} now, not ${releaseId}`
+    );
+  }
+  const running = await db
+    .selectDistinct({ releaseId: clientWorkers.releaseId })
+    .from(clientWorkers)
+    .where(eq(clientWorkers.clientId, clientId));
+  // On its release already, it may still need a deploy: the shared
+  // secrets it was given are behind Secrets Store's (a rotation, a leaked
+  // secret revoked), which can't wait a week for its window.
+  const onRelease = running.length === 1 && running[0]?.releaseId === releaseId;
+  if (onRelease && !(await secretsBehindOf(env, db, clientId))) {
+    throw new RolloutError("up_to_date", `${clientId} runs ${releaseId}`);
+  }
+  await actIfChanged(
+    db,
+    staff,
+    db
+      .update(clients)
+      .set({ outsideWindowReleaseId: releaseId, updatedAt: now })
+      .where(
+        and(
+          eq(clients.id, clientId),
+          // Only for the window and the target it was let through for: a
+          // window, pin, channel or channel release changed since (whose
+          // own write took leaves back) takes none.
+          eq(clients.maintenanceWindow, client.window ?? ""),
+          eq(clients.channel, client.channel),
+          sql`${clients.pinnedReleaseId} IS ${client.pinnedReleaseId}`,
+          client.pinnedReleaseId === null
+            ? sql`EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${client.channel} AND ${channels.releaseId} = ${releaseId})`
+            : undefined,
+          or(
+            isNull(clients.outsideWindowReleaseId),
+            ne(clients.outsideWindowReleaseId, releaseId)
+          )
+        )
+      ),
+    { action: "client.outside_window", clientId, target: releaseId },
+    // On Stable, it changes when Stable's organization runs what: told.
+    client.channel === "stable"
+      ? [
+          noticeAlert(
+            db,
+            {
+              kind: "stable_change",
+              changeId: crypto.randomUUID(),
+              change: {
+                action: "client.outside_window",
+                clientId,
+                releaseId,
+                redeploy: onRelease,
+              },
+              by: staff.email,
+            },
+            now
+          ),
+        ]
+      : []
   );
 };

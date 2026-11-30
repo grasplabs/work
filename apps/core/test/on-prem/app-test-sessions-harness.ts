@@ -2,10 +2,10 @@ import { env } from "cloudflare:workers";
 
 import { loadRelease } from "../../src/app-releases.ts";
 import type { Release } from "../../src/app-releases.ts";
-import { appKind, createApp } from "../../src/apps.ts";
-import { rollback } from "../../src/publish.ts";
+import { createApp } from "../../src/apps.ts";
 import { sandboxOwnerHeader } from "../../src/sandbox-headers.ts";
 import { commitDefined } from "../apps.ts";
+import { makeLive } from "../live-version.ts";
 import { person } from "../sealed-apps.ts";
 import { appFiles, supervisor } from "./app-test-harness.ts";
 
@@ -51,7 +51,7 @@ export const notesRelease = async (): Promise<Release> => {
   const owner = await person("builder");
   const { id } = await createApp(env, owner, { name: "Notes" });
   await commitDefined(env, owner, id, appFiles);
-  await rollback(env, appKind, owner, id, 1);
+  await makeLive(env, owner, id, 1);
   return await loadRelease(env, id, 1);
 };
 

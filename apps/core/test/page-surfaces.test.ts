@@ -9,6 +9,7 @@ import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import {
   artifactKey,
@@ -62,7 +63,7 @@ const surfacedApp = async (name = "Notes") => {
   const admin = await personApi("admin");
   const { id } = await builder.api.apps.create({ name });
   const { version } = await commitApp(builder.api, id, surfacedFiles());
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   return { app: id, builder, admin, version };
 };
 
@@ -72,15 +73,12 @@ describe("an App's surfaces", () => {
     // An App of theirs that declares no surfaces: no sidebar entry.
     const { id: plain } = await builder.api.apps.create({ name: "Plain" });
     const { version } = await commitApp(builder.api, plain, notesFiles);
-    await builder.api.versions.rollback({ kind: "app", id: plain }, version);
+    await makeLive(env, await builder.api.whoami(), plain, version);
     // Another of theirs whose sealed release no longer passes its checks:
     // it drops out of the sidebar, the others' entries stay.
     const { id: broken } = await builder.api.apps.create({ name: "Broken" });
     const second = await commitApp(builder.api, broken, surfacedFiles());
-    await builder.api.versions.rollback(
-      { kind: "app", id: broken },
-      second.version
-    );
+    await makeLive(env, await builder.api.whoami(), broken, second.version);
     await env.DB.prepare(
       "UPDATE sdk_release_manifests SET manifest = manifest || ' ' WHERE app_id = ?"
     )
@@ -147,7 +145,7 @@ export const Route = createFileRoute("/_layout")({ component: Outlet });
         ),
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
 
     expect({
       files: Object.keys(
@@ -234,10 +232,7 @@ export const Route = createFileRoute("/_layout")({ component: Outlet });
         ).replace("All notes", "Every note"),
       })
     );
-    await builder.api.versions.rollback(
-      { kind: "app", id: unreadable },
-      version
-    );
+    await makeLive(env, await builder.api.whoami(), unreadable, version);
     // Its sealed surfaces no longer read back: one App's, never the
     // listing's, failure.
     const row = await env.DB.prepare(

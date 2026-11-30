@@ -58,6 +58,13 @@ const checkedOnStandIns =
 const tookTooLong =
   "The build didn't finish in time. It runs again when this is first used.";
 
+/**
+ * Whether `build` didn't answer within the build wait: it runs on and
+ * keeps what it makes, so the next build of the same files finds it.
+ */
+export const outlastedWait = (build: SavedBuild): boolean =>
+  build.status === "error" && build.error === tookTooLong;
+
 /** A saved version: its App and number, for the log, and its files. */
 interface SavedSource {
   app: AppId;

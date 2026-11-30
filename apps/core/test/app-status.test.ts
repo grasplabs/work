@@ -4,15 +4,13 @@ import { z } from "zod";
 
 import { addMember } from "../src/app-members.ts";
 import { setArchived } from "../src/app-status.ts";
-import { appKind } from "../src/apps.ts";
 import { deleteStore } from "../src/data-stores.ts";
-import { rollback } from "../src/publish.ts";
 import {
   repairResourceStarts,
   stopRunsStartedBy,
 } from "../src/workflows/resource-runs.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
-import { publishDefined, racingDb } from "./apps.ts";
+import { commitApp, publishDefined, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -26,6 +24,7 @@ import {
   startedOf,
 } from "./json-workflow-apps.ts";
 import type { Person as Signed } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { runObject, sleeping, whileEngineRefuses } from "./runs.ts";
@@ -494,7 +493,7 @@ describe("an App's archive", () => {
     });
   });
 
-  it("is read-only for its builders once archived: no version published, sharing, binding or commit, though access can be taken away", async () => {
+  it("is read-only for its builders once archived: no version restored or published, sharing, binding or commit, though access can be taken away", async () => {
     const builder = await signedInApi(idp, "builder");
     const user = await acting("user");
     const app = await liveApp(builder);
@@ -516,8 +515,12 @@ describe("an App's archive", () => {
       .run();
 
     expect({
-      current: await outcome(
-        builder.api.versions.rollback({ kind: "app", id: app }, version)
+      restore: await outcome(
+        builder.api.versions.restore(
+          { kind: "app", id: app },
+          version - 1,
+          revision
+        )
       ),
       share: await outcome(
         builder.api.apps.members.add(app, {
@@ -545,7 +548,7 @@ describe("an App's archive", () => {
         })
       ),
     }).toStrictEqual({
-      current: "app.archived",
+      restore: "app.archived",
       share: "app.archived",
       bind: "app.archived",
       commit: "app.archived",
@@ -576,19 +579,19 @@ describe("an App's archive", () => {
     );
     const versions = await builder.api.versions.list({ kind: "app", id: app });
     await restoredRaw(app);
-    // Back to version 1, over the draft the refused publish left.
-    const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
+    // A version committed since, made live as a publish makes it.
+    const { version: next } = await commitApp(builder.api, app, {
+      "notes.md": "Later",
+    });
     const published = await outcome(
-      rollback(
+      makeLive(
         {
           ...env,
           DB: racingDb(archive, /update "apps" set "current_version"/iu),
         },
-        appKind,
         by,
         app,
-        1,
-        revision
+        next
       )
     );
     await restoredRaw(app);
@@ -609,7 +612,7 @@ describe("an App's archive", () => {
       versions: [version, 1],
       published: "app.archived",
       currentVersion: version,
-      versionsAfter: [version, 1],
+      versionsAfter: [next, version, 1],
     });
   });
 

@@ -1,24 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { InterviewFact } from "../src/interview-links.ts";
-import {
-  interviewStoryRequestSchema,
-  readBackMost,
-  readBackParts,
-  storyKey,
-  storyOf,
-} from "../src/interview-story.ts";
+import { readBackParts } from "../src/interview-story.ts";
 
-// The read-back's rules (src/interview-story.ts): pure logic, so tested on
-// its own. Ported with the rules from the prototype (grasplabs/prototype,
-// packages/grasp: src/lib/interview-story.test.ts, and the read-back in
+// The order what was written down is summed up in (src/interview-story.ts):
+// pure logic, so tested on its own. Ported with the rules from the
+// prototype (grasplabs/prototype, packages/grasp: the read-back in
 // src/lib/interview-turn.test.ts).
-
-const lines = [
-  { id: "f1", text: "You weigh the parcel." },
-  { id: "f2", text: "You write the weight on the label." },
-  { id: "f3", text: "You put the parcel on the belt." },
-];
 
 const fact = (
   id: string,
@@ -32,228 +20,57 @@ const ids = (prefix: string, count: number) =>
 const idsOf = (parts: ReturnType<typeof readBackParts>) =>
   parts.map((part) => part.facts.map(({ id }) => id));
 
-describe("a part of the read-back, told as a story", () => {
-  it("keeps the sentences with the lines each tells, in the order they are said", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel and write its weight on the label.",
-            ids: ["f1", "f2"],
-          },
-          { say: "Then it goes on the belt.", ids: ["f3"] },
-        ],
-      },
-      lines
-    );
-    expect(story).toStrictEqual([
-      {
-        say: "You weigh the parcel and write its weight on the label.",
-        ids: ["f1", "f2"],
-      },
-      { say: "Then it goes on the belt.", ids: ["f3"] },
-    ]);
-  });
-
-  it("says a line that no sentence tells as it stands, so nothing they agree to goes unsaid", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel and write its weight on the label.",
-            ids: ["f1", "f2"],
-          },
-        ],
-      },
-      lines
-    );
-    expect(story?.at(-1)).toStrictEqual({
-      say: "You put the parcel on the belt.",
-      ids: ["f3"],
-    });
-  });
-
-  it("leaves out a sentence that tells no line, and lights a line up only once", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          { say: "Okay, let me sum up.", ids: [] },
-          { say: "You weigh the parcel.", ids: ["f1", "f9"] },
-          {
-            say: "You write the weight on the label and put it on the belt.",
-            ids: ["f1", "f2", "f3"],
-          },
-        ],
-      },
-      lines
-    );
-    expect(story).toStrictEqual([
-      { say: "You weigh the parcel.", ids: ["f1"] },
-      {
-        say: "You write the weight on the label and put it on the belt.",
-        ids: ["f2", "f3"],
-      },
-    ]);
-  });
-
-  it.each([
-    [
-      "longer than the lines",
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel on the scale by the door, which is the grey one, and you take your time for it because it matters a lot to everyone.",
-            ids: ["f1", "f2", "f3"],
-          },
-        ],
-      },
-    ],
-    [
-      "a sentence that runs on",
-      { sentences: [{ say: "word ".repeat(80), ids: ["f1"] }] },
-    ],
-    ["no sentences", { sentences: [] }],
-    [
-      "only lines that aren't there",
-      { sentences: [{ say: "Something else.", ids: ["f9"] }] },
-    ],
-    ["not a story at all", "no"],
-  ])("is no story when it is %s", (_, told) => {
-    expect(storyOf(told, lines)).toBeNull();
-  });
-
-  it("is asked for with lines that are lines, and refused without any", () => {
-    const link = { secret: "s".repeat(43) };
-    const asked = (more: object) =>
-      interviewStoryRequestSchema.safeParse({ ...link, locale: "nl", ...more });
-    expect({
-      claire: asked({ interviewer: "claire", lines }).data?.interviewer,
-      stephen: asked({ lines }).data?.interviewer,
-      none: asked({ lines: [] }).success,
-      unnamed: asked({ lines: [...lines, { id: "", text: "x" }] }).success,
-      twice: asked({ lines: [...lines, lines[0]] }).success,
-      more: asked({ lines, name: "Anna" }).success,
-    }).toStrictEqual({
-      claire: "claire",
-      stephen: "stephen",
-      none: false,
-      unnamed: false,
-      twice: false,
-      more: false,
-    });
-  });
-
-  it("is of exactly the lines it was told from: a changed line is another story", () => {
-    const [first, ...rest] = lines;
-    expect({
-      same: storyKey(lines) === storyKey(lines.map((line) => ({ ...line }))),
-      changed:
-        storyKey(lines) ===
-        storyKey([{ id: "f1", text: "You weigh the box." }, ...rest]),
-      fewer: storyKey(lines) === storyKey(rest),
-      first: first?.id,
-    }).toStrictEqual({ same: true, changed: false, fewer: false, first: "f1" });
-  });
-});
-
 describe("the read-back", () => {
-  it("comes in parts of a few lines: the steps, what goes differently, then the numbers and the result", () => {
+  it("is one summary, in the order of the interview: their week, the steps, what goes differently, the numbers, then AI", () => {
     const parts = readBackParts([
       ...ids("n", 4).map((id) => fact(id, "number")),
+      fact("a", "ai"),
       ...ids("s", 5).map((id) => fact(id, "step")),
       ...ids("e", 4).map((id) => fact(id, "exception")),
-    ]);
-    expect({
-      groups: parts.map(({ group }) => group),
-      ids: idsOf(parts),
-    }).toStrictEqual({
-      groups: ["steps", "differently", "result"],
-      ids: [ids("s", 5), ids("e", 4), ids("n", 4)],
-    });
-  });
-
-  it("reads small parts together: five short answers are one page, not five", () => {
-    const parts = readBackParts([
-      fact("a", "number"),
-      fact("b", "step"),
-      fact("c", "exception"),
-      fact("d", "system"),
-      fact("e", "ai"),
+      fact("t", "task"),
     ]);
     expect({
       groups: parts.map(({ group }) => group),
       ids: idsOf(parts),
     }).toStrictEqual({
       groups: ["together"],
-      ids: [["b", "d", "c", "a", "e"]],
+      ids: [["t", ...ids("s", 5), ...ids("e", 4), ...ids("n", 4), "a"]],
     });
+  });
+
+  it("is never split, however much was written down", () => {
+    const parts = readBackParts(
+      Array.from({ length: 30 }, (_, index) => fact(`s${index}`, "step"))
+    );
+    expect({
+      count: parts.length,
+      group: parts[0]?.group,
+      lines: parts[0]?.facts.length,
+    }).toStrictEqual({ count: 1, group: "steps", lines: 30 });
   });
 
   it("reads a wish with their recurring work, and with what they said about AI when they named none", () => {
-    const groupsOf = (tags: InterviewFact["tag"][]) =>
+    const tagsOf = (tags: InterviewFact["tag"][]) =>
       readBackParts([
+        fact("s", "step"),
         ...tags.map((tag, index) => fact(`f${index}`, tag)),
-        // Enough steps that no part joins another.
-        ...Array.from({ length: 10 }, (_, index) => fact(`s${index}`, "step")),
-      ]).map(({ group, facts }) => [group, facts.map(({ tag }) => tag).length]);
+      ])[0]?.facts.map(({ tag }) => tag);
     expect({
-      own: groupsOf(["task", "task", "task", "wish", "ai", "ai", "ai"]),
-      lead: groupsOf(["wish", "ai", "ai", "ai"]),
+      own: tagsOf(["ai", "wish", "task"]),
+      lead: tagsOf(["wish", "ai"]),
     }).toStrictEqual({
-      own: [
-        ["tasks", 4],
-        ["steps", 5],
-        ["steps", 5],
-        ["you", 3],
-      ],
-      lead: [
-        ["steps", 5],
-        ["steps", 5],
-        ["you", 4],
-      ],
+      own: ["wish", "task", "step", "ai"],
+      lead: ["step", "wish", "ai"],
     });
   });
 
-  it("never reads more than a few lines at once", () => {
-    const steps = readBackParts(
-      Array.from({ length: 12 }, (_, index) => fact(`s${index}`, "step"))
-    );
-    const many = readBackParts(
-      Array.from({ length: 30 }, (_, index) =>
-        fact(`m${index}`, index % 2 === 1 ? "step" : "number")
-      )
-    );
-    expect({
-      first: steps.map(({ first }) => first),
-      longest: Math.max(
-        ...[...steps, ...many].map(({ facts }) => facts.length)
-      ),
-    }).toStrictEqual({ first: [true, false], longest: readBackMost });
-  });
-
-  it("keeps what the person added in the part they added it to", () => {
+  it("reads what the person added while reading back after the rest", () => {
     const parts = readBackParts([
-      ...["a", "b", "c", "d", "e"].map((id) => fact(id, "step")),
-      ...["f", "g", "h", "i"].map((id) => fact(id, "number")),
-      fact("j", "number", { pin: 0 }),
+      fact("j", "step", { pin: 0 }),
+      ...["a", "b"].map((id) => fact(id, "step")),
+      fact("f", "number"),
     ]);
-    expect(idsOf(parts)).toStrictEqual([
-      ["a", "b", "c", "d", "e", "j"],
-      ["f", "g", "h", "i"],
-    ]);
-  });
-
-  it("makes two pages of a short interview, not five", () => {
-    const parts = readBackParts([
-      fact("a", "ai"),
-      fact("b", "wish"),
-      ...["c", "d", "e", "f", "g", "h"].map((id) => fact(id, "step")),
-      fact("i", "exception"),
-      fact("j", "exception"),
-      fact("k", "number"),
-      fact("l", "done"),
-    ]);
-    expect(parts.map(({ facts }) => facts.length)).toStrictEqual([6, 6]);
+    expect(idsOf(parts)).toStrictEqual([["a", "b", "f", "j"]]);
   });
 
   it("has nothing to read when nothing was written down", () => {

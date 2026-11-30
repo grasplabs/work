@@ -92,7 +92,9 @@ const useDecisions = (
     const read = async (): Promise<void> => {
       try {
         const page = await core.withSession(
-          async (session) => await listRuns(session, { status: "waiting" })
+          async (session) => await listRuns(session, { status: "waiting" }),
+          undefined,
+          { repeatable: true }
         );
         if (!left) {
           setDecisions(

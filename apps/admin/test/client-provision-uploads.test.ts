@@ -1123,6 +1123,44 @@ describe("provisioning a placed client", () => {
     });
   });
 
+  it("aborts a static files upload left unanswered past its own limit, and stops with a code a retry may pass", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    // Core's static files go unanswered until the test ends.
+    const answered = Promise.withResolvers<boolean>();
+    cloudflare.beforeAnswering(
+      (call) => call.path.endsWith("/workers/assets/upload"),
+      async () => {
+        await answered.promise;
+      }
+    );
+    const abortedBefore = cloudflare.abortedCalls();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let outcome: string;
+    try {
+      outcome = await runClientProvision(
+        { ...context, assetsTimeoutMs: 50 },
+        held
+      ).then(
+        () => "done",
+        (error: unknown) => (error instanceof Error ? error.name : "thrown")
+      );
+    } finally {
+      errors.mockRestore();
+      answered.resolve(true);
+    }
+
+    expect({
+      outcome,
+      aborted: cloudflare.abortedCalls() - abortedBefore,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      outcome: "DeployError",
+      aborted: 1,
+      operation: { status: "failed", error: "assets_upload_timed_out" },
+    });
+  });
+
   it("reads an upload back through Cloudflare's lag, and goes on", async () => {
     const manifest = await importRelease();
     const { held, clientId } = await setUp(manifest);

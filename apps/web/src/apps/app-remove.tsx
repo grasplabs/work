@@ -1,5 +1,4 @@
 import type { App } from "@grasp-os/shared/apps";
-import { failureText } from "@grasp-os/shared/errors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
@@ -19,6 +18,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
 // Deleting an archived App (`apps.remove`), on its bar: for its owner or
@@ -58,7 +58,7 @@ export const RemoveApp = ({
         await session.apps.remove(app.id);
       });
     } catch (error) {
-      setFailure(failureText(error));
+      setFailure(changeFailureText(error));
       throw error;
     }
     await navigate({ to: "/apps", replace: true });

@@ -2,7 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { appIdSchema, chatIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -18,11 +18,11 @@ import type { FunctionAnswer } from "./app-functions.ts";
 import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { appHost, workspace } from "./durable-objects.ts";
+import type { HeldAppCallRow } from "./chat-held-calls.ts";
+import { chatSession } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { isRestricted, restrict } from "./restricted.ts";
-import type { HeldAppCallRow } from "./workspace.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
 // something only its person may read (private-reads.ts,
@@ -59,9 +59,6 @@ import type { HeldAppCallRow } from "./workspace.ts";
 //   (`chat.app_call.withdrawn`), as no rule finds what of a request quotes
 //   it. Listing and confirming check first, and
 //   are refused while that can't be asked (Workspace `#dropErasedCopies`).
-// - Restricted mode (restricted.ts) is carried both ways, as on the
-//   agent's own call: a restricted chat restricts the App before the
-//   write, and a restricted App's answer restricts the chat.
 // - What the App answers never reaches the model: the agent is told
 //   how it ended alone (`heldAppCallDecided`), and reads the App again
 //   if it needs to, under the checks every read has.
@@ -90,52 +87,6 @@ const referenceSchema = z.looseObject({
   reference: z.looseObject({ name: z.string().min(1).max(256) }),
 });
 
-/**
- * Restricts App `app` when the chat of `scope` is restricted, before a
- * write there: its input may carry what the chat read restricted.
- */
-export const carryChatRestricted = async (
-  env: Env,
-  scope: Pick<AgentScope, "workspaceId" | "chatId" | "agentId" | "personId">,
-  app: AppId
-): Promise<void> => {
-  if (!(await isRestricted(env, chatAuthority(scope), chatContext(scope)))) {
-    return;
-  }
-  const { currentVersion } = await findApp(env, app);
-  await restrict(
-    env,
-    {
-      subject: { type: "app", appId: app },
-      onBehalfOf: scope.personId,
-      mode: "interactive",
-      appVersion: currentVersion ?? undefined,
-    },
-    { type: "app", appId: app },
-    [`chat:${chatKeyOf(scope)}`]
-  );
-};
-
-/**
- * Restricts the chat of `scope` once App `app`, which answered it, is
- * restricted: before the answer goes on.
- */
-export const carryAppRestricted = async (
-  env: Env,
-  scope: Pick<AgentScope, "workspaceId" | "chatId" | "agentId" | "personId">,
-  app: AppId,
-  answer: FunctionAnswer
-): Promise<void> => {
-  if (
-    answer.manifestHash !== null &&
-    (await appHost(env, app).isRestricted())
-  ) {
-    await restrict(env, chatAuthority(scope), chatContext(scope), [
-      `app:${app}`,
-    ]);
-  }
-};
-
 /** What the agent's code is answered for a write held for its person. */
 export interface Held {
   held: { id: string; expiresAt: string };
@@ -154,8 +105,7 @@ export const holdAppCall = async (
   kind: string
 ): Promise<Held> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
-  const held = await workspace(env, scope.workspaceId).holdAppCall(
-    scope.chatId,
+  const held = await chatSession(env, scope).holdAppCall(
     scope.personId,
     {
       agentId: scope.agentId,
@@ -170,6 +120,21 @@ export const holdAppCall = async (
   return {
     held: { id: held.id, expiresAt: new Date(held.expiresAt).toISOString() },
   };
+};
+
+/**
+ * The object of `userId`'s own chat `chatId`, as their page or card names
+ * it: refused as no such chat for anything that isn't a chat's ID.
+ */
+const ownChat = (env: Env, userId: string, chatId: unknown) => {
+  const id = chatIdSchema.safeParse(chatId);
+  if (!id.success) {
+    throw agentErrors.create("agent.chat_not_found");
+  }
+  return chatSession(env, {
+    workspaceId: personalWorkspaceId(userId),
+    chatId: id.data,
+  });
 };
 
 /** `row` as the person's page reads it, with the App's name now. */
@@ -198,7 +163,7 @@ const shownOf = async (env: Env, row: HeldAppCallRow): Promise<HeldAppCall> => {
 
 /**
  * The App writes held for `person` in their chat `chatId`, oldest first, a
- * page after `after` (`Workspace.heldAppCalls`): only where they are shown
+ * page after `after` (`ChatSession.heldAppCalls`): only where they are shown
  * and decided, the channel the chat came through (`via`: Grasp's own app,
  * or a chat app's card, held.ts).
  */
@@ -209,11 +174,7 @@ export const heldAppCallsOf = async (
   via: ChatChannel,
   after?: unknown
 ): Promise<HeldAppCall[]> => {
-  const rows = await workspace(
-    env,
-    personalWorkspaceId(person.userId)
-  ).heldAppCalls(
-    chatId,
+  const rows = await ownChat(env, person.userId, chatId).heldAppCalls(
     person.userId,
     via,
     Date.now(),
@@ -242,8 +203,7 @@ const memberNow = async (
 const runConfirmed = async (
   env: Env,
   person: Member,
-  row: HeldAppCallRow,
-  ran: (ok: boolean) => void
+  row: HeldAppCallRow
 ): Promise<FunctionAnswer> => {
   const scope = {
     workspaceId: personalWorkspaceId(person.userId),
@@ -259,12 +219,16 @@ const runConfirmed = async (
     }
   };
   await stillAllowed();
+  // The chat is still the hold's agent's to work in, as for its held
+  // connection calls: a write held under any other agent than the
+  // platform's assistant (`chatAgentId`) is refused
+  // (`permission.context_invalid`).
+  await requireWorkContext(env, authority, chatContext(scope));
   await appFor(env, person, app, "user");
-  await carryChatRestricted(env, scope, app);
   // The App's current version runs, as for any call: a hold names the App
   // and its request, never a version, so one published since takes it,
   // checking its arguments again.
-  const answer = await callAppFunction(
+  return await callAppFunction(
     env,
     person,
     app,
@@ -278,12 +242,6 @@ const runConfirmed = async (
       chatId: scope.chatId,
     }
   );
-  // Whether it ran is the App's answer, taken before anything after the
-  // call (restricting the chat) can fail: a write that ran never reads as
-  // one that may not have.
-  ran(answer.result.ok);
-  await carryAppRestricted(env, scope, app, answer);
-  return answer;
 };
 
 /**
@@ -301,9 +259,8 @@ export const confirmHeldAppCall = async (
   requestHash: string
 ): Promise<void> => {
   const person = await memberNow(env, identity);
-  const chats = workspace(env, personalWorkspaceId(person.userId));
-  const row = await chats.decideHeldAppCall(
-    chatId,
+  const chat = ownChat(env, person.userId, chatId);
+  const row = await chat.decideHeldAppCall(
     person.userId,
     via,
     id,
@@ -312,9 +269,8 @@ export const confirmHeldAppCall = async (
   );
   let ok = false;
   try {
-    const { result } = await runConfirmed(env, person, row, (ran) => {
-      ok = ran;
-    });
+    const { result } = await runConfirmed(env, person, row);
+    ({ ok } = result);
     if (!result.ok) {
       throw agentErrors.create("agent.held_call_failed", {
         code: result.error.code,
@@ -322,8 +278,7 @@ export const confirmHeldAppCall = async (
     }
   } finally {
     try {
-      await chats.heldAppCallDecided(
-        row.chatId,
+      await chat.heldAppCallDecided(
         person.userId,
         row,
         ok ? "confirmed" : "failed"
@@ -348,14 +303,13 @@ export const declineHeldAppCall = async (
   { chatId, via }: { chatId: string; via: ChatChannel },
   id: string
 ): Promise<void> => {
-  const chats = workspace(env, personalWorkspaceId(identity.userId));
-  const row = await chats.decideHeldAppCall(
-    chatId,
+  const chat = ownChat(env, identity.userId, chatId);
+  const row = await chat.decideHeldAppCall(
     identity.userId,
     via,
     id,
     { confirm: false },
     Date.now()
   );
-  await chats.heldAppCallDecided(row.chatId, identity.userId, row, "declined");
+  await chat.heldAppCallDecided(identity.userId, row, "declined");
 };

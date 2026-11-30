@@ -18,6 +18,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive, restoredAndPublished } from "./live-version.ts";
 import {
   moduleOf,
   newerEngine,
@@ -51,7 +52,10 @@ export const ${create} = mutation({
 export const titles = query({
   args: {},
   returns: v.array(v.string()),
-  handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.map((note) => note.title);
+  },
 });
 `;
 
@@ -117,9 +121,7 @@ const published = async (
 ): Promise<unknown> => {
   const { version } = await commitApp(builder.api, id, app);
   const admin = await signedInApi(idp, "admin");
-  return await refusal(
-    admin.api.versions.rollback({ kind: "app", id }, version)
-  );
+  return await refusal(makeLive(env, await admin.api.whoami(), id, version));
 };
 
 /**
@@ -561,9 +563,9 @@ export const create = mutation({
     });
   });
 
-  it("keeps a waiting run's call working through an App rolled back, and keeps its function from being removed", async () => {
-    // Rolled back past a rename while the run waits: the ID is the
-    // function it always was.
+  it("keeps a waiting run's call working through an older App version restored and published, and keeps its function from being removed", async () => {
+    // An older version restored and published past a rename while the run
+    // waits: the ID is the function it always was.
     const rolled = await waitingRun();
     await published(
       rolled.builder,
@@ -577,7 +579,7 @@ export const create = mutation({
     );
     const admin = await signedInApi(idp, "admin");
     const rolledBack = await refusal(
-      admin.api.versions.rollback({ kind: "app", id: rolled.app }, 1)
+      restoredAndPublished(env, await admin.api.whoami(), rolled.app, 1)
     );
     // A new version without the function the waiting run calls: refused
     // while the workflow holds its grant, so the run still reaches it.

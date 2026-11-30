@@ -24,7 +24,6 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
-import { agentModelOf } from "./agent-choice.tsx";
 import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
@@ -196,45 +195,35 @@ export const ideasOf = async (
 
 /**
  * The draft a start with a purpose keeps (use-ask.ts `draft`): an
- * opportunity's brief's, Make something's, an agent's Chat's, each its
- * own; none for plain Chat's start, which keeps the person's next chat's.
+ * opportunity's brief's, Make something's, each its own; none for plain
+ * Chat's start, which keeps the person's next chat's.
  */
 const startDraft = ({
   opportunityId,
   make,
-  agent,
 }: {
   opportunityId: string | undefined;
   make: ChatMake | undefined;
-  agent: string | undefined;
 }): { draft?: string } => {
   if (opportunityId !== undefined) {
     return { draft: `opportunity.${opportunityId}` };
   }
-  if (make !== undefined) {
-    return { draft: `make.${make.kind}` };
-  }
-  return agent === undefined ? {} : { draft: `agent.${agent}` };
+  return make === undefined ? {} : { draft: `make.${make.kind}` };
 };
 
 /**
  * Asks in a new chat, which opens full screen over the page; from Make
  * something (`make`), with `ideas` to start from, the chat made with what
- * to make. The agent `agent` names (the Agents page's "Chat") is mentioned
- * in the box as it opens, so the question goes to it (`@`, mentions.tsx);
- * taken out, the question goes to the company's first agent.
+ * to make.
  */
 export const ChatStart = ({
   make,
   ideas,
-  agent,
   opportunity,
   opportunityId,
 }: {
-  /** Only an App or a workflow: Make something starts no agent's setup. */
-  make: (ChatMake & { kind: ChatPlanKind }) | undefined;
+  make: ChatMake | undefined;
   ideas: Promise<Loaded<MakeIdeas>> | undefined;
-  agent?: string | undefined;
   /** The opportunity whose brief the box starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /** That opportunity's ID, whose draft the box keeps. */
@@ -251,8 +240,6 @@ export const ChatStart = ({
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
-  const agents = offered?.agents ?? [];
-  const named = agents.find(({ id }) => id === agent);
   const goToChat = useGoToChat();
   const { composer } = useAsk(
     undefined,
@@ -266,7 +253,7 @@ export const ChatStart = ({
         goToChat(chatId);
       },
       ...(make === undefined ? {} : { make }),
-      ...startDraft({ opportunityId, make, agent }),
+      ...startDraft({ opportunityId, make }),
     }
   );
   // The chat's page, which a question here opens, is loaded ahead: its
@@ -283,24 +270,7 @@ export const ChatStart = ({
     }
     void preloadThread();
   }, [router]);
-  // The agent the address names, mentioned in the box once the person's
-  // agents are read: only one they may ask, and only into an empty box.
-  const mentioned = useRef(false);
-  const { text: typed, onText, onMentions, mentions } = composer;
-  // The agents the box mentions now: who a starting question goes to, and
-  // whose model the box shows (the first one's, else the first agent's).
-  const agentsMentioned = mentions.filter(({ kind }) => kind === "agent");
-  const answering = agentsMentioned.at(0)?.id ?? agents.at(0)?.id;
-  useEffect(() => {
-    if (named === undefined || mentioned.current || typed !== "") {
-      return;
-    }
-    mentioned.current = true;
-    onText(`@${named.name} `);
-    onMentions([
-      { kind: "agent", id: named.id, label: named.name, trigger: "@" },
-    ]);
-  }, [named, typed, onText, onMentions]);
+  const { text: typed, onText } = composer;
   // The opportunity's brief, once read, fills the box, unless the person
   // left a draft of it (edited) to come back to.
   const kind = make?.kind;
@@ -329,7 +299,6 @@ export const ChatStart = ({
             <div {...stylex.props(styles.ask)}>
               <Composer
                 placeholder={t`Ask anything, or describe a process`}
-                agentModel={agentModelOf(agents, answering)}
                 running={false}
                 style={styles.box}
                 {...(unavailable === undefined ? {} : { unavailable })}

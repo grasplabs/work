@@ -11,11 +11,15 @@ import {
 } from "../src/clients/functions.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { auditEvents, channels, clients } from "../src/db/schema.ts";
+import { setMaintenanceWindow } from "../src/rollout/channels.ts";
 import {
+  deployOutsideWindowFn,
   pinClientFn,
   promoteReleaseFn,
   setChannelFn,
+  setWindowFn,
 } from "../src/rollout/functions.ts";
+import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -43,6 +47,28 @@ const signIn = {
   admins: ["ada@acme.test"],
   googleHostedDomain: "acme.test",
 };
+
+/** Weeknights from 22:00 to 02:00 the next day, in Amsterdam. */
+const weeknights: MaintenanceWindow = {
+  days: ["mon", "tue", "wed", "thu", "fri"],
+  from: "22:00",
+  to: "02:00",
+  timeZone: "Europe/Amsterdam",
+};
+
+/** The UTC time of day `offsetHours` from now, `HH:MM`. */
+const clock = (offsetHours: number): string =>
+  new Date(Date.now() + offsetHours * 60 * 60 * 1000)
+    .toISOString()
+    .slice(11, 16);
+
+/** A window closed now, whatever the time: open an hour a day, from six hours on, in UTC. */
+const closedNow = (): MaintenanceWindow => ({
+  days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+  from: clock(6),
+  to: clock(7),
+  timeZone: "UTC",
+});
 
 /** A release a placed client runs, imported. */
 const importedRelease = async (notes: string): Promise<string> =>
@@ -134,12 +160,57 @@ const changes: {
         make: async () =>
           await callServerFn(
             promoteReleaseFn,
-            { channel: "beta", releaseId },
+            { channel: "beta", releaseId, fromReleaseId: null },
             { email: caller }
           ),
         audited: {
           action: "channel.promote",
           clientId: null,
+          target: releaseId,
+        },
+      };
+    },
+  },
+  {
+    name: "setting a client's maintenance window",
+    arrange: async () => {
+      const clientId = await recordClient();
+      return {
+        make: async () =>
+          await callServerFn(
+            setWindowFn,
+            { clientId, window: weeknights },
+            { email: caller }
+          ),
+        audited: {
+          action: "client.maintenance_window",
+          clientId,
+          target: null,
+        },
+      };
+    },
+  },
+  {
+    name: "letting a client's release deploy outside its maintenance window",
+    arrange: async () => {
+      const releaseId = await importedRelease("fix(core): urgent");
+      await releaseToEdge(env, [releaseId]);
+      const clientId = await recordClient();
+      await db
+        .update(clients)
+        .set({ channel: "edge" })
+        .where(eq(clients.id, clientId));
+      await setMaintenanceWindow(env, setup, { clientId, window: closedNow() });
+      return {
+        make: async () =>
+          await callServerFn(
+            deployOutsideWindowFn,
+            { clientId, releaseId },
+            { email: caller }
+          ),
+        audited: {
+          action: "client.outside_window",
+          clientId,
           target: releaseId,
         },
       };
@@ -154,7 +225,12 @@ const changes: {
         make: async () =>
           await callServerFn(
             pinClientFn,
-            { clientId, releaseId },
+            {
+              clientId,
+              releaseId,
+              fromChannel: "stable",
+              fromPinnedReleaseId: null,
+            },
             { email: caller }
           ),
         audited: { action: "client.pin", clientId, target: releaseId },
@@ -169,7 +245,12 @@ const changes: {
         make: async () =>
           await callServerFn(
             setChannelFn,
-            { clientId, channel: "edge" },
+            {
+              clientId,
+              channel: "edge",
+              fromChannel: "stable",
+              fromPinnedReleaseId: null,
+            },
             { email: caller }
           ),
         audited: { action: "client.channel", clientId, target: null },
@@ -298,7 +379,12 @@ describe("the admin's changes, through its entry", () => {
 
   it("refuses a change sent from another site's page, or by no one Access vouches for, changing and auditing nothing", async () => {
     const clientId = await recordClient();
-    const change = { clientId, channel: "edge" as const };
+    const change = {
+      clientId,
+      channel: "edge" as const,
+      fromChannel: "stable" as const,
+      fromPinnedReleaseId: null,
+    };
 
     await expect(
       callServerFn(setChannelFn, change, {

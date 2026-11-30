@@ -6,7 +6,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import type {
   ChatChannel,
   ChatFileType,
-  ChatMakeKind,
   ChatPictureType,
 } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
@@ -40,7 +39,12 @@ export const chats = sqliteTable(
     lastAt: integer("last_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`0`),
-    /** It read restricted data, and is in restricted mode for good. */
+    /**
+     * RELEASE WINDOW (contract after #2926: drop column chats.restricted). Restricted
+     * mode is retired (GRA-1940): nothing reads it, and a chat gets its
+     * default. A core a release behind still reads it while a deploy
+     * rolls out.
+     */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * It handed its model or its code something only its person may read
@@ -83,11 +87,12 @@ export const chats = sqliteTable(
      */
     appId: text("app_id"),
     /**
-     * What "Make something" started the chat to make (`ChatMake`): an App,
-     * a workflow or an agent; null for any other chat. Kept for good, so a reload
-     * offers what it came for.
+     * What "Make something" started the chat to make (`ChatMake`): an App
+     * or a workflow; null for any other chat. Kept for good, so a reload
+     * offers what it came for. A chat of a release before may hold a kind
+     * no longer made from a chat (`agent`), read as none (`makeOf`).
      */
-    makeKind: text("make_kind").$type<ChatMakeKind>(),
+    makeKind: text("make_kind"),
     /**
      * The project Build it makes things in, shared with everyone in it,
      * for a chat "Make something" started in one; null otherwise.
@@ -114,6 +119,15 @@ export const chats = sqliteTable(
      * kept, which counts as read.
      */
     readUpTo: integer("read_up_to"),
+    /**
+     * The chat's last message and last answer, by their IDs in the chat's
+     * own object, as it told them (`Workspace.chatChanged`): a read is
+     * marked up to the last message at most, and the chat is unread while
+     * its last answer is past where its person read up to. Null until it
+     * first tells.
+     */
+    lastMessageId: integer("last_message_id"),
+    lastAnswerId: integer("last_answer_id"),
   },
   // A person's list, most recently active first.
   (table) => [
@@ -454,8 +468,8 @@ export const chatDraftContents = sqliteTable(
 
 /**
  * Audit events of changes to this object's chats (made, renamed, deleted,
- * started to fix a failed run, restricted from the start),
- * each stored in the same transaction as its change, until the object has
+ * started to fix a failed run), each stored in the same transaction as its
+ * change, until the object has
  * delivered it to the audit log (`drainObjectOutbox` in audit-outbox.ts).
  */
 export const auditOutbox = sqliteTable("audit_outbox", {
@@ -873,3 +887,20 @@ export const chatDeletes = sqliteTable("chat_deletes", {
   /** When the alarm tries it again. */
   nextAt: integer("next_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+/**
+ * The name of each row of the person's search index (chat-search-index.ts,
+ * the FTS5 table `chat_search`, which holds no text): the chat and the
+ * message whose words it indexes, so a chat's rows go with it.
+ */
+export const chatSearchRows = sqliteTable(
+  "chat_search_rows",
+  {
+    rowid: integer().primaryKey(),
+    chatId: text("chat_id").$type<ChatId>().notNull(),
+    messageId: integer("message_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_search_rows_message").on(table.chatId, table.messageId),
+  ]
+);

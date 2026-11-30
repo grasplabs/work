@@ -165,6 +165,12 @@ describe("a page's watch of an object", () => {
     const subject = newSubject();
     const ended: string[] = [];
     const watches: Disposable[] = [];
+    // Every page opens at the same millisecond, as pages opened at once
+    // do on a Worker's clock, which stands still between I/O.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     for (let page = 0; page <= 20; page += 1) {
       // oxlint-disable-next-line no-await-in-loop -- in order, oldest first
       const watch = await follow(subject, "person", quiet, (code) => {
@@ -362,6 +368,44 @@ describe("a page's watch of an object", () => {
         endings: [watchEnds.gone],
         opens: 3,
       });
+    }, carried);
+  });
+
+  it("makes a watch whose object can't be reached as it first opens, and opens it once the object can", async () => {
+    const subject = newSubject();
+    const taken: number[] = [];
+    let opens = 0;
+    using watch = await followObject({
+      open: async () => {
+        opens += 1;
+        if (opens <= 2) {
+          throw new Error("The object is out of reach.");
+        }
+        return await draftWatch(env, subject).fetch(
+          `https://draft-watch/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+          { headers: { Upgrade: "websocket" } }
+        );
+      },
+      parse: (frame) => draftToldSchema.parse(frame),
+      deliver: async ({ revision }) => {
+        taken.push(revision);
+        await Promise.resolve();
+      },
+      maxQueued: 16 * 1024,
+      ended: () => {
+        // Not expected.
+      },
+      logged: {},
+    });
+    void watch;
+    await vi.waitFor(async () => {
+      await expect(socketsOf(subject)).resolves.toBe(1);
+    }, carried);
+
+    await draftWatch(env, subject).revised(7);
+
+    await vi.waitFor(() => {
+      expect({ taken, opens }).toStrictEqual({ taken: [7], opens: 3 });
     }, carried);
   });
 

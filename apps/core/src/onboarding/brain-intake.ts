@@ -202,6 +202,48 @@ const medianOf = (values: readonly number[]): number | undefined =>
 const shownMedian = (values: readonly number[]): number | null =>
   medianOf(values) ?? null;
 
+/** The longest working week one person has, in minutes: an own count past it is a slip. */
+const workingWeekMinutes = 40 * 60;
+/** Weeks in a month, for a count given per month. */
+const weeksInMonth = 52 / 12;
+
+/**
+ * Whether what someone gave as their own busy count could be done by one person in a working
+ * week, at the time they say one takes them (their normal, else the middle of their quickest and
+ * longest), each in minutes as they gave it.
+ * Without a time, nothing to hold it to: it stands.
+ */
+export const fitsAWeek = (told: Told, per: DrawnWork["per"]): boolean => {
+  const { gave } = told;
+  const count = gave?.busy ?? gave?.quiet ?? null;
+  const [quickest, normal, longest] = gave?.takes ?? [null, null, null];
+  const minutes =
+    normal ??
+    (quickest !== null && longest !== null ? (quickest + longest) / 2 : null);
+  if (count === null || minutes === null) {
+    return true;
+  }
+  const weekly = (gave?.per ?? per) === "week" ? count : count / weeksInMonth;
+  return weekly * minutes <= workingWeekMinutes;
+};
+
+/** The quiet or the busy count each of `people` gave, among `told`. */
+const countsOf = (
+  told: readonly (readonly [string, Told])[],
+  people: readonly string[],
+  value: "quiet" | "busy"
+): number[] =>
+  told.flatMap(([person, { gave }]) => {
+    const own = gave?.[value] ?? null;
+    return people.includes(person) && own !== null ? [own] : [];
+  });
+
+/**
+ * How many must have given their own count before its middle stands for what one of them does:
+ * one is enough, as much as possible is sized (the opportunity says how many it rests on).
+ */
+const ownCountsLeast = 1;
+
 /**
  * How often the whole team does it: a median of the quiet weeks (or
  * months) and of the busy ones, each over the people checked to have
@@ -211,26 +253,44 @@ const shownMedian = (values: readonly number[]): number | null =>
  */
 const volumesOf = (
   told: readonly (readonly [string, Told])[],
-  counted: Support["numbers"]["volume"],
+  {
+    volume: counted,
+    own: theirOwn,
+  }: Pick<Support["numbers"], "volume" | "own">,
   per: DrawnWork["per"]
 ): WorkflowVersionRecord["volumes"] => {
-  const given = (people: readonly string[], value: "quiet" | "busy") =>
-    told.flatMap(([person, { gave }]) => {
-      const own = gave?.[value] ?? null;
-      return people.includes(person) && own !== null ? [own] : [];
-    });
-  const quiet = shownMedian(given(counted.quiet, "quiet"));
-  const busy = shownMedian(given(counted.busy, "busy"));
+  const quiet = shownMedian(countsOf(told, counted.quiet, "quiet"));
+  const busy = shownMedian(countsOf(told, counted.busy, "busy"));
   const low = quiet ?? busy;
   const high = busy ?? quiet;
-  return low === null || high === null
+  if (low !== null && high !== null) {
+    return [
+      { of: "team", per, low, high: Math.max(low, high), basis: "estimated" },
+    ];
+  }
+  // No team count: the middle of what three or more gave as their own, a quiet and a busy one,
+  // so it is no one person's (Grasp's owner, 2026-11-29). Times how many do the work, it sizes
+  // the work (opportunities.ts).
+  // Only counts one person could do in a working week, by the time they say one takes: one that
+  // can't be is a slip (a count per month taken per week, the team's taken as their own) and
+  // would size the work at hundreds of hours (a simulated run, 2026-11-29).
+  const doable = told.filter(([, each]) => fitsAWeek(each, per));
+  const ownQuiet = countsOf(doable, theirOwn.quiet, "quiet");
+  const ownBusy = countsOf(doable, theirOwn.busy, "busy");
+  const middleQuiet =
+    ownQuiet.length >= ownCountsLeast ? shownMedian(ownQuiet) : null;
+  const middleBusy =
+    ownBusy.length >= ownCountsLeast ? shownMedian(ownBusy) : null;
+  const ownLow = middleQuiet ?? middleBusy;
+  const ownHigh = middleBusy ?? middleQuiet;
+  return ownLow === null || ownHigh === null
     ? []
     : [
         {
-          of: "team",
+          of: "me",
           per,
-          low,
-          high: Math.max(low, high),
+          low: ownLow,
+          high: Math.max(ownLow, ownHigh),
           basis: "estimated",
         },
       ];
@@ -400,7 +460,7 @@ const versionOf = (
             why: differs.why,
             because: "",
           },
-    volumes: volumesOf(tellers, numbers.volume, drawn.per),
+    volumes: volumesOf(tellers, numbers, drawn.per),
     takes,
     wrong:
       wrong === null ? null : { low: wrong, high: wrong, basis: "estimated" },

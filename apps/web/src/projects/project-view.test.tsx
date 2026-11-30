@@ -102,7 +102,6 @@ const invoicesMoved: ProjectItemsPage["items"][number] = {
 const chatOf = (id: string, title: string): ChatSummary => ({
   id,
   title,
-  agentId: "grasp",
   createdAt: "2026-11-01T10:00:00.000Z",
   lastAt: "2026-11-01T10:00:00.000Z",
   running: false,

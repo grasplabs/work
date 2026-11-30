@@ -52,6 +52,8 @@ const org = (
   group: "normal",
   size: 0,
   platformFaults: 0,
+  window: null,
+  outsideWindowReleaseId: null,
   ...overrides,
 });
 
@@ -250,6 +252,45 @@ describe("how many start at once", () => {
     ]);
   });
 
+  it("counts the first organization done once its deploy passed the probe, not once its Workers are uploaded, one restored after a failed probe as failed, and one on the release before as done", () => {
+    const passWith = (first: Organization) =>
+      planPass(factsOf([first, org("second")]));
+    // Its Workers run the release, its deploy still out (probing).
+    const uploaded = passWith({
+      ...deployed(org("first"), "r-stable", "deploying"),
+      running: release,
+    });
+    const probed = passWith(deployed(org("first"), "r-stable", "done"));
+    // The probe failed, and the restore put it back on the release before.
+    const restored = passWith(deployed(org("first"), "r-stable", "failed"));
+    // On the release already, catching up its shared secrets outside the
+    // rollout: it ran the release before.
+    const catchingUp = passWith({
+      ...org("first", { running: release, secretsBehind: true }),
+      deploy: {
+        releaseId: release,
+        status: "deploying",
+        error: null,
+        rolloutId: null,
+      },
+    });
+
+    expect({
+      uploaded: [uploaded.counts.get("r-stable"), idsOf(uploaded.admit)],
+      probed: [probed.counts.get("r-stable")?.done, idsOf(probed.admit)],
+      restored: [restored.counts.get("r-stable"), idsOf(restored.admit)],
+      catchingUp: [
+        catchingUp.counts.get("r-stable")?.done,
+        idsOf(catchingUp.admit),
+      ],
+    }).toStrictEqual({
+      uploaded: [{ done: 0, failed: 0, inFlight: 1, following: 2 }, []],
+      probed: [1, ["second"]],
+      restored: [{ done: 0, failed: 1, inFlight: 0, following: 2 }, ["second"]],
+      catchingUp: [1, ["second"]],
+    });
+  });
+
   it(`keeps at most ${rolloutLimits.maxInFlight} out across the fleet, runs out of any kind counted`, () => {
     const onIt = Array.from({ length: 30 }, (_, index) =>
       org(`on-${String(index).padStart(2, "0")}`, { running: release })
@@ -325,7 +366,7 @@ describe("how many start at once", () => {
     ]);
   });
 
-  it("starts one more only while the budget's left covers its reserve and every run out, the one it starts included, reads an unknown budget as a fresh window, and starts none while a 429 blocks", () => {
+  it("starts one more only while the budget's left covers its reserve and every run out, the one it starts included, at their usual count and, past the reserve, at their most, reads an unknown budget as a fresh window, and starts none while a 429 blocks", () => {
     const onIt = Array.from({ length: 30 }, (_, index) =>
       org(`on-${String(index).padStart(2, "0")}`, { running: release })
     );
@@ -338,13 +379,17 @@ describe("how many start at once", () => {
     const unknown = { remaining: null, blockedUntil: null };
 
     expect({
-      // 448 left: 200 kept back, 62 a run, room for 4 out.
-      some: plan({ remaining: 448, blockedUntil: null }).admit.length,
-      busy: plan({ remaining: 448, blockedUntil: null }, 2).admit.length,
+      // 300 left: 200 kept back, 25 a run, room for 4 out.
+      some: plan({ remaining: 300, blockedUntil: null }).admit.length,
+      busy: plan({ remaining: 300, blockedUntil: null }, 2).admit.length,
       none: plan({ remaining: 199, blockedUntil: null }).admit.length,
-      short: plan({ remaining: 261, blockedUntil: null }).admit.length,
-      barely: plan({ remaining: 262, blockedUntil: null }).admit.length,
-      // A fresh window: 1,000 beyond the reserve, 16 runs of 62.
+      short: plan({ remaining: 224, blockedUntil: null }).admit.length,
+      barely: plan({ remaining: 225, blockedUntil: null }).admit.length,
+      // 600 left: 16 runs of 25 beyond the reserve, but only 9 at their
+      // most, 62 each.
+      spent: plan({ remaining: 600, blockedUntil: null }).admit.length,
+      // A fresh window: 40 runs of 25 beyond the reserve, 19 at their
+      // most, so the 16 slots bind.
       unknown: plan(unknown).admit.length,
       unknownBusy: plan(unknown, 10).admit.length,
       blocked: (({ blocked, admit }) => [blocked, admit])(
@@ -357,6 +402,7 @@ describe("how many start at once", () => {
       none: 0,
       short: 0,
       barely: 1,
+      spent: 9,
       unknown: 16,
       unknownBusy: 6,
       blocked: [true, []],
@@ -722,4 +768,85 @@ describe("a whole fleet", () => {
       });
     }
   );
+});
+
+/** Weeknights from 22:00 to 02:00 the next day, in Amsterdam: closed on the facts' Saturday morning. */
+const weeknights = {
+  days: ["mon", "tue", "wed", "thu", "fri"],
+  from: "22:00",
+  to: "02:00",
+  timeZone: "Europe/Amsterdam",
+} satisfies Organization["window"];
+
+/** Friday 23:00 in Amsterdam: weeknights' window open. */
+const fridayNight = new Date("2026-11-27T22:00:00Z");
+
+describe("maintenance windows", () => {
+  it("passes over an organization outside its window, takes the rest, and neither fails nor finishes the rollout on it", () => {
+    const organizations = [
+      org("a-windowed", { window: weeknights }),
+      org("b"),
+      org("c", { size: 5 }),
+    ];
+
+    const result = simulate(factsOf(organizations));
+    const plan = planPass(factsOf(result.organizations));
+
+    expect({
+      order: result.order,
+      status: result.rollouts[0]?.status,
+      counts: plan.counts.get("r-stable"),
+      halt: plan.halt,
+    }).toStrictEqual({
+      order: ["b", "c"],
+      // Running still: it waits for one organization's window.
+      status: "running",
+      counts: { done: 2, failed: 0, inFlight: 0, following: 3 },
+      halt: [],
+    });
+  });
+
+  it("takes it once its window opens, and outside it only the release staff let through", () => {
+    const windowed = org("a-windowed", { window: weeknights });
+    const others = [org("b"), org("c")].map((organization) =>
+      deployed(organization, "r-stable", "done")
+    );
+
+    const open = planPass(factsOf([windowed, ...others], { now: fridayNight }));
+    const letThrough = planPass(
+      factsOf([{ ...windowed, outsideWindowReleaseId: release }, ...others])
+    );
+    const anotherLetThrough = planPass(
+      factsOf([{ ...windowed, outsideWindowReleaseId: before }, ...others])
+    );
+
+    expect({
+      open: idsOf(open.admit),
+      letThrough: idsOf(letThrough.admit),
+      anotherLetThrough: idsOf(anotherLetThrough.admit),
+    }).toStrictEqual({
+      open: ["a-windowed"],
+      letThrough: ["a-windowed"],
+      anotherLetThrough: [],
+    });
+  });
+
+  it("holds a deploy outside any rollout to the window too", () => {
+    // Pinned to a release it doesn't run: a deploy outside every rollout.
+    const pinned = org("pinned", {
+      window: weeknights,
+      pinnedReleaseId: next,
+    });
+
+    const closed = planPass(factsOf([pinned]));
+    const open = planPass(factsOf([pinned], { now: fridayNight }));
+
+    expect({
+      closed: idsOf(closed.admit),
+      open: open.admit,
+    }).toStrictEqual({
+      closed: [],
+      open: [{ clientId: "pinned", releaseId: next, rolloutId: null }],
+    });
+  });
 });

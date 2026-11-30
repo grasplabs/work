@@ -15,7 +15,7 @@ import {
   permissionActionSchema,
   permissionErrors,
 } from "@grasp-os/shared/permissions";
-import type { Authority } from "@grasp-os/shared/permissions";
+import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { and, eq, gte, isNotNull, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -27,20 +27,28 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import type { WorkContext } from "./restricted.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
 // run is still open. Core sets it in each stub's props; the code can call
 // the stub but never read or change them.
 
+/**
+ * The platform's assistant, which every chat and every chat app's
+ * conversation runs as: the organization's ID, the subject admins grant
+ * to, audit events name and held starts are kept under. Never one of the
+ * company's agents (agents.ts): nothing on the agents pages changes what
+ * a chat does.
+ */
+export { organizationId as chatAgentId } from "./auth/membership-sql.ts";
+
 /** Whom and where an agent's code acts for, as core sets it. */
 export interface AgentScope extends ChatRef {
   /**
-   * The agent that acts, as the chat stored it: the organization's agent
-   * admins grant to, whichever object holds the chat (a person's own, say).
+   * The agent that acts: the platform's assistant (`chatAgentId`) in a
+   * chat, the one admins grant to, whichever object holds the chat.
    */
   agentId: string;
   /** The person the chat belongs to, whom the agent acts for. */
@@ -113,10 +121,10 @@ export const workspaceAgentIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/u);
 /**
  * The chat's agent, acting for the chat's person: the one acting on every
  * call its code makes, in the audit log and in every permission check. One
- * agent for the whole organization (`chatAgentId` in chats-rpc.ts), so
- * what an admin grants it holds in everyone's chats, whichever person's
+ * agent for the whole organization (`chatAgentId`), so what an admin
+ * grants it holds in everyone's chats, whichever person's
  * Workspace object holds them; each chat still keeps
- * its own sources, restricted mode and code runs (the chat is the context,
+ * its own sources and code runs (the chat is the context,
  * `chatContext`). Its permissions are the agent's own, and every one
  * reaches only as far as the person may go themselves.
  */
@@ -136,7 +144,7 @@ export const chatAuthority = ({
   });
 };
 
-/** The chat, as the context an agent works in and keeps restricted mode. */
+/** The chat, as the context an agent works in. */
 export const chatContext = ({
   workspaceId,
   chatId,
@@ -191,7 +199,7 @@ export const isRunRefusal = (error: unknown): boolean => {
  */
 export const recordSources = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   sources: readonly string[],
   /**
    * What the run's result rests on, if not `sources`: a connection call's
@@ -200,12 +208,10 @@ export const recordSources = async (
    */
   runReads?: readonly string[]
 ): Promise<void> => {
-  const recorded = await workspace(env, workspaceId).recordSources(
+  const recorded = await chatSession(env, {
+    workspaceId,
     chatId,
-    runId,
-    sources,
-    runReads
-  );
+  }).recordSources(personId, runId, sources, runReads);
   if (recorded !== "open") {
     throw runRefusal(recorded);
   }
@@ -221,14 +227,14 @@ export const recordSources = async (
  */
 export const noteOutsideText = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   told: readonly OutsideTextNote[]
 ): Promise<void> => {
   if (told.length === 0) {
     return;
   }
-  const noted = await workspace(env, workspaceId).noteOutsideText(
-    chatId,
+  const noted = await chatSession(env, { workspaceId, chatId }).noteOutsideText(
+    personId,
     runId,
     told
   );
@@ -247,7 +253,7 @@ export const noteOutsideText = async (
  */
 export const recordRunReads = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   reads: readonly string[]
 ): Promise<void> => {
   const unique = [...new Set(reads)];
@@ -258,8 +264,11 @@ export const recordRunReads = async (
     at += auditProvenanceMaxItems
   ) {
     // oxlint-disable-next-line no-await-in-loop -- in order, each admitted
-    const recorded = await workspace(env, workspaceId).recordRunReads(
+    const recorded = await chatSession(env, {
+      workspaceId,
       chatId,
+    }).recordRunReads(
+      personId,
       runId,
       unique.slice(at, at + auditProvenanceMaxItems)
     );
@@ -388,17 +397,13 @@ export const recordToolCall = async (
       .slice(0, toolSummaryEntriesMax)
   );
   try {
-    await workspace(env, scope.workspaceId).recordToolCall(
-      scope.chatId,
-      scope.runId,
-      {
-        method,
-        target: target ?? null,
-        summary,
-        outcome: ended?.outcome ?? "ok",
-        reason: ended?.reason?.slice(0, toolReasonMaxChars) ?? null,
-      }
-    );
+    await chatSession(env, scope).recordToolCall(scope.personId, scope.runId, {
+      method,
+      target: target ?? null,
+      summary,
+      outcome: ended?.outcome ?? "ok",
+      reason: ended?.reason?.slice(0, toolReasonMaxChars) ?? null,
+    });
   } catch (error) {
     log.warn("agent.tool_event_unkept", {
       workspaceId: scope.workspaceId,
@@ -481,8 +486,8 @@ const revocationOf = async (
   if (!(await revokedSince(env, scope, openedAt))) {
     return "open";
   }
-  const closed = await workspace(env, scope.workspaceId).revokeCodeRun(
-    scope.chatId,
+  const closed = await chatSession(env, scope).revokeCodeRun(
+    scope.personId,
     scope.runId
   );
   return closed ? "closed" : "closedBefore";
@@ -502,10 +507,9 @@ export const requireOpenRun = async (
   scope: AgentScope,
   method: string
 ): Promise<void> => {
-  const { workspaceId, chatId, runId } = scope;
-  const counted = await workspace(env, workspaceId).callFromCodeRun(
-    chatId,
-    runId
+  const counted = await chatSession(env, scope).callFromCodeRun(
+    scope.personId,
+    scope.runId
   );
   const revocation =
     counted.call === "open"
@@ -568,14 +572,14 @@ export const admitEffect = async (
     }
     throw refusal;
   }
-  const chats = workspace(env, scope.workspaceId);
-  const opened = await chats.admitFromCodeRun(scope.chatId, scope.runId);
+  const chat = chatSession(env, scope);
+  const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "ended" | "revoked" | undefined;
   let record = false;
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
-      const now = await chats.admitFromCodeRun(scope.chatId, scope.runId);
+      const now = await chat.admitFromCodeRun(scope.personId, scope.runId);
       refused = now.call === "open" ? undefined : now.call;
     } else {
       refused = "revoked";

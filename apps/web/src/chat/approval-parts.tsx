@@ -129,8 +129,12 @@ export interface CardCall {
   name?: string;
   /** A visit's web addresses, each whole. */
   addresses?: readonly string[];
-  /** The chat read what only its person may read, and this could pass it on. */
-  private: boolean;
+  /**
+   * What to warn of while it waits: the chat read what only its person may
+   * read, and this could pass it on (`privateRead`), or where it came from
+   * couldn't be checked (`unknown`).
+   */
+  warning?: "privateRead" | "unknown";
   /** When it ends unanswered (ISO 8601), if it does. */
   endsAt?: string;
   /** Its values, those a draft shows left out; none while its input is withheld. */
@@ -193,16 +197,27 @@ export const EndsAt = ({ at }: { at: string }) => {
 };
 
 /** The one warning a call can carry, while it waits. */
-export const PrivateLine = () => (
+export const WarningLine = ({
+  warning,
+}: {
+  warning: "privateRead" | "unknown";
+}) => (
   <p {...stylex.props(styles.warn)}>
     <span aria-hidden="true" {...stylex.props(styles.warnIcon)}>
       <Icon icon={ShieldAlertIcon} />
     </span>
     <span>
-      <Trans>
-        This chat has read private information, and this could share it with
-        others.
-      </Trans>
+      {warning === "privateRead" ? (
+        <Trans>
+          This chat has read private information, and this could share it with
+          others.
+        </Trans>
+      ) : (
+        <Trans>
+          Where this came from couldn&apos;t be checked. Look at it closely
+          before you approve it.
+        </Trans>
+      )}
     </span>
   </p>
 );

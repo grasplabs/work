@@ -325,6 +325,17 @@ export const clients = sqliteTable(
       .default("normal"),
     /** The release it stays on while pinned: promotions skip it. */
     pinnedReleaseId: text("pinned_release_id").references(() => releases.id),
+    /**
+     * When it takes deploys, if only then: a weekly window in its own time
+     * zone, JSON (`MaintenanceWindow`, src/rollout/windows.ts). Outside it
+     * a rollout passes it over until it opens. Null for any time.
+     */
+    maintenanceWindow: text("maintenance_window"),
+    /**
+     * The one release staff let deploy outside its window, by hand
+     * (`deployOutsideWindow`); null for none. Stale once it runs another.
+     */
+    outsideWindowReleaseId: text("outside_window_release_id"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },

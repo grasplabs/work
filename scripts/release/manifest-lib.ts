@@ -37,7 +37,11 @@ import {
   sha256OfBytes,
   verifyReleaseBlobs,
 } from "@grasp-os/shared/release";
-import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
+import type {
+  ReleaseCommit,
+  ReleaseManifest,
+  WorkerEntry,
+} from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { stableStringify } from "./hash-lib.ts";
@@ -307,6 +311,8 @@ export interface ReleaseInfo {
   commit: string;
   createdAt: string;
   notes: string;
+  /** The commits on main up to its own, newest first (`MAX_RELEASE_COMMITS`). */
+  commits: ReleaseCommit[];
   wranglerVersion: string;
   packages: Record<string, string>;
   /** The model files the Worker that binds `modelFilesBinding` runs. */
@@ -574,4 +580,35 @@ export const verifyRelease = async (
     blobs.set(file.r2Key, bytes);
   }
   return { manifest, manifestBytes, blobs };
+};
+
+/**
+ * Writes the modules of `worker` (`core`, `connect`) of a verified release
+ * into `dir`, each at its name, the bytes the admin uploads: the Worker as
+ * the release ships it, for plain workerd (startup-time.ts) or wrangler
+ * dev without bundling (the e2e stack, e2e/build.ts) to run. Its source
+ * map too, which neither runs. Returns the modules written.
+ */
+export const writeWorkerModules = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string,
+  dir: string
+): WorkerEntry["modules"] => {
+  const entry = manifest.workers[worker];
+  if (entry === undefined) {
+    throw new Error(`the release has no ${worker}`);
+  }
+  for (const { name, sha256 } of entry.modules) {
+    const bytes = blobs.get(moduleKey(sha256));
+    const file = path.resolve(dir, name);
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    if (!file.startsWith(`${path.resolve(dir)}${path.sep}`)) {
+      throw new Error(`${worker}'s module ${name} names a path outside it`);
+    }
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+  }
+  return entry.modules;
 };

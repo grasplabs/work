@@ -78,7 +78,12 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
-import { appHost, callObject, workspace } from "./durable-objects.ts";
+import {
+  appHost,
+  callObject,
+  chatSession,
+  workspace,
+} from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // Permission records and the one check every server path runs. A person
@@ -1287,6 +1292,9 @@ export const tellChat = async (
     // Again on a stub of its own should the object reset under the call: a
     // second notice of the same decision tells the agent nothing new.
     await callObject(async () => {
+      // The page reads what waits again (`ChatSession.heldChanged`); the
+      // agent hears the decision (`Workspace.connectionDecided`).
+      await chatSession(env, chat).heldChanged(permission.requestedBy);
       await workspace(env, chat.workspaceId).connectionDecided(
         chat.chatId,
         permission.requestedBy,

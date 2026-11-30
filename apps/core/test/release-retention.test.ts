@@ -10,10 +10,9 @@ import {
   sealRelease,
 } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind, isPublished } from "../src/apps.ts";
+import { isPublished } from "../src/apps.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { Runner } from "../src/function-host.ts";
-import { rollback } from "../src/publish.ts";
 import {
   leaseRelease,
   pinRelease,
@@ -37,6 +36,7 @@ import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, lostAnswerDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive, restoredAndPublished } from "./live-version.ts";
 import {
   appWith,
   artifactKey,
@@ -68,6 +68,7 @@ const files = (label: string): TestApp =>
     {
       "server/notes.ts": `import { v } from "@grasp-os/sdk";
 import { action, mutation, query } from "@server/_generated/server";
+
 export const label = query({
   args: {},
   returns: v.string(),
@@ -99,12 +100,12 @@ const twoVersions = async (
 ): Promise<Fixture & { first: Release; second: Release }> => {
   const fixture = await appWith(files("one"));
   const first = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   // The sweep sees version 1 current.
   await sweepReleases(env, start);
   await commitDefined(env, fixture.owner, fixture.app, files("two"));
   const second = await seal(fixture, 2);
-  await rollback(env, appKind, fixture.owner, fixture.app, 2);
+  await makeLive(env, fixture.owner, fixture.app, 2);
   await sweepReleases(env, start);
   return { ...fixture, first, second };
 };
@@ -360,7 +361,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     };
     const publishing = async () => {
       try {
-        return await rollback(env, appKind, fixture.owner, fixture.app, 1);
+        return await makeLive(env, fixture.owner, fixture.app, 1);
       } finally {
         state.sealing = false;
       }
@@ -686,7 +687,7 @@ describe("revocation", { timeout: 120_000 }, () => {
 });
 
 describe("a deleted release", { timeout: 120_000 }, () => {
-  it("runs again only once published again, sealed anew and tested", async () => {
+  it("runs again only once restored and published, as a new version sealed and tested", async () => {
     const start = new Date();
     const { app, owner } = await twoVersions(start);
     await sweptAway(app, 1);
@@ -701,13 +702,13 @@ describe("a deleted release", { timeout: 120_000 }, () => {
             .run()
       )
     ).resolves.toContain("apps are made current from a published version");
-    const back = await rollback(env, appKind, owner, app, 1);
+    const back = await restoredAndPublished(env, owner, app, 1);
     const events = await allEvents();
     const published = events.filter(
       (event) =>
         event.action === "app.version.built" &&
         event.target?.id === app &&
-        event.detail?.version === 1
+        event.detail?.version === back.version
     );
     const deleted = events.filter(
       (event) =>
@@ -717,10 +718,12 @@ describe("a deleted release", { timeout: 120_000 }, () => {
       current: back.version,
       published: published.length,
       deleted: deleted.map(({ actor, detail }) => [actor, detail?.version]),
-      loads: await failure(async () => await loadRelease(env, app, 1)),
+      loads: await failure(
+        async () => await loadRelease(env, app, back.version)
+      ),
     }).toStrictEqual({
-      current: 1,
-      published: 2,
+      current: 3,
+      published: 1,
       deleted: [[{ type: "system" }, 1]],
       loads: "ok",
     });

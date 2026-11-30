@@ -1,10 +1,14 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
   codeSubjectSchema,
   workContextSchema,
 } from "@grasp-os/shared/permissions";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   cancelAction,
   confirmAction,
@@ -12,17 +16,20 @@ import {
 } from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
-import type { ProviderReply } from "./model-provider.ts";
+import { fakeProvider } from "./model-provider.ts";
+import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   member,
+  memberAnsweredBy,
   messageFrom,
   post,
   reached,
@@ -52,7 +59,6 @@ const held = (changes: Partial<PendingAction> = {}): PendingAction => ({
     workspaceId: "workspace-1",
     chatId: "chat-1",
   }),
-  restricted: false,
   permissionId: "p",
   connectionId: "connection-1",
   connectionName: "Microsoft 365 (anna@acme.test)",
@@ -155,12 +161,16 @@ const paragraph = (words: string): string =>
  * A member in Teams whose agent may send mail through a shared mail
  * connection whose server lists its fields, so core can check a chat
  * app's write against them (channels/stephen-rules.ts), answered by the
- * model's `replies`, made with `send`, the code that sends one mail.
+ * model's `replies` (by `answered`, given them, when given), made with
+ * `send`, the code that sends one mail, after the code `before`.
  */
 const mailing = async (
   replies: (
-    send: (input: { to: string; subject: string }) => string
-  ) => ProviderReply[]
+    send: (input: { to: string; subject: string }, before?: string) => string
+  ) => ProviderReply[],
+  answered: (replies: ProviderReply[]) => Promise<FakeProvider> = async (
+    script
+  ) => await fakeProvider(...script)
 ) => {
   const admin = await signedInApi(idp, "admin");
   const mail = await mailConnection([], ["MAIL_SEND"], {
@@ -173,10 +183,32 @@ const mailing = async (
     actions: ["MAIL_SEND"],
     binding,
   });
-  const send = (input: { to: string; subject: string }) =>
-    `export default async (self, env) => { await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)}); return "held"; };`;
-  const person = await member(idp, ...replies(send));
+  const send = (input: { to: string; subject: string }, before = "") =>
+    `export default async (self, env) => { ${before} await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)}); return "held"; };`;
+  const person = await memberAnsweredBy(idp, await answered(replies(send)));
   return { person, mail };
+};
+
+/** The own object of `userId`'s conversation in Teams (chat-session.ts). */
+const conversationObject = async (userId: string) => {
+  const workspaceId = personalWorkspaceId(userId);
+  const chatId = await runInDurableObject(
+    workspace(env, workspaceId),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ id: string }>("SELECT id FROM chats WHERE via <> 'web'")
+        .one().id
+  );
+  return chatSession(env, { workspaceId, chatId: chatIdSchema.parse(chatId) });
+};
+
+/** Restarts the object `stub`, as an eviction or a deploy does. */
+const restart = async (stub: DurableObjectStub): Promise<void> => {
+  await runInDurableObject(stub, (_instance, state) => {
+    state.abort("Restarted by the test");
+  }).catch(() => {
+    // Aborting fails the call that aborted: that is the restart.
+  });
 };
 
 /**
@@ -219,10 +251,34 @@ const pressFor = async (
 };
 
 /**
+ * What each message posted in `conversation` shows in the end, in order:
+ * its last update, or itself when it was never updated.
+ */
+const shownLast = async (conversation: string): Promise<string[]> => {
+  const { sent } = await reached(conversation);
+  return sent.flatMap((each) => {
+    if (each.editOf !== undefined) {
+      return [];
+    }
+    const last = sent.findLast(
+      ({ editOf }) => each.id !== undefined && editOf === each.id
+    );
+    return [JSON.stringify((last ?? each).activity)];
+  });
+};
+
+/** How many of `all` show `text`. */
+const count = (all: readonly string[], text: string): number =>
+  all.filter((each) => each.includes(text)).length;
+
+/**
  * The model's code step `code`, with `text`, what it says before it: what
  * a Teams turn shows as its step begins to wait on the person.
  */
 const saying = (text: string, code: string) => ({ ...codeStep(code), text });
+
+const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
+const cleo = { to: "cleo@acme.test", subject: "Reminder" };
 
 describe("a Teams turn that holds writes", setUpTime, () => {
   it("sends one card naming both as its step waits, after what it said, carrying what a press confirms, and its answer once they are decided", async () => {
@@ -423,8 +479,6 @@ describe("a Teams turn that holds writes", setUpTime, () => {
   });
 
   it("posts the card of a next step that holds once the turn went on, then what it ends in", async () => {
-    const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
-    const cleo = { to: "cleo@acme.test", subject: "Reminder" };
     const { person, mail } = await mailing((send) => [
       saying("Ben's mail waits for you.", send(ben)),
       saying("Now Cleo's.", send(cleo)),
@@ -471,8 +525,6 @@ describe("a Teams turn that holds writes", setUpTime, () => {
   });
 
   it("still posts a next step's card when Teams refuses what that step said", async () => {
-    const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
-    const cleo = { to: "cleo@acme.test", subject: "Reminder" };
     const { person, mail } = await mailing((send) => [
       saying("Ben's mail waits for you.", send(ben)),
       saying("Now Cleo's, REFUSED-WORDS.", send(cleo)),
@@ -523,6 +575,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
     const card = await lastCard(person.teams.conversation);
+    // Its chat's object evicted as the step waits, as an idle one is.
+    await restart(await conversationObject(person.userId));
     await post(messageFrom(person.teams, { text: "Don't send it after all." }));
     const carried = await carriedOn(
       person.teams.conversation,
@@ -541,6 +595,61 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       carried: true,
       declinedWith: true,
       sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+  });
+
+  it("is deleted from Settings at once while its step waits on its person, which declines what waits", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+    ]);
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(person.teams.conversation);
+
+    const deleted = await person.api.channelAccounts.forgetConversations();
+
+    expect({
+      deleted,
+      waiting: await heldFor(person, "chat_app"),
+      sent: await mail.did(),
+    }).toStrictEqual({ deleted: 1, waiting: [], sent: { calls: 0, sent: [] } });
+  });
+
+  it("posts a later step's card again when Teams refused it, without its words twice", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying("Ben's mail waits for you.", send(ben)),
+      saying("Now Cleo's.", send(cleo)),
+      says("Both are sent."),
+    ]);
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+      })
+    );
+    const first = await lastCard(conversation);
+    // Teams refuses the next step's card once.
+    await failsOnce(conversation, "cleo@acme.test");
+    await post(pressOn(person.teams, await pressFor(person, first)));
+    const second = await lastCard(conversation, first);
+    await post(pressOn(person.teams, await pressFor(person, second)));
+    const carried = await carriedOn(conversation, second, "Both are sent.");
+    const shown = await shownLast(conversation);
+
+    expect({
+      carried: carried !== "",
+      said: count(shown, "Now Cleo's."),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      carried: true,
+      said: 1,
+      sent: { calls: 2, sent: [ben, cleo] },
       waiting: [],
     });
   });

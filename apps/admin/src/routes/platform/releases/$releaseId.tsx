@@ -22,6 +22,7 @@ import {
   platformCrumb,
   releasesCrumb,
 } from "../../../admin/platform-nav.tsx";
+import { ReleaseChangesList } from "../../../admin/release-changes.tsx";
 import { actorWords } from "../../../admin/setup-history.ts";
 import { Facts } from "../../../admin/setup-parts.tsx";
 import { formatTime } from "../../../releases/format.ts";
@@ -38,9 +39,9 @@ const workerLine = (worker: WorkerView): string =>
   `${worker.modules} modules, ${worker.d1Migrations} D1 migrations, Durable Object migrations ${listed(worker.durableObjectMigrations)}`;
 
 /**
- * One release: what it holds, the channels it has been on and who runs
- * it, and its record. Its name, summary and changelog join "What it
- * holds" (GRA-1418).
+ * One release: what it holds (its note, and what changed since the
+ * release built before it), the channels it has been on and who runs it,
+ * and its record.
  */
 const ReleasePage = () => {
   const release = Route.useLoaderData();
@@ -58,12 +59,17 @@ const ReleasePage = () => {
       parents={[platformCrumb, releasesCrumb]}
       title={release.id}
     >
-      <PagePart id="holds" title="What it holds">
-        {release.notes === "" ? (
-          <EmptyPart>No note.</EmptyPart>
-        ) : (
-          <Text size="sm">{release.notes}</Text>
+      <PagePart id="holds" title="What changed">
+        {/* Its list names its own change too; the note alone when it lists none. */}
+        {release.changes.commits.length > 0 ? null : (
+          <Text size="sm">
+            {release.notes === "" ? "No note." : release.notes}
+          </Text>
         )}
+        <ReleaseChangesList
+          changes={release.changes}
+          comparedWith={`${release.changes.since ?? "the release before it"}, the release before it`}
+        />
       </PagePart>
       <PagePart
         description="Every time a channel was set to it, the newest first."
@@ -87,7 +93,7 @@ const ReleasePage = () => {
       </PagePart>
       <PagePart id="runs" title="Who runs it">
         {release.running.length === 0 ? (
-          <EmptyPart>No company runs it now.</EmptyPart>
+          <EmptyPart>No organization runs it now.</EmptyPart>
         ) : (
           <ItemGroup aria-labelledby="runs" separated>
             {release.running.map((client) => (

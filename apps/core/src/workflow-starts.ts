@@ -33,7 +33,6 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAuthority, chatContext } from "./agent-scope.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import type { Acting } from "./auth/identity.ts";
@@ -48,10 +47,9 @@ import {
   runStateWriters,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
-import { appHost, workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { viaProjectSql } from "./project-sql.ts";
-import { isRestricted } from "./restricted.ts";
 import { approvalServing, requireTargetServes } from "./workflow-bindings.ts";
 import { buildOf } from "./workflow-builds.ts";
 import type { SealedBuild } from "./workflow-builds.ts";
@@ -162,12 +160,6 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 //   serve it now, workflow-bindings.ts's own answer). A version a
 //   builder published after the review, or one before it, is code nobody
 //   reviewed for that target, and serves nothing until approved itself.
-// - Restricted data carried into an unrestricted run: a start by an App
-//   that read restricted data, or made by the call of an agent whose chat
-//   did, starts in restricted mode (`restrictedStart`), read after the
-//   code formed its input; its receipt and run pin it, the database
-//   refuses any change of it, and every call of the run reads it there
-//   (restricted.ts), so no later step, retry or replay runs without it.
 // - A frozen snapshot changed later: a receipt, with its frozen params and
 //   bindings and their hashes, is a row written once; the database refuses
 //   any change of it but retention removing its input and values, any
@@ -199,15 +191,13 @@ export type StartInvoker =
 
 /**
  * The run whose mail fired a trigger: where its lineage admitted the
- * trigger's run already (quotas.ts, `admitInLineage`), and whether it ran
- * restricted, which the trigger's run then does too. The trigger's run
+ * trigger's run already (quotas.ts, `admitInLineage`). The trigger's run
  * joins its lineage, never its life: it isn't the run's child, and goes
  * on after the run ends. Its work is charged to its workflow's own
  * account there (`triggeredAccountFor`), never the lineage's allowances.
  */
 export interface TriggerCause {
   readonly runId: string;
-  readonly restricted: boolean;
   readonly place: LineagePlace;
 }
 
@@ -306,11 +296,6 @@ export interface StartAuthorization {
    * no run.
    */
   state: (StateSnapshot & { withheld: number; writers: string[] }) | null;
-  /**
-   * Whether it starts in restricted mode (`restrictedStart`): its run is
-   * restricted for good.
-   */
-  restricted: boolean;
   /** The executable identity of the version's build, which the start's run is admitted for. */
   buildHash: string;
   /** For the audit log: who started it. */
@@ -965,76 +950,6 @@ const deniedAt = async (
 };
 
 /**
- * Whether a start by `invoker` starts in restricted mode (restricted.ts):
- * an App's while the App has read restricted data, or the chat of the
- * agent whose call made it has; an agent's while its chat has. A chat
- * that can't be read, or an agent's start that names none, counts as
- * restricted: failing closed. A person's or
- * a trigger's carries no App's or chat's data, and never is.
- *
- * Read once, as the start is decided, after the code that asked for it
- * formed its input: a flag is set before restricted data is returned and
- * never cleared, so a read that fed the input is seen, and the receipt
- * and run keep what was read (`admitWorkflowStart`).
- */
-const restrictedStart = async (
-  env: Env,
-  invoker: StartInvoker
-): Promise<boolean> => {
-  const chatRestricted = async (
-    work: () => { authority: Authority; context: WorkContext }
-  ): Promise<boolean> => {
-    try {
-      const { authority, context } = work();
-      return await isRestricted(env, authority, context);
-    } catch (error) {
-      if (isExpectedError(error)) {
-        return true;
-      }
-      throw error;
-    }
-  };
-  switch (invoker.type) {
-    case "app": {
-      const { subject, onBehalfOf } = invoker.authority;
-      if (subject.type !== "app") {
-        throw denied();
-      }
-      if (await appHost(env, subject.appId).isRestricted()) {
-        return true;
-      }
-      const { agent } = invoker;
-      return agent === undefined || agent === null
-        ? false
-        : await chatRestricted(() => ({
-            authority: chatAuthority({
-              agentId: agent.agentId,
-              personId: onBehalfOf,
-            }),
-            context: chatContext(agent),
-          }));
-    }
-    case "agent": {
-      const { authority, context } = invoker;
-      // No chat to read: failing closed.
-      return context === undefined
-        ? true
-        : await chatRestricted(() => ({ authority, context }));
-    }
-    case "person": {
-      return false;
-    }
-    case "trigger": {
-      // Restricted spreads to the run an event of a restricted run starts.
-      return invoker.cause?.restricted ?? false;
-    }
-    default: {
-      return invoker satisfies never;
-    }
-  }
-};
-
-/**
  * The chat whose agent is behind a start by `invoker`: the agent's own
  * start from its chat (held-starts.ts), or an App's start an agent's call
  * made. None for any other start.
@@ -1083,9 +998,7 @@ const chatPinsOf = async (
   if (agent === undefined || !("authority" in invoker)) {
     return undefined;
   }
-  const sources = await workspace(env, agent.workspaceId).heldSourcesOf(
-    agent.chatId
-  );
+  const sources = await chatSession(env, agent).heldSourcesOf();
   if (sources === null) {
     await refuse();
     throw denied();
@@ -1346,10 +1259,7 @@ export const decideWorkflowStart = async (
     );
     throw workflowResourceErrors.create("workflow.paused");
   }
-  // Read after the invoker's code formed the input it starts with, so a
-  // restricted read that fed it is seen (`restrictedStart`).
-  const restricted = await restrictedStart(env, invoker);
-  // And what the chat behind it had read, copied onto its run as it is
+  // What the chat behind it had read, copied onto its run as it is
   // admitted (`chatPinsOf`).
   const pins = await chatPinsOf(env, invoker, async () => {
     await refusedStart(
@@ -1430,7 +1340,6 @@ export const decideWorkflowStart = async (
       paramsRevision: configRevision,
       bindings: bindings.text,
       state,
-      restricted,
       buildHash,
       actor: rule.actor,
       ...lineageOf(invoker),
@@ -1470,9 +1379,7 @@ const snapshotFor = (
  * account there, never the lineage's own allowances, which a busy
  * workflow's runs would otherwise use up for the run that caused them and
  * every other workflow triggered there (quotas.ts,
- * `triggeredAccountClaimed`). Its restricted mode is its start's, as
- * decided (`restrictedStart`): an account changes what its work is
- * charged to, never that. None for any other start, or one that admits no
+ * `triggeredAccountClaimed`). None for any other start, or one that admits no
  * run: `claim` goes before its run's row, `aged` after it.
  */
 const triggeredAccountFor = (
@@ -1542,7 +1449,9 @@ export const admitWorkflowStart = async (
     bindingsHash,
     createdAt.getTime(),
     null,
-    authorization.restricted ? 1 : 0,
+    // `restricted`, false on every row: RELEASE WINDOW (contract after #2926: drop
+    // column workflow_start_receipts.restricted).
+    0,
     stateHashOf(authorization),
     authorization.state !== null && authorization.state.withheld > 0
       ? authorization.state.withheld
@@ -1563,7 +1472,6 @@ export const admitWorkflowStart = async (
     // them: a sensitive one stays out.
     paramsRevision: authorization.paramsRevision,
     bindingsHash,
-    restricted: authorization.restricted,
     // How many keys of what the workflow keeps its run reads as unset:
     // the run that set each read what the company may no longer read.
     ...(authorization.state !== null && authorization.state.withheld > 0
@@ -1599,7 +1507,6 @@ export const admitWorkflowStart = async (
         manifestHash: authorization.manifestHash,
         buildHash: authorization.buildHash,
         principal: authorization.principal,
-        restricted: authorization.restricted,
         createdAt: createdAt.getTime(),
         ...(authorization.lineage === undefined
           ? {}

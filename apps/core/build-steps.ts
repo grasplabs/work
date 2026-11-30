@@ -7,11 +7,11 @@
  * Each reads only sources and writes only its own files, so they run at
  * once: Vite+ runs `buildSteps` as core's `build` task's dependencies
  * (vite.config.ts), and `lastBuildStep` as `build` itself, after them,
- * only because a Vite+ task needs a command of its own. The e2e stack's
- * build (e2e/build.ts) runs them all beside the frontend's build. One after another they took 39 s of the release build
- * on CI, 19 s of it the compiler's and 17 s the docs' (November 2026).
+ * only because a Vite+ task needs a command of its own. One after another
+ * they took 39 s of the release build on CI, 19 s of it the compiler's and
+ * 17 s the docs' (November 2026).
  */
-export const frontendDist = "../web/dist";
+const frontendDist = "../web/dist";
 
 export const buildSteps = {
   compiler: `node ../../packages/compiler/build.ts ${frontendDist}`,

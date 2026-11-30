@@ -7,12 +7,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind } from "../src/apps.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { rollback } from "../src/publish.ts";
 import { release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { isolationFiles } from "./isolation-app.ts";
+import { makeLive } from "./live-version.ts";
 import { chatWithDraft, outcome, previewCall, requestFor } from "./previews.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
@@ -41,7 +40,7 @@ type Caller = Fixture["owner"];
 const sealedApp = async (): Promise<Sealed & { other: Caller }> => {
   const fixture = await appWith(isolationFiles);
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   const other = await person("user");
   await drizzle(env.DB).insert(appMembers).values({
     appId: fixture.app,

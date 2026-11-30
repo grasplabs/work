@@ -1,6 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -9,7 +8,6 @@ import { withheldResult } from "../src/agent.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appHost } from "../src/durable-objects.ts";
 import {
   chatOf,
   codeResults,
@@ -20,9 +18,10 @@ import {
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
-import { commitApp, requestGranted } from "./apps.ts";
+import { commitApp, endEarlierChatGrants, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // `env.apps.call` in a chat's code: the chat's agent calling a public
@@ -120,7 +119,7 @@ const notesApp = async (existing?: Awaited<ReturnType<typeof signedInApi>>) => {
   const builder = existing ?? (await signedInApi(idp, "builder"));
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   return { builder, app: id, release: await loadRelease(env, id, version) };
 };
 
@@ -136,8 +135,6 @@ const returned = async (chat: Awaited<ReturnType<typeof chatOf>>) => {
 type Chat = Awaited<ReturnType<typeof chatOf>>;
 
 interface RunOptions {
-  /** Before the chat asks, once the grants are made. */
-  before?: (chat: Chat) => Promise<void>;
   /** While the chat's turn runs, given the grants' IDs, the App's first. */
   during?: (chat: Chat, grants: string[]) => Promise<void>;
   /** Whose chat it is: the builder's unless another is given. */
@@ -164,7 +161,6 @@ const runIn = async (
   code: string,
   actions: ("read" | "write")[],
   {
-    before,
     during,
     personId,
     alsoGrant = [],
@@ -189,13 +185,17 @@ const runIn = async (
       : []),
     ...alsoGrant,
   ];
+  if (actions.length === 0) {
+    // Granted nothing on the App: nor what an earlier test of the file
+    // granted the same assistant under its binding.
+    await endEarlierChatGrants({ subject: chat.agent, binding: "NOTES" });
+  }
   const grants = await Promise.all(
     requests.map(
       async (request) =>
         await requestGranted(idp, builder, { subject: chat.agent, ...request })
     )
   );
-  await before?.(chat);
   const asked = async (): Promise<void> => {
     try {
       await (unattended
@@ -277,12 +277,7 @@ const settled = async (chat: Chat): Promise<void> => {
   );
 };
 
-/** Puts the chat in restricted mode, as a restricted read does. */
-const restricted = async (chat: Chat): Promise<void> => {
-  await chat.stub.restrictChat(chat.chat.id);
-};
-
-/** The `apps.call` audit events of the chat's agent. */
+/** The `apps.call` audit events of the chat's agent, in that chat. */
 const appCalls = async (chat: Chat) => {
   const events = await allEvents();
   return events
@@ -290,6 +285,7 @@ const appCalls = async (chat: Chat) => {
       ({ actor, action, detail }) =>
         action === "agent.call" &&
         detail.method === "apps.call" &&
+        detail.chat === chat.chat.id &&
         actor.type === "agent" &&
         actor.agentId === chat.agent.agentId
     )
@@ -384,81 +380,6 @@ describe(
       expect(result.titles).toBe("permission.denied");
     });
 
-    it("restricts the App before a restricted chat writes to it, not when it only reads", async () => {
-      const notes = await notesApp();
-      const app = JSON.stringify(notes.app);
-      const titles = JSON.stringify(callOf(notes.release, "notes.titles", {}));
-      const reading = await runIn(
-        notes,
-        tryEach({ titles: `env.apps.call(${app}, stream(${titles}))` }),
-        ["read", "write"],
-        { before: restricted }
-      );
-      await expect(reading.returned()).resolves.toMatchObject({
-        titles: {
-          ok: true,
-          value: [],
-        },
-      });
-      await expect(
-        appHost(env, appIdSchema.parse(notes.app)).isRestricted()
-      ).resolves.toBeFalsy();
-
-      const create = JSON.stringify(
-        callOf(notes.release, "notes.create", { title: "Restricted" })
-      );
-      const writing = await runIn(
-        notes,
-        tryEach({ create: `env.apps.call(${app}, stream(${create}))` }),
-        ["read", "write"],
-        { before: restricted }
-      );
-      await expect(writing.returned()).resolves.toMatchObject({
-        create: { ok: true },
-      });
-      await expect(
-        appHost(env, appIdSchema.parse(notes.app)).isRestricted()
-      ).resolves.toBeTruthy();
-    });
-
-    it("restricts the chat before a restricted App's answer reaches it", async () => {
-      const notes = await notesApp();
-      const other = await notesApp(notes.builder);
-      await appHost(env, appIdSchema.parse(notes.app)).restrict();
-      const app = JSON.stringify(notes.app);
-      const titles = JSON.stringify(callOf(notes.release, "notes.titles", {}));
-      const write = JSON.stringify(
-        callOf(other.release, "notes.create", { title: "After" })
-      );
-      // Right after the answer, the code writes to another App: a write
-      // from a restricted chat restricts that App, so it is restricted
-      // only if the chat already was when the answer came back.
-      const { returned: result } = await runIn(
-        notes,
-        tryEach({
-          titles: `env.apps.call(${app}, stream(${titles}))`,
-          write: `env.apps.call(${JSON.stringify(other.app)}, stream(${write}))`,
-        }),
-        ["read"],
-        {
-          alsoGrant: [
-            {
-              object: { type: "app", appId: other.app },
-              actions: ["read", "write"],
-              binding: "OTHER",
-            },
-          ],
-        }
-      );
-      await expect(result()).resolves.toMatchObject({
-        titles: { ok: true, value: [] },
-        write: { ok: true },
-      });
-      await expect(
-        appHost(env, appIdSchema.parse(other.app)).isRestricted()
-      ).resolves.toBeTruthy();
-    });
-
     it("stops a running call's commit once its write grant is revoked", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);
@@ -525,7 +446,7 @@ describe(
       });
     });
 
-    it("lets a restricted chat restrict only an App its person has a role in", async () => {
+    it("refuses a write to an App its person has no role in", async () => {
       const notes = await notesApp();
       const stranger = await signedInApi(idp, "builder");
       const app = JSON.stringify(notes.app);
@@ -536,14 +457,11 @@ describe(
         notes,
         tryEach({ create: `env.apps.call(${app}, stream(${create}))` }),
         ["read", "write"],
-        { personId: stranger.userId, before: restricted }
+        { personId: stranger.userId }
       );
       await expect(result()).resolves.toMatchObject({
         create: "app.not_found",
       });
-      await expect(
-        appHost(env, appIdSchema.parse(notes.app)).isRestricted()
-      ).resolves.toBeFalsy();
       await expect(titlesOf(notes)).resolves.toStrictEqual({
         ok: true,
         value: [],

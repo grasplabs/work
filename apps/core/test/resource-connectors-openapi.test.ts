@@ -6,6 +6,7 @@ import { personOf } from "../src/connections.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp, publishDefined } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   call,
   idp,
@@ -76,7 +77,7 @@ const dealsApp = async () => {
   const builder = await signedInApi(idp, "builder");
   const created = await builder.api.apps.create({ name: "Deals" });
   await commitApp(builder.api, created.id, dealsFiles("open"));
-  await builder.api.versions.rollback({ kind: "app", id: created.id }, 1);
+  await makeLive(env, await builder.api.whoami(), created.id, 1);
   const token = `token-${crypto.randomUUID()}`;
   const { connectionId } = await env.CONNECT.connectWithKey({
     person: await personOf(env, await admin.api.whoami()),

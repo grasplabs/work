@@ -7,6 +7,7 @@ import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import { commitApp, outlook, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { calledAs } from "./sealed-apps.ts";
 import {
   auditedDuring,
@@ -101,7 +102,16 @@ const callsOn = async ({ api }: Person, app: string) => ({
   versions: await outcome(api.versions.list({ kind: "app", id: app })),
   version: await outcome(api.versions.get({ kind: "app", id: app }, 1)),
   diff: await outcome(api.versions.diff({ kind: "app", id: app }, 1, 1)),
-  publish: await outcome(api.versions.rollback({ kind: "app", id: app }, 1)),
+  // An earlier version as the draft, to publish: a builder's.
+  restore: await outcome(
+    (async () => {
+      const subject = { kind: "app", id: app } as const;
+      const { revision } = await api.drafts
+        .get(subject)
+        .catch(() => ({ revision: 0 }));
+      return await api.versions.restore(subject, 1, revision);
+    })()
+  ),
   errors: await outcome(api.pages.errors(app)),
   permission: await outcome(
     api.permissions.request({
@@ -128,7 +138,7 @@ const asUser = {
   versions: "role.forbidden",
   version: "role.forbidden",
   diff: "role.forbidden",
-  publish: "role.forbidden",
+  restore: "role.forbidden",
   errors: "role.forbidden",
   permission: "role.forbidden",
   share: "role.forbidden",
@@ -221,7 +231,7 @@ describe("App roles", { timeout: 60_000 }, () => {
       versions: "ok",
       version: "ok",
       diff: "ok",
-      publish: "ok",
+      restore: "ok",
       errors: "ok",
       permission: "ok",
       // Refused for the team there isn't, past the role check.
@@ -334,7 +344,7 @@ describe("App roles", { timeout: 60_000 }, () => {
       listedBy(owner),
       outcome(user.api.apps.contents(app)),
     ]);
-    await owner.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await owner.api.whoami(), app, version);
     // A version committed after the live one doesn't count: its page
     // opens for nobody yet.
     await commitApp(owner.api, app, {
@@ -395,7 +405,7 @@ export const Route = createFileRoute("/later")({ component: Page });
     );
     // A draft that serves a business process.
     const { version } = await commitApp(owner.api, middle, files);
-    await owner.api.versions.rollback({ kind: "app", id: middle }, version);
+    await makeLive(env, await owner.api.whoami(), middle, version);
     await owner.api.apps.update(middle, { process: "o2c" });
     // Published, then archived.
     await release(owner, newest, files);

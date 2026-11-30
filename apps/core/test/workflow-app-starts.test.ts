@@ -38,6 +38,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
@@ -73,8 +74,14 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
-import { racingDb, standInBinding, standInLive } from "./apps.ts";
+import {
+  endEarlierChatGrants,
+  racingDb,
+  standInBinding,
+  standInLive,
+} from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
@@ -1363,14 +1370,17 @@ const agentOf = async (
   agent: CallingAgent;
   permissionId: string;
 }> => {
-  const agentId = `agent-${unique()}`;
+  const agentId = chatAgentId;
   const workspaceId = personalWorkspaceId(fx.bob.userId);
   const chat = await workspace(env, workspaceId).createChat(
     "Questions",
-    fx.bob.userId,
-    agentId
+    fx.bob.userId
   );
   const agent: CallingAgent = { agentId, workspaceId, chatId: chat.id };
+  await endEarlierChatGrants({
+    subject: { type: "agent", agentId },
+    binding: "REQUESTS",
+  });
   const asked = await requestPermission(
     env,
     fx.ada,
@@ -1396,10 +1406,11 @@ const chatThatRead = async (fx: Fixture) => {
   const stub = workspace(env, agent.workspaceId);
   const created = { id: agent.chatId };
   const read = appRead("query", fx.app);
-  await runInDurableObject(stub, (_object, state) => {
+  // Its tables made as the chat's object first serves the chat.
+  await chatObjectOf(stub, created.id).holdsChat();
+  await runInDurableObject(chatObjectOf(stub, created.id), (_object, state) => {
     state.storage.sql.exec(
-      "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, 'run-1', ?, NULL)",
-      created.id,
+      "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",
       read
     );
   });
@@ -1489,13 +1500,13 @@ describe("what a start rechecks, and records", () => {
     }).toStrictEqual({ answer: "delivered", bound: ["within"] });
   });
 
-  it("starts a restricted App's runs restricted, now and from its outbox, and its unrestricted starts not", async () => {
+  it("starts an App's runs as any other, now and from its outbox, though a core a release behind put it in restricted mode", async () => {
     const fx = await fixture();
     const before = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    // As a core a release behind still marks it, for 15 minutes after a
+    // deploy, or did before restricted mode was retired.
     await appHost(env, fx.app).restrict();
-    // Dispatched after the App read restricted data: what it staged may
-    // carry it.
     await delivered(fx.store);
     const after = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     const { results } = await env.DB.prepare(
@@ -1503,7 +1514,6 @@ describe("what a start rechecks, and records", () => {
     )
       .bind(fx.app)
       .all<{ key: string; receipt: number; run: number }>();
-    const admitted = await detailsOf("workflow.start.admitted", fx.workflowId);
     expect({
       calls: [before.ok, staged.ok, after.ok],
       pinned: results.map(({ key, receipt, run }) => ({
@@ -1511,16 +1521,16 @@ describe("what a start rechecks, and records", () => {
         receipt,
         run,
       })),
-      audited: admitted.map((detail) => detail?.restricted),
       outbox: await settledOf(fx.store),
     }).toStrictEqual({
       calls: [true, true, true],
+      // Written false on every row, so a core a release behind reading
+      // them holds nothing of these runs.
       pinned: [
         { kind: "action", receipt: 0, run: 0 },
-        { kind: "commit", receipt: 1, run: 1 },
-        { kind: "action", receipt: 1, run: 1 },
+        { kind: "commit", receipt: 0, run: 0 },
+        { kind: "action", receipt: 0, run: 0 },
       ],
-      audited: [false, true, true],
       outbox: [{ settled: true, undeliverable: null }],
     });
   });
@@ -1656,11 +1666,10 @@ describe("what a start rechecks, and records", () => {
     const revoked = await ranFor();
     // A concurrent turn of the chat sees the revoke and withholds what it
     // read under the grant, after the agent's call already took it.
-    await runInDurableObject(stub, (_object, state) => {
+    await runInDurableObject(chatObjectOf(stub, chat.id), (_object, state) => {
       state.storage.sql.exec(
-        "UPDATE chat_run_sources SET withheld_at = ? WHERE chat_id = ?",
-        Date.now(),
-        chat.id
+        "UPDATE run_sources SET withheld_at = ?",
+        Date.now()
       );
     });
     const withheld = await ranFor();

@@ -20,6 +20,20 @@ const previousRelease: Migrations = {
   migrations: migrations.migrations,
 };
 
+/**
+ * The migrations before this release's hard cut of the chats kept before
+ * each chat's own object held its transcript (`0049`), which deletes them:
+ * what an older migration's test reads its rows by.
+ */
+const beforeTheCut: Migrations = {
+  journal: {
+    entries: migrations.journal.entries.filter(
+      ({ tag }) => tag < "0049_chat_list_and_search"
+    ),
+  },
+  migrations: migrations.migrations,
+};
+
 /** A release that adds one migration after this release's. */
 const withMigration = (tag: string, sql: string, idx?: number): Migrations => {
   const next = idx ?? migrations.journal.entries.length;
@@ -57,7 +71,7 @@ const migrateTo = async (
 describe("Workspace schema", () => {
   it("migrates a fresh workspace before its first call", async () => {
     const { stub, person } = newWorkspace();
-    const chat = await stub.createChat("Plans", person, "agent-1");
+    const chat = await stub.createChat("Plans", person);
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
@@ -65,7 +79,7 @@ describe("Workspace schema", () => {
     const { stub, person } = newWorkspace();
     await migrateTo(stub, previousRelease, { fromScratch: true });
 
-    const chat = await stub.createChat("Plans", person, "agent-1");
+    const chat = await stub.createChat("Plans", person);
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
@@ -74,7 +88,7 @@ describe("Workspace schema", () => {
     const before = migrations.journal.entries.findIndex(
       ({ tag }) => tag === "0017_chat_via"
     );
-    await runInDurableObject(stub, async (_instance, state) => {
+    const rows = await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
       migrateOnWake(state, {
         journal: { entries: migrations.journal.entries.slice(0, before) },
@@ -83,28 +97,10 @@ describe("Workspace schema", () => {
       state.storage.sql.exec(
         `INSERT INTO chats (id, title, created_at, restricted, person_id, agent_id) VALUES ('old', 'Old', 1, 0, '${person}', 'agent-1')`
       );
+      migrateOnWake(state, beforeTheCut);
+      return state.storage.sql.exec("SELECT id, via FROM chats").toArray();
     });
-    await evictDurableObject(stub);
-
-    // Waking up on this release's code applies the migration.
-    const teams = await stub.createChat(
-      "From Teams",
-      person,
-      "agent-1",
-      undefined,
-      "teams"
-    );
-    const web = await stub.createChat("From Grasp", person, "agent-1");
-    await runInDurableObject(stub, (_instance, state) => {
-      const rows = state.storage.sql
-        .exec("SELECT id, via FROM chats ORDER BY rowid")
-        .toArray();
-      expect(rows).toStrictEqual([
-        { id: "old", via: "web" },
-        { id: teams.id, via: "teams" },
-        { id: web.id, via: "web" },
-      ]);
-    });
+    expect(rows).toStrictEqual([{ id: "old", via: "web" }]);
   });
 
   it("keeps chats that have a person and an agent, and drops those without, with their rows, when chats take both for good", async () => {
@@ -127,17 +123,15 @@ describe("Workspace schema", () => {
         state.storage.sql.exec(statement);
       }
     });
-    await evictDurableObject(stub);
-
-    // Waking up on this release's code applies the migration.
-    const added = await stub.createChat("After", person, "agent-1");
+    // The migrations after, on the same object: up to this release's cut.
     await runInDurableObject(stub, (_instance, state) => {
-      const rows = (query: string, ...bindings: string[]) =>
-        state.storage.sql.exec(query, ...bindings).toArray();
+      migrateOnWake(state, beforeTheCut);
+    });
+    await runInDurableObject(stub, (_instance, state) => {
+      const rows = (query: string) => state.storage.sql.exec(query).toArray();
       expect({
         chats: rows(
-          "SELECT id, title, restricted, person_id AS personId, agent_id AS agentId FROM chats WHERE id <> ? ORDER BY id",
-          added.id
+          "SELECT id, title, restricted, person_id AS personId, agent_id AS agentId FROM chats ORDER BY id"
         ),
         messages: rows(
           "SELECT chat_id AS chatId, message FROM chat_messages ORDER BY id"
@@ -177,21 +171,67 @@ describe("Workspace schema", () => {
     });
   });
 
+  it("ends every chat kept before each chat's own object held its transcript, with every row that names it, and leaves a deletion under way to finish", async () => {
+    const { stub, person } = newWorkspace();
+    await runInDurableObject(stub, async (_instance, state) => {
+      await state.storage.deleteAll();
+      migrateOnWake(state, beforeTheCut);
+      for (const statement of [
+        `INSERT INTO chats (id, title, created_at, restricted, person_id, agent_id, last_at) VALUES ('kept', 'Kept', 1, 0, '${person}', 'agent-1', 1), ('going', 'Going', 1, 0, '${person}', 'agent-1', 1)`,
+        `INSERT INTO chat_messages (id, chat_id, message, created_at) VALUES (1, 'kept', '{"role":"user"}', 1), (2, 'kept', '{"role":"assistant"}', 2)`,
+        "INSERT INTO chat_search_text (message_id, chat_id, said, folded) VALUES (1, 'kept', 'Hello', 'hello')",
+        "INSERT INTO chat_sources (chat_id, source_id, created_at) VALUES ('kept', 'collection-1', 1)",
+        "INSERT INTO chat_run_sources (chat_id, run_id, source_id) VALUES ('kept', 'run-1', 'collection-1')",
+        "INSERT INTO chat_files (id, chat_id, message_id, name, type, bytes, text, created_at) VALUES ('file-1', 'kept', 1, 'a.txt', 'txt', 1, 'a', 1)",
+        "INSERT INTO held_app_calls (id, chat_id, agent_id, person_id, app_id, function, kind, request, request_hash, held_at, status) VALUES ('held-1', 'kept', 'agent-1', 'someone', 'app-1', 'notes.create', 'mutation', '{}', 'hash', 1, 'waiting')",
+        `INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES ('going', '{}', '{}', 1, 1)`,
+      ]) {
+        state.storage.sql.exec(statement);
+      }
+    });
+    await evictDurableObject(stub);
+
+    // Waking up on this release's code applies the cut.
+    const added = await stub.createChat("New", person);
+    const left = await runInDurableObject(stub, (_instance, state) => {
+      const count = (table: string) =>
+        state.storage.sql
+          .exec<{ count: number }>(`SELECT count(*) AS count FROM ${table}`)
+          .one().count;
+      return {
+        chats: state.storage.sql
+          .exec<{ id: string }>("SELECT id FROM chats")
+          .toArray()
+          .map(({ id }) => id),
+        rows: [
+          "chat_messages",
+          "chat_search_text",
+          "chat_sources",
+          "chat_run_sources",
+          "chat_files",
+          "held_app_calls",
+        ].map(count),
+        deleting: state.storage.sql
+          .exec<{ id: string }>("SELECT chat_id AS id FROM chat_deletes")
+          .toArray()
+          .map(({ id }) => id),
+      };
+    });
+
+    expect(left).toStrictEqual({
+      chats: [added.id],
+      rows: [0, 0, 0, 0, 0, 0],
+      deleting: ["going"],
+    });
+  });
+
   it("keeps working when the code is rolled back after an additive migration", async () => {
     const { stub, person } = newWorkspace();
-    const before = await stub.createChat(
-      "Before the release",
-      person,
-      "agent-1"
-    );
+    const before = await stub.createChat("Before the release", person);
     await migrateTo(stub, nextRelease(), { fromScratch: false });
 
     // Waking up again on this release's code leaves the newer schema alone.
-    const after = await stub.createChat(
-      "After the rollback",
-      person,
-      "agent-1"
-    );
+    const after = await stub.createChat("After the rollback", person);
     expect(after).toMatchObject({ title: "After the rollback" });
     await runInDurableObject(stub, (_instance, state) => {
       const rows = state.storage.sql
@@ -206,7 +246,7 @@ describe("Workspace schema", () => {
 
   it("rolls back a failing migration and reports its error", async () => {
     const { stub, person } = newWorkspace();
-    await stub.createChat("Before the release", person, "agent-1");
+    await stub.createChat("Before the release", person);
     const broken = withMigration(
       "broken",
       "ALTER TABLE `chats` ADD `pinned` integer;\n--> statement-breakpoint\nALTER TABLE `missing` ADD `x` integer;"
@@ -223,7 +263,7 @@ describe("Workspace schema", () => {
         .map(({ name }) => name);
       expect(columns).not.toContain("pinned");
     });
-    const after = await stub.createChat("After the failure", person, "agent-1");
+    const after = await stub.createChat("After the failure", person);
     expect(after).toMatchObject({ title: "After the failure" });
   });
 
@@ -252,5 +292,25 @@ describe("Workspace schema", () => {
         migrateOnWake(state, withMigration("earlier", "SELECT 1;", next));
       }).toThrow(/comes before/u);
     });
+  });
+});
+
+describe("a chat's row in its person's list", () => {
+  it("keeps what a chat's object of the release before tells of its turn, the agent it names ignored", async () => {
+    const { stub, person } = newWorkspace();
+    const chat = await stub.createChat("Plans", person);
+    const ref = { workspaceId: personalWorkspaceId(person), chatId: chat.id };
+
+    const told = await stub.chatChanged(ref, null, [], {
+      running: true,
+      agentId: "agent-claire",
+    });
+
+    const listed = await stub.chats(person);
+
+    expect({
+      told,
+      listed: listed.map(({ id, running }) => ({ id, running })),
+    }).toStrictEqual({ told: true, listed: [{ id: chat.id, running: true }] });
   });
 });

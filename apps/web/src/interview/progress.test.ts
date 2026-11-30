@@ -1,5 +1,4 @@
 import { erasedFact, factTags } from "@grasp-os/shared/interview-links";
-import { readBackParts } from "@grasp-os/shared/interview-story";
 import type { StephenTurn } from "@grasp-os/shared/interview-turn";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,10 +14,11 @@ import {
   openingEvent,
   reopened,
   ticked,
-  withFactToggled,
   withLine,
+  withLineText,
   withoutLine,
-  withShares,
+  withoutStranger,
+  withSpoken,
 } from "./progress.ts";
 
 // From the prototype's `data/interviews.ts` (`takeTurn`), which these steps
@@ -103,35 +103,70 @@ describe("where a line goes", () => {
       ],
     });
   });
+});
 
-  it("is theirs to move either way, and is kept as they chose it", () => {
-    const written = afterTurn(
-      said,
-      turn({
-        facts: (["step", "wish"] as const).map((tag) => ({
-          tag,
-          text: `A ${tag}.`,
-          record: `A ${tag}.`,
-          quote: "",
-        })),
-      }),
-      { answered: 1, kind: "own" }
-    );
-    const idOf = (tag: string): string =>
-      written.facts.find((fact) => fact.tag === tag)?.id ?? "";
-    const moved = withShares(
-      approved(written),
-      new Map([
-        [idOf("step"), undefined],
-        [idOf("wish"), "team" as const],
-      ])
-    );
-    expect(
-      moved.facts.map(({ tag, share, agreed }) => [tag, share ?? null, agreed])
-    ).toStrictEqual([
-      ["step", null, true],
-      ["wish", "team", true],
+describe("a line of his said again straight after itself", () => {
+  it("stands once, however often he says it", () => {
+    const back = "Welcome back. Ready to continue?";
+    let progress = withSpoken(freshProgress, {
+      from: "stephen",
+      text: "What do you do first?",
+    });
+    for (let pause = 0; pause < 5; pause += 1) {
+      progress = withSpoken(progress, { from: "stephen", text: back });
+    }
+    expect(progress.lines.map(({ text }) => text)).toStrictEqual([
+      `What do you do first? ${back}`,
     ]);
+  });
+
+  it("is said again once they answered in between", () => {
+    const back = "Welcome back. Ready to continue?";
+    const first = withSpoken(freshProgress, { from: "stephen", text: back });
+    const answered = withLine(first, { from: "person", text: "Yes." });
+    const again = withSpoken(answered, { from: "stephen", text: back });
+    expect(again.lines).toHaveLength(3);
+  });
+
+  it("stands apart from his goodbye when it opens a new conversation", () => {
+    const bye = withSpoken(freshProgress, {
+      from: "stephen",
+      text: "Goodbye.",
+    });
+    const back = withSpoken(
+      bye,
+      { from: "stephen", text: "Welcome back. Ready to continue?" },
+      true
+    );
+    expect(back.lines.map(({ text }) => text)).toStrictEqual([
+      "Goodbye.",
+      "Welcome back. Ready to continue?",
+    ]);
+  });
+});
+
+describe("what a stranger on the link said", () => {
+  it("is taken out from where their conversation began: their lines and what was written from them, never his or what came before", () => {
+    const before = withLine(said, { from: "stephen", text: "And then?" });
+    const from = { lines: before.lines.length, facts: 1 };
+    const stranger = {
+      ...withLine(withLine(before, { from: "person", text: "I am Daan." }), {
+        from: "stephen",
+        text: "Then I can't go on.",
+      }),
+      facts: [
+        { id: "f1", tag: "step" as const, text: "Hers.", record: "Hers." },
+        { id: "f2", tag: "step" as const, text: "His.", record: "His." },
+      ],
+    };
+    const out = withoutStranger(stranger, from);
+    expect({
+      removed: out.lines.map(({ removed }) => removed === true),
+      out: out.facts.map((fact) => fact.out === true),
+    }).toStrictEqual({
+      removed: [false, false, false, true, false],
+      out: [false, true],
+    });
   });
 });
 
@@ -206,7 +241,7 @@ describe("a statement erased", () => {
     ]);
   });
 
-  it("keeps its id taken, and is read back nowhere", () => {
+  it("keeps its id taken", () => {
     const held = {
       ...said,
       facts: [
@@ -228,12 +263,7 @@ describe("a statement erased", () => {
       }),
       { answered: 1, kind: "own" }
     );
-    expect({
-      ids: after.facts.map(({ id }) => id),
-      read: readBackParts(after.facts).flatMap(({ facts }) =>
-        facts.map(({ id }) => id)
-      ),
-    }).toStrictEqual({ ids: ["f1", "f2", "f3"], read: ["f2", "f3"] });
+    expect(after.facts.map(({ id }) => id)).toStrictEqual(["f1", "f2", "f3"]);
   });
 });
 
@@ -348,23 +378,6 @@ describe("where a conversation starts", () => {
   });
 });
 
-describe("a line of the read-back", () => {
-  it("is taken out and put back", () => {
-    const written = afterTurn(
-      said,
-      turn({
-        facts: [{ tag: "step", text: "One.", record: "One.", quote: "" }],
-      }),
-      { answered: 1, kind: "own" }
-    );
-    const out = withFactToggled(written, "f1");
-    expect([
-      out.facts[0]?.out,
-      withFactToggled(out, "f1").facts[0]?.out,
-    ]).toStrictEqual([true, undefined]);
-  });
-});
-
 describe("what someone said, in pieces", () => {
   it("marks the words Stephen quoted, whatever their capitals, and never one mark inside another", () => {
     expect(
@@ -434,5 +447,41 @@ describe("the interview's clock", () => {
     expect(
       minutesAt(begun(freshProgress, start, "type"), start + 600 * minute)
     ).toBe(240);
+  });
+});
+
+describe("a line of theirs put right in the transcript", () => {
+  it("takes their words and keeps only the marks still in them", () => {
+    const now = withLineText(
+      {
+        ...freshProgress,
+        lines: [
+          { from: "stephen", text: "How many?" },
+          {
+            from: "person",
+            text: "About 400 invoices a month.",
+            marks: [
+              { quote: "400 invoices", tag: "case" },
+              { quote: "a month", tag: "case" },
+            ],
+          },
+        ],
+      },
+      1,
+      "About 450 invoices a month."
+    );
+    expect(now.lines[1]).toStrictEqual({
+      from: "person",
+      text: "About 450 invoices a month.",
+      marks: [{ quote: "a month", tag: "case" }],
+    });
+  });
+
+  it("never changes his lines", () => {
+    const before = {
+      ...freshProgress,
+      lines: [{ from: "stephen" as const, text: "Hi." }],
+    };
+    expect(withLineText(before, 0, "Bye.").lines[0]?.text).toBe("Hi.");
   });
 });

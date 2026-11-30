@@ -11,11 +11,22 @@ const refusals: Readonly<Record<RolloutErrorCode, string>> = {
   channel_behind_chat_storage:
     "The channel's release changed how chats are stored, and that release can't read them: release a fix instead.",
   channel_changed:
-    "The channel changed just now: look at it again before promoting.",
+    "Someone moved the channel just now: look at it again before you move it.",
   previous_channel_halted:
     "That release's rollout halted on the channel before: resume it there, or promote a fix, first.",
   not_halted: "The channel's rollout isn't halted: there's nothing to resume.",
-  unknown_client: "There's no such company.",
+  unknown_client: "There's no such organization.",
+  client_changed:
+    "The organization changed just now: look at it again before you change it.",
+  no_window:
+    "That organization has no maintenance window: it takes each release in its turn already.",
+  window_open:
+    "Its maintenance window is open: it takes the release in its turn now.",
+  target_changed:
+    "That organization should run another release now: look at it again before deploying.",
+  up_to_date: "That organization runs that release already.",
+  no_target:
+    "That organization has no release to take yet: its channel has none, and it isn't pinned.",
 };
 
 /** A staff action on a channel or a client's release (`useAction`), its refusals worded. */

@@ -35,10 +35,11 @@ export const deployStepConfig = {
   timeout: "14 minutes",
 } as const;
 
-/** Deploy failures a retry can fix: a new version still starting, a name race, a flaky query. */
+/** Deploy failures a retry can fix: a new version still starting, a name race, a flaky query, static files part uploaded. */
 const retryableDeployCodes: ReadonlySet<DeployErrorCode> = new Set([
   "smoke_check_failed",
   "d1_migration_failed",
+  "assets_upload_timed_out",
 ]);
 
 /** A failure no retry fixes, as the run stops with it: its code, then what we say of it. */

@@ -1,9 +1,8 @@
 /* oxlint-disable no-template-curly-in-string -- expressions are JavaScript source, template literals among them */
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { tsrsWasmModule } from "../tsrs-wasm/wasm.ts";
 import { expressionTypeCheck } from "./expression-types.ts";
 import type {
   ExpressionScopeTypes,
@@ -15,12 +14,7 @@ import { typeCheck } from "./type-check.ts";
 // so tested on its own: the request it builds, run by tsrs as the
 // isolate runs it (checker.ts), with nothing of the kit, and its
 // diagnostics read back.
-const tsrs: unknown = Reflect.construct(WebAssembly.Module, [
-  readFileSync(createRequire(import.meta.url).resolve("@tsrs/wasm/tsrs.wasm")),
-]);
-if (!(tsrs instanceof WebAssembly.Module)) {
-  throw new TypeError("tsrs's WebAssembly didn't compile");
-}
+const tsrs = await tsrsWasmModule();
 
 const scope: ExpressionScopeTypes = {
   args: "{ lines: { amount: number; tags: string[] }[]; customer: string }",

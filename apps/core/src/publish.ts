@@ -1,37 +1,48 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DraftCheck,
+  DraftCheckpoint,
   DraftProblem,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appSteps } from "./app-publish.ts";
-import { appKind } from "./apps.ts";
+import { appKind, requireUnrevoked } from "./apps.ts";
+import { auditedBatch } from "./audit-outbox.ts";
+import type { Acting } from "./auth/identity.ts";
+import { drafts } from "./db/core/schema.ts";
+import type { DraftFiles } from "./draft-store.ts";
 import {
   changesAnything,
   draftOf,
   draftRevised,
   emptyDraftStatements,
-  emptyDraft,
   filesOf,
   rebaseDraft,
   rebasedOnto,
+  restoreFromVersion,
 } from "./drafts.ts";
-import type { DraftKind, DraftState } from "./drafts.ts";
+import type { CentralKind, DraftKind, DraftState } from "./drafts.ts";
+import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
+import type { Drafted } from "./object-drafts.ts";
+import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import { workflowKind } from "./workflow-resources.ts";
 
-// Publishing an App's or a workflow's draft, and rolling back to one of
-// its versions (GRA-1665): one step each, run by one of its builders as
-// themselves, never by a chat's agent. The steps every kind shares are
+// Publishing an App's or a workflow's draft, and restoring one of its
+// versions as the draft to publish again (GRA-1665), run by one of its
+// builders as themselves, never by a chat's agent: nothing but a publish
+// changes what is live. The steps every kind shares are
 // here: the draft is published only at the revision the builder read,
 // only when it changes something, checked and built as the next version,
 // and made live over the version live when the publish began, the draft
@@ -54,21 +65,13 @@ import { workflowKind } from "./workflow-resources.ts";
 //   over the version it read, and the publish then moves it onto the
 //   version live (`rebaseDraft`), so that write is neither lost nor a
 //   dead end. A draft left over an older version is published as it
-//   reads (`rebasedOnto`), so nothing discarded, rolled back or failed
-//   comes back.
+//   reads (`rebasedOnto`), so nothing discarded or failed comes back.
 // - Two publishes at once: each makes its version live only over the
 //   version live when it began (its kind's `activate`, compared and set
 //   in the statement that does it); the other is `draft.conflict`.
-// - A roll back over unseen changes: it discards the draft's changes
-//   only over the revision the builder read. A write that lands after
-//   that, before the batch that makes the version live, is discarded with
-//   them in that batch, audited, its own checkpoint kept to restore: the
-//   roll back never fails once an App's store took the version's schema,
-//   and a draft over the newer version would carry all of it back as its
-//   own changes.
 // - A batch whose answer was lost, tried again (`retriedBatch`): the
 //   draft's statements hold again for the write they made, so the retry
-//   is answered as the publish or roll back it is (drafts.ts,
+//   is answered as the publish it is (drafts.ts,
 //   `emptyDraftStatements`), and the draft's followers are told
 //   (`draftRevised`).
 
@@ -100,7 +103,7 @@ export interface PublishSteps {
   ) => Promise<number>;
   /**
    * Makes `version` live over `basedOn` (null for none), audited as
-   * `action`, with `alongside` in the batch that does and only if it
+   * `version.published`, with `alongside` in the batch that does and only if it
    * does, building it first if it never was: its label. A version live
    * already is answered as it is. `draft.conflict` once another version
    * went live since `basedOn`.
@@ -112,7 +115,6 @@ export interface PublishSteps {
     activated: {
       version: number;
       basedOn: number | null;
-      action: "version.published" | "version.rolled_back";
       alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
     }
   ) => Promise<string>;
@@ -129,9 +131,66 @@ export interface PublishSteps {
  * Each kind of subject: what drafts and versions read of it, and how a
  * draft of it is published and a version made live.
  */
-export const kinds: Readonly<Record<SubjectKind, DraftKind & PublishSteps>> = {
+export const kinds: Readonly<
+  Record<SubjectKind, DraftKind & PublishSteps> & {
+    app: CentralKind & PublishSteps;
+  }
+> = {
   app: { ...appKind, ...appSteps },
   workflow: { ...workflowKind, ...workflowSteps },
+};
+
+/**
+ * How a kind whose draft is its own object's is let in to it: a
+ * workflow's (workflow-editor.ts). An App's draft is core's database's
+ * until it moves too.
+ */
+const inObject: Partial<
+  Record<
+    SubjectKind,
+    (env: Env, by: Acting, input: unknown) => Promise<Drafted>
+  >
+> = { workflow: workflowDrafted };
+
+/**
+ * The subject `input` names, of kind `kind`, let in for `by` (who builds
+ * it), when its draft is its own object's; undefined for a kind whose
+ * draft is core's database's.
+ */
+export const objectDrafted = async (
+  env: Env,
+  by: Acting,
+  kind: SubjectKind,
+  input: unknown
+): Promise<Drafted | undefined> => await inObject[kind]?.(env, by, input);
+
+/** A draft read whole from its object, as publishing takes it. */
+const stateOf = (read: DraftFiles): DraftState => ({
+  base: read.base,
+  revision: read.revision,
+  definition: read.definition,
+  changes: Object.fromEntries(
+    read.changed.map((path) => [path, read.files[path] ?? null])
+  ),
+});
+
+/**
+ * Has `drafted`'s object follow what a publish just made live
+ * (draft-store.ts, the fence), now rather than at its next call.
+ * Never thrown: the publish landed, and the next call follows it all the
+ * same.
+ */
+const followLive = async (
+  env: Env,
+  by: Acting,
+  { subject }: Drafted
+): Promise<void> => {
+  try {
+    const now = await objectDrafted(env, by, subject.kind, subject.id);
+    await now?.object().activated(now.live);
+  } catch (error) {
+    log.warn("draft.unfollowed", { ...subject, ...errorFields(error) });
+  }
 };
 
 /** The subject a caller names, as they sent it. */
@@ -140,9 +199,6 @@ export const subjectOf = (subject: unknown): Subject =>
 
 /** A version number as a caller sends it. */
 const versionSchema = z.int().min(1);
-
-/** What a caller may expect is live: a version, or null for none. */
-const expectedSchema = versionSchema.nullable();
 
 /** Most problems a draft's check lists. */
 const maxProblems = 50;
@@ -157,6 +213,19 @@ export const check = async (
   by: Identity,
   input: unknown
 ): Promise<DraftCheck> => {
+  const drafted = await objectDrafted(env, by, kind.kind, input);
+  if (drafted !== undefined) {
+    const read = await filesOfObject(drafted);
+    const checked = await kinds[kind.kind].check(env, by, drafted.subject.id, {
+      draft: stateOf(read),
+      files: new Map(Object.entries(read.files)),
+    });
+    return {
+      revision: read.revision,
+      passed: checked.passed,
+      problems: checked.problems.slice(0, maxProblems),
+    };
+  }
   const id = await kind.readable(env, by, input);
   const draft = await draftOf(env, kind, id);
   const files = await filesOf(env, kind, id, draft);
@@ -189,20 +258,109 @@ const outdatedLive = async (
   live !== null && (await kinds[kind].outdated?.(env, id, live)) === true;
 
 /**
- * Publishes the draft of the subject `input` names, at `revision`, the
- * one `by` read, for `by`, who may write it (`DraftKind.editable`):
- * checked, built as its next version and made live over the version live
- * now, the draft emptied over it with the batch that does. Refused with
- * `draft.conflict` once the draft moved past `revision` or another
- * version went live, `draft.empty` when it changes nothing (unless the
- * version live is outdated, `PublishSteps.outdated`), and as its kind's
- * build refuses it, with nothing made live. A draft left over an older
- * version that holds nothing the live one hasn't is emptied, and the live
- * version answered.
+ * `publish` for a draft its object keeps (draft-store.ts): its object
+ * follows the version made live itself (the fence), from the revision
+ * the batch that makes it live records (`draft_from_revision`), so a write that
+ * landed meanwhile is carried onto the version live there, never lost.
  */
-export const publish = async (
+const publishInObject = async (
   env: Env,
   kind: DraftKind,
+  by: Identity,
+  drafted: Drafted,
+  revision: number
+): Promise<LiveVersion> => {
+  const { subject } = drafted;
+  const { id } = subject;
+  const read = await filesOfObject(drafted);
+  if (read.revision !== revision) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const draft = stateOf(read);
+  // What was live as the caller was let in, the draft read over it: a
+  // version made live since is refused by `activate`'s compare and set.
+  const basedOn = drafted.live.version;
+  const outdated =
+    !changesAnything(draft) &&
+    (await outdatedLive(env, kind.kind, id, basedOn));
+  if (!changesAnything(draft) && !outdated) {
+    throw draftErrors.create("draft.empty");
+  }
+  const steps = kinds[kind.kind];
+  const version = await steps.build(env, by, id, {
+    draft,
+    files: new Map(Object.entries(read.files)),
+    outdated,
+  });
+  const label = await steps.activate(env, by, id, {
+    version,
+    basedOn,
+    alongside: async (live) =>
+      await Promise.resolve([
+        drafted.madeLive(version, revision, whoOf(by), live),
+      ]),
+  });
+  await followLive(env, by, drafted);
+  return { subject, version, label };
+};
+
+/**
+ * Publishes App `subject`'s draft at `revision`, which changes nothing over
+ * `version`, for `by`: claimed first, emptied over `version` as this
+ * publish's own checkpoint only while still at `revision`, so of two
+ * publishes of it at once one alone builds `version` (`activate`, which
+ * builds a version never built) and makes it live over `basedOn`. The other
+ * is answered as made once `version` is live, else `draft.conflict`. A
+ * build that fails leaves the draft as it was, over `version`.
+ */
+const publishedAsIs = async (
+  env: Env,
+  by: Identity,
+  subject: Subject,
+  {
+    revision,
+    version,
+    basedOn,
+  }: { revision: number; version: number; basedOn: number | null }
+): Promise<LiveVersion> => {
+  const db = drizzle(env.DB);
+  const at = new Date();
+  const [first, ...rest]: BatchItem<"sqlite">[] = await emptyDraftStatements(
+    db,
+    subject,
+    { revision, base: version, by, at },
+    sql`1`
+  );
+  if (first !== undefined) {
+    await auditedBatch(env, db, [first, ...rest]);
+  }
+  const row = await db
+    .select({ by: drafts.updatedBy, at: drafts.updatedAt })
+    .from(drafts)
+    .where(
+      and(
+        eq(drafts.subjectKind, subject.kind),
+        eq(drafts.subjectId, subject.id)
+      )
+    )
+    .get();
+  const claimed = row?.by === by.userId && row.at.getTime() === at.getTime();
+  if (!claimed && (await appKind.currentVersion(env, subject.id)) !== version) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const label = await kinds.app.activate(env, by, subject.id, {
+    version,
+    basedOn: claimed ? basedOn : version,
+    alongside: nothing,
+  });
+  draftRevised(env, subject);
+  return { subject, version, label };
+};
+
+/** `publish` for a draft in core's database (drafts.ts). */
+const publishCentral = async (
+  env: Env,
+  kind: CentralKind,
   by: Identity,
   input: unknown,
   revision: number
@@ -223,22 +381,19 @@ export const publish = async (
     !changesAnything(draft) &&
     (await outdatedLive(env, kind.kind, id, basedOn));
   if (!changesAnything(draft) && !outdated) {
-    if (!changesAnything(read)) {
+    // Nothing to commit: what it holds is live already, or, nothing live
+    // yet, the version its draft is over (an App made from a blueprint),
+    // made live as it is. Over a live version, a draft that changes
+    // nothing publishes nothing.
+    const version = basedOn ?? liveBase;
+    if (version === null || (basedOn !== null && !changesAnything(read))) {
       throw draftErrors.create("draft.empty");
     }
-    // What it holds is live already: nothing is left to publish, and its
-    // changes over the older version go.
-    await emptyDraft(env, kind, id, { revision, base: liveBase, by });
-    if (basedOn === null) {
-      throw draftErrors.create("draft.empty");
-    }
-    const label = await kinds[kind.kind].activate(env, by, id, {
-      version: basedOn,
+    return await publishedAsIs(env, by, subject, {
+      revision,
+      version,
       basedOn,
-      action: "version.published",
-      alongside: nothing,
     });
-    return { subject, version: basedOn, label };
   }
   const files = await filesOf(env, kind, id, draft);
   const version = await kinds[kind.kind].build(env, by, id, {
@@ -250,12 +405,11 @@ export const publish = async (
   const label = await kinds[kind.kind].activate(env, by, id, {
     version,
     basedOn,
-    action: "version.published",
     alongside: async (live) =>
       await emptyDraftStatements(
         drizzle(env.DB),
         subject,
-        { revision: draft.revision, base: version, by, at, rollsBack: false },
+        { revision: draft.revision, base: version, by, at },
         live
       ),
   });
@@ -277,92 +431,61 @@ export const publish = async (
 };
 
 /**
- * Makes `versionInput` of the subject `input` names live again, for `by`,
- * who may write its draft: built first unless it is, then made live over
- * the version live now, or over `expected` when the caller says what it
- * expects is live (`draft.conflict` when it isn't). The draft moves onto
- * it, its unpublished changes discarded, audited, with the batch that
- * makes it live: what a builder confirms rolling back, over `revision`,
- * the draft's revision they read (`draft.conflict` once it moved since,
- * or when it has changes and none was given). A write that lands after
- * that is discarded with them (drafts.ts, `emptyDraftStatements`). A
- * version live already only resets the draft.
+ * Publishes the draft of the subject `input` names, at `revision`, the
+ * one `by` read, for `by`, who may write it (`DraftKind.editable`):
+ * checked, built as its next version and made live over the version live
+ * now, the draft emptied over it with the batch that does. Refused with
+ * `draft.conflict` once the draft moved past `revision` or another
+ * version went live, `draft.empty` when it changes nothing (unless the
+ * version live is outdated, `PublishSteps.outdated`, or nothing is live
+ * yet and the draft is over a version never live, an App's made from a
+ * blueprint, which it makes live as it is), and as its kind's
+ * build refuses it, with nothing made live. A draft left over an older
+ * version that holds nothing the live one hasn't is emptied, and the live
+ * version answered.
  */
-export const rollback = async (
+export const publish = async (
+  env: Env,
+  kind: DraftKind,
+  by: Identity,
+  input: unknown,
+  revision: number
+): Promise<LiveVersion> => {
+  const drafted = await objectDrafted(env, by, kind.kind, input);
+  return drafted === undefined
+    ? await publishCentral(env, kinds.app, by, input, revision)
+    : await publishInObject(env, kind, by, drafted, revision);
+};
+
+/**
+ * Makes version `versionInput` of the subject `input` names the draft of
+ * it again, over `revision`, the draft's revision `by` read, as its next
+ * checkpoint: a forward restore, which changes nothing live; publishing
+ * the draft makes that content live as a new version. `draft.conflict`
+ * once the draft moved since.
+ */
+export const restoreVersion = async (
   env: Env,
   kind: DraftKind,
   by: Identity,
   input: unknown,
   versionInput: unknown,
-  revision?: unknown,
-  expected?: unknown
-): Promise<LiveVersion> => {
-  const id = await kind.editable(env, by, input);
-  const subject = { kind: kind.kind, id };
+  revision: number
+): Promise<DraftCheckpoint> => {
   const version = draftErrors.parse(
     "draft.invalid",
     versionSchema,
     versionInput
   );
-  const draft = await draftOf(env, kind, id);
-  // Unpublished changes go only over the revision the builder read: never
-  // unseen.
-  if (
-    (changesAnything(draft) || revision !== undefined) &&
-    revision !== draft.revision
-  ) {
-    throw draftErrors.create("draft.conflict");
+  const drafted = await objectDrafted(env, by, kind.kind, input);
+  if (drafted !== undefined) {
+    // A version this subject has, or `workflow.version_not_found`.
+    await kind.versionFiles(env, drafted.subject.id, version);
+    return await restoreInObject(drafted, by, { version }, revision);
   }
-  const resets = changesAnything(draft) || draft.base !== version;
-  const current = await kind.currentVersion(env, id);
-  if (current === version) {
-    if (resets) {
-      await emptyDraft(env, kind, id, {
-        revision: draft.revision,
-        base: version,
-        by,
-        live: true,
-      });
-    }
-    const label = await kinds[kind.kind].activate(env, by, id, {
-      version,
-      basedOn: current,
-      action: "version.rolled_back",
-      alongside: nothing,
-    });
-    return { subject, version, label };
-  }
-  const basedOn =
-    expected === undefined
-      ? current
-      : draftErrors.parse("draft.invalid", expectedSchema, expected);
-  if (basedOn !== current) {
-    throw draftErrors.create("draft.conflict");
-  }
-  const at = new Date();
-  const label = await kinds[kind.kind].activate(env, by, id, {
-    version,
-    basedOn,
-    action: "version.rolled_back",
-    alongside: resets
-      ? async (live) =>
-          await emptyDraftStatements(
-            drizzle(env.DB),
-            subject,
-            {
-              revision: draft.revision,
-              base: version,
-              by,
-              at,
-              rollsBack: true,
-            },
-            live
-          )
-      : nothing,
-  });
-  // Told even when no row of the draft changed: a draft with no changes
-  // reads as over the version live, so its builders' open pages follow
-  // the version that went live.
-  draftRevised(env, subject);
-  return { subject, version, label };
+  const { app } = kinds;
+  const id = await app.editable(env, by, input);
+  // A workflow's versions have no release to revoke; an App's may.
+  await requireUnrevoked(env, appIdSchema.parse(id), version);
+  return await restoreFromVersion(env, app, id, by, version, revision);
 };

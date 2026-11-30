@@ -1,6 +1,10 @@
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import type { RpcStub } from "capnweb";
 
+import { onceMoreIfDropped } from "./core-connection.ts";
+import type { Repeat } from "./core-connection.ts";
+import { CoreDroppedError } from "./core-dropped-error.ts";
+
 // One stand-in for core's API as the tab's connection reaches it
 // (core-connection.ts), for every test that runs a `CoreConnection` on a
 // fake core: it has each method the connection itself calls, so a test
@@ -15,8 +19,11 @@ interface CoreStandIn {
   ping: () => Promise<string>;
   /** How people sign in here (`coreStatus`). */
   signInOptions: () => Promise<unknown[]>;
-  /** Hears the socket break. */
-  onRpcBroken: (onBroken: () => void) => void;
+  /**
+   * Hears the socket break, with the error every call on it then fails
+   * with, as Cap'n Web tells it.
+   */
+  onRpcBroken: (onBroken: (error: unknown) => void) => void;
   [Symbol.dispose]: () => void;
 }
 
@@ -45,3 +52,22 @@ export const coreStandIn = (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
   return { api: standIn as unknown as RpcStub<CoreApi>, standIn };
 };
+
+/**
+ * `withSession` on a fake core's `session`, as the tab's connection keeps
+ * it (core-connection.ts, tried there over real sockets): a call whose
+ * connection dropped fails with `CoreDroppedError`, what a test scripts
+ * for a drop (`droppedUnder`), and one safe twice is made once more.
+ */
+export const withSessionOn =
+  <S>(session: S) =>
+  async <T>(
+    run: (session: S) => Promise<T>,
+    _signal?: AbortSignal,
+    repeat: Repeat = {}
+  ): Promise<T> =>
+    await onceMoreIfDropped(async () => await run(session), repeat);
+
+/** What a fake core's call fails with as its connection drops under it. */
+export const droppedUnder = (): CoreDroppedError =>
+  new CoreDroppedError(new Error("Peer closed WebSocket: 1006"));

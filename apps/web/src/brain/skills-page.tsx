@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import type {
   CompanySkill,
@@ -61,6 +60,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
@@ -102,7 +102,7 @@ const callCore = async <T,>(
     );
     return { state: "ready", data };
   } catch (error) {
-    return { state: "refused", message: failureText(error) };
+    return { state: "refused", message: changeFailureText(error) };
   }
 };
 

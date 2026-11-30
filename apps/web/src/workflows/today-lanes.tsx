@@ -959,7 +959,9 @@ const useLatestToday = (loaded: WorkflowsToday): WorkflowsToday => {
       if (document.visibilityState === "visible") {
         try {
           const next = await core.withSession(
-            async (session) => await session.workflows.today()
+            async (session) => await session.workflows.today(),
+            undefined,
+            { repeatable: true }
           );
           if (!stopped) {
             setRead(next);

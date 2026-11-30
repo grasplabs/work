@@ -493,7 +493,6 @@ export const drawWork = async (
     system: drawSystem,
     input: promptOf(labelled),
     schema: drawSchema,
-    maxTokens: 16_000,
   });
   count({
     purpose: "drawing",

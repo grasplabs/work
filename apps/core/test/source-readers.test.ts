@@ -356,11 +356,9 @@ const findsInDirectMessage = async (
   topic: string,
   secret: string
 ): Promise<boolean> => {
-  const agentId = crypto.randomUUID();
   const provider = await fakeProvider(says("Noted."));
   await workspace(env, personalWorkspaceId(personId)).askThrough(
     personId,
-    agentId,
     "slack",
     `What about ${topic}?`,
     undefined,

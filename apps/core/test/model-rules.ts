@@ -74,7 +74,7 @@ export const eventsOf = async (actor: unknown): Promise<AuditEvent[]> => {
 };
 /**
  * Where the calls of the `describe` it is called in work unless a test
- * says otherwise: an App of their own, never restricted, made before the
+ * says otherwise: an App of their own, made before the
  * first test (once `idp` is up) and kept for the rest. What it returns
  * makes a call there of `model`, with `more` over it.
  */

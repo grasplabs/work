@@ -1,0 +1,269 @@
+// @vitest-environment happy-dom
+import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import { i18n } from "@lingui/core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+import { z } from "zod";
+
+import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import { goOn, setLoopWords, startLoop, stopLoop, useLoop } from "./loop.ts";
+import type { LoopState } from "./loop.ts";
+import type { LoopWords } from "./words.ts";
+
+// The interview as it runs (loop.ts), against core faked as `fetch`
+// answers it. No conversation with the agent is joined here: what is
+// tried is what the page does around one. When core opens none, the page
+// says why, as core said it, offers to try again only where that can
+// help, and asks for nothing else in its place. One kept at the old
+// read-back, from before there was one summary only, opens the
+// conversation again, where he sums it up.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const words: LoopWords = {
+  locale: "en",
+  yes: "Yes, that’s correct.",
+  opening: () => "Hi.",
+  welcomeBack: "Welcome back.",
+  welcomeBackTo: (question) => `Welcome back. ${question}`,
+  backNote: "Back.",
+  backAskedNote: "Back, asked.",
+  languageSwitched: "Sure, let’s go on in English.",
+  languageNote: "Switched language.",
+  typedNote: "Typing now.",
+  timeUpNote: "Time is up.",
+  notStarted: "The interview could not start. Try again.",
+  dropped: "The conversation with Stephen was cut off.",
+  offline: "No connection.",
+  notNoted: "What you said could not be written down yet.",
+  elsewhere: "Open in another tab.",
+};
+
+/** Someone who types, about to start. */
+const starting: InterviewProgress = {
+  person: "progress",
+  told: true,
+  mode: "type",
+  lines: [],
+  facts: [],
+  phase: "open",
+  wants: "answer",
+  startedAt: 1,
+  confirmed: 0,
+  adding: false,
+  addedAt: 0,
+};
+
+/** Someone who types, kept at the old read-back of two lines. */
+const reading: InterviewProgress = {
+  ...starting,
+  lines: [
+    { from: "stephen", text: "What do you do with an invoice?" },
+    { from: "person", text: "I check it, then it waits two days." },
+  ],
+  facts: [
+    {
+      id: "f1",
+      tag: "step",
+      text: "You check the invoice.",
+      record: "Check the invoice.",
+    },
+    {
+      id: "f2",
+      tag: "wait",
+      text: "It waits two days.",
+      record: "The invoice waits 2 days.",
+    },
+  ],
+  phase: "readback",
+  wants: "readback",
+};
+
+/** What the page asked of the live conversation's endpoint, as far as it is read here. */
+const voiceAsked = z.looseObject({ action: z.string() });
+type VoiceAsked = z.output<typeof voiceAsked>;
+
+let root: Root | undefined;
+
+/** What the page would show of the conversation: what he does, and what stands in the bar at the top. */
+const Probe = () => {
+  const loop = useLoop();
+  return (
+    <output data-doing={loop.doing}>{JSON.stringify(loop.trouble)}</output>
+  );
+};
+
+const troubleSchema = z
+  .object({ message: z.string(), again: z.boolean() })
+  .nullable();
+
+/** What the probe shows now. */
+const seen = (): Pick<LoopState, "doing" | "trouble"> => {
+  const shown = document.querySelector("output");
+  return {
+    doing: z
+      .enum(["idle", "speaking", "listening", "thinking"])
+      .parse(shown?.dataset.doing),
+    trouble: troubleSchema.parse(JSON.parse(shown?.textContent ?? "null")),
+  };
+};
+
+/** Does `what`, then moves the page's clock on `ms`: React's updates and whatever waits on a promise are flushed. */
+const doing = async (what: () => void, ms = 0): Promise<void> => {
+  await act(async () => {
+    what();
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/**
+ * The interview running from `progress`, on a core whose live
+ * conversation endpoint answers each request as `voice` says: every
+ * request it got, and every other address asked.
+ */
+const running = async (
+  progress: InterviewProgress,
+  voice: (asked: VoiceAsked) => Response
+) => {
+  const asked: VoiceAsked[] = [];
+  const others: string[] = [];
+  let version = 1;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : input,
+        "https://acme.test"
+      );
+      const body: unknown = JSON.parse(
+        typeof init?.body === "string" ? init.body : "{}"
+      );
+      if (url.pathname === "/api/interview/voice") {
+        const request = voiceAsked.parse(body);
+        asked.push(request);
+        return await Promise.resolve(voice(request));
+      }
+      if (url.pathname === "/api/interview") {
+        const { action } = voiceAsked.parse(body);
+        version += 1;
+        return Response.json(
+          action === "approve"
+            ? { approved: true, receipt: "receipt", at: "2026-11-26T10:00:00Z" }
+            : { saved: true, version }
+        );
+      }
+      others.push(url.pathname);
+      return new Response(null, { status: 404 });
+    })
+  );
+  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
+  const mount = document.createElement("div");
+  document.body.append(mount);
+  root = createRoot(mount);
+  await act(async () => {
+    root?.render(<Probe />);
+    await Promise.resolve();
+  });
+  await doing(() => {
+    setLoopWords(words);
+    startLoop();
+  });
+  return { asked, others };
+};
+
+/** Why core opened no conversation, as its voice endpoint says it. */
+const refusal = (error: string, status: number): Response =>
+  Response.json({ error, status }, { status });
+
+describe("the interview as it runs", () => {
+  beforeAll(() => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // What the conversation is joined over: this page only gets as far as asking core.
+    vi.stubGlobal("RTCPeerConnection", vi.fn());
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      stopLoop({ keep: false });
+      root?.unmount();
+      await Promise.resolve();
+    });
+    root = undefined;
+    releaseInterview();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("says why core opened no conversation, as core said it, and offers no way to try again when the day's budget is spent", async () => {
+    const spent =
+      "That is as long as the interview can run today. Come back tomorrow to go on.";
+    const { asked, others } = await running(starting, () =>
+      refusal(spent, 429)
+    );
+    expect({
+      asked: asked.map(({ action, event }) => ({ action, event })),
+      trouble: seen().trouble,
+      doing: seen().doing,
+      // Nothing else is asked in its place.
+      others,
+    }).toStrictEqual({
+      asked: [{ action: "open", event: "start" }],
+      trouble: { message: spent, again: false },
+      doing: "idle",
+      others: [],
+    });
+  });
+
+  it("offers to try again when the conversation could not start, and opens it again when they do", async () => {
+    const { asked } = await running(starting, () =>
+      refusal("The interview could not start. Try again.", 503)
+    );
+    const first = seen().trouble;
+    await doing(goOn);
+    expect({
+      first,
+      asked: asked.map(({ action, event }) => ({ action, event })),
+      still: seen().trouble?.again,
+    }).toStrictEqual({
+      first: {
+        message: "The interview could not start. Try again.",
+        again: true,
+      },
+      asked: [
+        { action: "open", event: "start" },
+        { action: "open", event: "start" },
+      ],
+      still: true,
+    });
+  });
+
+  it("opens the conversation again for one kept at the old read-back, to sum it up there, with no second summary of its own", async () => {
+    const { asked, others } = await running(reading, () =>
+      refusal("The interview could not start. Try again.", 503)
+    );
+    expect({
+      asked: asked.map(({ action, event }) => ({ action, event })),
+      wants: progressNow().wants,
+      others,
+    }).toStrictEqual({
+      asked: [{ action: "open", event: "resume" }],
+      wants: "answer",
+      others: [],
+    });
+  });
+});

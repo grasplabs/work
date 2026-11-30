@@ -23,7 +23,9 @@ const readOnce = async (
 ): Promise<ThinkingGround | null> => {
   try {
     return await core.withSession(
-      async (session) => await session.brain.thinking()
+      async (session) => await session.brain.thinking(),
+      undefined,
+      { repeatable: true }
     );
   } catch {
     // The card says where to see it instead; the next card reads again.

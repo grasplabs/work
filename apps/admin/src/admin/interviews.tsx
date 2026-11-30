@@ -9,7 +9,9 @@
  * Core sends an interview as numbers only, so what was said is nowhere
  * here: someone's interview is its minutes and how much they agreed to,
  * beside their name, for support, as it always was; nothing more is
- * derived about anyone. Staff act from here as from the company's Grasp
+ * derived about anyone. The one exception is how they rated talking to
+ * Stephen and what they wrote with it: feedback meant for Grasp, about the
+ * interview, never about their work (Ruben: to track and measure it). Staff act from here as from the company's Grasp
  * before (commands.tsx): marking the one reminder, asking a team in,
  * sending a failed mail again and giving someone a new start. The
  * invitation and the list of links to send aren't here: a link is a
@@ -372,6 +374,10 @@ interface PersonRow {
   last: string;
   minutes: string;
   facts: string;
+  /** How they found talking to Stephen, "4 of 5"; "–" when they didn't say. */
+  rating: string;
+  /** What they wrote with their rating; "" when they wrote nothing. */
+  feedback: string;
 }
 
 /** Their name, and the Badge of a team lead. */
@@ -434,7 +440,33 @@ const personColumns: readonly ActionColumn<PersonRow>[] = [
     figure: true,
     fact: (row) => shownFigure(row.facts),
   },
+  {
+    id: "rating",
+    head: "Rating",
+    cell: (row) => row.rating,
+    figure: true,
+    fact: (row) => (row.rating === "–" ? null : `Rated ${row.rating}`),
+  },
+  {
+    id: "feedback",
+    head: "What they said about it",
+    cell: (row) => row.feedback,
+    wrap: true,
+    fact: (row) => (row.feedback === "" ? null : `“${row.feedback}”`),
+  },
 ];
+
+/** How the interviews were rated: the average of those who gave one, and how many did; none before anyone did. */
+const ratingsOf = (view: OrgView): string | null => {
+  const given = view.interviews.flatMap(({ rating }) =>
+    rating === null ? [] : [rating]
+  );
+  if (given.length === 0) {
+    return null;
+  }
+  const average = given.reduce((sum, each) => sum + each, 0) / given.length;
+  return `Rated ${average.toFixed(1)} of 5 by ${String(given.length)} ${given.length === 1 ? "person" : "people"}`;
+};
 
 const personName = (row: PersonRow) => <PersonName row={row} />;
 
@@ -486,6 +518,7 @@ export const InterviewPeople = ({
     : view.people
         .filter((each) => each.mayRemind)
         .map((each) => each.person.id);
+  const ratings = ratingsOf(view);
   const wanted = query.trim().toLowerCase();
   const shown = view.people.filter(
     (each) => wanted === "" || each.person.name.toLowerCase().includes(wanted)
@@ -509,6 +542,11 @@ export const InterviewPeople = ({
         interview === undefined
           ? "–"
           : `${interview.approved ? interview.facts - interview.out : 0} of ${interview.facts}`,
+      rating:
+        interview === undefined || interview.rating === null
+          ? "–"
+          : `${String(interview.rating)} of 5`,
+      feedback: interview?.feedback ?? "",
     };
   });
   return (
@@ -518,7 +556,9 @@ export const InterviewPeople = ({
           <span {...stylex.props(styles.search)}>
             <span aria-live="polite">
               <Text color="muted" size="sm">
-                {`${shown.length} of ${view.people.length} people`}
+                {ratings === null
+                  ? `${shown.length} of ${view.people.length} people`
+                  : `${shown.length} of ${view.people.length} people · ${ratings}`}
               </Text>
             </span>
             <InputGroup style={styles.searchField}>

@@ -45,6 +45,7 @@ import {
   ne,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
@@ -60,7 +61,6 @@ import {
   clientRuns,
   clients,
   clientWatch,
-  clientWorkers,
   rollouts,
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
@@ -93,7 +93,8 @@ import type {
   RolloutCounts,
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";
-import { channelReleases, deliveredShared } from "./targets.ts";
+import { channelReleases, deliveredShared, runningSql } from "./targets.ts";
+import { windowOf } from "./windows.ts";
 
 /** How many clients a pass reads at once. */
 const pageSize = 200;
@@ -104,14 +105,6 @@ const pageSize = 200;
  */
 const passLeaseMs = 2 * 60 * 1000;
 
-/**
- * The one release every Worker of the client runs, as SQL: null when it
- * has none, or they run different ones (a deploy stopped between them).
- */
-const runningSql = sql<
-  string | null
->`(SELECT CASE WHEN COUNT(*) > 0 AND COUNT(${clientWorkers.releaseId}) = COUNT(*) AND COUNT(DISTINCT ${clientWorkers.releaseId}) = 1 THEN MIN(${clientWorkers.releaseId}) END FROM ${clientWorkers} WHERE ${clientWorkers.clientId} = ${clients.id})`;
-
 /** The people on the client's roster, as the hourly watch last read them (src/clients/watch.ts); 0 while unknown. */
 const sizeSql = sql<number>`COALESCE((SELECT CASE WHEN json_valid(${clientWatch.signals}) THEN json_extract(${clientWatch.signals}, '$.people') END FROM ${clientWatch} WHERE ${clientWatch.clientId} = ${clients.id}), 0)`;
 
@@ -121,6 +114,8 @@ const factColumns = {
   channel: clients.channel,
   pinnedReleaseId: clients.pinnedReleaseId,
   group: clients.rolloutGroup,
+  window: clients.maintenanceWindow,
+  outsideWindowReleaseId: clients.outsideWindowReleaseId,
   size: sizeSql,
   running: runningSql,
   progress: clientProvisions.progress,
@@ -139,13 +134,13 @@ export interface ClientRow extends Organization {
 }
 
 /**
- * Active placed clients following `channel` with an id after `after`, a
- * page of them in id order: what the pass and the pages read.
+ * Active placed clients that `where` picks, up to `limit` of them in id
+ * order: what the pass and the pages read.
  */
-const clientPage = async (
+const clientRows = async (
   db: AdminDatabase,
-  channel: Channel,
-  after: string | null,
+  where: SQL | undefined,
+  limit: number,
   desired: SharedByWorker | null
 ): Promise<ClientRow[]> => {
   const rows = await db
@@ -154,20 +149,16 @@ const clientPage = async (
     .innerJoin(clientPlacements, eq(clientPlacements.clientId, clients.id))
     .leftJoin(clientProvisions, eq(clientProvisions.clientId, clients.id))
     .leftJoin(clientDeploys, eq(clientDeploys.clientId, clients.id))
-    .where(
-      and(
-        eq(clients.status, "active"),
-        eq(clients.channel, channel),
-        after === null ? undefined : gt(clients.id, after)
-      )
-    )
+    .where(and(eq(clients.status, "active"), where))
     .orderBy(asc(clients.id))
-    .limit(pageSize);
+    .limit(limit);
   return rows.map((row) => ({
     id: row.id,
     channel: row.channel,
     pinnedReleaseId: row.pinnedReleaseId,
     group: row.group,
+    window: windowOf(row.window),
+    outsideWindowReleaseId: row.outsideWindowReleaseId,
     platformFaults: row.deployPlatformFaults ?? 0,
     size: row.size,
     running: row.running,
@@ -189,6 +180,38 @@ const clientPage = async (
         ? null
         : { runId: row.deployRunId, startedAt: row.deployStartedAt },
   }));
+};
+
+/** Active placed clients following `channel` with an id after `after`, a page of them in id order. */
+const clientPage = async (
+  db: AdminDatabase,
+  channel: Channel,
+  after: string | null,
+  desired: SharedByWorker | null
+): Promise<ClientRow[]> =>
+  await clientRows(
+    db,
+    and(
+      eq(clients.channel, channel),
+      after === null ? undefined : gt(clients.id, after)
+    ),
+    pageSize,
+    desired
+  );
+
+/** Active placed client `clientId` as the pass reads it; null when it isn't one. */
+export const clientRowOf = async (
+  db: AdminDatabase,
+  clientId: string,
+  desired: SharedByWorker | null
+): Promise<ClientRow | null> => {
+  const [row = null] = await clientRows(
+    db,
+    eq(clients.id, clientId),
+    1,
+    desired
+  );
+  return row;
 };
 
 /**
@@ -844,13 +867,13 @@ const alertSetAside = async (
   }
 };
 
-/** One pass over every channel: steps 1 to 4 of the file's comment. */
+/** One pass over every channel at `now`: steps 1 to 4 of the file's comment. */
 const passOnce = async (
   env: Env,
   db: AdminDatabase,
-  renew: () => Promise<boolean>
+  renew: () => Promise<boolean>,
+  now: Date
 ): Promise<void> => {
-  const now = new Date();
   await healRollouts(db, now);
   const releases = await channelReleases(db);
   // Before the clients: a rollout resumed after this is read as halted,
@@ -899,18 +922,22 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
  * The rollout pass, while it holds the lease: once, and once more when a
  * deploy ended as it ran. Nothing while another pass (or an older admin's
  * reconciler) holds it, or while the admin has no CLIENT_DOMAIN, so no
- * client can be deployed.
+ * client can be deployed. `clock` says what time it is: which
+ * maintenance windows are open.
  */
-export const rolloutPass = async (env: Env): Promise<void> => {
+export const rolloutPass = async (
+  env: Env,
+  clock: () => Date = () => new Date()
+): Promise<void> => {
   if (clientDomain(env) === null) {
     return;
   }
   const db = adminDatabase(env.DB);
   await withLease(db, "reconciler", passLeaseMs, async (renew) => {
     const since = new Date();
-    await passOnce(env, db, renew);
+    await passOnce(env, db, renew, clock());
     if (await endedSince(db, since)) {
-      await passOnce(env, db, renew);
+      await passOnce(env, db, renew, clock());
     }
   });
 };

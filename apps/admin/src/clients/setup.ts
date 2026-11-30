@@ -14,6 +14,7 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
   clientDeploys,
+  clientProvisions,
   clients,
   clientSealedSecrets,
   clientWorkers,
@@ -26,7 +27,17 @@ import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { listReleases } from "../releases/queries.ts";
+import { clientProgressOf } from "../rollout/progress.ts";
+import type { ClientProgress } from "../rollout/progress.ts";
+import { secretsBehindOf } from "../rollout/shared-secrets.ts";
 import { isConfigPending, targetReleaseOf } from "../rollout/targets.ts";
+import {
+  isWindowOpen,
+  nextWindowOpening,
+  windowClosing,
+  windowOf,
+} from "../rollout/windows.ts";
+import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { clientHistory, clientSettings } from "./queries.ts";
 import type { HistoryEntry } from "./queries.ts";
 import type { ClientSignInRecord } from "./sign-in-schema.ts";
@@ -107,6 +118,42 @@ export interface ClientSetup {
   moreReleases: boolean;
   /** The release it should run (src/rollout/desired.ts); null while its channel has none. */
   target: string | null;
+  /**
+   * Where it stands in its channel's rollout, its row as Platform shows
+   * it (no place in line: that takes its whole channel); null for one not
+   * live.
+   */
+  standing: ClientProgress | null;
+  /**
+   * The release it ran before the deploy under way, which it serves until
+   * that one is checked; null when none is under way, or none is known.
+   */
+  movingFrom: string | null;
+  /** When it was read: what its times are said against (today's or another day's). */
+  readAt: Date;
+  /**
+   * When it takes deploys (src/rollout/windows.ts): its maintenance
+   * window, null for any time; whether it's open now and when it next
+   * opens; and the release staff let deploy outside it, if any.
+   */
+  maintenance: {
+    window: MaintenanceWindow | null;
+    open: boolean;
+    opensAt: Date | null;
+    /**
+     * When the window open now, else the next, closes: its length after it
+     * opened, so an hour off its set closing time on the night the clocks
+     * change. Null without a window.
+     */
+    closesAt: Date | null;
+    outsideWindowReleaseId: string | null;
+    /**
+     * Whether the shared secrets it was given are behind Secrets Store's:
+     * a deploy of the release it runs would deliver new ones, which wait
+     * for the window too unless let through.
+     */
+    secretsBehind: boolean;
+  };
   /** Its last deploy by the rollout pass (src/rollout/scheduler.ts); null before any. */
   deploy: {
     releaseId: string;
@@ -121,6 +168,67 @@ export interface ClientSetup {
    */
   history: HistoryEntry[];
 }
+
+/** The release client `clientId` ran before the deploy under way, when that deploy changes its release; null otherwise. */
+const movingFromOf = async (
+  db: AdminDatabase,
+  clientId: string
+): Promise<string | null> => {
+  const row = await db
+    .select({
+      previous: clientProvisions.previousReleaseId,
+      what: clientProvisions.what,
+    })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  // Only a change of release has a release before it to serve meanwhile:
+  // a redeploy of the same release (its settings, new shared secrets)
+  // keeps the one before the last change, which it doesn't run.
+  return row?.what === "release" ? (row.previous ?? null) : null;
+};
+
+/** Where client `provisioning` stands in its rollout, and what it ran before a deploy under way. */
+const standingOf = async (
+  env: Env,
+  provisioning: ProvisioningView,
+  deploy: ClientSetup["deploy"],
+  now: Date
+): Promise<Pick<ClientSetup, "standing" | "movingFrom">> => {
+  const { clientId, client } = provisioning;
+  return {
+    standing:
+      client.status === "active"
+        ? await clientProgressOf(env, clientId, now)
+        : null,
+    movingFrom:
+      deploy?.status === "deploying"
+        ? await movingFromOf(adminDatabase(env.DB), clientId)
+        : null,
+  };
+};
+
+/** When a client takes deploys at `now`, from its stored window (`ClientSetup["maintenance"]`). */
+const maintenanceOf = (
+  stored:
+    | {
+        maintenanceWindow: string | null;
+        outsideWindowReleaseId: string | null;
+      }
+    | undefined,
+  now: Date,
+  secretsBehind: boolean
+): ClientSetup["maintenance"] => {
+  const window = windowOf(stored?.maintenanceWindow ?? null);
+  return {
+    window,
+    open: window === null || isWindowOpen(window, now),
+    opensAt: window === null ? null : (nextWindowOpening(window, now) ?? null),
+    closesAt: window === null ? null : (windowClosing(window, now) ?? null),
+    outsideWindowReleaseId: stored?.outsideWindowReleaseId ?? null,
+    secretsBehind,
+  };
+};
 
 const workersOf = async (
   db: AdminDatabase,
@@ -230,7 +338,8 @@ const deployOf = async (
 /** Client `clientId`'s own Grasp, or null when the admin has neither its record nor a run. */
 export const getClientSetup = async (
   env: Env,
-  clientId: string
+  clientId: string,
+  now: Date
 ): Promise<ClientSetup | null> => {
   const provisioning = await getProvisioning(env, clientId);
   if (provisioning === null) {
@@ -243,6 +352,8 @@ export const getClientSetup = async (
       rotatedAt: clients.rotatedAt,
       rotationLiveAt: clients.rotationLiveAt,
       configChangedAt: clients.configChangedAt,
+      maintenanceWindow: clients.maintenanceWindow,
+      outsideWindowReleaseId: clients.outsideWindowReleaseId,
     })
     .from(clients)
     .where(eq(clients.id, clientId));
@@ -271,7 +382,15 @@ export const getClientSetup = async (
     workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
   return {
     provisioning,
-    account: account ?? null,
+    account:
+      account === undefined
+        ? null
+        : {
+            generation: account.generation,
+            rotatedAt: account.rotatedAt,
+            rotationLiveAt: account.rotationLiveAt,
+            configChangedAt: account.configChangedAt,
+          },
     signIn: settings?.signIn ?? null,
     teamsBot: settings?.teamsBot ?? null,
     teamsBotSecretDays:
@@ -291,6 +410,13 @@ export const getClientSetup = async (
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
     target: target?.releaseId ?? null,
+    ...(await standingOf(env, provisioning, deploy, now)),
+    readAt: now,
+    maintenance: maintenanceOf(
+      account,
+      now,
+      await secretsBehindOf(env, db, clientId)
+    ),
     deploy,
     history,
   };

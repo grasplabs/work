@@ -48,8 +48,13 @@ const limits = {
   total: 6000,
 } as const;
 
-/** Red, green and grey, as Discord's own palette has them. */
-const colors = { failure: 0xed_42_45, recovery: 0x57_f2_87, test: 0x99_aa_b5 };
+/** Red, green, blurple and grey, as Discord's own palette has them. */
+const colors = {
+  failure: 0xed_42_45,
+  recovery: 0x57_f2_87,
+  change: 0x58_65_f2,
+  test: 0x99_aa_b5,
+};
 
 /** One field of a card. */
 interface DiscordField {

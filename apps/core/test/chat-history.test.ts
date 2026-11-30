@@ -6,10 +6,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain-next.ts";
 import type { SourceReaders } from "../src/brain-next.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
@@ -18,7 +17,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // What a chat's code read, kept with the chat: what every later model
 // request of the chat is judged by, and withheld from once it can't be
@@ -72,22 +71,16 @@ const modelCalls = (events: AuditEvent[]) =>
   events.filter(({ action }) => action === "model.call");
 
 describe("a chat's history", setUpTime, () => {
-  it("makes no chat for an agent whose ID isn't a plain identifier", async () => {
-    const person = await newPerson();
-    const stub = workspace(env, personalWorkspaceId(person.userId));
-    // What no agent core names looks like: it would reach into another
-    // agent's memory path.
-    await expect(
-      outcome(stub.createChat("Questions", person.userId, "../other"))
-    ).resolves.toBe("permission.context_invalid");
-  });
-
   it("records nothing for a code run that isn't open", async () => {
     const person = await newPerson();
     const { stub, chat, ask, agent } = await chatOf(person.userId, says("Hi."));
 
     await expect(
-      stub.recordSources(chat.id, crypto.randomUUID(), ["connection-1"])
+      chatObjectOf(stub, chat.id).recordSources(
+        person.userId,
+        crypto.randomUUID(),
+        ["connection-1"]
+      )
     ).resolves.toBe("ended");
     await ask("Hi.");
 
@@ -120,26 +113,27 @@ describe("a chat's history", setUpTime, () => {
     );
     await ask("When does the route plan depart?");
     const sentBefore = JSON.stringify(provider.requests.at(-1)?.body);
-    await runInDurableObject(stub, (_instance, state) => {
-      const { run } = state.storage.sql
-        .exec<{ run: string }>(
-          // The code step's run, never the recall before the question.
-          "SELECT id AS run FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'",
-          chat.id
-        )
-        .one();
-      for (const source of [
-        "handbook",
-        `brain-document:${JSON.stringify(["handbook", "doc-1", 1, "Departs"])}`,
-      ]) {
-        state.storage.sql.exec(
-          "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, ?, ?, NULL)",
-          chat.id,
-          run,
-          source
-        );
+    await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) => {
+        const { run } = state.storage.sql
+          .exec<{ run: string }>(
+            // The code step's run, never the recall before the question.
+            "SELECT id AS run FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'"
+          )
+          .one();
+        for (const source of [
+          "handbook",
+          `brain-document:${JSON.stringify(["handbook", "doc-1", 1, "Departs"])}`,
+        ]) {
+          state.storage.sql.exec(
+            "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+            run,
+            source
+          );
+        }
       }
-    });
+    );
     const afterPins = provider.requests.length;
 
     await ask("And now?");

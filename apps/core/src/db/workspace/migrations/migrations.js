@@ -48,6 +48,7 @@ import m0045 from './0045_chat_request_file.sql';
 import m0046 from './0046_deleted_chats.sql';
 import m0047 from './0047_chat_deletes.sql';
 import m0048 from './0048_dead_draft_tables.sql';
+import m0049 from './0049_chat_list_and_search.sql';
 
   export default {
     journal,
@@ -100,7 +101,8 @@ m0044,
 m0045,
 m0046,
 m0047,
-m0048
+m0048,
+m0049
     }
   }
   

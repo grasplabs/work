@@ -564,6 +564,7 @@ const cast = {
   aiSpend: { admin: "admin", builder: "builder" },
   settings: { admin: "admin" },
   ownSessions: { member: "user" },
+  connectionDrops: { member: "user" },
   activity: { admin: "admin", builder: "builder" },
   chat: { user: "user" },
   globalChat: { user: "user" },

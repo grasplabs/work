@@ -138,6 +138,8 @@ const parts: Record<string, () => Promise<unknown>> = {
     await import("@grasp-os/ui/components/progress"),
   "components/prompt-input": async () =>
     await import("@grasp-os/ui/components/prompt-input"),
+  "components/prompt-input-heard": async () =>
+    await import("@grasp-os/ui/components/prompt-input-heard"),
   "components/questionnaire": async () =>
     await import("@grasp-os/ui/components/questionnaire"),
   "components/radio-group": async () =>

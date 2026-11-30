@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatTurnPurpose } from "../src/model-spend.ts";
-import { chatOf, codeStep, model, pausedReply, says } from "./agent-chat.ts";
+import {
+  chatObjectOf,
+  chatOf,
+  codeStep,
+  model,
+  pausedReply,
+  says,
+} from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -158,7 +165,7 @@ describe("a chat turn's record", () => {
         },
         { timeout: 10_000 }
       );
-      await stub.cancel(chat.id, userId);
+      await chatObjectOf(stub, chat.id).cancel(userId);
       await expect(answer).resolves.toMatchObject({ outcome: "cancelled" });
     } finally {
       held.release();

@@ -119,7 +119,9 @@ export const AddChat = ({
   const inIt = new Set(filed.map(({ id }) => id));
   const readMine = async (): Promise<void> => {
     const listed = await listing.run(
-      async (session) => await session.chats.list()
+      async (session) => await session.chats.list(),
+      undefined,
+      { repeatable: true }
     );
     setMine(listed ?? []);
   };

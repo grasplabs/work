@@ -6,7 +6,6 @@ import {
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
-import { startDueAgentWakes } from "./agent-wakes.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
@@ -43,6 +42,7 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
+import { eraseDeletedDrafts } from "./workflow-resources.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { pumpConnectorEvents } from "./workflows/connector-events.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
@@ -158,12 +158,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     name: "platform.updates",
     period: "minute",
     run: recordPlatformUpdate,
-  },
-  // The agents' wake-ups that are due (src/agent-wakes.ts).
-  {
-    name: "agents.wakes",
-    period: "minute",
-    run: startDueAgentWakes,
   },
   // Independent schedule triggers' due occurrences
   // (src/workflows/schedule-triggers.ts).
@@ -295,6 +289,13 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     name: "workflows.candidate_runs",
     period: "quarterHour",
     run: sweepCandidateRuns,
+  },
+  // The drafts of deleted workflows whose erasure at their deletion
+  // failed, erased in their objects (src/workflow-resources.ts).
+  {
+    name: "workflows.draft_erasures",
+    period: "quarterHour",
+    run: eraseDeletedDrafts,
   },
   // Its grace counts from real time, not the slot's.
   {

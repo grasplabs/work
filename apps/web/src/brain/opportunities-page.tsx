@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type {
   Opportunity,
   OpportunityBasis,
@@ -32,6 +31,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDecimal, formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -65,7 +65,7 @@ const acting = async (
     });
     return undefined;
   } catch (error) {
-    return failureText(error);
+    return changeFailureText(error);
   }
 };
 
@@ -358,6 +358,13 @@ const OpportunityCard = ({
               {
                 label: t`Cases a week`,
                 value: figure(opportunity.casesPerWeek),
+                // Sized from people's own counts: the range from a quiet week to a busy one.
+                ...(opportunity.casesRange === null ||
+                opportunity.casesRange === undefined
+                  ? {}
+                  : {
+                      change: t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
+                    }),
               },
             ]}
           />

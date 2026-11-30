@@ -14,20 +14,20 @@ import type {
   Authority,
   Permission,
   PermissionObject,
+  WorkContext,
 } from "@grasp-os/shared/permissions";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { authorize, grantedPermissions } from "./permissions.ts";
-import { isRestricted } from "./restricted.ts";
-import type { WorkContext } from "./restricted.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { requireToolClassOn } from "./tool-classes.ts";
 import {
   requireAudienceOfGrant,
   ungrantedConnection,
 } from "./ungranted-reads.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 import { stampedMail } from "./workflows/mail-stamps.ts";
 import type { StampingRun } from "./workflows/mail-stamps.ts";
 
@@ -84,8 +84,8 @@ export interface CallGrant {
 
 /**
  * The capability for one call already allowed (`signedCall`, or with no
- * grant `signedUngrantedCall`): its context's restricted mode, its class on for
- * the person, then signed.
+ * grant `signedUngrantedCall`): its context checked, its class on for the
+ * person, then signed.
  */
 const capabilityFor = async (
   env: Env,
@@ -107,7 +107,7 @@ const capabilityFor = async (
 ) => {
   // The context is checked first: a call from a chat or App that isn't
   // there is refused as that, whatever its class.
-  const restricted = await isRestricted(env, authority, context);
+  await requireWorkContext(env, authority, context);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect (tool-classes.ts).
   const classed = await requireToolClassOn(
@@ -128,7 +128,6 @@ const capabilityFor = async (
     authority,
     {
       ...scope,
-      restricted,
       readOnly,
       unattended,
       sensitive,
@@ -161,9 +160,8 @@ const capabilityFor = async (
 /**
  * Checks the permission of an App or agent working in `context` for one
  * call, then signs the capability connect needs for exactly this call,
- * saying whether `context` is in restricted mode (connect then holds its
- * side effects for the person), whether the call may only read, and the
- * permission and context to check again should connect hold it for them.
+ * saying whether the call may only read, and the permission and context
+ * to check again should connect hold it for them.
  * `decision` is what a person decided of a call waiting for them: a held
  * action confirmed, or a call of unknown outcome resolved, only ever
  * signed through `reauthorizedCapability` (decided-calls.ts).
@@ -533,8 +531,8 @@ export const connectionGrantOf =
 /**
  * The env for one authority working in `context`, built from the
  * permission records as they are now, every stub acting for
- * `authority.onBehalfOf` and keeping its restricted mode in `context`:
- * a stub for each connection it was granted, and nothing else.
+ * `authority.onBehalfOf` and working in `context`: a stub for each
+ * connection it was granted, and nothing else.
  * Throws `permission.person_inactive` when that person has left.
  */
 export const bindingsFor = async (

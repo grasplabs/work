@@ -1,4 +1,3 @@
-import { agentAppOf } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
   companyToolClassSchema,
@@ -23,11 +22,8 @@ import { and, eq, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { requireAgentHasApp } from "./agent-app-gate.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { organizationId } from "./auth/membership-sql.ts";
 import {
-  agentToolClasses,
   appPointers,
   appToolClasses,
   sharedMailboxPointers,
@@ -352,43 +348,6 @@ export const takesIn = async (
 };
 
 /**
- * Refuses `toolClass` with `connect.class_off` for a person the acting
- * agent doesn't have it for (agent-reach.ts). Asked after the company's
- * setting and the app's, so an agent only narrows them. The
- * organization's own agent has every class as the company has it; any
- * other agent without a row for the class too, and one whose row can't
- * be read has it for nobody.
- */
-const requireAgentHasClass = async (
-  env: Env,
-  authority: Authority,
-  toolClass: CompanyToolClass
-): Promise<void> => {
-  if (
-    authority.subject.type !== "agent" ||
-    authority.subject.agentId === organizationId
-  ) {
-    return;
-  }
-  const row = await drizzle(env.DB)
-    .select({ who: agentToolClasses.who, teams: agentToolClasses.teams })
-    .from(agentToolClasses)
-    .where(
-      and(
-        eq(agentToolClasses.agentId, authority.subject.agentId),
-        eq(agentToolClasses.toolClass, toolClass)
-      )
-    )
-    .get();
-  if (row === undefined || row.who === "asClass") {
-    return;
-  }
-  if (!(await takesIn(env, audienceOf(row) ?? off, authority.onBehalfOf))) {
-    throw connectErrors.create("connect.class_off");
-  }
-};
-
-/**
  * What core signs into the capability of a call it let through: for a read
  * in a company app pointed at within some resources, those resources; for
  * a company app's tool, the class it let the call through as.
@@ -479,8 +438,7 @@ const offeredClassOf = (
  * neither the company's class switches nor a pointer is asked, so a
  * connection made and allowed works for those it is open to. Bounded
  * still by what connect offers (`offeredClassOf`), by a turn nobody was
- * there for never reaching others, and by an agent of the company's own
- * narrowing its classes (`requireAgentHasClass`). A pointer an admin set
+ * there for never reaching others. A pointer an admin set
  * at the app before (app-pointers.ts) still narrows its reads, to whom
  * and to what it names (`connect.app_reads_limited`): never widened by
  * this.
@@ -494,7 +452,6 @@ const requireComposioToolOn = async (
 ): Promise<ClassedCall> => {
   const toolClass = offeredClassOf(owner, action);
   requireOfferedUnattended(toolClass, unattended);
-  await requireAgentHasClass(env, authority, toolClass);
   if (toolClass !== "read-company") {
     return { toolClass };
   }
@@ -529,7 +486,6 @@ const requireAppClassOn = async (
   const toolClass = offeredClassOf(owner, action);
   requireOfferedUnattended(toolClass, unattended);
   if (toolClass === "read-company") {
-    await requireAgentHasClass(env, authority, toolClass);
     const pointer = await appPointerFor(env, owner.id, authority.onBehalfOf);
     if (pointer === undefined) {
       throw connectErrors.create("connect.app_not_pointed");
@@ -542,7 +498,6 @@ const requireAppClassOn = async (
   if (!(await takesIn(env, audience, authority.onBehalfOf))) {
     throw connectErrors.create("connect.class_off");
   }
-  await requireAgentHasClass(env, authority, toolClass);
   return { toolClass };
 };
 
@@ -611,13 +566,6 @@ const requireToolClassOf = async (
   action: string,
   unattended: boolean
 ): Promise<ClassedCall> => {
-  // The agent's own apps first: one it doesn't have takes no call,
-  // whatever its classes (agent-app-access.ts).
-  await requireAgentHasApp(
-    env,
-    authority,
-    agentAppOf(owner.source, owner.provider)
-  );
   if (owner.source === "composio") {
     return await requireComposioToolOn(
       env,
@@ -652,14 +600,6 @@ const requireToolClassOf = async (
     !(await takesIn(env, narrowed, authority.onBehalfOf))
   ) {
     throw connectErrors.create("connect.class_off");
-  }
-  // An agent narrows both the class the company checked the call as (a
-  // mailbox tool's mailbox is its person's own, `inMailbox`) and the
-  // tool's own class, which its app narrows: off for either is off.
-  const checked = inMailbox(owner.provider, action, toolClass);
-  await requireAgentHasClass(env, authority, checked);
-  if (checked !== toolClass) {
-    await requireAgentHasClass(env, authority, toolClass);
   }
   return {};
 };
@@ -704,7 +644,6 @@ const gateRefusals: ReadonlySet<string> = new Set([
   "connect.class_unknown",
   "connect.app_not_pointed",
   "connect.app_reads_limited",
-  "connect.agent_app_off",
 ]);
 
 /** A tool of a connection, as `toolsClassedOn` names it. */

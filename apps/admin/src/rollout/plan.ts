@@ -7,6 +7,11 @@
  * - **Order.** A rollout takes its organizations by size, smallest first,
  *   then by id, the `late` ones last. Running rollouts take turns, one
  *   admission each, the one with fewest out first.
+ * - **Windows.** An organization with a maintenance window starts a run
+ *   only while it's open (`isAdmissible`, src/rollout/windows.ts), unless
+ *   staff let its release deploy outside it. Until then it's passed over:
+ *   the rest go on, it never fails or counts toward a halt, and its
+ *   rollout is done only once it took the release in its window.
  * - **Slots.** At most `maxInFlight` runs are out across the fleet, every
  *   channel and every kind of deploy together, as they share one deployer
  *   token. A rollout has at most 1 + its done count out (slow start): its
@@ -14,9 +19,11 @@
  *   few before many deploy at once.
  * - **Budget.** One more starts only while Cloudflare's last count of the
  *   token's requests left is at least `budgetReserve` plus `callsPerRun`
- *   for each run out, the one it starts included; none while a 429
- *   blocks the token. A count it doesn't have (none yet, or its window
- *   reset since) is a fresh window's `windowRequests`.
+ *   for each run out, the one it starts included, and covers
+ *   `mostCallsPerRun` for each, so the fleet's runs never spend more than
+ *   is left; none while a 429 blocks the token. A count it doesn't have
+ *   (none yet, or its window reset since) is a fresh window's
+ *   `windowRequests`.
  * - **Halt.** A running rollout halts once `failuresToHalt` organizations
  *   failed on it since it started or was last resumed (resuming clears
  *   its failures), counting only organizations that still follow its
@@ -37,14 +44,18 @@ import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
+import { isWindowOpen } from "./windows.ts";
+import type { MaintenanceWindow } from "./windows.ts";
 
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
   /**
-   * Runs out at once across the fleet: as many as a fresh window covers
-   * beyond the reserve, at `callsPerRun` each. Each organization's run
-   * writes the API's `Ratelimit` count to `api_budget` as each step ends
-   * (src/rollout/api-budget.ts), and the pass admits by it (`budgetRoom`).
+   * Runs out at once across the fleet: fewer than a fresh window covers
+   * (19 at `mostCallsPerRun` each), so a full window leaves the slots to
+   * bind. Each organization's run writes the API's `Ratelimit` count to
+   * `api_budget` as each step ends (src/rollout/api-budget.ts), and the
+   * pass admits by it (`budgetRoom`), so the budget binds as runs spend
+   * the window down.
    */
   maxInFlight: 16,
   /**
@@ -63,23 +74,23 @@ export const rolloutLimits = {
   /** Requests of the token's window kept back for staff pages, drift reads and provisioning. */
   budgetReserve: 200,
   /**
-   * The most requests one organization's run makes, each answered the
-   * first time: a run 34, and a run that restores 62, counted from the
-   * code (src/hosting/operation.ts). Its steps: `snapshot` 6 (each of the
-   * release's 2 databases found, its migrations read, a bookmark taken),
-   * `migrate` 7 (each found, read and migrated in one query, the models
-   * bucket listed), `install` 21 (each Worker's script read, read again
-   * past a new Durable Object migration, its settings read, uploaded,
-   * read back and its settings read again: 6 each; core's static files in
-   * a session and 8 requests of up to 8 MiB for its frontend whole, about
-   * 70 MB); the rest none. The restore 28: `snapshot` 4 and `migrate` 5,
-   * nothing to bookmark or migrate, both Workers 5 each (it never goes
-   * back past a Durable Object migration), the static files again 9. A
-   * database or bucket a release adds makes 2 more, a model file changed
-   * 1, and so does each retry and each read back that lags. 16 runs out
-   * at once make at most 992 of a fresh window's 1,000 beyond the reserve.
+   * The requests one organization's run is counted to make, the reserve
+   * kept: 20 as measured on staging (792 calls over its first 40 runs, 28
+   * and 29 November 2026, 2 retried installs among them, none restored),
+   * and a quarter more for a retry or a read back that lags.
    */
-  callsPerRun: 62,
+  callsPerRun: 25,
+  /**
+   * The most requests one organization's run makes, each answered the
+   * first time, counted from the code (src/hosting/operation.ts): 34 for
+   * the run (`snapshot` 6, `migrate` 7, `install` 21), and 28 more for a
+   * restore (`snapshot` 4, `migrate` 5, both Workers 5 each, the static
+   * files 9). Every run out may make that many, into the reserve but
+   * never past what's left, so the fleet never brings a 429 on itself;
+   * more only by a retry, or a database, bucket or model file a release
+   * adds (2, 2 and 1).
+   */
+  mostCallsPerRun: 62,
 } as const;
 
 /**
@@ -98,6 +109,10 @@ export interface Organization extends ClientFacts {
    * none), ended in a platform fault in a row right before its last.
    */
   platformFaults: number;
+  /** When it takes deploys; null for any time. */
+  window: MaintenanceWindow | null;
+  /** The one release staff let deploy outside its window; null for none. */
+  outsideWindowReleaseId: string | null;
 }
 
 /**
@@ -138,7 +153,7 @@ export interface PassFacts {
 
 /** One rollout's organizations, counted. */
 export interface RolloutCounts {
-  /** Organizations following its channel that run its release. */
+  /** Organizations following its channel that run its release, none by a deploy of it that failed or of its own still out: probed healthy. */
   done: number;
   /** Organizations that failed on it since it started or was resumed, platform faults aside. */
   failed: number;
@@ -189,15 +204,19 @@ export const isPlatformFault = (code: string | null): boolean =>
     code.startsWith(rateLimitedPrefix));
 
 /**
- * Whether `organization` may start a run at `now`. Always, today: the
- * one place a time an organization takes deploys in (a maintenance
- * window) would say otherwise. One that may not is passed over until it
- * may, never failed, and holds up no one.
+ * Whether `organization` may start a run to `releaseId` at `now`: at any
+ * time without a maintenance window, else while it's open, or when staff
+ * let that release deploy outside it. One that may not is passed over
+ * until it may, never failed, and holds up no one.
  */
 export const isAdmissible = (
-  _organization: Organization,
-  _now: Date
-): boolean => true;
+  organization: Pick<Organization, "window" | "outsideWindowReleaseId">,
+  releaseId: string | null,
+  now: Date
+): boolean =>
+  organization.window === null ||
+  (releaseId !== null && organization.outsideWindowReleaseId === releaseId) ||
+  isWindowOpen(organization.window, now);
 
 /** Whether `organization` follows `channel`: on it, and not pinned. */
 const follows = (organization: Organization, channel: Channel): boolean =>
@@ -238,10 +257,18 @@ export const countsOf = (
     const { deploy } = organization;
     if (follows(organization, rollout.channel)) {
       following += 1;
-      // On the release, and not because a deploy of it failed part way.
+      // On the release, and not because a deploy of it failed part way,
+      // nor by this rollout's deploy still out (uploaded, its probe not
+      // passed yet): slow start counts one done once it's probed healthy.
       const failedOnRelease =
         deploy?.status === "failed" && deploy.releaseId === rollout.releaseId;
-      if (organization.running === rollout.releaseId && !failedOnRelease) {
+      const probing =
+        deploy?.rolloutId === rollout.id && deploy.status === "deploying";
+      if (
+        organization.running === rollout.releaseId &&
+        !failedOnRelease &&
+        !probing
+      ) {
         done += 1;
       }
     }
@@ -278,15 +305,13 @@ const byOrder = (a: Organization, b: Organization): number =>
   Number(a.group === "late") - Number(b.group === "late") || bySize(a, b);
 
 /**
- * Whether `organization` waits for a deploy and may start one in this
- * pass, at `now`: one whose last deploy failed for the platform's fault
- * is tried again.
+ * Whether `organization` waits for a deploy, its window aside: one whose
+ * last deploy failed for the platform's fault is tried again.
  */
-const isWaiting = (
+const isDueOutside = (
   organization: Organization,
   releases: ChannelReleases,
-  skip: ReadonlySet<string>,
-  now: Date
+  skip: ReadonlySet<string>
 ): boolean => {
   const state = stateOf(organization, releases);
   return (
@@ -294,17 +319,46 @@ const isWaiting = (
     (state === "waiting" ||
       (state === "failed" &&
         isPlatformFault(organization.deploy?.error ?? null) &&
-        !isSetAside(organization))) &&
-    isAdmissible(organization, now)
+        !isSetAside(organization)))
   );
 };
 
 /**
- * `rollout`'s organizations to start at `now`, in order: those following
- * its channel that run another release, none of their runs out, and that
- * didn't fail on it themselves.
+ * Whether `organization` waits for a deploy and may start one in this
+ * pass, at `now`: due (`isDueOutside`), and its window lets it.
  */
-const queueOf = (
+const isWaiting = (
+  organization: Organization,
+  releases: ChannelReleases,
+  skip: ReadonlySet<string>,
+  now: Date
+): boolean =>
+  isDueOutside(organization, releases, skip) &&
+  isAdmissible(organization, targetOf(organization, releases), now);
+
+/**
+ * Whether `rollout` takes `organization`, its window aside: it follows
+ * its channel and runs another release, none of its runs out, and it
+ * didn't fail on it itself (one that failed for another rollout is tried
+ * again).
+ */
+const inQueue = (
+  organization: Organization,
+  rollout: Rollout,
+  skip: ReadonlySet<string>
+): boolean =>
+  follows(organization, rollout.channel) &&
+  organization.running !== rollout.releaseId &&
+  organization.deploy?.status !== "deploying" &&
+  !failedOn(organization, rollout) &&
+  !isSetAside(organization) &&
+  !skip.has(organization.id);
+
+/**
+ * `rollout`'s organizations to start at `now`, in order: those it takes
+ * (`inQueue`) whose window lets them.
+ */
+export const queueOf = (
   rollout: Rollout,
   organizations: readonly Organization[],
   skip: ReadonlySet<string>,
@@ -313,13 +367,8 @@ const queueOf = (
   organizations
     .filter(
       (organization) =>
-        follows(organization, rollout.channel) &&
-        organization.running !== rollout.releaseId &&
-        organization.deploy?.status !== "deploying" &&
-        !failedOn(organization, rollout) &&
-        !isSetAside(organization) &&
-        !skip.has(organization.id) &&
-        isAdmissible(organization, now)
+        inQueue(organization, rollout, skip) &&
+        isAdmissible(organization, rollout.releaseId, now)
     )
     .toSorted(byOrder);
 
@@ -338,28 +387,110 @@ const isOutsideRollouts = (
   organization.running === targetOf(organization, releases) ||
   current.get(organization.channel)?.status === "done";
 
+/** Each channel's current rollout, as `rollouts` lists them. */
+export const currentOf = (
+  rollouts: readonly Rollout[]
+): Map<Channel, Rollout> =>
+  new Map(rollouts.map((rollout) => [rollout.channel, rollout]));
+
 /**
- * How many more runs the budget lets start beside `inFlight`: as many as
- * its requests left cover beyond the reserve, every run out counted, and
- * a fresh window's while it's unknown, so calls bound every start, never
- * the slots alone.
+ * The release the pass starts a run of for `organization` once its window
+ * and a slot let it: its running rollout's when that takes it, else its
+ * target when it waits outside any rollout; null when no pass starts one.
+ */
+const dueRelease = (
+  organization: Organization,
+  releases: ChannelReleases,
+  current: ReadonlyMap<Channel, Rollout>
+): string | null => {
+  const none = new Set<string>();
+  const rollout = current.get(organization.channel);
+  if (rollout?.status === "running" && inQueue(organization, rollout, none)) {
+    return rollout.releaseId;
+  }
+  return isDueOutside(organization, releases, none) &&
+    isOutsideRollouts(organization, releases, current)
+    ? targetOf(organization, releases)
+    : null;
+};
+
+/**
+ * Where an organization stands for the pass at a moment: the one
+ * classification the status rows and their counts read, built from the
+ * pass's own predicates, so a row never says what the pass won't do.
+ * - `deploying`: a run of it is out.
+ * - `waiting`: the pass starts it once a slot lets it.
+ * - `window`: the pass would, but its maintenance window is closed.
+ * - `held`: it waits, but no pass starts it now: its channel's rollout is
+ *   halted (or it has none yet). A platform fault's retry waits here too.
+ * - `failed`: its deploy of its target failed for the release, and the
+ *   pass leaves it to staff.
+ * - `set_aside`: after platform faults, until staff resume or retry it.
+ * - `up_to_date`, `no_release`: nothing to do.
+ */
+export type Standing =
+  | "deploying"
+  | "waiting"
+  | "window"
+  | "held"
+  | "failed"
+  | "set_aside"
+  | "up_to_date"
+  | "no_release";
+
+/** Where `organization` stands for the pass at `now`, its channels' rollouts `current` (`Standing`). */
+export const standingOf = (
+  organization: Organization,
+  releases: ChannelReleases,
+  current: ReadonlyMap<Channel, Rollout>,
+  now: Date
+): Standing => {
+  const state = stateOf(organization, releases);
+  if (
+    state === "deploying" ||
+    state === "no_release" ||
+    state === "up_to_date"
+  ) {
+    return state;
+  }
+  const due = dueRelease(organization, releases, current);
+  if (due !== null) {
+    return isAdmissible(organization, due, now) ? "waiting" : "window";
+  }
+  if (isSetAside(organization)) {
+    return "set_aside";
+  }
+  // A platform fault is never the release's: it waits for the pass, held
+  // with the rest of its halted rollout, not for staff.
+  return state === "failed" &&
+    !isPlatformFault(organization.deploy?.error ?? null)
+    ? "failed"
+    : "held";
+};
+
+/**
+ * How many more runs the budget lets start beside `inFlight`, every run
+ * out counted, the ones it starts included: as many as its requests left
+ * cover beyond the reserve at `callsPerRun` each, and cover at all at
+ * `mostCallsPerRun` each; a fresh window's while it's unknown, so calls
+ * bound every start, never the slots alone.
  */
 const budgetRoom = (budget: Budget, inFlight: number): number => {
-  const { windowRequests, budgetReserve, callsPerRun } = rolloutLimits;
+  const { windowRequests, budgetReserve, callsPerRun, mostCallsPerRun } =
+    rolloutLimits;
   const remaining = budget.remaining ?? windowRequests;
-  return Math.max(
-    0,
-    Math.floor((remaining - budgetReserve) / callsPerRun) - inFlight
+  const runs = Math.min(
+    Math.floor((remaining - budgetReserve) / callsPerRun),
+    Math.floor(remaining / mostCallsPerRun)
   );
+  return Math.max(0, runs - inFlight);
 };
 
 /** What one pass does with `facts` (`PassPlan`). */
 export const planPass = (facts: PassFacts): PassPlan => {
   const { organizations, releases, budget, now } = facts;
   const skip = facts.skip ?? new Set<string>();
-  const current = new Map(
-    facts.rollouts.map((rollout) => [rollout.channel, rollout])
-  );
+  const current = currentOf(facts.rollouts);
   const counts = new Map<string, RolloutCounts>();
   const halt: string[] = [];
   const done: string[] = [];

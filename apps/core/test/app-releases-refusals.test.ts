@@ -14,7 +14,6 @@ import {
 import { deleteStore, openStore } from "../src/data-stores.ts";
 import { filesOf } from "../src/drafts.ts";
 import { buildAppCode } from "../src/pages.ts";
-import { rollback } from "../src/publish.ts";
 import {
   changesOf,
   definitionOf,
@@ -36,6 +35,7 @@ import {
 } from "./app-releases-harness.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, failure, person, seal, sweptAway } from "./sealed-apps.ts";
 
 // Sealing an App's release (spec 8, 16) through the real compiler, Loader
@@ -182,7 +182,7 @@ JSON.stringify = (value, ...rest) => {
 
   it("binds its own App's store alone: another App's seal, by a builder of both, never reaches it", async () => {
     const first = await appWith(notesFiles());
-    await rollback(env, appKind, first.owner, first.app, 1);
+    await makeLive(env, first.owner, first.app, 1);
     const second = await appWith(withTable("beta"), "Beta", first.owner);
     const sealed = await seal(second);
     const opened = await openStore(env, first.store);
@@ -218,7 +218,7 @@ JSON.stringify = (value, ...rest) => {
   it("keeps its store from being deleted while any release kept binds it, and lets it go once retention removed them", async () => {
     const fixture = await appWith(notesFiles());
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     const current = await failure(async () => {
       await deleteStore(env, fixture.owner, fixture.store);
     });
@@ -236,7 +236,7 @@ JSON.stringify = (value, ...rest) => {
       })
     );
     await seal(fixture, 2);
-    await rollback(env, appKind, fixture.owner, fixture.app, 2);
+    await makeLive(env, fixture.owner, fixture.app, 2);
     const retained = await failure(async () => {
       await deleteStore(env, fixture.owner, fixture.store);
     });

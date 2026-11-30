@@ -62,7 +62,7 @@ export interface DraftCheck {
 /**
  * One checkpoint of a draft (`DraftsApi.checkpoints`): the draft as one
  * agent turn left it, as one person's edit left it, or as a restore,
- * discard, publish or roll back made it. The newest follows its turn's
+ * discard or publish made it. The newest follows its turn's
  * writes while the turn runs, then never changes; it is restored only as
  * a new one.
  */
@@ -75,8 +75,12 @@ export interface DraftCheckpoint {
   base: number | null;
   /** The SHA-256 of what it holds: two checkpoints alike hold the same. */
   contentHash: string;
-  /** Who wrote it: the person, themselves or through their chat's agent. */
-  personId: string;
+  /**
+   * Who wrote it: the person, themselves or through their chat's agent.
+   * Null for Grasp's own, following a version made live by a release
+   * before, which didn't say by whom.
+   */
+  personId: string | null;
   /** The chat whose agent wrote it; null for a person's own edit or restore. */
   chatId: string | null;
   /**
@@ -92,12 +96,12 @@ export interface DraftCheckpoint {
   touched: string[];
   /**
    * How many paths it changes over its base: none for the draft as a
-   * publish or roll back left it, the version it is over.
+   * publish left it, the version it is over.
    */
   changes: number;
 }
 
-/** A version a publish or roll back made live (`DraftsApi.publish`). */
+/** A version a publish made live (`DraftsApi.publish`). */
 export interface LiveVersion {
   subject: Subject;
   version: number;
@@ -194,7 +198,7 @@ export type Version = AppVersion | WorkflowResourceVersion;
 
 /**
  * The versions of Apps and workflows (`versions`), for their builders:
- * list and compare them, and roll back to one.
+ * list and compare them, and restore one as the draft.
  */
 export interface VersionsApi {
   /** The subject's versions, newest first, a page at a time. */
@@ -205,19 +209,17 @@ export interface VersionsApi {
   /** How the files of version `to` differ from those of `from`, by path. */
   diff: (subject: Subject, from: number, to: number) => Promise<FileDiff[]>;
   /**
-   * Makes `version` live again, to roll back to it. The draft moves onto
-   * it, its unpublished changes discarded, only over `revision`, the
-   * draft's revision the person read (`draft.conflict` once it moved, or
-   * when it has changes and none was given); and only over `expected`,
-   * when given, the version they saw live. A workflow's triggers start it
-   * from then on.
+   * Makes `version` the draft again, a forward restore: a new checkpoint
+   * whose content is the version's, over what is live now, only over
+   * `revision`, the draft's revision the person read (`draft.conflict`
+   * once it moved). Nothing live changes until it is published, which
+   * makes that content live as a new version. For builders.
    */
-  rollback: (
+  restore: (
     subject: Subject,
     version: number,
-    revision?: number,
-    expected?: number | null
-  ) => Promise<LiveVersion>;
+    revision: number
+  ) => Promise<DraftCheckpoint>;
 }
 
 /** Why a call to a draft or a version was refused. */
@@ -227,4 +229,6 @@ export const draftErrors = defineErrorFamily({
     "Someone else changed the draft at the same time. Read it again and retry.",
   "draft.empty": "The draft has no changes to publish.",
   "draft.checkpoint_not_found": "The draft has no such checkpoint.",
+  "draft.unavailable":
+    "The draft can't be reached for a moment while Grasp updates. Try again.",
 });

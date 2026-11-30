@@ -140,6 +140,9 @@ const interviewOf = (
       startedAt: started ? Date.parse(interview.startedAt ?? "") : null,
       confirmed: interview.confirmed,
       ...(interview.rating === null ? {} : { rating: interview.rating }),
+      ...((interview.feedback ?? null) === null
+        ? {}
+        : { feedback: interview.feedback ?? "" }),
     },
     version: 0,
     updated: interview.updatedAt,
@@ -280,6 +283,7 @@ export const staffSnapshotOf = (
               id: team.id,
               name: team.name,
               lead: team.lead,
+              ...(team.coLeads === undefined ? {} : { coLeads: team.coLeads }),
               does: team.does,
               off: team.off,
             })),

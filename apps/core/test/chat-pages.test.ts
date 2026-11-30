@@ -1,12 +1,12 @@
 import { chatHistoryPage } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { model, says } from "./agent-chat.ts";
+import { model, says, storedInChat } from "./agent-chat.ts";
+import type { StoredMessage } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -48,8 +48,8 @@ const noModel = {
 
 /**
  * Keeps `turns` questions in `someone`'s chat, each answered after
- * `steps` steps (a code step and its result), as its object stores
- * them: a long chat with nothing to ask a model for.
+ * `steps` steps (a code step and its result), as its objects store them
+ * (`storedInChat`): a long chat with nothing to ask a model for.
  */
 const kept = async (
   someone: Person,
@@ -57,24 +57,17 @@ const kept = async (
   turns: number,
   { steps = 0, from = 1 }: { steps?: number; from?: number } = {}
 ) => {
-  await runInDurableObject(objectOf(someone), (_instance, state) => {
-    const insert = (message: object) => {
-      state.storage.sql.exec(
-        "INSERT INTO chat_messages (chat_id, message, created_at) VALUES (?, ?, ?)",
-        chatId,
-        JSON.stringify(message),
-        Date.now()
-      );
-    };
-    for (let turn = from; turn < from + turns; turn += 1) {
-      insert({
-        role: "user",
-        content: [{ type: "text", text: `Question ${turn}` }],
-        timestamp: Date.now(),
-      });
-      for (let step = 0; step < steps; step += 1) {
-        const callId = `call-${turn}-${step}`;
-        insert({
+  const messages: StoredMessage[] = [];
+  for (let turn = from; turn < from + turns; turn += 1) {
+    messages.push({
+      role: "user",
+      content: [{ type: "text", text: `Question ${turn}` }],
+      timestamp: Date.now(),
+    });
+    for (let step = 0; step < steps; step += 1) {
+      const callId = `call-${turn}-${step}`;
+      messages.push(
+        {
           role: "assistant",
           content: [
             {
@@ -87,24 +80,30 @@ const kept = async (
           ...noModel,
           stopReason: "toolUse",
           timestamp: Date.now(),
-        });
-        insert({
+        },
+        {
           role: "toolResult",
           toolCallId: callId,
           toolName: "code",
           content: [{ type: "text", text: "1" }],
           isError: false,
           timestamp: Date.now(),
-        });
-      }
-      insert({
-        role: "assistant",
-        content: [{ type: "text", text: `Answer ${turn}` }],
-        ...noModel,
-        timestamp: Date.now(),
-      });
+        }
+      );
     }
-  });
+    messages.push({
+      role: "assistant",
+      content: [{ type: "text", text: `Answer ${turn}` }],
+      ...noModel,
+      timestamp: Date.now(),
+    });
+  }
+  await storedInChat(
+    objectOf(someone),
+    chatId,
+    someone.userId,
+    messages.map((message) => ({ message }))
+  );
 };
 
 /** Follows `chatId` from `after`, keeping each update. */
@@ -134,6 +133,32 @@ const said = (messages: readonly ChatMessage[]): string[] =>
       ? [message.text]
       : []
   );
+
+/** Words enough to make an answer about 1.5 MB, short of a row's 2 MB. */
+const filler = "x".repeat(1_500_000);
+
+/** `turns` questions, each with an answer of about 1.5 MB, `Answer <n> …`. */
+const largeTurns = (turns: number): StoredMessage[] =>
+  Array.from({ length: turns }, (_, at) => [
+    {
+      role: "user",
+      content: [{ type: "text", text: `Question ${at + 1}` }],
+      timestamp: Date.now(),
+    },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: `Answer ${at + 1} ${filler}` }],
+      ...noModel,
+      timestamp: Date.now(),
+    },
+  ]).flat();
+
+/** Which large answers (`largeTurns`) `messages` holds, by their first words. */
+const answersIn = (messages: readonly ChatMessage[]): string[] =>
+  said(messages).flatMap((text) => {
+    const words = /^Answer \d+/u.exec(text)?.[0];
+    return words === undefined ? [] : [words];
+  });
 
 /**
  * Reads `chatId` back to its first message from `first`, a page at a
@@ -328,12 +353,80 @@ describe("a long chat read newest page first", () => {
     });
   });
 
+  it("opens a backlog larger than a follow holds for its page in several frames, each message once and in order", async () => {
+    const someone = await person();
+    const chat = await startedChat(someone, "Long");
+    // Six answers of about 1.5 MB: more than a follow holds for its page
+    // (chats-rpc.ts `maxQueuedChat`) in one frame.
+    await storedInChat(
+      objectOf(someone),
+      chat.id,
+      someone.userId,
+      largeTurns(6).map((message) => ({ message }))
+    );
+
+    const followed = await follow(someone.api.chats, chat.id);
+    await vi.waitFor(
+      () => {
+        expect(answersIn(followed.messages())).toHaveLength(6);
+      },
+      { timeout: 30_000, interval: 100 }
+    );
+    const ids = followed.messages().map(({ id }) => id);
+
+    expect({
+      frames:
+        followed.updates.filter(({ messages }) => messages.length > 0).length >
+        1,
+      answers: answersIn(followed.messages()),
+      once: new Set(ids).size === ids.length,
+      inOrder: ids.every((id, at) => at === 0 || id > (ids[at - 1] ?? 0)),
+    }).toStrictEqual({
+      frames: true,
+      answers: [1, 2, 3, 4, 5, 6].map((n) => `Answer ${n}`),
+      once: true,
+      inOrder: true,
+    });
+  });
+
+  it("reads back a page of large answers within what one answer may carry, the rest on the pages before it", async () => {
+    const someone = await person();
+    const chat = await startedChat(someone, "Long");
+    // More than one answer of the object may carry (32 MiB), in turns
+    // fewer than a page's.
+    await storedInChat(
+      objectOf(someone),
+      chat.id,
+      someone.userId,
+      largeTurns(24).map((message) => ({ message }))
+    );
+    // Read to its end, so it opens on its newest page.
+    await someone.api.chats.markRead(chat.id);
+    const followed = await follow(someone.api.chats, chat.id);
+
+    const read = await readBack(
+      someone.api.chats,
+      chat.id,
+      followed.messages()
+    );
+
+    expect({
+      pages: read.length > 1,
+      answers: answersIn([...read.toReversed().flat(), ...followed.messages()]),
+    }).toStrictEqual({
+      pages: true,
+      answers: Array.from({ length: 24 }, (_, at) => `Answer ${at + 1}`),
+    });
+  });
+
   it("reads nothing of another chat before a message of its, nor past the chat's last", async () => {
     const ann = await person();
     const mine = await startedChat(ann, "Mine");
     const other = await startedChat(ann, "Other");
     await kept(ann, mine.id, 3);
-    await kept(ann, other.id, 3);
+    // Longer: each chat numbers its own messages, so the other's last
+    // names a place past all of this one's.
+    await kept(ann, other.id, 4);
     const elsewhere = await follow(ann.api.chats, other.id);
     const otherLast = elsewhere.messages().at(-1)?.id ?? 1;
     const mineOpened = await follow(ann.api.chats, mine.id);
@@ -356,34 +449,27 @@ describe("a long chat read newest page first", () => {
   it("says what each answered Build it made as it opens, however far back that Build it lies", async () => {
     const ann = await person();
     const chat = await startedChat(ann, "Built");
-    await runInDurableObject(objectOf(ann), (_instance, state) => {
-      const insert = (message: object, built: object | null) => {
-        state.storage.sql.exec(
-          "INSERT INTO chat_messages (chat_id, message, created_at, built) VALUES (?, ?, ?, ?)",
-          chat.id,
-          JSON.stringify(message),
-          Date.now(),
-          built === null ? null : JSON.stringify(built)
-        );
-      };
-      insert(
-        {
+    await storedInChat(objectOf(ann), chat.id, ann.userId, [
+      {
+        message: {
           role: "user",
           content: [{ type: "text", text: "Build it" }],
           timestamp: Date.now(),
         },
-        { plan: "plan-1", workflow: { id: "late-reminder", name: "Reminder" } }
-      );
-      insert(
-        {
+        built: {
+          plan: "plan-1",
+          workflow: { id: "late-reminder", name: "Reminder" },
+        },
+      },
+      {
+        message: {
           role: "assistant",
           content: [{ type: "text", text: "It didn't pass its test." }],
           ...noModel,
           timestamp: Date.now(),
         },
-        null
-      );
-    });
+      },
+    ]);
     // Then more than a page of other turns.
     await kept(ann, chat.id, 30);
     await ann.api.chats.markRead(chat.id);

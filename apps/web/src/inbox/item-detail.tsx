@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { WorkflowBindingTarget } from "@grasp-os/shared/workflow-resources";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
@@ -54,6 +53,7 @@ import {
   HeldWriteDetails,
   useShown,
 } from "../chat/held-writes.tsx";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { formatDate, formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -290,7 +290,7 @@ const answerThenRefresh = async ({
   try {
     await give();
   } catch (error) {
-    refused(failureText(error));
+    refused(changeFailureText(error));
     await refresh();
     landed();
     throw error;

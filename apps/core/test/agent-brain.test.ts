@@ -10,6 +10,7 @@ import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
@@ -307,14 +308,15 @@ const searchEventOf = async (
   stub: Parameters<typeof toolResults>[0],
   chatId: string
 ): Promise<AuditEvent> => {
-  const runs = await runInDurableObject(stub, (_object, state) =>
-    state.storage.sql
-      .exec<{ id: string }>(
-        "SELECT id FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'",
-        chatId
-      )
-      .toArray()
-      .map(({ id }) => id)
+  const runs = await runInDurableObject(
+    chatObjectOf(stub, chatId),
+    (_object, state) =>
+      state.storage.sql
+        .exec<{ id: string }>(
+          "SELECT id FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'"
+        )
+        .toArray()
+        .map(({ id }) => id)
   );
   return await vi.waitFor(
     async () => {
@@ -410,7 +412,7 @@ describe("the model's search of the brain", setUpTime, () => {
       everyone: found.includes(held.everyone),
       // The model's next request carries what it found.
       handed: second?.includes(held.memory),
-      marked: await stub.isChatPrivateRead(chat.id),
+      marked: await chatObjectOf(stub, chat.id).isPrivateRead(),
     }).toStrictEqual({
       beforeTheSearch: false,
       tool: "searchBrain",
@@ -480,12 +482,12 @@ describe("the model's search of the brain", setUpTime, () => {
       says("Seven.")
     );
     await ask("When can I drop the pallets off?");
-    const beforeTheSearch = await stub.isChatPrivateRead(chat.id);
+    const beforeTheSearch = await chatObjectOf(stub, chat.id).isPrivateRead();
     await ask("Look it up, please.");
 
     expect({
       beforeTheSearch,
-      afterIt: await stub.isChatPrivateRead(chat.id),
+      afterIt: await chatObjectOf(stub, chat.id).isPrivateRead(),
     }).toStrictEqual({ beforeTheSearch: false, afterIt: true });
   });
 
@@ -509,7 +511,7 @@ describe("the model's search of the brain", setUpTime, () => {
       memory: found.includes(held.memory),
       own: found.includes(held.own),
       everyone: found.includes(held.everyone),
-      marked: await stub.isChatPrivateRead(chat.id),
+      marked: await chatObjectOf(stub, chat.id).isPrivateRead(),
     }).toStrictEqual({
       memory: false,
       own: false,

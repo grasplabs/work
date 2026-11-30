@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { AgentsOff } from "./agents-off.tsx";
 import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
 import { PenFigure } from "./figure/pen-figure.tsx";
 import type { NewAgentWay } from "./new-agent-way.ts";
@@ -106,31 +107,34 @@ export const NewAgentStart = () => {
   return (
     // The question is the page's title, in the middle of the card; the
     // crumbs above say New agent already.
-    <div {...stylex.props(styles.middle)}>
-      <span {...stylex.props(styles.heading)}>
-        <Heading level={1} size="lg">
-          {t`How do you want to make it?`}
-        </Heading>
-        <Text color="muted">{t`You can change everything later.`}</Text>
-      </span>
-      <div {...stylex.props(styles.ways)}>
-        <Way
-          description={t`Write its name, its job and what it should know.`}
-          title={t`Set it up yourself`}
-          way="manual"
-        >
-          <AgentFigureAura ground="page" look={listener} />
-          <PenFigure />
-        </Way>
-        <Way
-          description={t`Grasp asks what it should do, one question at a time.`}
-          title={t`In a chat`}
-          way="chat"
-        >
-          <AgentFigureAura ground="page" look={listener} />
-          <AgentFigure look={listener} size="lg" state="listening" />
-        </Way>
+    <>
+      <AgentsOff />
+      <div {...stylex.props(styles.middle)}>
+        <span {...stylex.props(styles.heading)}>
+          <Heading level={1} size="lg">
+            {t`How do you want to make it?`}
+          </Heading>
+          <Text color="muted">{t`You can change everything later.`}</Text>
+        </span>
+        <div {...stylex.props(styles.ways)}>
+          <Way
+            description={t`Write its name, its job and what it should know.`}
+            title={t`Set it up yourself`}
+            way="manual"
+          >
+            <AgentFigureAura ground="page" look={listener} />
+            <PenFigure />
+          </Way>
+          <Way
+            description={t`Grasp asks what it should do, one question at a time.`}
+            title={t`In a chat`}
+            way="chat"
+          >
+            <AgentFigureAura ground="page" look={listener} />
+            <AgentFigure look={listener} size="lg" state="listening" />
+          </Way>
+        </div>
       </div>
-    </div>
+    </>
   );
 };

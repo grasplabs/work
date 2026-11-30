@@ -19,6 +19,7 @@ import { withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -55,7 +56,7 @@ type Person = Awaited<ReturnType<typeof personApi>>;
 const currentApp = async (builder: Person, files: TestSource) => {
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   return { app: id, version };
 };
 
@@ -82,7 +83,7 @@ const nextVersion = async (builder: Person, app: string) => {
   const { version } = await commitApp(builder.api, app, {
     "src/routes/index.tsx": notesPage.replace(">Add<", ">Add a note<"),
   });
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   return {
     version,
     api: apiOf(await loadRelease(env, appIdSchema.parse(app), version)),

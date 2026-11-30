@@ -646,7 +646,8 @@ describe("a native connector's call of unknown outcome", () => {
         idempotencyKey: "run-9:draft",
       });
     const recoverable = await pending();
-    // Its context has read restricted data since: its person must confirm.
+    // As a core a release behind signs it for a context in the retired
+    // restricted mode: its person must confirm.
     const restricted = await outcome(
       callAs(
         agentFor(connection.person.userId),

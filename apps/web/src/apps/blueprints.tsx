@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -16,6 +15,7 @@ import { CheckIcon, FloorPlanIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
 // Blueprints, as in the prototype (grasplabs/prototype
@@ -80,7 +80,9 @@ export const SaveAsBlueprint = ({
           {save.error === undefined || saved ? null : (
             <DialogBody>
               <Alert variant="destructive">
-                <AlertDescription>{failureText(save.error)}</AlertDescription>
+                <AlertDescription>
+                  {changeFailureText(save.error)}
+                </AlertDescription>
               </Alert>
             </DialogBody>
           )}

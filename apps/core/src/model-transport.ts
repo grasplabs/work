@@ -120,7 +120,8 @@ export interface RequestCache {
 export interface StreamOptions {
   /** The gateway's fetch around the route's: its checks, and what it notes. */
   fetch: FetchFunction;
-  maxTokens: number;
+  /** The answer's cap; none for pi's default, the model's maximum. */
+  maxTokens: number | undefined;
   reasoning: SimpleStreamOptions["reasoning"];
   signal: AbortSignal;
   /**

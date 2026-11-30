@@ -116,6 +116,20 @@ export const migratedStateDir = path.join(
 );
 
 /**
+ * The release the prebuilt stack runs, as main builds it to publish
+ * (release:build's `--out`, e2e/build.ts).
+ */
+export const releaseDir = path.join(root, "e2e/dist/release");
+
+/**
+ * Core as that release ships it, its modules at their names, with the
+ * Wrangler config that runs them without bundling (e2e/build.ts), as the
+ * prebuilt stack starts it (`CORE_WRANGLER_CONFIG`, playwright.config.ts).
+ */
+export const coreBundleDir = path.join(root, "e2e/dist/core");
+export const coreConfig = path.join(coreBundleDir, "wrangler.json");
+
+/**
  * Connect's Wrangler config for the stack, written before it starts
  * (e2e/connect-config.ts): connect's own, which sends the AI providers'
  * requests to the fake ones.

@@ -11,8 +11,13 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import { deploySecrets, MissingStoreSecretError } from "../deploy/context.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
+import { previewChange } from "./change-preview.ts";
+import type { ChangePreview } from "./change-preview.ts";
+import { changeSchema } from "./change.ts";
 import {
   channelSchema,
+  deployOutsideWindow,
+  outsideWindowSchema,
   pinClient,
   pinSchema,
   promoteRelease,
@@ -22,11 +27,14 @@ import {
   retryClient,
   retryClientSchema,
   setClientChannel,
+  setMaintenanceWindow,
+  windowSchema,
 } from "./channels.ts";
 import { driftOf } from "./drift.ts";
 import type { ClientDrift } from "./drift.ts";
 import { RolloutError } from "./errors.ts";
 import type { RolloutErrorCode } from "./errors.ts";
+import { moveEstimate } from "./progress.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import {
   checkRevocation,
@@ -103,6 +111,47 @@ export const setChannelFn = createServerFn({ method: "POST" })
         await setClientChannel(env, context.staff, data);
       })
   );
+
+export const setWindowFn = createServerFn({ method: "POST" })
+  .validator(windowSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await setMaintenanceWindow(env, context.staff, data);
+      })
+  );
+
+export const deployOutsideWindowFn = createServerFn({ method: "POST" })
+  .validator(outsideWindowSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await deployOutsideWindow(env, context.staff, data);
+      })
+  );
+
+/**
+ * What a change to Stable does, for the confirmation dialog before staff
+ * make it; null for an organization the admin doesn't have.
+ */
+export const previewChangeFn = createServerFn({ method: "GET" })
+  .validator(changeSchema)
+  .handler(async ({ data }): Promise<ChangePreview | null> => {
+    try {
+      const preview = await previewChange(adminDatabase(env.DB), data);
+      return data.action === "channel.promote"
+        ? {
+            ...preview,
+            estimate: await moveEstimate(env, data.channel, data.releaseId),
+          }
+        : preview;
+    } catch (error) {
+      if (error instanceof RolloutError) {
+        return null;
+      }
+      throw error;
+    }
+  });
 
 /**
  * A client's drift, read live from its account, with whether it runs the

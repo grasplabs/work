@@ -35,6 +35,7 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
   decideWorkflowStart,
@@ -67,8 +68,7 @@ import { startResourceRun } from "./workflows/resource-runs.ts";
 //   agent's grant, the person's role and the input as a start would
 //   (`decideWorkflowStart`), so a start that couldn't run is refused at
 //   once; confirming starts it through `startWorkflow` as the agent acting
-//   for the person, all of it read again as it is admitted, and a chat
-//   that read restricted data meanwhile starts a restricted run.
+//   for the person, all of it read again as it is admitted.
 // - A start held twice, or confirmed twice: one per chat and key, decided
 //   once, in the statement that decides it; the start it makes is keyed as
 //   the agent's (`chat:<chat>:<key>`), so a confirmation sent again is the
@@ -385,6 +385,10 @@ export const confirmHeldStart = async (
   if (argsHash !== row.inputHash) {
     throw workflowResourceErrors.create("workflow.start_held_changed");
   }
+  // Only the chat's agent works in it, as for a held App write or action:
+  // one held under any other agent, before chats ran as the platform's
+  // assistant alone, is refused (`permission.context_invalid`).
+  await requireWorkContext(env, chatAuthority(row), chatContext(row));
   const db = drizzle(env.DB);
   if (row.decision === null) {
     const [decided] = await auditedBatch(env, db, [

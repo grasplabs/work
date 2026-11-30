@@ -220,7 +220,7 @@ const typeRules: readonly {
   { action: "brain.memory", type: "action" },
   // Core handing a source over to the new Brain (GRA-1727): started, handed
   // over, refused, or skipped with why (a chat's noted question it may no
-  // longer keep: restricted, deleted, not a member, no text), by ids alone.
+  // longer keep: deleted, not a member, no text), by ids alone.
   { action: "brain.source", type: "action" },
   // A file uploaded straight into the Brain (core's brain-uploads.ts):
   // added, refused with why, failed, deleted or a delete failed, by IDs and
@@ -293,8 +293,9 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
-  // A chat or run whose context read restricted sources, and so is held to
-  // them, and a staff member signing in to the deployment.
+  // A chat or App that entered the retired restricted mode (GRA-1940):
+  // no longer recorded, but past records stay. And a staff member signing
+  // in to the deployment.
   { action: "context.restricted", type: "permission" },
   { action: "staff.session", type: "permission" },
   // A call of another App's function, by the calling App (`app.call`)
@@ -428,7 +429,7 @@ const typeRules: readonly {
   // A schedule stopped after its run kept failing to start.
   { action: "workflow.schedule", type: "action" },
   // The draft of an App or a workflow saved, restored or discarded, and a
-  // version of one published or rolled back to (core's drafts.ts and
+  // version of one published (core's drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },

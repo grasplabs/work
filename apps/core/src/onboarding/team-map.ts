@@ -2,9 +2,11 @@ import type {
   InterviewLocale,
   RosterPerson,
 } from "@grasp-os/shared/onboarding";
+import { companyNameOf } from "@grasp-os/shared/organization";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { signInConfig } from "../auth/config.ts";
 import { organizations } from "../db/core/schema.ts";
 import { modelSettings, modelForRole, models } from "../models.ts";
 import type { Took } from "./store.ts";
@@ -187,7 +189,8 @@ export const companyName = async (env: Env): Promise<string> => {
     .select({ name: organizations.name })
     .from(organizations)
     .limit(1);
-  return row?.name ?? "";
+  // Never the placeholder core made it with: the name its domain spells.
+  return companyNameOf(row?.name ?? "", signInConfig(env)?.domains ?? []) ?? "";
 };
 
 /**
@@ -210,7 +213,6 @@ export const drawTeamMap = async (
     system: mapSystem,
     input: promptOf(brief),
     schema: mapSchema,
-    maxTokens: 16_000,
   });
   count({
     purpose: "drawing",
@@ -234,11 +236,13 @@ export interface WorkToAsk {
 
 /**
  * Who in a team is asked about which piece of work: whoever the lead named
- * for a work, then the rest by each work's share, so every piece of work
- * is heard from several people. A person who does more than one is asked
- * about the one fewest others are asked about. Someone the lead did not
- * name is asked about work that people with their job do, when the lead
- * named any of them. Null when the team has no work on its map.
+ * for a work, by each work's share, so every piece of work is heard from
+ * several people. A person who does more than one is asked about the one
+ * fewest others are asked about. Someone the lead did not name is asked
+ * about work that people with their job do, when the lead named any of
+ * them; otherwise about work the company asked to hear more people about,
+ * or none, and Stephen asks them what they do. Null when the team has no
+ * work on its map.
  * `heard` says how many are asked about each piece already, when some are.
  */
 export const assignWork = (
@@ -275,11 +279,14 @@ export const assignWork = (
   for (const person of order) {
     const theirs = named(person.id);
     const likely = theirs.length > 0 ? [] : alike(person);
-    let pool = works;
-    if (theirs.length > 0) {
-      pool = theirs;
-    } else if (likely.length > 0) {
-      pool = likely;
+    // Neither named nor with the job of anyone named: nothing to go on, so none, and Stephen asks
+    // them what they do. Spread over the team's work by share, road planners were asked about the
+    // container tracker (a simulated run, 2026-11-29).
+    // Work the company asked to hear more people about is the one exception: asked about first.
+    const wanted = works.filter(({ id }) => (heard.get(id) ?? 0) < 0);
+    let pool = theirs.length > 0 ? theirs : likely;
+    if (pool.length === 0) {
+      pool = wanted;
     }
     // The least heard so far, weighed by how much of the team's time it takes.
     const [pick] = pool.toSorted(

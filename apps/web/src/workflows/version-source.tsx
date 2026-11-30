@@ -89,7 +89,12 @@ export const VersionSource = ({
   const show = async (): Promise<void> => {
     const files = await run(
       async (session) =>
-        await session.versions.files({ kind: "workflow", id: workflow }, chosen)
+        await session.versions.files(
+          { kind: "workflow", id: workflow },
+          chosen
+        ),
+      undefined,
+      { repeatable: true }
     );
     const text = files?.["workflow.json"];
     if (text !== undefined) {
@@ -100,7 +105,9 @@ export const VersionSource = ({
   const readSource = async (): Promise<void> => {
     const read = await run(
       async (session) =>
-        await session.workflowResources.source(workflow, chosen)
+        await session.workflowResources.source(workflow, chosen),
+      undefined,
+      { repeatable: true }
     );
     if (read !== undefined) {
       setSource({ version: chosen, files: read.files });

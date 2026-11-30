@@ -291,7 +291,9 @@ const useCompany = (): string | undefined => {
     void (async () => {
       try {
         const organization = await core.withSession(
-          async (session) => await session.organization.get()
+          async (session) => await session.organization.get(),
+          undefined,
+          { repeatable: true }
         );
         setCompany(organization.name);
       } catch {

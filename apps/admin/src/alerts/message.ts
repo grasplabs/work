@@ -63,7 +63,10 @@ export interface AlertCard {
   next: AlertWords[];
   fields: AlertField[];
   link: string | null;
-  tone: "failure" | "recovery" | "test";
+  /** A failure, its recovery, a change staff made to Stable, or a sample. */
+  tone: "failure" | "recovery" | "change" | "test";
+  /** How many more of its kind wait beyond its items, told by count (mail's bounded list); 0 for none. */
+  more: number;
 }
 
 /**
@@ -108,6 +111,14 @@ const subjectFor = (env: Env, subject: string): string =>
 const pathOf = (event: AlertEvent): string => {
   if ("clientId" in event) {
     return `/organizations/${encodeURIComponent(event.clientId)}/setup`;
+  }
+  if (event.kind === "alerts_off") {
+    return "/platform/maintenance";
+  }
+  if (event.kind === "stable_change") {
+    return event.change.action === "channel.promote"
+      ? "/platform"
+      : `/organizations/${encodeURIComponent(event.change.clientId)}/setup?tab=releases`;
   }
   return event.kind === "rollout_halted" || event.kind === "rollout_blocked"
     ? "/platform"
@@ -261,6 +272,13 @@ const deployWhy = (code: string): string =>
 /** What happens next, when nobody needs to act. */
 const nothingToDo = "Nobody needs to do anything.";
 
+/**
+ * What to do about a change to Stable nobody meant, one sentence for every
+ * kind of it, so changes told together share it once, however many.
+ */
+const stableUndo =
+  "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, change it back (Stable on the Platform page, an organization on its Setup page) and check who can sign in to the admin.";
+
 /** One alert's parts, before alerts of a kind are put together. */
 interface Parts {
   /** What happened, said of one, and of several. */
@@ -270,6 +288,82 @@ interface Parts {
   next: AlertWords;
   fields: AlertField[];
 }
+
+/** What the alert of a change to Stable says: who changed what, and what to do if nobody at Grasp meant it. */
+const stableChangeParts = (
+  event: Extract<AlertEvent, { kind: "stable_change" }>,
+  organization: AlertOrganization | null,
+  at: Date,
+  stage: string
+): Parts => {
+  const { change } = event;
+  const by = event.by === "system" ? "Grasp, by itself," : event.by;
+  const when = moment(at);
+  const { stable } = channelWords;
+  // One title for every change to Stable: changes waiting together go as
+  // one message, a line each.
+  const what = ["Stable changed", "Stable changed"] as const;
+  if (change.action === "channel.promote") {
+    const from =
+      change.fromReleaseId === null ? "" : ` from ${change.fromReleaseId}`;
+    return {
+      what,
+      about: change.releaseId,
+      line: say`${by} moved ${stable}${from} to ${change.releaseId} at ${when}. Its organizations take it a few at a time.`,
+      next: [stableUndo],
+      fields: [stageField(stage)],
+    };
+  }
+  const name = organization?.name ?? change.clientId;
+  const fields = [
+    { name: "Organization ID", value: change.clientId, code: true },
+    stageField(stage),
+  ];
+  const undo = stableUndo;
+  if (change.action === "client.pin") {
+    const line =
+      change.releaseId === null
+        ? say`${by} unpinned ${name}, on ${stable}, at ${when}: it takes ${stable}'s release again.`
+        : say`${by} pinned ${name}, on ${stable}, to ${change.releaseId} at ${when}: new releases skip it until someone unpins it.`;
+    return { what, about: name, line, next: [undo], fields };
+  }
+  if (change.action === "client.outside_window") {
+    return {
+      what,
+      about: name,
+      line: change.redeploy
+        ? say`${by} let ${name}, on ${stable}, deploy ${change.releaseId} again outside its maintenance window at ${when}, for its new shared secrets: it deploys now, while its people may be at work.`
+        : say`${by} let ${name}, on ${stable}, take ${change.releaseId} outside its maintenance window at ${when}: it deploys now, while its people may be at work.`,
+      next: [undo],
+      fields,
+    };
+  }
+  return {
+    what,
+    about: name,
+    line: say`${by} moved ${name} from ${channelWords[change.channel]} to ${channelWords[change.toChannel]} at ${when}.`,
+    next: [undo],
+    fields,
+  };
+};
+
+/** What the alert of an alert channel switched off says: who did it, and what to do if nobody meant it. */
+const channelOffParts = (
+  event: Extract<AlertEvent, { kind: "alerts_off" }>,
+  at: Date,
+  stage: string
+): Parts => {
+  const name = event.channel === "mail" ? "Mail" : "Discord";
+  return {
+    what: ["Alerts switched off", "Alerts switched off"],
+    about: name,
+    line: say`${event.by} switched off Grasp's alerts to ${name} at ${moment(at)}. This is the last alert ${name} gets until someone switches it on again.`,
+    next: [
+      "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, switch it on again on the Maintenance page and check who can sign in to the admin.",
+    ],
+    fields: [stageField(stage)],
+  };
+};
 
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
@@ -315,6 +409,12 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       next: say`Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
       fields: stageOnly,
     };
+  }
+  if (event.kind === "stable_change") {
+    return stableChangeParts(event, organization, at, stage);
+  }
+  if (event.kind === "alerts_off") {
+    return channelOffParts(event, at, stage);
   }
   if (event.kind === "rollout_blocked") {
     return {
@@ -424,6 +524,12 @@ export const cardOf = (
   const recovered =
     facts.event.kind === "imported" || facts.event.kind === "deployed";
   let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
+  if (
+    facts.event.kind === "stable_change" ||
+    facts.event.kind === "alerts_off"
+  ) {
+    tone = "change";
+  }
   if (facts.test) {
     tone = "test";
   }
@@ -448,6 +554,7 @@ export const cardOf = (
     ),
     link: facts.link,
     tone,
+    more: 0,
   };
 };
 
@@ -471,6 +578,11 @@ const mailOf = (
     text: [
       ...(test ? [testLine] : []),
       card.items.map(({ line }) => utcText(line)).join("\n"),
+      ...(card.more === 0
+        ? []
+        : [
+            `And ${card.more} more: every one is in Recent changes on the Platform page, and in the audit log.`,
+          ]),
       card.next.map(utcText).join(" "),
       card.fields.map(({ name, value }) => `${name}: ${value}`).join("\n"),
     ].join("\n\n"),
@@ -480,9 +592,10 @@ const mailOf = (
 /** The message of `alerts`, one or more of a kind about the same page, told together. */
 export const messageOf = (
   env: Env,
-  alerts: readonly [AlertFacts, ...AlertFacts[]]
+  alerts: readonly [AlertFacts, ...AlertFacts[]],
+  more = 0
 ): AlertMessage => {
-  const card = cardOf(alerts);
+  const card = { ...cardOf(alerts), more };
   return { ...mailOf(env, card), link: card.link, cards: [card] };
 };
 

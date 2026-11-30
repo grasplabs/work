@@ -21,7 +21,6 @@ import { follow } from "./follow-chat.ts";
 const chat = (id: string, lastAt: string): ChatSummary => ({
   id,
   title: `Chat ${id}`,
-  agentId: "organization",
   createdAt: "2026-11-26T08:00:00.000Z",
   lastAt,
   running: false,

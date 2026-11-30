@@ -32,7 +32,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -76,15 +75,9 @@ import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
-import {
-  changesAnything,
-  draftOf,
-  filesOf,
-  saveDraft,
-  turnSubjects,
-} from "./drafts.ts";
+import { changesAnything, draftOf, filesOf, saveDraft } from "./drafts.ts";
 import type { DraftState, DraftWriter } from "./drafts.ts";
-import { appPreview, workspace } from "./durable-objects.ts";
+import { appPreview, chatSession } from "./durable-objects.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
@@ -93,12 +86,12 @@ import { isPlainData } from "./plain-data.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
-import { isRestricted } from "./restricted.ts";
 import {
   buildOnSave,
   draftLintBuild,
   draftServerBuild,
 } from "./save-builds.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await env.build.write(app, { ... })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
@@ -151,9 +144,8 @@ import {
 // for them, and grants nothing (what the App asks for waits for an admin,
 // and a version goes live only when a builder publishes it). Asking
 // for one instead stopped every admin and builder from making an App in a
-// new deployment, where nothing can grant one. A chat
-// that read restricted data writes no App code: what it read would reach
-// everyone who builds the App. Every call is audited as `agent.call`, and
+// new deployment, where nothing can grant one. Every call is audited as
+// `agent.call`, and
 // what changes an App (`app.created`, `app.draft.defined`,
 // `permission.requested`) as the agent acting for the person.
 
@@ -654,8 +646,8 @@ const tidied = async (
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });
 
 /**
- * The chat's person as an App build acts for them: refused from a chat
- * that read restricted data, and with the chat's agent as the actor the
+ * The chat's person as an App build acts for them, in a chat that is its
+ * agent's (work-contexts.ts), with the chat's agent as the actor the
  * audit log records for what it changes, in this chat.
  */
 export const buildingAs = async (
@@ -664,9 +656,7 @@ export const buildingAs = async (
   person: Member
 ): Promise<Acting> => {
   const authority = chatAuthority(scope);
-  if (await isRestricted(env, authority, chatContext(scope))) {
-    throw permissionErrors.create("permission.restricted");
-  }
+  await requireWorkContext(env, authority, chatContext(scope));
   return {
     ...person,
     actor: delegateActorOf(authority),
@@ -718,7 +708,7 @@ export const saveDraftChanges = async (
     const filesAt = async (version: number | null) =>
       await filesOf(env, appKind, id, { base: version, changes: {} });
     // A draft left over an older version (a write that landed while a
-    // publish went live, a roll back) reads as its base while it changes
+    // publish went live) reads as its base while it changes
     // anything, and as the live version once it changes nothing. So only
     // what both have is no change: either way the draft reads the same.
     const liveVersion = await appKind.liveBase(env, id);
@@ -1064,9 +1054,9 @@ export interface TurnCheck {
 }
 
 /**
- * Checks the drafts the chat's agent wrote this turn (drafts.ts,
- * `turnSubjects`) as the turn would answer (chat-harness.ts): each as
- * publishing checks it (`checkFiles`), so the agent fixes what fails in
+ * Checks the drafts the chat's agent wrote this turn (as the chat's work
+ * names them: chat-work.ts) as the turn would answer (chat-harness.ts):
+ * each as publishing checks it (`checkFiles`), so the agent fixes what fails in
  * the same turn rather than when a builder publishes. Nothing when the turn wrote
  * none, its person may no longer build them, or they are where they were
  * at the check `checked` names: an answer that wrote nothing since its
@@ -1081,10 +1071,10 @@ export const turnCheck = async (
   turnId: string,
   checked?: string
 ): Promise<TurnCheck | undefined> => {
-  const chats = workspace(env, scope.workspaceId);
+  const chat = chatSession(env, scope);
   let shown = false;
   try {
-    const subjects = await turnSubjects(env, scope, turnId);
+    const subjects = await chat.turnWorked(scope.personId, turnId);
     const written = subjects.flatMap(({ kind, id }) =>
       kind === "app" ? [id] : []
     );
@@ -1094,12 +1084,25 @@ export const turnCheck = async (
       return undefined;
     }
     const by = await buildingAs(env, scope, person);
-    const drafts = await Promise.all(
+    const buildable = await Promise.all(
       written.toSorted().map(async (named) => {
-        const { id } = await appFor(env, by, named, "builder");
-        return { id, draft: await draftOf(env, appKind, id) };
+        try {
+          const { id } = await appFor(env, by, named, "builder");
+          return [{ id, draft: await draftOf(env, appKind, id) }];
+        } catch (error) {
+          // No longer theirs to build (removed, or their role gone): left
+          // out, and the turn's other Apps checked.
+          if (isExpectedError(error)) {
+            return [];
+          }
+          throw error;
+        }
       })
     );
+    const drafts = buildable.flat();
+    if (drafts.length === 0) {
+      return undefined;
+    }
     const at = JSON.stringify(
       drafts.map(({ id, draft }) => [id, draft.revision])
     );
@@ -1110,7 +1113,7 @@ export const turnCheck = async (
     // answer, and a question sent meanwhile joins it (chat-harness.ts
     // `queueQuestion`).
     shown = true;
-    await chats.turnChecking(scope.chatId, true);
+    await chat.turnChecking(scope.personId, true);
     const found = await Promise.all(
       drafts.map(async ({ id, draft }): Promise<DraftTurnCheck[]> => {
         if (!changesAnything(draft)) {
@@ -1150,13 +1153,13 @@ export const turnCheck = async (
       ? { drafts: at }
       : { drafts: at, notice: `${turnCheckNote}\n${JSON.stringify(failed)}` };
   } catch (error) {
-    // Refused (restricted since, or no longer a builder), or the check
+    // Refused (no longer a builder), or the check
     // couldn't run: the turn answers as it is, and publishing checks again.
     log.warn("agent.turn_check_failed", errorFields(error));
     return undefined;
   } finally {
     if (shown) {
-      await chats.turnChecking(scope.chatId, false).catch((error: unknown) => {
+      await chat.turnChecking(scope.personId, false).catch((error: unknown) => {
         log.warn("agent.turn_check_unshown", errorFields(error));
       });
     }
@@ -1268,8 +1271,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
 
   /**
    * Runs one build call as the chat's person, with the agent as the audit
-   * log's actor for what it changes: only from a chat that hasn't read
-   * restricted data.
+   * log's actor for what it changes.
    */
   async #build<T>(
     method: string,
@@ -1444,11 +1446,15 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, runId } = this.ctx.props;
-    const chats = workspace(env, workspaceId);
+    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const chat = chatSession(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
-    // never what the run's code says.
-    const run = await chats.codeRunOf(chatId, runId);
+    // never what the run's code says. The chat keeps the App as its work
+    // as it answers (chat-work.ts).
+    const run = await chat.codeRunOf(personId, runId, {
+      kind: "app",
+      id: found.id,
+    });
     const { changed, revision } = await saveDraftChanges(
       env,
       { by, chat: { workspaceId, chatId, ...run } },
@@ -1463,7 +1469,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     );
     // The chat's thread shows what it worked on, the write among it: the
     // write landed whether or not that tells.
-    await chats.draftWritten(chatId).catch((error: unknown) => {
+    await chat.draftWritten(personId).catch((error: unknown) => {
       log.warn("agent.draft_written_untold", errorFields(error));
     });
     // The draft as saved, its files with the changes applied: its pages

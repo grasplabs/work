@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
@@ -12,11 +13,13 @@ import { newTeam } from "./admin-teams.ts";
 import {
   askDeclining,
   askHolding,
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
   model,
   readResult,
+  refusingCallsOf,
   returnedOf,
   says,
   setObjectEnv,
@@ -65,15 +68,21 @@ const setUp = async (...replies: Parameters<typeof chatOf>[1][]) => {
   return { person, admin, mail, chat, grant };
 };
 
-/** The audit events of the chat's agent, once `done` holds for them. */
+/**
+ * The audit events of the chats' agent acting for `personId`, whose chat
+ * a test asks in, once `done` holds for them.
+ */
 const eventsOf = async (
-  agentId: string,
+  personId: string,
   done: (events: AuditEvent[]) => boolean
 ): Promise<AuditEvent[]> => {
   const mine = async () => {
     const events = await allEvents();
     return events.filter(
-      ({ actor }) => actor.type === "agent" && actor.agentId === agentId
+      ({ actor }) =>
+        actor.type === "agent" &&
+        actor.agentId === chatAgentId &&
+        actor.onBehalfOf === personId
     );
   };
   await vi.waitFor(
@@ -455,7 +464,7 @@ describe("a chat's connections", setUpTime, () => {
     // refused before connect as the agent's, the calls connect took by
     // connect.
     const events = await eventsOf(
-      chat.agent.agentId,
+      chat.personId,
       (all) =>
         all.filter(
           ({ action, detail }) =>
@@ -567,7 +576,7 @@ describe("a chat's connections", setUpTime, () => {
     // The one refused before connect, by core, once; the one connect took,
     // by connect alone.
     const events = await eventsOf(
-      chat.agent.agentId,
+      chat.personId,
       (all) =>
         all.filter(
           ({ action, detail }) =>
@@ -713,17 +722,10 @@ describe("a chat's connections", setUpTime, () => {
       step,
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
-    // Confirmed where the step isn't told (its chat's object out of
-    // reach), so it reads how connect ended it only after what follows.
+    // Confirmed where the step isn't told (its chat's object refuses to
+    // hear it), so it reads how connect ended it only after what follows.
     const restore = await setObjectEnv(chat.stub, {
-      CHAT_SESSIONS: new Proxy(
-        {},
-        {
-          get: () => () => {
-            throw new Error("The chat's object is away");
-          },
-        }
-      ),
+      CHAT_SESSIONS: refusingCallsOf(env.CHAT_SESSIONS, "heldDecided"),
     });
     try {
       await person.api.pendingActions.confirm(
@@ -931,7 +933,7 @@ describe("a chat's connections", setUpTime, () => {
     ]);
     // Audited by the agent for its person, as one event: the read the
     // revoked grant held, counted, never what it found.
-    const events = await eventsOf(chat.agent.agentId, (found) =>
+    const events = await eventsOf(chat.personId, (found) =>
       found.some(({ action }) => action === "chat.history_withheld")
     );
     expect(
@@ -981,7 +983,6 @@ describe("a chat's connections", setUpTime, () => {
     const teams = await chat.stub.createChat(
       "Questions",
       person.userId,
-      chat.agent.agentId,
       undefined,
       "teams"
     );
@@ -1106,7 +1107,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       ),
       read: read?.text.includes(`${marker}-1`),
       searched: await mail.searched(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       listed: true,
       read: true,
@@ -1360,7 +1361,7 @@ describe(
         did,
         waiting: await person.api.pendingActions.list(),
         // No one person's: it marks nothing.
-        marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+        marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
         audited: {
           onBehalfOf:
             event.actor.type === "agent" ? event.actor.onBehalfOf : null,
@@ -1574,7 +1575,7 @@ describe(
       const [read] = await codeResults(chat.stub, chat.chat.id);
       expect({
         read: read?.text.includes("invoice-1"),
-        marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+        marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
       }).toStrictEqual({ read: true, marked: true });
     });
 
@@ -1837,11 +1838,11 @@ describe("a chat's reads", setUpTime, () => {
       async ({ step, held }) => {
         before = {
           // Warned on its card: the chat read what only its person may read.
-          held: held.map(({ connectionId, action, visits, restricted }) => ({
+          held: held.map(({ connectionId, action, visits, warning }) => ({
             connectionId,
             action,
             visits,
-            restricted,
+            warning,
           })),
           searched: await shared.searched(),
           did: await shared.did(),
@@ -1861,7 +1862,7 @@ describe("a chat's reads", setUpTime, () => {
       before,
       send: readResult(send),
       did: await shared.did(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       ownRead: true,
       sharedRead: {
@@ -1874,7 +1875,7 @@ describe("a chat's reads", setUpTime, () => {
             connectionId: shared.id,
             action: "mail.send",
             visits: undefined,
-            restricted: true,
+            warning: "privateRead",
           },
         ],
         searched: [`${marker}-leak`],
@@ -1918,7 +1919,7 @@ describe("a chat's reads", setUpTime, () => {
           held: {
             connectionId: held?.connectionId,
             permissionId: held?.permissionId,
-            restricted: held?.restricted,
+            warning: held?.warning,
             visits: held?.visits,
             input: z.json().parse(JSON.parse(held?.input ?? "null")),
             others: listed.length - 1,
@@ -1958,14 +1959,14 @@ describe("a chat's reads", setUpTime, () => {
       woken: returnedBy(woken),
       waiting,
       ran: await web.ran(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       before: {
         ran: [],
         held: {
           connectionId: web.id,
           permissionId: null,
-          restricted: false,
+          warning: undefined,
           visits: [address],
           input: { url: address },
           others: 0,

@@ -28,6 +28,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadFromCore } from "../load-from-core.tsx";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
@@ -94,7 +95,6 @@ const Page = () => {
 const summaryOf = (id: string): ChatSummary => ({
   id,
   title: `Chat ${id}`,
-  agentId: "organization",
   createdAt: "2026-11-01T08:00:00.000Z",
   lastAt: "2026-11-01T08:00:00.000Z",
   running: false,
@@ -178,9 +178,7 @@ const opened = async (
     summary,
   };
   const core = {
-    withSession: async <T,>(
-      action: (session: { chats: typeof chats }) => Promise<T>
-    ): Promise<T> => await action({ chats }),
+    withSession: withSessionOn({ chats }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -258,33 +256,6 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
     (each) => wordsOf(each) === name
   );
 
-/** A watch that sends the restricted chat as `now` has it, then holds. */
-const restricted =
-  (now: Pick<ChatUpdate, "partial" | "held">) =>
-  async (
-    _chatId: string,
-    _after: number | null,
-    onUpdate: (update: ChatUpdate) => void
-  ): Promise<never> => {
-    await Promise.resolve();
-    onUpdate({
-      messages: [
-        {
-          id: 1,
-          role: "user",
-          text: "Which deals closed?",
-          at: "2026-11-01T08:00:00.000Z",
-        },
-      ],
-      running: true,
-      stopped: null,
-      worked: 0,
-      provenance: { sources: ["conn-1"], restricted: true },
-      ...now,
-    });
-    return await Promise.withResolvers<never>().promise;
-  };
-
 /**
  * A watch that sends the chat as an answer is written, a question queued
  * behind it, then holds.
@@ -317,7 +288,7 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   stopped: null,
   held: 0,
   worked: 0,
-  provenance: { sources: [], restricted: false },
+  provenance: { sources: [] },
 });
 
 const answeringWithQueued = async (
@@ -347,7 +318,7 @@ const answeringWithQueued = async (
     stopped: null,
     held: 0,
     worked: 0,
-    provenance: { sources: [], restricted: false },
+    provenance: { sources: [] },
   });
   return await Promise.withResolvers<never>().promise;
 };
@@ -356,12 +327,6 @@ const answeringWithQueued = async (
 const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
-  );
-
-/** Whether the page says the chat is restricted. */
-const saysRestricted = () =>
-  [...document.querySelectorAll('[data-slot="badge"]')].some(
-    (badge) => wordsOf(badge) === "Restricted"
   );
 
 /** A question or an answer of a chat, by its ID. */
@@ -529,7 +494,7 @@ describe("a chat's own page", () => {
       undefined,
       undefined,
       // Core took it; the socket broke before its answer came back.
-      [new Error("Peer closed WebSocket: 1006")]
+      [droppedUnder()]
     );
     await act(async () => {
       seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
@@ -704,41 +669,6 @@ describe("a chat's own page", () => {
     await settled();
 
     expect(seen.chat?.summary?.title).toBe("Chat chat-b");
-  });
-
-  it("says a restricted chat is restricted over the box while an answer is written, and while a held write waits on the person", async () => {
-    // Chats of their own: each page follows its chat from its own watch.
-    await opened(
-      "chat-writing",
-      undefined,
-      restricted({
-        partial: {
-          from: 0,
-          text: "Three closed",
-          code: [],
-          tools: [],
-          reasoning: { from: 0, text: "" },
-        },
-        held: 0,
-      })
-    );
-    await settled();
-    const writing = saysRestricted();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    await opened(
-      "chat-held",
-      undefined,
-      restricted({ partial: null, held: 1 })
-    );
-    await settled();
-
-    expect({ writing, held: saysRestricted() }).toStrictEqual({
-      writing: true,
-      held: true,
-    });
   });
 
   it("takes a question while the answer is written, Stop standing beside Send", async () => {

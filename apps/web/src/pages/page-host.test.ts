@@ -178,11 +178,11 @@ const tabAsAda = (
     },
     connect: () => {
       made += 1;
-      let broken: (() => void) | undefined;
+      let broken: ((error: unknown) => void) | undefined;
       const session = {
         whoami: async () => await Promise.resolve({ userId: "ada" }),
         ...parts(made, () => {
-          broken?.();
+          broken?.(new Error("Peer closed WebSocket: 1006"));
         }),
       };
       return coreStandIn({

@@ -44,6 +44,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCore } from "../use-core.ts";
 import { stepFieldsAt } from "./step-body.ts";
@@ -310,7 +311,7 @@ const StepForm = ({
       setOutcome(
         draftErrors.codeOf(error) === "draft.conflict"
           ? { kind: "conflict" }
-          : { kind: "failed", reason: failureText(error) }
+          : { kind: "failed", reason: changeFailureText(error) }
       );
       setBusy(false);
       return;
@@ -330,7 +331,9 @@ const StepForm = ({
     setBusy(true);
     try {
       const latest = await core.withSession(
-        async (session) => await session.workflowResources.draft(workflow)
+        async (session) => await session.workflowResources.draft(workflow),
+        undefined,
+        { repeatable: true }
       );
       onDraft(latest);
       onDone();

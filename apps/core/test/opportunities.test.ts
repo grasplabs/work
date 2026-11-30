@@ -325,6 +325,74 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("size a routine people counted only for themselves by the middle of their counts times how many do it, ranging from the quietest person to the busiest, saying how many it rests on", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, never the team's: 30 to 34 quiet, 50 to 54 busy.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const doers = await onboardingStore(env).doersOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    const doing = doers[tickets?.routine ?? ""] ?? 0;
+    expect({
+      doing: doing > 1,
+      casesPerWeek: tickets?.casesPerWeek,
+      casesRange: tickets?.casesRange,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({
+      doing: true,
+      // Each one's own week is the middle of their quiet and busy one: 40 to 44, 42 in the middle.
+      casesPerWeek: 42 * doing,
+      casesRange: { low: 40 * doing, high: 44 * doing },
+      countFrom: 5,
+    });
+  });
+
+  it("size a routine from one person's own count, leaving out anyone whose own figure is more than a working week", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Max gave 10 to 20 a week at 30 minutes; Mia 300 to 400, which is no one's week.
+    const reply = fiveToldReply(ids);
+    if (!("text" in reply)) {
+      throw new Error("A drawing is a text reply.");
+    }
+    const drawn = z
+      .object({ numbers: z.array(z.record(z.string(), z.unknown())) })
+      .loose()
+      .parse(JSON.parse(reply.text));
+    // Max didn't say whose count it is: taken as his own.
+    const numbers = [
+      { person: ids.max, quiet: 10, busy: 20, minutes: [20, 30, 40], of: "" },
+      { person: ids.mia, quiet: 300, busy: 400, minutes: [20, 30, 40] },
+    ].map((given) => ({ of: "me", per: "week", wrong: -1, ...given }));
+    await answering(
+      [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const doers = await onboardingStore(env).doersOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    const doing = doers[tickets?.routine ?? ""] ?? 0;
+    expect({
+      casesPerWeek: tickets?.casesPerWeek,
+      hoursPerWeek: tickets?.hoursPerWeek,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({
+      casesPerWeek: 15 * doing,
+      hoursPerWeek: 7.5 * doing,
+      countFrom: 1,
+    });
+  });
+
   it("list a routine at once with no form proposed yet, two lists at once asking nothing", async () => {
     const { ids } = await drawnTeam();
     const [one, other] = await Promise.all([

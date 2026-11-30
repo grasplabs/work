@@ -63,7 +63,11 @@ const counting = async () => {
   return { ada, uma, workflow };
 };
 
-/** A running run of `workflowId`, for `principal`, restricted for good if `restricted`. */
+/**
+ * A running run of `workflowId`, for `principal`; started in the retired
+ * restricted mode if `restricted`, as a core before the retirement, or a
+ * release behind in the 15 minutes after a deploy, wrote it.
+ */
 const running = async (
   workflowId: string,
   principal: Acting,
@@ -269,24 +273,14 @@ describe("a workflow's state", () => {
     });
   });
 
-  it("takes nothing from a restricted run, so what it read never reaches the workflow's next run", async () => {
-    const { ada, uma, workflow } = await counting();
+  it("takes a write from a run started in the retired restricted mode as from any run", async () => {
+    const { uma, workflow } = await counting();
     const run = await running(workflow.id, uma, true);
 
-    const refused = await write(run, "count", { lastInvoice: "secret" });
-    const next = await running(workflow.id, uma);
-
     expect({
-      refused,
+      written: await write(run, "count", { n: 1 }),
       nextRunReads: await workflowStateOf(env, workflow.id),
-      kept: await entriesFor(ada, workflow.id),
-      laterWrite: await write(next, "count", { n: 1 }),
-    }).toStrictEqual({
-      refused: "workflow.state_restricted",
-      nextRunReads: {},
-      kept: [],
-      laterWrite: "ok",
-    });
+    }).toStrictEqual({ written: "ok", nextRunReads: { n: 1 } });
   });
 
   it("takes no write from a run that ended, or once its workflow is gone, and goes with its workflow", async () => {

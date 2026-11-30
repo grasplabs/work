@@ -1,4 +1,3 @@
-import { interviewerNames } from "@grasp-os/shared/onboarding";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,36 +12,33 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { HoldButton } from "@grasp-os/ui/components/hold-button";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlusIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  size as sizes,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { SaveTrouble } from "./composer.tsx";
-import { WhereLinesGo } from "./destination.tsx";
-import { Head, headSizes, useHead } from "./head.tsx";
-import { useInterviewer, useProgress } from "./kept.ts";
+import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
+import { StephenOrb } from "./orb.tsx";
+import { Rating } from "./rating.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
-import { usePromise } from "./words.ts";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
-// `Rating` and `DeleteInterview`): his thanks, and how long the link still
-// works. The one thing to do here is to go back in and add something;
-// under it, quietly, how it was to talk to him. Deleting is top right, out
-// of the way, and has to be held before it even asks.
-
-const ratings = [1, 2, 3, 4, 5] as const;
+// `Rating` and `DeleteInterview`), redrawn round Stephen himself (Ruben,
+// 2026-11-28: "something creative"): his orb, smaller, at rest after the
+// conversation, his thanks under it in one short line, and the one thing
+// asked here, how it was to talk to him, which he answers: pressed, his orb
+// swells and a ring of his mint leaves it. Adding something is a quiet way
+// at the foot, with how long the link still works. Deleting is top right,
+// out of the way, and has to be held before it even asks. Once the link's 7
+// days are over, it only reads: his thanks and a note, nothing to press.
 
 const styles = stylex.create({
   page: {
@@ -51,159 +47,131 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["6"],
     width: "100%",
-    maxWidth: "28rem",
+    maxWidth: "30rem",
     textAlign: "center",
   },
-  body: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space["6"],
-    width: "100%",
-  },
-  words: { display: "flex", flexDirection: "column", gap: space["2"] },
-  // What he says under the title, as the muted body text, in balanced lines.
-  message: {
-    margin: 0,
-    color: colors.mutedForeground,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    textWrap: "balance",
-  },
-  add: { display: "grid", width: "100%", maxWidth: "24rem" },
-  // The rating: the question over a row of five dots, named at both ends.
-  rating: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space["1"],
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    color: colors.mutedForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
-  scale: { display: "flex", alignItems: "center", gap: space["2"] },
-  end: { fontSize: font.textXs, lineHeight: font.textXsLine },
-  dots: { display: "flex", alignItems: "center" },
-  dotButton: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: space["8"],
-    height: space["8"],
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.circle,
-    backgroundColor: "transparent",
-    cursor: "pointer",
-  },
-  dot: {
-    width: space["3"],
-    height: space["3"],
-    borderWidth: sizes.hairline,
-    borderStyle: "solid",
-    borderRadius: radius.circle,
-    borderColor: {
-      default: colors.mutedForeground,
-      ":is(:hover > *)": colors.foreground,
-    },
+  // His orb, at rest: it answers a rating with a swell and a ring of his mint, and takes on the
+  // face they lean to: glowing for a good one, a little lit for "okay", sunk and drained for a
+  // bad one (Ruben: "it should feel very sad").
+  orb: {
+    position: "relative",
+    isolation: "isolate",
+    display: "grid",
+    placeItems: "center",
     transitionProperty: {
-      default: "border-color, background-color",
+      default: "filter, transform",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: duration.hover,
-    transitionTimingFunction: duration.ease,
+    transitionDuration: "600ms",
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
-  dotOn: { borderColor: colors.foreground, backgroundColor: colors.foreground },
+  glad: {
+    filter:
+      "drop-shadow(0 0 18px color-mix(in srgb, var(--damsko-mint) 75%, transparent)) drop-shadow(0 0 48px color-mix(in srgb, var(--damsko-mint) 45%, transparent))",
+    transform: "translateY(-4px) scale(1.04)",
+  },
+  // A breath of light that comes and goes, while the good one stands.
+  gladPulse: {
+    animationName: {
+      default: stylex.keyframes({
+        "0%": { opacity: 0.55 },
+        "50%": { opacity: 1 },
+        "100%": { opacity: 0.55 },
+      }),
+      [media.reducedMotion]: "none",
+    },
+    animationDuration: "2200ms",
+    animationIterationCount: "infinite",
+    animationTimingFunction: "ease-in-out",
+  },
+  aura: {
+    position: "absolute",
+    inset: "-18%",
+    borderRadius: "50%",
+    backgroundImage:
+      "radial-gradient(circle, color-mix(in srgb, var(--damsko-mint) 38%, transparent) 0%, transparent 65%)",
+    pointerEvents: "none",
+    zIndex: -1,
+  },
+  okay: {
+    filter:
+      "drop-shadow(0 0 10px color-mix(in srgb, var(--damsko-mint) 35%, transparent))",
+  },
+  sad: {
+    filter: "saturate(0.25) brightness(0.92)",
+    transform: "translateY(10px) scale(0.94)",
+  },
+  ring: {
+    position: "absolute",
+    inset: 0,
+    borderRadius: "50%",
+    borderWidth: "3px",
+    borderStyle: "dotted",
+    borderColor: colors.mint,
+    pointerEvents: "none",
+    opacity: 0,
+    animationName: {
+      default: stylex.keyframes({
+        "0%": { opacity: 1, transform: "scale(0.9)" },
+        "100%": { opacity: 0, transform: "scale(1.4)" },
+      }),
+      [media.reducedMotion]: "none",
+    },
+    animationDuration: "700ms",
+    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+  },
+  // The way back in, quiet at the foot, well apart from the rest.
+  later: { marginBlockStart: space["8"] },
+  // His thanks and the one question under it, as one group: a serif title, one quiet line, the faces.
+  words: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["4"],
+    textWrap: "balance",
+  },
 });
 
-/**
- * How it was to talk to Stephen, as five dots to press: theirs to say or
- * to leave, and to change while the link works.
- */
-const Rating = ({
-  value,
-  onRate,
-}: {
-  value: number | undefined;
-  onRate: (rating: number) => void;
-}) => {
-  const { t } = useLingui();
-  const who = interviewerNames[useInterviewer()];
-  const question = t`How was talking to ${who}?`;
-  return (
-    <fieldset {...stylex.props(styles.rating)}>
-      <legend {...stylex.props(visuallyHidden)}>{question}</legend>
-      <span aria-live="polite">
-        {value === undefined ? question : t`Thank you for telling me.`}
-      </span>
-      <div {...stylex.props(styles.scale)}>
-        <span aria-hidden="true" {...stylex.props(styles.end)}>
-          {t({
-            message: "Not good",
-            context: "lowest end of a rating of the interview",
-          })}
-        </span>
-        <span {...stylex.props(styles.dots)}>
-          {ratings.map((rating) => {
-            const on = value !== undefined && rating <= value;
-            return (
-              <button
-                aria-label={t`${rating} of 5`}
-                aria-pressed={value === rating}
-                key={rating}
-                onClick={() => {
-                  onRate(rating);
-                }}
-                type="button"
-                {...stylex.props(styles.dotButton, focusRing)}
-              >
-                <span {...stylex.props(styles.dot, on && styles.dotOn)} />
-              </button>
-            );
-          })}
-        </span>
-        <span aria-hidden="true" {...stylex.props(styles.end)}>
-          {t({
-            message: "Very good",
-            context: "highest end of a rating of the interview",
-          })}
-        </span>
-      </div>
-    </fieldset>
-  );
+/** What his orb takes on for a rating: glad for the top two, a little for the middle one, sad below. */
+const moodOf = (
+  rating: number | null | undefined
+): "glad" | "okay" | "sad" | null => {
+  if (rating === null || rating === undefined) {
+    return null;
+  }
+  if (rating >= 4) {
+    return "glad";
+  }
+  return rating === 3 ? "okay" : "sad";
 };
 
-/** His thanks, and what they can still do: add something, and say how it was. */
+/** His thanks, and what they can still do: add something, and say how it was; or, once the link only reads, that it does. */
 export const Closed = ({
-  room,
   name,
-  closes,
+  readOnly,
   rating,
+  feedback,
   onRate,
+  onFeedback,
   onAdd,
 }: {
-  room: number;
   name: string;
-  /** The last day the link works, in words. */
-  closes: string;
+  /** The link's 7 days are over: nothing more is added, rated or deleted through it. */
+  readOnly: boolean;
   rating: number | undefined;
+  feedback: string | undefined;
   onRate: (rating: number) => void;
+  onFeedback: (feedback: string) => void;
   onAdd: () => void;
 }) => {
   const { t } = useLingui();
-  const interviewer = useInterviewer();
-  const who = interviewerNames[interviewer];
-  const promise = usePromise();
-  // Lines agreed under what this interview said before can only be moved
-  // once they read what it says now: "Add something" takes them there.
-  const { told } = useProgress();
   const title = t`Thank you, ${name}.`;
-  const message = t`What you agreed to is kept. Forgot something? This link works until ${closes}.`;
-  const line = `${title} ${message}`;
-  const { body, size } = useHead(room, headSizes.talking);
+  // Read only, a line says why nothing can be done; else the screen asks only how it was: that
+  // what they approved is saved, and for how long they can add to it, he said as he said goodbye.
+  const message = readOnly
+    ? t`What you approved is saved. The 7 days to add something or delete it have passed.`
+    : "";
+  const line = message === "" ? title : `${title} ${message}`;
   // He says his thanks once, as the screen comes.
   const [saying, setSaying] = useState(true);
   useEffect(() => {
@@ -215,38 +183,83 @@ export const Closed = ({
     };
   }, [line]);
   const said = useSaid({ line, saying: 1, from: 0, speaking: saying });
+  // Each rating they give, counted: his orb answers each one afresh.
+  const [answered, setAnswered] = useState(0);
+  // The face under the pointer, before or after a press: his orb leans to it.
+  const [lean, setLean] = useState<number | null>(null);
+  const orb = useRef<HTMLDivElement>(null);
   return (
     <div {...stylex.props(styles.page)}>
-      <Head
-        fill={1}
-        label={t`${who}, drawn in dots.`}
-        sign="heart"
-        size={size}
-        who={interviewer}
-      />
-      <div {...stylex.props(styles.body)} ref={body}>
-        <div {...stylex.props(styles.words)}>
-          <Heading level={1}>
-            <SpokenText said={said} text={title} />
-          </Heading>
-          <p aria-live="polite" {...stylex.props(styles.message)}>
-            <SpokenText from={title.length + 1} said={said} text={message} />
-          </p>
-        </div>
-        <div {...stylex.props(styles.add)}>
-          <Button onClick={onAdd} size="lg">
-            <Icon icon={PlusIcon} />
-            {t`Add something`}
-          </Button>
-        </div>
-        {told ? <WhereLinesGo /> : null}
-        {/* A change of where a line goes not kept yet, or refused, shows here too once the sheet is closed. */}
-        <SaveTrouble />
-        <Rating onRate={onRate} value={rating} />
-        <Text color="muted" size="xs">
-          {promise}
-        </Text>
+      <div
+        aria-hidden="true"
+        ref={orb}
+        {...stylex.props(
+          styles.orb,
+          moodOf(lean ?? rating) === "glad" && styles.glad,
+          moodOf(lean ?? rating) === "okay" && styles.okay,
+          moodOf(lean ?? rating) === "sad" && styles.sad
+        )}
+      >
+        {moodOf(lean ?? rating) === "glad" ? (
+          <span {...stylex.props(styles.aura, styles.gladPulse)} />
+        ) : null}
+        <StephenOrb
+          asleep={moodOf(lean ?? rating) === "sad"}
+          doing={
+            saying || moodOf(lean ?? rating) === "glad" ? "speaking" : "idle"
+          }
+          small
+        />
+        {/* A ring afresh for each rating; the orb itself stays as it is, only swells. */}
+        {answered > 0 ? (
+          <span key={answered} {...stylex.props(styles.ring)} />
+        ) : null}
       </div>
+      <div {...stylex.props(styles.words)}>
+        <Heading level={1} size="xl">
+          <SpokenText said={said} text={title} />
+        </Heading>
+        {message === "" ? null : (
+          <Text aria-live="polite" color="muted">
+            {/* The line stands still: only the title is drawn as he says it. */}
+            {message}
+          </Text>
+        )}
+        {readOnly ? null : (
+          <Rating
+            feedback={feedback}
+            onFeedback={onFeedback}
+            onLean={setLean}
+            onRate={(given) => {
+              onRate(given);
+              setAnswered((was) => was + 1);
+              if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                orb.current?.animate(
+                  [
+                    { transform: "scale(1)" },
+                    { transform: "scale(1.08)", offset: 0.35 },
+                    { transform: "scale(1)" },
+                  ],
+                  { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+                );
+              }
+            }}
+            value={rating}
+          />
+        )}
+      </div>
+      {readOnly ? null : (
+        <>
+          {/* A rating or their words not kept, or refused, shows here too. */}
+          <SaveTrouble />
+          {/* The way back in, one quiet link at the foot (Ruben: no clutter). */}
+          <div {...stylex.props(styles.later)}>
+            <Button onClick={onAdd} variant="link">
+              {t`Forgot something? Add it`}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 };
@@ -272,22 +285,29 @@ export const DeleteInterview = ({
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <HoldButton
-        duration={holdMs}
-        onConfirm={() => {
-          setAsking(true);
-        }}
-        size="xs"
-        variant="ghost"
-      >
-        {t`Delete my interview`}
-      </HoldButton>
+      {/* One of the header's tools, as quiet as the rest: an icon, named on a pause. */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <HoldButton
+            aria-label={t`Delete my interview`}
+            duration={holdMs}
+            onConfirm={() => {
+              setAsking(true);
+            }}
+            size={tool.button}
+            variant="ghost"
+          >
+            <Icon icon={TrashIcon} />
+          </HoldButton>
+        </TooltipTrigger>
+        <TooltipContent>{t`Delete my interview`}</TooltipContent>
+      </Tooltip>
       <AlertDialog onOpenChange={setAsking} open={asking}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add something” instead.`}
+              {t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`}
             </AlertDialogDescription>
             {onWithdraw === undefined ? null : (
               <AlertDialogDescription>

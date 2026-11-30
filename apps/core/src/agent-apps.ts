@@ -14,12 +14,7 @@ import type { FunctionAnswer } from "./app-functions.ts";
 import { sourcesOf } from "./app-provenance.ts";
 import { cancelRequest, requestText } from "./app-requests.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
-import {
-  callsApp,
-  carryAppRestricted,
-  carryChatRestricted,
-  holdAppCall,
-} from "./held-app-calls.ts";
+import { callsApp, holdAppCall } from "./held-app-calls.ts";
 import type { Held } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -115,13 +110,11 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
    * the run's check passed and before the request is read (either action),
    * again for its kind once read, and again before every protected step of
    * the call, so a revoked grant stops a call already running. The person's
-   * role in the App is checked by the call itself. Restricted mode follows
-   * the data both ways: a restricted chat restricts the App before it can
-   * write there, and a restricted App restricts the chat before its answer
-   * is handed over. In a chat that used something only its person may
-   * read (private-reads.ts), a write is held for that person instead
-   * (held-app-calls.ts) and answers `{ held }`, nothing run. Every call,
-   * refused, held or not, is audited as `agent.call`.
+   * role in the App is checked by the call itself. In a chat that used
+   * something only its person may read (private-reads.ts), a write is held
+   * for that person instead (held-app-calls.ts) and answers `{ held }`,
+   * nothing run. Every call, refused, held or not, is audited as
+   * `agent.call`.
    */
   async call(app: unknown, request: unknown): Promise<FunctionAnswer | Held> {
     const id = appIdSchema.safeParse(app);
@@ -165,8 +158,8 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
                 throw readDenied(action);
               }
               if (action === "write") {
-                // Only someone with a role in the App reaches it at all, so a
-                // restricted chat can't restrict an App its person can't use.
+                // Only someone with a role in the App reaches it at all, so
+                // nothing is held for an App its person can't use.
                 await appFor(this.env, person, appId, "user");
                 // A chat that used something only its person may read
                 // writes where the App's members read only once that
@@ -195,7 +188,6 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
                   heldId = held.held.id;
                   return held;
                 }
-                await carryChatRestricted(this.env, scope, appId);
               }
               const answer = await callAppFunction(
                 this.env,
@@ -230,7 +222,6 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
                   chatId: scope.chatId,
                 }
               );
-              await carryAppRestricted(this.env, scope, appId, answer);
               // An App that may read through its person's own connection
               // (their mailbox: app-provenance.ts) hands over what only
               // they may read: the chat is marked first (private-reads.ts).

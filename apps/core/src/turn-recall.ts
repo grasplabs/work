@@ -132,9 +132,6 @@ const analysisMessages = 6;
  */
 const analysisMessageChars = recallQuestionMaxLength;
 
-/** The longest the analysis may answer, in tokens. */
-const analysisAnswerTokens = 200;
-
 /** The tool the chat shows the recall as: the brain's own search. */
 export const turnRecallTool = "searchBrain";
 
@@ -225,7 +222,6 @@ const analyse = async (
       schema: analysisSchema,
       // Asked once: a second request wouldn't be waited for.
       askAgain: false,
-      maxTokens: analysisAnswerTokens,
       timeoutMs: turnRecallDeadlineMs,
       purpose: analysisPurpose,
       trigger: delegateActorOf(authority, scope.via),

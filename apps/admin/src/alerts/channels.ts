@@ -15,6 +15,7 @@ import { alertChannels } from "../db/schema.ts";
 import { alertChannelIds } from "./alert-channels.ts";
 import type { AlertChannel } from "./alert-channels.ts";
 import { testMessageOf } from "./message.ts";
+import { noticeAlert } from "./notice.ts";
 import { senderOf } from "./senders.ts";
 import type { AlertSender } from "./senders.ts";
 
@@ -54,6 +55,22 @@ export const onChannels = async (
   return senders;
 };
 
+/**
+ * Every channel, on or off, with its sender: null while it isn't set up,
+ * or its webhook can't be read just now. What a notice goes to
+ * (src/alerts/notice.ts), whatever the switch.
+ */
+export const setUpChannels = async (
+  env: Env
+): Promise<Map<AlertChannel, AlertSender | null>> => {
+  const senders = new Map<AlertChannel, AlertSender | null>();
+  for (const channel of alertChannelIds) {
+    // oxlint-disable-next-line no-await-in-loop -- two channels
+    senders.set(channel, await senderOf(env, channel));
+  }
+  return senders;
+};
+
 /** Every channel: on or off, and set up or not. */
 export const alertChannelStates = async (
   env: Env
@@ -75,13 +92,17 @@ export const alertChannelStates = async (
 
 /**
  * Switches channel `channel` on or off, audited once when that changes it
- * (`alerts.on`, `alerts.off`): one without a row is off already.
+ * (`alerts.on`, `alerts.off`): one without a row is off already. Switched
+ * off, the channel is told so first, in the same batch: who switched it
+ * off and when (a notice, src/alerts/notice.ts), so alerts are never
+ * silenced unseen.
  */
 export const switchAlertChannel = async (
   env: Env,
   staff: Staff,
   channel: AlertChannel,
-  on: boolean
+  on: boolean,
+  now = new Date()
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
   await actIfChanged(
@@ -102,7 +123,21 @@ export const switchAlertChannel = async (
           .where(
             and(eq(alertChannels.channel, channel), eq(alertChannels.on, true))
           ),
-    { action: on ? "alerts.on" : "alerts.off", target: channel }
+    { action: on ? "alerts.on" : "alerts.off", target: channel },
+    on
+      ? []
+      : [
+          noticeAlert(
+            db,
+            {
+              kind: "alerts_off",
+              channel,
+              by: staff.email,
+              at: now.getTime(),
+            },
+            now
+          ),
+        ]
   );
 };
 

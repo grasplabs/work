@@ -1,9 +1,9 @@
 import type { ChatRef } from "@grasp-os/shared/ids";
+import type { WorkContext } from "@grasp-os/shared/permissions";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatRefOf, ofChat } from "./chat-ref.ts";
 import { chatAudiences } from "./db/core/schema.ts";
-import type { WorkContext } from "./restricted.ts";
 
 // Who is in a chat others share (a group chat or channel on a chat
 // platform), as core keeps it before each turn from the platform's roster

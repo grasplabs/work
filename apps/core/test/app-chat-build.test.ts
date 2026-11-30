@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  chatObjectOf,
   codeResults,
   codeStep,
   model,
@@ -283,22 +284,21 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     const [typed, fixed, tried, failed] = await codeResults(stub, chat.id);
     // Each call of the draft, as the chat's steps show it: on the App, the
     // one that failed as failed, so a page knows when examples were added.
-    const events = await runInDurableObject(stub, (_instance, state) =>
-      state.storage.sql
-        .exec<{ event: string }>(
-          "SELECT event FROM chat_tool_events WHERE chat_id = ? ORDER BY id",
-          chat.id
-        )
-        .toArray()
-        .map(({ event }) =>
-          z
-            .object({
-              method: z.string(),
-              target: z.unknown(),
-              outcome: z.string(),
-            })
-            .parse(JSON.parse(event))
-        )
+    const events = await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ event: string }>("SELECT event FROM tool_events ORDER BY id")
+          .toArray()
+          .map(({ event }) =>
+            z
+              .object({
+                method: z.string(),
+                target: z.unknown(),
+                outcome: z.string(),
+              })
+              .parse(JSON.parse(event))
+          )
     );
     const calls = events
       .filter(({ method }) => method === "build.call")
