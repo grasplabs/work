@@ -34,20 +34,17 @@ import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
 
 // A person's conversation with the platform's assistant in a chat app
-// thread (Teams today; any channel of the Chat SDK later): their direct
-// message, or their own one for a group chat or channel thread, never a
-// chat in Grasp. It runs the same assistant on pi as a chat does, and a
-// message sent while a turn works joins that turn (`takeQuestion`), so two
-// quick messages get one answer. One that comes while an answer is being
-// posted waits in the inbox for the next turn.
+// thread (Teams today): their direct message, or their own one for a group
+// chat or channel thread, never a chat in Grasp. It runs the assistant on
+// pi as a chat does; a message sent while a turn works joins that turn
+// (`takeQuestion`), and one sent while an answer is posted waits in the
+// inbox for the next.
 //
-// Posting is ours: the Chat SDK keeps no message's ID past a request and
-// retries no post. What a turn said since the last post (in a Teams direct
-// message, into the card written as the model writes) and the card of the
-// writes it holds are tracked: the last message posted, the card's ID and
-// the parts posted are stored right after the platform took each, so a
-// post can go twice only when the object stops in between. Notices,
-// offers and the request's settling go once, best effort, as before.
+// Posting is ours, as the Chat SDK keeps no message's ID past a request and
+// retries no post. The answer and the card of the writes a turn holds are
+// tracked, each part marked right after the platform took it, so a post
+// goes twice only when the object stops in between. Notices, offers and
+// the request's settling go once, best effort, as before.
 
 /**
  * A post refused for a while (a rate limit, a network error, a 5xx) is
@@ -73,13 +70,11 @@ export const channelMessageSchema = z.strictObject({
   /** Whether it is one of Stephen's requests (no: a question asked again). */
   request: z.boolean(),
 });
-type ChannelMessage = z.infer<typeof channelMessageSchema> & {
-  /** Its request, taken as it came (stephen-requests.ts). */
-  requestId: string | null;
-};
+/** Each kept with its request, taken as it came (stephen-requests.ts). */
 const inboxSchema = z.array(
   channelMessageSchema.extend({ requestId: z.string().nullable() })
 );
+type ChannelMessage = z.infer<typeof inboxSchema>[number];
 
 /** The turn under way or being posted, as its first message began it. */
 const turnSchema = z.strictObject({
@@ -289,7 +284,8 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Forgets the conversation for `personId`, its person, as `by` asked
    * (Settings › Forget chat apps, channel-threads.ts): refused while its
-   * turn works (`agent.conversation_answering`); one that waits on its
+   * turn works (`agent.conversation_answering`), and while it is being
+   * forgotten already (`agent.delete_under_way`); one that waits on its
    * person stops. It then deletes itself, again by the alarm until done.
    */
   async forget(
@@ -299,7 +295,7 @@ export class ChannelConversation extends ConversationObject {
   ): Promise<void> {
     this.#requireOf(personId);
     if (this.ctx.storage.kv.get(forgetKey) !== undefined) {
-      return;
+      throw agentErrors.create("agent.delete_under_way");
     }
     await this.#markGone("agent.conversation_answering", () => {
       this.ctx.storage.kv.put(forgetKey, { person, by });
@@ -317,9 +313,7 @@ export class ChannelConversation extends ConversationObject {
   async eraseFor(personId: string): Promise<void> {
     this.#requireOf(personId);
     if (!this.#conversation.erased()) {
-      await this.#markGone("agent.busy", () => {
-        // The erasure itself follows.
-      });
+      await this.#markGone("agent.busy");
     }
     await this.#conversation.erase();
   }
@@ -356,25 +350,14 @@ export class ChannelConversation extends ConversationObject {
 
   /** Posts what the turn has to post, then takes what waits, in order. */
   async #advanceNow(): Promise<void> {
-    for (;;) {
-      if (this.#conversation.erased()) {
-        return;
-      }
+    let going = true;
+    while (going && !this.#conversation.erased()) {
       const turn = this.#turn();
       const [next] = this.#inbox();
-      if (turn?.end !== undefined || turn?.park !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one post at a time
-        if (!(await this.#deliver(turn))) {
-          return;
-        }
-      } else if (next === undefined) {
-        return;
-      } else {
-        // oxlint-disable-next-line no-await-in-loop -- in the order they came
-        if (!(await this.#take(next))) {
-          return;
-        }
-      }
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, in order
+      going = await (turn?.end !== undefined || turn?.park !== undefined
+        ? this.#deliver(turn)
+        : next !== undefined && this.#take(next));
     }
   }
 
@@ -439,20 +422,16 @@ export class ChannelConversation extends ConversationObject {
       }
     }
     if (started === undefined && !waits) {
-      this.#joined(message.messageId, requests);
+      // Joined to the turn under way, with its request.
+      this.ctx.storage.transactionSync(() => {
+        const turn = this.#turn();
+        if (turn !== undefined) {
+          this.#change({ requests: [...turn.requests, ...requests] });
+        }
+        this.#taken(message.messageId);
+      });
     }
     return !waits;
-  }
-
-  /** Message `id` is in the turn under way now, with its `requests`. */
-  #joined(id: string, requests: string[]): void {
-    this.ctx.storage.transactionSync(() => {
-      const turn = this.#turn();
-      if (turn !== undefined) {
-        this.#change({ requests: [...turn.requests, ...requests] });
-      }
-      this.#taken(id);
-    });
   }
 
   /**
@@ -744,14 +723,14 @@ export class ChannelConversation extends ConversationObject {
    */
   async #markGone(
     refusal: "agent.conversation_answering" | "agent.busy",
-    also: () => void
+    also?: () => void
   ): Promise<void> {
     const mark = (works: boolean) => {
       if (works || this.#conversation.live !== undefined) {
         throw agentErrors.create(refusal);
       }
       this.ctx.storage.transactionSync(() => {
-        also();
+        also?.();
         this.#conversation.markDeleting();
       });
     };

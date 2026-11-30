@@ -146,7 +146,9 @@ export const channelThreadsOf = async (
  * starts anew. One a turn works in stays, refused by its own object in the
  * write that marks it (`agent.conversation_answering`, once the others
  * went); one that only waits on its person is forgotten, its step stopped
- * and what waits declined. Audited once, as `by`'s, with how many went and
+ * and what waits declined. One still being forgotten is the call before's
+ * to answer for; asked again while that is all there is, refused
+ * (`agent.delete_under_way`), and nothing is audited. Audited once, as `by`'s, with how many went and
  * how many didn't. Nothing is forgotten when Teams is turned off, or after
  * a while unused. How many it forgot.
  */
@@ -159,17 +161,25 @@ export const forgetChatApps = async (
   const refs = await channelThreadsOf(env, userId);
   const going: ChatId[] = [];
   let answering = 0;
+  let underWay = false;
   for (const ref of refs) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one object at a time
       await channelConversation(env, ref).forget(userId, person, by);
       going.push(ref.chatId);
     } catch (error) {
-      if (agentErrors.codeOf(error) !== "agent.conversation_answering") {
+      const code = agentErrors.codeOf(error);
+      if (code === "agent.delete_under_way") {
+        underWay = true;
+      } else if (code === "agent.conversation_answering") {
+        answering += 1;
+      } else {
         throw error;
       }
-      answering += 1;
     }
+  }
+  if (underWay && going.length === 0 && answering === 0) {
+    throw agentErrors.create("agent.delete_under_way");
   }
   // RELEASE WINDOW (contract: drop with `chats.via`): the hidden chats the
   // release before kept for a chat app's conversations, in their Workspace.
