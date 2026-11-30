@@ -272,9 +272,10 @@ describe("a chat's ChatSession", () => {
     await vi.waitFor(() => {
       expect(hold.reached).toBeTruthy();
     });
-    void askIn(stub, chat.id, { text: "Hello?", model }).catch(
-      () => "cut short"
-    );
+    // Sent as the page sends it; nothing asks after it.
+    void stub
+      .send(chat.id, userId, { text: "Hello?", model })
+      .catch(() => "cut short");
     // Handed over, not taken: the Workspace restarts, then the chat's object.
     await vi.waitFor(
       async () => {
@@ -689,7 +690,7 @@ describe("a chat's ChatSession", () => {
       stuck,
       stuck
     );
-    const { chat, ask } = await newChat();
+    const { chat } = await newChat();
     const session = () =>
       chatSession(env, {
         workspaceId: id,
@@ -698,7 +699,10 @@ describe("a chat's ChatSession", () => {
     const woken = workspace(env, id);
     let restore: (() => Promise<void>) | undefined;
     try {
-      void ask("Hello?").catch(() => "settled");
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Hello?", model })
+        .catch(() => "settled");
       await vi.waitFor(
         () => {
           expect(provider.requests).toHaveLength(1);
@@ -884,14 +888,17 @@ describe("a chat's ChatSession", () => {
       says("Never stored."),
       says("Stored.")
     );
-    const { chat, ask } = await newChat();
+    const { chat } = await newChat();
     const session = () =>
       chatSession(env, {
         workspaceId: id,
         chatId: chatIdSchema.parse(chat.id),
       });
     try {
-      void ask("Stored?").catch(() => "cut short");
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Stored?", model })
+        .catch(() => "cut short");
       await vi.waitFor(
         () => {
           expect(provider.requests).toHaveLength(1);
@@ -966,14 +973,17 @@ describe("a chat's ChatSession", () => {
       stuck,
       says("Answered now.")
     );
-    const { chat, ask } = await newChat();
+    const { chat } = await newChat();
     const session = () =>
       chatSession(env, {
         workspaceId: id,
         chatId: chatIdSchema.parse(chat.id),
       });
     try {
-      void ask("Hello?").catch(() => "settled");
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Hello?", model })
+        .catch(() => "settled");
       await vi.waitFor(
         async () => {
           expect(provider.requests).toHaveLength(1);
@@ -1056,14 +1066,17 @@ describe("a chat's ChatSession", () => {
       stuck,
       says("Answered after all.")
     );
-    const { chat, ask } = await newChat();
+    const { chat } = await newChat();
     const session = () =>
       chatSession(env, {
         workspaceId: id,
         chatId: chatIdSchema.parse(chat.id),
       });
     try {
-      void ask("Hello?").catch(() => "settled");
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Hello?", model })
+        .catch(() => "settled");
       await vi.waitFor(
         async () => {
           expect(provider.requests).toHaveLength(1);
