@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -31,12 +32,13 @@ import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { routed, signedInApi, unique } from "./sign-in.ts";
 import {
   conversationAnswered,
   conversationTurn,
   reached,
   teamsConversationOf,
+  teamsHeldTillRestart,
 } from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -348,6 +350,57 @@ describe("a chat app's writes", setUpTime, () => {
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
       warned: true,
+    });
+  });
+
+  it("still say on the card the turn read mail when its object restarts before posting the card", async () => {
+    const reply = {
+      messageId: "AAMkAD-0042",
+      to: "ben@acme.test",
+      body: "Thanks, see the figures below.",
+    };
+    const set = await setUp("teams", replyStep(reply), says("Not sent."));
+    const { person, teams: at } = set;
+    if (at === undefined) {
+      throw new Error("Expected the person's direct message in Teams");
+    }
+    // Teams takes nothing the object sends until it restarts.
+    const teams = await teamsHeldTillRestart(at.ref);
+    const messageId = `1729${unique()}`;
+    await at.object.receive({
+      personId: person.userId,
+      messageId,
+      text: "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks.",
+      locale: "en",
+      request: true,
+    });
+    // Its step waits on the person, its card not yet posted.
+    await vi.waitFor(
+      async () => {
+        const turn = await runInDurableObject(at.object, (_instance, state) =>
+          state.storage.kv.get("turn")
+        );
+        expect(JSON.stringify(turn)).toContain('"park"');
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await runDurableObjectAlarm(await teams.restart());
+
+    await vi.waitFor(
+      async () => {
+        await expect(warnedOfMail(set)).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Settled: what waits declined, and the turn goes on to its end.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await conversationAnswered({
+      conversation: at.conversation,
+      messageId,
+      posted: 0,
     });
   });
 

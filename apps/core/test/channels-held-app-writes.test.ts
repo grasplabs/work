@@ -29,6 +29,7 @@ import {
 } from "./notes-app.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
+  failsOnce,
   member,
   messageFrom,
   post,
@@ -178,7 +179,13 @@ const heldInTeams = async (
   {
     first = (app, release) => writesNote(app, release, title),
     later = [],
-  }: { first?: Step; later?: readonly Step[] } = {}
+    refused,
+  }: {
+    first?: Step;
+    later?: readonly Step[];
+    /** What the first post holding it, refused once as Teams throttles, holds. */
+    refused?: string;
+  } = {}
 ) => {
   const builder = await signedInApi(idp, "builder");
   const { app, release } = await liveNotes(builder);
@@ -202,6 +209,9 @@ const heldInTeams = async (
   const depot = word();
   await ownSource(person.userId, `Depot ${depot} opens at seven.`);
   const question = `When does depot ${depot} open? Note it.`;
+  if (refused !== undefined) {
+    await failsOnce(person.teams.conversation, refused, 429);
+  }
   /** Asks in the direct message: the cards of held writes that turn sent. */
   const ask = async (): Promise<PostedCard[]> => {
     const { sent } = await reached(person.teams.conversation);
@@ -509,6 +519,44 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         written: titles.slice(0, 10),
         waiting: [],
       });
+    }
+  );
+
+  it(
+    "posts each card of an ended turn's writes once when Teams throttles the second, at the alarm's next try",
+    slow,
+    async () => {
+      const titles = Array.from(
+        { length: 11 },
+        (_, at) => `n${at}-${unique()}`
+      );
+      const held = await heldInTeams(undefined, {
+        first: writesNotes(titles),
+        refused: titles.at(-1),
+      });
+      await runDurableObjectAlarm(held.ownChat);
+      const cards = await vi.waitFor(
+        async () => {
+          const posted = await cardsIn(held.person.teams.conversation);
+          expect(posted).toHaveLength(2);
+          return posted;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Settled: Cancel on each card decides what it shows.
+      for (const card of cards) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        await post({
+          ...messageFrom(held.person.teams, { text: undefined }),
+          replyToId: card.cardId,
+          value: { actionId: cancelAction, value: card.cancel },
+        });
+      }
+
+      expect({
+        writes: cards.map(({ shown }) => shown.facts.length),
+        waiting: await held.waiting(),
+      }).toStrictEqual({ writes: [10, 1], waiting: [] });
     }
   );
 

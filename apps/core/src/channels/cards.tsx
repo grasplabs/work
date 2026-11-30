@@ -820,6 +820,12 @@ const groupsOf = (
   return groups;
 };
 
+/** A card of held writes, with the IDs of the writes it shows. */
+const shownOn = (group: HeldWriteView[], card: PostableCard) => ({
+  card,
+  writes: group.map(({ id }) => id),
+});
+
 /**
  * A turn's held writes on as few cards as it takes for each to be decided
  * there, in the order asked: `writes` as held.ts lists them, exactly as
@@ -836,14 +842,18 @@ const groupsOf = (
  * own, with Cancel alone (`tooLong`). Every waiting write has a Cancel.
  * How many cards that is is bounded by what waits: a write held for an
  * App lapses after a day, a connection's at the company's midnight. What
- * the turn read is warned of on the card to confirm.
+ * the turn read is warned of on the card to confirm. Each card comes with
+ * the IDs of the writes it shows.
  */
 export const heldWritesCards = ({
   locale,
   platform,
   writes,
   check,
-}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): PostableCard[] => {
+}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): {
+  card: PostableCard;
+  writes: string[];
+}[] => {
   const confirmable: HeldWriteView[] = [];
   const later: HeldWriteView[] = [];
   const tooLong: HeldWriteView[] = [];
@@ -863,12 +873,15 @@ export const heldWritesCards = ({
     confirmable.length === 0
       ? []
       : [
-          heldWritesCard({
-            locale,
-            platform,
-            writes: confirmable,
-            ...(check === undefined ? {} : { check }),
-          }),
+          shownOn(
+            confirmable,
+            heldWritesCard({
+              locale,
+              platform,
+              writes: confirmable,
+              ...(check === undefined ? {} : { check }),
+            })
+          ),
         ];
   // Each card of later writes shown whole; each of those too long named in
   // one press (one always fits).
@@ -876,7 +889,10 @@ export const heldWritesCards = ({
     later,
     (group) => laidOut({ locale, platform, writes: group }).whole
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    )
   );
   const tooLongCards = groupsOf(
     tooLong,
@@ -884,7 +900,10 @@ export const heldWritesCards = ({
       group.length <= maxWritesOnCard &&
       pressOfWrites(group).length <= buttonValueChars
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    )
   );
   return [...first, ...laterCards, ...tooLongCards];
 };

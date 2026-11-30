@@ -36,6 +36,7 @@ import {
   providers,
   reached,
   teamsConversationOf,
+  teamsHeldTillRestart,
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
@@ -582,6 +583,51 @@ describe("a memory whose notice the person can't see in Teams", () => {
         failed: lines.includes(say("failed", "en")),
         notice: card.includes(statement) && card.includes(undoAction),
       }).toStrictEqual({ kept: [statement], failed: true, notice: true });
+    }
+  );
+
+  it(
+    "is retired when its conversation's object stops after the answer, before its notice is posted",
+    slow,
+    async () => {
+      const depot = `d${unique()}`;
+      const { said, saves } = depotSaid(depot, marker());
+      const ann = await member(idp, saves, checked(true), says("Noted."));
+      const at = await teamsConversationOf(
+        ann.userId,
+        { kind: "direct" },
+        ann.teams.conversation
+      );
+      // Teams takes the answer, and holds the notice until the object
+      // restarts.
+      const teams = await teamsHeldTillRestart(at.ref, (body) =>
+        body.includes(undoAction)
+      );
+
+      await at.object.receive({
+        personId: ann.userId,
+        messageId: `1729${unique()}`,
+        text: said,
+        locale: "en",
+        request: false,
+      });
+      await vi.waitFor(
+        () => {
+          expect(teams.at.reached).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await runDurableObjectAlarm(await teams.restart());
+
+      expect({
+        retired: await retiredInLog(ann.userId),
+        kept: await keptFor(ann.userId, `Depot ${depot}`),
+      }).toStrictEqual({
+        retired: [
+          { actor: { type: "system" }, result: "done", cause: "no_asker" },
+        ],
+        kept: [],
+      });
     }
   );
 });

@@ -380,9 +380,10 @@ export const botConnectorUninstallUrl =
   "https://bot-connector-control.test/uninstall";
 
 /**
- * Where tests make Teams fail one post: POST `{ conversation, holding }`;
- * the Bot Connector answers 502, once, to the next post in that
- * conversation whose body holds `holding`.
+ * Where tests make Teams fail one post: POST `{ conversation, holding,
+ * status }`; the Bot Connector answers `status` (429, as it throttles, or
+ * 502), once, to the next post in that conversation whose body holds
+ * `holding`.
  */
 export const botConnectorFailOnceUrl =
   "https://bot-connector-control.test/fail-once";
@@ -1105,8 +1106,8 @@ const handler = {
       return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorFailOnceUrl)}) {
-      const { conversation, holding } = await request.json();
-      botConnector.failOnce(conversation, holding);
+      const { conversation, holding, status } = await request.json();
+      botConnector.failOnce(conversation, holding, status);
       return new Response(null, { status: 204 });
     }
     if (url.href === ${JSON.stringify(botConnectorPostedUrl)}) {

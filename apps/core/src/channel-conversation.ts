@@ -59,6 +59,11 @@ const turnKey = "turn";
 const inboxKey = "inbox";
 const postedKey = "postedThrough";
 const forgetKey = "forget";
+/**
+ * The memories an ended turn saved whose notices are still to post
+ * (`#finish`): kept as the turn is dropped, gone once they are posted.
+ */
+const unnoticedKey = "unnoticed";
 
 /** A member's message as the door hands it over (channels/answer.ts). */
 export const channelMessageSchema = z.strictObject({
@@ -88,8 +93,10 @@ const turnSchema = z.strictObject({
   since: z.number(),
   /** The card it is written into, in a Teams direct message. */
   card: z.string().optional(),
-  /** How many parts of what is being posted the platform took. */
+  /** How many parts of what it said, being posted, the platform took. */
   sent: z.int().optional(),
+  /** The held writes on its cards being posted that the platform took. */
+  heldShown: z.array(z.string()).optional(),
   /** A step that waits on its person, whose card is still to post. */
   park: z.string().optional(),
   /** The step whose card was posted last, or `end`. */
@@ -215,17 +222,19 @@ export class ChannelConversation extends ConversationObject {
       await this.#advance();
     },
     erasing: async () => {
-      // What a turn not yet posted saved: nobody will see its notice now.
+      // What a turn not yet posted saved, and what one posted saved whose
+      // notice was cut off: nobody will see their notices now.
       const turn = this.#turn();
       const personId = personOfChannel(this.#conversation.ref().workspaceId);
-      if (turn !== undefined && personId !== undefined) {
-        const saved = this.#conversation.transcript.savedAfter(turn.from);
-        await retireUnseen(
-          this.env,
-          personId,
-          "no_asker",
-          saved.map(({ memory }) => memory)
-        );
+      if (personId !== undefined) {
+        const saved =
+          turn === undefined
+            ? []
+            : this.#conversation.transcript.savedAfter(turn.from);
+        await retireUnseen(this.env, personId, "no_asker", [
+          ...saved.map(({ memory }) => memory),
+          ...this.#unnoticed(),
+        ]);
       }
     },
     ended: () => {
@@ -339,7 +348,9 @@ export class ChannelConversation extends ConversationObject {
   async #advance(): Promise<void> {
     const before = this.#advancing;
     const run = (async () => {
-      await before;
+      await before.catch(() => {
+        // A run before that failed never holds this one up.
+      });
       try {
         await this.#advanceNow();
       } catch (error) {
@@ -347,20 +358,38 @@ export class ChannelConversation extends ConversationObject {
           channelConversation: this.ctx.id.name,
           ...errorFields(error),
         });
-        // Woken again later, never at once over and over; past the window,
-        // what the turn had to post is given up.
-        if (!this.#later()) {
-          this.ctx.storage.kv.delete(turnKey);
+        try {
+          // Woken again later, never at once over and over; past the
+          // window, what the turn had to post is given up.
+          if (!this.#later()) {
+            this.ctx.storage.kv.delete(turnKey);
+          }
+          await this.#conversation.armChores();
+        } catch (error_) {
+          // Its storage failed too: the alarm set before (`#deliver`'s, or
+          // pi's) tries again, in this object's own context.
+          log.error("channel.advance_stuck", {
+            channelConversation: this.ctx.id.name,
+            ...errorFields(error_),
+          });
         }
-        await this.#conversation.armChores();
       }
     })();
     this.#advancing = run;
     await run;
   }
 
-  /** Posts what the turn has to post, then takes what waits, in order. */
+  /**
+   * Retires what a stop cut off before its notice, then posts what the
+   * turn has to post, then takes what waits, in order.
+   */
   async #advanceNow(): Promise<void> {
+    const unnoticed = this.#unnoticed();
+    const personId = personOfChannel(this.#conversation.ref().workspaceId);
+    if (unnoticed.length > 0 && personId !== undefined) {
+      await retireUnseen(this.env, personId, "no_asker", unnoticed);
+      this.ctx.storage.kv.delete(unnoticedKey);
+    }
     let going = true;
     while (going && !this.#conversation.erased()) {
       const turn = this.#turn();
@@ -556,6 +585,8 @@ export class ChannelConversation extends ConversationObject {
       }
       reached = sent !== "gone";
       this.ctx.storage.transactionSync(() => {
+        // Forgotten or erased meanwhile: nothing of it comes back.
+        this.#conversation.stillHere();
         this.ctx.storage.kv.put(postedKey, through);
         this.#change({
           card: undefined,
@@ -588,10 +619,12 @@ export class ChannelConversation extends ConversationObject {
           poster.conversation,
           turn.since,
           {
-            from: this.#turn()?.sent ?? 0,
-            took: (cards) => {
+            shown: this.#turn()?.heldShown ?? [],
+            took: (writes) => {
               this.#conversation.stillHere();
-              this.#change({ sent: cards });
+              this.#change({
+                heldShown: [...(this.#turn()?.heldShown ?? []), ...writes],
+              });
             },
           }
         );
@@ -604,7 +637,7 @@ export class ChannelConversation extends ConversationObject {
     this.#change({
       park: undefined,
       retry: undefined,
-      sent: undefined,
+      heldShown: undefined,
       heldPosted: heldFor,
     });
     if (end !== undefined) {
@@ -734,9 +767,22 @@ export class ChannelConversation extends ConversationObject {
         line === undefined ? transcript.saidSince(turn.from, through) : "",
     };
     // Done before the rest goes, which goes once: never again on a retry.
-    this.ctx.storage.kv.delete(turnKey);
+    // What it saved is kept till its notices are posted: should the object
+    // stop first, the next wake retires it (`#advanceNow`).
+    this.ctx.storage.transactionSync(() => {
+      this.#conversation.stillHere();
+      this.ctx.storage.kv.delete(turnKey);
+      if (after.saved.length > 0) {
+        this.ctx.storage.kv.put(
+          unnoticedKey,
+          after.saved.map(({ memory }) => memory)
+        );
+      }
+    });
     try {
-      await afterTurn(this.env, poster, after);
+      await afterTurn(this.env, poster, after, () => {
+        this.ctx.storage.kv.delete(unnoticedKey);
+      });
     } catch (error) {
       log.warn("channel.after_turn_failed", {
         channelConversation: this.ctx.id.name,
@@ -868,6 +914,12 @@ export class ChannelConversation extends ConversationObject {
   #taken(id: string): void {
     const left = this.#inbox().filter(({ messageId }) => messageId !== id);
     this.ctx.storage.kv.put(inboxKey, left);
+  }
+
+  /** The memories whose notices a stop cut off (`#finish`). */
+  #unnoticed(): string[] {
+    const kept = this.ctx.storage.kv.get(unnoticedKey);
+    return z.array(z.string()).safeParse(kept).data ?? [];
   }
 
   #postedThrough(): number {

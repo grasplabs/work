@@ -40,9 +40,11 @@ export const botConnectorFake = (bot: {
   const uninstalled = new Set<string>();
   /**
    * Posts Teams fails once, by what their body holds: each one met is
-   * answered 502 and forgotten, so it is never refused twice.
+   * answered with its status (429 as Teams throttles, else 502) and
+   * forgotten, so it is never refused twice.
    */
-  const failing: { conversation: string; holding: string }[] = [];
+  const failing: { conversation: string; holding: string; status: number }[] =
+    [];
 
   const membersPath =
     /\/v3\/conversations\/(?<conversation>[^/]+)\/members\/(?<member>[^/]+)$/u;
@@ -98,7 +100,14 @@ export const botConnectorFake = (bot: {
         each.conversation === conversation && said.includes(each.holding)
     );
     if (fails !== -1) {
-      failing.splice(fails, 1);
+      const [refused] = failing.splice(fails, 1);
+      if (refused?.status === 429) {
+        // Longer than connect waits out itself: passed back to core.
+        return Response.json(
+          { error: { code: "TooManyRequests" } },
+          { status: 429, headers: { "retry-after": "60" } }
+        );
+      }
       return Response.json(
         { error: { code: "ServiceError", message: "Try again later." } },
         { status: 502 }
@@ -204,9 +213,9 @@ export const botConnectorFake = (bot: {
     uninstall: (conversation: string) => {
       uninstalled.add(conversation);
     },
-    /** Teams fails, once, the next post in `conversation` holding `holding`. */
-    failOnce: (conversation: string, holding: string) => {
-      failing.push({ conversation, holding });
+    /** Teams fails, once, with `status`, the next post in `conversation` holding `holding`. */
+    failOnce: (conversation: string, holding: string, status = 502) => {
+      failing.push({ conversation, holding, status });
     },
     /** Adds to the roster, `<conversation> <user id>` to each member. */
     setMembers: (next: Record<string, unknown>) => {

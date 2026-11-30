@@ -1,7 +1,9 @@
 import { decodeThreadId } from "@chat-adapter/teams";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
   createExecutionContext,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -253,14 +255,18 @@ export const uninstalledFor = async (person: TeamsPerson): Promise<void> => {
   });
 };
 
-/** Teams fails, once, the next post in `conversation` holding `holding`. */
+/**
+ * Teams fails, once, the next post in `conversation` holding `holding`:
+ * with 502, or as it throttles (429).
+ */
 export const failsOnce = async (
   conversation: string,
-  holding: string
+  holding: string,
+  status: 429 | 502 = 502
 ): Promise<void> => {
   await providers().fetch(botConnectorFailOnceUrl, {
     method: "POST",
-    body: JSON.stringify({ conversation, holding }),
+    body: JSON.stringify({ conversation, holding, status }),
   });
 };
 
@@ -616,4 +622,85 @@ export const conversationAnswered = async (turn: {
     turn.posted
   );
   return answer;
+};
+
+/** An object's env, as a test reaches into it. */
+const envOf = (instance: object): object => {
+  const objectEnv: unknown = Reflect.get(instance, "env");
+  if (typeof objectEnv !== "object" || objectEnv === null) {
+    throw new TypeError("The object has no env");
+  }
+  return objectEnv;
+};
+
+/**
+ * Teams takes none of the posts conversation `ref`'s object sends whose
+ * body `holds` picks (every one, by default) until the object restarts:
+ * each waits, and `at.reached` is set once one does (plain memory, read
+ * here). `restart` restarts it, as an eviction or a deploy does, fails what
+ * waited, and gives connect back (the objects of a test share one env):
+ * the stub to reach it by after.
+ */
+export const teamsHeldTillRestart = async (
+  ref: ChatRef,
+  holds: (body: string) => boolean = () => true
+) => {
+  const at = { reached: false };
+  const held = Promise.withResolvers<Response>();
+  const real: unknown = await runInDurableObject(
+    channelConversation(env, ref),
+    (instance) => {
+      const objectEnv = envOf(instance);
+      const connect: unknown = Reflect.get(objectEnv, "CONNECT");
+      if (typeof connect !== "object" || connect === null) {
+        throw new TypeError("The object has no connect");
+      }
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        new Proxy(connect, {
+          get: (target, key): unknown =>
+            key === "channelFetch"
+              ? async (platform: string, request: Request) => {
+                  if (holds(await request.clone().text())) {
+                    at.reached = true;
+                    return await held.promise;
+                  }
+                  const send: unknown = Reflect.get(target, key);
+                  if (typeof send !== "function") {
+                    throw new TypeError("Connect has no channelFetch");
+                  }
+                  const sent: unknown = await Reflect.apply(send, target, [
+                    platform,
+                    request,
+                  ]);
+                  return sent;
+                }
+              : Reflect.get(target, key),
+        })
+      );
+      return connect;
+    }
+  );
+  return {
+    at,
+    restart: async () => {
+      try {
+        await runInDurableObject(
+          channelConversation(env, ref),
+          (_instance, state) => {
+            state.abort("Restarted by the test");
+          }
+        ).catch(() => {
+          // Aborting fails the call that aborted: that is the restart.
+        });
+      } finally {
+        held.reject(new Error("Restarted"));
+        await runInDurableObject(channelConversation(env, ref), (instance) => {
+          Reflect.set(envOf(instance), "CONNECT", real);
+        });
+      }
+      return channelConversation(env, ref);
+    },
+  };
 };

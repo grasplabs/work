@@ -38,6 +38,7 @@ import type { TurnCheck } from "./stephen-rules.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
+import { postOffers } from "./workflow-offers.ts";
 
 // A member's message, handed by the door (door.ts) to their own
 // conversation with the organization's agent for that thread
@@ -106,9 +107,9 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
  * stamps each as it holds it, by the same clock), on one card in the
  * order they run, nothing changing until the person presses Confirm
  * (held.ts), each kept with the request `requestId`, so a press on it is
- * that request's; the card warns of `check`, what the turn read. Cards
- * before `from` were posted already; `took` is told how many are, right
- * after the platform took each.
+ * that request's; the card warns of `check`, what the turn read. The
+ * writes `shown` were on cards posted already, and go on none again;
+ * `took` is told the writes of each card right after the platform took it.
  */
 export const postHeld = async (
   env: Env,
@@ -129,13 +130,17 @@ export const postHeld = async (
   },
   thread: Pick<Conversation, "post">,
   since: number,
-  { from, took }: { from: number; took: (cards: number) => void }
+  {
+    shown,
+    took,
+  }: { shown: readonly string[]; took: (writes: readonly string[]) => void }
 ): Promise<void> => {
-  const writes = await turnHeldWrites(
+  const held = await turnHeldWrites(
     env,
     { chat, userId, platform, locale },
     since
   );
+  const writes = held.filter(({ id }) => !shown.includes(id));
   if (writes.length === 0) {
     return;
   }
@@ -154,13 +159,10 @@ export const postHeld = async (
     writes: writes.map((write) => inertView(platform, write)),
     ...(check === undefined ? {} : { check }),
   });
-  for (const [at, heldCard] of heldCards.entries()) {
-    if (at < from) {
-      continue;
-    }
+  for (const { card, writes: on } of heldCards) {
     // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-    await thread.post(heldCard);
-    took(at + 1);
+    await thread.post(card);
+    took(on);
   }
 };
 
@@ -459,6 +461,8 @@ export const quietly = async (
  * their own Microsoft 365. Then how it ended is counted, and each of its
  * `requests` (stephen-requests.ts) settled with what its code did
  * (`calls`): heard, and, when it answered `answer`, sorted first.
+ * `noticed` is called once each memory's notice is posted or the memory
+ * retired.
  */
 export const afterTurn = async (
   env: Env,
@@ -479,7 +483,8 @@ export const afterTurn = async (
     ms: number;
     calls: readonly ToolCall[];
     answer: string;
-  }
+  },
+  noticed: () => void
 ): Promise<void> => {
   const { platform, userId, locale, requests, line, calls, answer } = turn;
   await (turn.reached
@@ -496,10 +501,10 @@ export const afterTurn = async (
         "card_refused",
         turn.saved.map(({ memory }) => memory)
       ));
+  noticed();
   const signal =
     line === undefined || !turn.counted ? null : signalOfLine[line];
   if (line === undefined) {
-    const { postOffers } = await import("./workflow-offers.ts");
     const requestId = requests[0] ?? null;
     await quietly("offers", async () => {
       await postOffers(

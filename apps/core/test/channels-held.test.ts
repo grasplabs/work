@@ -3,7 +3,7 @@ import {
   codeSubjectSchema,
   heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -394,6 +394,67 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       waiting: [],
       leadsToAChat: false,
     });
+  });
+
+  it("posts each card of a waiting step's writes once when Teams throttles the second, at the alarm's next try", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = `MAIL${unique()}`.toUpperCase();
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    // Too long together for one card: the second goes on a card of its own.
+    const first = {
+      to: "ben@acme.test",
+      subject: `FIRST-CARD ${"Invoice line. ".repeat(640)}`,
+    };
+    const second = {
+      to: "cleo@acme.test",
+      subject: `SECOND-CARD ${"Reminder line. ".repeat(530)}`,
+    };
+    const send = (input: typeof first) =>
+      `await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)});`;
+    const person = await member(
+      idp,
+      saying(
+        "Both mails wait for you.",
+        `export default async (self, env) => { ${send(first)} ${send(second)} return "held"; };`
+      ),
+      says("Neither mail was sent.")
+    );
+    const { conversation } = person.teams;
+    await failsOnce(conversation, "SECOND-CARD", 429);
+
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice and remind cleo@acme.test.",
+      })
+    );
+    await runDurableObjectAlarm(await conversationObject(person));
+    await vi.waitFor(
+      async () => {
+        expect(count(await shownLast(conversation), "SECOND-CARD")).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const shown = await shownLast(conversation);
+    const card = await lastCard(conversation);
+    // Settled: what waits declined, and the turn goes on to its end.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await carriedOn(conversation, card, "Neither mail was sent.");
+
+    expect({
+      first: count(shown, "FIRST-CARD"),
+      second: count(shown, "SECOND-CARD"),
+    }).toStrictEqual({ first: 1, second: 1 });
   });
 
   it("posts a part of a long answer Teams refused for a while again, then its card, and nothing twice", async () => {
