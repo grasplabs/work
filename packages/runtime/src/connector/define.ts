@@ -64,6 +64,7 @@ import type {
   SignInInput,
   TenantKind,
 } from "./sign-in.ts";
+import type { Sync } from "./sync.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
 
 // How a connector is written (@grasp-os/sdk/connector): its tools, each one
@@ -791,7 +792,9 @@ const provenanceFits = (ids: readonly string[]): boolean =>
  */
 const idOf = (record: unknown, field = "id"): string[] => {
   const id: unknown =
-    isRecord(record) && Object.hasOwn(record, field) ? record[field] : undefined;
+    isRecord(record) && Object.hasOwn(record, field)
+      ? record[field]
+      : undefined;
   if (typeof id === "string") {
     return [id];
   }
@@ -1218,15 +1221,10 @@ export interface DefinedConnector extends Connector {
   readonly declaration: ConnectorDeclaration;
 }
 
-/**
- * A connector: its manifest, and the MCP server connect runs it as. Throws
- * if a tool breaks the connector contract (a route to a host it doesn't
- * list, args that aren't strict, a scope its sign-in doesn't ask for), or
- * an event or a sync reads a route off its hosts, or one whose path
- * delivers to people.
- */
-export const defineConnector = (
-  declaration: ConnectorDeclaration
+/** A declared connector served with `nativeSyncs` (`defineConnector`). */
+const serveDeclared = (
+  declaration: ConnectorDeclaration,
+  nativeSyncs: readonly Sync[]
 ): DefinedConnector => {
   const {
     name,
@@ -1288,8 +1286,33 @@ export const defineConnector = (
         hosts,
         credentialHosts,
       },
-      served
+      served,
+      nativeSyncs
     ),
     { declaration }
   );
 };
+
+/**
+ * A connector: its manifest, and the MCP server connect runs it as. Throws
+ * if a tool breaks the connector contract (a route to a host it doesn't
+ * list, args that aren't strict, a scope its sign-in doesn't ask for), or
+ * an event or a sync reads a route off its hosts, or one whose path
+ * delivers to people.
+ */
+export const defineConnector = (
+  declaration: ConnectorDeclaration
+): DefinedConnector => serveDeclared(declaration, []);
+
+/**
+ * `connector` serving the runtime's own native syncs besides (sync.ts),
+ * as connect's Brain sync reads them today: Google Workspace's, kept on
+ * `defineSync` until Phase 4 of the connector layer rewrites them as
+ * declared syncs. GRA-2311 removes this. It isn't part of
+ * `@grasp-os/sdk/connector`, and only the connector files the import
+ * checks list (connect's build.ts, vite.config.ts) may reach it.
+ */
+export const withNativeSyncs = (
+  connector: DefinedConnector,
+  syncs: readonly Sync[]
+): DefinedConnector => serveDeclared(connector.declaration, syncs);

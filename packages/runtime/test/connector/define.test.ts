@@ -1967,13 +1967,13 @@ describe("what a tool declares of items, files and confirmation", () => {
   });
 
   it("takes provenance only from a string field its answer has", () => {
-    expect(withNotes(declared(aRead, { idField: "name" }))).not.toThrow();
-    expect(withNotes(declared(aRead, { idField: "sheetId" }))).toThrow(
+    expect(withNotes(pastTypes(aRead, { idField: "name" }))).not.toThrow();
+    expect(withNotes(pastTypes(aRead, { idField: "sheetId" }))).toThrow(
       "its idField is a string field of its answer"
     );
     expect(
       withNotes(
-        declared(
+        pastTypes(
           { ...aRead, returns: v.object({ id: v.number() }) },
           { idField: "id" }
         )
