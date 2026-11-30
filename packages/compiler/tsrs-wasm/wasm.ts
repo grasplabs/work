@@ -1,7 +1,8 @@
 /**
  * tsrs.wasm, the type checker's module, as the Build tsrs WASM workflow
  * published it (build.sh: tsrs's own build of its own source, with a
- * smaller stack): a pre-release asset of this repo, by the release
+ * smaller stack and smaller arena chunks): a pre-release asset of this
+ * repo, by the release
  * release.ts names, checked against the SHA-256 pin.json pins, downloaded
  * and kept as pinned-wasm.ts says. Its JavaScript host is the npm
  * package's (`@tsrs/wasm/core`), of the same version.
@@ -64,7 +65,7 @@ export const tsrsWasmNotice = (): string => {
     fileURLToPath(import.meta.resolve("@tsrs/wasm/package.json"))
   );
   return [
-    `tsrs.wasm is tsrs ${tsrsVersion()} (github.com/oxc-project/tsrs, Apache-2.0), built from tsrs's own source at commit ${pin.tsrs} with tsrs's own build, changed in one setting only: its stack is smaller (TSRS_WASM_STACK_SIZE, packages/compiler/tsrs-wasm/build.sh). No source file is changed. tsrs's NOTICE and LICENSE follow.`,
+    `tsrs.wasm is tsrs ${tsrsVersion()} (github.com/oxc-project/tsrs, Apache-2.0), built from tsrs's own source at commit ${pin.tsrs} with tsrs's own build, changed in two ways only: its stack is smaller, a build setting (TSRS_WASM_STACK_SIZE, packages/compiler/tsrs-wasm/build.sh), and its arena takes smaller chunks of memory on wasm32, a one-line change of crates/tsrs_core/src/arena.rs (MAX_CHUNK) applied at build time from packages/compiler/tsrs-wasm/patches/max-chunk.patch in github.com/grasplabs/work, which says what it changes and why. No other source line is changed. tsrs's NOTICE and LICENSE follow.`,
     readFileSync(path.join(tsrsPackage, "NOTICE.txt"), "utf-8"),
     readFileSync(path.join(tsrsPackage, "LICENSE"), "utf-8"),
   ].join(`\n\n${"=".repeat(80)}\n\n`);
