@@ -30,21 +30,27 @@ interface Builds {
 }
 
 /**
- * The person's Apps and workflows, and what the chat worked on. Outside
- * the component, as the React Compiler can't compile `try`.
+ * The person's Apps and workflows, and what the chat worked on. What it
+ * worked on is read first, the lists after it: an App or workflow it
+ * names was made before it named it, so the lists hold every one that is
+ * still there and the person's, one Build it made a moment ago too, and
+ * `workOf` leaves out only what is gone or no longer theirs. Outside the
+ * component, as the React Compiler can't compile `try`.
  */
 const readBuilds = async (
   core: CoreConnection,
   chatId: string
 ): Promise<Loaded<Builds>> => {
   try {
-    const [apps, workflows, worked] = await core.withSession(
-      async (session) =>
-        await Promise.all([
+    const { apps, workflows, worked } = await core.withSession(
+      async (session) => {
+        const named = await session.chats.worked(chatId);
+        const [listed, flows] = await Promise.all([
           session.apps.list(),
           session.workflowResources.list(),
-          session.chats.worked(chatId),
-        ]),
+        ]);
+        return { apps: listed, workflows: flows, worked: named };
+      },
       undefined,
       { repeatable: true }
     );
