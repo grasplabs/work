@@ -1,0 +1,760 @@
+{
+  "company": "Lumen Freight",
+  "date": "30 November 2026",
+  "talked": 43,
+  "asked": 50,
+  "summary": [
+    {
+      "label": "Onboarding",
+      "title": "Set up in one sitting, everyone reached",
+      "stat": ["43 of 50", "people finished their interview"],
+      "points": [
+        "IT set Grasp up in three steps: language, staff list, and who to interview. 50 people in 7 teams came in from one file.",
+        "The 7 team leads talked first. Their teams got their links right after.",
+        "Interviews took a median of 8 minutes. People answered in 5 languages, most in English.",
+        "5 people stopped midway and 2 opened their link without starting."
+      ]
+    },
+    {
+      "label": "What the leads said",
+      "title": "33 pieces of work named across 7 teams",
+      "stat": ["24 of 33", "drawn into a process"],
+      "points": [
+        "Customs declarations are the whole Customs team's work. ETA and status requests take 8 in 10 of Customer Service's time.",
+        "Operations named the most separate jobs (8), from the container tracker to a weekly KPI report.",
+        "No kickoff meeting was uploaded, so leadership's own goals are not in this map yet."
+      ]
+    },
+    {
+      "label": "What people said",
+      "title": "Quick, and they could stop and pick up again",
+      "stat": ["3.7 / 5", "average rating, 25 of 37 gave 4 or 5"],
+      "points": [
+        "12 of the 22 people who left a comment called it quick or easy. 5 said pausing or a dropped connection lost nothing.",
+        "6 said Stephen asked something they had already answered.",
+        "4 asked who reads their answers, most of them in small teams.",
+        "3 found the summary hard to read on a phone."
+      ]
+    },
+    {
+      "label": "Worth knowing",
+      "title": "The same work is done twice, and lives in private lists",
+      "stat": ["12", "processes with a private list or notebook"],
+      "points": [
+        "6 in 10 customs emails arrive without a shipment reference, so the declarant searches for it by hand.",
+        "The same ETA lookup in CargoWise, the carrier portal and Portbase is done in three processes, in two teams.",
+        "People & Office has 3 people, so it counts only in the company totals and is never shown on its own."
+      ]
+    }
+  ],
+  "roadmap": [
+    "First 30 days: connect the shared customs mailbox to CargoWise, match each email to its shipment, including the 6 in 10 with no reference, and file the PDFs in eDocs. A declarant checks each match. Needs: mailbox access, CargoWise access, set up by IT & Data, and one named declarant.",
+    "By day 60: the rest of customs. Checks against the bill of lading, Portbase unloading and release, the missing-documents chase, the Teams message to the planner, and duty and VAT into Exact Online. A declarant approves every filing. Needs: Portbase access for the app.",
+    "By day 90: status requests and delay notifications. Compare ETAs, flag the 2 in 10 that differ, draft replies for an agent to approve. Needs: one Customer Service lead.",
+    "By day 90: size quotes and invoices, dock slots, new starter setup, and onboarding and offboarding users. Needs: one owner each from Sales, Finance, Operations and IT & Data, to gather how often and how long from at least three people per routine. Leadership names the owner for new starter setup, which sits in no team today."
+  ],
+  "footnote": "Euros a year at €40 an hour over 46 working weeks.",
+  "at": "2026-11-30T09:00:00.000Z",
+  "processes": [
+    {
+      "title": "Customs declarations",
+      "team": "Customs",
+      "hours": 357.3,
+      "range": [350, 365],
+      "basis": "team",
+      "basedOn": null,
+      "euros": 657400,
+      "timesOnly": false,
+      "dropped": false,
+      "trigger": "Invoice email lands in customs mailbox",
+      "steps": [
+        {
+          "text": "Put the shipment in CargoWise.",
+          "short": "Enter CargoWise shipment",
+          "tool": "CargoWise",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Pick up the email with the invoice and packing list from the shared customs mailbox and open the attachments.",
+          "short": "Open invoice attachments",
+          "tool": "Outlook shared customs mailbox",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Add your initials in the Excel tracker so nobody else picks it up.",
+          "short": "Claim in Excel tracker",
+          "tool": "Shared Excel tracker",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Find the shipment in CargoWise by shipment reference, container number or bill of lading number.",
+          "short": "Find CargoWise shipment",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Save the PDFs in the eDocs tab of the shipment, rename each file and choose the document type.",
+          "short": "File PDFs in eDocs",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": 1
+        },
+        {
+          "text": "Check that the container numbers, weight and package count match the bill of lading and the shipment.",
+          "short": "Match container details",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Check the documents are complete and agree: invoice with value and incoterm, packing list with gross weight, EORI of the importer, HS codes.",
+          "short": "Check documents complete",
+          "tool": "CargoWise",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Check in Portbase or the carrier portal whether the container has been unloaded.",
+          "short": "Check container unloaded",
+          "tool": "Portbase",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Type the invoice lines into CargoWise: description, quantity, value, weight and HS code.",
+          "short": "Type invoice lines",
+          "tool": "CargoWise",
+          "future": "assist",
+          "minutes": 10
+        },
+        {
+          "text": "Look up missing or new HS codes in the tariff tool.",
+          "short": "Look up HS codes",
+          "tool": "Tariff tool",
+          "future": "assist",
+          "minutes": 20
+        },
+        {
+          "text": "Recalculate the totals against the invoice.",
+          "short": "Recheck invoice totals",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Send the declaration to customs through CargoWise.",
+          "short": "Send customs declaration",
+          "tool": "CargoWise",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Check Portbase until customs releases the container.",
+          "short": "Watch Portbase release",
+          "tool": "Portbase",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Enter the release in Portbase so the terminal releases the container.",
+          "short": "Enter Portbase release",
+          "tool": "Portbase",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Tell the planner on Teams that the container is cleared.",
+          "short": "Tell planner on Teams",
+          "tool": "Teams",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Mark the declaration as done in the Excel tracker and in CargoWise.",
+          "short": "Mark declaration done",
+          "tool": "Excel tracker",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Email finance an Excel list of duty and VAT amounts for invoicing in Exact Online.",
+          "short": "Email finance duty list",
+          "tool": "Excel",
+          "future": "auto",
+          "minutes": null
+        }
+      ],
+      "exceptions": [
+        {
+          "short": "No shipment reference in email",
+          "when": "the shipment reference is missing in the email",
+          "outOfTen": 6,
+          "after": 2
+        },
+        {
+          "short": "Messy email, photos or zips",
+          "when": "the email is messy, with photos of invoices, many containers in a zip file or corrected invoices in a long thread",
+          "outOfTen": 2,
+          "after": 3
+        },
+        {
+          "short": "Missing or mismatched documents",
+          "when": "documents are missing or the invoice does not match the packing list",
+          "outOfTen": 3,
+          "after": 6
+        },
+        {
+          "short": "Shipper never sends invoice",
+          "when": "the shipper never sends the invoice",
+          "outOfTen": null,
+          "after": 6
+        },
+        {
+          "short": "Container unloaded, documents still missing",
+          "when": "the container is unloaded and documents are still missing",
+          "outOfTen": null,
+          "after": 7
+        },
+        {
+          "short": "HS code unclear",
+          "when": "the HS code is unclear",
+          "outOfTen": 3,
+          "after": 9
+        },
+        {
+          "short": "Totals differ from invoice value",
+          "when": "the totals do not match the invoice value",
+          "outOfTen": null,
+          "after": 10
+        },
+        {
+          "short": "Physical inspection by customs",
+          "when": "customs picks the shipment for physical inspection",
+          "outOfTen": 1,
+          "after": 11
+        },
+        {
+          "short": "Typing error needs correction",
+          "when": "the declaration needs a correction because of a typing error",
+          "outOfTen": 1,
+          "after": 11
+        },
+        {
+          "short": "Customs query after the fact",
+          "when": "customs sends a query after the fact",
+          "outOfTen": 0.5,
+          "after": 11
+        }
+      ],
+      "waits": [
+        {
+          "short": "Client's or shipper's missing documents",
+          "text": "The declaration waits for the client's or shipper's reply on missing or wrong documents, while the container sits in port and demurrage runs; Chinese suppliers are often slower because of the time difference."
+        },
+        {
+          "short": "Customs clearance",
+          "text": "The declaration waits for customs clearance, longer when there is an inspection."
+        },
+        {
+          "short": "Senior declarant's check",
+          "text": "Complicated cases wait for the senior declarant to check them, until the next morning when the senior is busy."
+        }
+      ],
+      "own": "Excel of HS codes per client",
+      "phases": [
+        {
+          "name": "Take it in",
+          "from": 1,
+          "to": 5
+        },
+        {
+          "name": "Check",
+          "from": 6,
+          "to": 8
+        },
+        {
+          "name": "Declare",
+          "from": 9,
+          "to": 12
+        },
+        {
+          "name": "Release and close",
+          "from": 13,
+          "to": 17
+        }
+      ],
+      "agentLabels": {
+        "0-4": "Logs shipment, files PDFs",
+        "5-7": "Checks containers and docs",
+        "8-11": "Codes lines and declares",
+        "12-16": "Logs release and closes"
+      }
+    },
+    {
+      "title": "ETA status requests",
+      "team": "Customer Service",
+      "hours": 183.3,
+      "range": null,
+      "basis": "team",
+      "basedOn": null,
+      "euros": 337300,
+      "timesOnly": false,
+      "dropped": false,
+      "trigger": "Customer emails asking container ETA",
+      "steps": [
+        {
+          "text": "Open the email in the shared mailbox and mark it as yours with your flag, name or colour.",
+          "short": "Claim email in mailbox",
+          "tool": "Outlook shared mailbox",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Copy the client reference from the email and search it in CargoWise to get the container and bill of lading numbers.",
+          "short": "Search client reference",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Open the events tab in CargoWise and copy the booking number.",
+          "short": "Copy booking number",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Log into the carrier portal and search the container number to see the current ETA.",
+          "short": "Check carrier portal ETA",
+          "tool": "Maersk portal or MSC portal",
+          "future": "auto",
+          "minutes": 3
+        },
+        {
+          "text": "Check Portbase to see whether the container is unloaded, its berth date and whether it has a customs hold or inspection.",
+          "short": "Check Portbase status",
+          "tool": "Portbase",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Write the reply to the customer in Outlook with the new ETA.",
+          "short": "Write ETA reply",
+          "tool": "Outlook",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Update the container's row in the Excel tracker with the new ETA.",
+          "short": "Update ETA in tracker",
+          "tool": "Excel tracker on SharePoint",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Add a note on the shipment in CargoWise.",
+          "short": "Add CargoWise note",
+          "tool": "CargoWise notes tab",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "When the delay affects the delivery, message the road freight planner on Teams to move the truck pickup.",
+          "short": "Ask to move truck pickup",
+          "tool": "Teams",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Close the email in the shared mailbox.",
+          "short": "Close mailbox email",
+          "tool": "Outlook shared mailbox",
+          "future": "auto",
+          "minutes": null
+        }
+      ],
+      "exceptions": [
+        {
+          "short": "Request comes by phone",
+          "when": "the request comes in by phone",
+          "outOfTen": null,
+          "after": 0
+        },
+        {
+          "short": "Container number wrong or missing",
+          "when": "the container number in the email is wrong or missing",
+          "outOfTen": null,
+          "after": 0
+        },
+        {
+          "short": "Carrier portal asks password again",
+          "when": "the carrier portal asks for the password again",
+          "outOfTen": null,
+          "after": 2
+        },
+        {
+          "short": "Portal and CargoWise ETAs differ",
+          "when": "the carrier portal and CargoWise show different ETAs",
+          "outOfTen": 2,
+          "after": 3
+        },
+        {
+          "short": "Delay reason unknown",
+          "when": "the reason for the delay is not known",
+          "outOfTen": null,
+          "after": 3
+        },
+        {
+          "short": "Carrier portal not updated",
+          "when": "the carrier has not updated its portal",
+          "outOfTen": null,
+          "after": 3
+        },
+        {
+          "short": "Carrier portal and Portbase differ",
+          "when": "the carrier portal and Portbase do not match",
+          "outOfTen": null,
+          "after": 4
+        },
+        {
+          "short": "Shipment under customs hold",
+          "when": "the shipment is under a customs hold",
+          "outOfTen": null,
+          "after": 4
+        },
+        {
+          "short": "Client disputes demurrage fees",
+          "when": "there are demurrage fees and the client does not want to pay",
+          "outOfTen": null,
+          "after": 4
+        },
+        {
+          "short": "No real answer yet",
+          "when": "there is no real answer yet",
+          "outOfTen": null,
+          "after": 4
+        }
+      ],
+      "waits": [
+        {
+          "short": "Someone to pick up email",
+          "text": "The email waits in the shared mailbox for someone to pick it up, longer on Mondays when requests pile up after the weekend."
+        },
+        {
+          "short": "Operations' answer on Teams",
+          "text": "The request waits for the operations team to answer on Teams, sometimes until lunch, while the customer waits."
+        },
+        {
+          "short": "Customs desk reply",
+          "text": "The request waits for the customs desk to reply when the shipment is under a customs hold."
+        },
+        {
+          "short": "Client's missing customs documents",
+          "text": "The request waits for the client to send missing documents for customs."
+        },
+        {
+          "short": "Road freight planner to read message",
+          "text": "The truck change waits for the road freight planner to read the message, sometimes half a day."
+        },
+        {
+          "short": "Carrier portal update",
+          "text": "The request waits when the carrier portal has not updated yet, until it is checked again later."
+        },
+        {
+          "short": "Carrier or terminal answer",
+          "text": "The request waits for the carrier or terminal to answer when sources do not match, up to a day."
+        },
+        {
+          "short": "Accounting colleague on Wednesday afternoons",
+          "text": "Demurrage questions for accounting wait on Wednesday afternoons, when the accounting colleague has left."
+        }
+      ],
+      "own": "Paper notebook",
+      "phases": [
+        {
+          "name": "Take it in",
+          "from": 1,
+          "to": 3
+        },
+        {
+          "name": "Check status",
+          "from": 4,
+          "to": 5
+        },
+        {
+          "name": "Reply and update",
+          "from": 6,
+          "to": 10
+        }
+      ],
+      "agentLabels": {
+        "0-2": "Finds booking for email",
+        "3-4": "Checks ETA and port status",
+        "5-9": "Replies, updates, closes"
+      }
+    },
+    {
+      "title": "Carrier invoice matching",
+      "team": "Finance",
+      "hours": 8.3,
+      "range": null,
+      "basis": "people",
+      "basedOn": 1,
+      "euros": 15300,
+      "timesOnly": false,
+      "dropped": false,
+      "trigger": "Carrier invoice PDF lands in mailbox",
+      "steps": [
+        {
+          "text": "Open the invoice PDF in the shared mailbox.",
+          "short": "Open invoice PDF",
+          "tool": "Outlook shared mailbox",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Read the shipment number on the invoice.",
+          "short": "Read shipment number",
+          "tool": null,
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Look up the shipment and its quote in CargoWise.",
+          "short": "Find shipment and quote",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Check the invoice amount against the quote and the costs in CargoWise.",
+          "short": "Compare amount to quote",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Book the invoice in Exact, typing the amount, the VAT and the shipment number in the description by hand.",
+          "short": "Book invoice in Exact",
+          "tool": "Exact Online",
+          "future": "auto",
+          "minutes": null
+        }
+      ],
+      "exceptions": [
+        {
+          "short": "Invoice amount differs from quote",
+          "when": "the invoice amount does not match the quote",
+          "outOfTen": 3,
+          "after": 3
+        },
+        {
+          "short": "Carrier reminder for late payment",
+          "when": "the carrier sends a reminder because payment is late",
+          "outOfTen": null,
+          "after": 0
+        }
+      ],
+      "waits": [
+        {
+          "short": "Operations' reply on price difference",
+          "text": "The invoice sits on hold in Exact waiting for Operations to reply about a price difference, and Operations does not answer quickly."
+        }
+      ],
+      "own": "Excel of invoices with price differences",
+      "phases": [
+        {
+          "name": "Read invoice",
+          "from": 1,
+          "to": 2
+        },
+        {
+          "name": "Match to quote",
+          "from": 3,
+          "to": 4
+        },
+        {
+          "name": "Book in Exact",
+          "from": 5,
+          "to": 5
+        }
+      ],
+      "agentLabels": {
+        "0-1": "Reads invoice PDF",
+        "2-3": "Compares invoice to quote"
+      }
+    },
+    {
+      "title": "Dock slot planning",
+      "team": "Operations",
+      "hours": 30,
+      "range": null,
+      "basis": "people",
+      "basedOn": 1,
+      "euros": 55200,
+      "timesOnly": false,
+      "dropped": false,
+      "trigger": "Carrier or haulier requests dock slot",
+      "steps": [
+        {
+          "text": "Put the slot request from the shared mailbox in the Excel planner.",
+          "short": "Log request in planner",
+          "tool": "Excel planner",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Check the booking in CargoWise to see if the shipment is ready.",
+          "short": "Check booking readiness",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Check in Portbase whether the container is released.",
+          "short": "Check Portbase release",
+          "tool": "Portbase",
+          "future": "auto",
+          "minutes": 60
+        },
+        {
+          "text": "Look in the Excel planner for a free dock door.",
+          "short": "Find free dock door",
+          "tool": "Excel planner",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Put the plate and the reference in the planner.",
+          "short": "Enter plate, reference",
+          "tool": "Excel planner",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Reply to the haulier with the slot.",
+          "short": "Send slot to haulier",
+          "tool": "Outlook shared mailbox",
+          "future": "assist",
+          "minutes": null
+        },
+        {
+          "text": "Send a Teams message to the forklift team with the slot.",
+          "short": "Message forklift team",
+          "tool": "Teams",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Mark the slot as loaded in CargoWise.",
+          "short": "Mark slot loaded",
+          "tool": "CargoWise",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Close the row in the Excel planner.",
+          "short": "Close planner row",
+          "tool": "Excel planner",
+          "future": "auto",
+          "minutes": null
+        },
+        {
+          "text": "Scan the CMR on the copier.",
+          "short": "Scan consignment note",
+          "tool": "Copier",
+          "future": "person",
+          "minutes": null
+        },
+        {
+          "text": "Forward the CMR to the admin shared mailbox with the job number in the subject.",
+          "short": "Forward note to admin",
+          "tool": "Outlook",
+          "future": "auto",
+          "minutes": null
+        }
+      ],
+      "exceptions": [
+        {
+          "short": "Customer in a hurry",
+          "when": "a customer is in a hurry",
+          "outOfTen": null,
+          "after": 0
+        },
+        {
+          "short": "Container not released by customs",
+          "when": "customs has not released the container yet",
+          "outOfTen": null,
+          "after": 2
+        },
+        {
+          "short": "Haulier changes confirmed slot time",
+          "when": "the haulier changes the slot time after it was confirmed",
+          "outOfTen": 3,
+          "after": 6
+        },
+        {
+          "short": "Forklift team misses Teams update",
+          "when": "the forklift team does not see the updated Teams message",
+          "outOfTen": null,
+          "after": 6
+        },
+        {
+          "short": "Truck is late",
+          "when": "the truck is late",
+          "outOfTen": null,
+          "after": 6
+        },
+        {
+          "short": "Busy day",
+          "when": "the day is busy",
+          "outOfTen": null,
+          "after": 9
+        },
+        {
+          "short": "CMR forgotten",
+          "when": "a CMR gets forgotten",
+          "outOfTen": null,
+          "after": 9
+        }
+      ],
+      "waits": [
+        {
+          "short": "Coordinator to forward CMR",
+          "text": "The CMR sits in the coordinator's inbox until it is forwarded, usually the same day."
+        },
+        {
+          "short": "Customs release",
+          "text": "The slot waits on customs release when the container is not released yet."
+        }
+      ],
+      "own": null,
+      "phases": [
+        {
+          "name": "Check request",
+          "from": 1,
+          "to": 3
+        },
+        {
+          "name": "Book slot",
+          "from": 4,
+          "to": 7
+        },
+        {
+          "name": "Close and file",
+          "from": 8,
+          "to": 11
+        }
+      ],
+      "agentLabels": {
+        "0-2": "Logs and checks request",
+        "3-6": "Books and confirms slot",
+        "7-8": "Marks loaded, closes row"
+      }
+    }
+  ]
+}

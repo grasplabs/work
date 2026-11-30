@@ -4,6 +4,7 @@ import { eraseSource, removeSharedSources } from "../brain-next.ts";
 import { brainTeams } from "../brain-rpc.ts";
 import { arrangeTeams } from "../brain-team-groups.ts";
 import { eraseOpportunitiesOn, proposerOf } from "../opportunities.ts";
+import { deckMakerOf } from "./opportunity-deck.ts";
 import type { FallingSource } from "./sources-fall.ts";
 import { Onboarding as OnboardingStore } from "./store.ts";
 
@@ -51,7 +52,8 @@ const takeOut = async (
  * the shared store before the change that drops them commits (GRA-1946,
  * GRA-1748, the store's `#fallenFirst`), asking what Grasp proposes
  * for its routines (`proposerOf`, GRA-1750), and arranging the Brain's
- * teams into regions (`arrangeTeams`, GRA-1993). Given here, through
+ * teams into regions (`arrangeTeams`, GRA-1993), and putting the
+ * opportunity deck together (`deckMakerOf`). Given here, through
  * core's modules, as the store can't import them: they read the store back
  * (a cycle).
  */
@@ -64,7 +66,8 @@ export class Onboarding extends OnboardingStore {
       proposerOf(env),
       async () => {
         await arrangeTeams(env, async () => await brainTeams(env));
-      }
+      },
+      deckMakerOf(env)
     );
   }
 }

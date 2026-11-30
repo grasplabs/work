@@ -62,7 +62,7 @@ const callTimeoutMs = 240_000;
 const draftTokensMax = 16_000;
 
 /** The language the map is written in, by name, for the instructions. */
-const languageNames: Record<InterviewLocale, string> = {
+export const languageNames: Record<InterviewLocale, string> = {
   en: "English",
   nl: "Dutch",
   de: "German",

@@ -1,0 +1,183 @@
+import { z } from "zod";
+
+import { identifierMaxLength } from "./identifier.ts";
+
+// The opportunity deck (the audit's visual presentation): the opportunity
+// map (opportunity-map.ts) together with every piece of work drawn the
+// way its people do it today, what Grasp could take over, and the shorter
+// flow once an agent does. Core puts it together in the company's own
+// Grasp (apps/core/src/onboarding/opportunity-deck.ts) and keeps the last
+// one; Grasp's staff ask for it from the admin, which draws it as one
+// HTML file to present, or print to PDF. Nothing is ever sent to the
+// company by it.
+//
+// What can go wrong, and what stops it:
+//
+// - Someone but the admin asking: only a request signed with this
+//   company's own key for this purpose is taken (core's console-signed.ts),
+//   as for the kickoff (admin-kickoff.ts).
+// - Grasp acting where the company ended its access: core checks the
+//   staff window before it starts, and again before it keeps the deck.
+// - Anyone's interview leaving the company: the deck holds pieces of work
+//   as their team does them and the figures worked out from them, never
+//   who said what, and no team under five people by name.
+
+/** Where the admin asks a company's core for its opportunity deck. Behind the router-secret check. */
+export const adminDeckPath = "/platform/admin/opportunity-deck";
+
+/** The purpose the request's signing key is derived for (`hkdfHmacKey`). */
+export const adminDeckPurpose = "grasp-os admin opportunity deck key";
+
+/** How far from core's clock a request may have been sent. */
+export const adminDeckMaxSkewMs = 5 * 60 * 1000;
+
+/** The most bytes the admin's request may have. */
+export const adminDeckMaxBytes = 4 * 1024;
+
+/** What a step becomes once Grasp takes over: it runs by itself, a person approves what it prepared, or it stays with a person. */
+export const deckFutures = ["auto", "assist", "person"] as const;
+export type DeckFuture = (typeof deckFutures)[number];
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+const deckStepSchema = z.strictObject({
+  /** The step as drawn. */
+  text: text(600),
+  /** At most 26 characters, verb first: what the drawing shows under its stop. */
+  short: text(40),
+  tool: z.string().max(200).nullable(),
+  future: z.enum(deckFutures),
+  /** A normal one, in minutes, as people said; null when nobody did. */
+  minutes: z.number().nullable(),
+});
+
+const deckProcessSchema = z.strictObject({
+  title: text(160),
+  /** Its team's name; null when the team is under five people. */
+  team: z.string().max(160).nullable(),
+  /** Hours a week, null when nobody gave enough to size it. */
+  hours: z.number().nullable(),
+  /** The quietest to the busiest of people's own counts, sized the same way. */
+  range: z.tuple([z.number(), z.number()]).nullable(),
+  /** "team" when a lead counted for the whole team, "people" when it rests on people's own counts. */
+  basis: z.enum(["team", "people"]).nullable(),
+  /** How many people's own counts it rests on; null for a lead's count. */
+  basedOn: z.int().nullable(),
+  /** Staff cost a year at the map's hourly rate; null when not sized. */
+  euros: z.number().nullable(),
+  /** Why it isn't sized: people gave how long but not how often. */
+  timesOnly: z.boolean(),
+  /** One figure came to more than a working week, so it was left out. */
+  dropped: z.boolean(),
+  /** What starts it, short. */
+  trigger: z.string().max(80).nullable(),
+  steps: z.array(deckStepSchema).min(1).max(40),
+  exceptions: z
+    .array(
+      z.strictObject({
+        short: text(60),
+        when: text(400),
+        outOfTen: z.number().nullable(),
+        /** The step (from 0) it follows. */
+        after: z.int(),
+      })
+    )
+    .max(12),
+  waits: z.array(z.strictObject({ short: text(80), text: text(600) })).max(8),
+  /** A private list or notebook people keep for it, short. */
+  own: z.string().max(80).nullable(),
+  /** Named phases over its steps, from 1, in order, covering every step once. */
+  phases: z
+    .array(z.strictObject({ name: text(30), from: z.int(), to: z.int() }))
+    .max(5),
+  /**
+   * The New flow's label for each run of steps an agent takes over, by
+   * the run's first and last step (from 0) as "i-j".
+   */
+  agentLabels: z.record(z.string().max(16), text(40)),
+});
+export type DeckProcess = z.infer<typeof deckProcessSchema>;
+
+/** One of the four cards on how the audit went. */
+const deckCardSchema = z.strictObject({
+  label: text(40),
+  title: text(160),
+  stat: z.tuple([text(24), text(80)]),
+  points: z.array(text(400)).max(5),
+});
+
+/** The opportunity deck, as core keeps it and the admin draws it. */
+export const opportunityDeckSchema = z.strictObject({
+  company: text(160),
+  /** As the cover says it, in the company's language. */
+  date: text(40),
+  talked: z.int(),
+  asked: z.int(),
+  summary: z.array(deckCardSchema).max(4),
+  processes: z.array(deckProcessSchema).max(40),
+  roadmap: z.array(text(600)).max(6),
+  footnote: text(200),
+  /** When it was put together (ISO 8601). */
+  at: z.string(),
+});
+export type OpportunityDeck = z.infer<typeof opportunityDeckSchema>;
+
+/** What the admin asks: the deck core keeps, or a new one made. */
+export const adminDeckAskSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("read") }),
+  z.strictObject({ kind: z.literal("make") }),
+]);
+export type AdminDeckAsk = z.infer<typeof adminDeckAskSchema>;
+
+/** The admin's request, as signed. */
+export const adminDeckRequestSchema = z.strictObject({
+  sentAt: z.iso.datetime(),
+  staff: z.strictObject({
+    email: z.email().max(identifierMaxLength).toLowerCase(),
+  }),
+  ask: adminDeckAskSchema,
+});
+export type AdminDeckRequest = z.input<typeof adminDeckRequestSchema>;
+
+/**
+ * Where the company's deck stands: none asked for yet, being made (since
+ * when), the last one made (and whether a newer one is being made), or
+ * why the last attempt held it back.
+ */
+export const adminDeckViewSchema = z.strictObject({
+  making: z.string().nullable(),
+  deck: opportunityDeckSchema.nullable(),
+  /** Why the last attempt gave no deck: too early, or the map's own problems. */
+  heldBack: z
+    .strictObject({
+      at: z.string(),
+      reasons: z.array(z.string().max(800)).max(12),
+    })
+    .nullable(),
+});
+export type AdminDeckView = z.infer<typeof adminDeckViewSchema>;
+
+/**
+ * The tools the deck shows with their own logo, by the name it shows and
+ * the company domain the logo is fetched for (logos.hunter.io), with what
+ * a step's tool must say to be one. Microsoft's own apps have no domain of
+ * their own there: the admin keeps their logos (null). A step that names Maersk and MSC both
+ * shows the carriers' pill with both logos.
+ */
+export const deckBrands = [
+  { name: "CargoWise", domain: "cargowise.com", match: /cargowise/iu },
+  { name: "Excel", domain: null, match: /excel/iu },
+  { name: "Word", domain: null, match: /\bword\b/iu },
+  { name: "Outlook", domain: null, match: /outlook|mailbox|inbox/iu },
+  { name: "Teams", domain: null, match: /\bteams\b/iu },
+  { name: "HubSpot", domain: "hubspot.com", match: /hubspot/iu },
+  { name: "Portbase", domain: "portbase.com", match: /portbase/iu },
+  { name: "Exact Online", domain: "exact.com", match: /exact/iu },
+  { name: "SharePoint", domain: null, match: /sharepoint/iu },
+  { name: "Salesforce", domain: "salesforce.com", match: /salesforce/iu },
+  { name: "SAP", domain: "sap.com", match: /\bsap\b/iu },
+  { name: "Slack", domain: "slack.com", match: /\bslack\b/iu },
+  { name: "Gmail", domain: "gmail.com", match: /gmail/iu },
+  { name: "Maersk", domain: "maersk.com", match: /maersk/iu },
+  { name: "MSC", domain: "msc.com", match: /\bmsc\b/iu },
+] as const;

@@ -74,6 +74,10 @@ export default defineProject({
     // had finished, and the run never ended (CI: every file passed, then
     // the step timed out).
     disableConsoleIntercept: true,
+    // Vitest hands every stylesheet in as empty, `?raw` too; the
+    // opportunity deck inlines the font sheets (src/clients/deck-html.ts),
+    // so those come in as they are.
+    css: { include: [/\/styles\/fonts\/[a-z-]+\.css/u] },
   },
   plugins: [
     tanstackStart(),
