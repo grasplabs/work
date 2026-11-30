@@ -670,10 +670,11 @@ export class DraftStore {
 
   /**
    * The draft's checkpoints, newest first, each with the paths it
-   * touched against the one before it that isn't a discard's (History
-   * lists the checkpoints before a discard on, so a change after it
-   * reads against them): the newest page, or those before checkpoint
-   * `before`.
+   * touched against the one before it: the newest page, or those before
+   * checkpoint `before`. The page that reaches the last publish brings
+   * every checkpoint kept aside from before it (`kept`, which no publish
+   * lets go of) along, after it, so whoever pages through finds them
+   * where the publish ends the list.
    */
   async checkpoints(live: Live, before?: number): Promise<DraftCheckpoint[]> {
     await this.#follow(live);
@@ -684,14 +685,21 @@ export class DraftStore {
       .orderBy(desc(checkpoints.number))
       .limit(checkpointsPerPage)
       .all();
+    const oldest = rows.at(-1)?.number;
+    const kept =
+      oldest !== undefined && rows.some(({ published }) => published)
+        ? this.#db
+            .select()
+            .from(checkpoints)
+            .where(
+              and(lt(checkpoints.number, oldest), eq(checkpoints.kept, true))
+            )
+            .orderBy(desc(checkpoints.number))
+            .all()
+        : [];
     return await Promise.all(
-      rows.map(
-        async (row, at) =>
-          await describedOf(
-            row,
-            rows.slice(at + 1).find(({ discard }) => !discard) ??
-              this.#keptBefore(rows.at(-1)?.number ?? row.number)
-          )
+      [...rows, ...kept].map(
+        async (row) => await describedOf(row, this.#before(row.number))
       )
     );
   }
@@ -1616,17 +1624,15 @@ export class DraftStore {
     if (row === undefined) {
       throw new Error("A checkpoint is gone as it was kept.");
     }
-    return await describedOf(row, this.#keptBefore(number));
+    return await describedOf(row, this.#before(number));
   }
 
-  /** The newest checkpoint before checkpoint `number` that isn't a discard's. */
-  #keptBefore(number: number): Checkpoint | undefined {
+  /** The checkpoint right before checkpoint `number` still kept, a discard's too. */
+  #before(number: number): Checkpoint | undefined {
     return this.#db
       .select()
       .from(checkpoints)
-      .where(
-        and(lt(checkpoints.number, number), eq(checkpoints.discard, false))
-      )
+      .where(lt(checkpoints.number, number))
       .orderBy(desc(checkpoints.number))
       .limit(1)
       .get();

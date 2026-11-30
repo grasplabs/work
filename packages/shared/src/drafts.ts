@@ -131,8 +131,9 @@ export interface DraftCheckpoint {
  * of the version it is over) or nothing new (a copy of the one before)
  * goes unlisted, and those before it stay, each to restore. The publish's
  * own is listed only while it changes something (a write carried onto the
- * version gone live). `complete` once the publish's is read: no older
- * page adds to the list then but one kept aside.
+ * version gone live). `complete` once the publish's is read: core sends
+ * every checkpoint kept aside with the page that reaches it, so no older
+ * page adds to the list then.
  */
 export const listedCheckpoints = (
   checkpoints: readonly DraftCheckpoint[]

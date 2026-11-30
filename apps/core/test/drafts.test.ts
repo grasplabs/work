@@ -866,6 +866,57 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("lists what a write after a discard changed against the discard, never against what was discarded", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts } = builder.api;
+    await drafts.write(subject, await revisionOf(app), { "a.md": "A\n" });
+    await drafts.discard(subject, await revisionOf(app));
+    await drafts.write(subject, await revisionOf(app), { "b.md": "B\n" });
+    const [onlyB] = await drafts.checkpoints(subject);
+    await drafts.discard(subject, await revisionOf(app));
+    // The same content as before the discard, written again.
+    await drafts.write(subject, await revisionOf(app), { "b.md": "B\n" });
+    const { listed } = listedCheckpoints(await drafts.checkpoints(subject));
+
+    expect({
+      onlyB: onlyB?.touched,
+      again: listed[0]?.touched,
+    }).toStrictEqual({ onlyB: ["b.md"], again: ["b.md"] });
+  });
+
+  it("reads the draft kept aside by a publish made elsewhere with the page that reaches that publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "src/routes/index.tsx": desk("Mine"),
+    });
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+    const drafted = await appDraftedAt(env, app);
+    const by = await builder.api.whoami();
+    // 49 more: the publish's checkpoint is the last of the first page.
+    for (let at = 0; at < 49; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await writeToObject(drafted, by, {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        revision: await revisionOf(app),
+        changes: { "notes.md": `Note ${at}\n` },
+        detail: {},
+      });
+    }
+
+    const page = await builder.api.drafts.checkpoints(subject);
+    const { listed, complete } = listedCheckpoints(page);
+
+    expect({
+      complete,
+      kept: listed.filter((point) => point.kept).length,
+    }).toStrictEqual({ complete: true, kept: 1 });
+  });
+
   it("keeps the newest hundred chats of a workspace that worked on the draft", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);
