@@ -1,11 +1,5 @@
 import { z } from "zod";
 
-import type {
-  AgentChangeDrafted,
-  AgentDraftMade,
-  AgentDraftMake,
-  AgentDrafted,
-} from "./agents.ts";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { AppId } from "./ids.ts";
@@ -73,10 +67,9 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 /** The longest a chat's name may be. */
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `@` in the composer, an App, a workflow, a member of the organization,
- * or an agent they may ask (`ChatsApi.agents`), which then answers it.
+ * `@` in the composer, an App, a workflow or a member of the organization.
  */
-export const chatMentionKinds = ["app", "workflow", "person", "agent"] as const;
+export const chatMentionKinds = ["app", "workflow", "person"] as const;
 export type ChatMentionKind = (typeof chatMentionKinds)[number];
 
 /** One thing a question mentions: of a kind, by its ID (a person's user ID). */
@@ -125,34 +118,10 @@ export const seedTitleOf = (question: string): string => {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 };
 
-/**
- * One of the company's agents as a person who may talk to it sees it:
- * enough to pick it and to show who answers, never its instructions.
- */
-export interface ChatAgent {
-  id: string;
-  /** What people call it. */
-  name: string;
-  /** The figure it is drawn with. */
-  face: string;
-  /** One line on what it is for. */
-  job: string;
-  /**
-   * The model its turns use, whichever the question names: one an admin
-   * gave it that the organization still has. Null for an agent that
-   * answers with the model its asker picks.
-   */
-  model: string | null;
-  /** Whether it is the person's own, which nobody else sees or asks. */
-  own: boolean;
-}
-
 /** A chat in the person's list. */
 export interface ChatSummary {
   id: string;
   title: string;
-  /** The agent that answers in it (`ChatsApi.agents`), for good. */
-  agentId: string;
   /** When it was made (ISO 8601). */
   createdAt: string;
   /**
@@ -753,19 +722,10 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). A chat started to set up an
- * agent (`kind: "agent"`) asks at most
- * {@link chatMakeLimits.agentQuestions} and drafts it instead
- * (`draftAgent`): nothing is made until they press Make it
- * (`ChatsApi.makeDraftedAgent`).
+ * the person says Build it (`ChatsApi.build`).
  */
 export const chatMakeLimits = {
   questions: 2,
-  // An agent's setup has five choices that change what is made, which an
-  // App's or a workflow's plan doesn't: what it is for, the apps it uses,
-  // what it may do, who may ask it and when it works on its own. Its name
-  // and instructions the chat drafts from those answers, asking nothing.
-  agentQuestions: 5,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -780,27 +740,14 @@ export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
 /**
- * What a chat can be started to make: what a plan makes, or one of the
- * company's agents, which the chat drafts (`draftAgent`) for its admin.
+ * What "Make something" started a chat to make, which the chat keeps
+ * (`ChatStart.make`): an App or a workflow, and the project what Build it
+ * makes goes in, shared with everyone in it.
  */
-export const chatMakeKinds = [...chatPlanKinds, "agent"] as const;
-export type ChatMakeKind = (typeof chatMakeKinds)[number];
-
-/**
- * What "Make something" (or New agent's "Set up through chat") started a
- * chat to make, which the chat keeps (`ChatStart.make`): an App, a
- * workflow or an agent, and, for an App or a workflow, the project what
- * Build it makes goes in, shared with everyone in it. An agent is the
- * company's, in no project.
- */
-export const chatMakeSchema = z
-  .strictObject({
-    kind: z.enum(chatMakeKinds),
-    project: z.string().min(1).max(256).optional(),
-  })
-  .refine(({ kind, project }) => kind !== "agent" || project === undefined, {
-    message: "An agent is made in no project",
-  });
+export const chatMakeSchema = z.strictObject({
+  kind: z.enum(chatPlanKinds),
+  project: z.string().min(1).max(256).optional(),
+});
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**
@@ -812,17 +759,12 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * (sent again on a new connection, from a second tab) finds the chat it
  * made. An ID core has already, anyone's (a chat's, or a deleted one's),
  * or a key another start made a chat with, is `agent.chat_not_found`:
- * a start never takes over a chat. With the agent `agentId`, one of
- * `ChatsApi.agents()`, or the company's first agent; an agent the person
- * may not talk to is `agent.unknown`. From "Make something", with what to
- * make (`make`), which it keeps; from New agent's "Set up through chat",
- * `{ kind: "agent" }`, only for the company's own admins (`role.forbidden`
- * for anyone else, Grasp staff among them).
+ * a start never takes over a chat. From "Make something", with what to
+ * make (`make`), which it keeps.
  */
 export const chatStartSchema = z.strictObject({
   key: z.uuid(),
   title: chatTitleSchema,
-  agentId: z.string().min(1).max(256).optional(),
   make: chatMakeSchema.optional(),
 });
 export type ChatStart = z.infer<typeof chatStartSchema>;
@@ -990,11 +932,6 @@ export type ChatMessage =
   | {
       id: number;
       role: "assistant";
-      /**
-       * The agent that gave it (`ChatsApi.agents`); none for an answer
-       * kept before a chat could have several.
-       */
-      agentId?: string;
       /** Its answer, in Markdown. */
       text: string;
       /** The code it asked to run, each run in a code step. */
@@ -1016,16 +953,6 @@ export type ChatMessage =
        * (`proposePlan`): shown as a card with Build it.
        */
       planned?: ChatPlanned;
-      /**
-       * The agent it drafted, if it ended its response drafting one
-       * (`draftAgent`): shown as a card with Make it.
-       */
-      agentDraft?: AgentDrafted;
-      /**
-       * The change to an agent it drafted, if it ended its response
-       * drafting one (`draftAgentChange`): shown as a card with Change it.
-       */
-      agentChange?: AgentChangeDrafted;
       end: ChatReplyEnd;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
@@ -1067,8 +994,6 @@ export type ChatMessage =
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
-  /** The agent writing it: the chat's agent of the turn under way. */
-  agentId?: string;
   text: string;
   code: ChatCode[];
   /** Its calls of other tools so far, their texts cut short. */
@@ -1537,12 +1462,6 @@ export interface ChatsApi {
    */
   summary: (chatId: string) => Promise<ChatSummary>;
   /**
-   * The company's agents the person may talk to here, the first one
-   * first: the ones that are on and have them in their audience. An agent
-   * outside it is never listed.
-   */
-  agents: () => Promise<ChatAgent[]>;
-  /**
    * The person's chat for an App or a workflow, where its agent changes it
    * with them: the one that last worked on it, or null while none did,
    * when the next question asked about it starts one. Only for someone
@@ -1676,31 +1595,6 @@ export interface ChatsApi {
    * refused (`agent.plan_needs_connection`), with nothing made.
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
-  /**
-   * Make it: makes the agent the chat drafted (`make.draft`), as its card
-   * showed it, by the Agents page's own checks: one of the company's for
-   * its admins alone, a person's own for anyone the company lets; each
-   * draft once. Then asks the chat's agent on, in the person's words
-   * (`make.text`). A draft the chat doesn't hold, or made already, is
-   * refused (`agent.draft_not_found`), with nothing made.
-   */
-  makeDraftedAgent: (
-    chatId: string,
-    make: AgentDraftMake
-  ) => Promise<AgentDraftMade>;
-  /**
-   * Change it: changes the agent the chat drafted a change to
-   * (`make.draft`), as its card showed it, by the agent page's own checks,
-   * each draft once; then asks the chat's agent on, in the person's words.
-   * Refused, with nothing changed, for a draft the chat doesn't hold or
-   * changed already (`agent.draft_not_found`), an agent the person may
-   * not change (`agent.unknown`), and one changed since the chat drafted
-   * it (`agent.draft_stale`).
-   */
-  changeDraftedAgent: (
-    chatId: string,
-    make: AgentDraftMake
-  ) => Promise<AgentDraftMade>;
   /**
    * What the chat's agent worked on, the most recently written first: each
    * App or workflow whose draft it wrote (`ChatWork`).

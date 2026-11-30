@@ -95,7 +95,6 @@ const Page = () => {
 const summaryOf = (id: string): ChatSummary => ({
   id,
   title: `Chat ${id}`,
-  agentId: "organization",
   createdAt: "2026-11-01T08:00:00.000Z",
   lastAt: "2026-11-01T08:00:00.000Z",
   running: false,

@@ -965,17 +965,9 @@ msgstr "{name} (team)"
 msgid "{name} {value}"
 msgstr "{name} {value}"
 
-#: src/agents/agent-apps-card.tsx
-msgid "{name} also needs “{kind}”, which changes or sends things."
-msgstr "{name} also needs “{kind}”, which changes or sends things."
-
 #: src/brain/skills-page.tsx
 msgid "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
 msgstr "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
-
-#: src/chat/agent-choice.tsx
-msgid "{name} answers in this chat"
-msgstr "{name} answers in this chat"
 
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
@@ -1868,10 +1860,6 @@ msgstr "A bearer token"
 msgid "A change applies to runs that start after it."
 msgstr "A change applies to runs that start after it."
 
-#: src/chat/agent-change-card.tsx
-msgid "A change to {name}"
-msgstr "A change to {name}"
-
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
@@ -2460,10 +2448,6 @@ msgstr "Add the connector"
 msgid "Add the trigger"
 msgstr "Add the trigger"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Add this schedule"
-msgstr "Add this schedule"
-
 #: src/projects/file-item-dialog.tsx
 msgid "Add to {projectName}"
 msgstr "Add to {projectName}"
@@ -2538,10 +2522,6 @@ msgstr "Added by hand"
 msgid "Added from its instructions"
 msgstr "Added from its instructions"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Added from its instructions: {added}."
-msgstr "Added from its instructions: {added}."
-
 #: src/connections/http-connections.tsx
 msgid "Added on"
 msgstr "Added on"
@@ -2553,10 +2533,6 @@ msgstr "Added records to the Brain"
 #: src/activity/audit-words.ts
 msgid "Added someone to a team"
 msgstr "Added someone to a team"
-
-#: src/chat/agent-change-card.tsx
-msgid "Added to its instructions"
-msgstr "Added to its instructions"
 
 #: src/brain/skills-page.tsx
 msgid "Added to the company's skills, and since taken out of use."
@@ -2662,13 +2638,16 @@ msgstr "Agent not found"
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "Agents"
 msgstr "Agents"
+
+#: src/agents/agents-off.tsx
+msgid "Agents don't answer yet"
+msgstr "Agents don't answer yet"
 
 #: src/agents/agents-overview.tsx
 msgid "Agents only you can use stand here."
@@ -2782,10 +2761,6 @@ msgstr "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgid "Already here, in case you mean one of these"
 msgstr "Already here, in case you mean one of these"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Already one of its schedules."
-msgstr "Already one of its schedules."
-
 #: src/chat/saved-memory.tsx
 msgid "Already removed"
 msgstr "Already removed"
@@ -2806,10 +2781,6 @@ msgstr "Also release its name, so a new workflow can take it."
 #: src/chat/subject-bar.tsx
 msgid "Also worked on"
 msgstr "Also worked on"
-
-#: src/chat/agent-change-card.tsx
-msgid "Also works on its own"
-msgstr "Also works on its own"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Always uses this model"
@@ -2868,14 +2839,6 @@ msgstr "An admin revoked this version, so it can't be shared again."
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "An admin set these by hand, and the directory leaves them as they are."
-
-#: src/chat/agent-draft-card.tsx
-msgid "An agent to make: {name}"
-msgstr "An agent to make: {name}"
-
-#: src/chat/thread.tsx
-msgid "An agent you can no longer ask"
-msgstr "An agent you can no longer ask"
 
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
@@ -3133,10 +3096,6 @@ msgstr "Answers questions from what the company knows."
 msgid "Answers the team's questions from what the company knows."
 msgstr "Answers the team's questions from what the company knows."
 
-#: src/chat/agent-draft-card.tsx
-msgid "Any app its kinds of work allow"
-msgstr "Any app its kinds of work allow"
-
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
@@ -3374,14 +3333,6 @@ msgstr "Apps {name} can use"
 msgid "Apps and agents with a permission"
 msgstr "Apps and agents with a permission"
 
-#: src/chat/agent-change-card.tsx
-msgid "Apps it gets"
-msgstr "Apps it gets"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Apps it uses"
-msgstr "Apps it uses"
-
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps it works in"
@@ -3389,10 +3340,6 @@ msgstr "Apps it works in"
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
 msgstr "Apps shared with you"
-
-#: src/chat/agent-change-card.tsx
-msgid "Apps taken off"
-msgstr "Apps taken off"
 
 #: src/connections/connection-audience.tsx
 msgid "Apps that use {label}, with its credential, can then be shared with everyone in {team}."
@@ -3520,10 +3467,6 @@ msgstr "Ask"
 msgid "Ask {0}"
 msgstr "Ask {0}"
 
-#: src/agents/setup/schedule-step.tsx
-msgid "Ask {name} in any chat"
-msgstr "Ask {name} in any chat"
-
 #: src/projects/project-view.tsx
 msgid "Ask {owner} to reconnect it."
 msgstr "Ask {owner} to reconnect it."
@@ -3556,10 +3499,6 @@ msgstr "Ask anything"
 msgid "Ask anything, or describe a process"
 msgstr "Ask anything, or describe a process"
 
-#: src/agents/agent-apps-card.tsx
-msgid "Ask for {app}"
-msgstr "Ask for {app}"
-
 #: src/chat/chat-subject.ts
 msgid "Ask for a change"
 msgstr "Ask for a change"
@@ -3576,7 +3515,6 @@ msgstr "Ask for access"
 msgid "Ask for access for this App"
 msgstr "Ask for access for this App"
 
-#: src/agents/agent-apps-card.tsx
 #: src/onboarding/connect-steps.tsx
 msgid "Ask for it"
 msgstr "Ask for it"
@@ -3642,7 +3580,6 @@ msgstr "Asked by {requester} on {date}"
 msgid "Asked by a former member"
 msgstr "Asked by a former member"
 
-#: src/agents/agent-apps-card.tsx
 #: src/apps/app-access-requests.tsx
 #: src/onboarding/connect-steps.tsx
 msgid "Asked for"
@@ -4278,17 +4215,12 @@ msgid "Change {at} of {of}: {size}"
 msgstr "Change {at} of {of}: {size}"
 
 #: src/apps/app-data-model.tsx
-#: src/chat/agent-change-card.tsx
 msgid "Change {name}"
 msgstr "Change {name}"
 
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Change in the draft"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Change it"
-msgstr "Change it"
 
 #: src/workflows/workflow-page.tsx
 msgid "Change it in chat"
@@ -4301,18 +4233,6 @@ msgstr "Change picture"
 #: src/projects/project-dialog.tsx
 msgid "Change project"
 msgstr "Change project"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Change something"
-msgstr "Change something"
-
-#: src/chat/chat-body.tsx
-msgid "Change something about the agent"
-msgstr "Change something about the agent"
-
-#: src/chat/chat-body.tsx
-msgid "Change something about the change"
-msgstr "Change something about the change"
 
 #: src/chat/chat-body.tsx
 msgid "Change something about the plan"
@@ -4526,8 +4446,6 @@ msgstr "Chases unpaid invoices"
 msgid "Chases unpaid invoices and drafts the reminders."
 msgstr "Chases unpaid invoices and drafts the reminders."
 
-#: src/agents/agent-overview.tsx
-#: src/agents/agent-page.tsx
 #: src/chat/chat-page.tsx
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
@@ -4564,10 +4482,6 @@ msgstr "Chat box"
 #: src/chat/chat-window.tsx
 msgid "Chat name"
 msgstr "Chat name"
-
-#: src/agents/agents-overview.tsx
-msgid "Chat with {name}"
-msgstr "Chat with {name}"
 
 #: src/chat/chat-window.tsx
 #: src/connections/chat-reads.tsx
@@ -7188,7 +7102,6 @@ msgid "Everyone in it · {shownRole}"
 msgstr "Everyone in it · {shownRole}"
 
 #: src/agents/new-agent.tsx
-#: src/chat/agent-draft-card.tsx
 #: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Everyone in the company"
@@ -7811,10 +7724,6 @@ msgstr "For example: read new hires and prepare their first day"
 msgid "For schedules and the times Grasp shows"
 msgstr "For schedules and the times Grasp shows"
 
-#: src/agents/agent-apps-card.tsx
-msgid "For the agent {agentName}."
-msgstr "For the agent {agentName}."
-
 #: src/connections/connect-dialog.tsx
 #: src/connections/connected-dialog.tsx
 msgid "For the company"
@@ -7828,7 +7737,6 @@ msgstr "For the team {team}"
 msgid "For when the default's provider is down"
 msgstr "For when the default's provider is down"
 
-#: src/agents/agent-apps-card.tsx
 #: src/agents/agent-wakes.tsx
 msgid "For whom"
 msgstr "For whom"
@@ -9595,18 +9503,6 @@ msgstr "Its details can't be shown right now, so it can only be declined."
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 
-#: src/chat/agent-draft-card.tsx
-msgid "Its instructions"
-msgstr "Its instructions"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Its instructions name apps your company doesn't offer: {missing}."
-msgstr "Its instructions name apps your company doesn't offer: {missing}."
-
-#: src/agents/agent-apps-card.tsx
-msgid "Its instructions say it works on its own: {cron} · {opening}"
-msgstr "Its instructions say it works on its own: {cron} · {opening}"
-
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "Its link"
@@ -10581,6 +10477,10 @@ msgstr "Make admin"
 msgid "Make agent"
 msgstr "Make agent"
 
+#: src/agents/agents-overview.tsx
+msgid "Make an agent of your own. Only you see it."
+msgstr "Make an agent of your own. Only you see it."
+
 #: src/projects/project-view.tsx
 msgid "Make an App"
 msgstr "Make an App"
@@ -10593,7 +10493,6 @@ msgstr "Make an App from the {name} blueprint: {description}"
 msgid "Make an App from the {name} blueprint."
 msgstr "Make an App from the {name} blueprint."
 
-#: src/chat/agent-draft-card.tsx
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Make it"
@@ -10822,10 +10721,6 @@ msgstr "Model call"
 #: src/inbox/report-view.tsx
 msgid "Model cost"
 msgstr "Model cost"
-
-#: src/chat/composer.tsx
-msgid "Model: {name}, set for this agent"
-msgstr "Model: {name}, set for this agent"
 
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
@@ -11606,10 +11501,6 @@ msgstr "No models found"
 msgid "No more can be written"
 msgstr "No more can be written"
 
-#: src/agents/agent-apps-card.tsx
-msgid "No new app from its instructions."
-msgstr "No new app from its instructions."
-
 #: src/settings/team-members-dialog.tsx
 msgid "No one by that name"
 msgstr "No one by that name"
@@ -11842,10 +11733,6 @@ msgstr "Nobody uses it in chat until you choose who may, and Apps and workflows 
 #: src/settings/stephen-audience.tsx
 msgid "Nobody yet"
 msgstr "Nobody yet"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Nobody yet: you say who on its page"
-msgstr "Nobody yet: you say who on its page"
 
 #: src/brain/skills-page.tsx
 msgid "Nobody's agents use {name} from then on. Its versions stay as history, and a new approved share of its name brings it back."
@@ -12287,10 +12174,6 @@ msgstr "Nothing changed: both are the same."
 msgid "Nothing changed."
 msgstr "Nothing changed."
 
-#: src/chat/agent-change-card.tsx
-msgid "Nothing changes until you say Change it. You can change any of it first."
-msgstr "Nothing changes until you say Change it. You can change any of it first."
-
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
 msgstr "Nothing found"
@@ -12322,10 +12205,6 @@ msgstr "Nothing is kept yet."
 #: src/chat/plan-card.tsx
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Nothing is made until you say Build it. You can change any of it first."
-
-#: src/chat/agent-draft-card.tsx
-msgid "Nothing is made until you say Make it. You can change any of it first."
-msgstr "Nothing is made until you say Make it. You can change any of it first."
 
 #: src/inbox/items.ts
 msgid "Nothing is sent or changed on {connection} until you approve it, with exactly what is shown."
@@ -12434,10 +12313,6 @@ msgstr "Nothing was added. Fix these rows and try again."
 #: src/brain/brain.ts
 msgid "Nothing yet"
 msgstr "Nothing yet"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Nothing yet: you turn it on on its page"
-msgstr "Nothing yet: you turn it on on its page"
 
 #: src/brain/memories-page.tsx
 msgid "Nothing you can read"
@@ -12726,10 +12601,6 @@ msgstr "One of a list of options"
 msgid "one of its options"
 msgstr "one of its options"
 
-#: src/chat/agent-draft-card.tsx
-msgid "One of the company's agents"
-msgstr "One of the company's agents"
-
 #: src/interview/words.ts
 msgid "One real case"
 msgstr "One real case"
@@ -12866,7 +12737,6 @@ msgid "Only when someone asks"
 msgstr "Only when someone asks"
 
 #: src/agents/agent-facts.tsx
-#: src/chat/agent-draft-card.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Only whoever made it"
@@ -13581,10 +13451,6 @@ msgstr "People do “{name}” in two ways"
 msgid "People in {name}"
 msgstr "People in {name}"
 
-#: src/chat/agent-draft-card.tsx
-msgid "People in these teams: {named}"
-msgstr "People in these teams: {named}"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
@@ -13659,10 +13525,6 @@ msgstr "Personal Knowledge and memories"
 #: src/apps/app-section.tsx
 msgid "Phone"
 msgstr "Phone"
-
-#: src/agents/setup/schedule-step.tsx
-msgid "Pick {name} in the chat's box, and it answers there."
-msgstr "Pick {name} in the chat's box, and it answers there."
 
 #: src/apps/field-editor.tsx
 msgid "Pick a table"
@@ -14291,10 +14153,6 @@ msgstr "Reading it back"
 #: src/inbox/items.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
 msgstr "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
-
-#: src/agents/agent-apps-card.tsx
-msgid "Reading its instructions…"
-msgstr "Reading its instructions…"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"
@@ -17267,8 +17125,8 @@ msgid "Take theirs"
 msgstr "Take theirs"
 
 #: src/agents/agent-apps-card.tsx
-msgid "Taken off: never added back from its instructions"
-msgstr "Taken off: never added back from its instructions"
+msgid "Taken off"
+msgstr "Taken off"
 
 #: src/chat/package-requests.tsx
 msgid "Takes out"
@@ -17634,10 +17492,6 @@ msgstr "The agent looked something up"
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 
-#: src/agents/agents-overview.tsx
-msgid "The agents your company sets up for you show here. You can also make one of your own."
-msgstr "The agents your company sets up for you show here. You can also make one of your own."
-
 #: src/brain/gap-actions.tsx
 msgid "The answer, and who gave it, are taken away for good. The question stays closed."
 msgstr "The answer, and who gave it, are taken away for good. The question stays closed."
@@ -17848,10 +17702,6 @@ msgstr "The company's skills"
 msgctxt "a source of the Brain"
 msgid "The company's teams"
 msgstr "The company's teams"
-
-#: src/chat/agent-draft-card.tsx
-msgid "the company's time zone"
-msgstr "the company's time zone"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -18418,6 +18268,10 @@ msgstr "They are signed out everywhere, their personal connections are disconnec
 #: src/settings/staff-access.tsx
 msgid "They can do everything their role allows in the whole workspace, not only the onboarding."
 msgstr "They can do everything their role allows in the whole workspace, not only the onboarding."
+
+#: src/agents/agents-off.tsx
+msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
+msgstr "They don't answer in chats or Teams for now. You can still set them up and change them here."
 
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
@@ -19139,7 +18993,6 @@ msgctxt "turn a trigger off"
 msgid "Turn off"
 msgstr "Turn off"
 
-#: src/agents/agent-apps-card.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on"
 msgstr "Turn on"
@@ -19165,10 +19018,6 @@ msgstr "Turn the account back on in the directory, and Grasp lifts the suspensio
 #: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Turned an agent on or off, or changed who may reach it"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Turned on, as it only reads: {turned}."
-msgstr "Turned on, as it only reads: {turned}."
 
 #: src/activity/audit-words.ts
 msgid "Turned Stephen on or off, or changed who may reach him"
@@ -20162,8 +20011,6 @@ msgstr "What it is bound to has changed since the binding was approved. Bind it 
 
 #: src/agents/agent-form.tsx
 #: src/agents/setup/job-step.tsx
-#: src/chat/agent-change-card.tsx
-#: src/chat/agent-draft-card.tsx
 msgid "What it is for"
 msgstr "What it is for"
 
@@ -20177,12 +20024,7 @@ msgctxt "what an app is for, in a sentence"
 msgid "What it is for"
 msgstr "What it is for"
 
-#: src/chat/agent-change-card.tsx
-msgid "What it may also do"
-msgstr "What it may also do"
-
 #: src/agents/agent-page.tsx
-#: src/chat/agent-draft-card.tsx
 msgid "What it may do"
 msgstr "What it may do"
 
@@ -20479,6 +20321,10 @@ msgstr "What you chose"
 msgid "What you get each time"
 msgstr "What you get each time"
 
+#: src/agents/agents-off.tsx
+msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
+msgstr "What you set here is what Grasp's assistant may do in every chat and in Teams."
+
 #: src/brain/memories-page.tsx
 msgid "What you shared"
 msgstr "What you shared"
@@ -20548,10 +20394,6 @@ msgstr "When it was added"
 #: src/agents/setup/schedule-step.tsx
 msgid "When it works"
 msgstr "When it works"
-
-#: src/chat/agent-draft-card.tsx
-msgid "When it works on its own"
-msgstr "When it works on its own"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When resumed"
@@ -20747,8 +20589,6 @@ msgid "Who leads it?"
 msgstr "Who leads it?"
 
 #: src/agents/new-agent.tsx
-#: src/chat/agent-change-card.tsx
-#: src/chat/agent-draft-card.tsx
 msgid "Who may ask it"
 msgstr "Who may ask it"
 
@@ -20827,10 +20667,6 @@ msgstr "Whoever you let use {label} will be able to read everything in the place
 #: src/connections/chat-reads.tsx
 msgid "Whose chats read in it"
 msgstr "Whose chats read in it"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Whose it is"
-msgstr "Whose it is"
 
 #: src/apps/release-controls.tsx
 msgid "Why"
@@ -20939,10 +20775,6 @@ msgstr "work accounts at {hostedDomain}"
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Work of the team"
-
-#: src/agents/agent-apps-card.tsx
-msgid "Work out from its instructions"
-msgstr "Work out from its instructions"
 
 #: src/agents/agent-brief.ts
 msgid "Work out what matters most, and why."
@@ -21497,10 +21329,6 @@ msgstr "Your company wants to know how the work really goes. First I ask how you
 msgid "Your company wants to know how the work really goes. You lead your team, so I first ask how your team works with AI today. Then I ask what work the team does, and who does which. That takes about 20 minutes. Talking is the fastest. You can also type."
 msgstr "Your company wants to know how the work really goes. You lead your team, so I first ask how your team works with AI today. Then I ask what work the team does, and who does which. That takes about 20 minutes. Talking is the fastest. You can also type."
 
-#: src/agents/agents-overview.tsx
-msgid "Your company's"
-msgstr "Your company's"
-
 #: src/routes/waiting.tsx
 msgid "Your company’s admins are still setting Grasp up. There is nothing you need to do: this page opens Grasp for you as soon as they have finished."
 msgstr "Your company’s admins are still setting Grasp up. There is nothing you need to do: this page opens Grasp for you as soon as they have finished."
@@ -21683,10 +21511,6 @@ msgstr "Your words"
 #: src/agents/agents-overview.tsx
 msgid "Yours"
 msgstr "Yours"
-
-#: src/chat/agent-draft-card.tsx
-msgid "Yours alone: only you ask it"
-msgstr "Yours alone: only you ask it"
 
 #: src/brain/atlas-overlays.tsx
 msgid "Zoom"

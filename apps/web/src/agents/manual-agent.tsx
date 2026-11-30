@@ -391,14 +391,9 @@ export const ManualAgent = ({
             );
           })
       );
-      // Its apps are the ones chosen, never more: Grasp works them out from
-      // its instructions only when none were chosen, which narrows an agent
-      // with no apps, that may use any, to the ones its job needs.
       const told =
         instructions.trim() === "" ||
-        (await saveFirstInstructions(session, agent.id, instructions, {
-          workOut: setup.apps.size === 0,
-        }));
+        (await saveFirstInstructions(session, agent.id, instructions));
       if (mine) {
         return { agent, told };
       }

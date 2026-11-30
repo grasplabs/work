@@ -38,7 +38,6 @@ let root: Root | undefined;
 const chat: ChatSummary = {
   id: "chat-1",
   title: "Travel costs",
-  agentId: "agent-1",
   createdAt: "2026-11-17T09:00:00.000Z",
   lastAt: "2026-11-17T09:00:00.000Z",
   running: false,

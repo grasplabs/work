@@ -281,7 +281,6 @@ describe("show_thinking in a chat", slow, () => {
     const colleague = await signedInApi(idp, "user");
     const shared = await chats.stub.askThrough(
       member.userId,
-      chats.agent.agentId,
       "slack",
       "Does the same pain hurt more than one team?",
       undefined,

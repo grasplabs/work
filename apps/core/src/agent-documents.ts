@@ -19,15 +19,9 @@ import type { LocalExtractorEnv } from "./files/extract.ts";
 // chat is (chat-files.ts): by what arrived, in the deployment's own
 // sandbox, and only its text is kept, here in core's database.
 //
-// The agent is told its documents by name each turn (agent.ts) and reads
-// one through `env.chat.readDocument`, which hands over only a document
-// of the agent the chat's turn runs as. So a document reaches exactly the
-// people the agent reaches: what an admin puts here, whoever may ask the
-// agent may learn. The pages say so where a document is added.
-//
-// A document is the company's word on the agent's job, written by an
-// admin as its instructions are, and like them it adds to Grasp's rules
-// and lifts none (agent.ts says so to the model).
+// Agents don't answer in chats or chat apps yet (agent-scope.ts,
+// `chatAgentId`), so nothing hands a document to a model: it is kept for
+// when agents work again, and the pages list, add and remove it.
 //
 // The company's own admins add and remove a company agent's documents,
 // never Grasp staff, who read their names only. A person's own agent's
@@ -36,16 +30,14 @@ import type { LocalExtractorEnv } from "./files/extract.ts";
 // ID, type and size, never its name or text.
 //
 // The ways it can fail, which the tests start from: someone who isn't
-// the company's own admin adding or removing one; a document read in a
-// chat another agent answers; a document added to an agent that was
-// deleted meanwhile; a deleted agent's documents left behind; a change
-// left unaudited.
+// the company's own admin adding or removing one; a document added to an
+// agent that was deleted meanwhile; a deleted agent's documents left
+// behind; a change left unaudited.
 //
 // An agent keeps as many documents as it is given. What bounds them is
-// each file's size, as a chat's file (chat-files.ts), the text they hold
-// together (`agentDocumentsTextMaxBytes`: core's database keeps it, and
-// anyone with an agent of their own adds to it), and how many a turn
-// names (agent.ts): the agent's code lists the rest.
+// each file's size, as a chat's file (chat-files.ts), and the text they
+// hold together (`agentDocumentsTextMaxBytes`: core's database keeps it,
+// and anyone with an agent of their own adds to it).
 
 /** A document's ID, as core makes them. */
 const documentIdSchema = z.uuid();
@@ -57,9 +49,6 @@ const card = {
   bytes: agentDocuments.bytes,
   addedAt: agentDocuments.addedAt,
 };
-
-/** A document's card with how long its text is, as its code slices it. */
-const sized = { ...card, chars: agentDocuments.chars };
 
 const documentOf = (row: {
   id: string;
@@ -76,23 +65,6 @@ const documentOf = (row: {
 });
 
 /**
- * The documents core keeps for the agent with this ID, the oldest first,
- * without their text but with its length in characters: what a turn
- * tells the agent it has.
- */
-export const documentsOf = async (
-  env: Pick<Env, "DB">,
-  agentId: string
-): Promise<(AgentDocument & { chars: number })[]> => {
-  const rows = await drizzle(env.DB)
-    .select(sized)
-    .from(agentDocuments)
-    .where(eq(agentDocuments.agentId, agentId))
-    .orderBy(asc(agentDocuments.addedAt), asc(agentDocuments.id));
-  return rows.map((row) => ({ ...documentOf(row), chars: row.chars }));
-};
-
-/**
  * The documents of the agent `agentId`, the oldest first, without their
  * text: for the company's admins, and Grasp staff, who read only. Throws
  * `agent.unknown`.
@@ -103,8 +75,12 @@ export const listAgentDocuments = async (
   agentId: unknown
 ): Promise<AgentDocument[]> => {
   const { id } = await readableAgent(env, identity, agentId);
-  const documents = await documentsOf(env, id);
-  return documents.map(({ chars: _chars, ...document }) => document);
+  const rows = await drizzle(env.DB)
+    .select(card)
+    .from(agentDocuments)
+    .where(eq(agentDocuments.agentId, id))
+    .orderBy(asc(agentDocuments.addedAt), asc(agentDocuments.id));
+  return rows.map(documentOf);
 };
 
 /**
@@ -112,7 +88,7 @@ export const listAgentDocuments = async (
  * with this ID has none by `documentId`: another agent's document is
  * never handed over, whatever ID is asked for.
  */
-export const readAgentDocument = async (
+const readAgentDocument = async (
   env: Pick<Env, "DB">,
   agentId: string,
   documentId: unknown

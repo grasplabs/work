@@ -178,7 +178,7 @@ const mailboxOf = async (ownerId: string): Promise<string> => {
 const store = () => env.BRAIN_STORE.getByName("brain");
 
 describe("instruction files", setUpTime, () => {
-  it("gives each context exactly its files, never another person's or agent's", async () => {
+  it("gives each context exactly its files, never another person's, nor any agent's", async () => {
     const [admin, other, builder] = await Promise.all([
       member("admin"),
       member("user"),
@@ -223,6 +223,8 @@ describe("instruction files", setUpTime, () => {
       { scope: "person", personId: other.userId },
       markers.otherPerson
     );
+    // Written on the agents pages for agents that don't answer yet: no
+    // chat reads them, whichever agent it is told it is.
     const asAgent = agentFor(agentId, personId);
 
     const got = {
@@ -257,29 +259,13 @@ describe("instruction files", setUpTime, () => {
       ),
     };
     expect(got).toStrictEqual({
-      ownChat: ["companyInstructions", "companyFacts", "agent", "person"],
-      ownChatOnApp: [
-        "companyInstructions",
-        "companyFacts",
-        "agent",
-        "app",
-        "person",
-      ],
-      notTheirsAlone: ["companyInstructions", "companyFacts", "agent"],
-      sharedChannel: ["companyInstructions", "companyFacts", "agent"],
+      ownChat: ["companyInstructions", "companyFacts", "person"],
+      ownChatOnApp: ["companyInstructions", "companyFacts", "app", "person"],
+      notTheirsAlone: ["companyInstructions", "companyFacts"],
+      sharedChannel: ["companyInstructions", "companyFacts"],
       workflowStep: [],
-      otherPersonsChat: [
-        "companyInstructions",
-        "companyFacts",
-        "agent",
-        "otherPerson",
-      ],
-      otherAgentsChat: [
-        "companyInstructions",
-        "companyFacts",
-        "otherAgent",
-        "person",
-      ],
+      otherPersonsChat: ["companyInstructions", "companyFacts", "otherPerson"],
+      otherAgentsChat: ["companyInstructions", "companyFacts", "person"],
     });
     const files = await instructionFilesFor(env, asAgent, {
       conversation: "own",
@@ -289,7 +275,6 @@ describe("instruction files", setUpTime, () => {
     expect(files.map(({ file }) => file)).toStrictEqual([
       { scope: "company", name: "instructions" },
       { scope: "company", name: "facts" },
-      { scope: "agent", agentId },
       { scope: "app", appId },
       { scope: "person", personId },
     ]);
@@ -334,7 +319,7 @@ describe("instruction files", setUpTime, () => {
     expect(named).toBe("permission.context_invalid");
   });
 
-  it("gives an agent of a person's own the file its owner wrote, only where their own file goes, and nothing of it to anyone else", async () => {
+  it("keeps the file of an agent of a person's own theirs alone, and gives it to no chat, theirs included", async () => {
     const owner = await signedInApi(idp, "user");
     const other = await member("user");
     const admin = await signedInApi(idp, "admin");
@@ -371,7 +356,7 @@ describe("instruction files", setUpTime, () => {
       adminReads: await outcome(admin.api.instructions.read(told)),
       ownerReads: await owner.api.instructions.read(told),
     }).toStrictEqual({
-      ownChat: ["theirs"],
+      ownChat: [],
       notTheirsAlone: [],
       channel: [],
       forSomeoneElse: [],
@@ -766,8 +751,21 @@ describe("instruction files", setUpTime, () => {
       const texts = await textsFor(agentFor(agentId, person.userId), {
         conversation: "channel",
       });
-      expect(texts).not.toContain(marker);
-      expect(texts).toContain(`agent ${agentId}`);
+      // oxlint-disable-next-line no-await-in-loop -- a few, in order
+      const [kept] = await readInstructionFilesAs(env, person.userId, [
+        { scope: "agent", agentId },
+      ]);
+      // Neither the person's file nor the agent's reaches a chat; the
+      // agent's is kept under its own key.
+      expect({
+        person: texts.includes(marker),
+        agent: texts.includes(`agent ${agentId}`),
+        kept: kept?.text,
+      }).toStrictEqual({
+        person: false,
+        agent: false,
+        kept: `agent ${agentId}`,
+      });
     }
     // A control character, which could split a key, is refused.
     for (const file of [

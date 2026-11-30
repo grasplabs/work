@@ -589,8 +589,7 @@ const keptKey = async (
     const agentId = `agent-${crypto.randomUUID()}`;
     const chat = await workspace(env, workspaceId).createChat(
       "Questions",
-      personId,
-      agentId
+      personId
     );
     await env.DB.prepare(
       "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, ?, ?, ?, ?, ?)"

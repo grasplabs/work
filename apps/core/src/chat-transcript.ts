@@ -45,7 +45,11 @@ import { inList } from "./db/d1.ts";
 export const chatFactsSchema = z.strictObject({
   personId: z.string().min(1),
   via: z.string().min(1),
-  /** The agent that works in the chat: its turn's, as the last one set it. */
+  /**
+   * Always the platform's assistant (`chatAgentId`): read by nothing, and
+   * written only so the release before this one reads the facts this one
+   * keeps. Goes in a later release (expand, then contract).
+   */
   agentId: z.string().min(1),
   /** The thread of a chat app it is the person's chat for; null for none. */
   thread: z.string().nullable(),
@@ -79,8 +83,6 @@ export interface KeptMessage {
   message: Message;
   thinkingMs?: number;
   built?: ShownBuilt;
-  /** The agent whose turn it is from; none for the person's own words. */
-  agentId?: string;
   /** The page's key for a question. */
   key?: string;
 }
@@ -131,12 +133,18 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
 
 /**
  * What a chat's own object tells its person's list of its turn
- * (`Workspace.chatChanged`): whether one runs, the agent it answers as,
- * and a title for its first question with the seed it replaces.
+ * (`Workspace.chatChanged`): whether one runs, and a title for its first
+ * question with the seed it replaces.
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
-  agentId: z.string().min(1).optional(),
+  /**
+   * The agent a chat object of the release before this one still says it
+   * answers as: taken and ignored, so its list row isn't refused while old
+   * and new objects overlap. Goes with the contract step that drops
+   * `chats.agent_id`.
+   */
+  agentId: z.string().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
@@ -381,7 +389,6 @@ export class ChatTranscript {
         createdAt: now,
         thinkingMs: each.thinkingMs ?? null,
         built: each.built === undefined ? null : JSON.stringify(each.built),
-        agentId: each.message.role === "user" ? null : (each.agentId ?? null),
         requestKey: each.key ?? null,
       })
       .run();
@@ -712,7 +719,6 @@ export class ChatTranscript {
           row.thinkingMs,
           asking,
           builtOf(row.built),
-          row.agentId ?? undefined,
           row.requestKey ?? undefined
         );
         if (shown === undefined) {

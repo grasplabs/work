@@ -241,11 +241,6 @@ export interface TurnRequest {
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /**
-     * The person's question again, for the next agent they addressed in
-     * it (workspace.ts, `send`): for the model, never shown as a question.
-     */
-    followUp?: true;
-    /**
      * The key its page sent it with (`ChatQuestion.key`): kept in its
      * entry's data, never in what the model reads, and shown with it
      * (`TurnMessage.key`), so the page knows its question by it.
@@ -654,14 +649,7 @@ const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
 const questionInput = (
   question: Pick<
     TurnRequest["question"],
-    | "text"
-    | "files"
-    | "subject"
-    | "mentions"
-    | "make"
-    | "built"
-    | "followUp"
-    | "key"
+    "text" | "files" | "subject" | "mentions" | "make" | "built" | "key"
   >,
   recall?: TurnRecall
 ) => ({
@@ -676,7 +664,6 @@ const questionInput = (
     kind: questionKind,
     data: {
       files: question.files.map(({ id }) => id),
-      ...(question.followUp === true ? { followUp: true } : {}),
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
       // Shown with the person's Build it, as what it built.
@@ -713,9 +700,7 @@ const questionKeySchema = z.string();
 /**
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
- * as a step of its own, and that it is a question again for the next
- * agent addressed (`followUp`), which isn't shown, and the key its page
- * sent it with (`key`). Each read on its own: one that doesn't
+ * as a step of its own, and the key its page sent it with (`key`). Each read on its own: one that doesn't
  * parse is left out alone, never the others with it. Only the shape this
  * code writes: nothing is released, so no older one is read.
  */
@@ -725,7 +710,6 @@ export const questionDataOf = (
   files: string[];
   built?: ShownBuilt;
   recall?: QuestionRecall;
-  followUp?: true;
   queued?: true;
   key?: string;
 } => {
@@ -741,7 +725,6 @@ export const questionDataOf = (
     files: files.success ? files.data : [],
     ...(built.success ? { built: built.data } : {}),
     ...(recall.success ? { recall: recall.data } : {}),
-    ...(field("followUp") === true ? { followUp: true as const } : {}),
     ...(field("queued") === true ? { queued: true as const } : {}),
     ...(key.success ? { key: key.data } : {}),
   };
@@ -975,14 +958,7 @@ const shownOf = (entry: EntryRecord): TurnMessage[] => {
     return [];
   }
   if (entry.kind === questionKind && message.role === "user") {
-    const { files, built, recall, followUp, queued, key } = questionDataOf(
-      entry.data
-    );
-    // The question again for the next agent addressed in it: the person
-    // sees their question once, and each agent's answer after it.
-    if (followUp === true) {
-      return [];
-    }
+    const { files, built, recall, queued, key } = questionDataOf(entry.data);
     const recalled = recall === undefined ? undefined : recallTextOf(message);
     return [
       {
@@ -2955,10 +2931,8 @@ export class ChatHarness {
       // each of which shows a notice of every memory with its Undo
       // (agent-remember.ts; channels/remembered.ts). What they said there
       // is the only word of theirs it may keep. Never a chat others share,
-      // nor a turn nobody started (a wake), which has no word of theirs,
-      // nor a next agent's turn of a question addressed to several
-      // (`followUp`), which starts from core's words, never theirs.
-      ...(request.personal && request.question.followUp !== true
+      // nor a turn nobody started (a wake), which has no word of theirs.
+      ...(request.personal
         ? {
             remember: rememberTool(
               env,
@@ -3204,10 +3178,10 @@ export class ChatHarness {
       this.#inbox.length === 0 &&
       this.#taking?.turnId !== turnId;
     const owed = await this.#owed();
-    if (await this.#copy(scope)) {
+    if (await this.#copy()) {
       this.#sawText(turnId);
     }
-    this.#showPartial(scope, turnId);
+    this.#showPartial(turnId);
     // After the copy: a question pi just placed shows as asked before it
     // leaves the queue.
     const queued = this.#inbox.map(queuedOf);
@@ -3276,16 +3250,13 @@ export class ChatHarness {
    * Shows the chat's followers the answer streaming in now, if it changed
    * since they were shown it: turn `turnId`'s.
    */
-  #showPartial(scope: TurnRequest["scope"], turnId: string): void {
+  #showPartial(turnId: string): void {
     const partial = this.#partial;
     if (partial === this.#told.partial) {
       return;
     }
     this.#host.show({
-      partial:
-        partial === null
-          ? null
-          : { agentId: scope.agentId, ...partialOf(partial) },
+      partial: partial === null ? null : partialOf(partial),
     });
     this.#told.partial = partial;
     if (partial !== null && textOf(partial) !== "") {
@@ -3389,7 +3360,6 @@ export class ChatHarness {
    * own key. Only once the transcript holds the chat (`#sync`).
    */
   async #keep(
-    scope: TurnRequest["scope"],
     shown: readonly TurnMessage[],
     through: EntryId | null
   ): Promise<void> {
@@ -3406,7 +3376,6 @@ export class ChatHarness {
           ...(thinkingMs === undefined ? {} : { thinkingMs }),
           ...(built === undefined ? {} : { built }),
           ...(key === undefined ? {} : { key }),
-          agentId: scope.agentId,
         })),
         through,
         new Date()
@@ -3467,7 +3436,7 @@ export class ChatHarness {
    * something in the chat's transcript, and marks them copied with it
    * (`#keep`). Whether it kept a response with words.
    */
-  async #copy(scope: TurnRequest["scope"]): Promise<boolean> {
+  async #copy(): Promise<boolean> {
     // Before the entries are read: pi may end its run meanwhile, and an
     // entry read before then is judged as of then.
     const running = this.#running;
@@ -3525,7 +3494,7 @@ export class ChatHarness {
       // A copy that begins with a queued question has nothing before it.
       if (part.shown.length > 0 || part.through !== after) {
         // oxlint-disable-next-line no-await-in-loop -- in order
-        await this.#keep(scope, part.shown, part.through);
+        await this.#keep(part.shown, part.through);
       }
     }
     const shown = parts.flatMap((part) => part.shown);

@@ -184,14 +184,9 @@ export interface AskOptions {
    */
   make?: ChatMake;
   /**
-   * The agent a new chat named after the question is with, one of
-   * `chats.agents()`; the company's first one by default.
-   */
-  agentId?: string;
-  /**
    * Whose draft a box with no chat yet keeps (drafts.ts): the slot's
    * next chat's unless given, as a start with a purpose of its own has
-   * (Make something, an agent's Chat, an opportunity's brief), so what it
+   * (Make something, an opportunity's brief), so what it
    * fills in never takes the place of the person's own.
    */
   draft?: string;
@@ -215,15 +210,13 @@ export interface Unsent {
 }
 
 /**
- * All a question is asked with, as one text: its words, the chat (or the
- * agent a new one is made with), the model and effort, its files, what it
- * mentions, and what it is about. Two asks with the same are the same
+ * All a question is asked with, as one text: its words, the chat, the
+ * model and effort, its files, what it mentions, and what it is about. Two asks with the same are the same
  * question.
  */
 export const askedWith = (asked: {
   question: string;
   chatId: string | undefined;
-  agentId: string | undefined;
   model: string | undefined;
   effort: string | undefined;
   files: readonly string[];
@@ -236,8 +229,8 @@ export const askedWith = (asked: {
  * send with when it is asked again with all the same (`asked`), so core
  * takes it once however often it is asked again, and answers the chat a
  * first try made, which may have reached core with only its answer lost on
- * the way; else a new one. Anything changed (another file, model, agent,
- * chat) makes it a new question, which core takes as one.
+ * the way; else a new one. Anything changed (another file, model, chat)
+ * makes it a new question, which core takes as one.
  */
 export const questionKeyFor = (
   unsent: Unsent | null,
@@ -283,7 +276,7 @@ export const useAsk = (
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",
-  { onChat, subject, make, agentId, draft: drafting }: AskOptions = noOptions
+  { onChat, subject, make, draft: drafting }: AskOptions = noOptions
 ) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { busy, failure, run } = useCoreAction();
@@ -456,14 +449,10 @@ export const useAsk = (
     sending.current = true;
     setReturnedWhy(undefined);
     const named = chatMentionsOf(mentioned);
-    // A new chat starts with the agent picked, else the first one the
-    // question mentions: the first agent, paused, never stops it.
-    const startWith = agentId ?? named.find(({ kind }) => kind === "agent")?.id;
     // The same question goes with the same key (`questionKeyFor`).
     const askedAs = askedWith({
       question,
       chatId,
-      agentId: startWith,
       model,
       effort,
       files: carried.map(({ id }) => id),
@@ -473,7 +462,6 @@ export const useAsk = (
     const key = questionKeyFor(unsent.current, question, askedAs);
     const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
       title: seedTitleOf(question),
-      ...(startWith === undefined ? {} : { agentId: startWith }),
       ...(make === undefined ? {} : { make }),
     });
     if (start !== undefined) {

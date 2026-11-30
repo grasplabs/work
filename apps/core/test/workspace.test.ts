@@ -71,7 +71,7 @@ const migrateTo = async (
 describe("Workspace schema", () => {
   it("migrates a fresh workspace before its first call", async () => {
     const { stub, person } = newWorkspace();
-    const chat = await stub.createChat("Plans", person, "agent-1");
+    const chat = await stub.createChat("Plans", person);
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
@@ -79,7 +79,7 @@ describe("Workspace schema", () => {
     const { stub, person } = newWorkspace();
     await migrateTo(stub, previousRelease, { fromScratch: true });
 
-    const chat = await stub.createChat("Plans", person, "agent-1");
+    const chat = await stub.createChat("Plans", person);
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
@@ -192,7 +192,7 @@ describe("Workspace schema", () => {
     await evictDurableObject(stub);
 
     // Waking up on this release's code applies the cut.
-    const added = await stub.createChat("New", person, "agent-1");
+    const added = await stub.createChat("New", person);
     const left = await runInDurableObject(stub, (_instance, state) => {
       const count = (table: string) =>
         state.storage.sql
@@ -227,19 +227,11 @@ describe("Workspace schema", () => {
 
   it("keeps working when the code is rolled back after an additive migration", async () => {
     const { stub, person } = newWorkspace();
-    const before = await stub.createChat(
-      "Before the release",
-      person,
-      "agent-1"
-    );
+    const before = await stub.createChat("Before the release", person);
     await migrateTo(stub, nextRelease(), { fromScratch: false });
 
     // Waking up again on this release's code leaves the newer schema alone.
-    const after = await stub.createChat(
-      "After the rollback",
-      person,
-      "agent-1"
-    );
+    const after = await stub.createChat("After the rollback", person);
     expect(after).toMatchObject({ title: "After the rollback" });
     await runInDurableObject(stub, (_instance, state) => {
       const rows = state.storage.sql
@@ -254,7 +246,7 @@ describe("Workspace schema", () => {
 
   it("rolls back a failing migration and reports its error", async () => {
     const { stub, person } = newWorkspace();
-    await stub.createChat("Before the release", person, "agent-1");
+    await stub.createChat("Before the release", person);
     const broken = withMigration(
       "broken",
       "ALTER TABLE `chats` ADD `pinned` integer;\n--> statement-breakpoint\nALTER TABLE `missing` ADD `x` integer;"
@@ -271,7 +263,7 @@ describe("Workspace schema", () => {
         .map(({ name }) => name);
       expect(columns).not.toContain("pinned");
     });
-    const after = await stub.createChat("After the failure", person, "agent-1");
+    const after = await stub.createChat("After the failure", person);
     expect(after).toMatchObject({ title: "After the failure" });
   });
 
@@ -300,5 +292,25 @@ describe("Workspace schema", () => {
         migrateOnWake(state, withMigration("earlier", "SELECT 1;", next));
       }).toThrow(/comes before/u);
     });
+  });
+});
+
+describe("a chat's row in its person's list", () => {
+  it("keeps what a chat's object of the release before tells of its turn, the agent it names ignored", async () => {
+    const { stub, person } = newWorkspace();
+    const chat = await stub.createChat("Plans", person);
+    const ref = { workspaceId: personalWorkspaceId(person), chatId: chat.id };
+
+    const told = await stub.chatChanged(ref, null, [], {
+      running: true,
+      agentId: "agent-claire",
+    });
+
+    const listed = await stub.chats(person);
+
+    expect({
+      told,
+      listed: listed.map(({ id, running }) => ({ id, running })),
+    }).toStrictEqual({ told: true, listed: [{ id: chat.id, running: true }] });
   });
 });

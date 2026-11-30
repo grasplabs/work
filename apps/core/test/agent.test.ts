@@ -12,6 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -274,15 +275,9 @@ describe("chat agent", () => {
 
   it("names the chat platform a chat came through in the audit of its turns", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const agentId = crypto.randomUUID();
+    const agentId = chatAgentId;
     const stub = workspace(env, personalWorkspaceId(userId));
-    const chat = await stub.createChat(
-      "Questions",
-      userId,
-      agentId,
-      undefined,
-      "teams"
-    );
+    const chat = await stub.createChat("Questions", userId, undefined, "teams");
     await fakeProvider(says("Hello."));
 
     await stub.ask(chat.id, { text: "Hi.", model });

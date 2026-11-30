@@ -19,10 +19,6 @@ export const agentErrors = defineErrorFamily({
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
     "The App refused or failed this write, so it may not have been done. It no longer waits for you.",
-  "agent.paused":
-    "This agent is paused, so it doesn't answer now. An admin can turn it back on.",
-  "agent.not_for_you":
-    "This agent isn't set up to answer you here. An admin decides who may use it, and where.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid": "That isn't an agent's name, job or picture.",
   "agent.unknown": "The company has no such agent.",
@@ -33,10 +29,7 @@ export const agentErrors = defineErrorFamily({
   "agent.own_off":
     "Your company has turned off agents of people's own. An admin can turn them back on.",
   "agent.app_unknown": "That isn't an app your company offers.",
-  "agent.apps_unread":
-    "The apps it needs couldn't be worked out just now: no AI model answered. Add them by hand, or try again.",
-  "agent.first_stays":
-    "The company's first agent can't be deleted. Pause it to stop it answering.",
+  "agent.first_stays": "The company's first agent can't be deleted.",
   "agent.model_unknown":
     "That isn't a model your organization has chosen. Pick one in Settings › Models.",
   // An agent's documents (core's agent-documents.ts).
@@ -85,10 +78,6 @@ export const agentErrors = defineErrorFamily({
     "The file's text couldn't be read just now. Attach it again in a moment.",
   "agent.plan_not_found":
     "There's no such plan in this chat, or it was built already.",
-  "agent.draft_stale":
-    "This agent changed after the chat drafted the change. Ask again to draft it on the agent as it is now.",
-  "agent.draft_not_found":
-    "There's no such agent drafted in this chat, or it was made already.",
   "agent.plan_needs_connection":
     "This plan needs a connection that isn't there yet. Connect it, then build it.",
   "agent.file_not_found":

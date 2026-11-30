@@ -220,8 +220,9 @@ const runConfirmed = async (
   };
   await stillAllowed();
   // The chat is still the hold's agent's to work in, as for its held
-  // connection calls: once another agent took the chat over, the write
-  // it held is refused (`permission.context_invalid`).
+  // connection calls: a write held under any other agent than the
+  // platform's assistant (`chatAgentId`) is refused
+  // (`permission.context_invalid`).
   await requireWorkContext(env, authority, chatContext(scope));
   await appFor(env, person, app, "user");
   // The App's current version runs, as for any call: a hold names the App

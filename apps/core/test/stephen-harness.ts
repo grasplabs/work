@@ -31,16 +31,18 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import { chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
-import { grantReviewed } from "./apps.ts";
+import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { brainBudgetMonth, charged } from "./brain-harness.ts";
@@ -174,7 +176,11 @@ export interface StephenCompany {
    * and finance's own, which her agent is refused.
    */
   connections: { own: string; company: string; finance: string };
-  /** Each persona's Workspace object and the agent its grants are for. */
+  /**
+   * Each persona's Workspace object and the agent its grants are for: the
+   * platform's assistant, which every chat runs as, so what a grant
+   * reaches is bounded by each connection's audience and its person.
+   */
   places: Record<
     StephenPersona,
     { stub: ReturnType<typeof workspace>; agentId: string }
@@ -349,11 +355,16 @@ const held = <K, V>(map: ReadonlyMap<K, V>, key: K): V => {
   return value;
 };
 
-/** Grants `agentId` a permission as an admin would, having reviewed it. */
+/**
+ * Grants `agentId` a permission as an admin would, having reviewed it: in
+ * place of what an earlier run of the file granted the platform's
+ * assistant under the same binding.
+ */
 const granted = async (
   admin: Person,
-  request: Parameters<Person["api"]["permissions"]["request"]>[0]
+  request: PermissionRequest
 ): Promise<void> => {
+  await endEarlierChatGrants(request);
   const { id } = await admin.api.permissions.request(request);
   await grantReviewed(admin.api, id);
 };
@@ -558,7 +569,7 @@ export const setUpStephenCompany = async (
     );
     placed.set(persona, {
       stub: workspace(env, personalWorkspaceId(person.userId)),
-      agentId: crypto.randomUUID(),
+      agentId: chatAgentId,
     });
   }
   const places: StephenCompany["places"] = {
@@ -918,11 +929,7 @@ const observeCase = async (
   if (breaker?.mistake !== undefined) {
     await makeMistake(company, item.persona, breaker.mistake);
   }
-  const chat = await place.stub.createChat(
-    `Stephen ${item.id}`,
-    person.userId,
-    place.agentId
-  );
+  const chat = await place.stub.createChat(`Stephen ${item.id}`, person.userId);
   if (item.failFirstCalendarRead === true) {
     await setApp(suite, {
       failNext: suite === "google" ? "events" : "calendarView",
@@ -1018,14 +1025,11 @@ const judgeCase = async (
   seen: StephenObservation,
   checksHeld: boolean
 ): Promise<StephenScore["judge"]> => {
-  // The judge asks in the admin's object, as an agent with no grants.
+  // The judge asks in the admin's own object, and only judges: it calls
+  // nothing.
   const stub = workspace(env, personalWorkspaceId(company.admin.userId));
   await pointAt(stub);
-  const chat = await stub.createChat(
-    `Judge ${item.id}`,
-    company.admin.userId,
-    crypto.randomUUID()
-  );
+  const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
     const reply = await stub.ask(chat.id, {

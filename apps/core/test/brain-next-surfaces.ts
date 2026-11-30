@@ -12284,15 +12284,6 @@ export const agentAppProbes = {
         true
       );
     }),
-  // Sends the agent's instruction file to a model, for whoever may change
-  // the agent: never one of someone else's own, whose file holds the
-  // markers.
-  workOutAgentApps: async (probing) =>
-    await agentAppAnswers(
-      probing,
-      async (identity, agentId) =>
-        await agentAppAccess.workOutAgentApps(env, identity, agentId)
-    ),
 } satisfies Record<keyof typeof agentAppAccess, Probe>;
 
 /** One way into the Brain: a module, or the store's class, and its probes. */

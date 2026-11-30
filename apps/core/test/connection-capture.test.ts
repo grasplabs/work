@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
@@ -19,7 +20,6 @@ import {
   eraseSource,
   recallAs,
 } from "../src/brain-next.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";

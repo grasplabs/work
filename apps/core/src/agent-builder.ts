@@ -20,7 +20,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  max,
   ne,
   or,
   sql,
@@ -41,7 +40,6 @@ import { activeMember } from "./auth/membership-sql.ts";
 import {
   agentApps,
   agentDocuments,
-  agentPlaces,
   agentReach,
   agents,
   agentToolClasses,
@@ -188,11 +186,6 @@ const requireModelChosen = async (
  */
 const ownDetail: Record<string, string> = { own: "true" };
 
-/** Where an agent was made or changed, when not on its page: a chat's card. */
-export interface MadeFrom {
-  from?: "chat";
-}
-
 /** What an audit event says of an agent. */
 const detailOf = ({
   name,
@@ -233,8 +226,7 @@ export const listAgents = async (env: Env): Promise<Agent[]> => {
 export const makeAgent = async (
   env: Env,
   identity: Identity,
-  input: unknown,
-  { from }: MadeFrom = {}
+  input: unknown
 ): Promise<Agent> => {
   requireCompanyAdmin(identity);
   const made = inputOf(input);
@@ -275,10 +267,7 @@ export const makeAgent = async (
           actor: actorOf(identity),
           action: "agent.made",
           target: { type: "agent", id },
-          detail: {
-            ...detailOf(made),
-            ...(from === undefined ? {} : { from }),
-          },
+          detail: detailOf(made),
         }),
       ])
   );
@@ -342,8 +331,7 @@ const requireOwnNameFree = async (
 export const makeOwnAgent = async (
   env: Env,
   identity: Identity,
-  input: unknown,
-  { from }: MadeFrom = {}
+  input: unknown
 ): Promise<Agent> => {
   if (identity.staff) {
     throw roleErrors.create("role.forbidden");
@@ -380,7 +368,7 @@ export const makeOwnAgent = async (
       actor: actorOf(identity),
       action: "agent.made",
       target: { type: "agent", id },
-      detail: { ...ownDetail, ...(from === undefined ? {} : { from }) },
+      detail: ownDetail,
     }),
   ]);
   const kept = await readAgent(env, id);
@@ -410,8 +398,7 @@ export const changeAgent = async (
   env: Env,
   identity: Identity,
   agentId: unknown,
-  input: unknown,
-  { from }: MadeFrom = {}
+  input: unknown
 ): Promise<void> => {
   const agent = await changeableAgent(env, identity, agentId);
   const changed = inputOf(input);
@@ -481,10 +468,7 @@ export const changeAgent = async (
           actor: actorOf(identity),
           action: "agent.changed",
           target: { type: "agent", id: agent.id },
-          detail: {
-            ...(ownerId === null ? detailOf(changed) : ownDetail),
-            ...(from === undefined ? {} : { from }),
-          },
+          detail: ownerId === null ? detailOf(changed) : ownDetail,
         }),
       ])
   );
@@ -559,13 +543,12 @@ export const setAgentPaused = async (
 };
 
 /**
- * Deletes the agent `agentId`, for good. Its row stays, marked deleted,
- * so a chat that still names it is refused its turn (agents.ts); its
- * name is free again; it reaches nobody and has every class for nobody,
- * whatever else reads its rows; its places, wake-ups and documents are gone. The
- * chats people had with it, its audit events and its instruction file stay.
- * Throws `agent.first_stays` for the company's first agent, which every
- * chat falls back to, and `agent.unknown`.
+ * Deletes the agent `agentId`, for good. Its row stays, marked deleted;
+ * its name is free again; it reaches nobody and has every class for
+ * nobody, whatever else reads its rows; its wake-ups, documents and apps
+ * are gone. The chats people had with it, its audit events and its
+ * instruction file stay. Throws `agent.first_stays` for the company's
+ * first agent, and `agent.unknown`.
  */
 export const deleteAgent = async (
   env: Env,
@@ -591,9 +574,6 @@ export const deleteAgent = async (
       .update(agentToolClasses)
       .set({ ...nobody, ...by })
       .where(and(eq(agentToolClasses.agentId, agent.id), stillWhose)),
-    db
-      .delete(agentPlaces)
-      .where(and(eq(agentPlaces.agentId, agent.id), stillWhose)),
     db
       .delete(agentWakes)
       .where(and(eq(agentWakes.agentId, agent.id), stillWhose)),
@@ -622,41 +602,6 @@ export const deleteAgent = async (
       detail: agent.ownerId === null ? { name: agent.name } : { own: "true" },
     }),
   ]);
-};
-
-/**
- * When the agent `agent`, or anything a card from the chat could change of
- * it, last changed: itself, whom it reaches, its kinds of work, its apps
- * and its wake-ups. Null when nothing ever did.
- */
-export const agentChangedAt = async (
-  env: Env,
-  agent: Pick<Agent, "id" | "changedAt">
-): Promise<Date | null> => {
-  const db = drizzle(env.DB);
-  const [reach, classes, apps, wakes] = await Promise.all([
-    db
-      .select({ at: max(agentReach.changedAt) })
-      .from(agentReach)
-      .where(eq(agentReach.agentId, agent.id)),
-    db
-      .select({ at: max(agentToolClasses.changedAt) })
-      .from(agentToolClasses)
-      .where(eq(agentToolClasses.agentId, agent.id)),
-    db
-      .select({ at: max(agentApps.changedAt) })
-      .from(agentApps)
-      .where(eq(agentApps.agentId, agent.id)),
-    db
-      .select({ at: max(agentWakes.changedAt) })
-      .from(agentWakes)
-      .where(eq(agentWakes.agentId, agent.id)),
-  ]);
-  const times = [
-    agent.changedAt === null ? null : new Date(agent.changedAt),
-    ...[reach, classes, apps, wakes].map(([row]) => row?.at ?? null),
-  ].flatMap((each) => (each === null ? [] : [each.getTime()]));
-  return times.length === 0 ? null : new Date(Math.max(...times));
 };
 
 /** An agent whose reach and classes are set here: any but the first. */
@@ -719,8 +664,7 @@ export const setAgentReach = async (
   identity: Identity,
   agentId: unknown,
   on: unknown,
-  audience: unknown,
-  { from }: MadeFrom = {}
+  audience: unknown
 ): Promise<void> => {
   requireCompanyAdmin(identity);
   const parsed = agentAudienceSchema.safeParse(audience);
@@ -766,7 +710,6 @@ export const setAgentReach = async (
         on: String(on),
         who: stored.who,
         ...teamsDetail(stored.teams),
-        ...(from === undefined ? {} : { from }),
       },
     }),
   ]);
@@ -782,8 +725,7 @@ export const setAgentToolClass = async (
   identity: Identity,
   agentId: unknown,
   toolClass: unknown,
-  audience: unknown,
-  { from }: MadeFrom = {}
+  audience: unknown
 ): Promise<void> => {
   requireCompanyAdmin(identity);
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
@@ -827,7 +769,6 @@ export const setAgentToolClass = async (
         toolClass: parsedClass.data,
         who,
         ...teamsDetail(stored.teams),
-        ...(from === undefined ? {} : { from }),
       },
     }),
   ]);

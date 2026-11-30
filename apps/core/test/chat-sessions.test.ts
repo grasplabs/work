@@ -175,7 +175,7 @@ describe("a chat's ChatSession", () => {
       chatId: chatIdSchema.parse(chatId),
     });
     // Made as the object first serves its chat.
-    await object.chatState();
+    await object.holdsChat();
     const before = await tablesOf(id, chatId);
     await object.erase();
     expect({

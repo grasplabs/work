@@ -18,7 +18,7 @@ import {
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
-import { commitApp, requestGranted } from "./apps.ts";
+import { commitApp, endEarlierChatGrants, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -185,6 +185,11 @@ const runIn = async (
       : []),
     ...alsoGrant,
   ];
+  if (actions.length === 0) {
+    // Granted nothing on the App: nor what an earlier test of the file
+    // granted the same assistant under its binding.
+    await endEarlierChatGrants({ subject: chat.agent, binding: "NOTES" });
+  }
   const grants = await Promise.all(
     requests.map(
       async (request) =>
@@ -272,7 +277,7 @@ const settled = async (chat: Chat): Promise<void> => {
   );
 };
 
-/** The `apps.call` audit events of the chat's agent. */
+/** The `apps.call` audit events of the chat's agent, in that chat. */
 const appCalls = async (chat: Chat) => {
   const events = await allEvents();
   return events
@@ -280,6 +285,7 @@ const appCalls = async (chat: Chat) => {
       ({ actor, action, detail }) =>
         action === "agent.call" &&
         detail.method === "apps.call" &&
+        detail.chat === chat.chat.id &&
         actor.type === "agent" &&
         actor.agentId === chat.agent.agentId
     )

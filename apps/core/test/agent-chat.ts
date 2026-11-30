@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -123,14 +124,14 @@ export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
 
 /**
  * A new chat of `personId`'s in their own workspace (`id`), answered by
- * `replies`, with an agent of its own, the subject its permissions are
- * granted to.
+ * `replies`, with the platform's assistant (`chatAgentId`), the subject its
+ * permissions are granted to.
  */
 export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
   const id = personalWorkspaceId(personId);
   const stub = workspace(env, id);
-  const agent = { type: "agent" as const, agentId: crypto.randomUUID() };
-  const chat = await stub.createChat("Questions", personId, agent.agentId);
+  const agent = { type: "agent" as const, agentId: chatAgentId };
+  const chat = await stub.createChat("Questions", personId);
   const provider = await fakeProvider(...replies);
   const ask = async (text: string) => await stub.ask(chat.id, { text, model });
   return { id, stub, chat, personId, provider, ask, agent };
@@ -138,8 +139,8 @@ export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
 
 /**
  * `personId`'s own Workspace object, the one their session's chats are in
- * (`personalWorkspaceId`), answered by `replies` in all its chats, with an
- * agent of its own: `newChat` makes each chat.
+ * (`personalWorkspaceId`), answered by `replies` in all its chats, with the
+ * platform's assistant: `newChat` makes each chat.
  */
 export const personalChatsOf = async (
   personId: string,
@@ -148,9 +149,9 @@ export const personalChatsOf = async (
   const id = personalWorkspaceId(personId);
   const stub = workspace(env, id);
   const provider = await fakeProvider(...replies);
-  const agent = { type: "agent" as const, agentId: crypto.randomUUID() };
+  const agent = { type: "agent" as const, agentId: chatAgentId };
   const newChat = async () => {
-    const chat = await stub.createChat("Questions", personId, agent.agentId);
+    const chat = await stub.createChat("Questions", personId);
     const ask = async (text: string) =>
       await stub.ask(chat.id, { text, model });
     return { chat, ask };

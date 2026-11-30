@@ -18,7 +18,7 @@ import { readManaged } from "./_shell.agents.index.tsx";
 
 // One agent's page (agents/agent-page.tsx): one of the company's for its
 // admins, or the person's own for them alone. Anyone else is sent to the
-// Agents page, where the company's agents open a chat.
+// Agents page.
 // Its tab is in the address, so a link can lead to an agent's access or
 // its schedule.
 
@@ -61,7 +61,6 @@ const AgentRoutePage = () => {
   const {
     managed,
     own,
-    usable,
     people,
     models,
     firstAccess,
@@ -88,9 +87,7 @@ const AgentRoutePage = () => {
       <SiteHeader crumbs={[...crumbs, { label: agent.name }]} />
       <AgentPage
         agent={agent}
-        apps={
-          apps === undefined ? undefined : { ...apps, userId: identity.userId }
-        }
+        apps={apps}
         documents={documents}
         editable={mine || isMemberAdmin(identity)}
         instructions={instructions}
@@ -102,7 +99,6 @@ const AgentRoutePage = () => {
         settings={managed?.settings[agent.id]}
         tab={agentTabOf(tab)}
         teams={managed?.teams ?? []}
-        usable={usable.some(({ id }) => id === agent.id)}
         userId={identity.userId}
         firstAccess={firstAccess}
         wakes={managed?.wakes[agent.id] ?? []}
@@ -143,10 +139,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
     search.tab === undefined ? {} : { tab: agentTabOf(search.tab) },
   loader: async ({ context: { core, identity }, params }) => {
     const page = await loadFromCore(core, async (session) => {
-      const [own, usable] = await Promise.all([
-        session.connections.ownAgents(),
-        session.chats.agents(),
-      ]);
+      const own = await session.connections.ownAgents();
       const mine = own.some(({ id }) => id === params.agent);
       // The company's agents are its admins' to read, Grasp's staff
       // among them, who change nothing. Anyone else has only their own:
@@ -183,7 +176,6 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
       return {
         managed,
         own,
-        usable,
         people: listed.status === "fulfilled" ? listed.value : [],
         models: chosen.status === "fulfilled" ? chosen.value : [],
         instructions:

@@ -36,10 +36,8 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { Text } from "@grasp-os/ui/components/text";
 import { Icon, SquareIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
@@ -78,7 +76,7 @@ import { isEffort } from "./model-choice.ts";
 // typed, Send sends it and Stop stands beside it. In one row (the chat's idle bar) the text stands
 // between the add menu and the rest, the model only once something is
 // typed, so the placeholder keeps its room, as on #2503. `@` mentions the
-// agents, Apps, workflows and people (mentions.tsx). The text is the
+// Apps, workflows and people (mentions.tsx). The text is the
 // page's (use-ask.ts): the box follows it, and tells it each change. Files
 // are the page's too: whatever is picked, pasted or dropped is handed to
 // it, which checks each (a kind it doesn't take is said under the box)
@@ -89,7 +87,6 @@ import { isEffort } from "./model-choice.ts";
 // (frame/brands.ts), else Damsko's first letter.
 
 const styles = stylex.create({
-  agentModel: { display: "inline-flex", alignItems: "center", minWidth: 0 },
   // The files take the header's whole line, their cards 16px from the
   // card's top and side and the text 12px under them, as #2503's and as
   // Damsko's own PromptInputAttachments (its `attachments` style), which
@@ -253,24 +250,6 @@ const ModelPicker = ({
   );
 };
 
-/** The model the chat's agent answers with, where an admin gave it one: said, with nothing to pick. */
-const AgentModel = ({ model }: { model: string }) => {
-  const { t } = useLingui();
-  const name = modelName(model);
-  return (
-    <span {...stylex.props(styles.agentModel)}>
-      <span {...stylex.props(visuallyHidden)}>
-        {t`Model: ${name}, set for this agent`}
-      </span>
-      <span aria-hidden="true">
-        <Text as="span" color="muted" size="sm" truncate>
-          {name}
-        </Text>
-      </span>
-    </span>
-  );
-};
-
 /** The add menu: files or photos. */
 const AddMenu = () => {
   const { t } = useLingui();
@@ -359,9 +338,8 @@ const BoxTools = ({
   );
 };
 
-/** What the box shows of the model: an agent's own, or the Model selector. */
+/** What the box shows of the model: the Model selector, when it has one to pick. */
 interface ModelShown {
-  agentModel: string | undefined;
   models: readonly string[] | undefined;
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
@@ -369,14 +347,8 @@ interface ModelShown {
   onEffort: ((effort: ModelEffort) => void) | undefined;
 }
 
-/** Whether the box shows the Model selector: no model an admin set for the agent. */
-const showsModelPicker = ({
-  agentModel,
-  models,
-  model,
-  onModel,
-}: ModelShown): boolean =>
-  agentModel === undefined &&
+/** Whether the box shows the Model selector: models offered, one picked, and a way to pick. */
+const showsModelPicker = ({ models, model, onModel }: ModelShown): boolean =>
   models !== undefined &&
   models.length > 0 &&
   model !== undefined &&
@@ -388,10 +360,8 @@ export const showsThinking = (shown: ModelShown): boolean =>
   shown.efforts.length > 0 &&
   shown.onEffort !== undefined;
 
-/** What answers: the agent, and the model it answers with, or the one to pick. */
+/** The model to answer with, to pick. */
 const Answerer = ({
-  agent,
-  agentModel,
   models,
   model,
   onModel,
@@ -399,39 +369,25 @@ const Answerer = ({
   effort,
   onEffort,
 }: {
-  agent: ReactNode;
-  agentModel: string | undefined;
   models: readonly string[];
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
   efforts: readonly ModelEffort[];
   effort: ModelEffort | undefined;
   onEffort: ((effort: ModelEffort) => void) | undefined;
-}) => (
-  <>
-    {agent}
-    {agentModel === undefined ? null : <AgentModel model={agentModel} />}
-    {showsModelPicker({
-      agentModel,
-      models,
-      model,
-      onModel,
-      efforts,
-      onEffort,
-    }) &&
-    model !== undefined &&
-    onModel !== undefined ? (
-      <ModelPicker
-        effort={effort}
-        efforts={efforts}
-        model={model}
-        models={models}
-        onEffort={onEffort}
-        onModel={onModel}
-      />
-    ) : null}
-  </>
-);
+}) =>
+  showsModelPicker({ models, model, onModel, efforts, onEffort }) &&
+  model !== undefined &&
+  onModel !== undefined ? (
+    <ModelPicker
+      effort={effort}
+      efforts={efforts}
+      model={model}
+      models={models}
+      onEffort={onEffort}
+      onModel={onModel}
+    />
+  ) : null;
 
 /** The files the question will carry, over the text: not removable while it is on its way. */
 const BoxFiles = ({
@@ -666,8 +622,8 @@ const useSend = ({
 
 /**
  * The box's value, which follows the page's words: where the page sets
- * other words (cleared once sent, a question picked under the box, an
- * agent named), the box takes them, its mentions as tokens.
+ * other words (cleared once sent, a question picked under the box), the
+ * box takes them, its mentions as tokens.
  */
 const useBoxValue = (
   text: string,
@@ -731,8 +687,6 @@ export const Composer = ({
   files = noFiles,
   onAttach,
   onRemoveFile,
-  agent,
-  agentModel,
   style,
 }: {
   text: string;
@@ -791,17 +745,6 @@ export const Composer = ({
   /** Adds files to the question; without it, the box takes none. */
   onAttach?: (files: readonly File[]) => void;
   onRemoveFile?: (id: string) => void;
-  /**
-   * Which agent answers, beside the model: the way to pick one for a new
-   * chat, or the name of the one an open chat is with (agent-choice.tsx).
-   * Not in a compact box.
-   */
-  agent?: ReactNode;
-  /**
-   * The model the chat's agent answers with, where an admin gave it one:
-   * shown in place of the picker, as core asks it whichever is picked.
-   */
-  agentModel?: string;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -832,8 +775,6 @@ export const Composer = ({
   const canConnect = useMemberAdmin();
   const answerer = (
     <Answerer
-      agent={agent}
-      agentModel={agentModel}
       effort={effort}
       efforts={efforts}
       model={model}

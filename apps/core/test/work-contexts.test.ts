@@ -11,6 +11,7 @@ import type {
 import type { Role } from "@grasp-os/shared/roles";
 import { describe, expect, it } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { requestGranted } from "./apps.ts";
 import {
   actingFor,
@@ -74,16 +75,16 @@ const newApp = async (creator: Person) => {
 };
 
 describe("a work context", setUpTime, () => {
-  it("lets an agent call out only from a chat of its own that exists", async () => {
+  it("lets the platform's assistant call out only from a chat that exists, and no other agent", async () => {
     const admin = await personOf("admin");
-    const agent = newAgent();
+    const agent = { type: "agent" as const, agentId: chatAgentId };
     const other = newAgent();
     await Promise.all(
       [agent, other].map(
         async (subject) => await requestGranted(idp, admin, outlook(subject))
       )
     );
-    const chat = await newChat(agent);
+    const chat = await newChat();
     const app = await newApp(admin);
 
     expect({

@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
@@ -15,7 +16,7 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain-next.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
@@ -100,7 +101,9 @@ const notesChat = async (
     subject: chats.agent,
     object: { type: "app", appId: app },
     actions: ["read", "write"],
-    binding: "NOTES",
+    // A name of its own: every chat's agent is the same subject, and a test
+    // may hold notes of several Apps at once.
+    binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
   });
   const { chat, ask } = await chats.newChat();
   /** The App's notes, as its builder's page reads them. */
@@ -499,11 +502,7 @@ describe("what a chat writes for others once it used something only its person m
           binding: "NOTES",
         });
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
-        const chat = await stub.createChat(
-          "Questions",
-          builder.userId,
-          agentId
-        );
+        const chat = await stub.createChat("Questions", builder.userId);
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
         await stub.ask(chat.id, {
@@ -814,34 +813,6 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "refuses a held write once another agent took the chat over, and runs nothing",
-    slow,
-    async () => {
-      const notes = await heldNote();
-      // Another of the company's agents answers in the chat now, as the
-      // chat's own object keeps it (chat-transcript.ts).
-      await runInDurableObject(
-        chatObjectOf(notes.chats.stub, notes.chat.id),
-        (_instance, state) => {
-          const facts: unknown = state.storage.kv.get("chat");
-          state.storage.kv.put("chat", {
-            ...(typeof facts === "object" ? facts : {}),
-            agentId: `agent-${unique()}`,
-          });
-        }
-      );
-
-      expect({
-        confirmed: await confirmedAsShown(notes),
-        after: await notes.titles(),
-      }).toStrictEqual({
-        confirmed: "permission.context_invalid",
-        after: [],
-      });
-    }
-  );
-
-  it(
     "takes exactly one of a confirm and a decline sent at once, and runs the write at most once",
     slow,
     async () => {
@@ -992,7 +963,6 @@ describe("what a chat writes for others once it used something only its person m
       await ownSource(person.userId, `Depot ${depot} opens at seven.`);
       const { chatId } = await chats.stub.askThrough(
         person.userId,
-        chats.agent.agentId,
         "teams",
         `When does depot ${depot} open? Note it.`,
         undefined,

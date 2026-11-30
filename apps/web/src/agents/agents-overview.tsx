@@ -4,7 +4,6 @@ import type {
   AgentUsage,
   AgentWake,
 } from "@grasp-os/shared/agents";
-import type { ChatAgent } from "@grasp-os/shared/chat";
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -36,6 +35,7 @@ import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentsOff } from "./agents-off.tsx";
 import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
@@ -45,9 +45,9 @@ import type { AgentsTab } from "./tabs.tsx";
 // it was given, figure/) large and cropped by the card's corner, and whom it answers as a pill at
 // its foot. The whole card is one link. A paused agent sleeps, and says so.
 //
-// Everyone sees the agents they may talk to (`chats.agents`), and their card opens a chat with it,
-// the agent mentioned in its box. A person's own agents (`connections.ownAgents`), which nobody else
-// sees, stand first, each opening its page. The company's admins see every agent of the company
+// Agents don't answer in chats or chat apps yet: the page says so at its top (agents-off.tsx), and
+// nothing on it leads to a chat. A person's own agents (`connections.ownAgents`), which nobody else
+// sees, each open their page. The company's admins also see every agent of the company
 // (`connections.agents`), and its card opens its page; resting on one, or reaching it with the
 // keys, grows three facts inside the card: whether it works on its own and when next, its model,
 // and this month's use.
@@ -55,8 +55,7 @@ import type { AgentsTab } from "./tabs.tsx";
 // An admin's agents stand under two tabs: My agents, their own agents and nobody else's, and
 // Organization, every agent of the company, the company's first among them, with the agents people
 // offered the company (agent-share.tsx) and people's own agents (own-agents-admin.tsx) under them.
-// The tab is in the address (`?tab=`). Anyone else has only their own and the agents shared with
-// them, and so no tabs.
+// The tab is in the address (`?tab=`). Anyone else has only their own, and so no tabs.
 
 /** What an admin's read adds to the agents: every agent, and what core keeps of each. */
 export interface ManagedAgents {
@@ -114,25 +113,8 @@ const ownShownOf = (own: readonly Agent[]): Shown[] =>
     managed: undefined,
   }));
 
-/**
- * The cards of the company's agents: every one for an admin, else the
- * ones the person may talk to. Never one of the person's own, which have
- * their own cards.
- */
-const shownOf = (
-  all: readonly ChatAgent[],
-  managed: ManagedAgents | undefined
-): Shown[] => {
-  const usable = all.filter(({ own }) => !own);
-  if (managed === undefined) {
-    return usable.map(({ id, name, job, face }) => ({
-      id,
-      name,
-      job,
-      face,
-      managed: undefined,
-    }));
-  }
+/** The cards of the company's agents, every one, for an admin. */
+const shownOf = (managed: ManagedAgents): Shown[] => {
   const [first] = managed.agents;
   return managed.agents.map((agent) => ({
     id: agent.id,
@@ -225,33 +207,14 @@ const useFacts = (teams: StephenReach["teams"]) => {
 };
 
 /**
- * One agent's card. For an admin the whole card opens the agent's page, with whom it answers at its
- * foot and its details on hover and focus; one of the person's own opens its page too; for anyone
- * else it opens a chat with the agent mentioned.
+ * One agent's card. The whole card opens the agent's page, with whom it answers at its foot and,
+ * for an admin, its details on hover and focus.
  */
-const AgentPortrait = ({
-  shown,
-  facts,
-}: {
-  shown: Shown;
-  facts: Facts | undefined;
-}) => {
+const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   const { t } = useLingui();
   const { name } = shown;
   const job = shown.job === "" ? t`No job written yet` : shown.job;
   const look = lookOf(shown);
-  if (facts === undefined) {
-    return (
-      <AgentCard
-        aria-label={t`Chat with ${name}`}
-        headingLevel={2}
-        job={job}
-        look={look}
-        name={name}
-        opens={{ chat: shown.id }}
-      />
-    );
-  }
   const paused = (shown.managed?.state ?? shown.own) === "paused";
   return (
     <AgentCard
@@ -290,7 +253,7 @@ const AgentGrid = ({
   label,
 }: {
   agents: readonly Shown[];
-  facts: (shown: Shown) => Facts | undefined;
+  facts: (shown: Shown) => Facts;
   label: string;
 }) => (
   <ul aria-label={label} {...stylex.props(agentCardStyles.grid)}>
@@ -301,41 +264,6 @@ const AgentGrid = ({
     ))}
   </ul>
 );
-
-/** The person's own agents first, then the company's, told apart only where there are both. */
-const AgentGroups = ({
-  mine,
-  agents,
-  facts,
-}: {
-  mine: readonly Shown[];
-  agents: readonly Shown[];
-  facts: (shown: Shown) => Facts | undefined;
-}) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.groups)}>
-      {mine.length === 0 ? null : (
-        <section {...stylex.props(styles.group)}>
-          <SectionHeader
-            description={t`Only you see and ask these.`}
-            size="sm"
-            title={t`Yours`}
-          />
-          <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
-        </section>
-      )}
-      {agents.length === 0 ? null : (
-        <section {...stylex.props(styles.group)}>
-          {mine.length === 0 ? null : (
-            <SectionHeader size="sm" title={t`Your company's`} />
-          )}
-          <AgentGrid agents={agents} facts={facts} label={t`Agents`} />
-        </section>
-      )}
-    </div>
-  );
-};
 
 /**
  * An admin's agents under their two tabs, the chosen one's shown: their own (`mine`) under My
@@ -352,7 +280,7 @@ const AgentTabs = ({
 }: {
   mine: readonly Shown[];
   agents: readonly Shown[];
-  facts: (shown: Shown) => Facts | undefined;
+  facts: (shown: Shown) => Facts;
   company: ReactNode;
   tab: AgentsTab | undefined;
   onTab: (tab: AgentsTab) => void;
@@ -398,11 +326,10 @@ const AgentTabs = ({
 };
 
 /**
- * The Agents page's body: the person's `own` agents, the company's they may `usable`, and what an
- * admin `managed`, under the `tab` the address names.
+ * The Agents page's body: the person's `own` agents, and for an admin every agent of the company
+ * (`managed`), under the `tab` the address names.
  */
 export const AgentsOverview = ({
-  usable,
   managed,
   own,
   makes,
@@ -411,7 +338,6 @@ export const AgentsOverview = ({
   tab,
   onTab,
 }: {
-  usable: readonly ChatAgent[];
   managed: ManagedAgents | undefined;
   /** The person's own agents, which nobody else sees. */
   own: readonly Agent[];
@@ -428,17 +354,13 @@ export const AgentsOverview = ({
 }) => {
   const { t } = useLingui();
   const factsOf = useFacts(managed?.teams ?? []);
-  const agents = shownOf(usable, managed);
+  const agents = managed === undefined ? [] : shownOf(managed);
   const mine = ownShownOf(own);
   // One of the person's own says at its foot that it is theirs alone.
-  const facts = (shown: Shown): Facts | undefined => {
-    if (shown.managed !== undefined) {
-      return factsOf(shown.managed);
-    }
-    return shown.own === undefined
-      ? undefined
-      : { audience: t`Just for me`, details: [], failed: false };
-  };
+  const facts = (shown: Shown): Facts =>
+    shown.managed === undefined
+      ? { audience: t`Just for me`, details: [], failed: false }
+      : factsOf(shown.managed);
   const newAgent =
     makes || makesOwn ? (
       <Button asChild size="sm">
@@ -452,7 +374,7 @@ export const AgentsOverview = ({
   if (managed !== undefined) {
     emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
   } else if (makesOwn) {
-    emptyLine = t`The agents your company sets up for you show here. You can also make one of your own.`;
+    emptyLine = t`Make an agent of your own. Only you see it.`;
   }
   const none = agents.length === 0 && mine.length === 0;
   const company =
@@ -466,6 +388,7 @@ export const AgentsOverview = ({
   return (
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
+        <AgentsOff />
         <PageHeader actions={newAgent} title={t`Agents`} />
         {none ? (
           <Empty size="lg">
@@ -493,7 +416,14 @@ export const AgentsOverview = ({
           />
         ) : null}
         {!none && managed === undefined ? (
-          <AgentGroups agents={agents} facts={facts} mine={mine} />
+          <section {...stylex.props(styles.group)}>
+            <SectionHeader
+              description={t`Only you see and ask these.`}
+              size="sm"
+              title={t`Yours`}
+            />
+            <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
+          </section>
         ) : null}
         {/* Without tabs, what an admin keeps of the company stands under the cards. */}
         {none || managed === undefined ? company : null}

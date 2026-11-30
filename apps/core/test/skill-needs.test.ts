@@ -263,7 +263,6 @@ describe("what a skill needs", setUpTime, () => {
     await own.ask("Mail the board.");
     const { chatId: thread } = await chats.stub.askThrough(
       author.userId,
-      chats.agent.agentId,
       "slack",
       "Mail the board.",
       undefined,

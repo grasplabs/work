@@ -13,21 +13,15 @@ import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 
 /**
- * A new chat in the workspace of `agent`, where it works: an agent works
- * only in its own workspace's chats, so the workspace is named after it.
+ * A new chat of `personId`'s, where the platform's assistant
+ * (`chatAgentId`) works: no other agent works in a chat.
  */
 export const newChat = async (
-  of: PermissionSubjectInput | Authority,
   /** Whose chat it is. */
   personId = "person-1"
 ): Promise<Extract<WorkContext, { type: "chat" }>> => {
-  const subject = "subject" in of ? of.subject : of;
   const workspaceId = personalWorkspaceId(personId);
-  const { id } = await workspace(env, workspaceId).createChat(
-    "Chat",
-    personId,
-    subject.type === "agent" ? subject.agentId : "nobody"
-  );
+  const { id } = await workspace(env, workspaceId).createChat("Chat", personId);
   return { type: "chat", workspaceId, chatId: id };
 };
 
@@ -60,7 +54,7 @@ export const envOf = async (
     context ??
       (authority.subject.type === "app"
         ? { type: "app", appId: appIdSchema.parse(authority.subject.appId) }
-        : await newChat(authority))
+        : await newChat())
   );
 
 /**

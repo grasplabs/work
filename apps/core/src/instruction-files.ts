@@ -12,7 +12,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { agentInstructionFile, changeableAgent, readAgent } from "./agents.ts";
+import { agentInstructionFile, changeableAgent } from "./agents.ts";
 import { editableApp } from "./apps.ts";
 import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
@@ -34,17 +34,18 @@ import type { InstructionFile, InstructionFileVersion } from "./brain-next.ts";
 //
 // Which files, by where the agent works:
 //
-// - a chat of the person's own: the company's, the acting agent's, the
-//   App's when the App the chat worked on last is one they build now
-//   (never several Apps', nor a workflow's: none has a file), and, only
-//   in a turn whose answer reaches them alone (`personal`), their own;
-// - an agent in a shared channel: the company's and the agent's, never a
-//   person's, which others there would read through the agent;
-// - an agent of the person's own (agents.ts) is told what they wrote for
-//   it, which only they read: its file is theirs as their own file is,
-//   kept in their own store and given only where their own file is.
+// - a chat of the person's own: the company's, the App's when the App the
+//   chat worked on last is one they build now (never several Apps', nor a
+//   workflow's: none has a file), and, only in a turn whose answer reaches
+//   them alone (`personal`), their own;
+// - a shared channel: the company's, never a person's, which others there
+//   would read through the agent;
 // - an AI step of a workflow: none, so a run does the same whoever's
 //   files changed.
+//
+// Never an agent's file (agents.ts): chats run as the platform's assistant,
+// and the company's agents don't answer in them. Their files are written
+// on the agents pages and kept, read by nothing until agents do.
 //
 // `personal` is the turn's one gate for a person's own content, as their
 // own recall and their own skills take it (workspace.ts, `answersAlone`):
@@ -131,24 +132,14 @@ const companyFiles: InstructionFile[] = [
 const filesOf = async (
   env: Env,
   member: Member,
-  context: z.output<typeof instructionContextSchema>,
-  {
-    agent,
-    person,
-  }: { agent: InstructionFile | undefined; person: InstructionFile }
+  context: z.output<typeof instructionContextSchema>
 ): Promise<InstructionFileVersion[]> => {
-  // What only they read (their file, their own agent's) only where the
-  // answer reaches them alone (above).
-  const alone = context.conversation === "own" && context.personal;
-  const agentFiles =
-    agent === undefined || ("ownerId" in agent && !alone) ? [] : [agent];
   if (context.conversation === "channel") {
-    return await readInstructionFilesAs(env, member.userId, [
-      ...companyFiles,
-      ...agentFiles,
-    ]);
+    return await readInstructionFilesAs(env, member.userId, companyFiles);
   }
-  const own = alone ? [person] : [];
+  // Their own file only where the answer reaches them alone (above).
+  const person: InstructionFile = { scope: "person", personId: member.userId };
+  const own = context.personal ? [person] : [];
   const { appId } = context;
   // An App's file is for those who may change it, while it isn't
   // archived. A chat about an App they no longer build, or one put away,
@@ -157,14 +148,13 @@ const filesOf = async (
   if (appId === undefined || !(await buildsApp(env, member, appId))) {
     return await readInstructionFilesAs(env, member.userId, [
       ...companyFiles,
-      ...agentFiles,
       ...own,
     ]);
   }
   return await readInstructionFilesAs(
     env,
     member.userId,
-    [...companyFiles, ...agentFiles, { scope: "app", appId }, ...own],
+    [...companyFiles, { scope: "app", appId }, ...own],
     appId
   );
 };
@@ -203,25 +193,8 @@ export const instructionFilesFor = async (
     instructionContextSchema,
     input
   );
-  const { agentId } = authority.subject;
-  const [member, acting] = await Promise.all([
-    memberNamed(env, authority.onBehalfOf),
-    readAgent(env, agentId),
-  ]);
-  // An agent of someone's own is told what its owner wrote, only when it
-  // acts for them; one of the company's, or an ID nobody made, what the
-  // company's admins wrote under its ID. The owner check is a second
-  // layer: the Brain's own isolation already holds, as the file is in
-  // its owner's store and read there only for them
-  // (`readInstructionFilesAs`); no turn reaches this check today, since
-  // an own agent runs in its owner's own chat alone.
-  const ownerId = acting?.ownerId ?? null;
-  const agent =
-    ownerId === null || ownerId === member.userId
-      ? agentInstructionFile({ id: agentId, ownerId })
-      : undefined;
-  const person: InstructionFile = { scope: "person", personId: member.userId };
-  const read = await filesOf(env, member, context, { agent, person });
+  const member = await memberNamed(env, authority.onBehalfOf);
+  const read = await filesOf(env, member, context);
   // An emptied file is a version of its own, which nothing loads.
   return read.filter(({ text }) => text.trim() !== "");
 };

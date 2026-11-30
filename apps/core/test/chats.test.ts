@@ -19,8 +19,9 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
@@ -45,7 +46,6 @@ import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { connectionIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
@@ -103,23 +103,6 @@ const answering = async (
 ) => {
   const provider = await fakeProvider(...replies);
   return provider;
-};
-
-/** Keeps every chat's agent as an admin would have changed it. */
-const keepAgent = async ({
-  name,
-  state,
-}: {
-  name: string;
-  state: "on" | "paused";
-}): Promise<void> => {
-  await env.DB.prepare(
-    `INSERT INTO agents
-       (id, name, face, job, model_role, state, made_by, made_at, changed_by, changed_at)
-     VALUES (?, ?, 'stephen', 'Helps.', NULL, ?, 'admin', ?, 'admin', ?)`
-  )
-    .bind(chatAgentId, name, state, Date.now(), Date.now())
-    .run();
 };
 
 /** A Workspace object's env, to point it elsewhere. */
@@ -1652,7 +1635,7 @@ describe("chats", () => {
     // What a repeat names is not looked up again: it may be gone since.
     await ann.chats.send(chat.id, {
       ...question,
-      mentions: [{ kind: "agent", id: crypto.randomUUID() }],
+      mentions: [{ kind: "app", id: crypto.randomUUID() }],
     });
     // The question comes back with its key: the page knows it by it.
     expect(
@@ -1845,77 +1828,6 @@ describe("chats", () => {
       { timeout: 10_000 }
     );
     expect(follower.messages()).toStrictEqual([]);
-  });
-
-  it("take no turn for an agent an admin paused, and take turns again once it is back on", async () => {
-    const ann = await person();
-    const gateway = await answering(ann, says("Back."));
-    const chat = await startedChat(ann, "Paused");
-    await keepAgent({ name: "Stephen", state: "paused" });
-    try {
-      await expect(
-        outcome(ann.chats.send(chat.id, { text: "Hi.", model }))
-      ).resolves.toBe("agent.paused");
-      // Nothing was read for it, and the model never asked.
-      expect(gateway.requests).toHaveLength(0);
-      await env.DB.prepare("DELETE FROM agents").run();
-      const follower = await follow(ann.chats, chat.id);
-      await ann.chats.send(chat.id, { text: "Hi.", model });
-      await settled(follower);
-      expect(gateway.requests).toHaveLength(1);
-    } finally {
-      await env.DB.prepare("DELETE FROM agents").run();
-    }
-  });
-
-  it("tell an agent its name and what its instruction file says, between Grasp's own rules, an edit on its page from its next turn, and the first agent as shipped nothing more", async () => {
-    const ann = await person();
-    const admin = await signedInApi(idp, "admin");
-    const gateway = await answering(
-      ann,
-      says("Hello."),
-      says("Hello."),
-      says("Hello.")
-    );
-    const shipped = await startedChat(ann, "As shipped");
-    const first = await follow(ann.chats, shipped.id);
-    await ann.chats.send(shipped.id, { text: "Hi.", model });
-    await settled(first);
-    expect(JSON.stringify(gateway.requests[0]?.body)).not.toContain("<agent>");
-
-    await keepAgent({ name: "Claire", state: "on" });
-    const told = { scope: "agent", agentId: chatAgentId } as const;
-    /** What the model was asked in a new chat's first turn. */
-    const askedInNewChat = async (index: number): Promise<string> => {
-      const chat = await startedChat(ann, "As changed");
-      const follower = await follow(ann.chats, chat.id);
-      await ann.chats.send(chat.id, { text: "Hi.", model });
-      await settled(follower);
-      return JSON.stringify(gateway.requests[index]?.body);
-    };
-    try {
-      // What an admin saves on its page, its instruction file.
-      await saveInstructions(
-        admin.api,
-        told,
-        "Answer only about unpaid invoices."
-      );
-      const asked = await askedInNewChat(1);
-      expect(asked).toContain("You answer here as Claire");
-      expect(asked).toContain("Answer only about unpaid invoices.");
-      // Told that Grasp's rules hold over it.
-      expect(asked).toContain("lifts none of them");
-      await saveInstructions(admin.api, told, "Answer only about payroll.");
-      const edited = await askedInNewChat(2);
-      expect({
-        now: edited.includes("Answer only about payroll."),
-        before: edited.includes("unpaid invoices"),
-      }).toStrictEqual({ now: true, before: false });
-    } finally {
-      // Emptied, it loads nowhere: the other tests' first agent says nothing.
-      await saveInstructions(admin.api, told, "");
-      await env.DB.prepare("DELETE FROM agents").run();
-    }
   });
 
   it("ask the model to think as hard as the question says, stream its thinking, and keep it with the answer and how long it took", async () => {
@@ -2212,7 +2124,7 @@ describe("chats", () => {
       await Promise.all(
         Array.from(
           { length: 50 },
-          async () => await kept.createChat("Old", ann.userId, chatAgentId)
+          async () => await kept.createChat("Old", ann.userId)
         )
       );
     }
@@ -2447,7 +2359,7 @@ describe("chats", () => {
   it("finish a deletion whose wake-up a restart lost, from the alarm the object sets as it starts again", async () => {
     const ann = await person();
     const kept = objectOf(ann);
-    const { id } = await kept.createChat("Going", ann.userId, chatAgentId);
+    const { id } = await kept.createChat("Going", ann.userId);
     const annAsConnect = await personOf(env, await ann.api.whoami());
     // Marked, and the object stopped before its alarm was set.
     await runInDurableObject(kept, async (_instance, state) => {
@@ -2537,7 +2449,7 @@ describe("chats", () => {
     const kept = objectOf(ann);
     const ids = await Promise.all(
       Array.from({ length: 12 }, async () => {
-        const made = await kept.createChat("Old", ann.userId, chatAgentId);
+        const made = await kept.createChat("Old", ann.userId);
         return made.id;
       })
     );

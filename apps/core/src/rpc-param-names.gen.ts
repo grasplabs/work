@@ -146,12 +146,10 @@ export const rpcParamNames: ParamNames = {
     "unlink": ["id"],
   },
   "ChatsRpc": {
-    "agents": [],
     "archive": ["chatId"],
     "attachFile": ["chatId","file","key","start"],
     "build": ["chatId","build"],
     "cancel": ["chatId"],
-    "changeDraftedAgent": ["chatId","make"],
     "confirmHeldCall": ["chatId","id","requestHash"],
     "connectionRequests": ["chatId"],
     "decide": ["chatId","step","decisions"],
@@ -164,7 +162,6 @@ export const rpcParamNames: ParamNames = {
     "heldStep": ["chatId"],
     "history": ["chatId","before"],
     "list": ["options"],
-    "makeDraftedAgent": ["chatId","make"],
     "markRead": ["chatId","upTo"],
     "models": [],
     "names": [],
@@ -243,7 +240,6 @@ export const rpcParamNames: ParamNames = {
     "stephenReach": [],
     "syncPlaces": ["connectionId"],
     "toolClasses": [],
-    "workOutAgentApps": ["agentId"],
   },
   "CoreRpc": {
     "authenticate": [],

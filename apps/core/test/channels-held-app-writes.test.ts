@@ -3,11 +3,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -638,8 +638,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       await ownSource(held.person.userId, `Depot ${depot} opens at nine.`);
       const web = await held.ownWorkspace.createChat(
         "Questions",
-        held.person.userId,
-        chatAgentId
+        held.person.userId
       );
       await held.ownWorkspace.ask(web.id, {
         text: `When does depot ${depot} open? Note it.`,

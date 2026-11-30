@@ -3231,10 +3231,8 @@ export const connectErrors = defineErrorFamily({
   "connect.catalog_entry_not_found": "There's no such entry in the catalog.",
   "connect.catalog_unavailable":
     "Composio's toolkits can't be listed right now. Try again shortly.",
-  "connect.agent_app_off":
-    "This agent doesn't have this app. Whoever manages it can add the app on its page.",
   "connect.class_off":
-    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, on the company's first agent's page under What he may do (for another agent, on that agent's page). There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
+    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, under Agents, on the company's first agent's Access part, under What he may do. There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
   "connect.class_unknown":
     "It isn't known what kind of action this is, so it wasn't done: a tool of an app its admin didn't allow, or set to Never (each tool's Never, Read or Write, on the app's page in Grasp under Connectors), or one Grasp doesn't know.",
   "connect.class_changed":

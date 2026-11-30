@@ -7,7 +7,7 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { SentMessage, Thread } from "chat";
 import { z } from "zod";
 
-import { chatAgentId, personalWorkspaceId } from "../chats-rpc.ts";
+import { personalWorkspaceId } from "../chats-rpc.ts";
 import { workspace } from "../durable-objects.ts";
 import { retireUnseen } from "../unseen-memories.ts";
 import { answerCards, draftCard, heldWritesCards, lineCard } from "./cards.tsx";
@@ -480,7 +480,6 @@ const answerOne = async (
   try {
     asked = await workspace(env, personalWorkspaceId(userId)).askThrough(
       userId,
-      chatAgentId,
       platform,
       text,
       card?.onText,

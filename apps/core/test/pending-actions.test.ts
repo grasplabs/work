@@ -2,12 +2,11 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectResult, PendingAction } from "@grasp-os/shared/connect";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
-import { chatSession } from "../src/durable-objects.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -49,14 +48,14 @@ const setUp = async () => {
   const mail = await mailConnection([], ["mail.send"], {
     audience: "everyone",
   });
-  const agent = { type: "agent" as const, agentId: `agent-${unique()}` };
+  const agent = { type: "agent" as const, agentId: chatAgentId };
   const permissionId = await requestGranted(idp, admin, {
     subject: agent,
     object: { type: "connection", connectionId: mail.id },
     actions: ["mail.send"],
     binding: "MAIL",
   });
-  const chat = await newChat(agent, owner.userId);
+  const chat = await newChat(owner.userId);
   const key = `chat:${unique()}`;
   /** The agent asks to send the mail, with the same key each time. */
   const send = async (): Promise<ConnectResult> => {
@@ -215,34 +214,6 @@ describe("a side effect an agent asks for in chat", () => {
         reason: "permission.denied",
       },
     ]);
-  });
-
-  it("warns that where it came from couldn't be checked once its chat is another agent's, and is refused then", async () => {
-    const { owner, chat, mail, send } = await setUp();
-    await send();
-    const before = await heldFor(owner);
-    // Another agent answers in the chat now, as its own object keeps it
-    // (chat-transcript.ts).
-    await runInDurableObject(chatSession(env, chat), (_instance, state) => {
-      const facts: unknown = state.storage.kv.get("chat");
-      state.storage.kv.put("chat", {
-        ...(typeof facts === "object" ? facts : {}),
-        agentId: `agent-${unique()}`,
-      });
-    });
-    const after = await heldFor(owner);
-
-    expect({
-      before: before.warning,
-      after: after.warning,
-      confirmed: await confirm(owner, after),
-      sent: await mail.did(),
-    }).toStrictEqual({
-      before: undefined,
-      after: "unknown",
-      confirmed: "permission.context_invalid",
-      sent: { calls: 0, sent: [] },
-    });
   });
 
   it("is dropped when its person declines it, recorded under them", async () => {

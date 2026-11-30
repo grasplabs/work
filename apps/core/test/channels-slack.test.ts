@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { addSource, rememberAs } from "../src/brain-next.ts";
 import {
@@ -21,7 +22,7 @@ import { channelResponse } from "../src/channels/door.ts";
 import type { ChannelMessage } from "../src/channels/door.ts";
 import { inertOn } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   channelConversations,
   channelAccounts,

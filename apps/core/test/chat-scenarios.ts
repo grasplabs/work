@@ -10,7 +10,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { model } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";

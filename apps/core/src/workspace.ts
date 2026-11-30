@@ -13,6 +13,7 @@ import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatChannelSchema,
+  chatPlanKinds,
   chatPlatformName,
   chatPlatformSchema,
 } from "@grasp-os/shared/chat";
@@ -58,7 +59,7 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { workspaceAgentIdSchema } from "./agent-scope.ts";
+import { chatAgentId } from "./agent-scope.ts";
 import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { chatTurnSource, eraseChat } from "./brain-next-origins.ts";
@@ -163,17 +164,21 @@ export type ChatPlace = z.infer<typeof chatPlaceSchema>;
 const sharedTitle = (platform: string, kind: SharedChat["kind"]): string =>
   `${chatPlatformName(platform)} ${kind === "group" ? "group chat" : "channel"}`;
 
-/** What "Make something" started `chat` to make, as kept with it; null for any other chat. */
+/**
+ * What "Make something" started `chat` to make, as kept with it; null for
+ * any other chat, and for one kept to make what is no longer made from a
+ * chat (an agent, `make_kind = 'agent'`, before agents left chats): that
+ * one goes on as any other chat, never told it makes something else.
+ */
 const makeOf = ({
   makeKind,
   makeProject,
-}: Pick<Chat, "makeKind" | "makeProject">): ChatMake | null =>
-  makeKind === null
+}: Pick<Chat, "makeKind" | "makeProject">): ChatMake | null => {
+  const kind = chatPlanKinds.find((each) => each === makeKind);
+  return kind === undefined
     ? null
-    : {
-        kind: makeKind,
-        ...(makeProject === null ? {} : { project: makeProject }),
-      };
+    : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
+};
 
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
 const listedOf = (chat: Chat): TurnListed => ({
@@ -432,7 +437,6 @@ export class Workspace extends DurableObject<Env> {
         makeKind: chats.makeKind,
         makeProject: chats.makeProject,
         archivedAt: chats.archivedAt,
-        agentId: chats.agentId,
         readUpTo: chats.readUpTo,
         lastAnswerId: chats.lastAnswerId,
       })
@@ -491,9 +495,10 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * A new chat, which belongs to `personId`: agent `agentId` answers in it,
-   * acting for them. Refused past {@link maxChatsPerPerson} in Grasp; a
-   * chat app's conversation never is (`requireRoomForChat`). Made `by`
+   * A new chat, which belongs to `personId`: the platform's assistant
+   * (`chatAgentId`) answers in it, acting for them. Refused past
+   * {@link maxChatsPerPerson} in Grasp; a chat app's conversation never is
+   * (`requireRoomForChat`). Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -524,7 +529,6 @@ export class Workspace extends DurableObject<Env> {
   createChat(
     title: string,
     personId: string,
-    agentId: string,
     by?: AuditActor,
     via: ChatChannel = "web",
     thread?: string,
@@ -536,11 +540,6 @@ export class Workspace extends DurableObject<Env> {
     // workspace.
     if (this.ctx.id.name !== personalWorkspaceId(personId)) {
       throw agentErrors.create("agent.chat_not_found");
-    }
-    const agent = workspaceAgentIdSchema.safeParse(agentId);
-    if (!agent.success) {
-      // No agent core names: nowhere an agent can work.
-      throw permissionErrors.create("permission.context_invalid");
     }
     const channel = chatChannelSchema.parse(via);
     const id = named?.id ?? chatIdSchema.parse(crypto.randomUUID());
@@ -583,7 +582,9 @@ export class Workspace extends DurableObject<Env> {
           createdAt: now,
           lastAt: now,
           personId,
-          agentId: agent.data,
+          // Read by nothing: written for the release before this one, whose
+          // rows need it. Goes in a later release (expand, then contract).
+          agentId: chatAgentId,
           via: channel,
           thread: thread ?? null,
           makeKind: make?.kind ?? null,
@@ -619,7 +620,6 @@ export class Workspace extends DurableObject<Env> {
     start: {
       key: string;
       title: string;
-      agentId: string;
       make?: ChatMake | undefined;
       by: AuditActor;
     }
@@ -631,7 +631,6 @@ export class Workspace extends DurableObject<Env> {
     this.createChat(
       start.title,
       personId,
-      start.agentId,
       start.by,
       "web",
       undefined,
@@ -960,7 +959,6 @@ export class Workspace extends DurableObject<Env> {
    */
   async askThrough(
     personId: string,
-    agentId: string,
     via: string,
     text: string,
     onText: ((text: string) => unknown) | undefined,
@@ -1008,7 +1006,6 @@ export class Workspace extends DurableObject<Env> {
           ? chatPlatformName(platform)
           : sharedTitle(platform, where.kind),
         personId,
-        agentId,
         actorOf({ userId: personId, staff: false }, platform),
         platform,
         where?.thread
@@ -1360,23 +1357,6 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * As `askUnattended`, but resolves once the turn is under way, as `send`
-   * does: what wakes an agent doesn't wait for its answer. Refused as
-   * `ask` refuses a turn that can't start.
-   */
-  async sendUnattended(chatId: unknown, question: Question): Promise<void> {
-    const chat = this.#chat(chatId);
-    this.#requireUndeleted(chat.id);
-    await this.#whileTaken(chat.id, async () => {
-      await this.#session(chat.id).sendUnattended(
-        chat.personId,
-        listedOf(chat),
-        question
-      );
-    });
-  }
-
-  /**
    * Finishes the chats being deleted, then delivers the audit events the
    * log didn't take yet. A chat's turn is its own object's,
    * which stays up for it (chat-session.ts).
@@ -1481,7 +1461,6 @@ export class Workspace extends DurableObject<Env> {
       .select({
         id: chats.id,
         title: chats.title,
-        agentId: chats.agentId,
         createdAt: chats.createdAt,
         lastAt: chats.lastAt,
         makeKind: chats.makeKind,
@@ -1568,23 +1547,10 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Keeps what chat `chatId`'s own object told of its turn (`chatChanged`):
-   * the agent it answers as, a title for its first question while it is
-   * still called after that question, and whether a turn runs. Whether
-   * any of it changed.
+   * a title for its first question while it is still called after that
+   * question, and whether a turn runs. Whether any of it changed.
    */
-  #keepTurnTold(
-    chatId: ChatId,
-    { agentId, title, running }: TurnTold
-  ): boolean {
-    const agent =
-      agentId === undefined
-        ? []
-        : this.#db
-            .update(chats)
-            .set({ agentId })
-            .where(and(eq(chats.id, chatId), ne(chats.agentId, agentId)))
-            .returning({ id: chats.id })
-            .all();
+  #keepTurnTold(chatId: ChatId, { title, running }: TurnTold): boolean {
     const titled =
       title === undefined
         ? []
@@ -1601,11 +1567,7 @@ export class Workspace extends DurableObject<Env> {
     } else if (running === false) {
       this.ctx.storage.kv.delete(key);
     }
-    return (
-      agent.length > 0 ||
-      titled.length > 0 ||
-      (running !== undefined && running !== ran)
-    );
+    return titled.length > 0 || (running !== undefined && running !== ran);
   }
 
   /** A chat as its person's list shows it. */
@@ -1614,7 +1576,6 @@ export class Workspace extends DurableObject<Env> {
       typeof chats.$inferSelect,
       | "id"
       | "title"
-      | "agentId"
       | "createdAt"
       | "lastAt"
       | "makeKind"
@@ -1628,7 +1589,6 @@ export class Workspace extends DurableObject<Env> {
     return {
       id: chat.id,
       title: chat.title,
-      agentId: chat.agentId,
       createdAt: chat.createdAt.toISOString(),
       lastAt: chat.lastAt.toISOString(),
       running,
@@ -2011,8 +1971,9 @@ export class Workspace extends DurableObject<Env> {
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
    * (chat-session.ts `#factsOrNone`): whose it is, where it came through,
-   * its agent and its thread. `undefined` for a chat this object isn't,
-   * doesn't hold or is deleting, and while its person is being erased.
+   * and its thread, with the platform's assistant as its agent, never the
+   * one its row names. `undefined` for a chat this object isn't, doesn't
+   * hold or is deleting, and while its person is being erased.
    */
   chatFacts(
     ref: ChatRef
@@ -2021,8 +1982,8 @@ export class Workspace extends DurableObject<Env> {
     if (chat === undefined) {
       return undefined;
     }
-    const { personId, via, agentId, thread } = chat;
-    return { personId, via, agentId, thread };
+    const { personId, via, thread } = chat;
+    return { personId, via, agentId: chatAgentId, thread };
   }
 
   /** Whether chat `chatId` is being deleted (`chatDeletes`). */

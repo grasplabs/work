@@ -5,8 +5,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { appKind } from "../src/apps.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { testApp } from "./app-definitions.ts";

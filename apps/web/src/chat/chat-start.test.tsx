@@ -3,7 +3,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type {
-  ChatAgent,
   ChatMake,
   ChatPlanKind,
   ChatQuestion,
@@ -83,15 +82,6 @@ const settled = async (): Promise<void> => {
   });
 };
 
-const agent = (id: string, name: string): ChatAgent => ({
-  id,
-  name,
-  face: "",
-  job: "",
-  model: null,
-  own: false,
-});
-
 /** A team's routine as an admin reads it on Opportunities. */
 const opportunity: Opportunity = {
   routine: "work-1",
@@ -114,15 +104,12 @@ const opportunity: Opportunity = {
 
 /**
  * Chat's page, from Make something `make` with `ideas`, against a fake
- * core whose person may talk to `agents`; the address naming `named`, and
- * the opportunity `from` whose brief the box starts with.
+ * core, and the opportunity `from` whose brief the box starts with.
  */
 const shown = async (
   make?: ChatMake & { kind: ChatPlanKind },
   ideas?: MakeIdeas,
   {
-    agents = [],
-    named,
     from,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
@@ -130,8 +117,6 @@ const shown = async (
     creates = [],
     taking = Promise.resolve(true),
   }: {
-    agents?: ChatAgent[];
-    named?: string;
     from?: Opportunity;
     /** What core says the models are, once it does. */
     models?: Promise<string[]>;
@@ -169,7 +154,6 @@ const shown = async (
     },
     efforts: async () => await Promise.resolve({}),
     list: async () => await Promise.resolve([]),
-    agents: async () => await Promise.resolve(agents),
     send: async (chatId: string, question: ChatQuestion) => {
       keys.push(`send ${question.key}`);
       const { start } = question;
@@ -179,9 +163,8 @@ const shown = async (
         if (failure !== undefined) {
           throw failure;
         }
-        const by = start.agentId === undefined ? "" : ` with ${start.agentId}`;
         asked.push(
-          `create ${start.title} ${JSON.stringify(start.make ?? null)}${by}`
+          `create ${start.title} ${JSON.stringify(start.make ?? null)}`
         );
       }
       const failure = sends.shift();
@@ -247,7 +230,6 @@ const shown = async (
     path: "/",
     component: () => (
       <ChatStart
-        agent={named}
         ideas={read}
         make={make}
         opportunity={
@@ -998,73 +980,5 @@ describe("Chat's page from Make something", () => {
       asked: [],
       box: "What waits on me today?",
     });
-  });
-
-  it("mentions the agent the address names in the box, so the question goes to it, among those the person may talk to", async () => {
-    const { asked } = await shown(undefined, undefined, {
-      agents: [agent("organization", "Grasp"), agent("agent-2", "Claire")],
-      named: "agent-2",
-    });
-    const prefilled = [
-      ...box().querySelectorAll('[data-slot="token-input-token"]'),
-    ].map((chip) => chip.textContent);
-
-    await act(async () => {
-      typeInPrompt(box(), "Which invoices are late?");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
-
-    expect({ prefilled, asked }).toStrictEqual({
-      // A chip, which shows the agent's name.
-      prefilled: ["Claire"],
-      asked: [
-        "create @Claire Which invoices are late? null with agent-2",
-        'send chat-1 @Claire Which invoices are late? [{"kind":"agent","id":"agent-2"}]',
-      ],
-    });
-  });
-
-  it("mentions the agent the address names even over a new chat's draft the person left, which stays theirs", async () => {
-    localStorage.setItem(
-      "grasp.chat.draft.user-1.new.chat",
-      JSON.stringify({ text: "Half a question", mentions: [] })
-    );
-    const { asked } = await shown(undefined, undefined, {
-      agents: [agent("claire", "Claire")],
-      named: "claire",
-    });
-    await act(async () => {
-      typeInPrompt(box(), "Who owes us?");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
-
-    expect({
-      asked,
-      left: localStorage.getItem("grasp.chat.draft.user-1.new.chat"),
-    }).toStrictEqual({
-      asked: [
-        "create @Claire Who owes us? null with claire",
-        'send chat-1 @Claire Who owes us? [{"kind":"agent","id":"claire"}]',
-      ],
-      left: JSON.stringify({ text: "Half a question", mentions: [] }),
-    });
-  });
-
-  it("mentions nobody for an agent the person may not talk to", async () => {
-    await shown(undefined, undefined, {
-      agents: [agent("organization", "Grasp")],
-      named: "agent-hidden",
-    });
-    expect(box().textContent).toBe("");
   });
 });

@@ -150,13 +150,13 @@ describe("what a chat is, in its own object", () => {
     const first = await object.markPrivateRead(entry);
     const again = await object.markPrivateRead(entry);
     expect({
-      state: await object.chatState(),
+      state: await object.holdsChat(),
       before,
       first,
       again,
       privateRead: await object.isPrivateRead(),
     }).toStrictEqual({
-      state: { agentId: chat.agent.agentId },
+      state: true,
       before: false,
       first: true,
       again: false,
@@ -178,7 +178,7 @@ describe("what a chat is, in its own object", () => {
     let away: string[];
     try {
       away = [
-        await outcome(object.chatState()),
+        await outcome(object.holdsChat()),
         await outcome(chat.ask("Are you there?")),
         await outcome(object.files(userId)),
       ];
@@ -198,12 +198,12 @@ describe("what a chat is, in its own object", () => {
       away: away.map((refused) => refused !== "ok"),
       kept,
       back: back.answer,
-      state: await object.chatState(),
+      state: await object.holdsChat(),
     }).toStrictEqual({
       away: [true, true, true],
       kept: { facts: null, tables: 0 },
       back: "Here.",
-      state: { agentId: chat.agent.agentId },
+      state: true,
     });
   });
 
@@ -241,11 +241,11 @@ describe("what a chat is, in its own object", () => {
       state.storage.sql.exec("DELETE FROM chats WHERE id = ?", chat.chat.id);
     });
     expect({
-      state: await objectOf(chat).chatState(),
+      state: await objectOf(chat).holdsChat(),
       asked: await outcome(chat.ask("Are you there?")),
       files: await outcome(objectOf(chat).files(userId)),
     }).toStrictEqual({
-      state: undefined,
+      state: false,
       asked: "agent.chat_not_found",
       files: "agent.chat_not_found",
     });

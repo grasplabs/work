@@ -33,7 +33,6 @@ import {
   EllipsisIcon,
   Icon,
   LinkIcon,
-  MessageSquareIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -340,14 +339,12 @@ const MoreMenu = ({
   agent,
   first,
   can,
-  usable,
   onEdit,
   onDelete,
 }: {
   agent: Agent;
   first: boolean;
   can: boolean;
-  usable: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }) => {
@@ -361,13 +358,6 @@ const MoreMenu = ({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {usable && agent.state === "on" ? (
-          <DropdownMenuItem asChild icon={MessageSquareIcon}>
-            <RouterLink search={{ agent: agent.id }} to="/">
-              {t`Chat`}
-            </RouterLink>
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuItem disabled={!can} icon={PencilIcon} onSelect={onEdit}>
           {t`Edit`}
         </DropdownMenuItem>
@@ -751,7 +741,6 @@ export const AgentOverview = ({
   people,
   userId,
   editable,
-  usable,
   can,
   pause,
   onEdit,
@@ -768,7 +757,6 @@ export const AgentOverview = ({
   /** Who reads the page, so a change of theirs says "you". */
   userId: string;
   editable: boolean;
-  usable: boolean;
   can: boolean;
   pause: (paused: boolean) => void;
   onEdit: () => void;
@@ -820,7 +808,6 @@ export const AgentOverview = ({
           first={first}
           onDelete={onDelete}
           onEdit={onEdit}
-          usable={usable}
         />
       </div>
       {failing === undefined ? null : (
