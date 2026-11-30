@@ -147,14 +147,16 @@ export const buildRecords = sqliteTable("build_records", {
 
 /**
  * The gate's verdict of the draft at one revision over one base, by one
- * toolchain (`sealedBy`): every build's findings. Only the newest is
- * kept; a verdict the gate couldn't reach (a build that couldn't run) is
- * never kept.
+ * toolchain (`sealedBy`), against the App's approved packages as they
+ * were (`approval`: the graph of its latest approval, null for none):
+ * every build's findings. Only the newest is kept; a verdict the gate
+ * couldn't reach (a build that couldn't run or finish) is never kept.
  */
 export const gateResults = sqliteTable("gate_results", {
   revision: integer().primaryKey(),
   base: integer(),
   toolchain: text().notNull(),
+  approval: text(),
   outcome: text({ enum: ["passed", "refused"] }).notNull(),
   builds: text({ mode: "json" }).$type<GateBuilds>().notNull(),
 });

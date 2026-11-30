@@ -149,6 +149,66 @@ const errorsOf = (answer: GateAnswer): number | undefined =>
       ).length
     : undefined;
 
+/**
+ * The Loader's isolates with every call of `method` whose first argument
+ * is `first` (any, unless given) answered by `answer` instead: in every
+ * isolate of the test's runtime, the preview object's included.
+ */
+const loaderAnswering = (
+  loader: Env["LOADER"],
+  method: string,
+  answer: (...args: unknown[]) => Promise<unknown>,
+  first?: string
+): Env["LOADER"] => {
+  const answering = (worker: WorkerStub): WorkerStub =>
+    new Proxy(worker, {
+      get: (target, property): unknown =>
+        property === "getEntrypoint"
+          ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+              new Proxy(target.getEntrypoint(...args), {
+                get: (entrypoint, called): unknown =>
+                  called === method
+                    ? async (...given: unknown[]): Promise<unknown> => {
+                        if (first === undefined || given[0] === first) {
+                          return await answer(...given);
+                        }
+                        const own: unknown = Reflect.get(entrypoint, called);
+                        if (typeof own !== "function") {
+                          throw new TypeError(`No method ${method}`);
+                        }
+                        return await Reflect.apply(own, entrypoint, given);
+                      }
+                    : Reflect.get(entrypoint, called),
+              })
+          : Reflect.get(target, property),
+    });
+  return {
+    get: (name, code) => answering(loader.get(name, code)),
+    load: (code) => answering(loader.load(code)),
+  };
+};
+
+/** What the type checker answers of a check it couldn't finish (`rule: "check"`). */
+const checkStopped = async (): Promise<unknown> =>
+  await Promise.resolve({
+    diagnostics: [
+      {
+        rule: "check",
+        severity: "error",
+        message: "The type check stopped before it finished.",
+      },
+    ],
+    files: 1,
+    memoryBytes: 0,
+    cold: false,
+  });
+
+/** The server check's compile stopped as the runtime stops an isolate past its CPU time. */
+const compileStopped = async (): Promise<never> => {
+  await Promise.resolve();
+  throw new Error("Worker exceeded CPU time limit.");
+};
+
 describe("an App's gate", { timeout: 180_000 }, () => {
   it("builds a write once and checks it once, looked up by the agent's check and by publishing, which builds the version whole once", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -601,6 +661,71 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       rebuilt: builds.since(from).pageChecks,
     }).toStrictEqual({ written: "refused", again: "refused", rebuilt: 1 });
   });
+
+  it.each([
+    [
+      "a server check whose compile stopped at a bound",
+      {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+        "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\n// stopped\n`,
+      },
+      (loader: Env["LOADER"]) =>
+        loaderAnswering(loader, "build", compileStopped, "app"),
+      { kept: false, unfinished: "server" },
+    ],
+    [
+      "a type check that couldn't finish beside a lint error",
+      { "src/routes/index.tsx": loose },
+      (loader: Env["LOADER"]) => loaderAnswering(loader, "check", checkStopped),
+      { kept: false, unfinished: "pages" },
+    ],
+    [
+      "a lint error alone, which is a conclusion",
+      { "src/routes/index.tsx": loose },
+      (loader: Env["LOADER"]) => loader,
+      { kept: true, unfinished: undefined },
+    ],
+  ] as const)(
+    "keeps a verdict only when every build in it finished: %s",
+    async (_case, changes, swapped, expected) => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const { id: chatId } = await startedChat(builder, "Build");
+      const read = await draftOf(env, app);
+      const { LOADER: loader } = env;
+      env.LOADER = swapped(loader);
+      let written: Awaited<ReturnType<typeof saveDraft>>;
+      try {
+        written = await saveDraft(
+          env,
+          app,
+          read.revision,
+          { changes: { ...changes } },
+          await agentWriting(builder, chatId)
+        );
+      } finally {
+        env.LOADER = loader;
+      }
+      const builds = countingBuilds();
+      const from = builds.mark();
+      await appPreview(env, app).checked(written.revision);
+      const { gate } = written;
+      const unfinished =
+        "builds" in gate
+          ? (["pages", "server", "lint"] as const).find(
+              (kind) =>
+                gate.builds[kind].status === "error" &&
+                gate.builds[kind].diagnostics.length > 0
+            )
+          : undefined;
+
+      expect({
+        // Answered with what it found, unfinished part and all.
+        unfinished,
+        kept: builds.since(from).pageChecks === 0,
+      }).toStrictEqual(expected);
+    }
+  );
 
   it("answers a gate whose builds couldn't run as unchecked, keeps no verdict, and builds again at the next check", async () => {
     const builder = await signedInApi(idp, "builder");

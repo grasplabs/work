@@ -23,6 +23,14 @@ const couldNotRun =
   "The build couldn't run now. It runs again at the next check.";
 
 /**
+ * Why a build that ran didn't finish: stopped at a bound, or its type
+ * check unfinished (`rule: "check"`: the checker stopped, crashed or
+ * couldn't be read). What it found so far is answered beside it.
+ */
+const couldNotFinish =
+  "The build didn't finish this time. It runs again at the next check.";
+
+/**
  * The most characters of a failed build's error message the warning
  * keeps: enough to tell the compiler unreachable, out of CPU or refused
  * apart, without logging a long message whole.
@@ -85,8 +93,9 @@ const packagesRefusal = (error: unknown): string | undefined => {
 /**
  * One build of a draft's files, as a check reports it (app-gate.ts):
  * `none` when there is nothing of its kind to build, and `error` when the
- * build threw (the compiler couldn't be reached, or ran out of CPU): it
- * runs again at its next check. It runs as long as its isolate's calls
+ * build threw (the compiler couldn't be reached, or ran out of CPU) or
+ * didn't finish (`stopped`, or a type check that couldn't, `rule:
+ * "check"`), with what it found so far: it runs again at its next check. It runs as long as its isolate's calls
  * may (platform-sandbox.ts): whoever waits on the gate waits at most the
  * build wait (app-preview.ts `checked`), and the gate keeps what it finds
  * for the next to ask.
@@ -99,6 +108,7 @@ export const savedBuild = async (
     ok: boolean;
     diagnostics?: Diagnostic[];
     standIn?: true;
+    stopped?: true;
   }>
 ): Promise<SavedBuild> => {
   try {
@@ -109,6 +119,12 @@ export const savedBuild = async (
     const diagnostics = (built.diagnostics ?? []).map((item) =>
       toDiagnostic(item)
     );
+    if (
+      built.stopped === true ||
+      diagnostics.some(({ rule }) => rule === "check")
+    ) {
+      return { status: "error", diagnostics, error: couldNotFinish };
+    }
     // Never `ok` on stand-ins, so whoever reads the status alone isn't
     // misled: `error` (not checked) with why, or `failed` for what it found.
     if (built.standIn === true) {

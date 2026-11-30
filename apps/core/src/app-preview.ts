@@ -15,7 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
-import { gate, GateStore, refusalOf } from "./app-gate.ts";
+import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -588,12 +588,16 @@ export class AppPreview extends DurableObject<Env> {
     if (this.#results.discarded) {
       return undefined;
     }
+    // The App's approved packages as the pass begins: what its verdict is
+    // looked up by, and kept by, so one built against approvals since
+    // changed is never used, whether or not their change reached here.
+    const approval = await currentApproval(this.env, this.#app);
     const draft = this.#stored();
     const { revision } = draft;
     const base = await this.#base(draft);
     // Read as the pass begins: a change of what decides the build while
     // it looks at its frame below makes the pass answer nobody (`drop`).
-    const verdict = this.#gate.verdict(revision, base);
+    const verdict = this.#gate.verdict(revision, approval, base);
     // The last build that passed, still staged: what stands in for the draft.
     const kept = await this.#kept();
     if (
@@ -630,6 +634,7 @@ export class AppPreview extends DurableObject<Env> {
         line,
         async () =>
           await this.#gateNow(draft, base, kept?.toolchain === sealedBy, {
+            approval,
             generation,
             line,
             // A refused change whose last good build went: its verdict
@@ -672,7 +677,9 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * The gate of `draft`, over `base` (`#prepareNow`), its verdict and its
    * frame kept as they stand for it, by a build begun at `generation`
-   * (preview-results.ts): what it answers of the draft's revision.
+   * (preview-results.ts) against the approvals `approval`: what it
+   * answers of the draft's revision. Its verdict is kept only when every
+   * build in it reached a conclusion (app-gate.ts `concluded`).
    * `keepsLast`: a build of the draft that passed, by this toolchain,
    * stands in while it is refused.
    */
@@ -681,26 +688,32 @@ export class AppPreview extends DurableObject<Env> {
     base: number | null,
     keepsLast: boolean,
     {
+      approval,
       generation,
       line,
       refused,
-    }: { generation: number; line: StageFields; refused?: GateBuilds }
+    }: {
+      approval: string | null;
+      generation: number;
+      line: StageFields;
+      refused?: GateBuilds;
+    }
   ): Promise<GateAnswer> {
     const { revision } = draft;
     const shown = await this.#shownOf(draft, false);
     const run: GateRun =
       refused === undefined
         ? await gate(this.env, this.#app, shown, this.#gate, this.#sealer)
-        : { outcome: "refused", builds: refused };
+        : { outcome: "refused", builds: refused, lasting: true };
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
     if (
       refused === undefined &&
       outcome !== "unchecked" &&
-      run.passing !== true &&
+      run.lasting &&
       this.#results.holds(generation)
     ) {
-      this.#gate.keepVerdict(revision, base, outcome, builds);
+      this.#gate.keepVerdict(revision, base, approval, outcome, builds);
     }
     const showsVersion = !changesAnything(draft);
     if (frame !== undefined && (outcome === "passed" || showsVersion)) {
@@ -878,10 +891,13 @@ export class AppPreview extends DurableObject<Env> {
   /** See `checked`, with no wait. */
   async #checked(revision: number): Promise<GateAnswer> {
     for (let waited = false; ; waited = true) {
+      // oxlint-disable-next-line no-await-in-loop -- read again after the build it waited for
+      const approval = await currentApproval(this.env, this.#app);
       const draft = this.#stored();
       const verdict = this.#gate.verdict(
         revision,
-        // oxlint-disable-next-line no-await-in-loop -- read again after the build it waited for
+        approval,
+        // oxlint-disable-next-line no-await-in-loop -- see above
         draft.revision === revision ? await this.#base(draft) : undefined
       );
       if (verdict !== undefined) {

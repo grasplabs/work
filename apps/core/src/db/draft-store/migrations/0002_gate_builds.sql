@@ -8,6 +8,7 @@ CREATE TABLE `gate_results` (
 	`revision` integer PRIMARY KEY NOT NULL,
 	`base` integer,
 	`toolchain` text NOT NULL,
+	`approval` text,
 	`outcome` text NOT NULL,
 	`builds` text NOT NULL
 );

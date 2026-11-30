@@ -1438,6 +1438,31 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }
   );
 
+  it.each(revokedUnheard)(
+    "never answers a check with a verdict built against approvals since changed by %s: built again",
+    async (_how, revoke) => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const chart = await chartPackage();
+      const request = await approvedFor(builder, app, [chart]);
+      const charted = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskCharting(chart),
+      });
+      const approved = await previewOf(app).checked(charted);
+      await revoke(chart, request);
+      const revoked = await previewOf(app).checked(charted);
+
+      expect({
+        approved: approved.outcome,
+        revoked: revoked.outcome,
+      }).toStrictEqual({
+        approved: "passed",
+        // Its page imports what is no longer approved: it doesn't build.
+        revoked: "refused",
+      });
+    }
+  );
+
   it("builds the draft again when the App's approved packages change under the same revision: an approval, and a rescan's revocation as malware", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

@@ -39,6 +39,7 @@ import { sealedBy } from "./draft-seals.ts";
 import { draftErased } from "./draft-store.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
+import { latestApproval } from "./packages/approvals.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
@@ -190,6 +191,18 @@ const keptBuild = (build: SavedBuild): SavedBuild => {
 };
 
 /**
+ * The App's approved packages as they are now, as a verdict is keyed by
+ * them (`GateStore.verdict`): the graph of its latest approval, which an
+ * approval changes and a revocation of it changes back; null for none.
+ * One read of D1, the same the draft's seal keys itself by.
+ */
+export const currentApproval = async (
+  env: Env,
+  app: AppId
+): Promise<string | null> =>
+  (await latestApproval(env, { type: "app", id: app })) ?? null;
+
+/**
  * What the gate keeps in the App's object, beside its draft, in the
  * draft's own schema (db/draft-store): its records, the set the latest
  * gate used of each kind, and its verdict of the newest revision it
@@ -285,11 +298,15 @@ export class GateStore {
 
   /**
    * The verdict kept of the draft at `revision`, by the toolchain now
-   * (`sealedBy`), over `base` when given: one of another base (the
-   * version a never-written draft reads as moved) is none.
+   * (`sealedBy`), against the App's approved packages as they are now
+   * (`approval`, `currentApproval`), over `base` when given: one of
+   * another base (the version a never-written draft reads as moved) is
+   * none, and so is one built against other approvals, whether or not
+   * their change reached this object.
    */
   verdict(
     revision: number,
+    approval: string | null,
     base?: number | null
   ): Extract<GateAnswer, { builds: GateBuilds }> | undefined {
     const row = this.#db
@@ -300,6 +317,7 @@ export class GateStore {
     if (
       row === undefined ||
       row.toolchain !== sealedBy ||
+      row.approval !== approval ||
       (base !== undefined && row.base !== base)
     ) {
       return undefined;
@@ -307,10 +325,15 @@ export class GateStore {
     return { revision, outcome: row.outcome, builds: row.builds };
   }
 
-  /** Keeps the verdict of the draft at `revision` over `base`, the only one kept. */
+  /**
+   * Keeps the verdict of the draft at `revision` over `base`, built
+   * against the approvals `approval` (read before it began), the only one
+   * kept.
+   */
   keepVerdict(
     revision: number,
     base: number | null,
+    approval: string | null,
     outcome: "passed" | "refused",
     builds: GateBuilds
   ): void {
@@ -325,6 +348,7 @@ export class GateStore {
           revision,
           base,
           toolchain: sealedBy,
+          approval,
           outcome,
           builds,
         })
@@ -380,9 +404,9 @@ const lintedSchema = z.record(z.string(), z.array(diagnosticSchema));
 /**
  * What a file whose lint stopped at the isolate's bounds by itself, in a
  * fresh isolate too (`run`'s `once`), says: an error, so a draft never
- * passes unlinted. The draft's verdict refuses it, as for any finding;
- * the file's lint itself is never kept, so the next change of the draft
- * lints it again.
+ * passes unlinted. The lint is unfinished (`savedBuild`'s `stopped`): its
+ * findings are answered, no verdict is kept, and the next ask lints the
+ * file again.
  */
 const unlinted = (file: string): Diagnostic => ({
   file,
@@ -430,6 +454,7 @@ const draftLint = async (
       ([path]) => !Object.hasOwn(kept, path)
     );
     const linted: Record<string, Diagnostic[]> = {};
+    let unfinished = false;
     const keyOf = new Map(keyed);
     const runner = platformRunner(env, source.app);
     for (const batch of batchesOf(missing, ultraciteBatch)) {
@@ -455,6 +480,7 @@ const draftLint = async (
       // this lint couldn't run, and a later one tries it again.
       for (const file of stopped) {
         linted[file] = [unlinted(file)];
+        unfinished = true;
       }
     }
     store.keep("lint", {}, keys);
@@ -464,6 +490,7 @@ const draftLint = async (
     return {
       ok: diagnostics.every(({ severity }) => severity !== "error"),
       diagnostics,
+      ...(unfinished ? { stopped: true as const } : {}),
     };
   });
   return {
@@ -566,9 +593,9 @@ const gatePages = async (
       store.previewRecords()
     );
     const { built } = compiled;
-    // Stopped at a bound: no verdict on the pages, which build again.
+    // Stopped at a bound: unfinished (`savedBuild`), built again next time.
     if (!built.ok && "stopped" in built) {
-      throw pageErrors.create("page.build_slow");
+      return { ...built, stopped: true as const };
     }
     const [checked] = await Promise.all([
       compiled.check(),
@@ -582,10 +609,8 @@ const gatePages = async (
           })
         : undefined,
     ]);
-    // A type check that couldn't finish (tsrs stopped): no verdict either.
-    if (checked.diagnostics.some(({ rule }) => rule === "check")) {
-      throw pageErrors.create("page.build_slow");
-    }
+    // A type check that couldn't finish (`rule: "check"`) is unfinished
+    // too (`savedBuild`), its compile's findings answered beside it.
     return standIn ? { ...checked, standIn: true as const } : checked;
   });
   return frame === undefined ? { pages } : { pages, frame };
@@ -597,15 +622,39 @@ export interface GateRun {
   builds: GateBuilds;
   /** The pages staged for its frame, once they compiled on real references. */
   frame?: GateFrame;
-  /**
-   * Its verdict isn't kept: its seal was refused as its registration ran
-   * (`version.inspection_failed`), which may be the sandbox's deadline or
-   * a platform error as well as the App's code throwing. Refused each
-   * time all the same; only built again at the next ask, which the seal's
-   * failures kept for a minute keep cheap (draft-seals.ts).
-   */
-  passing?: true;
+  /** Whether its verdict may be kept (`concluded`). */
+  lasting: boolean;
 }
+
+/**
+ * The one rule for keeping a verdict: every build in it ran to a
+ * conclusion, the same at every try. A build that threw, stopped at a
+ * bound, or whose type check couldn't finish is `error` (`savedBuild`),
+ * unfinished; one checked on stand-ins (`standIn`) follows its server
+ * code's own refusal, which is a conclusion. A seal refused as the server
+ * code registered (`version.inspection_failed`) may be the sandbox's
+ * deadline or a platform error as well as the App's code throwing, so it
+ * is unfinished too (`registered`). An unfinished gate still answers what
+ * it found; nothing is kept, and the next ask builds again (the seal's
+ * failures kept for a minute keep that cheap, draft-seals.ts).
+ *
+ * | Part | Outcome | Kept |
+ * | --- | --- | --- |
+ * | pages compile | ok, failed (findings, `limits`, imports, design system, React Compiler) | yes |
+ * | pages compile | stopped at a bound, threw (compiler away, deadline), seal unread | no |
+ * | pages type check | ok, type errors | yes |
+ * | pages type check | `rule: "check"` (tsrs stopped, crashed, answer unread), checker away | no |
+ * | pages | checked on stand-ins (`standIn`) while the seal refuses the server code | yes |
+ * | server check | ok, none, failed (type errors, undeclared functions, a seal refusal of the draft's own) | yes |
+ * | server check | `version.inspection_failed`, stopped, `rule: "check"`, threw | no |
+ * | lint | ok, none, failed (Ultracite's findings) | yes |
+ * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
+ */
+const concluded = (builds: GateBuilds, registered: boolean): boolean =>
+  registered &&
+  [builds.pages, builds.server, builds.lint].every(
+    ({ status, standIn }) => status !== "error" || standIn === true
+  );
 
 /**
  * The gate of `draft`, App `app`'s draft at one revision (or the version
@@ -657,7 +706,7 @@ export const gate = async (
     });
     return await sealing;
   };
-  let passing = false;
+  let registered = true;
   const inspection = async (): Promise<DraftInspection> => {
     try {
       const sealed = await release();
@@ -666,7 +715,7 @@ export const gate = async (
       if (!sealRefused(error)) {
         throw error;
       }
-      passing = error.code === "version.inspection_failed";
+      registered = error.code !== "version.inspection_failed";
       // What the server check finds itself, and names each where it is,
       // against the references its registration generates: its code that
       // doesn't build or type-check, a function it doesn't declare as it
@@ -696,6 +745,6 @@ export const gate = async (
     outcome: verdictOf(builds),
     builds,
     ...(frame === undefined ? {} : { frame }),
-    ...(passing ? { passing: true as const } : {}),
+    lasting: concluded(builds, registered),
   };
 };
