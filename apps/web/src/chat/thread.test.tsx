@@ -312,7 +312,6 @@ describe(ChatThread, () => {
         undefined,
         undefined,
         undefined,
-        undefined,
         thinkingControl
       );
 

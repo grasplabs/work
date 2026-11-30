@@ -17492,7 +17492,6 @@ msgstr "L’agent a consulté quelque chose"
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "Les agents des membres de {team} n'utilisent plus {name}. Ses versions restent dans l'historique, et un nouveau partage approuvé sous ce nom avec l'équipe le rétablit."
 
-
 #: src/brain/gap-actions.tsx
 msgid "The answer, and who gave it, are taken away for good. The question stays closed."
 msgstr "La réponse, et qui l’a donnée, sont retirées définitivement. La question reste fermée."
