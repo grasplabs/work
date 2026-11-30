@@ -7821,8 +7821,16 @@ msgid "First what your team handles overall, then who takes care of what. {name}
 msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. {name}, en pocas palabras, ¿qué hace tu equipo?"
 
 #: src/interview/words.ts
+msgid "First what your team handles overall, then who takes care of what. In a few words, what does your team do?"
+msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. En pocas palabras, ¿qué hace tu equipo?"
+
+#: src/interview/words.ts
 msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
 msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. {name}, en una o dos frases, ¿a qué te dedicas aquí?"
+
+#: src/interview/words.ts
+msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
+msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. En una o dos frases, ¿a qué te dedicas aquí?"
 
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."

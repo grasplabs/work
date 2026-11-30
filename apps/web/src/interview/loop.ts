@@ -376,7 +376,7 @@ const openingFor = (
   switching = null;
   if (!back) {
     return {
-      line: firstName === "" ? null : told.opening(firstName, leads),
+      line: told.opening(firstName, leads),
       note: ran,
     };
   }

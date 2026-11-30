@@ -60,10 +60,16 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     locale,
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
-    opening: (name, lead) =>
-      lead
+    opening: (name, lead) => {
+      if (name === "") {
+        return lead
+          ? t`First what your team handles overall, then who takes care of what. In a few words, what does your team do?`
+          : t`First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?`;
+      }
+      return lead
         ? t`First what your team handles overall, then who takes care of what. ${name}, in a few words, what does your team do?`
-        : t`First your work as a whole, then we zoom in on one part of it. ${name}, in a sentence or two, what do you do here?`,
+        : t`First your work as a whole, then we zoom in on one part of it. ${name}, in a sentence or two, what do you do here?`;
+    },
     welcomeBack: t`Welcome back. Ready to continue?`,
     welcomeBackTo: (question) => t`Welcome back. ${question}`,
     languageSwitched: t`Sure, let’s go on in English.`,
