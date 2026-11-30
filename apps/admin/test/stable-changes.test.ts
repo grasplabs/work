@@ -600,7 +600,9 @@ describe("changes to Stable, by one staff member", () => {
       env,
       staff,
       { clientId: windowed, releaseId: release },
-      new Date(Date.UTC(2026, 10, 30, 12, 0))
+      // After every change the test makes on the real clock: the alerts
+      // are read oldest first, and this one must be the newest.
+      new Date(Date.UTC(2099, 0, 5, 12, 0))
     );
     const alerted = await stableAlerts();
 
@@ -683,7 +685,9 @@ describe("changes to Stable, by one staff member", () => {
       env,
       staff,
       { clientId: windowed, releaseId: release },
-      new Date(Date.UTC(2026, 10, 30, 12, 0))
+      // After every change the test makes on the real clock: the alerts
+      // are read oldest first, and this one must be the newest.
+      new Date(Date.UTC(2099, 0, 5, 12, 0))
     );
     const audited = await eventsOf("client.outside_window");
 
