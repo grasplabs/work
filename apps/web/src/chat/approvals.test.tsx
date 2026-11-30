@@ -5,7 +5,10 @@ import type {
   ChatHeldStep,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ActionDescription,
+  PendingAction,
+} from "@grasp-os/shared/connect";
 import {
   agentIdSchema,
   chatIdSchema,
@@ -134,16 +137,47 @@ const email = action({
       { input: "body", label: "Body", value: mailInput.body },
     ],
     complete: true,
-    shows: "email",
+    shows: {
+      kind: "email",
+      to: ["to"],
+      cc: ["cc"],
+      bcc: ["bcc"],
+      subject: ["subject"],
+      body: ["body"],
+    },
   },
 });
 
-/** What a calendar or task tool says of a call of it: that it makes `kind`. */
-const describing = (kind: "task" | "event") => ({
+/**
+ * What a calendar or task tool says of a call of it: that it makes `kind`,
+ * and where its input holds each value.
+ */
+const describing = (kind: "task" | "event"): ActionDescription => ({
   title: kind === "task" ? "Add a task" : "Put an event in your calendar",
   fields: [],
   complete: false,
-  shows: kind,
+  shows:
+    kind === "task"
+      ? { kind, title: ["title"], due: ["due"] }
+      : {
+          kind,
+          title: ["subject"],
+          start: ["start"],
+          end: ["end"],
+          startTimeZone: ["timeZone"],
+          endTimeZone: ["timeZone"],
+          location: ["location"],
+        },
+});
+
+/** What a tool that names no values says of a call of it: what it makes, and where. */
+const declared = (
+  shows: NonNullable<ActionDescription["shows"]>
+): ActionDescription => ({
+  title: "Make it",
+  fields: [],
+  complete: false,
+  shows,
 });
 
 /** A write to an App the chat holds for the person, decided one by one. */
@@ -663,7 +697,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
+  it("show a draft whose day isn't on the calendar, or whose time names its zone twice, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
     const event = (id: string, start: string) =>
       action({
         id,
@@ -711,6 +745,92 @@ describe("a step's held calls", () => {
       utc: true,
       time: true,
       place: "Room 4",
+    });
+  });
+
+  it("show an email, an event and a task as themselves, each value read where its tool says its input holds it, nested and in lists", async () => {
+    await shown([
+      action({
+        id: "pending-20",
+        inputHash: "1".repeat(64),
+        action: "users.sendMail.create",
+        input: JSON.stringify({
+          message: {
+            subject: "Invoice INV-7",
+            body: { contentType: "text", content: "The invoice is attached." },
+            toRecipients: ["ben@acme.test", "cleo@acme.test"].map(
+              (address) => ({ emailAddress: { address } })
+            ),
+          },
+        }),
+        description: declared({
+          kind: "email",
+          to: ["message", "toRecipients", "emailAddress", "address"],
+          subject: ["message", "subject"],
+          body: ["message", "body", "content"],
+        }),
+      }),
+      action({
+        id: "pending-21",
+        inputHash: "2".repeat(64),
+        action: "users.events.create",
+        input: JSON.stringify({
+          subject: "Review",
+          start: { dateTime: "2027-01-08T14:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2027-01-08T15:00:00.0000000", timeZone: "UTC" },
+          location: { displayName: "Room 4" },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["subject"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+          location: ["location", "displayName"],
+        }),
+      }),
+      action({
+        id: "pending-22",
+        inputHash: "3".repeat(64),
+        action: "tasks.insert",
+        input: JSON.stringify({
+          task: { title: "Chase Kestrel", due: "2027-01-11T00:00:00.000Z" },
+        }),
+        description: declared({
+          kind: "task",
+          title: ["task", "title"],
+          due: ["task", "due"],
+        }),
+      }),
+    ]);
+
+    const text = pageText();
+    expect({
+      drafts: [...document.querySelectorAll("button")]
+        .map((each) => each.textContent)
+        .filter((words) =>
+          ["Send", "Create event", "Add task"].includes(words)
+        ),
+      recipients: [
+        ...document.querySelectorAll("dl:first-of-type dd > span"),
+      ].map((each) => each.textContent),
+      subject: text.includes("Invoice INV-7"),
+      body: text.includes("The invoice is attached."),
+      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(text),
+      place: document.querySelector("[role=img][aria-label=Where]")
+        ?.nextElementSibling?.textContent,
+      task: text.includes("Chase Kestrel"),
+      due: text.includes("Due Jan 11, 2027"),
+    }).toStrictEqual({
+      drafts: ["Send", "Create event", "Add task"],
+      recipients: ["ben@acme.test", "cleo@acme.test"],
+      subject: true,
+      body: true,
+      time: true,
+      place: "Room 4",
+      task: true,
+      due: true,
     });
   });
 

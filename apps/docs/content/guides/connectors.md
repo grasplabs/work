@@ -219,6 +219,54 @@ export const writeNotes = tool({
 });
 ```
 
+A write that makes something a person knows by its look says so in `describe.shows`: an email it sends, an event it puts in a calendar or a task it adds, and where its args hold each of its values, as the property names from the args down. A list on the way is read item by item, so a path can reach the address of each recipient. The card then shows the call as that thing, read from those values of the call's own args, whatever the vendor names them. A path at which the args hold no text fails the build.
+
+- `kind: "email"`: `to`, `subject` and `body`, and `cc` and `bcc` where it takes them. Each address is a text: a list of them, or one in each item of lists.
+- `kind: "event"`: `title`, `start` and `end`, and `startTimeZone`, `endTimeZone`, `location` and `notes` where it takes them. A time is a wall-clock time (`2026-12-04T14:30`, with seconds and their fraction or without) in the zone its time zone names, or a time with its offset (RFC 3339).
+- `kind: "task"`: `title`, and `due` and `notes` where it takes them. `due` is a day (`2026-12-07`) or a time on it.
+
+A call whose args don't read as that, such as a day that isn't on the calendar or a recipient without an address, shows as a row of its values instead.
+
+```ts mail-tools.ts
+import { tool, v } from "@grasp-os/sdk/connector";
+
+const recipients = v.array(
+  v.object({ emailAddress: v.object({ address: v.string() }) })
+);
+
+/** Sends a message from the person's own mailbox. */
+export const sendMail = tool({
+  description: "Sends a message",
+  readOnly: false,
+  reach: "others",
+  routes: ["POST /v1/me/sendMail"],
+  args: {
+    message: v.object({
+      subject: v.string(),
+      body: v.object({ content: v.string() }),
+      toRecipients: recipients,
+      ccRecipients: recipients.optional(),
+    }),
+  },
+  describe: {
+    title: "Send an email",
+    fields: [{ label: "Message", arg: "message" }],
+    shows: {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      cc: ["message", "ccRecipients", "emailAddress", "address"],
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    },
+  },
+  returns: v.object({ sent: v.boolean() }),
+  handler: async ({ message }, api) => {
+    await api.post("/v1/me/sendMail", { body: { message } });
+    return { sent: true };
+  },
+});
+```
+
 ## Files
 
 A read that answers a file says `answersFile: true`. It takes an `as` arg of `"text"` or `"base64"` and answers `name`, `contentType`, `encoding` and `content`, as `contentAs(bytes, as)` makes the last two. A workflow may then keep the answer as a file of its run instead of passing the bytes on.

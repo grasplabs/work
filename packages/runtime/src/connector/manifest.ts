@@ -1,5 +1,6 @@
 import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
 import {
+  actionShowsSchema,
   appProviderSchema,
   connectorKeyHeaderSchema,
   connectorProviderSchema,
@@ -8,6 +9,7 @@ import {
   toolReachSchema,
 } from "@grasp-os/shared/connect";
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
@@ -159,11 +161,43 @@ const actionDescribeSchema = z.strictObject({
     .max(32),
   /**
    * What the call makes, when it makes something a person knows by its
-   * look (`ActionShows`): its card shows it as that thing.
+   * look, and where its input holds each value (`ActionShows`): its card
+   * shows it as that thing.
    */
-  shows: z.enum(["email", "event", "task"]).optional(),
+  shows: actionShowsSchema.optional(),
 });
 export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
+
+/**
+ * Whether `path` reaches a text in what the JSON Schema `node` allows,
+ * through any list, as a card reads it (`ActionShows`), in one branch of
+ * each union at least.
+ */
+const reachesText = (node: unknown, path: readonly string[]): boolean => {
+  if (!isRecord(node)) {
+    return false;
+  }
+  const branches = [node.anyOf, node.oneOf].flatMap((each): unknown[] =>
+    Array.isArray(each) ? each : []
+  );
+  if (branches.some((branch) => reachesText(branch, path))) {
+    return true;
+  }
+  if (node.items !== undefined) {
+    return reachesText(node.items, path);
+  }
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    return Array.isArray(node.type)
+      ? node.type.includes("string")
+      : node.type === "string";
+  }
+  return (
+    isRecord(node.properties) &&
+    Object.hasOwn(node.properties, name) &&
+    reachesText(node.properties[name], rest)
+  );
+};
 
 /** A JSON Schema of a tool's input or output, as plain JSON data. */
 const jsonSchemaObject = z.record(z.string(), z.json());
@@ -503,6 +537,16 @@ export const connectorManifestSchema = z
               describe.fields.length)
       ),
     "An action describes only its own input properties, each once"
+  )
+  .refine(
+    ({ actions }) =>
+      Object.values(actions).every(({ describe, contract }) =>
+        Object.values(describe?.shows ?? {}).every(
+          (path) =>
+            typeof path === "string" || reachesText(contract.input, path)
+        )
+      ),
+    "An action shows only texts its own input holds"
   )
   .refine(
     ({ actions }) =>

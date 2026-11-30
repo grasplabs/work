@@ -1772,6 +1772,63 @@ describe("what a tool declares of items, files and confirmation", () => {
     ).toThrow("describes only its own input properties");
   });
 
+  it("makes the manifest's card show what a call makes, where its args hold each value, and refuses a place its args hold no text at", () => {
+    const shows = {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    } as const;
+    const send = {
+      description: "Sends a message",
+      readOnly: false,
+      reach: "others",
+      routes: ["POST /v1/messages"],
+      args: {
+        message: v.object({
+          subject: v.string(),
+          body: v.object({
+            content: v.string(),
+            contentType: v.enum(["text", "html"]),
+          }),
+          toRecipients: v.array(
+            v.object({ emailAddress: v.object({ address: v.string() }) })
+          ),
+        }),
+        saveToSent: v.boolean().optional(),
+      },
+      returns: v.object({ id: v.string() }),
+      handler: async () => await Promise.resolve({ id: "m1" }),
+    } as const;
+    const card = {
+      title: "Send an email",
+      fields: [{ label: "Message", arg: "message" }],
+    } as const;
+    const showing = (subject: readonly string[]) =>
+      withNotes(
+        pastTypes(send, {
+          describe: { ...card, shows: { ...shows, subject } },
+        })
+      );
+    expect(
+      withNotes(tool({ ...send, describe: { ...card, shows } }))().manifest
+        .actions["notes.one"]?.describe
+    ).toStrictEqual({
+      title: "Send an email",
+      fields: [{ label: "Message", input: "message" }],
+      shows,
+    });
+    for (const subject of [
+      ["message", "cc"],
+      ["message", "body"],
+      ["message", "toRecipients", "emailAddress"],
+      ["saveToSent"],
+      ["subject"],
+    ]) {
+      expect(showing(subject)).toThrow("shows only texts its own input holds");
+    }
+  });
+
   it("lets only a read answer an item or a file, and only a write take files", () => {
     expect(withNotes(pastTypes(aWrite, { answersItem: true }))).toThrow(
       "Only a read-only action answers an item"

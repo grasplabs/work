@@ -279,17 +279,17 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
     );
   }
   const due = draft.due === undefined ? undefined : formatDay(draft.due);
-  return draft.due === undefined && draft.note === undefined ? null : (
+  return draft.due === undefined && draft.notes === undefined ? null : (
     <ul {...stylex.props(styles.lines)}>
       {due === undefined ? null : (
         <Line icon={CalendarIcon}>
           <Trans>Due {due}</Trans>
         </Line>
       )}
-      {draft.note === undefined ? null : (
+      {draft.notes === undefined ? null : (
         <li {...stylex.props(styles.line)}>
           <span />
-          <span {...stylex.props(styles.text)}>{draft.note}</span>
+          <span {...stylex.props(styles.text)}>{draft.notes}</span>
         </li>
       )}
     </ul>

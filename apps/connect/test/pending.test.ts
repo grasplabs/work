@@ -56,6 +56,16 @@ const server = fakeMcpServer(serverUrl, [
 
 const audit = auditEvents();
 
+/** What Microsoft 365's `mail.send` says it makes, and where its input holds each value. */
+const showsEmail = {
+  kind: "email",
+  to: ["to"],
+  cc: ["cc"],
+  bcc: ["bcc"],
+  subject: ["subject"],
+  body: ["body"],
+};
+
 /** An agent in chat, acting for `person`. */
 const inChat = (person: ConnectionPerson, agentId = "agent-chat"): Authority =>
   agentFor(person.userId, agentId, "interactive");
@@ -326,8 +336,9 @@ describe("a side effect from chat", () => {
           { input: "body", label: "Body", value: input.body },
         ],
         complete: true,
-        // What it makes, as the tool says: its card shows it as an email.
-        shows: "email",
+        // What it makes, and where its input holds each value, as the tool
+        // says: its card shows it as an email.
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });
@@ -377,7 +388,7 @@ describe("a side effect from chat", () => {
           { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
-        shows: "email",
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });
