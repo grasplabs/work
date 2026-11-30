@@ -23,7 +23,9 @@ import type { RefusedLine } from "./channels/answer.ts";
 import { answerCards, lineCard } from "./channels/cards.tsx";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { turnCheckOf } from "./channels/stephen-rules.ts";
+import type { TurnCheck } from "./channels/stephen-rules.ts";
 import { channelLocales, say } from "./channels/words.ts";
+import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import type { TurnChat } from "./chat-turn.ts";
 import { ConversationObject, holding } from "./conversation-object.ts";
@@ -97,11 +99,20 @@ const turnSchema = z.strictObject({
   park: z.string().optional(),
   /** The step whose card was posted last, or `end`. */
   heldPosted: z.string().optional(),
+  /**
+   * What its runs gathered by the time it returned (`AgentConversation.run`
+   * hands that over once): the calls its request is settled with, and what
+   * its card warns it read.
+   */
+  calls: z.array(z.custom<ToolCall>()).optional(),
+  check: z.custom<TurnCheck>().nullable().optional(),
   end: z
     .strictObject({
       through: z.int(),
       line: z.enum(["busy", "removed", "failed"]).optional(),
       posted: z.literal(true).optional(),
+      /** Whether the platform refused it, and Stephen's line went instead. */
+      refused: z.literal(true).optional(),
     })
     .optional(),
   retry: z
@@ -152,8 +163,12 @@ export class ChannelConversation extends ConversationObject {
         void this.#advance();
       }
     },
+    // A step that waits in a turn nobody here waits on; `#run` posts its own
+    // once the turn hands over what it read.
     parked: (step) => {
-      this.#parked(step);
+      if (this.#conversation.live === undefined) {
+        this.#parked(step);
+      }
     },
     factsOf: async (ref) => {
       this.#row = await channelThreadAt(this.env, ref);
@@ -290,7 +305,8 @@ export class ChannelConversation extends ConversationObject {
       this.ctx.storage.kv.put(forgetKey, { person, by });
     });
     await this.ctx.storage.setAlarm(Date.now());
-    this.ctx.waitUntil(this.#forgetSteps());
+    // At once, as a chat's deletion is; again by the alarm should it fail.
+    await this.#forgetSteps();
   }
 
   /**
@@ -465,10 +481,14 @@ export class ChannelConversation extends ConversationObject {
         },
       });
       const { end } = await over;
+      this.#change({ calls: end.calls, check: turnCheckOf(end.reads) });
       if (end.outcome === "waiting") {
+        this.#parked(end.step);
         return;
       }
-      line = end.outcome === "answered" ? undefined : "failed";
+      if (end.outcome !== "answered") {
+        line = end.error === "model.rate_limited" ? "busy" : "failed";
+      }
     } catch (error) {
       line = lineFor(error);
       log.warn("channel.turn_refused", { line, ...errorFields(error) });
@@ -544,7 +564,7 @@ export class ChannelConversation extends ConversationObject {
               : {
                   ...end,
                   posted: true,
-                  ...(sent === "sent" ? {} : { line: "failed" }),
+                  ...(sent === "sent" ? {} : { refused: true }),
                 },
         });
       });
@@ -552,7 +572,7 @@ export class ChannelConversation extends ConversationObject {
     const heldFor = end === undefined ? turn.park : "end";
     if (reached && turn.heldPosted !== heldFor) {
       const sent = await this.#tracked(locale, poster, async () => {
-        const { reads } = this.#conversation.runs.gathered(turn.id);
+        const { reads } = this.#conversation.runs.gatheredSoFar(turn.id);
         await postHeld(
           this.env,
           {
@@ -561,7 +581,7 @@ export class ChannelConversation extends ConversationObject {
             platform: where.platform,
             locale,
             requestId: turn.requests[0] ?? null,
-            check: turnCheckOf(reads),
+            check: turn.check ?? turnCheckOf(reads),
           },
           poster.conversation,
           turn.since
@@ -676,7 +696,9 @@ export class ChannelConversation extends ConversationObject {
   ): Promise<void> {
     const { transcript } = this.#conversation;
     const through = turn.end?.through ?? turn.from;
-    const line = reached ? turn.end?.line : "failed";
+    // Refused, or read by nobody: its posts already counted as failed sends.
+    const posted = reached && turn.end?.refused !== true;
+    const line = posted ? turn.end?.line : "failed";
     await afterTurn(this.env, poster, {
       platform: where.platform,
       userId: where.userId,
@@ -688,8 +710,12 @@ export class ChannelConversation extends ConversationObject {
       saved: transcript.savedAfter(turn.from, through),
       line,
       reached,
+      counted: posted,
       ms: Date.now() - turn.since,
-      calls: this.#conversation.runs.gathered(turn.id).calls,
+      calls: [
+        ...(turn.calls ?? []),
+        ...this.#conversation.runs.gathered(turn.id).calls,
+      ],
       answer:
         line === undefined ? transcript.saidSince(turn.from, through) : "",
     });

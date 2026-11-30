@@ -539,6 +539,11 @@ export class ChatCodeRuns {
     return gathered;
   }
 
+  /** What turn `turnId` gathered so far, kept for whoever takes it (`gathered`). */
+  gatheredSoFar(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
+    return this.#gathered.get(turnId) ?? { calls: [], reads: [] };
+  }
+
   /** What turn `turnId` gathers, made on its first use. */
   #gathering(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
     const gathered = this.#gathered.get(turnId) ?? { calls: [], reads: [] };

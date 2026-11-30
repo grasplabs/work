@@ -424,6 +424,8 @@ export const afterTurn = async (
     saved: readonly ChatSavedMemory[];
     line: RefusedLine | undefined;
     reached: boolean;
+    /** Whether how it ended is counted: not where its posts were refused. */
+    counted: boolean;
     ms: number;
     calls: readonly ToolCall[];
     answer: string;
@@ -444,7 +446,8 @@ export const afterTurn = async (
         "card_refused",
         turn.saved.map(({ memory }) => memory)
       ));
-  const signal = line === undefined ? null : signalOfLine[line];
+  const signal =
+    line === undefined || !turn.counted ? null : signalOfLine[line];
   if (line === undefined) {
     const { postOffers } = await import("./workflow-offers.ts");
     const requestId = requests[0] ?? null;
