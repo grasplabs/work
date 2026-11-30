@@ -91,7 +91,9 @@ const mapUrl =
 /**
  * The line of the App's file that `line` and `column` (1-based) of its
  * compiled module stand for, read through the module's source map
- * `url`; undefined when it has none, or maps nothing there.
+ * `url`; undefined when it has none, maps nothing there, or doesn't read
+ * as one: the refusal then names the module's own line, never fails in
+ * its place.
  */
 const sourceLine = (
   url: string | undefined,
@@ -102,14 +104,18 @@ const sourceLine = (
   if (map === undefined) {
     return undefined;
   }
-  const json = new TextDecoder().decode(
-    Uint8Array.from(atob(map), (char) => char.codePointAt(0) ?? 0)
-  );
-  const found = originalPositionFor(new TraceMap(json), {
-    line,
-    column: column - 1,
-  });
-  return found.line ?? undefined;
+  try {
+    const json = new TextDecoder().decode(
+      Uint8Array.from(atob(map), (char) => char.codePointAt(0) ?? 0)
+    );
+    const found = originalPositionFor(new TraceMap(json), {
+      line,
+      column: column - 1,
+    });
+    return found.line ?? undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 /**
