@@ -14,7 +14,11 @@ import {
   contractsFormatVersion,
   generatedPaths,
 } from "./codegen-contracts.ts";
-import { dataModelText, serverModuleSource } from "./codegen-server.ts";
+import {
+  dataModelSource,
+  pageDataModelText,
+  serverModuleSource,
+} from "./codegen-server.ts";
 
 // The modules the host generates for an App, as Convex generates
 // `convex/_generated/`:
@@ -32,9 +36,8 @@ import { dataModelText, serverModuleSource } from "./codegen-server.ts";
 //     specialization is in its types, which come from `server/schema.ts`
 //     and `grasp.config.ts`.
 //   - `dataModel.ts` (`@server/_generated/dataModel`): the data model's
-//     types (`Doc`, `Id`, `TableNames`), written from the schema's table
-//     descriptors as plain types (`dataModelText`), so a page that names
-//     a record is checked without the schema.
+//     types (`DataModel`, `Doc`, `Id`, `TableNames`), from the schema
+//     too.
 //   - `internal.ts` (`@server/_generated/internal`): the `internal` tree,
 //     for the App's own server code only.
 //   - `api.ts` (`@server/_generated/api`): the public `api`, `workflows`
@@ -72,20 +75,24 @@ import { dataModelText, serverModuleSource } from "./codegen-server.ts";
 //   - `contracts.json`: the App's manifest, each function's fingerprint
 //     and the workflow each binding names, canonical: what the
 //     release's contract hash covers.
+//   - `dataModel.ts`: the data model's types a page imports as
+//     `@server/_generated/dataModel`, written from the schema's table
+//     descriptors as plain types (`pageDataModelText`), so a check of a
+//     page that names a record reads neither the schema nor server code.
 
 /**
  * `server/_generated/`, by path (`generatedPaths`): from the functions
  * the App's server modules declare (`functions`, read from their syntax)
  * and what its manifest declares (`declared`): its permissions (its
- * workflows, files and links), its schema, and its functions'
- * descriptors, which type their references; nothing else.
+ * workflows, files and links) and its functions' descriptors, which
+ * type their references; nothing else.
  */
 export const generateServerModules = (
   functions: ServerFunctions,
-  declared: Pick<AppManifest, "permissions" | "functions" | "schema">
+  declared: Pick<AppManifest, "permissions" | "functions">
 ): Record<string, string> => ({
   [generatedPaths.server]: serverModuleSource,
-  [generatedPaths.dataModel]: dataModelText(declared.schema),
+  [generatedPaths.dataModel]: dataModelSource,
   [generatedPaths.internal]: serverReferencesText(
     functions,
     declared.functions
@@ -121,6 +128,7 @@ const generateReleaseModules = async (
       manifest,
       declaredWorkflows(manifest, bound)
     ),
+    [generatedPaths.pageDataModel]: pageDataModelText(manifest.schema),
   };
 };
 

@@ -63,7 +63,7 @@ export {
 export {
   appCodeLimitErrors,
   buildFiles,
-  importsGenerated,
+  importsReferences,
   isGeneratedPath,
   isLintedCode,
   isPageFile,

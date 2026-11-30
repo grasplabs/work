@@ -177,6 +177,44 @@ export const untyped = query({
 /** A page's calls of the App's functions and uses of its records, each mistake in a component of its own. */
 const callMistakes: Record<string, string> = {
   "server/cases.ts": callCases,
+  // A helper for any table, as Convex Apps write one.
+  "server/lookups.ts": `import type { Doc, Id, QueryCtx, TableNames } from "@server/_generated/server";
+
+export const getOrThrow = async <Table extends TableNames>(
+  ctx: QueryCtx,
+  table: Table,
+  id: Id<Table>
+): Promise<Doc<Table>> => {
+  const record = await ctx.db.get(table, id);
+  if (record === null) {
+    throw new Error(\`No record \${id} in \${table}\`);
+  }
+  return record;
+};
+`,
+  // Rows of any table, handing a row's ID on as that table's.
+  "src/components/c-rows.tsx": `import type { Doc, Id, TableNames } from "@server/_generated/dataModel";
+
+export const rowKey = <Table extends TableNames>(row: Doc<Table>): Id<Table> => row._id;
+
+export const Rows = <Table extends TableNames>({
+  rows,
+  onPick,
+}: {
+  rows: Doc<Table>[];
+  onPick: (id: Id<Table>) => void;
+}) => (
+  <ul>
+    {rows.map((row) => (
+      <li key={rowKey(row)}>
+        <button onClick={() => onPick(row._id)} type="button">
+          {row._createdAt}
+        </button>
+      </li>
+    ))}
+  </ul>
+);
+`,
   "src/components/c-fine.tsx": `import { useQuery } from "@grasp-os/sdk/react";
 import type { Doc, Id } from "@server/_generated/dataModel";
 import { api } from "@server/_generated/api";
@@ -495,6 +533,16 @@ describe(
       const { app, files } = await blueprintApp(callMistakes);
       const built = await buildPages(env, files, app);
       expect(typeDiagnostics(built)).toStrictEqual(before.calls);
+    });
+
+    it("passes server code that names a record of any table", async () => {
+      const { app, files } = await blueprintApp(callMistakes);
+      const server = await checkAppCode(
+        env,
+        await sealedServer(app, files),
+        app
+      );
+      expect(typeDiagnostics(server)).toStrictEqual([]);
     });
 
     it("checks a page's uses of a heavy data model as it did", async () => {

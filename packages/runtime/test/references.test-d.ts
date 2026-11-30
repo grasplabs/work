@@ -19,9 +19,14 @@ import type {
   FunctionReturn,
 } from "../src/app/index.ts";
 import type { Doc as SdkDoc } from "../src/app/server.ts";
+import type {
+  Doc,
+  Id as RecordId,
+  TableNames,
+} from "./notes/.grasp/dataModel.ts";
 import type { workflows } from "./notes/server/_generated/api.ts";
 import { api, permissions } from "./notes/server/_generated/api.ts";
-import type { Doc } from "./notes/server/_generated/dataModel.ts";
+import type { Doc as ServerDoc } from "./notes/server/_generated/dataModel.ts";
 import { internal } from "./notes/server/_generated/internal.ts";
 import type {
   count,
@@ -102,10 +107,24 @@ expectTypeOf<FunctionReturn<typeof internal.notes.count>>().toEqualTypeOf<
   FunctionReturn<typeof count>
 >();
 
-// A record of a table is exactly what a read of it answers.
+// A page's record of a table is exactly what a read of it answers, and
+// what server code's data model says.
 expectTypeOf<Doc<"notes">>().toEqualTypeOf<
   SdkDoc<(typeof schema)["tables"]["notes"], "notes">
 >();
+expectTypeOf<Doc<"notes">>().toEqualTypeOf<ServerDoc<"notes">>();
+
+// A record of a table a generic names keeps that table's ID, so code
+// written for any table (a list's row, a lookup by ID) is checked.
+export const idOf = <Table extends TableNames>(
+  record: Doc<Table>
+): RecordId<Table> => record._id;
+export const findById = <Table extends TableNames>(
+  records: readonly Doc<Table>[],
+  id: RecordId<Table>
+): Doc<Table> | undefined => records.find((record) => record._id === id);
+// @ts-expect-error a record's ID is never another table's
+export const otherId = (record: Doc<"notes">): RecordId<never> => record._id;
 
 // A reference holds its name alone: no kind, which its hook says, nor
 // descriptors, which the page's build brings.

@@ -1,5 +1,5 @@
 import {
-  importsGenerated,
+  importsReferences,
   isAppLayout,
   isGeneratedPath,
 } from "@grasp-os/compiler";
@@ -8,6 +8,7 @@ import {
   ownFiles,
   generatedPaths,
   generateModules,
+  pageDataModelStandIn,
   symbolicModules,
 } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
@@ -15,7 +16,6 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 
 import { filesManifest } from "./app-inspection.ts";
-import { hostModules } from "./host-modules.ts";
 import type { BuildOptions } from "./pages.ts";
 
 // What an App's pages import as `@server/_generated/api` (spec 8, 10.1): the public
@@ -43,7 +43,8 @@ import type { BuildOptions } from "./pages.ts";
  * The modules of what the host generates that a page's build holds, by
  * path: the references (`@server/_generated/api`), the `internal` tree
  * the server code their types may read imports, the data model's types
- * (`@server/_generated/dataModel`) and the release's functions
+ * the pages import as `@server/_generated/dataModel`
+ * (`.grasp/dataModel.ts`) and the release's functions
  * (`.grasp/functions.ts`).
  */
 export type PageModules = Readonly<Record<string, string>>;
@@ -51,7 +52,7 @@ export type PageModules = Readonly<Record<string, string>>;
 const pageModulePaths: readonly string[] = [
   generatedPaths.api,
   generatedPaths.internal,
-  generatedPaths.dataModel,
+  generatedPaths.pageDataModel,
   generatedPaths.functions,
 ];
 
@@ -88,7 +89,7 @@ export const pageModulesOf = (
 /**
  * `files`, without their own copy of `server/_generated/`, with the page
  * modules (`PageModules`) as `referencesOf` answers them: none when no
- * page names a module the host generates (`importsGenerated`), when the
+ * page names the references, when the
  * files aren't of spec 8's layout, or when there are none (their server
  * code doesn't build or inspect: an expected error). A page that imports
  * them then fails its build and says so, and the server build says why.
@@ -100,7 +101,7 @@ export const withReferencesText = async (
   // Never the files' own copy of `server/_generated/` (every save writes
   // one): a page builds only with what is generated here, or without.
   const own = ownFiles(files);
-  if (!(importsGenerated(own) && isAppLayout(own))) {
+  if (!(importsReferences(own) && isAppLayout(own))) {
     return own;
   }
   let references: PageModules | undefined;
@@ -187,8 +188,8 @@ export const inspectDraft = async (
  * While that server code doesn't build or register (an expected error),
  * its pages import the modules inspection loads: the symbolic references,
  * typed permissively (`symbolicModules`), and the data model as the
- * schema's own types make it (`hostModules`); `standIn` says so: the
- * server build names the one reason, and a page is checked for
+ * schema's own types make it (`pageDataModelStandIn`); `standIn` says
+ * so: the server build names the one reason, and a page is checked for
  * everything else rather than failing on each import of
  * `@server/_generated/api`. Checked against stand-ins, a page is never
  * passed (agent-builds.ts, `buildPassed`).
@@ -215,7 +216,10 @@ export const withDraftReferences = async (
       }
     }
     standIn = true;
-    return pageModulesOf({ ...symbolicModules(), ...hostModules });
+    return pageModulesOf({
+      ...symbolicModules(),
+      [generatedPaths.pageDataModel]: pageDataModelStandIn,
+    });
   });
   return { files: withReferences, standIn };
 };

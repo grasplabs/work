@@ -35,7 +35,9 @@ import { schemaOf } from "../src/common/value-schema.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";
 import notes from "./notes/.grasp/app.ts";
 import contractsText from "./notes/.grasp/contracts.json?raw";
-// oxlint-disable-next-line import/default, import/no-duplicates -- a ?raw import is the file's text
+// oxlint-disable-next-line import/default -- a ?raw import is the file's text
+import pageDataModelText from "./notes/.grasp/dataModel.ts?raw";
+// oxlint-disable-next-line import/default -- a ?raw import is the file's text
 import functionsText from "./notes/.grasp/functions.ts?raw";
 import { functions as builtFunctions } from "./notes/.grasp/functions.ts";
 import { archiveNotes, summarizeNote } from "./notes/grasp.config.ts";
@@ -143,6 +145,7 @@ describe("generated modules", () => {
       "server/_generated/api.ts": referencesText,
       ".grasp/contracts.json": contractsText,
       ".grasp/functions.ts": functionsText,
+      ".grasp/dataModel.ts": pageDataModelText,
     });
   });
 
