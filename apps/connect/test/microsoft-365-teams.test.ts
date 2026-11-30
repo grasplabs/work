@@ -276,6 +276,19 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     ).resolves.toMatchObject({ id: meetingIds.standup, transcripts: [] });
   });
 
+  it("tell a request connect's egress refused from one Graph refused", async () => {
+    const connection = await connected();
+    // Graph answers the meeting's ID as `..`: a dot segment in a path, so
+    // the request for its transcripts isn't one of the tool's routes.
+    await expect(
+      toolError(call(connection, transcriptTool, { event: eventIds.dotted }))
+    ).resolves.toMatchObject({ error: { code: "egress_refused" } });
+    // The meeting was looked up, its transcripts never asked for.
+    expect(
+      graphPaths().filter((path) => path.includes("/transcripts"))
+    ).toStrictEqual([]);
+  });
+
   it("refuse a meeting the person declined, one that isn't online or was cancelled, and a colleague's", async () => {
     const connection = await connected();
     const refusals = await Promise.all(

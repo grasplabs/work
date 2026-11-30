@@ -379,6 +379,7 @@ describe("threat model", () => {
         email: undefined,
         preferred_username: undefined,
       },
+      emptyEmail: { ...microsoftBase, email: "" },
       nullEmail: { ...microsoftBase, email: null },
       numberName: { ...microsoftBase, preferred_username: 7 },
       tenantInCase: { ...microsoftBase, tid: acmeTenant.toUpperCase() },
@@ -478,6 +479,11 @@ describe("threat model", () => {
       {
         name: "neither",
         account: { id: "oid-1", name: null, email: null },
+        subject: "oid-1",
+      },
+      {
+        name: "emptyEmail",
+        account: { id: "oid-1", name: "ada@acme.test", email: "" },
         subject: "oid-1",
       },
       {

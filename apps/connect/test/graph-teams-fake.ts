@@ -15,6 +15,7 @@ import {
   chat,
   chatIds,
   chatMessages,
+  dottedEvent,
   financeLead,
   member,
   meetingIds,
@@ -78,7 +79,7 @@ export const meetingsAnswer = (
     return undefined;
   }
   if (event !== undefined) {
-    const found = calendarEvents.find(
+    const found = [...calendarEvents, dottedEvent].find(
       (each) => each.id === decodeURIComponent(event)
     );
     return found === undefined ? json(notFound, 404) : json(found);

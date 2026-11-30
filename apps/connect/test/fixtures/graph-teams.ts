@@ -88,6 +88,8 @@ export const eventIds = {
   standup: "AAMkAGI2TG93AAA=standup",
   /** The review's occurrence a week earlier: the same meeting, recurring. */
   reviewEarlier: "AAMkAGI2TG93AAA=reviewEarlier",
+  /** An online meeting Graph answers with a meeting ID no path can hold. */
+  dotted: "AAMkAGI2TG93AAA=dotted",
 } as const;
 
 const joinUrl = (meeting: string): string =>
@@ -171,17 +173,26 @@ export const calendarEvents = [
   }),
 ];
 
+/**
+ * An event whose online meeting Graph answers with the ID `..`, a dot
+ * segment: found by its ID alone, never in a calendar view.
+ */
+export const dottedEvent = event(eventIds.dotted, "Vendor sync", {
+  meeting: "..",
+});
+
 /** Each online meeting, by its join URL, as `/onlineMeetings` finds it. */
-export const onlineMeetings = new Map(
-  [meetingIds.review, meetingIds.standup].map((id) => [
-    joinUrl(id),
-    {
-      id,
-      subject:
-        id === meetingIds.review ? "Northwind contract review" : "Team standup",
-    },
-  ])
-);
+export const onlineMeetings = new Map<string, { id: string; subject: string }>([
+  [
+    joinUrl(meetingIds.review),
+    { id: meetingIds.review, subject: "Northwind contract review" },
+  ],
+  [
+    joinUrl(meetingIds.standup),
+    { id: meetingIds.standup, subject: "Team standup" },
+  ],
+  [joinUrl(".."), { id: "..", subject: "Vendor sync" }],
+]);
 
 /** The review's transcript, as Teams gives it in WebVTT. */
 export const reviewVtt = `WEBVTT
