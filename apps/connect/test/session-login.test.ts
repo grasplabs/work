@@ -1,3 +1,4 @@
+import { egressHeader } from "@grasp-os/runtime/connector";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
@@ -7,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { connections, connectionTokens } from "../src/db/schema.ts";
+import type { EgressProps } from "../src/egress.ts";
 import { auditEvents, outcome, someone } from "./connect.ts";
 import {
   sampleCookieHost,
@@ -42,6 +44,11 @@ import { callTool } from "./tool-calls.ts";
 // SL8  The fields or the session in the audit log or the logs.
 
 const password = "correct horse";
+
+/** A system inside the company's network, as the tests reach it. */
+const companyAddress = z
+  .string()
+  .parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"));
 
 /** The vendor, as each test sets it up. */
 interface Vendor {
@@ -204,16 +211,26 @@ const age = async (id: string): Promise<void> => {
 };
 
 /**
- * Moves the connection's row as `seconds` passing would after a login
- * that worked `since` seconds before, its session run out and any pause
- * over: how a test turns the clock.
+ * Turns the clock on the connection's row, as time would: its last login
+ * that worked `sinceLogin` seconds ago; its session run out `sinceExpiry`
+ * seconds ago (counting from when connect logs in again, a minute before
+ * it says it expires), or, without it, still good for an hour; any pause
+ * over.
  */
-const loggedInAgo = async (id: string, since: number): Promise<void> => {
+const turnClock = async (
+  id: string,
+  { sinceLogin, sinceExpiry }: { sinceLogin: number; sinceExpiry?: number }
+): Promise<void> => {
+  const now = Date.now();
   await drizzle(env.DB)
     .update(connectionTokens)
     .set({
-      updatedAt: new Date(Date.now() - since * 1000),
-      accessExpiresAt: new Date(0),
+      updatedAt: new Date(now - sinceLogin * 1000),
+      accessExpiresAt: new Date(
+        sinceExpiry === undefined
+          ? now + 3_600_000
+          : now - sinceExpiry * 1000 + 60_000
+      ),
       pausedUntil: null,
     })
     .where(eq(connectionTokens.connectionId, id));
@@ -224,6 +241,52 @@ const pausedMinutes = async (id: string): Promise<number> => {
   const row = await tokenRow(id);
   return Math.round(((row?.pausedUntil?.getTime() ?? 0) - Date.now()) / 60_000);
 };
+
+/**
+ * The minutes each of `tries` logins pauses the connection for, each made
+ * once the pause before it is over, with no login that worked in between:
+ * the clock starts `start` seconds after the session stopped working, at
+ * its expiry, or (`refused`) at a 401, `sinceLogin` after its last login.
+ */
+const pausesOf = async (
+  id: string,
+  person: ConnectionPerson,
+  { tries, start, refused }: { tries: number; start: number; refused: boolean }
+): Promise<number[]> => {
+  const minutes: number[] = [];
+  let since = start;
+  for (let each = 0; each < tries; each += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await turnClock(
+      id,
+      refused
+        ? { sinceLogin: since }
+        : { sinceLogin: 24 * 3600 + since, sinceExpiry: since }
+    );
+    vendor.sessions.clear();
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await outcome(call(id, person, "orders.list"));
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    const paused = await pausedMinutes(id);
+    minutes.push(paused);
+    since += paused * 60;
+  }
+  return minutes;
+};
+
+/** A vendor that answers a wrong password with its sign-in page again. */
+const signInPageAgain = (): Response =>
+  new Response(null, {
+    status: 302,
+    headers: { location: "https://api.sample-login.test/login" },
+  });
+
+/** A vendor that can't answer for now, maybe saying for how long. */
+const unavailable = (retryAfter?: string) => (): Response =>
+  new Response(null, {
+    status: 503,
+    headers: retryAfter === undefined ? {} : { "retry-after": retryAfter },
+  });
 
 /** Makes the connection's session run out, as time would. */
 const expire = async (id: string): Promise<void> => {
@@ -779,45 +842,227 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
-  it("SL6: waits ever longer, up to an hour, between logins answered with no session, and keeps the fields", async () => {
+  it("SL6: waits ever longer, from when the session ran out, up to an hour, between logins answered with no session, and keeps the fields", async () => {
     const person = someone("admin");
     const id = await connect(person);
-    // A wrong password this vendor answers with its sign-in page again.
-    vendor.login = () =>
-      new Response(null, {
-        status: 302,
-        headers: { location: "https://api.sample-login.test/login" },
-      });
-    await loggedInAgo(id, 10);
-    await outcome(call(id, person, "orders.list"));
-    const soon = await pausedMinutes(id);
-    // Each try comes once the pause before it is over, with no login
-    // that worked in between.
-    const minutes: number[] = [];
-    let since = 3 * 60;
-    for (let tries = 0; tries < 7; tries += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      await loggedInAgo(id, since);
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      await outcome(call(id, person, "orders.list"));
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      const paused = await pausedMinutes(id);
-      minutes.push(paused);
-      since += paused * 60;
-    }
+    vendor.login = signInPageAgain;
+    // A session that lived a day, then ran out.
+    const minutes = await pausesOf(id, person, {
+      tries: 9,
+      start: 0,
+      refused: false,
+    });
 
     expect({
-      soon,
       minutes,
       logins: vendor.logins.length,
       status: await statusOf(id),
       kept: (await tokenRow(id)) !== undefined,
     }).toStrictEqual({
-      soon: 1,
-      minutes: [3, 6, 12, 24, 48, 60, 60],
-      logins: 9,
+      minutes: [1, 1, 2, 4, 8, 16, 32, 60, 60],
+      logins: 10,
       status: "active",
       kept: true,
+    });
+  });
+
+  it("SL6: after a 401, waits as long as it has been since the last login that worked, up to an hour, between logins answered with no session", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    vendor.login = signInPageAgain;
+    const minutes = await pausesOf(id, person, {
+      tries: 7,
+      start: 3 * 60,
+      refused: true,
+    });
+    // Refused hours after the last login that worked: the hour at once.
+    const later = await pausesOf(id, person, {
+      tries: 1,
+      start: 5 * 3600,
+      refused: true,
+    });
+
+    expect({
+      minutes,
+      later,
+      logins: vendor.logins.length,
+      status: await statusOf(id),
+    }).toStrictEqual({
+      minutes: [3, 6, 12, 24, 48, 60, 60],
+      later: [60],
+      logins: 9,
+      status: "active",
+    });
+  });
+
+  it("SL6: waits a minute after a login the vendor judged nothing of, however long the session lived, or as long as it asks, up to an hour, and logs in once it answers", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    const pausedFor = async (
+      answer: () => Response,
+      refused: boolean
+    ): Promise<number> => {
+      vendor.login = answer;
+      const [minutes = 0] = await pausesOf(id, person, {
+        tries: 1,
+        start: 5 * 3600,
+        refused,
+      });
+      return minutes;
+    };
+    const expired = await pausedFor(unavailable(), false);
+    const afterRefusal = await pausedFor(unavailable(), true);
+    const asked = await pausedFor(unavailable("600"), false);
+    const askedTooLong = await pausedFor(unavailable("7200"), false);
+    vendor.login = undefined;
+    await turnClock(id, { sinceLogin: 5 * 3600, sinceExpiry: 0 });
+    const listed = await outcome(call(id, person, "orders.list"));
+
+    expect({
+      minutes: { expired, afterRefusal, asked, askedTooLong },
+      listed,
+      logins: vendor.logins.length,
+    }).toStrictEqual({
+      minutes: { expired: 1, afterRefusal: 1, asked: 10, askedTooLong: 60 },
+      listed: "ok",
+      logins: 6,
+    });
+  });
+
+  it("ends a connection's pause, or its need to sign in again, when an admin gives its password anew", async () => {
+    const person = someone("admin");
+    const user = `erp-${crypto.randomUUID()}`;
+    const give = async (given: string): Promise<string> => {
+      const { connectionId } = await exports.default.connectWithKey({
+        person,
+        provider: "sample-login",
+        scope: "shared",
+        fields: { userName: user, password: given },
+      });
+      return connectionId;
+    };
+    const id = await give(password);
+    vendor.login = signInPageAgain;
+    await turnClock(id, { sinceLogin: 5 * 3600, sinceExpiry: 0 });
+    const paused = await outcome(call(id, person, "orders.list"));
+    vendor.login = undefined;
+    vendor.password = "a-new-password";
+    const replaced = await give(vendor.password);
+    const afterReplace = await outcome(call(id, person, "orders.list"));
+    // Changed at the vendor again: the renewal is refused, and a person
+    // gives it once more.
+    vendor.password = "a-third-password";
+    await expire(id);
+    const refused = await outcome(call(id, person, "orders.list"));
+    const reconnected = await give(vendor.password);
+    const afterReconnect = await outcome(call(id, person, "orders.list"));
+    const row = await tokenRow(id);
+
+    expect({
+      paused,
+      afterReplace,
+      refused,
+      afterReconnect,
+      sameConnection: [replaced, reconnected].every((each) => each === id),
+      status: await statusOf(id),
+      pausedUntil: row?.pausedUntil ?? null,
+    }).toStrictEqual({
+      paused: "connect.rate_limited",
+      afterReplace: "ok",
+      refused: "connect.connection_inactive",
+      afterReconnect: "ok",
+      sameConnection: true,
+      status: "active",
+      pausedUntil: null,
+    });
+  });
+
+  it("SL1: sends a call's request with no session once its connection was connected again elsewhere, or disconnected, since the call began", async () => {
+    const person = someone("admin");
+    const user = `erp-${crypto.randomUUID()}`;
+    const give = async (): Promise<string> => {
+      const { connectionId } = await exports.default.connectWithKey({
+        person,
+        provider: "sample-login",
+        scope: "shared",
+        fields: { userName: user, password },
+      });
+      return connectionId;
+    };
+    const id = await give();
+    const [first = ""] = vendor.issued;
+    const connected = await tokenRow(id);
+    const generation = connected?.generation ?? 0;
+    // A call that began while the connection went to another system,
+    // through the company network, with that system's session.
+    const props = (companyNetwork?: string): EgressProps => ({
+      connector: "sample-login",
+      connectionId: id,
+      callId: "call-1",
+      hosts: [sampleLoginApiHost],
+      credentialHosts: [sampleLoginApiHost],
+      connectionHosts: {},
+      routes: [
+        { method: "GET", host: sampleLoginApiHost, path: "/api/orders" },
+      ],
+      values: {},
+      credential: {
+        header: "authorization",
+        value: `Bearer ${first}`,
+        secret: first,
+      },
+      session: generation,
+      expiresAt: Date.now() + 30_000,
+      ...(companyNetwork === undefined ? {} : { companyNetwork }),
+    });
+    const companySent = async (): Promise<string> => {
+      const route = env.COMPANY_NETWORK;
+      const sent = await route?.fetch(`${companyAddress}/__test/sent`);
+      return (await sent?.text()) ?? "";
+    };
+    await env.COMPANY_NETWORK?.fetch(`${companyAddress}/__test/reset`, {
+      method: "POST",
+    });
+    // Connected again to this system, on the public internet: a new session.
+    await give();
+    const [, second = ""] = vendor.issued;
+    internet.sent.length = 0;
+    const moved = await exports
+      .ConnectorEgress({ props: props(companyAddress) })
+      .fetch(`https://${sampleLoginApiHost}/api/orders`);
+    const reachedCompany = await companySent();
+    // A call that began before its connection was disconnected.
+    const reconnected = await tokenRow(id);
+    const current = reconnected?.generation ?? 0;
+    await exports.default.disconnect({ person, connectionId: id });
+    const stopped = await exports
+      .ConnectorEgress({
+        props: {
+          ...props(),
+          credential: {
+            header: "authorization",
+            value: `Bearer ${second}`,
+            secret: second,
+          },
+          session: current,
+        },
+      })
+      .fetch(`https://${sampleLoginApiHost}/api/orders`);
+
+    expect({
+      moved: [moved.status, moved.headers.get(egressHeader)],
+      stopped: [stopped.status, stopped.headers.get(egressHeader)],
+      company: [first, second].some((session) =>
+        reachedCompany.includes(session)
+      ),
+      internet: internet.sent,
+      logins: vendor.logins.length,
+    }).toStrictEqual({
+      moved: [403, "refused"],
+      stopped: [403, "refused"],
+      company: false,
+      internet: [],
+      logins: 2,
     });
   });
 

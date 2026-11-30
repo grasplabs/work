@@ -836,10 +836,21 @@ const refreshed = async (
  */
 const loginBackoffSeconds = { min: 60, max: 60 * 60 };
 
-/** A session login's connection's current session, and which it is. */
+/**
+ * Where a session login's call's requests go: the company network's
+ * address and the hosts sealed with the session it was given
+ * (`connectorCredentialFor`).
+ */
+export interface SessionRoute {
+  companyNetwork: string | undefined;
+  connectionHosts: Readonly<Record<string, string>>;
+}
+
+/** A session login's connection's current session, which it is, and its route. */
 interface Session {
   session: string;
   generation: number;
+  route: SessionRoute;
 }
 
 /** A session as a call's requests carry it, and which it is (egress.ts). */
@@ -847,6 +858,35 @@ export interface SessionCredential {
   credential: Credential & { secret: string };
   generation: number;
 }
+
+/**
+ * What a request of a session login's call goes with (egress.ts): a newer
+ * session; `undefined`, and the call's own goes; or `refused`, and
+ * nothing goes: the connection was disconnected, needs a person to sign
+ * it in again, or was connected again to another address or host since
+ * the call began, whose session never goes to this call's.
+ */
+export type SessionFor = SessionCredential | undefined | "refused";
+
+/** Whether `route` is `to`: the same address, and the same hosts. */
+const sameRoute = (route: SessionRoute, to: SessionRoute): boolean => {
+  const hosts = Object.entries(route.connectionHosts);
+  return (
+    route.companyNetwork === to.companyNetwork &&
+    hosts.length === Object.keys(to.connectionHosts).length &&
+    hosts.every(
+      ([template, host]) =>
+        Object.hasOwn(to.connectionHosts, template) &&
+        to.connectionHosts[template] === host
+    )
+  );
+};
+
+/** The route a login's tokens were sealed with. */
+const routeOf = ({ companyNetwork, hosts }: StoredLogin): SessionRoute => ({
+  companyNetwork,
+  connectionHosts: hosts ?? {},
+});
 
 interface LoginContext {
   env: Env;
@@ -867,8 +907,26 @@ const openLogin = async (
 };
 
 const sessionOf = async (vault: Vault, row: TokenRow): Promise<Session> => {
-  const { session } = await openLogin(vault, row);
-  return { session, generation: row.generation };
+  const tokens = await openLogin(vault, row);
+  return {
+    session: tokens.session,
+    generation: row.generation,
+    route: routeOf(tokens),
+  };
+};
+
+/**
+ * When a login that couldn't be made but was judged (`LoginAnswer`) was
+ * last known to work: when its session ran out, if it did (the renewal
+ * of an expired one), else when it was kept, the last login that worked
+ * (`updatedAt` moves only then); for a session a call's 401 refused,
+ * which may have stopped long after, that is all connect knows.
+ */
+const workedUntil = (row: TokenRow, now: number): number => {
+  const ranOut = row.accessExpiresAt.getTime() - expirySkewMs;
+  return ranOut <= now
+    ? Math.max(row.updatedAt.getTime(), ranOut)
+    : row.updatedAt.getTime();
 };
 
 /**
@@ -879,16 +937,22 @@ const sessionOf = async (vault: Vault, row: TokenRow): Promise<Session> => {
  * disconnected: a session minted for one disconnected meanwhile is never
  * kept. A login the vendor refuses (threat model LG5) marks the
  * connection for a person to give its fields again, and its fields go, so
- * nothing logs in with them again; one it couldn't answer pauses the
- * connection, so no call logs in until then: for as long as the session
- * has been gone since its last login, within `loginBackoffSeconds`, or as
- * long as the vendor asked if that is longer. `undefined` when it lost to
- * a change meanwhile. The lease is let go whatever goes wrong.
+ * nothing logs in with them again. One answered without a session pauses
+ * the connection, so no call logs in until then, and keeps the fields: a
+ * minute where the vendor judged nothing (a 5xx, a 429, no answer); where
+ * it judged the fields and gave no session, as long as it has been since
+ * the session was last known to work (`workedUntil`), a minute to an hour;
+ * as long as the vendor asked, either way, if that is longer. A call whose
+ * connection was connected again elsewhere since (`route` isn't the row's)
+ * makes no login: it gets the row's session, which it refuses. `undefined`
+ * when it lost to a change meanwhile. The lease is let go whatever goes
+ * wrong.
  */
 const logInUnderLease = async (
   { env, vault, provider }: LoginContext,
   row: TokenRow,
-  reason: "expired" | "refused"
+  reason: "expired" | "refused",
+  route?: SessionRoute
 ): Promise<Session | undefined> => {
   try {
     // A session refused this soon after its login wasn't refused for
@@ -900,7 +964,16 @@ const logInUnderLease = async (
         retryAfterSeconds: Math.ceil((minSessionMs - age) / 1000),
       });
     }
-    const { login, companyNetwork, hosts = {} } = await openLogin(vault, row);
+    const stored = await openLogin(vault, row);
+    if (route !== undefined && !sameRoute(routeOf(stored), route)) {
+      await releaseLease(env.DB, row);
+      return {
+        session: stored.session,
+        generation: row.generation,
+        route: routeOf(stored),
+      };
+    }
+    const { login, companyNetwork, hosts = {} } = stored;
     const answer = await provider.logIn(
       login,
       outbound(env, companyNetwork),
@@ -914,15 +987,21 @@ const logInUnderLease = async (
         throw connectErrors.create("connect.connection_inactive");
       }
       // A wrong password the vendor doesn't answer as refused (a page, a
-      // redirect) keeps the fields, so each try waits as long again as it
-      // has been since the last login that worked, a minute to an hour:
-      // the tries thin out, to one an hour at most, and don't lock the
-      // account at the vendor. `updatedAt` moves only when a login is kept.
-      const since = Math.ceil((Date.now() - row.updatedAt.getTime()) / 1000);
-      const backoff = Math.min(
-        Math.max(since, loginBackoffSeconds.min),
-        loginBackoffSeconds.max
-      );
+      // redirect) keeps the fields, so each such try waits as long again
+      // as the session has been gone, a minute to an hour: the tries thin
+      // out, to one an hour at most, and don't lock the account at the
+      // vendor. One the vendor judged nothing of (a 5xx, a blip) waits a
+      // minute: it can't lock an account, and it passes.
+      const now = Date.now();
+      const backoff = answer.judged
+        ? Math.min(
+            Math.max(
+              Math.ceil((now - workedUntil(row, now)) / 1000),
+              loginBackoffSeconds.min
+            ),
+            loginBackoffSeconds.max
+          )
+        : loginBackoffSeconds.min;
       const seconds = await pauseFor(
         env.DB,
         row.connectionId,
@@ -961,7 +1040,11 @@ const logInUnderLease = async (
       ]
     );
     return kept
-      ? { session: answer.session, generation: row.generation + 1 }
+      ? {
+          session: answer.session,
+          generation: row.generation + 1,
+          route: routeOf(stored),
+        }
       : undefined;
   } catch (error) {
     await releaseLease(env.DB, row);
@@ -988,13 +1071,16 @@ const freshSession = async (
  * logged in for. A session refused again by a call that got the new one
  * is answered with the same, never logged in for again by that call
  * (threat model LG5, LG9). `undefined` when there is none: the
- * connection needs its fields again, is paused or stopped.
+ * connection needs its fields again, is paused or stopped. `refused` when
+ * the connection was connected again to another address or host than
+ * the call's `route`: no login is made for the call, and no session goes.
  */
 export const sessionAfterRefusal = async (
   env: Env,
   connectionId: string,
-  generation: number
-): Promise<SessionCredential | undefined> => {
+  generation: number,
+  route: SessionRoute
+): Promise<SessionFor> => {
   try {
     const active = await activeConnection(env, connectionId);
     const { provider, vault } = active;
@@ -1005,8 +1091,12 @@ export const sessionAfterRefusal = async (
     const renewed = await leased(env.DB, connectionId, provider.connector, {
       done: (row) => row.generation !== generation,
       read: async (row) => await sessionOf(vault, row),
-      renew: async (row) => await logInUnderLease(context, row, "refused"),
+      renew: async (row) =>
+        await logInUnderLease(context, row, "refused", route),
     });
+    if (!sameRoute(renewed.route, route)) {
+      return "refused";
+    }
     return {
       credential: {
         ...provider.credential(renewed.session),
@@ -1025,26 +1115,43 @@ export const sessionAfterRefusal = async (
 
 /**
  * The session a request of a call of session login's connection
- * `connectionId` that was given its session of `generation` goes with:
- * the one another request logged in for since, if one did, so a read
- * isn't refused the old one first, and a write, never sent again once
- * refused, isn't refused it at all (egress.ts); else `undefined`, and the
- * call's own goes.
+ * `connectionId` that was given its session of `generation`, for
+ * `route`, goes with: the one another request logged in for since, if one
+ * did, so a read isn't refused the old one first, and a write, never sent
+ * again once refused, isn't refused it at all (egress.ts); else
+ * `undefined`, and the call's own goes, a paused connection's too.
+ * `refused` once the connection was disconnected, needs a person to sign
+ * it in again, or was connected again for another route (`SessionFor`).
  */
 export const sessionSince = async (
   env: Env,
   connectionId: string,
-  generation: number
-): Promise<SessionCredential | undefined> => {
+  generation: number,
+  route: SessionRoute
+): Promise<SessionFor> => {
+  let active: Active;
   try {
-    const { provider, row, vault } = await activeConnection(env, connectionId);
-    if (provider.kind !== "login" || row.generation === generation) {
-      return undefined;
+    active = await activeConnection(env, connectionId);
+  } catch (error) {
+    return connectErrors.codeOf(error) === "connect.connection_inactive"
+      ? "refused"
+      : undefined;
+  }
+  const { provider, row, vault } = active;
+  if (provider.kind !== "login" || row.generation === generation) {
+    return undefined;
+  }
+  try {
+    const now = await sessionOf(vault, row);
+    if (!sameRoute(now.route, route)) {
+      return "refused";
     }
-    const { session } = await openLogin(vault, row);
     return {
-      credential: { ...provider.credential(session), secret: session },
-      generation: row.generation,
+      credential: {
+        ...provider.credential(now.session),
+        secret: now.session,
+      },
+      generation: now.generation,
     };
   } catch {
     return undefined;

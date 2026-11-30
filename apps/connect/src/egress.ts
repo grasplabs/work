@@ -18,6 +18,7 @@ import { outbound } from "./company-network.ts";
 import { credentialForms, withoutCredential } from "./credential-copies.ts";
 import { pauseAsked } from "./pause.ts";
 import { sessionAfterRefusal, sessionSince } from "./tokens.ts";
+import type { SessionRoute } from "./tokens.ts";
 
 // A native connector's only way out. Connect loads each call's connector
 // isolate with this as its `globalOutbound`, so every request the
@@ -41,9 +42,11 @@ import { sessionAfterRefusal, sessionSince } from "./tokens.ts";
 // credential it echoes in a header, never reaches connector code.
 // A session login's session (session-login.ts) the vendor answers 401 is
 // logged in for again once, however many calls it refused, unless it was
-// logged in for moments before, and a read is sent again with the new
-// one; never a write, which may have done something first (threat model
-// LG9). Every request goes with the newest session there is.
+// logged in for moments before, on a read or a write alike. A read is sent
+// again with the new one; a write never is, since it may have done
+// something first (threat model LG9): it gets the 401. Every request goes
+// with the newest session there is, and none once the connection stopped,
+// or was connected again to another address or host since the call began.
 // Redirects aren't followed, except one from a route that names the hosts
 // it may lead to (a download), which the handler follows itself,
 // once, without the token or anything of the connector's request. A
@@ -446,16 +449,27 @@ const reachedHost = (
  * refuses (a 401) is logged in for again, and a read (GET or HEAD) sent
  * again with the new one, once. A write isn't: it may have done
  * something before it was refused (threat model LG9), so it gets the
- * 401, and the next request goes with the new session.
+ * 401, and the next request goes with the new session. `refused`, and
+ * nothing is sent, once the connection stopped or moved (`SessionFor`).
  */
 const sentWithSession = async (
   env: Env,
-  { connectionId, credential, session }: EgressProps & { session: number },
+  {
+    connectionId,
+    credential,
+    session,
+    companyNetwork,
+    connectionHosts,
+  }: EgressProps & { session: number },
   method: string,
   send: (sent: EgressProps["credential"]) => Promise<Response | undefined>,
   credentials: EgressProps["credential"][]
-): Promise<Response | undefined> => {
-  const latest = await sessionSince(env, connectionId, session);
+): Promise<Response | undefined | "refused"> => {
+  const route: SessionRoute = { companyNetwork, connectionHosts };
+  const latest = await sessionSince(env, connectionId, session, route);
+  if (latest === "refused") {
+    return latest;
+  }
   const used = latest ?? { credential, generation: session };
   if (latest !== undefined) {
     credentials.push(latest.credential);
@@ -464,7 +478,16 @@ const sentWithSession = async (
   if (response?.status !== 401) {
     return response;
   }
-  const renewed = await sessionAfterRefusal(env, connectionId, used.generation);
+  const renewed = await sessionAfterRefusal(
+    env,
+    connectionId,
+    used.generation,
+    route
+  );
+  if (renewed === "refused") {
+    await response.body?.cancel();
+    return renewed;
+  }
   if (renewed === undefined || !(method === "GET" || method === "HEAD")) {
     return response;
   }
@@ -567,6 +590,19 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
             credentials
           )
         : await send(credential);
+    if (response === "refused") {
+      log.warn("egress.refused", {
+        connector,
+        callId,
+        reason: "connection_changed",
+        host: declared,
+        method,
+      });
+      return egressAnswer(
+        egressKind.refused,
+        "The connection was disconnected, needs signing in again, or was connected again elsewhere since this call began: nothing was sent"
+      );
+    }
     if (response === undefined) {
       return egressAnswer(egressKind.failed);
     }

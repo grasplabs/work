@@ -60,7 +60,8 @@ const maxSessionLength = 4096;
 /**
  * The answers that say the fields are wrong (threat model LG5). Any other
  * a login gets, a redirect or a page without a session among them, is a
- * vendor that can't sign in for now, which keeps the fields.
+ * vendor that can't sign in for now, which keeps the fields
+ * (`LoginAnswer`).
  */
 const refusedStatuses: ReadonlySet<number> = new Set([400, 401, 403]);
 
@@ -78,8 +79,13 @@ export type LoginAnswer =
   | { session: string; expiresAt: number }
   /** Refused (400, 401, 403): the fields are wrong. */
   | { refused: true }
-  /** No session for now (any other answer, or none): after `retryAfterSeconds`, if it says. */
-  | { refused: false; retryAfterSeconds?: number };
+  /**
+   * No session for now, after `retryAfterSeconds` if it says. `judged`
+   * when the vendor answered the login without one (a 2xx or a 3xx, as
+   * some answer a wrong password); not when it judged nothing (a 429, a
+   * 5xx, any other status, no answer) or the login wasn't sent.
+   */
+  | { refused: false; judged: boolean; retryAfterSeconds?: number };
 
 /** The session as a call's requests carry it. */
 export const sessionCredential = (
@@ -204,7 +210,7 @@ const sessionFrom = async (
     ("cookie" in token ? cookieSafe.test(session) : headerSafe.test(session));
   return fits
     ? { session, expiresAt: expiryOf(json, expiresIn, session, now) }
-    : { refused: false };
+    : { refused: false, judged: true };
 };
 
 /**
@@ -220,9 +226,11 @@ export const logIn = async (
   hosts: Readonly<Record<string, string>>
 ): Promise<LoginAnswer> => {
   const url = new URL(signIn.request.url);
+  // A host that doesn't fit its template: nothing is sent, and nothing
+  // was refused, so the fields stay.
   const host = filledHost(url.hostname, hosts);
   if (host === undefined) {
-    return { refused: true };
+    return { refused: false, judged: false };
   }
   url.hostname = host;
   const { type, body } = bodyOf(signIn.request, fields);
@@ -240,7 +248,7 @@ export const logIn = async (
     );
   } catch {
     log.warn("login.failed", { provider });
-    return { refused: false };
+    return { refused: false, judged: false };
   }
   log.info("login.answered", { provider, status: response.status });
   if (response.ok) {
@@ -250,8 +258,9 @@ export const logIn = async (
   if (refusedStatuses.has(response.status)) {
     return { refused: true };
   }
+  const judged = response.status >= 300 && response.status < 400;
   const retryAfterSeconds = retryAfterOf(response);
   return retryAfterSeconds === undefined
-    ? { refused: false }
-    : { refused: false, retryAfterSeconds };
+    ? { refused: false, judged }
+    : { refused: false, judged, retryAfterSeconds };
 };

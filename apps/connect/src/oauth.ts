@@ -1457,6 +1457,10 @@ const replaceKey = async (
           generation: row.generation,
           refreshUntil: null,
           updatedAt: now,
+          // A login's pause is connect's own backoff from logins that
+          // didn't work (tokens.ts), which the one just made ends. A
+          // vendor's pause of a key's account stays (`firstTokens`).
+          ...(provider.kind === "login" ? { pausedUntil: null } : {}),
         })
         .where(
           sql`${connectionTokens.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
