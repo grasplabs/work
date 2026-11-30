@@ -779,6 +779,7 @@ describe("a step's held calls", () => {
           start: { dateTime: "2027-01-08T14:00:00.0000000", timeZone: "UTC" },
           end: { dateTime: "2027-01-08T15:00:00.0000000", timeZone: "UTC" },
           location: { displayName: "Room 4" },
+          attendees: [{ emailAddress: { address: "dana@acme.test" } }],
         }),
         description: declared({
           kind: "event",
@@ -787,7 +788,26 @@ describe("a step's held calls", () => {
           end: ["end", "dateTime"],
           startTimeZone: ["start", "timeZone"],
           endTimeZone: ["end", "timeZone"],
+          attendees: ["attendees", "emailAddress", "address"],
           location: ["location", "displayName"],
+        }),
+      }),
+      action({
+        id: "pending-23",
+        inputHash: "4".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Offsite",
+          start: { date: "2027-01-12" },
+          end: { date: "2027-01-14" },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startDay: ["start", "date"],
+          endDay: ["end", "date"],
         }),
       }),
       action({
@@ -820,15 +840,24 @@ describe("a step's held calls", () => {
       time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(text),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
+      invited: [
+        ...(document.querySelector("[role=img][aria-label=Invited]")
+          ?.nextElementSibling?.firstElementChild?.children ?? []),
+      ].map((each) => each.textContent),
+      // Its days as the input writes them, the end day too.
+      allDay: text.includes("Tue, Jan 12, 2027 → Thu, Jan 14, 2027"),
       task: text.includes("Chase Kestrel"),
-      due: text.includes("Due Jan 11, 2027"),
+      // Its time as written, beside its day.
+      due: text.includes("Due Jan 11, 2027 00:00:00.000Z"),
     }).toStrictEqual({
-      drafts: ["Send", "Create event", "Add task"],
+      drafts: ["Send", "Create event", "Create event", "Add task"],
       recipients: ["ben@acme.test", "cleo@acme.test"],
       subject: true,
       body: true,
       time: true,
       place: "Room 4",
+      invited: ["dana@acme.test"],
+      allDay: true,
       task: true,
       due: true,
     });

@@ -1776,6 +1776,9 @@ describe("what a tool declares of items, files and confirmation", () => {
     const shows = {
       kind: "email",
       to: ["message", "toRecipients", "emailAddress", "address"],
+      // Lists of lists, read item by item.
+      cc: ["message", "ccGroups"],
+      // A text that may be null: a branch of the union is one.
       subject: ["message", "subject"],
       body: ["message", "body", "content"],
     } as const;
@@ -1786,7 +1789,8 @@ describe("what a tool declares of items, files and confirmation", () => {
       routes: ["POST /v1/messages"],
       args: {
         message: v.object({
-          subject: v.string(),
+          subject: v.string().nullable(),
+          ccGroups: v.array(v.array(v.string())).optional(),
           body: v.object({
             content: v.string(),
             contentType: v.enum(["text", "html"]),
@@ -1827,6 +1831,57 @@ describe("what a tool declares of items, files and confirmation", () => {
     ]) {
       expect(showing(subject)).toThrow("shows only texts its own input holds");
     }
+    // A record names no keys of its own: no text is known to be at one.
+    const { manifest } = withNotes(
+      tool({ ...send, describe: { ...card, shows } })
+    )();
+    const action = manifest.actions["notes.one"];
+    const withInput = (message: unknown) => ({
+      ...manifest,
+      actions: {
+        "notes.one": {
+          ...action,
+          contract: {
+            output: action?.contract.output,
+            input: {
+              type: "object",
+              properties: { message },
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+    });
+    const text = { type: "string" };
+    const record = { type: "object", additionalProperties: text };
+    expect(
+      [
+        withInput({
+          type: "object",
+          properties: {
+            subject: text,
+            body: { type: "object", properties: { content: text } },
+            toRecipients: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  emailAddress: {
+                    type: "object",
+                    properties: { address: text },
+                  },
+                },
+              },
+            },
+            ccGroups: { type: "array", items: { type: "array", items: text } },
+          },
+        }),
+        withInput(record),
+      ].map((each) => connectorManifestSchema.safeParse(each).error?.message)
+    ).toStrictEqual([
+      undefined,
+      expect.stringContaining("shows only texts its own input holds"),
+    ]);
   });
 
   it("lets only a read answer an item or a file, and only a write take files", () => {

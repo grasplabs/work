@@ -8,6 +8,7 @@ import {
   ListChecksIcon,
   MailIcon,
   MapPinIcon,
+  UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -155,9 +156,10 @@ const styles = stylex.create({
 /**
  * An event's time, as the page's language writes it: its day, its year
  * too (the value most easily wrong), then from and to, each in UTC, the
- * frame its wall-clock times are in (held-drafts.ts).
+ * frame its wall-clock times are in (held-drafts.ts). All day, its days
+ * alone, its end day as the input writes it.
  */
-const whenOf = (from: Date, to: Date): string => {
+const whenOf = (from: Date, to: Date, allDay: boolean): string => {
   const day = new Intl.DateTimeFormat(i18n.locale, {
     weekday: "short",
     day: "numeric",
@@ -171,6 +173,11 @@ const whenOf = (from: Date, to: Date): string => {
   });
   const sameDay =
     from.toISOString().slice(0, 10) === to.toISOString().slice(0, 10);
+  if (allDay) {
+    return sameDay
+      ? day.format(from)
+      : `${day.format(from)} → ${day.format(to)}`;
+  }
   return sameDay
     ? `${day.format(from)} · ${time.format(from)} → ${time.format(to)}`
     : `${day.format(from)} ${time.format(from)} → ${day.format(to)} ${time.format(to)}`;
@@ -253,7 +260,7 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
     return (
       <ul {...stylex.props(styles.lines)}>
         <Line icon={ClockIcon}>
-          {whenOf(draft.start, draft.end)}
+          {whenOf(draft.start, draft.end, draft.allDay)}
           {draft.timeZone === undefined ? null : (
             <Text as="span" color="muted" size="sm">
               {" "}
@@ -261,6 +268,21 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
             </Text>
           )}
         </Line>
+        {draft.attendees.length === 0 ? null : (
+          <Line
+            icon={UsersIcon}
+            label={t({ message: "Invited", context: "an event's guests" })}
+          >
+            <span {...stylex.props(styles.people)}>
+              {draft.attendees.map((person, index) => (
+                // By place: an address may stand twice.
+                <span key={index} {...stylex.props(styles.person)}>
+                  {person}
+                </span>
+              ))}
+            </span>
+          </Line>
+        )}
         {draft.location === undefined ? null : (
           <Line
             icon={MapPinIcon}
@@ -278,7 +300,13 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
       </ul>
     );
   }
-  const due = draft.due === undefined ? undefined : formatDay(draft.due);
+  // A time it names is shown as written, beside its day.
+  const due =
+    draft.due === undefined
+      ? undefined
+      : [formatDay(draft.due.day), draft.due.time]
+          .filter((part) => part !== undefined)
+          .join(" ");
   return draft.due === undefined && draft.notes === undefined ? null : (
     <ul {...stylex.props(styles.lines)}>
       {due === undefined ? null : (

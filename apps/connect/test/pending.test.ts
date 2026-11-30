@@ -348,6 +348,46 @@ describe("a side effect from chat", () => {
     ).resolves.toStrictEqual(held);
   });
 
+  it("describes a held call of a tool written on the SDK with what it shows, where its nested args hold each value", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "sample-company",
+      serverKind: "native",
+      server: "sample-company",
+    });
+    const input = {
+      message: {
+        subject: "Invoice INV-7",
+        body: { content: "The invoice is attached." },
+        toRecipients: [{ emailAddress: { address: "ben@acme.test" } }],
+      },
+    };
+    await hold(inChat(anna), {
+      connectionId,
+      action: "items.send.create",
+      input,
+      idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+    });
+    const held = await heldFor(anna);
+    expect(held.description).toStrictEqual({
+      title: "Send an item",
+      fields: [
+        {
+          input: "message",
+          label: "Message",
+          value: JSON.stringify(input.message, null, 2),
+        },
+      ],
+      complete: true,
+      shows: {
+        kind: "email",
+        to: ["message", "toRecipients", "emailAddress", "address"],
+        subject: ["message", "subject"],
+        body: ["message", "body", "content"],
+      },
+    });
+  });
+
   it("says its description is incomplete when the input holds what the tool doesn't show, and shows other values as JSON", async () => {
     const anna = someone();
     const connectionId = await addConnection({

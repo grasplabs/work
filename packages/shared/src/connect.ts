@@ -1917,13 +1917,24 @@ export type ActionShows<Path extends readonly string[] = readonly string[]> =
       /**
        * When it starts and ends: a wall-clock time (`2026-12-04T14:30`,
        * seconds and their fraction allowed) in the zone its `…TimeZone`
-       * names, or a time with its offset (RFC 3339).
+       * names, a time with its offset (RFC 3339), or, all day, a day
+       * (`2026-12-04`). Both ends are times or both days, each shown as
+       * written: an end day is the input's own, which some vendors count
+       * as the first day after the event.
        */
       start: Path;
       end: Path;
-      /** The time zone of `start` (an IANA name), unless its time carries its offset. */
+      /**
+       * Where a vendor that keeps an all-day event's day apart from a time
+       * holds it: each end of a call holds its time or its day, never both.
+       */
+      startDay?: Path;
+      endDay?: Path;
+      /** The time zone of `start` (an IANA name), shown beside any offset its time carries. */
       startTimeZone?: Path;
       endTimeZone?: Path;
+      /** The addresses it invites, as an email's `to`. */
+      attendees?: Path;
       location?: Path;
       notes?: Path;
     }
@@ -1935,7 +1946,14 @@ export type ActionShows<Path extends readonly string[] = readonly string[]> =
       notes?: Path;
     };
 
-const inputPathSchema = z.array(z.string().min(1).max(128)).min(1).readonly();
+/** Most property names in one `InputPath`. */
+const maxInputPath = 16;
+
+const inputPathSchema = z
+  .array(z.string().min(1).max(128))
+  .min(1)
+  .max(maxInputPath)
+  .readonly();
 
 /** An `ActionShows`, as a manifest holds it and a card reads it. */
 export const actionShowsSchema: z.ZodType<ActionShows> = z.discriminatedUnion(
@@ -1954,8 +1972,11 @@ export const actionShowsSchema: z.ZodType<ActionShows> = z.discriminatedUnion(
       title: inputPathSchema,
       start: inputPathSchema,
       end: inputPathSchema,
+      startDay: inputPathSchema.optional(),
+      endDay: inputPathSchema.optional(),
       startTimeZone: inputPathSchema.optional(),
       endTimeZone: inputPathSchema.optional(),
+      attendees: inputPathSchema.optional(),
       location: inputPathSchema.optional(),
       notes: inputPathSchema.optional(),
     }),
