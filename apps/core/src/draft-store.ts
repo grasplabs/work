@@ -74,12 +74,11 @@ import { ObjectOutbox } from "./object-outbox.ts";
  *
  * A draft never written is over the version live, or, while none is,
  * the version its subject was made with: read so, never begun, so a
- * subject made before the store held its draft reads the same. A
- * caller of the release before sends no `madeWith`: none, then.
+ * subject made before the store held its draft reads the same.
  */
 export interface Live {
   version: number | null;
-  madeWith?: number | null;
+  madeWith: number | null;
   generation: number;
   fromRevision: number | null;
   by: Who | null;
@@ -1539,7 +1538,7 @@ export class DraftStore {
     }
     const row = this.#row();
     // A draft never written is over what `live` says it reads as.
-    const unwritten = live.version ?? live.madeWith ?? null;
+    const unwritten = live.version ?? live.madeWith;
     if (row === undefined) {
       return this.#started(live, unwritten);
     }

@@ -38,7 +38,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import {
   bindingNameSchema,
-  permissionActionSchema,
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -255,7 +254,6 @@ const runningKeyPrefix = "running:";
 /** A held write, as its chat's agent knows it: the ID its call answered with. */
 const heldSchema = z.strictObject({
   id: z.uuid(),
-  action: permissionActionSchema,
 });
 
 /**
@@ -2274,7 +2272,7 @@ export class Workspace extends DurableObject<Env> {
   async heldDecided(
     chatId: unknown,
     personId: string,
-    held: { id: string; action: string },
+    held: { id: string },
     outcome: HeldOutcome
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);

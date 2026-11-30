@@ -255,8 +255,8 @@ const heldWaitOf = (held: PendingAction) => ({
  * ended and goes on (held-steps.ts): only that chat's own person's
  * decision. Right after the decision, which connect keeps: the two can't
  * be one write. A failure is logged, and the decision stands. Only for a
- * decision made outside the chat: a Teams card, the Inbox, or a page of
- * the release before, which confirms through `pendingActions.confirm`.
+ * decision made outside the chat: a Teams card, or the Inbox, which
+ * confirms through `pendingActions.confirm`.
  */
 const tellChat = async (
   env: Env,
@@ -272,12 +272,10 @@ const tellChat = async (
     // Again should the object reset under the call (`callObject`): told
     // twice, the step reads the same decision once (`Workspace.heldDecided`).
     await callObject(async () => {
-      // As the release before told it, whose Workspace may take it for 15
-      // minutes after a deploy: the outcome only it reads.
       await workspace(env, workspaceId).heldDecided(
         chatId,
         userId,
-        { id: held.id, action: held.action },
+        { id: held.id },
         outcome
       );
     });
