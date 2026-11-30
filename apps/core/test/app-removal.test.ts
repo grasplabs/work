@@ -391,6 +391,34 @@ describe("removing an App", slow, () => {
     });
   });
 
+  it("takes the central draft a release before kept of it", async () => {
+    const owner = await personApi("builder");
+    const app = await archivedApp(owner);
+    // As a Worker of a release before kept it, before the draft moved
+    // into the App's object.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('app', ?, 1, 7, NULL, ?, ?)"
+      ).bind(app, Date.now(), owner.userId),
+      env.DB.prepare(
+        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('app', ?, 'notes.md', 'Secret')"
+      ).bind(app),
+    ]);
+
+    await owner.api.apps.remove(app);
+
+    expect({
+      drafts: await rowCount(
+        "SELECT count(*) AS n FROM drafts WHERE subject_kind = 'app' AND subject_id = ?",
+        app
+      ),
+      files: await rowCount(
+        "SELECT count(*) AS n FROM draft_files WHERE subject_kind = 'app' AND subject_id = ?",
+        app
+      ),
+    }).toStrictEqual({ drafts: 0, files: 0 });
+  });
+
   it("ends the pages that follow its draft as gone", async () => {
     const owner = await personApi("builder");
     const app = await archivedApp(owner);
@@ -455,8 +483,8 @@ describe("removing an App", slow, () => {
     const owner = await personApi("builder");
     const app = await draftedArchivedApp(owner);
     const stub = appPreview(env, appIdSchema.parse(app));
-    // Its object's storage out of reach after its test data went, before
-    // its draft: the removal's erasure fails part way.
+    // Its object's storage out of reach: the removal's erasure fails part
+    // way, its draft erased, the preview's seals not.
     const files: unknown = await runInDurableObject(stub, (instance) => {
       const objectEnv = envOf(instance);
       const was: unknown = Reflect.get(objectEnv, "FILES");
@@ -486,7 +514,7 @@ describe("removing an App", slow, () => {
         erased: await draftErased(app),
       },
     }).toStrictEqual({
-      owed: { kept: 1, erased: 0 },
+      owed: { kept: 0, erased: 0 },
       after: { kept: 0, erased: 1 },
     });
   });

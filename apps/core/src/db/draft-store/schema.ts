@@ -4,7 +4,13 @@
  * the version it is over. Migrates itself on first wake-up after a
  * release.
  */
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 /**
  * The draft, one row: the version it is over, its revision, its newest
@@ -51,6 +57,13 @@ export const checkpoints = sqliteTable(
      * it kept to restore, so History goes on listing them past it.
      */
     discard: integer({ mode: "boolean" }).notNull().default(false),
+    /**
+     * Whether it is the draft as a publish left it: kept by the fence as
+     * the draft moved onto the version gone live, or the claim of a publish
+     * of the draft as it was, once that version went live. History lists
+     * nothing older, and nothing older is kept.
+     */
+    published: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     /**
      * The key of the change that kept it, and the SHA-256 of what that
@@ -62,6 +75,22 @@ export const checkpoints = sqliteTable(
     changeHash: text("change_hash"),
   },
   (table) => [index("checkpoints_change_key").on(table.changeKey)]
+);
+
+/**
+ * The chats that worked on the draft, by workspace: each chat's newest
+ * checkpoint number, kept with every checkpoint a chat's agent writes or
+ * makes, so the fact outlives the checkpoints a publish lets go; at most
+ * `chatsPerWorkspace` per workspace, the newest (draft-store.ts).
+ */
+export const chats = sqliteTable(
+  "chats",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    chatId: text("chat_id").notNull(),
+    last: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.chatId] })]
 );
 
 /** What the checkpoints hold, each content once, by its SHA-256. */

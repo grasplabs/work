@@ -4,24 +4,32 @@ import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
-import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import {
+  appDrafted,
+  appDraftedAt,
+  draftOf,
+  saveDraft,
+} from "../src/app-drafted.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { fileOfObject } from "../src/object-drafts.ts";
+import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
+import { gatedFilesDuring } from "./agent-builds-harness.ts";
+import type { FilesGate } from "./agent-builds-harness.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
-import { release } from "./apps.ts";
+import { commitApp, release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { agentWriting, chatWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { loadFrame, modulePartsOf } from "./page-frames.ts";
 import type { Framed } from "./page-frames.ts";
 import { failure } from "./sealed-apps.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A draft is one per App, shared by every builder of the App and by the
@@ -200,8 +208,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     expect({
       stale,
       kept: afterStale.changes["src/routes/index.tsx"],
-      landed: both.filter((outcome) => outcome === "ok").length,
-      refused: both.filter((outcome) => outcome === "draft.conflict").length,
+      landed: both.filter((ended) => ended === "ok").length,
+      refused: both.filter((ended) => ended === "draft.conflict").length,
       revision: draft.revision,
       shared: seen,
       mine: mineWorked.map(({ id }) => id),
@@ -621,6 +629,222 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         changed: false,
         paths: Object.keys(whole).toSorted(),
       },
+    });
+  });
+
+  it("lists in History, past a restore of the version it is over and a write back to its base, every change since the publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts, versions } = builder.api;
+    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
+    await drafts.write(subject, await revisionOf(app), page("One"));
+    await drafts.write(subject, await revisionOf(app), page("Two"));
+    // Back to the version live: the usual way to throw changes away.
+    await versions.restore(subject, 1, await revisionOf(app));
+    const afterRestore = listedCheckpoints(await drafts.checkpoints(subject));
+    await drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Notes\n",
+    });
+    // A write that takes the draft back to its base.
+    await drafts.write(subject, await revisionOf(app), { "notes.md": null });
+    const afterUndo = listedCheckpoints(await drafts.checkpoints(subject));
+    const { changed } = await drafts.get(subject);
+
+    expect({
+      afterRestore: afterRestore.listed.length,
+      afterUndo: afterUndo.listed.map(({ touched }) => touched),
+      changed,
+    }).toStrictEqual({
+      afterRestore: 2,
+      afterUndo: [
+        ["notes.md"],
+        ["src/routes/index.tsx"],
+        ["src/routes/index.tsx"],
+      ],
+      changed: [],
+    });
+  });
+
+  it("carries onto a version published elsewhere only what the draft itself changed, lists nothing published, and lets go of the checkpoints before it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const chatId = await chatOf(builder);
+    // The chat's agent's change, a file the other publish never touches.
+    await saveDraft(
+      env,
+      app,
+      await revisionOf(app),
+      { changes: { "notes.md": "Notes\n" } },
+      await chatWriting(builder, chatId, subject, "turn-1")
+    );
+    // Another publish, as a Worker of the release before makes one: a
+    // version whose page says something else, never this draft's.
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const draft = await builder.api.drafts.get(subject);
+    const files = await builder.api.drafts.files(subject);
+    const listed = listedCheckpoints(
+      await builder.api.drafts.checkpoints(subject)
+    );
+
+    expect({
+      draft: { base: draft.base, changed: draft.changed },
+      // Theirs as published: never changed back to the page before.
+      page: files["src/routes/index.tsx"]?.includes("Theirs"),
+      listed: listed.listed.map(({ published, changes }) => ({
+        published,
+        changes,
+      })),
+      kept: await keptRows(app),
+      worked: await builder.api.chats.worked(chatId),
+    }).toStrictEqual({
+      draft: { base: version, changed: ["notes.md"] },
+      page: true,
+      // The draft carried onto it, the draft now; nothing older.
+      listed: [{ published: true, changes: 1 }],
+      kept: { checkpoints: 1, blobs: 1 },
+      // The chat still among those that worked on it.
+      worked: [expect.objectContaining({ kind: "app", id: app })],
+    });
+  });
+
+  it("keeps the newest hundred chats of a workspace that worked on the draft", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const drafted = await appDraftedAt(env, app);
+    const workspaceId = personalWorkspaceId(builder.userId);
+    for (let at = 0; at <= 100; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await drafted.object().keepMade(
+        drafted.live,
+        {
+          personId: builder.userId,
+          actor: { type: "person", userId: builder.userId },
+          chat: {
+            workspaceId,
+            chatId: chatIdSchema.parse(`chat-${at}`),
+            turnId: null,
+            callId: null,
+          },
+          detail: {},
+        },
+        `made-${at}`
+      );
+    }
+
+    const chats = await drafted.object().chats(drafted.live, workspaceId);
+
+    expect({
+      count: chats.length,
+      newest: chats[0],
+      oldestGone: chats.includes("chat-0"),
+    }).toStrictEqual({ count: 100, newest: "chat-100", oldestGone: false });
+  });
+
+  it("lands a write let in just before an archive, as its last check allowed, and refuses the next at its check", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const by = await builder.api.whoami();
+    const { revision } = await draftOf(env, app);
+    // Checked last, then the App archived before the call reaches its
+    // object: the window decided on, which a write a moment earlier had.
+    const checked = await appDrafted(env, by, app, { writes: true });
+    await builder.api.apps.archive(app);
+
+    const late = await outcome(
+      writeToObject(checked, by, {
+        revision,
+        changes: { "notes.md": "Late\n" },
+        detail: {},
+      })
+    );
+    const next = await outcome(
+      saveDraft(
+        env,
+        app,
+        revision + 1,
+        { changes: { "notes.md": "Next\n" } },
+        {
+          by,
+          detail: {},
+        }
+      )
+    );
+    const { changes } = await draftOf(env, app);
+
+    expect({ late, next, changes }).toStrictEqual({
+      late: "ok",
+      next: "app.archived",
+      changes: { "notes.md": "Late\n" },
+    });
+  });
+
+  it("restores a version only for a builder still, checked again after the version's slow read", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await deskOf(owner);
+    const builder = await builderOf(owner, app);
+    const subject = { kind: "app", id: app } as const;
+    await owner.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Kept\n",
+    });
+    const revision = await revisionOf(app);
+    const gate: FilesGate = { reached: false, released: false };
+    let restored = "";
+    await gatedFilesDuring(
+      (key) => key.startsWith(`apps/${app}/trees/`),
+      gate,
+      async () => {
+        const restoring = outcome(
+          builder.api.versions.restore(subject, 1, revision)
+        );
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 15_000, interval: 20 }
+        );
+        await owner.api.apps.members.remove(app, {
+          type: "person",
+          id: builder.userId,
+        });
+        gate.released = true;
+        restored = await restoring;
+      }
+    );
+
+    const { changes } = await draftOf(env, app);
+
+    expect({ restored, changes }).toStrictEqual({
+      restored: "app.not_found",
+      changes: { "notes.md": "Kept\n" },
+    });
+  });
+
+  it("is erased with its App, and no write lands on it after", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Secret\n",
+    });
+    const { revision } = await draftOf(env, app);
+    await builder.api.apps.archive(app);
+    await builder.api.apps.remove(app);
+
+    const late = await outcome(
+      writeToObject(await appDraftedAt(env, app), await builder.api.whoami(), {
+        revision,
+        changes: { "notes.md": "Late\n" },
+        detail: {},
+      })
+    );
+
+    expect({ late, kept: await keptRows(app) }).toStrictEqual({
+      late: "draft.conflict",
+      kept: { checkpoints: 0, blobs: 0 },
     });
   });
 

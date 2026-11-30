@@ -59,6 +59,7 @@ const point = (
   callId: null,
   restoredFrom: null,
   discarded: false,
+  published: false,
   createdAt: "2026-11-09T10:00:00.000Z",
   touched: [],
   changes: 1,
@@ -77,7 +78,7 @@ const points: DraftCheckpoint[] = [
     changes: 2,
   }),
   point(3, { personId: "person-ben", touched: ["src/routes/index.tsx"] }),
-  point(2, { changes: 0 }),
+  point(2, { changes: 0, published: true }),
   point(1, { base: 1, touched: ["src/routes/old.tsx"] }),
 ];
 

@@ -95,6 +95,11 @@ export interface DraftCheckpoint {
    * it kept to restore. History lists those on past it, never it.
    */
   discarded: boolean;
+  /**
+   * Whether it is the draft as a publish left it: History lists nothing
+   * older (and nothing older is kept).
+   */
+  published: boolean;
   /** When it was written (ISO 8601). */
   createdAt: string;
   /** The paths it changed against the checkpoint before it, sorted. */
@@ -108,21 +113,21 @@ export interface DraftCheckpoint {
 
 /**
  * The draft's checkpoints History lists (the web app's draft-history.tsx),
- * newest first, of those read: those
- * since the last publish, which left one that changes nothing (the draft
- * as the version live, nothing to restore). A discard's goes unlisted, and
- * those before it stay, each to restore. `complete` once the publish's is
- * read: no older page adds to the list then.
+ * newest first, of those read: those since the last publish, as the store
+ * marks it (`published`), each that changes something over its base. One
+ * that changes nothing (a discard, a restore of the version it is over)
+ * goes unlisted, and those before it stay, each to restore. The publish's
+ * own is listed only while it changes something (a write carried onto the
+ * version gone live). `complete` once the publish's is read: no older
+ * page adds to the list then.
  */
 export const listedCheckpoints = (
   checkpoints: readonly DraftCheckpoint[]
 ): { listed: DraftCheckpoint[]; complete: boolean } => {
-  const since = checkpoints.findIndex(
-    ({ changes, discarded }) => changes === 0 && !discarded
-  );
-  const read = since === -1 ? checkpoints : checkpoints.slice(0, since);
+  const since = checkpoints.findIndex(({ published }) => published);
+  const read = since === -1 ? checkpoints : checkpoints.slice(0, since + 1);
   return {
-    listed: read.filter(({ discarded }) => !discarded),
+    listed: read.filter(({ changes }) => changes > 0),
     complete: since !== -1,
   };
 };

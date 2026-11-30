@@ -1,1 +1,0 @@
-ALTER TABLE `checkpoints` ADD `discard` integer DEFAULT false NOT NULL;

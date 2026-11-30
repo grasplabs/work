@@ -978,6 +978,28 @@ describe("a workflow's draft in its own object", () => {
     ).resolves.toStrictEqual([0, 0, 0]);
   });
 
+  it("takes the central draft a release before kept of it with its workflow", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, NULL, 3, NULL, ?, ?)"
+      ).bind(workflow.id, Date.now(), ada.userId),
+      env.DB.prepare(
+        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', 'Secret default')"
+      ).bind(workflow.id),
+    ]);
+
+    await deleteWorkflowResource(env, ada, workflow.id);
+    const left = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM drafts WHERE subject_id = ?1) + (SELECT count(*) FROM draft_files WHERE subject_id = ?1) AS n"
+    )
+      .bind(workflow.id)
+      .first<{ n: number }>();
+
+    expect(left?.n).toBe(0);
+  });
+
   it("is erased by the clock when its erasure at the deletion failed", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);

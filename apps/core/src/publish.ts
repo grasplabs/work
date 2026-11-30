@@ -361,15 +361,19 @@ export const restoreVersion = async (
     versionSchema,
     versionInput
   );
-  const drafted = await objectDrafted(env, by, kind.kind, input, {
+  const { subject } = await objectDrafted(env, by, kind.kind, input, {
     writes: true,
   });
-  const { subject } = drafted;
   // A version this subject has, or its kind's `version_not_found`.
   await kind.versionFiles(env, subject.id, version);
   // A workflow's versions have no release to revoke; an App's may.
   if (subject.kind === "app") {
     await requireUnrevoked(env, appIdSchema.parse(subject.id), version);
   }
+  // Checked again last, after the version's slow read: a builder no
+  // more, or a subject archived meanwhile, restores nothing.
+  const drafted = await objectDrafted(env, by, kind.kind, subject.id, {
+    writes: true,
+  });
   return await restoreInObject(drafted, by, { version }, revision);
 };

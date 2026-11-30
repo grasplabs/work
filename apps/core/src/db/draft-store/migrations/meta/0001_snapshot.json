@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c89a9cf4-19cd-4a05-8579-5590b5ae5474",
+  "id": "5a338914-0611-4156-aaa4-bd44c3297405",
   "prevId": "77fec8ab-ed79-413a-a001-77b3d32ddec7",
   "tables": {
     "audit_outbox": {
@@ -114,6 +114,45 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "chats": {
+      "name": "chats",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last": {
+          "name": "last",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "chats_workspace_id_chat_id_pk": {
+          "columns": [
+            "workspace_id",
+            "chat_id"
+          ],
+          "name": "chats_workspace_id_chat_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "checkpoints": {
       "name": "checkpoints",
       "columns": {
@@ -196,6 +235,14 @@
         },
         "discard": {
           "name": "discard",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "published": {
+          "name": "published",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

@@ -163,6 +163,54 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("writes nothing for an App archived while its edit was being prepared, checked again last", async () => {
+    const { builder, chat, existing } = await setUp((app) => [
+      toolStep("readFile", { app, path: "AGENTS.md" }),
+      says("Read."),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Ledger",
+        newText: "# Archived",
+      }),
+      says("Edited."),
+    ]);
+    await chat.ask("Read the notes");
+    const chatId = chatIdSchema.parse(chat.chat.id);
+    // The edit's write reads the App's files at this gate, past the
+    // write's first check and before it lands.
+    const gate: FilesGate = { reached: false, released: false };
+    await gatedFilesDuring(
+      (key) => key.startsWith(`apps/${existing}/trees/`),
+      gate,
+      async () => {
+        const reply = chat.ask("Change the heading");
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 15_000, interval: 20 }
+        );
+        await builder.api.apps.archive(existing);
+        gate.released = true;
+        await reply;
+      }
+    );
+    const results = await toolResults(chat.stub, chatId);
+    const edit = results.at(-1);
+    const { changes } = await draftOf(env, existing);
+
+    expect({
+      edit: [edit?.tool, edit?.isError],
+      archived: edit?.text.includes(appErrors.create("app.archived").message),
+      changes,
+    }).toStrictEqual({
+      edit: ["editFile", true],
+      archived: true,
+      changes: {},
+    });
+  });
+
   it("replaces a file only as it last read it, never over another builder's change since, and again once it read that", async () => {
     const mine = { "AGENTS.md": "# Mine\n" };
     const { builder, existing, chat } = await setUp((app) => [

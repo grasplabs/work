@@ -20,6 +20,7 @@ import {
   appWebhookDeliveries,
   appWorkflowBindings,
   apps,
+  centralDraftTables,
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
@@ -113,6 +114,15 @@ const endedWith = (
 ) => {
   const gone = removedSql(appId);
   return [
+    // RELEASE WINDOW (contract: the release that drops these tables): a
+    // draft a Worker of a release before kept here goes with the App.
+    ...centralDraftTables.map((table) =>
+      db
+        .delete(table)
+        .where(
+          and(eq(table.subjectKind, "app"), eq(table.subjectId, appId), gone)
+        )
+    ),
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: revoker, revokedAt: now })

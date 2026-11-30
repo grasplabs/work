@@ -26,8 +26,13 @@ import type { DraftObject, Drafted } from "./object-drafts.ts";
 
 /**
  * What is live of App `id`, as its draft's object follows it (`Live`),
- * read in one statement: with the version it was made with, its first
- * (an App made from a blueprint), if it has one.
+ * read in one statement, with the version it was made with: its version
+ * 1, whatever that version's build did. The rule a draft never written
+ * reads by (#2943): an App made from a blueprint starts on the
+ * blueprint's code even while its first build failed, and another App's
+ * version 1 holds what its own first publish tried, which a draft never
+ * written since (the draft lost at the move into its object) reads as
+ * that publish left it. None for an App with no version.
  */
 export const liveOf = async (env: Env, id: AppId): Promise<Live> => {
   const row = await drizzle(env.DB)
@@ -148,9 +153,11 @@ export const draftOf = async (env: Env, id: string): Promise<DraftState> =>
  * revision `over`, by `writer` (`DraftWriter`), in the App's object: one
  * checkpoint of a person's own, or the turn of a chat's agent's. A path
  * written as the draft's base has it is no change. `draft.conflict` once
- * another change landed since `over`. The caller checked the writer may
- * write it, and `admit`, if given, admits the write right before it is
- * made. The App's object builds its preview and logs its line.
+ * another change landed since `over`. Whatever the caller checked before
+ * its slow work (reading files, tidying), `admit`, if given, admits the
+ * write, and the writer is checked again last, right before the call: a
+ * builder no more, or an App archived meanwhile, writes nothing. The
+ * App's object builds its preview and logs its line.
  */
 export const saveDraft = async (
   env: Env,
@@ -168,7 +175,7 @@ export const saveDraft = async (
 ): Promise<Draft> => {
   await admit?.();
   const written = await writeToObject(
-    await appDraftedAt(env, appIdSchema.parse(id)),
+    await appDrafted(env, writer.by, id, { writes: true }),
     writer.by,
     {
       revision: over,

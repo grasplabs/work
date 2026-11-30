@@ -1684,6 +1684,20 @@ export const draftBlobs = sqliteTable(
 );
 
 /**
+ * RELEASE WINDOW (contract: the release that drops them): the central
+ * draft tables, which nothing reads since drafts live in their subject's
+ * object (draft-store.ts). A deleted workflow's or removed App's rows go
+ * with it until then, as a release before may have written them.
+ */
+export const centralDraftTables = [
+  drafts,
+  draftFiles,
+  draftCheckpoints,
+  draftCheckpointFiles,
+  draftBlobs,
+] as const;
+
+/**
  * The sealed release of an App version of spec 8's layout (spec 16;
  * src/app-releases.ts): its manifest's canonical text, which pins the
  * version's source tree, schema, contracts, runtime and artifacts, and the

@@ -131,8 +131,11 @@ export class AppPreview extends DurableObject<Env> {
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
   readonly #followers = new DraftFollowers(this.ctx);
-  /** The stages of the write landing now, for its line (`#revised`). */
-  #written: WrittenStages | undefined;
+  /**
+   * Each write's stages in core, by the revision it landed at, for its
+   * line (`#revised`): never another write's, a failed one's never kept.
+   */
+  readonly #written = new Map<number, WrittenStages>();
   /** The App this object previews: the name it was made by. */
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
@@ -186,11 +189,17 @@ export class AppPreview extends DurableObject<Env> {
    * both were done.
    */
   async #revised(revision: number): Promise<void> {
-    const write = this.#written;
-    this.#written = undefined;
     const landed = Date.now();
     this.#followers.tell(revision);
     const built = await this.prepare();
+    // Its write's, kept as the write answered, by now; those of revisions
+    // before it (a write answered again) go with it.
+    const write = this.#written.get(revision);
+    for (const kept of this.#written.keys()) {
+      if (kept <= revision) {
+        this.#written.delete(kept);
+      }
+    }
     const {
       appId: _app,
       revision: builtRevision,
@@ -258,8 +267,11 @@ export class AppPreview extends DurableObject<Env> {
     /** The write's stages in core so far, for its line (`#revised`). */
     written?: WrittenStages
   ): Promise<DraftMeta> {
-    this.#written = written;
-    return await this.#store().write(live, writer, change);
+    const meta = await this.#store().write(live, writer, change);
+    if (written !== undefined) {
+      this.#written.set(meta.revision, written);
+    }
+    return meta;
   }
 
   async restore(
@@ -460,15 +472,16 @@ export class AppPreview extends DurableObject<Env> {
    * (`#prepareNow`), as app-removal.ts deletes what was staged before.
    */
   async discard(): Promise<void> {
+    // Its draft erased first and for good, marked so in the same
+    // transaction, so a call under way writes nothing after (draft-store.ts
+    // `erase`), however the rest goes; a failure of the rest leaves the
+    // whole owed, for the clock (draft-erasures.ts).
+    await this.#store().erase();
+    this.#followers.end("The App is gone.");
     this.#results.discard();
     await this.#emptyStores();
     await this.#seals.forget(this.env, this.#app);
     this.#reports.drop();
-    // Its draft erased for good, marked so in the same transaction, so a
-    // call under way writes nothing after (draft-store.ts `erase`); the
-    // rest of what the preview kept goes with it.
-    await this.#store().erase();
-    this.#followers.end("The App is gone.");
     for (const [key] of this.ctx.storage.kv.list()) {
       if (!isDraftErasure(key)) {
         this.ctx.storage.kv.delete(key);

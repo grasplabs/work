@@ -10,7 +10,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
-import { and, desc, eq, isNotNull, lt, max, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
 import migrations from "./db/draft-store/migrations/migrations.js";
@@ -18,6 +18,7 @@ import {
   base,
   baseFiles,
   blobs,
+  chats,
   checkpoints,
   draft,
 } from "./db/draft-store/schema.ts";
@@ -175,8 +176,11 @@ export const targetTypes: Readonly<Record<SubjectKind, string>> = {
 /** Most checkpoints one `checkpoints` call answers. */
 const checkpointsPerPage = 50;
 
-/** Most chats one `chats` call answers: those that wrote last. */
-const chatsPerAnswer = 100;
+/**
+ * Most chats of one workspace kept as having worked on the draft, and so
+ * most one `chats` call answers: those that wrote last.
+ */
+const chatsPerWorkspace = 100;
 
 /**
  * The most one stored content or one checkpoint's map takes, in UTF-8: a
@@ -366,6 +370,7 @@ const describedOf = async (
   callId: row.callId,
   restoredFrom: row.restoredFrom,
   discarded: row.discard,
+  published: row.published,
   createdAt: row.createdAt.toISOString(),
   touched: touchedPaths(
     before === undefined
@@ -730,24 +735,19 @@ export class DraftStore {
   /**
    * The chats of workspace `workspaceId` whose agent wrote the draft, or
    * which made its subject (`keepMade`): those that wrote last first, at
-   * most `chatsPerAnswer`.
+   * most `chatsPerWorkspace` (kept apart from the checkpoints, which a
+   * publish lets go of).
    */
   async chats(live: Live, workspaceId: string): Promise<string[]> {
     await this.#follow(live);
-    const rows = this.#db
-      .select({ chatId: checkpoints.chatId })
-      .from(checkpoints)
-      .where(
-        and(
-          eq(checkpoints.workspaceId, workspaceId),
-          isNotNull(checkpoints.chatId)
-        )
-      )
-      .groupBy(checkpoints.chatId)
-      .orderBy(desc(max(checkpoints.number)))
-      .limit(chatsPerAnswer)
-      .all();
-    return rows.flatMap(({ chatId }) => (chatId === null ? [] : [chatId]));
+    return this.#db
+      .select({ chatId: chats.chatId })
+      .from(chats)
+      .where(eq(chats.workspaceId, workspaceId))
+      .orderBy(desc(chats.last))
+      .limit(chatsPerWorkspace)
+      .all()
+      .map(({ chatId }) => chatId);
   }
 
   /**
@@ -858,7 +858,7 @@ export class DraftStore {
    */
   async erase(): Promise<void> {
     this.#ctx.storage.transactionSync(() => {
-      for (const table of [draft, checkpoints, blobs, base, baseFiles]) {
+      for (const table of [draft, checkpoints, chats, blobs, base, baseFiles]) {
         this.#db.delete(table).run();
       }
       this.#ctx.storage.kv.put(erasedKey, true);
@@ -1002,6 +1002,7 @@ export class DraftStore {
     restoredFrom,
     asked,
     discard = false,
+    published = false,
   }: {
     live: Live;
     number: number;
@@ -1012,6 +1013,7 @@ export class DraftStore {
     restoredFrom: number | null;
     asked: { key: string; hash: string } | null;
     discard?: boolean;
+    published?: boolean;
   }): void {
     const files = Object.fromEntries(staged.files);
     withinRow(JSON.stringify(files));
@@ -1035,6 +1037,7 @@ export class DraftStore {
       callId: by.chat?.callId ?? null,
       restoredFrom,
       discard,
+      published,
       createdAt: now,
       changeKey: asked?.key ?? null,
       changeHash: asked?.hash ?? null,
@@ -1044,6 +1047,9 @@ export class DraftStore {
       .values({ number, ...kept })
       .onConflictDoUpdate({ target: checkpoints.number, set: kept })
       .run();
+    if (by.chat !== null) {
+      this.#workedOn(by.chat.workspaceId, by.chat.chatId, number);
+    }
     const row = {
       base: over,
       revision,
@@ -1093,6 +1099,46 @@ export class DraftStore {
     return found.content;
   }
 
+  /**
+   * Keeps that chat `chatId` of workspace `workspaceId` worked on the
+   * draft, at checkpoint `number`, and only the newest
+   * `chatsPerWorkspace` of that workspace's. Within `#commit`.
+   */
+  #workedOn(workspaceId: string, chatId: string, number: number): void {
+    this.#db
+      .insert(chats)
+      .values({ workspaceId, chatId, last: number })
+      .onConflictDoUpdate({
+        target: [chats.workspaceId, chats.chatId],
+        set: { last: number },
+      })
+      .run();
+    this.#db
+      .delete(chats)
+      .where(
+        and(
+          eq(chats.workspaceId, workspaceId),
+          sql`${chats.chatId} NOT IN (SELECT ${chats.chatId} FROM ${chats} WHERE ${chats.workspaceId} = ${workspaceId} ORDER BY ${chats.last} DESC LIMIT ${chatsPerWorkspace})`
+        )
+      )
+      .run();
+  }
+
+  /**
+   * Lets go of every checkpoint older than the newest a publish left
+   * (`published`), which History never lists, and of the contents only
+   * they held. Within `#commit`.
+   */
+  #letGoBeforePublished(): void {
+    this.#db
+      .delete(checkpoints)
+      .where(
+        sql`${checkpoints.number} < (SELECT max(${checkpoints.number}) FROM ${checkpoints} WHERE ${checkpoints.published} = 1)`
+      )
+      .run();
+    this.#dropUnheld();
+  }
+
   /** The contents checkpoint `held` holds, by path, and its definition. */
   #held(held: Checkpoint | undefined): Held {
     const contentOf = (hash: string): string => this.#blob(hash);
@@ -1114,12 +1160,37 @@ export class DraftStore {
    * What checkpoint `held` holds, as changes over version `onto` instead
    * of its own base: the same files and definition, never merged, so it
    * never conflicts and drops nothing; only what `onto` has already stops
-   * counting as a change.
+   * counting as a change. With `ownOnly`, only the paths it changes over its
+   * own base, never the rest of that base, which `onto` may have changed.
    */
-  async #over(held: Checkpoint, onto: number | null): Promise<Held> {
+  async #over(
+    held: Checkpoint,
+    onto: number | null,
+    ownOnly = false
+  ): Promise<Held> {
     const own = this.#held(held);
     if (held.base === onto) {
       return own;
+    }
+    if (ownOnly) {
+      // Only the paths it changes over its own base, each over `onto` as
+      // it changes it: what `onto` has as it does stops counting.
+      const to = await this.#tree(onto);
+      const changes = new Map<string, string | null>();
+      for (const [path, content] of own.changes) {
+        if (
+          content === null ? to.files.has(path) : to.files.get(path) !== content
+        ) {
+          changes.set(path, content);
+        }
+      }
+      return {
+        changes,
+        definition:
+          own.definition === null || own.definition === to.definition
+            ? null
+            : own.definition,
+      };
     }
     const [from, to] = [await this.#tree(held.base), await this.#tree(onto)];
     const files = new Map(from.files);
@@ -1289,8 +1360,12 @@ export class DraftStore {
       (Object.keys(head.files).length > 0 || head.definition !== null);
     const carried =
       row.base !== onto && changed && live.fromRevision !== row.revision;
+    // A publish made elsewhere (a release before, or one rolled back to)
+    // said nothing of what of the draft it took: only what the draft
+    // itself changed over its own base is carried, so nothing of that
+    // version is ever changed back.
     const staged = carried
-      ? await stagedOf(await this.#over(head, onto))
+      ? await stagedOf(await this.#over(head, onto, live.fromRevision === null))
       : emptyStaged();
     const followed = this.#commit(() => {
       const now = this.#row();
@@ -1299,6 +1374,17 @@ export class DraftStore {
       }
       if (row.base === onto) {
         this.#db.update(draft).set({ generation: live.generation }).run();
+        // The draft as it was went live as the version it is over (the
+        // claim of a publish of it, `claim`): that checkpoint is what the
+        // publish left.
+        if (head !== undefined && live.fromRevision === row.revision) {
+          this.#db
+            .update(checkpoints)
+            .set({ published: true })
+            .where(eq(checkpoints.number, head.number))
+            .run();
+          this.#letGoBeforePublished();
+        }
         return true;
       }
       const revision = row.revision + 1;
@@ -1311,6 +1397,7 @@ export class DraftStore {
         by: { personId: live.by?.personId ?? null, chat: null },
         restoredFrom: null,
         asked: null,
+        published: true,
       });
       if (carried) {
         this.#audit(live.by?.actor ?? systemActor, "draft.saved", {
@@ -1318,7 +1405,7 @@ export class DraftStore {
           base: onto,
         });
       }
-      this.#dropUnheld();
+      this.#letGoBeforePublished();
       return true;
     });
     if (followed && row.base !== onto) {
