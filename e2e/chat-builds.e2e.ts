@@ -11,8 +11,8 @@ import { toastSaying } from "./said.ts";
 // A chat's agent builds an App's draft, and a builder publishes it from
 // the App's workspace: the draft checked and live as the App's next
 // version, in one step. The local stack reaches no model,
-// so the draft is written straight into core's database, as the agent's
-// `env.build.write` leaves it (draft-writes.ts); the agent's writes and
+// so the draft is written through core's own write, named for the chat
+// as the agent's `env.build.write` leaves it (draft-writes.ts); the agent's writes and
 // checks, and what a publish refuses, are core's tests
 // (apps/core/test/agent-builds.test.ts).
 
@@ -84,10 +84,10 @@ test("a builder publishes the draft a chat built from the App's workspace, which
     // the draft.
     const chat = { id: await emptyChat(api, `Build ${tag}`) };
     await writeDraft(
+      api,
       builder.userId,
       chat.id,
       app.id,
-      version,
       invoices.files,
       definitionText(invoices.definition)
     );
