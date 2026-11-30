@@ -1,7 +1,14 @@
 import { tool, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api } from "@grasp-os/sdk/connector";
 
-import { graphId, graphPage, mailbox, nextOf, positionOf } from "./graph.ts";
+import {
+  graphId,
+  graphPage,
+  mailbox,
+  nextOf,
+  ownNamesOf,
+  positionOf,
+} from "./graph.ts";
 import { flagStatus, messageRoute } from "./mail.ts";
 
 // Sorting a mailbox's mail: moving, flags and categories, on a card the
@@ -173,6 +180,25 @@ const requireKnownCategories = async (
   }
 };
 
+/**
+ * Refuses a mailbox that isn't the person's own. Its categories are its
+ * mailbox settings, which a delegated token reads only for its own user
+ * (`MailboxSettings.Read` has no shared form), so a shared mailbox's can't
+ * be read, and none of them checked.
+ */
+const requireOwnMailbox = async (
+  api: Api,
+  inMailbox: string
+): Promise<void> => {
+  const own = await ownNamesOf(api);
+  if (!own.has(inMailbox.toLowerCase())) {
+    throw new ToolError(
+      "Categories can be set only in the person's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
+      { code: "invalid" }
+    );
+  }
+};
+
 /** A mailbox's mail, sorted, by name, named from their routes. */
 export const mailSortingTools = {
   "users.messages.move.create": tool({
@@ -245,16 +271,22 @@ export const mailSortingTools = {
   }),
   "users.messages.update": tool({
     description:
-      "Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them). Give the email's sender and subject as the person sees them: the email must match them.",
+      "Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the person's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them.",
     readOnly: false,
     reach: "own",
     resource: "mailbox",
     mail: true,
-    scopes: ["Mail.ReadWrite", "Mail.ReadWrite.Shared", "MailboxSettings.Read"],
+    scopes: [
+      "Mail.ReadWrite",
+      "Mail.ReadWrite.Shared",
+      "MailboxSettings.Read",
+      "User.Read",
+    ],
     routes: [
       `PATCH ${messageRoute}`,
       `GET ${messageRoute}`,
       `GET ${categoriesRoute}`,
+      "GET /me",
     ],
     describe: {
       title: "Flag or categorise an email",
@@ -288,7 +320,9 @@ export const mailSortingTools = {
           code: "invalid",
         });
       }
-      if (categories !== undefined) {
+      // Clearing them needs no list of what the mailbox has.
+      if (categories !== undefined && categories.length > 0) {
+        await requireOwnMailbox(api, inMailbox);
         await requireKnownCategories(api, inMailbox, categories);
       }
       const path = { mailbox: inMailbox, message };

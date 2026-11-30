@@ -1,5 +1,5 @@
 import { ToolError, v } from "@grasp-os/sdk/connector";
-import type { VendorErrors } from "@grasp-os/sdk/connector";
+import type { Api, VendorErrors } from "@grasp-os/sdk/connector";
 
 // Microsoft Graph, as this connector's tools reach it: graph.microsoft.com,
 // through connect's egress, which adds the token and lets through only the
@@ -141,6 +141,39 @@ export const positionOf = (
     });
   }
   return position;
+};
+
+/** Who the token is for, by every name Graph knows them by. */
+const Me = v.object({
+  id: v.string().nullable().optional(),
+  mail: v.string().nullable().optional(),
+  userPrincipalName: v.string().nullable().optional(),
+  proxyAddresses: v.array(v.string()).nullable().optional(),
+});
+
+/** An Exchange proxy address that is an email address: `SMTP:` or `smtp:`. */
+const smtpPrefix = /^smtp:/iu;
+
+/**
+ * Every name of the person the token is for, in lower case: their ID,
+ * address, sign-in name and each email alias. A tool that reads them
+ * declares `GET /me` (`User.Read`, which every sign-in has).
+ */
+export const ownNamesOf = async (api: Api): Promise<ReadonlySet<string>> => {
+  const me = await api.get("/me", {
+    query: { $select: "id,mail,userPrincipalName,proxyAddresses" },
+    returns: Me,
+  });
+  return new Set(
+    [
+      me.id,
+      me.mail,
+      me.userPrincipalName,
+      ...(me.proxyAddresses ?? [])
+        .filter((address) => smtpPrefix.test(address))
+        .map((address) => address.replace(smtpPrefix, "")),
+    ].flatMap((name) => (typeof name === "string" ? [name.toLowerCase()] : []))
+  );
 };
 
 /**

@@ -122,10 +122,11 @@ describe("the Microsoft 365 connector's scoping", () => {
     );
     expect(unbound).toStrictEqual([]);
     // Only the tools that work in the person's own mailbox, OneDrive or To
-    // Do go to /me: the mail tools that sort their own inbox, and the
-    // person's own calendar view, chats (whose messages also ask whose the
-    // token is) and meetings, me.drive.root.content.upload to write
-    // its draft, and the To Do tools for the person's own lists.
+    // Do go to /me: the person's own calendar view, chats (whose messages
+    // also ask whose the token is) and meetings, me.drive.root.content.upload
+    // to write its draft, and the To Do tools for the person's own lists.
+    // users.messages.update asks whose the token is, as it categorises only
+    // in the person's own mailbox.
     const askWho = Object.entries(manifest.actions)
       .filter(([, { routes }]) =>
         routes.some(({ path }) => path.startsWith("/v1.0/me"))
@@ -145,6 +146,7 @@ describe("the Microsoft 365 connector's scoping", () => {
       "me.todo.lists.tasks.create own",
       "me.todo.lists.tasks.list own",
       "me.todo.lists.tasks.update own",
+      "users.messages.update own",
     ]);
     expect(
       Object.keys(manifest.actions).toSorted(),
@@ -853,6 +855,31 @@ describe("the Microsoft 365 connector's mail tools", () => {
         query: { $skiptoken: categoriesSkipToken },
       },
     ]);
+    expect(graph.writesDone()).toBe(0);
+  });
+
+  it("categorise no email of a shared mailbox, whose categories Graph can't read for the person", async () => {
+    const connection = await connected();
+    const update = async (change: Input) =>
+      await toolError(
+        call(
+          connection,
+          "users.messages.update",
+          { mailbox: invoices, ...shownEmail(invoices), ...change },
+          { resource: invoices, idempotencyKey: crypto.randomUUID() }
+        )
+      );
+    await expect(update({ categories: ["Finance"] })).resolves.toStrictEqual({
+      error: {
+        code: "invalid",
+        message:
+          "Categories can be set only in the person's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
+      },
+    });
+    // Neither its categories read nor the email changed.
+    expect(
+      requests().filter(({ path }) => path.includes("/outlook/"))
+    ).toStrictEqual([]);
     expect(graph.writesDone()).toBe(0);
   });
 

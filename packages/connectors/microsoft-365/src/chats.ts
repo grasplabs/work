@@ -1,6 +1,13 @@
 import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
 
-import { graphPage, next, nextOf, positionOf, top } from "./graph.ts";
+import {
+  graphPage,
+  next,
+  nextOf,
+  ownNamesOf,
+  positionOf,
+  top,
+} from "./graph.ts";
 import { htmlText } from "./text.ts";
 
 // The person's own Teams chats. Every route is under `/me`, so a call
@@ -59,17 +66,6 @@ const ChatMembers = v.object({
     .nullable()
     .optional(),
 });
-
-/** Who the token is for, by every name Graph knows them by. */
-const Me = v.object({
-  id: v.string().nullable().optional(),
-  mail: v.string().nullable().optional(),
-  userPrincipalName: v.string().nullable().optional(),
-  proxyAddresses: v.array(v.string()).nullable().optional(),
-});
-
-/** An Exchange proxy address that is an email address: `SMTP:` or `smtp:`. */
-const smtpPrefix = /^smtp:/iu;
 
 const messageFields = {
   id: v.string(),
@@ -170,29 +166,14 @@ export const chatTools = {
         });
       }
       const path = { rest: args.chat.slice(chatIdPrefix.length) };
-      const [me, chat] = await Promise.all([
-        api.get("/me", {
-          query: { $select: "id,mail,userPrincipalName,proxyAddresses" },
-          returns: Me,
-        }),
+      const [own, chat] = await Promise.all([
+        ownNamesOf(api),
         api.get(chatRoute, {
           path,
           query: { $expand: "members" },
           returns: ChatMembers,
         }),
       ]);
-      const own = new Set(
-        [
-          me.id,
-          me.mail,
-          me.userPrincipalName,
-          ...(me.proxyAddresses ?? [])
-            .filter((address) => smtpPrefix.test(address))
-            .map((address) => address.replace(smtpPrefix, "")),
-        ].flatMap((name) =>
-          typeof name === "string" ? [name.toLowerCase()] : []
-        )
-      );
       // Graph answers a delegated token for its own user's chats only; this
       // holds whatever it answers, so a chat whose members don't include the
       // person is never read.
