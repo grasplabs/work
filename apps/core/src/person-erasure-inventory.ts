@@ -524,6 +524,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "chat.run_sources": { erased: "workspace" },
   "chat.code_runs": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
+  "chat.work": { erased: "workspace" },
   // Its audit events until delivered: the chat's erasure delivers them first.
   "chat.audit_outbox": { erased: "workspace" },
   "workspace.chats": { erased: "workspace" },
@@ -1059,5 +1060,7 @@ export const reviewedPersonColumns: Readonly<
   "workspace.dashboard_widgets": ["person_id"],
   "workspace.dashboards": ["person_id"],
   "chat.held_app_calls": ["person_id"],
+  // An App or a workflow, never a person.
+  "chat.work": ["subject_id", "subject_kind"],
   "workspace.held_app_calls": ["person_id"],
 };

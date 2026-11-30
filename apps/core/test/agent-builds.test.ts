@@ -1,11 +1,11 @@
 import { definitionText } from "@grasp-os/runtime/definition";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { draftRelease } from "../src/draft-runs.ts";
-import { chatWork, readDraft, saveDraft } from "../src/drafts.ts";
+import { readDraft, saveDraft } from "../src/drafts.ts";
 import {
   appName,
   findApp,
@@ -53,7 +53,7 @@ const mistypedAt = (attempt: number) =>
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps the draft apart from what a builder commits meanwhile, both ways", async () => {
     const ledger = `const [app] = (await env.apps.list()).filter(({ name }) => name === "Ledger");`;
-    const { builder, existing, chat } = await setUp([
+    const { builder, person, existing, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         ${ledger}
         await env.build.write(app.id, { "notes.md": "the agent's" }, { revision: (await env.build.files(app.id)).revision });
@@ -101,10 +101,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     // The chat's page lists what its agent worked on (drafts.test.ts
     // has who reads it).
-    const listed = await chatWork(env, {
-      workspaceId: chat.id,
-      chatId: chat.chat.id,
-    });
+    const listed = await person.api.chats.worked(chat.chat.id);
     // The draft names the code step that wrote it, where the thread shows
     // its preview: the first, not the later one that only read it.
     const messages = await transcript(chat.stub, chat.chat.id);
@@ -249,6 +246,55 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         ],
       ],
       requests: 4,
+    });
+  });
+
+  it("lists what a turn the person stopped wrote, and checks none of it at the next turn's answer", async () => {
+    const mistyped = fixed.replace(
+      "const Desk = () => (",
+      'const count: number = "seven";\n\nconst Desk = () => ('
+    );
+    const { person, existing, chat } = await setUp((app) => [
+      toolStep("writeFile", {
+        app,
+        files: { "src/routes/index.tsx": mistyped },
+      }),
+      // The turn's next step waits on the model until the person stops it.
+      { hang: true },
+      says("Hello again."),
+    ]);
+
+    const stopping = chat.ask("Add a desk page to the Ledger");
+    await vi.waitFor(
+      () => {
+        expect(chat.provider.requests).toHaveLength(2);
+      },
+      { timeout: 30_000 }
+    );
+    const stopped = await person.api.chats.cancel(chat.chat.id);
+    const asked = await stopping;
+    const next = await chat.ask("Hi.");
+    const worked = await person.api.chats.worked(chat.chat.id);
+    const draft = await readDraft(env, { kind: "app", id: existing });
+
+    expect({
+      stopped: stopped !== false,
+      outcome: asked.outcome,
+      answer: next.answer,
+      // Neither turn checked the mistyped page: the stopped one never
+      // answered, and the next wrote nothing.
+      checks: turnChecks(chat.provider),
+      requests: chat.provider.requests.length,
+      worked: worked.map(({ kind, id }) => ({ kind, id })),
+      written: draft.changes["src/routes/index.tsx"],
+    }).toStrictEqual({
+      stopped: true,
+      outcome: "cancelled",
+      answer: "Hello again.",
+      checks: [],
+      requests: 3,
+      worked: [{ kind: "app", id: existing }],
+      written: mistyped,
     });
   });
 

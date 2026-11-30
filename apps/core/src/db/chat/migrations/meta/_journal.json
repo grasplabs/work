@@ -8,6 +8,13 @@
       "when": 1795959587438,
       "tag": "0000_chat_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795990684700,
+      "tag": "0001_chat_work",
+      "breakpoints": true
     }
   ]
 }

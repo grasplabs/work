@@ -197,7 +197,10 @@ describe("a chat's code runs in its own object", () => {
       })),
       end,
       held: await chat.object.heldSourcesOf(),
-      runOf: await chat.object.codeRunOf(chat.userId, run),
+      runOf: await chat.object.codeRunOf(chat.userId, run, {
+        kind: "app",
+        id: "app-1",
+      }),
     }).toStrictEqual({
       events: [{ callId: "call_test", method: "chat.info", outcome: "ok" }],
       end: { status: "completed", readFrom: [told], held: [] },

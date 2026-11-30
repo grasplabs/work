@@ -4,10 +4,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { keepMadeInChat } from "../src/drafts.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -181,12 +179,10 @@ describe("in a group chat", setUpTime, () => {
     await save(ada, { scope: "app", appId }, `App ${u}`);
     /** Keeps chat `chatId` as having worked on the App last, as Build it does. */
     const workedOn = async (chatId: string) => {
-      await keepMadeInChat(env, appKind, appId, ada.userId, {
+      await chatSession(env, {
         workspaceId: personalWorkspaceId(ada.userId),
         chatId: chatIdSchema.parse(chatId),
-        turnId: null,
-        callId: null,
-      });
+      }).keepMade(ada.userId, { kind: "app", id: appId }, "call-plan");
     };
     await post(messageFrom(ada.teams, { text: "Hi." }));
     const [direct] = await chatsOf(ada.userId);

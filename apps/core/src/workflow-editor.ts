@@ -1,5 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
+import type { Subject } from "@grasp-os/shared/subject";
 import {
   workflowDraftEditSchema,
   workflowStepEditSchema,
@@ -187,9 +188,12 @@ export const workflowDraft = async (
   return await shown(env, by, drafted.subject.id, revision, source);
 };
 
-/** How an edit is written: by a chat's agent, admitted, or a canvas step. */
+/**
+ * How an edit is written: by a chat's agent (`chat`, which names the turn
+ * and code step for the workflow it writes), admitted, or a canvas step.
+ */
 interface Edit {
-  chat?: ChatWriter;
+  chat?: (subject: Subject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
   step?: { kind: "change" | "insert"; pointer: string };
 }
@@ -218,11 +222,14 @@ const saveText = async (
   const source = await withCurrentFunctionNames(env, by, given);
   const after = await shown(env, by, input, revision + 1, source);
   const drafted = await workflowDrafted(env, by, input);
+  // The chat's agent's turn and code step, before `admit`, which stays
+  // the last check before the write.
+  const writer = await chat?.(drafted.subject);
   await admit?.();
   const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
-    ...(chat === undefined
+    ...(writer === undefined
       ? {
           detail: {
             problems: after.problems.length,
@@ -231,7 +238,7 @@ const saveText = async (
               : { step: step.kind, stepPointer: step.pointer }),
           },
         }
-      : { chat }),
+      : { chat: writer }),
   });
   return { shown: after, draft };
 };

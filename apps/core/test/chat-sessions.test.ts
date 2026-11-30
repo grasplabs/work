@@ -191,6 +191,7 @@ describe("a chat's ChatSession", () => {
         "run_sources",
         "sources",
         "tool_events",
+        "work",
       ],
       after: [],
     });

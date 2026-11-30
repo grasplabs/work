@@ -75,13 +75,7 @@ import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
-import {
-  changesAnything,
-  draftOf,
-  filesOf,
-  saveDraft,
-  turnSubjects,
-} from "./drafts.ts";
+import { changesAnything, draftOf, filesOf, saveDraft } from "./drafts.ts";
 import type { DraftState, DraftWriter } from "./drafts.ts";
 import { appPreview, chatSession } from "./durable-objects.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
@@ -1060,9 +1054,9 @@ export interface TurnCheck {
 }
 
 /**
- * Checks the drafts the chat's agent wrote this turn (drafts.ts,
- * `turnSubjects`) as the turn would answer (chat-harness.ts): each as
- * publishing checks it (`checkFiles`), so the agent fixes what fails in
+ * Checks the drafts the chat's agent wrote this turn (as the chat's work
+ * names them: chat-work.ts) as the turn would answer (chat-harness.ts):
+ * each as publishing checks it (`checkFiles`), so the agent fixes what fails in
  * the same turn rather than when a builder publishes. Nothing when the turn wrote
  * none, its person may no longer build them, or they are where they were
  * at the check `checked` names: an answer that wrote nothing since its
@@ -1080,7 +1074,7 @@ export const turnCheck = async (
   const chat = chatSession(env, scope);
   let shown = false;
   try {
-    const subjects = await turnSubjects(env, scope, turnId);
+    const subjects = await chat.turnWorked(scope.personId, turnId);
     const written = subjects.flatMap(({ kind, id }) =>
       kind === "app" ? [id] : []
     );
@@ -1090,12 +1084,25 @@ export const turnCheck = async (
       return undefined;
     }
     const by = await buildingAs(env, scope, person);
-    const drafts = await Promise.all(
+    const buildable = await Promise.all(
       written.toSorted().map(async (named) => {
-        const { id } = await appFor(env, by, named, "builder");
-        return { id, draft: await draftOf(env, appKind, id) };
+        try {
+          const { id } = await appFor(env, by, named, "builder");
+          return [{ id, draft: await draftOf(env, appKind, id) }];
+        } catch (error) {
+          // No longer theirs to build (removed, or their role gone): left
+          // out, and the turn's other Apps checked.
+          if (isExpectedError(error)) {
+            return [];
+          }
+          throw error;
+        }
       })
     );
+    const drafts = buildable.flat();
+    if (drafts.length === 0) {
+      return undefined;
+    }
     const at = JSON.stringify(
       drafts.map(({ id, draft }) => [id, draft.revision])
     );
@@ -1442,8 +1449,12 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     const { workspaceId, chatId, personId, runId } = this.ctx.props;
     const chat = chatSession(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
-    // never what the run's code says.
-    const run = await chat.codeRunOf(personId, runId);
+    // never what the run's code says. The chat keeps the App as its work
+    // as it answers (chat-work.ts).
+    const run = await chat.codeRunOf(personId, runId, {
+      kind: "app",
+      id: found.id,
+    });
     const { changed, revision } = await saveDraftChanges(
       env,
       { by, chat: { workspaceId, chatId, ...run } },

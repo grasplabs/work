@@ -189,18 +189,21 @@ describe("the agent building an independent workflow", () => {
       kind: "workflow",
       id: made.id,
     });
+    const written = checkpoints.filter(({ chatId }) => chatId === chat.chat.id);
+    // The chat lists it as its work, in that same code step.
+    const listed = await person.api.chats.worked(chat.chat.id);
     expect({
       worked: worked?.id,
       changed: draft.changed,
       versions: versions.length,
-      written: checkpoints
-        .filter(({ chatId }) => chatId === chat.chat.id)
-        .map(({ callId }) => ({ step: callId !== null })),
+      written: written.map(({ callId }) => ({ step: callId !== null })),
+      listed: listed.map(({ kind, id, callId }) => ({ kind, id, callId })),
     }).toStrictEqual({
       worked: chat.chat.id,
       changed: ["workflow.json"],
       versions: 1,
       written: [{ step: true }],
+      listed: [{ kind: "workflow", id: made.id, callId: written[0]?.callId }],
     });
     // What it changed, each the agent's, acting for the person.
     const events = await vi.waitFor(async () => {
@@ -414,13 +417,20 @@ describe("the agent building an independent workflow", () => {
     await chat.ask("Change their workflow");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      draft: unavailable,
-      write: unavailable,
-      define: unavailable,
-      startTest: unavailable,
-      testRun: unavailable,
-      requestTheirs: unavailable,
+    expect({
+      results: returned(result?.text),
+      // Refused before its turn and step are asked: not the chat's work.
+      worked: await builder.api.chats.worked(chat.chat.id),
+    }).toStrictEqual({
+      results: {
+        draft: unavailable,
+        write: unavailable,
+        define: unavailable,
+        startTest: unavailable,
+        testRun: unavailable,
+        requestTheirs: unavailable,
+      },
+      worked: [],
     });
   });
 

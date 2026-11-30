@@ -4,9 +4,8 @@ import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
 import { installShippedSkills } from "../src/brain-skills.ts";
-import { keepMadeInChat } from "../src/drafts.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import { chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -47,19 +46,17 @@ const saveFile = async (
 /**
  * Keeps chat `chatId` of workspace `workspaceId`, `personId`'s, as having
  * worked on App `id` last, as Build it does for what it made there
- * (`keepMadeInChat`): the chat's work, as its turns read it (`chatWork`).
+ * (`ChatSession.keepMade`): the chat's work, as its turns read it.
  */
 const workedOn = async (
   { workspaceId, chatId }: { workspaceId: WorkspaceId; chatId: string },
   personId: string,
-  { id }: { kind: "app"; id: string }
+  subject: { kind: "app"; id: string }
 ) => {
-  await keepMadeInChat(env, appKind, id, personId, {
+  await chatSession(env, {
     workspaceId,
     chatId: chatIdSchema.parse(chatId),
-    turnId: null,
-    callId: null,
-  });
+  }).keepMade(personId, subject, "call-plan");
 };
 
 describe("a chat's instructions", setUpTime, () => {

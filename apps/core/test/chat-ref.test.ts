@@ -10,12 +10,16 @@ import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
 import type { chatsWorkedOn } from "../src/drafts.ts";
-import { chatWork, turnSubjects } from "../src/drafts.ts";
-import type { chatSession } from "../src/durable-objects.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
-import { codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
+import {
+  codeStep,
+  model,
+  personalChatsOf,
+  says,
+  testRunOpening,
+} from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -125,16 +129,19 @@ const heldStart = (
     Date.now() + 86_400_000
   );
 
-/** A checkpoint of `subjectId`'s draft its agent wrote in chat `chat`. */
-const checkpoint = (chat: ChatRef, personId: string, subjectId: string) =>
-  env.DB.prepare(
-    `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, content_hash, person_id, workspace_id, chat_id, turn_id, call_id, created_at)
-     VALUES ('app', ?, 1, 1, 'hash', ?, ?, ?, 'turn-1', 'call-1', ?)`
-  ).bind(subjectId, personId, chat.workspaceId, chat.chatId, Date.now());
+/**
+ * Keeps App `subjectId` as chat `chat`'s work, as its agent's write in its
+ * turn `turn-1` does (`codeRunOf`).
+ */
+const keptWork = async (chat: ChatRef, personId: string, subjectId: string) => {
+  const object = chatSession(env, chat);
+  const run = await object.openCodeRun(personId, "turn-1", testRunOpening);
+  await object.codeRunOf(personId, run, { kind: "app", id: subjectId });
+};
 
-/** What chat `chat` worked on, by subject ID (`chatWork`). */
-const workOf = async (chat: ChatRef): Promise<string[]> => {
-  const work = await chatWork(env, chat);
+/** What chat `chat` of `personId`'s worked on, by subject ID. */
+const workOf = async (chat: ChatRef, personId: string): Promise<string[]> => {
+  const work = await chatSession(env, chat).worked(personId);
   return work.map(({ id }) => id);
 };
 
@@ -267,8 +274,6 @@ describe("a chat outside its Workspace object", () => {
     }
     expectTypeOf<ChatId>().not.toExtend<ChatRef>();
     expectTypeOf<Halves>().not.toExtend<ChatRef>();
-    expectTypeOf<string>().not.toExtend<Parameters<typeof chatWork>[1]>();
-    expectTypeOf<string>().not.toExtend<Parameters<typeof turnSubjects>[1]>();
     expectTypeOf<ChatId>().not.toExtend<Parameters<typeof chatRequests>[2]>();
     expectTypeOf<ChatId>().not.toExtend<Parameters<typeof decideInChat>[2]>();
     expectTypeOf<Halves>().not.toExtend<Parameters<typeof keepAudience>[1]>();
@@ -296,17 +301,19 @@ describe("a chat outside its Workspace object", () => {
     const since = Date.now() - 1000;
     const annsApp = `anns-${crypto.randomUUID()}`;
     const bensApp = `bens-${crypto.randomUUID()}`;
-    await env.DB.batch([
-      checkpoint(anns, ann.userId, annsApp),
-      checkpoint(bens, ben.userId, bensApp),
-      chatPermission({ chat: anns, by: ann.userId, status: "revoked" }),
-    ]);
+    await keptWork(anns, ann.userId, annsApp);
+    await keptWork(bens, ben.userId, bensApp);
+    await chatPermission({
+      chat: anns,
+      by: ann.userId,
+      status: "revoked",
+    }).run();
 
     expect({
-      annsWork: await workOf(anns),
-      bensWork: await workOf(bens),
-      annsTurn: await turnSubjects(env, anns, "turn-1"),
-      bensTurn: await turnSubjects(env, bens, "turn-1"),
+      annsWork: await workOf(anns, ann.userId),
+      bensWork: await workOf(bens, ben.userId),
+      annsTurn: await chatSession(env, anns).turnWorked(ann.userId, "turn-1"),
+      bensTurn: await chatSession(env, bens).turnWorked(ben.userId, "turn-1"),
       annsRunsEnd: await revokedSince(
         env,
         { agentId: chatAgentId, ...anns },
@@ -424,8 +431,8 @@ describe("a chat outside its Workspace object", () => {
       chatPermission({ chat: anns, by: ann.userId, status: "active" }),
       chatPermission({ chat: anns, by: ann.userId, status: "requested" }),
       heldStart(anns, ann.userId, workflow),
-      checkpoint(anns, ann.userId, annsApp),
     ]);
+    await keptWork(anns, ann.userId, annsApp);
     await keepAudience(env, anns, ann.userId, {
       members: ["ann-colleague"],
       outsiders: false,
@@ -447,7 +454,7 @@ describe("a chat outside its Workspace object", () => {
         granted: await statusesIn(anns.chatId, ann.userId),
         held: held.results,
         audience: audience.results,
-        work: await workOf(anns),
+        work: await workOf(anns, ann.userId),
       };
     };
     const before = await annsRows();

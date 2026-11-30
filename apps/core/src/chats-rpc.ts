@@ -82,8 +82,8 @@ import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
-import { chatWork, chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
-import { chatSession, workspace } from "./durable-objects.ts";
+import { chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
+import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
@@ -337,21 +337,38 @@ const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
 };
 
 /**
- * Keeps what Build it made, `subject`, as the chat's work (`keep`: an
- * App's drafts.ts `keepMadeInChat`, a workflow's object-drafts.ts
- * `keepMadeInObject`): where it was made, so the chat lists it at once. A
- * failure is logged for Grasp and never fails the build, which made it
- * all the same; the chat's agent's first write keeps it as the chat's
- * work then.
+ * Keeps what Build it made, `subject`, as the chat's work: in the chat's
+ * own object (`ChatSession.keepMade`), so the chat lists it at once, and
+ * as made there (`keep`: an App's drafts.ts `keepMadeInChat`, a
+ * workflow's object-drafts.ts `keepMadeInObject`), so its page finds the
+ * chat. Each apart, so one failing leaves the other; the chat's is made
+ * again should a restart break it (`callObject`). A failure is logged for
+ * Grasp and never fails the build, which made it all the same; the
+ * chat's agent's first write keeps it as the chat's work then.
  */
 const keptInChat = async (
+  env: Env,
+  {
+    chat,
+    personId,
+    callId,
+  }: { chat: ChatRef; personId: string; callId: string },
   subject: Subject,
   keep: () => Promise<void>
 ): Promise<void> => {
-  try {
-    await keep();
-  } catch (error) {
-    log.error("chat.made_unkept", { ...subject, ...errorFields(error) });
+  const kept = await Promise.allSettled([
+    callObject(async () => {
+      await chatSession(env, chat).keepMade(personId, subject, callId);
+    }),
+    keep(),
+  ]);
+  for (const outcome of kept) {
+    if (outcome.status === "rejected") {
+      log.error("chat.made_unkept", {
+        ...subject,
+        ...errorFields(outcome.reason),
+      });
+    }
   }
 };
 
@@ -862,7 +879,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * `createWorkflowResource`, in the project the chat was started with),
    * then asks the chat's agent to build them, in the person's words, about
    * the App (or the workflow, without one), told what was made. Each is
-   * kept as the chat's work the moment it is made (`keepMadeInChat`), so
+   * kept as the chat's work the moment it is made (`keptInChat`), so
    * its page finds this chat (`forSubject`) whatever happens next. A plan
    * whose connections aren't all there yet makes nothing and stays to
    * build once they are: nothing is promised and then left out. What the
@@ -895,6 +912,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const appPart = plan.parts.find(({ kind }) => kind === "app");
       const workflowPart = plan.parts.find(({ kind }) => kind === "workflow");
       const made: ChatBuilt = {};
+      // Where what it makes is kept as the chat's work (`keptInChat`).
+      const madeIn = { chat, personId: person.userId, callId };
       let failure: unknown;
       try {
         // No App or workflow made for a chat whose paused agent couldn't
@@ -922,19 +941,24 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               const { app } = started;
               // Known as made at once: a filing that fails leaves it made.
               made.app = { id: app.id, name: app.name };
-              await keptInChat({ kind: "app", id: app.id }, async () => {
-                await keepMadeInChat(
-                  this.#env,
-                  appKind,
-                  app.id,
-                  person.userId,
-                  {
-                    ...chat,
-                    turnId: null,
-                    callId,
-                  }
-                );
-              });
+              await keptInChat(
+                this.#env,
+                madeIn,
+                { kind: "app", id: app.id },
+                async () => {
+                  await keepMadeInChat(
+                    this.#env,
+                    appKind,
+                    app.id,
+                    person.userId,
+                    {
+                      ...chat,
+                      turnId: null,
+                      callId,
+                    }
+                  );
+                }
+              );
               return app;
             },
             ({ id: appId }) => appId
@@ -958,6 +982,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               );
               made.workflow = { id: workflow.id, name: workflowPart.name };
               await keptInChat(
+                this.#env,
+                madeIn,
                 { kind: "workflow", id: workflow.id },
                 async () => {
                   const drafted = await objectDrafted(
@@ -1442,7 +1468,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await chatWork(this.#env, await this.#ownChat(userId, chatId))
+        await chatSession(
+          this.#env,
+          await this.#ownChat(userId, chatId)
+        ).worked(userId)
     );
   }
 

@@ -541,9 +541,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     expect({
       tool: [tool?.isError, tool?.text.includes(refused)],
       code: returned(code?.text),
+      // Refused before its turn and step are asked: not the chat's work.
+      worked: await stranger.api.chats.worked(chat.chat.id),
     }).toStrictEqual({
       tool: [true, true],
       code: { write: refused },
+      worked: [],
     });
   });
 
