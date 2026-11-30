@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
-import { act, gridRow, openAdmin, settle, until } from "../../test/app.tsx";
+import {
+  act,
+  FailedError,
+  gridRow,
+  openAdmin,
+  settle,
+  until,
+} from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import type { LiveStatus } from "../clients/grid.ts";
 import type { OffboardedClient } from "../hosting/offboarding.ts";
@@ -760,5 +767,64 @@ describe("a long list of changes in the confirmation", () => {
       sixth: words.includes("change 6"),
       more: words.includes("and 7 moreSee everything in 39.01.10"),
     }).toStrictEqual({ fifth: true, sixth: false, more: true });
+  });
+});
+
+describe("reading what a change to Stable does", () => {
+  it("says a failed read with Try again, and reads afresh on each opening, never offering the change on an earlier reading", async () => {
+    let reads = 0;
+    // The first read fails; the next ones answer, each a release later.
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchChannels: [stable],
+      previewChangeFn: () => {
+        reads += 1;
+        if (reads === 1) {
+          throw new FailedError();
+        }
+        return { ...stableMove, fromReleaseId: `39.01.0${String(reads)}` };
+      },
+      promoteReleaseFn: { done: true, refused: null },
+    });
+    const panel = () =>
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    await press(panel, "Promote");
+    await until(() =>
+      (dialog()?.textContent ?? "").includes("couldn’t be read")
+    );
+    const failedWords = dialog()?.textContent ?? "";
+    const offeredWhileFailed = buttonIn(
+      dialog() ?? document,
+      "Go ahead"
+    )?.disabled;
+    await press(() => dialog() ?? document, "Try again");
+    await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+    const second = dialog()?.textContent ?? "";
+    await press(() => dialog() ?? document, "Cancel");
+    // Opened again: a new reading, not the last one's.
+    await press(panel, "Promote");
+    const reopened = dialog()?.textContent ?? "";
+    await until(() =>
+      (dialog()?.textContent ?? "").includes("from 39.01.03 to")
+    );
+
+    expect({
+      failed: failedWords.includes(
+        "Reading it failed just now. Nothing has changed."
+      ),
+      offeredWhileFailed,
+      second: second.includes("Move Stable from 39.01.02 to 39.01.10?"),
+      reopenedStale: reopened.includes("39.01.02"),
+      reads,
+    }).toStrictEqual({
+      failed: true,
+      offeredWhileFailed: true,
+      second: true,
+      reopenedStale: false,
+      reads: 3,
+    });
   });
 });

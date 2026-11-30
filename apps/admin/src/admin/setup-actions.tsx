@@ -123,7 +123,11 @@ export const PinRelease = ({
   // Made only from the channel and pin shown: one changed since is refused.
   const pinNow = (
     releaseId: string | null,
-    shown: { fromChannel: Channel; fromPinnedReleaseId: string | null }
+    shown: {
+      fromChannel: Channel;
+      fromPinnedReleaseId: string | null;
+      fromRunningReleaseId?: string | null;
+    }
   ) => {
     void run(
       async () =>
@@ -159,6 +163,8 @@ export const PinRelease = ({
             pinNow(preview.change.releaseId, {
               fromChannel: preview.channel,
               fromPinnedReleaseId: preview.pinnedReleaseId,
+              // What "What's in it" was compared with: one since is refused.
+              fromRunningReleaseId: preview.fromReleaseId,
             });
           }
         }}
@@ -229,7 +235,11 @@ export const ChannelChange = ({
   // Made only from the channel and pin shown: one changed since is refused.
   const move = (
     next: Channel,
-    shown: { fromChannel: Channel; fromPinnedReleaseId: string | null }
+    shown: {
+      fromChannel: Channel;
+      fromPinnedReleaseId: string | null;
+      fromRunningReleaseId?: string | null;
+    }
   ) => {
     void run(
       async () =>
@@ -271,6 +281,8 @@ export const ChannelChange = ({
             move(preview.change.channel, {
               fromChannel: preview.channel,
               fromPinnedReleaseId: preview.pinnedReleaseId,
+              // What "What's in it" was compared with: one since is refused.
+              fromRunningReleaseId: preview.fromReleaseId,
             });
           }
         }}

@@ -65,6 +65,8 @@ export interface AlertCard {
   link: string | null;
   /** A failure, its recovery, a change staff made to Stable, or a sample. */
   tone: "failure" | "recovery" | "change" | "test";
+  /** How many more of its kind wait beyond its items, told by count (mail's bounded list); 0 for none. */
+  more: number;
 }
 
 /**
@@ -270,6 +272,13 @@ const deployWhy = (code: string): string =>
 /** What happens next, when nobody needs to act. */
 const nothingToDo = "Nobody needs to do anything.";
 
+/**
+ * What to do about a change to Stable nobody meant, one sentence for every
+ * kind of it, so changes told together share it once, however many.
+ */
+const stableUndo =
+  "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, change it back (Stable on the Platform page, an organization on its Setup page) and check who can sign in to the admin.";
+
 /** One alert's parts, before alerts of a kind are put together. */
 interface Parts {
   /** What happened, said of one, and of several. */
@@ -301,9 +310,7 @@ const stableChangeParts = (
       what,
       about: change.releaseId,
       line: say`${by} moved ${stable}${from} to ${change.releaseId} at ${when}. Its organizations take it a few at a time.`,
-      next: [
-        `Nobody needs to do anything if this was planned. If nobody at Grasp meant to, set ${stable} back on the Platform page and check who can sign in to the admin.`,
-      ],
+      next: [stableUndo],
       fields: [stageField(stage)],
     };
   }
@@ -312,7 +319,7 @@ const stableChangeParts = (
     { name: "Organization ID", value: change.clientId, code: true },
     stageField(stage),
   ];
-  const undo = `Nobody needs to do anything if this was planned. If nobody at Grasp meant to, change it back on ${name}'s Setup page and check who can sign in to the admin.`;
+  const undo = stableUndo;
   if (change.action === "client.pin") {
     const line =
       change.releaseId === null
@@ -536,6 +543,7 @@ export const cardOf = (
     ),
     link: facts.link,
     tone,
+    more: 0,
   };
 };
 
@@ -559,6 +567,11 @@ const mailOf = (
     text: [
       ...(test ? [testLine] : []),
       card.items.map(({ line }) => utcText(line)).join("\n"),
+      ...(card.more === 0
+        ? []
+        : [
+            `And ${card.more} more: every one is in Recent changes on the Platform page, and in the audit log.`,
+          ]),
       card.next.map(utcText).join(" "),
       card.fields.map(({ name, value }) => `${name}: ${value}`).join("\n"),
     ].join("\n\n"),
@@ -568,9 +581,10 @@ const mailOf = (
 /** The message of `alerts`, one or more of a kind about the same page, told together. */
 export const messageOf = (
   env: Env,
-  alerts: readonly [AlertFacts, ...AlertFacts[]]
+  alerts: readonly [AlertFacts, ...AlertFacts[]],
+  more = 0
 ): AlertMessage => {
-  const card = cardOf(alerts);
+  const card = { ...cardOf(alerts), more };
   return { ...mailOf(env, card), link: card.link, cards: [card] };
 };
 

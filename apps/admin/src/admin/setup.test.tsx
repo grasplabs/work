@@ -274,6 +274,7 @@ describe("a change to an organization on Stable", () => {
           releaseId: "26.11.38",
           fromChannel: "stable",
           fromPinnedReleaseId: null,
+          fromRunningReleaseId: "26.11.40",
         },
       ],
     });
@@ -330,6 +331,7 @@ describe("a change to an organization on Stable", () => {
           channel: "beta",
           fromChannel: "stable",
           fromPinnedReleaseId: null,
+          fromRunningReleaseId: "26.11.40",
         },
       ],
     });

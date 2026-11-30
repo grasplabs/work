@@ -415,6 +415,35 @@ const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
   return [...groups.values()];
 };
 
+/** The most changes to Stable one message lists. */
+export const noticesPerMessage = 10;
+
+/**
+ * `groups` as the messages channel `channel` gets, each with how many of
+ * its changes it lists: changes to Stable at most `noticesPerMessage` to
+ * a message, so none outgrows what a channel takes. Discord gets as many
+ * such messages as it takes; mail one, listing the first and counting the
+ * rest. Every other kind as it was grouped, all listed.
+ */
+const boundedOf = (
+  groups: readonly Delivery[][],
+  channel: AlertChannel
+): [Delivery[], number][] =>
+  groups.flatMap((group): [Delivery[], number][] => {
+    if (group[0]?.facts?.event.kind !== "stable_change") {
+      return [[group, group.length]];
+    }
+    if (channel === "mail") {
+      return [[group, Math.min(group.length, noticesPerMessage)]];
+    }
+    const parts: [Delivery[], number][] = [];
+    for (let at = 0; at < group.length; at += noticesPerMessage) {
+      const part = group.slice(at, at + noticesPerMessage);
+      parts.push([part, part.length]);
+    }
+    return parts;
+  });
+
 /**
  * Tells `group` to channel `channel` (`send`) in one message. A
  * failure's channel is saved as told before the send, so a recovery
@@ -428,7 +457,8 @@ const tellGroup = async (
   db: AdminDatabase,
   channel: AlertChannel,
   send: AlertSender,
-  group: readonly Delivery[]
+  group: readonly Delivery[],
+  shown = group.length
 ): Promise<void> => {
   const sending: Delivery[] = [];
   const facts: AlertFacts[] = [];
@@ -448,11 +478,13 @@ const tellGroup = async (
       facts.push(delivery.facts);
     }
   }
-  const [first, ...rest] = facts;
+  const [first, ...rest] = facts.slice(0, shown);
   if (first === undefined) {
     return;
   }
-  const refused = await send(messageOf(env, [first, ...rest]));
+  const refused = await send(
+    messageOf(env, [first, ...rest], facts.length - 1 - rest.length)
+  );
   if (refused === null) {
     return;
   }
@@ -602,10 +634,10 @@ export const deliverAlerts = async (
           }
           continue;
         }
-        for (const group of groupsOf(due)) {
+        for (const [group, shown] of boundedOf(groupsOf(due), channel)) {
           try {
             // oxlint-disable-next-line no-await-in-loop -- one message at a time
-            await tellGroup(env, db, channel, send, group);
+            await tellGroup(env, db, channel, send, group, shown);
           } catch (error) {
             for (const delivery of group) {
               delivery.changed = true;

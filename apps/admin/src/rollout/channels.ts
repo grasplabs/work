@@ -51,7 +51,7 @@ import { previousChannel, promotionRefusal } from "./desired.ts";
 import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
 import { liveRolloutStatuses } from "./plan.ts";
-import { channelReleases } from "./targets.ts";
+import { channelReleases, runningSql } from "./targets.ts";
 
 /** The audit action every change of a channel's release is recorded as. */
 const promoteAction = "channel.promote";
@@ -608,6 +608,12 @@ const changeClient = async (
 const shownSchema = {
   fromChannel: z.enum(channelIds),
   fromPinnedReleaseId: releaseIdSchema.nullable(),
+  /**
+   * The release it ran, when the confirmation showed what the change does
+   * compared with it (src/admin/change-dialog.tsx); left out where nothing
+   * was shown of it.
+   */
+  fromRunningReleaseId: releaseIdSchema.nullable().optional(),
 };
 
 /** Moving a client to a channel, from the channel and pin the page showed. */
@@ -621,12 +627,18 @@ export type ChannelInput = z.infer<typeof channelSchema>;
 /** Whether client `clientId` is still as the page showed it: `shown`'s channel and pin. */
 const asShown = (
   clientId: string,
-  shown: Pick<ChannelInput, "fromChannel" | "fromPinnedReleaseId">
+  shown: Pick<
+    ChannelInput,
+    "fromChannel" | "fromPinnedReleaseId" | "fromRunningReleaseId"
+  >
 ): SQL | undefined =>
   and(
     eq(clients.id, clientId),
     eq(clients.channel, shown.fromChannel),
-    sql`${clients.pinnedReleaseId} IS ${shown.fromPinnedReleaseId}`
+    sql`${clients.pinnedReleaseId} IS ${shown.fromPinnedReleaseId}`,
+    shown.fromRunningReleaseId === undefined
+      ? undefined
+      : sql`${runningSql} IS ${shown.fromRunningReleaseId}`
   );
 
 /**
@@ -662,8 +674,8 @@ export const setClientChannel = async (
   input: ChannelInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, channel, fromChannel, fromPinnedReleaseId } =
-    channelSchema.parse(input);
+  const { clientId, channel, ...shown } = channelSchema.parse(input);
+  const { fromChannel } = shown;
   const changed =
     fromChannel !== channel &&
     (await changeClient(
@@ -672,7 +684,7 @@ export const setClientChannel = async (
       db
         .update(clients)
         .set({ channel, updatedAt: new Date() })
-        .where(asShown(clientId, { fromChannel, fromPinnedReleaseId })),
+        .where(asShown(clientId, shown)),
       {
         action: "client.channel",
         clientId,
@@ -714,8 +726,8 @@ export const pinClient = async (
   input: PinInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId, fromChannel, fromPinnedReleaseId } =
-    pinSchema.parse(input);
+  const { clientId, releaseId, ...shown } = pinSchema.parse(input);
+  const { fromChannel, fromPinnedReleaseId } = shown;
   if (releaseId !== null) {
     await assertDeployable(db, releaseId);
   }
@@ -728,7 +740,7 @@ export const pinClient = async (
       db
         .update(clients)
         .set({ pinnedReleaseId: releaseId, updatedAt: new Date() })
-        .where(asShown(clientId, { fromChannel, fromPinnedReleaseId })),
+        .where(asShown(clientId, shown)),
       {
         ...(releaseId === null
           ? { action: "client.unpin" }

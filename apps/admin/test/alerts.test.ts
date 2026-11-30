@@ -145,6 +145,19 @@ const deployEnded = async (
   await recordEnd(db, { clientId, runId, releaseId }, error);
 };
 
+/** The characters of `embed` Discord counts toward its limits. */
+const weight = (embed: DiscordEmbed) =>
+  embed.title.length +
+  embed.description.length +
+  embed.fields.reduce(
+    (total, { name, value }) => total + name.length + value.length,
+    0
+  );
+
+/** How many lines of `text` tell a change ann@grasp.test made. */
+const annLines = (text: string) =>
+  text.split("\n").filter((line) => line.startsWith("ann@")).length;
+
 /** Change `n` to Stable: Stable moved to 26.11.(n + 1) by ann@grasp.test. */
 const change = (n: number) => ({
   kind: "stable_change" as const,
@@ -1319,6 +1332,82 @@ CREATE TABLE t (id TEXT);`,
     expect({ beforeADay, afterADay }).toStrictEqual({
       beforeADay: [{ pending: '["discord"]' }],
       afterADay: [],
+    });
+  });
+
+  it("tells fifty changes to Stable waiting together in messages Discord takes, ten to a message and one instruction each, and in one mail listing ten and counting the rest, dropping none", async () => {
+    const mail = mailbox();
+    await withWebhook();
+    const at = new Date(Date.UTC(2026, 10, 30, 9, 0));
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      key: `stable:many-${String(index)}`,
+      failing: true,
+      event: JSON.stringify({
+        kind: "stable_change",
+        changeId: `many-${String(index)}`,
+        change: {
+          action: "client.pin",
+          clientId: `organization-with-a-long-name-${String(index).padStart(3, "0")}`,
+          fromReleaseId: null,
+          releaseId: "26.11.40",
+        },
+        by: "ann@grasp.test",
+      }),
+      changedAt: at,
+      pending: JSON.stringify(["mail", "discord"]),
+      attempts: 0,
+      told: "[]",
+    }));
+    // Ten rows a statement: D1 takes so many values at once.
+    for (let at10 = 0; at10 < rows.length; at10 += 10) {
+      // oxlint-disable-next-line no-await-in-loop -- one statement at a time
+      await db.insert(alerts).values(rows.slice(at10, at10 + 10));
+    }
+
+    await deliverAlerts(mail.env, at);
+    const embeds = discord.posts.flatMap(({ embeds: each }) => each ?? []);
+    const left = await db.select({ key: alerts.key }).from(alerts);
+    const [sent] = mail.sent;
+
+    expect({
+      // Discord's own limits (src/alerts/discord.ts, `limits`).
+      withinEmbeds: embeds.every(
+        (embed) =>
+          embed.title.length <= 256 &&
+          embed.description.length <= 4096 &&
+          weight(embed) <= 6000
+      ),
+      withinPosts: discord.posts.every(
+        ({ embeds: each = [] }) =>
+          each.length <= 10 &&
+          each.reduce((total, embed) => total + weight(embed), 0) <= 6000
+      ),
+      perMessage: discord.posts.map(({ embeds: each = [] }) =>
+        each.reduce(
+          (total, embed) => total + annLines(shown(embed.description)),
+          0
+        )
+      ),
+      instructionOnce: embeds.every(
+        (embed) =>
+          shown(embed.description).split("Nobody needs to do anything")
+            .length === 2
+      ),
+      mails: mail.sent.length,
+      mailLines: annLines(sent?.text ?? ""),
+      mailMore: (sent?.text ?? "").includes(
+        "And 40 more: every one is in Recent changes on the Platform page, and in the audit log."
+      ),
+      left,
+    }).toStrictEqual({
+      withinEmbeds: true,
+      withinPosts: true,
+      perMessage: [10, 10, 10, 10, 10],
+      instructionOnce: true,
+      mails: 1,
+      mailLines: 10,
+      mailMore: true,
+      left: [],
     });
   });
 });

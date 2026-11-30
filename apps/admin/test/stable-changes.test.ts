@@ -11,6 +11,7 @@ import {
   auditEvents,
   channels,
   clients,
+  clientWorkers,
   releases,
   rollouts,
 } from "../src/db/schema.ts";
@@ -493,7 +494,7 @@ describe("changes to Stable, by one staff member", () => {
     ).toStrictEqual([
       {
         subject: `Stable changed: ${next}`,
-        text: `${staff.email} moved Stable from ${first} to ${next} at ${time}. Its organizations take it a few at a time.\n\nNobody needs to do anything if this was planned. If nobody at Grasp meant to, set Stable back on the Platform page and check who can sign in to the admin.\n\nStage: production`,
+        text: `${staff.email} moved Stable from ${first} to ${next} at ${time}. Its organizations take it a few at a time.\n\nNobody needs to do anything if this was planned. If nobody at Grasp meant to, change it back (Stable on the Platform page, an organization on its Setup page) and check who can sign in to the admin.\n\nStage: production`,
       },
     ]);
   });
@@ -576,6 +577,57 @@ describe("changes to Stable, by one staff member", () => {
       refusals: ["client_changed", "client_changed"],
       unpinned: { channel: "stable", pinned: null },
       repinned: { channel: "stable", pinned: second },
+    });
+  });
+
+  it("makes a confirmed pin only while the organization still runs the release its dialog compared the change with", async () => {
+    const first = await onBeta("feat(chat): first");
+    const second = await onBeta("feat(chat): second", first);
+    await moveStable(second);
+    const deployed = await organizationOn("stable");
+    const runs = async (releaseId: string) => {
+      await db
+        .insert(clientWorkers)
+        .values(
+          (["core", "connect"] as const).map((worker) => ({
+            clientId: deployed,
+            worker,
+            scriptName: `${deployed}-${worker}`,
+            releaseId,
+          }))
+        )
+        .onConflictDoUpdate({
+          target: [clientWorkers.clientId, clientWorkers.worker],
+          set: { releaseId },
+        });
+    };
+    await runs(first);
+    const preview = await previewChange(db, {
+      action: "client.pin",
+      clientId: deployed,
+      releaseId: first,
+    });
+    // Its deploy of `second` lands while the dialog is open.
+    await runs(second);
+
+    const refused = await refusalOf(
+      pinClient(env, staff, {
+        clientId: deployed,
+        releaseId: first,
+        fromChannel: "stable",
+        fromPinnedReleaseId: null,
+        fromRunningReleaseId: preview.fromReleaseId,
+      })
+    );
+
+    expect({
+      shown: preview.fromReleaseId,
+      refused,
+      pinned: await organization(deployed),
+    }).toStrictEqual({
+      shown: first,
+      refused: "client_changed",
+      pinned: { channel: "stable", pinned: null },
     });
   });
 });

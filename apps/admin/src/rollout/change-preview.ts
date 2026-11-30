@@ -12,14 +12,14 @@ import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
-import { auditEvents, clients, clientWorkers, rollouts } from "../db/schema.ts";
+import { auditEvents, clients, rollouts } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { ReleaseChanges } from "../releases/queries.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
 import { channelsOfReleases } from "./channels.ts";
 import { RolloutError } from "./errors.ts";
-import { channelReleases } from "./targets.ts";
+import { channelReleases, runningSql } from "./targets.ts";
 
 /** How recently a release reached Beta for staff to be told before it goes to Stable. */
 export const freshOnBetaMs = 24 * 60 * 60 * 1000;
@@ -156,17 +156,20 @@ const followingOf = async (
   return row?.following ?? 0;
 };
 
-/** The release organization `clientId` runs now, when its Workers agree on one; null otherwise. */
+/**
+ * The release organization `clientId` runs now, when its Workers agree on
+ * one; null otherwise (`runningSql`, as a change made from it checks).
+ */
 const runningOf = async (
   db: AdminDatabase,
   clientId: string
 ): Promise<string | null> => {
-  const workers = await db
-    .selectDistinct({ releaseId: clientWorkers.releaseId })
-    .from(clientWorkers)
-    .where(eq(clientWorkers.clientId, clientId));
-  const [only] = workers;
-  return workers.length === 1 ? (only?.releaseId ?? null) : null;
+  const row = await db
+    .select({ running: runningSql })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  return row?.running ?? null;
 };
 
 /** Who `change` reaches and what it gives them, before the release's facts are read. */

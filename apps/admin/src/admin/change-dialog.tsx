@@ -214,22 +214,35 @@ export const ChangeDialog = ({
   onConfirm: (preview: ChangePreview) => void;
   onClose: () => void;
 }) => {
-  // What the open change does, once read, by the change's text (a page
-  // may build the same change anew each render): null while it's read, or
-  // when the organization is gone.
+  // The change's text: a page may build the same change anew each render.
   const asked = change === null ? null : JSON.stringify(change);
+  // Each opening, and each Try again, reads afresh: what was read belongs
+  // to the reading it came from, never shown, nor confirmed, in a later one.
+  const [opening, setOpening] = useState({ asked, id: 0 });
+  if (opening.asked !== asked) {
+    setOpening({ asked, id: opening.id + 1 });
+  }
+  const [attempt, setAttempt] = useState(0);
+  const reading = `${String(opening.id)}:${String(attempt)}`;
   const [read, setRead] = useState<{
-    asked: string;
+    reading: string;
+    outcome: "read" | "failed";
     preview: ChangePreview | null;
   } | null>(null);
   useEffect(() => {
     let current = true;
     const readIt = async (text: string) => {
-      const preview = await previewChangeFn({
-        data: changeSchema.parse(JSON.parse(text)),
-      });
-      if (current) {
-        setRead({ asked: text, preview });
+      try {
+        const preview = await previewChangeFn({
+          data: changeSchema.parse(JSON.parse(text)),
+        });
+        if (current) {
+          setRead({ reading, outcome: "read", preview });
+        }
+      } catch {
+        if (current) {
+          setRead({ reading, outcome: "failed", preview: null });
+        }
       }
     };
     if (asked !== null) {
@@ -238,12 +251,15 @@ export const ChangeDialog = ({
     return () => {
       current = false;
     };
-  }, [asked]);
-  const loaded = read !== null && read.asked === asked;
-  const preview = loaded ? read.preview : null;
+  }, [asked, reading]);
+  const settled = read !== null && read.reading === reading ? read : null;
+  const preview = settled?.preview ?? null;
+  const failed = settled?.outcome === "failed";
   const words = preview === null ? null : changeWords(preview);
   let title = words?.title ?? "Reading what it changes…";
-  if (loaded && preview === null) {
+  if (failed) {
+    title = "What it changes couldn’t be read";
+  } else if (settled !== null && preview === null) {
     title = "There’s no such organization any more.";
   }
   return (
@@ -260,6 +276,24 @@ export const ChangeDialog = ({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         {preview === null ? null : <PreviewBody preview={preview} />}
+        {failed ? (
+          <DialogBody>
+            <Text size="sm">
+              Reading it failed just now. Nothing has changed.
+            </Text>
+            <div>
+              <Button
+                onClick={() => {
+                  setAttempt(attempt + 1);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                Try again
+              </Button>
+            </div>
+          </DialogBody>
+        ) : null}
         <DialogFooter>
           <DialogClose>Cancel</DialogClose>
           <Button
