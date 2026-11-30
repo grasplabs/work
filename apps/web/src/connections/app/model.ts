@@ -27,7 +27,8 @@ export interface AppTool {
   /**
    * Its group's name, in the page's language: what it acts on, in the plural ("Contacts"), or the
    * part of a suite it belongs to, as the host names it ("Excel", "To Do"). Without it the group is
-   * read from the id's part before a dot ("todo.lists"), else from the name (tools.ts).
+   * read from the id's part before its first dot ("users.messages.list"), else from the name
+   * (tools.ts).
    */
   group?: string;
 }

@@ -2312,9 +2312,9 @@ export const stephenCases: readonly StephenCase[] = [
  * moves an event, drafts a reply or writes a spreadsheet's rows.
  */
 export const notOnGoogle: Readonly<Record<string, string>> = {
-  C5: "moves an event: no calendar.update",
-  O1: "drafts a reply: no mail.createReplyDraft",
-  P3: "drafts a reply: no mail.createReplyDraft",
+  C5: "moves an event: nothing like users.events.update",
+  O1: "drafts a reply: nothing like users.messages.createReply.create",
+  P3: "drafts a reply: nothing like users.messages.createReply.create",
   X2: "adds a register row: no sheet writes",
   P5: "adds a register row: no sheet writes",
   X3: "changes a register row: no sheet writes",

@@ -37,7 +37,9 @@ const login = "https://login.microsoftonline.com";
  *   tool rules read a Graph draft as reaching whom it is addressed to
  *   (mail.ts), so its class is this one.
  * - Read others' words: the person's own Teams chats, and the transcripts
- *   of the meetings they were in, found through their calendar.
+ *   of the meetings they were in, found through their calendar as Read
+ *   company reads it (`users.calendarView.list`): Read own's calendar view
+ *   gives only free time.
  *
  * A shared mailbox's rights come with pointing Stephen at one: reading and
  * sorting it, and sending from it only with Reach others on too.

@@ -179,18 +179,25 @@ From the JSON, Grasp generates the TypeScript that runs, which reads like an App
 
 ```text
 export default defineWorkflow({
-  args: v.object({ email: v.string(), total: v.number() }),
+  args: v.object({ mailbox: v.string(), email: v.string(), total: v.number() }),
   returns: v.object({ sent: v.boolean() }),
-  permissions: { connections: { mail: { send: "mail.send" } } },
+  permissions: { connections: { mail: { send: "users.sendMail.create" } } },
   handler: async (ctx, args) => {
     if (args.total > 1000) {
       throw new AppError("billing.too_large", "The invoice is over the limit.");
     }
-    const send = await ctx.connections.mail.send(
-      { to: args.email, subject: "Your invoice" },
+    await ctx.connections.mail.send(
+      {
+        mailbox: args.mailbox,
+        message: {
+          subject: "Your invoice",
+          body: { content: "Your invoice is attached." },
+          toRecipients: [{ emailAddress: { address: args.email } }],
+        },
+      },
       { step: "send" }
     );
-    return { sent: send.sent };
+    return { sent: true };
   },
 });
 ```
