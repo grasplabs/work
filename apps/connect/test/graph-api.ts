@@ -680,6 +680,12 @@ const patchSchema = z.object({
   categories: z.unknown().optional(),
 });
 
+/**
+ * The mail folders Graph refuses to read, by how they are asked for, as a
+ * shared mailbox's well-known folders may be. Cleared before each test.
+ */
+const refusedFolders = new Set<string>();
+
 /** Graph's routes that sort a mailbox's mail: its folders, flags and categories. */
 const mailSortingRoutes: ProviderRoute<Part>[] = [
   route("GET", `${users}/outlook/masterCategories`, ({ query }) =>
@@ -693,9 +699,12 @@ const mailSortingRoutes: ProviderRoute<Part>[] = [
         patched(mailbox, numberOf(id), patchSchema.parse(await request.json()))
       )
   ),
-  route("GET", `${users}/mailFolders/(?<id>[^/]+)`, ({ id }) => {
-    const folder = mailFolder(id);
-    return folder === undefined ? json(notFound, 404) : json(folder);
+  route("GET", `${users}/mailFolders/(?<id>[^/]+)`, ({ id, request }) => {
+    if (refusedFolders.has(id)) {
+      return json(graphAccessDenied, 403);
+    }
+    const folder = mailFolder(id, request.headers.get("prefer"));
+    return folder === null ? json(notFound, 404) : json(folder);
   }),
   route("POST", `${users}/messages/(?<id>[^/]+)/move`, ({ mailbox, id }) =>
     json(moved(mailbox, numberOf(id)), 201)
@@ -1215,6 +1224,7 @@ export const fakeGraph = (providers?: ReturnType<typeof fakeProviders>) => {
     heldEvents.clear();
     inviteDuringRead = false;
     attendeesLeftOut = undefined;
+    refusedFolders.clear();
     resetWorkbooks();
     resetApps();
     resetTeams();
@@ -1255,6 +1265,10 @@ export const fakeGraph = (providers?: ReturnType<typeof fakeProviders>) => {
     /** Makes Graph throttle the next request. */
     throttle: () => {
       fail({ status: 429, body: throttled, headers: { "retry-after": "7" } });
+    },
+    /** Makes Graph refuse to read the mail folder asked for as `folder`. */
+    refuseFolder: (folder: string) => {
+      refusedFolders.add(folder);
     },
     /** Makes Graph throttle the next write, and only it. */
     throttleWrite: () => {

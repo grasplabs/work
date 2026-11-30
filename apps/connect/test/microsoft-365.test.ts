@@ -7,6 +7,7 @@ import { outcome } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
+  folderIdForms,
   folderIds,
   categoriesSkipToken,
   endlessAttachments,
@@ -645,18 +646,28 @@ describe("the Microsoft 365 connector's mail tools", () => {
     );
     // The destination is looked up in the person's own mailbox, with the
     // root of its mail folders and the folders that delete what is moved
-    // there; the Archive is right under the root, so no more is read, and
-    // the message is moved to the folder it names.
-    const folder = { query: { $select: "id,displayName,parentFolderId" } };
+    // there, each ID in one form; the Archive is right under the root, so
+    // no more is read, and the message is moved to the folder it names, by
+    // its ID in that form.
+    const oneForm = { headers: { prefer: 'IdType="ImmutableId"' } };
+    const folder = {
+      query: { $select: "id,displayName,parentFolderId" },
+      ...oneForm,
+    };
     expect(requests()).toMatchObject([
       { method: "GET", path: `${ownPath}/mailFolders/archive`, ...folder },
-      { method: "GET", path: `${ownPath}/mailFolders/msgfolderroot` },
-      { method: "GET", path: `${ownPath}/mailFolders/deleteditems` },
-      { method: "GET", path: `${ownPath}/mailFolders/junkemail` },
+      {
+        method: "GET",
+        path: `${ownPath}/mailFolders/msgfolderroot`,
+        ...folder,
+      },
+      { method: "GET", path: `${ownPath}/mailFolders/deleteditems`, ...folder },
+      { method: "GET", path: `${ownPath}/mailFolders/junkemail`, ...folder },
       {
         method: "POST",
         path: `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
-        body: { destinationId: archiveFolderId },
+        body: { destinationId: folderIdForms.immutable(archiveFolderId) },
+        ...oneForm,
       },
     ]);
     // Another mailbox's folder isn't one of this mailbox's: nothing moves.
@@ -677,20 +688,32 @@ describe("the Microsoft 365 connector's mail tools", () => {
           { resource: own, idempotencyKey: crypto.randomUUID() }
         )
       );
+    const { long } = folderIdForms;
     const destinations = [
       "deleteditems",
       "DeletedItems",
-      "junkemail",
+      // Graph reads a well-known name with spaces around it.
+      " junkemail",
       folderIds.deletedItems,
       folderIds.junkEmail,
+      // By the other form of their IDs, as a message's parentFolderId may
+      // hold it: Graph answers in the form asked by, unless asked for one.
+      long(folderIds.deletedItems),
+      long(folderIds.junkEmail),
       // A folder deleted in Outlook, and one in Junk Email.
       folderIds.inDeletedItems,
+      long(folderIds.inDeletedItems),
       folderIds.inJunkEmail,
       // Outside the mailbox's mail folders: the recoverable items.
       "recoverableitemsdeletions",
       folderIds.deletions,
       folderIds.recoverableItems,
       folderIds.mailbox,
+      // The root itself, where an email is hidden from the person.
+      "msgfolderroot",
+      folderIds.root,
+      // Too deep under the Inbox to be placed within the walk's limit.
+      folderIds.deepest,
     ];
     const refusals = await Promise.all(destinations.map(move));
     const keepsNothing = {
@@ -701,6 +724,27 @@ describe("the Microsoft 365 connector's mail tools", () => {
       },
     };
     expect(refusals).toStrictEqual(destinations.map(() => keepsNothing));
+    expect(writesOf("POST")).toStrictEqual([]);
+  });
+
+  it("move no email when a folder the move checks against can't be read", async () => {
+    const { connection, own } = await connectedOwn();
+    // As a shared mailbox may refuse its well-known folders.
+    graph.refuseFolder("msgfolderroot");
+    await expect(
+      toolError(
+        call(
+          connection,
+          "users.messages.move.create",
+          {
+            mailbox: own,
+            message: messageId(own, 1),
+            destinationId: "archive",
+          },
+          { resource: own, idempotencyKey: crypto.randomUUID() }
+        )
+      )
+    ).resolves.toMatchObject({ error: { code: "access_denied" } });
     expect(writesOf("POST")).toStrictEqual([]);
   });
 
@@ -717,7 +761,8 @@ describe("the Microsoft 365 connector's mail tools", () => {
       );
     await expect(move(folderIds.invoices2026)).resolves.toBe("ok");
     // Inbox, then Invoices, then 2026: the folders above it are read one by
-    // one, up to the Inbox, which is right under the root.
+    // one, by the IDs in the one form asked for, up to the Inbox, which is
+    // right under the root.
     const folder = (id: string) =>
       `${ownPath}/mailFolders/${encodeURIComponent(id)}`;
     expect(requests().map(({ path }) => path)).toStrictEqual([
@@ -725,8 +770,8 @@ describe("the Microsoft 365 connector's mail tools", () => {
       folder("msgfolderroot"),
       folder("deleteditems"),
       folder("junkemail"),
-      folder(folderIds.invoices),
-      folder(folderIds.inbox),
+      folder(folderIdForms.immutable(folderIds.invoices)),
+      folder(folderIdForms.immutable(folderIds.inbox)),
       `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
     ]);
     await expect(

@@ -88,6 +88,13 @@ const Folder = v.object({
 
 type MailFolder = Infer<typeof Folder>;
 
+/**
+ * Graph gives one folder's ID in more than one form (a well-known lookup's
+ * and a message's can differ), so a move asks for one form throughout:
+ * folders compared by ID are compared in the same form.
+ */
+const oneIdForm = { prefer: 'IdType="ImmutableId"' };
+
 /** `inMailbox`'s folder `folder` names: a well-known name or an ID. */
 const folderOf = async (
   api: Api,
@@ -97,6 +104,7 @@ const folderOf = async (
   await api.get(folderRoute, {
     path: { mailbox: inMailbox, folder },
     query: { $select: "id,displayName,parentFolderId" },
+    headers: oneIdForm,
     returns: Folder,
   });
 
@@ -117,9 +125,10 @@ const keepsNothing = () =>
  * under the mailbox's mail folders (`msgfolderroot`), but not Deleted
  * Items or Junk Email, nor a folder in them (Outlook empties those, and a
  * folder deleted in Outlook lands in Deleted Items). Its folders are read
- * upward until the root, up to `parentReadLimit`: one outside the mail
- * folders (the recoverable items, purged), or not found within the limit,
- * is refused. Any read that fails refuses the move too.
+ * upward until one right under the root, up to `parentReadLimit`: one
+ * outside the mail folders (the recoverable items, purged), the root
+ * itself (an email there is hidden from the person), or one not found
+ * within the limit, is refused. Any read that fails refuses the move too.
  */
 const requireKeeps = async (
   api: Api,
@@ -138,7 +147,7 @@ const requireKeeps = async (
       throw keepsNothing();
     }
     // The root is neither of them: under it, the folder keeps its mail.
-    if (folder.id === root || folder.parentFolderId === root) {
+    if (folder.parentFolderId === root) {
       return;
     }
     const parent = folder.parentFolderId;
@@ -271,9 +280,12 @@ export const mailSortingTools = {
         });
       }
       await requireKeeps(api, inMailbox, folder);
+      // The folder's ID in the form the move asked for throughout, which
+      // the move takes in that form too.
       return await api.post(moveRoute, {
         path: { mailbox: inMailbox, message },
         body: { destinationId: folder.id },
+        headers: oneIdForm,
         returns: Moved,
       });
     },

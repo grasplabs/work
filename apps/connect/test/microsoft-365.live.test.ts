@@ -17,8 +17,9 @@
  *   vp test run --project @grasp-os/connect test/microsoft-365.live.test.ts
  *
  * Add M365_SMOKE_WRITES=1 to also create a draft in the mailbox, try to
- * move it to a folder of another mailbox and to Deleted Items (both
- * refused), and move it to the archive. A move works only in the user's own mailbox, so for the writes
+ * move it to a folder of another mailbox and to Deleted Items, by its
+ * well-known name and by the folder ID a message in it gives (all refused),
+ * and move it to the archive; Deleted Items must hold a message. A move works only in the user's own mailbox, so for the writes
  * M365_SMOKE_MAILBOX must be the user's own. M365_SMOKE_FOREIGN_FOLDER
  * names that other folder: say, a shared mailbox's Inbox's ID. Never point
  * it at a client's tenant.
@@ -152,6 +153,38 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
             },
             mailbox,
             `${key}:move-deleted`
+          )
+        )
+      ).resolves.toBe("connect.action_failed");
+      // Deleted Items by the ID a message in it gives as its folder, which
+      // may be in another form than a well-known lookup's: refused all the
+      // same. Deleted Items must hold a message to read it from.
+      const [inDeleted] = z
+        .object({
+          items: z
+            .array(z.object({ parentFolderId: z.string() }))
+            .min(1, "Deleted Items holds no message to take its ID from"),
+        })
+        .parse(
+          await run(
+            id,
+            "users.mailFolders.messages.list",
+            { mailbox, folder: "deleteditems", top: 1 },
+            mailbox
+          )
+        ).items;
+      await expect(
+        outcome(
+          run(
+            id,
+            "users.messages.move.create",
+            {
+              mailbox,
+              message: String(draft.id),
+              destinationId: inDeleted?.parentFolderId ?? "",
+            },
+            mailbox,
+            `${key}:move-deleted-by-id`
           )
         )
       ).resolves.toBe("connect.action_failed");
