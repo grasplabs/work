@@ -52,13 +52,18 @@ const isNotFound = (error: unknown): boolean =>
  * What a page that couldn't get its data from core shows, by why: the
  * connection dropped under it (twice, for a read), as much as one that
  * never came, is core out of reach, and the socket's own words are no
- * reason to show; a thing core doesn't have is missing; any other
- * refusal carries core's reason.
+ * reason to show; a read core took and didn't answer in time says core is
+ * slow, its own words (`CoreTimeoutError`); a thing core doesn't have is
+ * missing; any other refusal carries core's reason.
  */
 export const notLoaded = (
   error: unknown
 ): Exclude<Loaded<never>, { state: "ready" }> => {
-  if (error instanceof CoreTimeoutError || isConnectionFailure(error)) {
+  if (
+    error instanceof CoreTimeoutError
+      ? !error.reached
+      : isConnectionFailure(error)
+  ) {
     return { state: "offline" };
   }
   if (isNotFound(error)) {

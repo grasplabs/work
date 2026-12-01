@@ -446,7 +446,8 @@ export const afterAnswers = async (
  * knew them, if it was kept for them, goes first, so they needn't ask it
  * again. One the conversation refused gets Stephen's line for why, and
  * one that can't be handed over the line that something went wrong,
- * never silence.
+ * never silence. A file or a picture with it isn't read: Stephen says so
+ * first, then answers what the message says, if it says anything.
  */
 export const answerInChat =
   (env: Env) =>
@@ -454,16 +455,25 @@ export const answerInChat =
     accepted: Pick<ChannelMessage, "platform" | "userId" | "kept" | "place"> & {
       /** Where it was written: its ID, and a line posted there. */
       thread: { id: string; post: (line: string) => Promise<unknown> };
-      message: Pick<ChannelMessage["message"], "id" | "text" | "raw">;
+      message: Pick<
+        ChannelMessage["message"],
+        "id" | "text" | "raw" | "attachments"
+      >;
     }
   ): Promise<void> => {
     const { message, thread, kept, platform, userId, place } = accepted;
     const fallback = appLocale(message.raw);
     const text = message.text.trim();
     const locale = languageOf(text, fallback);
+    const withFile = message.attachments.length > 0;
+    if (withFile) {
+      await thread.post(say("filesUnread", locale));
+    }
     if (text === "" && kept === undefined) {
-      // A sticker or a picture alone: words only.
-      await thread.post(say("textOnly", locale));
+      // A sticker alone: words only. A file alone was told so above.
+      if (!withFile) {
+        await thread.post(say("textOnly", locale));
+      }
       return;
     }
     const refused = async (error: unknown, messageId: string) => {

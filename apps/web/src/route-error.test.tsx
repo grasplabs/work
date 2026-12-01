@@ -1,3 +1,4 @@
+import { requestErrors } from "@grasp-os/shared/errors";
 // @vitest-environment happy-dom
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -22,11 +23,16 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { CoreConnection } from "./core-connection.ts";
 import { RouteError } from "./route-error.tsx";
+import { Route as Setup } from "./routes/setup.tsx";
+import { coreStandIn } from "./test-core.ts";
 
 // A page whose loader fails, as the router shows it: when the page's file
 // is gone after a release, Grasp loads anew once for that file, then says
-// so; an answer from core never reloads, whatever its words.
+// so; an answer from core never reloads, whatever its words. A page whose
+// check of who is signed in finds core failing says it can't be reached,
+// and reports no fault of its own.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -51,6 +57,66 @@ const opened = async (error: Error): Promise<void> => {
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/page"] }),
+    defaultErrorComponent: RouteError,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    await router.load();
+  });
+};
+
+/**
+ * The onboarding at /setup, by its own check of who is signed in, on a
+ * tab whose core takes the connection but fails to say whether it
+ * answers, as a core in trouble does.
+ */
+const setupOnFailingCore = async (): Promise<void> => {
+  const core = new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () =>
+      coreStandIn({
+        authenticate: async () =>
+          await Promise.resolve({
+            whoami: async () => await Promise.resolve({ userId: "ada" }),
+          }),
+        ping: async () => {
+          await Promise.resolve();
+          throw requestErrors.create("request.rate_limited");
+        },
+      }).api,
+    watchPage: () => {
+      // The page never comes back here.
+    },
+  });
+  const check = Setup.options.beforeLoad;
+  const rootRoute = createRootRoute({ component: Outlet });
+  const routeTree = rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/setup",
+      beforeLoad: async ({ location }) => {
+        // SAFETY: what the onboarding's check reads of its options: the
+        // tab's connection, and where the person is going.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        await check?.({ context: { core }, location } as never);
+      },
+      component: () => <p>Onboarding</p>,
+    }),
+  ]);
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/setup"] }),
     defaultErrorComponent: RouteError,
   });
   const host = document.createElement("div");
@@ -117,5 +183,18 @@ describe("a page that failed to load", () => {
     await opened(Object.assign(new Error(goneFile), { code: "app.not_found" }));
 
     expect(reloads).toBe(0);
+  });
+
+  it("says Grasp can't be reached, and reports nothing, when the onboarding can't tell who is signed in", async () => {
+    await setupOnFailingCore();
+
+    const shown = document.body.textContent;
+    expect({
+      said: shown.includes(
+        "Grasp can't be reached right now. Try again in a moment."
+      ),
+      fault: shown.includes("Something went wrong."),
+      reported: vi.mocked(fetch).mock.calls.length,
+    }).toStrictEqual({ said: true, fault: false, reported: 0 });
   });
 });

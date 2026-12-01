@@ -53,6 +53,10 @@ watched();
 
 const setUpTime = { timeout: 90_000 };
 
+/** When the first of `writes` lapses, as connect holds them: what their card carries. */
+const endOf = (writes: readonly { endsAt?: string }[]): number =>
+  Math.min(...writes.map(({ endsAt }) => Date.parse(endsAt ?? "")));
+
 /**
  * A member whose Teams turn read their mail, or, given `reads`, only with
  * that tool of a connection of that provider, then held two mails on one
@@ -141,6 +145,7 @@ const heldMails = async (
     cardId: card.id,
     card: { id: card.id, json: JSON.stringify(card.activity) },
     press,
+    endsAt: endOf(writes),
   };
 };
 
@@ -284,6 +289,33 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("[GRA-700 P?] a card pressed after the day its writes were asked on ended runs nothing, and says it expired", async () => {
+    const turn = await heldTurn(idp);
+    const { sent } = await reached(turn.person.teams.conversation);
+    const card = sent.find(({ id }) => id === turn.cardId);
+    const carried = pressOf(
+      valueIn({ json: JSON.stringify(card?.activity) }, confirmAction)
+    );
+    // A test can't wait out a day: the card's own press, its end passed.
+    await post({
+      ...pressOn(turn.person.teams, turn),
+      value: {
+        actionId: confirmAction,
+        value: JSON.stringify({ ...carried, endsAt: Date.now() - 1 }),
+      },
+    });
+    expect({
+      endsAt: carried?.endsAt,
+      mail: await mailOf(turn.mail),
+      said: await linesAfterCard(turn),
+    }).toStrictEqual({
+      // When the first of its writes lapses, as connect holds them.
+      endsAt: endOf(await heldFor(turn.person, "chat_app")),
+      mail: { calls: 0, to: [] },
+      said: [say("expired", "en")],
+    });
+  });
+
   it("[GRA-700 P?] a press that adds a write the card didn't show runs nothing", async () => {
     const turn = await heldTurn(idp);
     const another = await heldTurn(idp);
@@ -413,7 +445,11 @@ describe("the person's own press", setUpTime, () => {
         // The pressed card, with no buttons, warns no more.
         said: [true, false, false],
         more: 0,
-        offered: { writes: turn.press, check: { read: "mail" } },
+        offered: {
+          writes: turn.press,
+          check: { read: "mail" },
+          endsAt: turn.endsAt,
+        },
         warns: true,
         failedTools: 0,
       },
@@ -561,7 +597,7 @@ describe("the person's own press", setUpTime, () => {
     }).toStrictEqual({
       mail: false,
       record: false,
-      press: { writes: turn.press },
+      press: { writes: turn.press, endsAt: turn.endsAt },
     });
   });
 

@@ -56,7 +56,8 @@
  *
  * Slack (slack.ts) comes in the same way, by its own signature and ids:
  * its people are known only by the Slack account they linked to Grasp, and
- * someone who hasn't linked one gets the link, once, and nothing more. A
+ * someone who hasn't linked one gets the link, their first question kept
+ * for the hour and answered once they have, as a Teams newcomer's is. A
  * press on a card's button comes the same way too, form-encoded, and is
  * handled as a press in Teams is (`slackPressResponse`).
  */
@@ -150,11 +151,13 @@ const maxKeptChars = 4000;
 const signInPath = "/sign-in";
 
 /**
- * Where a newcomer's first question waits, by their object id. Read only
- * in their direct message (`keptIn`), so even one an earlier build kept
- * from a group chat is answered to them alone.
+ * Where a newcomer's first question waits, by the platform's id for them
+ * (Teams' object id, Slack's user id). Read only in their direct message
+ * (`keptIn`), so even one an earlier build kept from a group chat is
+ * answered to them alone.
  */
-const keptKey = (oid: string): string => `door:teams:kept:${oid}`;
+const keptKey = (platform: "teams" | "slack", id: string): string =>
+  `door:${platform}:kept:${id}`;
 
 /** How long the directory's word that it holds someone is taken. */
 const heldMs = 60 * 60 * 1000;
@@ -392,6 +395,23 @@ const unknownLine = async (
 };
 
 /**
+ * Keeps `text`, the first question of someone Grasp doesn't know yet asked
+ * in their direct message, under `key` for the hour: answered first with
+ * their next message once they signed in (`keptIn`). A later one within
+ * the hour keeps nothing; nothing written keeps nothing.
+ */
+const keepFirstQuestion = async (
+  state: StateAdapter,
+  key: string,
+  text: string | undefined
+): Promise<void> => {
+  const question = text?.trim().slice(0, maxKeptChars) ?? "";
+  if (question !== "") {
+    await state.setIfNotExists(key, question, keptMs);
+  }
+};
+
+/**
  * One of the client's own people Grasp hasn't seen: the sign-in link once
  * a day, nothing in between. Their first question is kept for the hour
  * only when it was asked in their direct message, and is answered there
@@ -404,9 +424,8 @@ const newcomer = async (
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const inDirect = activity.conversation.conversationType === "personal";
-  const text = activity.text?.trim().slice(0, maxKeptChars) ?? "";
-  if (inDirect && text !== "") {
-    await state.setIfNotExists(keptKey(oid), text, keptMs);
+  if (inDirect) {
+    await keepFirstQuestion(state, keptKey("teams", oid), activity.text);
   }
   const offered = await state.setIfNotExists(
     `door:teams:sign-in:${oid}`,
@@ -520,23 +539,24 @@ const placeOf = async (
 };
 
 /**
- * What a member asked before Grasp knew them, if it is still kept: taken
- * once, and only in their direct message, where it was asked. Written
- * anywhere else, it waits there for their next direct message.
+ * What a member asked before Grasp knew them (kept under `key`), if it is
+ * still kept: taken once, and only in their direct message, where it was
+ * asked. Written anywhere else, it waits there for their next direct
+ * message.
  */
 const keptIn = async (
   state: StateAdapter,
-  oid: string,
+  key: string,
   place: ChannelPlace | undefined
 ): Promise<string | undefined> => {
   if (place?.kind !== "direct") {
     return undefined;
   }
-  const kept = await state.get<string>(keptKey(oid));
+  const kept = await state.get<string>(key);
   if (kept === null) {
     return undefined;
   }
-  await state.delete(keptKey(oid));
+  await state.delete(key);
   return kept;
 };
 
@@ -649,7 +669,7 @@ const gate = async (
       return {
         userId: writer.userId,
         acts: reach.acts,
-        kept: await keptIn(state, oid, place),
+        kept: await keptIn(state, keptKey("teams", oid), place),
         place,
       };
     }
@@ -680,7 +700,7 @@ const gate = async (
       return {
         userId,
         acts: reach.acts,
-        kept: await keptIn(state, oid, direct),
+        kept: await keptIn(state, keptKey("teams", oid), direct),
         place: direct,
       };
     }
@@ -834,7 +854,9 @@ const slackPressResponse = async (
 
 /**
  * A Slack request, as far as the door reads one: Slack's URL check, or an
- * event's envelope and who sent it where, never its text.
+ * event's envelope and who sent it where. Its text is read only to keep
+ * the first question of someone who hasn't linked their Slack account yet,
+ * for after they have, as Teams' is (`keepFirstQuestion`).
  */
 const slackPayloadSchema = z.object({
   type: z.string(),
@@ -844,6 +866,7 @@ const slackPayloadSchema = z.object({
     .object({
       type: z.string(),
       subtype: z.string().optional(),
+      text: z.string().optional(),
       bot_id: z.string().optional(),
       user: z.string().min(1).max(64).optional(),
       channel: z.string().min(1).max(64),
@@ -854,6 +877,16 @@ const slackPayloadSchema = z.object({
     .optional(),
 });
 type SlackEvent = NonNullable<z.infer<typeof slackPayloadSchema>["event"]>;
+
+/**
+ * The subtypes of Slack's message events the door takes: none, a message
+ * as typed, and `file_share`, one sent with a file, whose file Stephen
+ * says he can't read (answer.ts) before he answers what it says.
+ */
+const takenSubtypes: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  "file_share",
+]);
 
 /**
  * The thread a Slack message is in, as the adapter names it: a direct
@@ -870,7 +903,8 @@ const slackThreadOf = (event: SlackEvent): string => {
 /**
  * What the door does with a Slack message before the Chat SDK sees it, as
  * `gate` does with Teams': the line it sends and nothing more, a link for
- * someone who hasn't linked their Slack account, or the member it is from.
+ * someone who hasn't linked their Slack account, whose first question is
+ * kept for the hour as a Teams newcomer's is, or the member it is from.
  * Slack names no language a person reads, so lines are in English.
  */
 const slackGate = async (
@@ -903,7 +937,11 @@ const slackGate = async (
     return { line: "privateOnly" };
   }
   const writer = await writerOf(env, "slack", event.user);
-  return writer.kind === "member" ? { userId: writer.userId } : { link: true };
+  if (writer.kind === "member") {
+    return { userId: writer.userId };
+  }
+  await keepFirstQuestion(state, keptKey("slack", event.user), event.text);
+  return { link: true };
 };
 
 /** Sends one of Stephen's lines, or a link to sign in by, to `event`'s thread. */
@@ -967,13 +1005,13 @@ const slackResponse = async (
   if (type === "url_verification" && challenge !== undefined) {
     return Response.json({ challenge });
   }
-  // Only a person's new message: the bot's own, edits and the rest are
-  // acknowledged and dropped.
+  // Only a person's new message, a file shared with it too: the bot's own,
+  // edits and the rest are acknowledged and dropped.
   if (
     type !== "event_callback" ||
     eventId === undefined ||
     event?.type !== "message" ||
-    event.subtype !== undefined ||
+    !takenSubtypes.has(event.subtype) ||
     event.bot_id !== undefined ||
     event.user === undefined
   ) {
@@ -996,6 +1034,8 @@ const slackResponse = async (
     ctx.waitUntil(sendSlackLine(env, origin, from, "notTurnedOn"));
     return new Response(null, { status: 200 });
   }
+  // What they asked before they linked their account, answered first.
+  const kept = await keptIn(state, keptKey("slack", from.user), direct);
   // As for Teams: one turn at a time per conversation, answered by the
   // same agent in the person's own chat for Slack (answer.ts).
   const chat = new Chat({
@@ -1014,6 +1054,7 @@ const slackResponse = async (
       thread,
       message,
       acts: reach.acts,
+      kept,
       place: direct,
     });
   });

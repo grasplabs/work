@@ -131,6 +131,7 @@ export const sayThere = async (
     | "alreadyAnswered"
     | "cardTooLong"
     | "changedSince"
+    | "expired"
     | "heldLater"
     | "removed"
     | "undoFailed",
@@ -293,6 +294,10 @@ const failedAs = (
   if (code === "connect.outcome_unknown") {
     return { state: "unknown", outcome: "unknownOutcome" };
   }
+  // Its day ended as it was pressed: connect declined it, unrun.
+  if (code === "connect.pending_expired") {
+    return { state: "skipped", outcome: "expired" };
+  }
   if (
     code === "connect.pending_changed" ||
     agentErrors.codeOf(error) === "agent.held_call_not_found"
@@ -374,7 +379,8 @@ const offerAgain = async (
 /**
  * Runs a press on a card of held writes: Confirm runs exactly the card's
  * writes, in order, once, stopping at the first that fails; Cancel
- * declines them. Anything else, or a card pressed before, runs nothing.
+ * declines them. Anything else, a card pressed before, or one a write of
+ * which lapsed (`expired`), runs nothing.
  */
 export const pressCard = async (
   env: Env,
@@ -391,6 +397,13 @@ export const pressCard = async (
   if (press === null) {
     log.info("channel.press_refused", { platform, reason: "unreadable" });
     await sayThere(event, "changedSince", locale);
+    return;
+  }
+  // A write on it lapsed: nothing on it can run any more, whatever still
+  // waits until connect's clock declines it.
+  if (press.endsAt !== undefined && press.endsAt <= Date.now()) {
+    log.info("channel.press_refused", { platform, reason: "expired" });
+    await sayThere(event, "expired", locale);
     return;
   }
   const first = await state.setIfNotExists(

@@ -92,7 +92,8 @@ const loadDecision = async (
     );
     return { state: "ready", identity, decision: found };
   } catch (error) {
-    if (error instanceof CoreTimeoutError) {
+    // Core slow to answer says so, as any other refusal says its reason.
+    if (error instanceof CoreTimeoutError && !error.reached) {
       return { state: "offline" };
     }
     const code = decisionErrors.codeOf(error);

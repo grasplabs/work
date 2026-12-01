@@ -8092,7 +8092,6 @@ msgstr "Grasp est disponible"
 #: src/core.ts
 #: src/interview/api.ts
 #: src/load-from-core.tsx
-#: src/routes/_shell.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
@@ -8174,6 +8173,10 @@ msgstr "Grasp y travaille encore."
 #: src/drafts/share-with-team.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp y travaille encore…"
+
+#: src/core.ts
+msgid "Grasp is taking longer than usual. Try again in a moment."
+msgstr "Grasp met plus de temps que d’habitude. Réessayez dans un instant."
 
 #: src/brain/own-export.tsx
 msgid "Grasp is writing your export. It takes a minute or two; it shows here as soon as it is ready, and you can leave this page meanwhile."

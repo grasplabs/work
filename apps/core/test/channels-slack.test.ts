@@ -411,28 +411,48 @@ describe("who gets in from Slack", () => {
     });
   });
 
-  it("sends someone who hasn't linked their Slack account the link to sign in by, and reads nothing they wrote", async () => {
+  it("sends someone who hasn't linked their Slack account the link to sign in by, hands on nothing they wrote, and answers what they first asked once they have, as Teams does", async () => {
     const slackUser = `U${unique()}`;
-    const message = messageFrom(slackUser);
+    const channel = `D${unique().toUpperCase()}`;
+    const message = messageFrom(slackUser, { channel });
     const { handed } = await post(message);
-    const sent = await slackSawIn(message.event.channel);
+    const sent = await slackSawIn(channel);
     const links = await drizzle(env.DB)
       .select({ platform: channelLinks.platform })
       .from(channelLinks)
       .where(eq(channelLinks.platformUserId, slackUser));
     const shown = JSON.stringify(sent[0]?.fields ?? {});
+    // Asked again before linking: the first question is the one kept.
+    const again = messageFrom(slackUser, { channel });
+    again.event.text = "And tomorrow?";
+    await post(again);
+    // They link it (the link's own flow is channel-accounts.test.ts's).
+    const { userId } = await signedInApi(idp, "user");
+    await drizzle(env.DB).insert(channelAccounts).values({
+      id: crypto.randomUUID(),
+      platform: "slack",
+      platformUserId: slackUser,
+      userId,
+      linkedAt: new Date(),
+      linkedHow: "sign_in_link",
+    });
+    const linked = await post(messageFrom(slackUser, { channel }));
+    const after = await post(messageFrom(slackUser, { channel }));
     expect({
       handed,
       sent: sent.map(({ method, authorized }) => ({ method, authorized })),
       links,
       linksToGrasp: shown.includes("https://acme.grasp.test/chat-link#"),
       echoed: shown.includes("calendar"),
+      // Answered first, once, with the message after they linked.
+      kept: [...linked.handed, ...after.handed].map(({ kept }) => kept),
     }).toStrictEqual({
       handed: [],
       sent: [{ method: "chat.postMessage", authorized: true }],
       links: [{ platform: "slack" }],
       linksToGrasp: true,
       echoed: false,
+      kept: [message.event.text, undefined],
     });
   });
 
@@ -600,6 +620,41 @@ describe("a linked person's question in Slack", () => {
       listedForSlackPerson: ["Leave questions"],
       listedForTeamsPerson: [],
     });
+  });
+
+  it("is answered when a file comes with it, after the line that files can't be read here", async () => {
+    const answer = `Leave lasts sixteen weeks ${unique()}.`;
+    const { slackUser } = await linkedPerson();
+    await fakeProvider(says(answer));
+    // A file shared in a direct message, as Slack sends one.
+    const asked = messageFrom(slackUser, {
+      extra: {
+        subtype: "file_share",
+        files: [
+          {
+            id: `F${unique().toUpperCase()}`,
+            name: "leave.pdf",
+            mimetype: "application/pdf",
+            size: 1024,
+            url_private: "https://files.slack.com/files-pri/TACME-F1/leave.pdf",
+          },
+        ],
+      },
+    });
+    asked.event.text = "How long is parental leave?";
+    await post(asked, { caught: false });
+
+    const posted = await slackSawIn(asked.event.channel);
+    const said = posted
+      .filter(({ method }) => method === "chat.postMessage")
+      .flatMap(({ fields }) => {
+        const shown = JSON.stringify(fields);
+        if (shown.includes(answer)) {
+          return ["answer"];
+        }
+        return shown.includes(say("filesUnread", "en")) ? ["file"] : [];
+      });
+    expect(said).toStrictEqual(["file", "answer"]);
   });
 
   it("posts an answer with its indentation as the model wrote it, after a blank line too", async () => {

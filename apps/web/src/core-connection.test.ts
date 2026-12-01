@@ -1202,6 +1202,25 @@ describe("a call on its way when the tab's connection drops", () => {
     });
   });
 
+  it("says Grasp is taking longer than usual, not that it can't be reached, when core took the read and hasn't answered it in time", async () => {
+    const { core, took } = tabOverSockets(["hangs"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(timeoutMs);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "CoreTimeoutError",
+        message: "Grasp is taking longer than usual. Try again in a moment.",
+        code: undefined,
+        asChange: "Grasp is taking longer than usual. Try again in a moment.",
+      },
+      took: ["chats.list on 0"],
+    });
+  });
+
   it("fails a change once, saying it may have gone through, and never makes it again by itself", async () => {
     const { core, took } = tabOverSockets(["drops", "answers"]);
 
