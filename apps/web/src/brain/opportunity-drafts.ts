@@ -129,7 +129,7 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
       lines.push(
         i18n._(
           range.between === "people"
-            ? msg`Cases a week: about ${cases} (${low} going by the quietest person to ${high} going by the busiest).`
+            ? msg`Cases a week: about ${cases} (${low} if everyone worked like the quietest person, ${high} like the busiest).`
             : msg`Cases a week: about ${cases} (${low} in a quiet week to ${high} in a busy one).`
         )
       );

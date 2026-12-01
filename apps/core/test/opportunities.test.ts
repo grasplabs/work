@@ -386,10 +386,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
       casesPerWeek: tickets?.casesPerWeek,
       hoursPerWeek: tickets?.hoursPerWeek,
       countFrom: tickets?.countFrom,
+      // One person's count spans nothing.
+      casesRange: tickets?.casesRange,
     }).toStrictEqual({
       casesPerWeek: 15 * doing,
       hoursPerWeek: 7.5 * doing,
       countFrom: 1,
+      casesRange: null,
     });
   });
 

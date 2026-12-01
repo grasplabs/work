@@ -76,8 +76,8 @@ msgstr "{0} of {1} on"
 #. placeholder {0}: figure(opportunity.casesRange.low)
 #. placeholder {1}: figure(opportunity.casesRange.high)
 #: src/brain/opportunities-page.tsx
-msgid "{0}–{1}, from the quietest person to the busiest"
-msgstr "{0}–{1}, from the quietest person to the busiest"
+msgid "{0}–{1}, going by the quietest to the busiest person"
+msgstr "{0}–{1}, going by the quietest to the busiest person"
 
 #. placeholder {0}: figure(opportunity.casesRange.low)
 #. placeholder {1}: figure(opportunity.casesRange.high)
@@ -4296,8 +4296,8 @@ msgid "Cases a week: {cases}."
 msgstr "Cases a week: {cases}."
 
 #: src/brain/opportunity-drafts.ts
-msgid "Cases a week: about {cases} ({low} going by the quietest person to {high} going by the busiest)."
-msgstr "Cases a week: about {cases} ({low} going by the quietest person to {high} going by the busiest)."
+msgid "Cases a week: about {cases} ({low} if everyone worked like the quietest person, {high} like the busiest)."
+msgstr "Cases a week: about {cases} ({low} if everyone worked like the quietest person, {high} like the busiest)."
 
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."

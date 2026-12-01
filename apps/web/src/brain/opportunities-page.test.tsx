@@ -183,7 +183,9 @@ describe("Opportunities", () => {
     const text = document.body.textContent;
 
     expect({
-      people: text.includes("140–280, from the quietest person to the busiest"),
+      people: text.includes(
+        "140–280, going by the quietest to the busiest person"
+      ),
       weeks: text.includes("20–40, quiet to busy week"),
     }).toStrictEqual({ people: true, weeks: true });
   });

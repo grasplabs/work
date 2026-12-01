@@ -122,6 +122,16 @@ interface Sized {
   countFrom: number | null;
 }
 
+/** A range as it is shown, rounded; none where it spans nothing ("15–15"). */
+const rangeOf = (
+  low: number,
+  high: number,
+  between: "people" | "weeks"
+): Opportunity["casesRange"] => {
+  const range = { low: roundedOf(low), high: roundedOf(high), between };
+  return range.low === range.high ? null : range;
+};
+
 /**
  * How many come in a week for the whole team, as much as can be told: a lead's (or anyone's)
  * count for the whole team first. Without one, each person's own count: the middle of them times
@@ -163,11 +173,11 @@ const sizedOf = (
     const cases = weekly(middleOf(mine.low, mine.high) * doers, mine.per);
     return {
       cases,
-      range: {
-        low: roundedOf(weekly(mine.low * doers, mine.per)),
-        high: roundedOf(weekly(mine.high * doers, mine.per)),
-        between: "weeks",
-      },
+      range: rangeOf(
+        weekly(mine.low * doers, mine.per),
+        weekly(mine.high * doers, mine.per),
+        "weeks"
+      ),
       hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
       countFrom: null,
     };
@@ -180,14 +190,15 @@ const sizedOf = (
   });
   return {
     cases: medianOf(counts) * many,
+    // Only between two people's counts or more: one person's spans nothing.
     range:
-      fits.length === 1 && doers === null
+      fits.length < 2
         ? null
-        : {
-            low: roundedOf(Math.min(...counts) * many),
-            high: roundedOf(Math.max(...counts) * many),
-            between: "people",
-          },
+        : rangeOf(
+            Math.min(...counts) * many,
+            Math.max(...counts) * many,
+            "people"
+          ),
     hours: hours.length === 0 ? null : medianOf(hours) * many,
     countFrom: fits.length,
   };
