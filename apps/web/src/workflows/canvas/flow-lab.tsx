@@ -31,6 +31,7 @@ import {
   HubSpotLogo,
   MicrosoftLogo,
 } from "../../connections/brand-logos.ts";
+import { formatList } from "../../format.ts";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
 import { AddOn, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
@@ -466,6 +467,10 @@ export const useCardLine = () => {
     if (detail?.app !== undefined) {
       return t`${word} in ${detail.app.name}`;
     }
+    if (detail?.uses !== undefined && detail.uses.length > 0) {
+      const apps = formatList(detail.uses);
+      return t`${word}, can use ${apps}`;
+    }
     if (detail?.who !== undefined) {
       return t`${word} by ${detail.who}`;
     }
@@ -508,7 +513,9 @@ const RichCard = ({
   const { t } = useLingui();
   const lineOf = useCardLine();
   const kind = kindOf(task);
-  const shapes = task.kind === "if" || task.kind === "forEach";
+  // Tinted: a step that branches or repeats, so the shape shows, and an agent, which thinks for itself.
+  const shapes =
+    task.kind === "if" || task.kind === "forEach" || task.kind === "agent";
   // The app's own mark leads the fact line; a missing account follows it.
   const missing =
     detail?.missing === true ? (

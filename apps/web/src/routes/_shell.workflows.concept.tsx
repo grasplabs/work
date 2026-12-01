@@ -241,6 +241,7 @@ const BuilderChat = () => (
 const newSettings: Readonly<Record<StepKindName, Record<string, string>>> = {
   call: { app: "", action: "" },
   generate: { instructions: "" },
+  agent: { instructions: "" },
   if: { condition: "" },
   decide: { who: "", question: "" },
   forEach: { items: "" },
@@ -821,6 +822,7 @@ const ConceptE = ({
       task: step,
       detail,
       fact: lineOf(step, detail),
+      agent: sample.agents?.[step.id],
       before,
       after,
       settings: settingsOf(step, settings[step.id], detail),

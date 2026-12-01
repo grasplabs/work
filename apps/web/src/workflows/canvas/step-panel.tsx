@@ -24,14 +24,14 @@ import {
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { TrashIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, TrashIcon, WandSparklesIcon } from "@grasp-os/ui/lib/icons";
 import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { PagePanel } from "../../frame/page-panel.tsx";
 import type { FlowView } from "./flow-viewport.tsx";
-import type { StepDetail } from "./sample-lab.ts";
+import type { AgentSpec, StepDetail } from "./sample-lab.ts";
 import { kindOf } from "./step-kinds.ts";
 
 // Concept E's step panel (concept/workflow-canvas only). Pressing a step
@@ -120,6 +120,13 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
   },
+  // A field's own action and what it says of it, on one line under it.
+  row: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
   // The panel measures its own width inside (inline-size containment): it takes the sheet's.
   sheet: { width: "100%", maxHeight: "100%" },
 });
@@ -144,6 +151,8 @@ interface StepPanelProps {
   after: readonly StepNeighbour[];
   /** How the last run left it. */
   state: TraceState | undefined;
+  /** An agent step's own settings: what it reads, its answer, its apps, its model, its last runs. */
+  agent?: AgentSpec | undefined;
   onTitle: (title: string) => void;
   onSetting: (key: string, value: string) => void;
   onOpen: (id: string) => void;
@@ -182,6 +191,126 @@ const Neighbours = ({
     );
   });
 
+/** What is not built yet, said where it stands. */
+const NotYet = () => {
+  const { t } = useLingui();
+  return <Badge size="sm">{t`Not available yet`}</Badge>;
+};
+
+/**
+ * An agent step's sections, in the order a builder reads them: what it
+ * is told, what it reads, what it answers with, what it may use, its
+ * model, how it is checked and how its last runs went. Instructions,
+ * what it reads and its answer are grasp-workflow/2's `generate` step
+ * today (`instructions`, `input`, `returns`); a model is the workflow's
+ * own (`permissions.ai`). Apps an agent may use, a model of its own,
+ * evals and improving the instructions with Grasp are not built, and
+ * say so.
+ */
+const AgentSections = ({
+  agent,
+  instructions,
+  onInstructions,
+  flat,
+}: {
+  agent: AgentSpec;
+  instructions: string;
+  onInstructions: (next: string) => void;
+  flat: boolean;
+}) => {
+  const { t } = useLingui();
+  const runWord = useRunWord();
+  const { model } = agent;
+  return (
+    <>
+      <SidePanelSection flat={flat} title={t`Instructions`}>
+        <FieldGroup>
+          <Field name="instructions">
+            <Textarea
+              aria-label={t`Instructions`}
+              autoResize
+              onValueChange={onInstructions}
+              rows={4}
+              value={instructions}
+            />
+          </Field>
+          <span {...stylex.props(styles.row)}>
+            <Button disabled size="sm" variant="outline">
+              <Icon icon={WandSparklesIcon} />
+              {t`Improve with Grasp`}
+            </Button>
+            <NotYet />
+          </span>
+        </FieldGroup>
+      </SidePanelSection>
+      <SidePanelSection flat={flat} title={t`Reads`}>
+        <KeyValueList
+          items={agent.reads.map((each) => ({
+            id: each.from,
+            label: each.from,
+            value: each.what,
+          }))}
+          orientation="horizontal"
+        />
+      </SidePanelSection>
+      <SidePanelSection flat={flat} title={t`Answers with`}>
+        <KeyValueList
+          items={agent.answers.map((each) => ({
+            id: each.name,
+            label: each.name,
+            value: each.what,
+          }))}
+          orientation="horizontal"
+        />
+      </SidePanelSection>
+      <SidePanelSection action={<NotYet />} flat={flat} title={t`Can use`}>
+        <KeyValueList
+          items={agent.uses.map((each) => ({
+            id: each.app,
+            label: each.app,
+            value: each.what,
+          }))}
+          orientation="horizontal"
+        />
+      </SidePanelSection>
+      <SidePanelSection
+        action={<NotYet />}
+        flat={flat}
+        title={t`Model, advanced`}
+      >
+        <Text color="muted" size="sm">
+          {t`It uses the workflow's model, ${model}. A model of its own per step comes later.`}
+        </Text>
+      </SidePanelSection>
+      <SidePanelSection action={<NotYet />} flat={flat} title={t`Evals`}>
+        <Text color="muted" size="sm">
+          {t`Examples its answers are checked against before each publish.`}
+        </Text>
+      </SidePanelSection>
+      <SidePanelSection flat={flat} title={t`Last runs`}>
+        <KeyValueList
+          items={agent.runs.map((run) => {
+            const ran = runWord(run.state);
+            return {
+              id: run.when,
+              label: run.when,
+              value: (
+                <span {...stylex.props(styles.row)}>
+                  <Badge size="sm" variant={ran.variant}>
+                    {ran.word}
+                  </Badge>
+                  {run.what}
+                </span>
+              ),
+            };
+          })}
+          orientation="vertical"
+        />
+      </SidePanelSection>
+    </>
+  );
+};
+
 /** The open step: its name, what it needs, its settings, where it stands and how it last ran. */
 const StepBody = ({
   flat,
@@ -192,6 +321,7 @@ const StepBody = ({
   before,
   after,
   state,
+  agent,
   onTitle,
   onSetting,
   onOpen,
@@ -243,7 +373,17 @@ const StepBody = ({
             </AlertAction>
           </Alert>
         ) : null}
-        {shown.length === 0 ? null : (
+        {agent === undefined ? null : (
+          <AgentSections
+            agent={agent}
+            flat={flat}
+            instructions={settings.instructions ?? ""}
+            onInstructions={(next) => {
+              onSetting("instructions", next);
+            }}
+          />
+        )}
+        {shown.length === 0 || agent !== undefined ? null : (
           <SidePanelSection flat={flat} title={t`Settings`}>
             <FieldGroup>
               {shown.map(([key, value]) => {
@@ -294,22 +434,25 @@ const StepBody = ({
             orientation="vertical"
           />
         </SidePanelSection>
-        <SidePanelSection flat={flat} title={t`Last run`}>
-          <KeyValueList
-            items={[
-              {
-                id: "status",
-                label: t`This step`,
-                value: (
-                  <Badge size="sm" variant={ran.variant}>
-                    {ran.word}
-                  </Badge>
-                ),
-              },
-            ]}
-            orientation="horizontal"
-          />
-        </SidePanelSection>
+        {/* An agent says its last runs above. */}
+        {agent === undefined ? (
+          <SidePanelSection flat={flat} title={t`Last run`}>
+            <KeyValueList
+              items={[
+                {
+                  id: "status",
+                  label: t`This step`,
+                  value: (
+                    <Badge size="sm" variant={ran.variant}>
+                      {ran.word}
+                    </Badge>
+                  ),
+                },
+              ]}
+              orientation="horizontal"
+            />
+          </SidePanelSection>
+        ) : null}
       </SidePanelContent>
     </>
   );

@@ -11,6 +11,7 @@ import {
   ShieldAlertIcon,
   SparklesIcon,
   SplitIcon,
+  UserSparklesIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -46,6 +47,16 @@ export const stepKinds = {
     word: msg({ message: "AI", context: "a workflow step a model writes" }),
     add: msg`Let AI write or decide something`,
     icon: SparklesIcon,
+    tone: "mint",
+  },
+  // An agent: AI that reads what it is given, may use apps, and answers in
+  // a set shape. Concept only: grasp-workflow/2 has no such kind; its
+  // nearest is `generate` (instructions, input, returns), which uses no
+  // apps (step-panel.tsx marks what is not built).
+  agent: {
+    word: msg({ message: "Agent", context: "a workflow step an agent does" }),
+    add: msg`Let an agent handle it`,
+    icon: UserSparklesIcon,
     tone: "mint",
   },
   if: {
@@ -113,6 +124,7 @@ export type StepKindName = keyof typeof stepKinds;
 export const addOrder: readonly StepKindName[] = [
   "call",
   "generate",
+  "agent",
   "if",
   "decide",
   "forEach",

@@ -1854,6 +1854,10 @@ msgstr "{word} in {0}"
 msgid "{word}, {0} ways"
 msgstr "{word}, {0} Wege"
 
+#: src/workflows/canvas/flow-lab.tsx
+msgid "{word}, can use {apps}"
+msgstr "{word}, kann {apps} nutzen"
+
 #. placeholder {0}: detail.waits
 #: src/workflows/canvas/flow-lab.tsx
 msgid "{word}, up to {0}"
@@ -2687,6 +2691,11 @@ msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
 msgid "Agent"
 msgstr "Agent"
 
+#: src/workflows/canvas/step-kinds.ts
+msgctxt "a workflow step an agent does"
+msgid "Agent"
+msgstr "Agent"
+
 #: src/activity/pending.tsx
 msgid "Agent {agent}"
 msgstr "Agent {agent}"
@@ -3177,6 +3186,10 @@ msgstr "Beantwortet Fragen mit dem Wissen des Unternehmens."
 #: src/agents/agent-templates.ts
 msgid "Answers the team's questions from what the company knows."
 msgstr "Beantwortet die Fragen des Teams mit dem Wissen des Unternehmens."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Answers with"
+msgstr "Antwortet mit"
 
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
@@ -4168,6 +4181,10 @@ msgstr "Kann"
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."
 msgstr "Kann Dateien, die Personen lesen dürfen, an ihre Workflows weitergeben."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Can use"
+msgstr "Darf nutzen"
 
 #: src/onboarding/place-picker.tsx
 msgid "Can’t be read"
@@ -7072,6 +7089,10 @@ msgstr "Fehler"
 msgid "European Union"
 msgstr "Europäische Union"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Evals"
+msgstr "Evals"
+
 #: src/activity/audit-log.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
@@ -7381,6 +7402,10 @@ msgstr "Genau das, was gesendet wird"
 #: src/interview/words.ts
 msgid "Example"
 msgstr "Beispiel"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Examples its answers are checked against before each publish."
+msgstr "Beispiele, an denen seine Antworten vor jeder Veröffentlichung geprüft werden."
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -9081,6 +9106,10 @@ msgctxt "an alert in an answer"
 msgid "Important"
 msgstr "Wichtig"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Improve with Grasp"
+msgstr "Mit Grasp verbessern"
+
 #: src/onboarding/hr-leads.tsx
 msgid "In {name}, make a service user that may read people’s basic and work details, and paste its ID and token here."
 msgstr "Legen Sie in {name} einen Service-User an, der die Stamm- und Arbeitsdaten der Mitarbeitenden lesen darf, und fügen Sie hier seine ID und seinen Token ein."
@@ -9236,6 +9265,7 @@ msgstr "Anweisung"
 #: src/agents/setup/instructions-step.tsx
 #: src/apps/app-settings.tsx
 #: src/settings/sections.ts
+#: src/workflows/canvas/step-panel.tsx
 msgid "Instructions"
 msgstr "Anweisungen"
 
@@ -9579,6 +9609,10 @@ msgstr "Der Start hat zu lange gedauert: Die Verbindung ist vielleicht langsam, 
 #: src/workflows/kept-state.tsx
 msgid "It uses {used} KB of {cap} KB."
 msgstr "Es belegt {used} KB von {cap} KB."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "It uses the workflow's model, {model}. A model of its own per step comes later."
+msgstr "Er nutzt das Modell des Workflows, {model}. Ein eigenes Modell pro Schritt kommt später."
 
 #: src/workflows/today-lanes.tsx
 msgid "It waits on you since {since}."
@@ -10054,6 +10088,10 @@ msgstr "Letzter Lauf {since}"
 msgid "Last run failed"
 msgstr "Letzter Lauf fehlgeschlagen"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Last runs"
+msgstr "Letzte Läufe"
+
 #: src/agents/agent-overview.tsx
 msgid "Last updated {changedAt}"
 msgstr "Zuletzt geändert {changedAt}"
@@ -10195,6 +10233,10 @@ msgstr "{workflow} starten lassen, wenn sein Webhook aufgerufen wird?"
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let AI write or decide something"
 msgstr "Die KI etwas schreiben oder entscheiden lassen"
+
+#: src/workflows/canvas/step-kinds.ts
+msgid "Let an agent handle it"
+msgstr "Einen Agenten übernehmen lassen"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
@@ -10953,6 +10995,10 @@ msgstr "Modellaufruf"
 #: src/inbox/report-view.tsx
 msgid "Model cost"
 msgstr "Modellkosten"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Model, advanced"
+msgstr "Modell, erweitert"
 
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
@@ -12069,6 +12115,10 @@ msgstr "Noch nicht beantwortet"
 #: src/brain/page-properties.tsx
 msgid "Not asked"
 msgstr "Nicht gefragt"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Not available yet"
+msgstr "Noch nicht verfügbar"
 
 #: src/apps/resource-bindings.tsx
 msgid "Not bound"
@@ -14445,6 +14495,7 @@ msgstr "Mitarbeiterliste wird gelesen"
 
 #: src/connections/app/words.ts
 #: src/connections/connector-tools.tsx
+#: src/workflows/canvas/step-panel.tsx
 msgid "Reads"
 msgstr "Liest"
 

@@ -41,6 +41,25 @@ export interface StepDetail {
   who?: string;
   waits?: string;
   over?: string;
+  /** The apps an agent may use. */
+  uses?: string[];
+}
+
+/**
+ * What an agent step is set to beyond its instructions, as its panel
+ * shows it: what it is given to read, the shape of its answer, the
+ * model, and how its last runs went.
+ */
+export interface AgentSpec {
+  reads: { from: string; what: string }[];
+  answers: { name: string; what: string }[];
+  uses: { app: string; what: string }[];
+  model: string;
+  runs: {
+    when: string;
+    state: "reached" | "failed" | "waiting";
+    what: string;
+  }[];
 }
 
 export interface LabSample {
@@ -56,6 +75,8 @@ export interface LabSample {
    * workflow reads these from its definition.
    */
   settings: Readonly<Record<string, Record<string, string>>>;
+  /** Each agent step's own settings, by its id. */
+  agents?: Readonly<Record<string, AgentSpec>>;
 }
 
 const outlook = { name: "Outlook", brand: "microsoft" } as const;
@@ -213,7 +234,7 @@ const bigEmailAgent: LabSample = {
         task("scan", "generate", "Read what the attachment says"),
       ]),
     ]),
-    task("sort", "generate", "Sort the email: question, complaint or order"),
+    task("sort", "agent", "Sort the email and say what they need"),
     task("urgent", "if", "It is urgent", [
       scope("then", [
         task("page", "call", "Tell the person on duty in Teams"),
@@ -222,7 +243,7 @@ const bigEmailAgent: LabSample = {
       scope("else", [task("ticket", "call", "Open a ticket")]),
     ]),
     task("search", "generate", "Search the help centre for an answer"),
-    task("draft", "generate", "Draft a reply in the customer's language"),
+    task("draft", "agent", "Answer the customer"),
     task("check", "generate", "Check the reply against our tone of voice"),
     task("confident", "if", "The answer is certain", [
       scope("then", [task("send", "call", "Send the reply")]),
@@ -275,6 +296,8 @@ const bigEmailAgent: LabSample = {
     ticketUrgent: { app: hubspot },
     ticket: { app: hubspot },
     review: { who: "Support" },
+    sort: { uses: ["HubSpot"] },
+    draft: { uses: ["HubSpot", "Outlook"] },
     send: { app: outlook },
     sendReviewed: { app: outlook },
     log: { app: hubspot },
@@ -293,7 +316,7 @@ const bigEmailAgent: LabSample = {
     },
     sort: {
       instructions:
-        "Say whether the email asks a question, makes a complaint or places an order, and how urgent it is.",
+        "Read the email and the customer's history. Say whether it asks a question, makes a complaint or places an order, whether it is urgent, and what they need, in one sentence.",
     },
     urgent: {
       condition:
@@ -307,7 +330,7 @@ const bigEmailAgent: LabSample = {
     },
     draft: {
       instructions:
-        "Answer in the customer's language, from the articles found. Keep it short and name the next step.",
+        "Answer in the customer's language, only from the articles found. Keep it short, name the next step, and say which articles you used.",
     },
     check: {
       instructions:
@@ -336,6 +359,69 @@ const bigEmailAgent: LabSample = {
         "Summarise the day's emails: how many, what about, what is open.",
     },
     post: { app: "Teams", action: "Post a message" },
+  },
+  agents: {
+    sort: {
+      reads: [
+        { from: "Outlook", what: "The email and its thread" },
+        { from: "HubSpot", what: "The customer and their open tickets" },
+        { from: "Brain", what: "How we sort support email" },
+      ],
+      answers: [
+        { name: "Kind", what: "Question, complaint or order" },
+        { name: "Urgent", what: "Yes or no, and why" },
+        { name: "Need", what: "What they need, in one sentence" },
+      ],
+      uses: [{ app: "HubSpot", what: "Find a contact, list tickets" }],
+      model: "Mistral Large",
+      runs: [
+        {
+          when: "Today, 09:41",
+          state: "reached",
+          what: "Question, not urgent",
+        },
+        { when: "Today, 09:12", state: "reached", what: "Complaint, urgent" },
+        {
+          when: "Yesterday, 16:55",
+          state: "failed",
+          what: "The email was empty",
+        },
+      ],
+    },
+    draft: {
+      reads: [
+        { from: "Outlook", what: "The email and its thread" },
+        { from: "Help centre", what: "The articles the search found" },
+        { from: "Brain", what: "Our tone of voice" },
+      ],
+      answers: [
+        { name: "Reply", what: "The reply, in the customer's language" },
+        { name: "Sources", what: "The articles it rests on" },
+        { name: "Certain", what: "Whether every claim has a source" },
+      ],
+      uses: [
+        { app: "HubSpot", what: "Read the customer's tickets" },
+        { app: "Outlook", what: "Read earlier replies" },
+      ],
+      model: "Mistral Large",
+      runs: [
+        {
+          when: "Today, 09:42",
+          state: "reached",
+          what: "Answered from 2 articles",
+        },
+        {
+          when: "Today, 09:13",
+          state: "waiting",
+          what: "Waiting for Support's review",
+        },
+        {
+          when: "Yesterday, 16:20",
+          state: "reached",
+          what: "Answered from 1 article",
+        },
+      ],
+    },
   },
 };
 
