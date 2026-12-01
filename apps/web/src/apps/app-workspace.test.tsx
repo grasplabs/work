@@ -1732,7 +1732,7 @@ describe(AppWorkspace, () => {
       "chat-refilling",
       async (_chat, _after, received) => {
         send = received;
-        received({ ...turn, running: true, worked: 1 });
+        received({ ...turn, running: true, worked: wrote(1) });
         return await Promise.resolve(watching());
       }
     );
@@ -1746,7 +1746,7 @@ describe(AppWorkspace, () => {
     // Grasp added test records in its turn: core forgets the notice.
     fake.refilled();
     await act(async () => {
-      send?.({ ...turn, running: false, worked: 2 });
+      send?.({ ...turn, running: false, worked: wrote(2) });
       await Promise.resolve();
     });
     await settled();
