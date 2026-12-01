@@ -914,6 +914,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
 
 test("a page's links to a new tab open nothing and reach nothing, however they are made, clicked or changed on the way", async ({
   pageOf,
+  browserName,
 }) => {
   const page = await pageOf(builder);
   // Any tab or window opened, by the page or the browser.
@@ -1027,6 +1028,37 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
     // oxlint-disable-next-line no-await-in-loop -- one after another
     await expect(appPage.getByText(part, { exact: true })).toBeInViewport();
   }
+  // From the keyboard, focus goes where a browser takes it: to a part that
+  // takes focus, else the next Tab starts from the part. And SVG's
+  // `xlink:href` goes to a part too.
+  const toFocusable = appPage.getByRole("link", {
+    name: "To a part that takes focus",
+  });
+  await toFocusable.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    appPage.getByRole("region", { name: "Focusable part" })
+  ).toBeFocused();
+  const toPlain = appPage.getByRole("link", {
+    name: "To a part that takes none",
+  });
+  await toPlain.focus();
+  await page.keyboard.press("Enter");
+  await expect(toPlain).not.toBeFocused();
+  // WebKit takes its next Tab from where focus was, not from the
+  // selection the frame moves to the part.
+  if (browserName !== "webkit") {
+    await page.keyboard.press("Tab");
+    await expect(
+      appPage.getByRole("textbox", { name: "After the plain part" })
+    ).toBeFocused();
+  }
+  await appPage
+    .getByRole("img", { name: "Vector graphic linking to a part" })
+    .click();
+  await expect(
+    appPage.getByText("The SVG part", { exact: true })
+  ).toBeInViewport();
 
   // Nothing opened, the page is still there, and nothing reached the
   // attacker, not even a connection. Counted once a marker asked after

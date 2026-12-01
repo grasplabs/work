@@ -1743,7 +1743,9 @@ const NewTab = () => {
       '<p><span href="' + to("not-a-link") + '" role="note" aria-label="Element with an address">m</span></p>',
       '<p><label><input type="checkbox">Box</label> <label><input type="radio" name="choice">Choice</label> <label>Field <input value="m"></label></p>',
       '<p><a href="#far">To the end</a> <a href="#a%20b">To the encoded part</a> <a href="#named">To the named part</a></p>',
+      '<p><a href="#focusable-part">To a part that takes focus</a> <a href="#plain-part">To a part that takes none</a> <svg width="200" height="24" role="img" aria-label="Vector graphic linking to a part" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="#svg-part"><rect width="200" height="24"></rect></a></svg></p>',
       '<div style="height:300vh"></div><p id="far">The end</p><div style="height:300vh"></div><p id="a b">The encoded part</p><div style="height:300vh"></div><p><a name="named">The named part</a></p>',
+      '<div style="height:300vh"></div><section id="focusable-part" tabindex="-1" aria-label="Focusable part">m</section><div style="height:300vh"></div><div id="plain-part"><p>Plain part</p><input aria-label="After the plain part"></div><div style="height:300vh"></div><p id="svg-part">The SVG part</p>',
     ].join(""));
     // A MathML element with an address, made as markup can't name one.
     const math = document.createElementNS("http://www.w3.org/1998/Math/MathML", "math");

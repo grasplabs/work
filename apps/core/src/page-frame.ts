@@ -1720,12 +1720,15 @@ export const pageModuleResponse = async (
 //   and `click()` and `dispatchEvent` answer as for a cancelled click, so
 //   a package's "save as file" fails quietly, as downloads always did
 //   here (no `allow-downloads`). A link to a part of this document still
-//   scrolls there, found as a browser finds it (an id, else an `a` by
-//   name, as written and then decoded), from a bubbling listener on the
-//   window unless the page cancelled the click, without changing the
-//   frame's address: WebKit counts that as a load of the frame, which the
-//   page stops. So a page routes with its router (memory history), never
-//   by the address's fragment. A form with a target sends nothing
+//   scrolls there and moves focus as a browser does (to the part if it
+//   takes focus, else away, with the selection at the part, where
+//   Chromium and Firefox start the next Tab), found as a browser finds
+//   it (an id, else an `a` by name, as written and then decoded; SVG's
+//   `xlink:href` too), from a bubbling listener on the window unless the
+//   page cancelled the click, without changing the frame's address:
+//   WebKit counts that as a load of the frame, which the page stops. So
+//   a page routes with its router (memory history), never by the
+//   address's fragment. A form with a target sends nothing
 //   (`form-action 'none'`) and `window.open` opens nothing (no
 //   `allow-popups`). A person can still open a link they see from the
 //   browser's own menu, as they can copy its address, or drag one out.
@@ -2086,12 +2089,26 @@ apply(listen, window, ["click", (event) => {
 }, true]);
 apply(listen, window, ["auxclick", shield, true]);
 const getAttribute = Element.prototype.getAttribute;
+const getAttributeNS = Element.prototype.getAttributeNS;
 const byId = Document.prototype.getElementById;
 const byName = Document.prototype.getElementsByName;
 const itemOf = NodeList.prototype.item;
 const lengthOf = getter(NodeList.prototype, "length");
 const scrollIntoView = Element.prototype.scrollIntoView;
 const scrollTo = window.scrollTo;
+const activeOf = getter(Document.prototype, "activeElement");
+const focusers = [HTMLElement.prototype.focus, SVGElement.prototype.focus];
+const blurrers = [HTMLElement.prototype.blur, SVGElement.prototype.blur];
+const selectionOf = window.getSelection;
+const collapse = Selection.prototype.collapse;
+const callAny = (methods, node, args) => {
+  for (let at = 0; at < methods.length; at += 1) {
+    try {
+      apply(methods[at], node, args);
+      return;
+    } catch {}
+  }
+};
 const slice = String.prototype.slice;
 const decode = decodeURIComponent;
 const partNamed = (name) => {
@@ -2110,7 +2127,7 @@ const partNamed = (name) => {
 };
 apply(listen, window, ["click", (event) => {
   const link = linkOf(event);
-  const href = link === null ? null : apply(getAttribute, link, ["href"]);
+  const href = link === null ? null : apply(getAttribute, link, ["href"]) ?? apply(getAttributeNS, link, ["http://www.w3.org/1999/xlink", "href"]);
   if (href === null || !apply(startsWith, href, ["#"]) || apply(weakHas, cancelledByPage, [event])) {
     return;
   }
@@ -2122,6 +2139,11 @@ apply(listen, window, ["click", (event) => {
   const part = partNamed(fragment) ?? partNamed(decoded);
   if (part !== null) {
     apply(scrollIntoView, part, []);
+    callAny(focusers, part, [{ __proto__: null, preventScroll: true }]);
+    if (apply(activeOf, document, []) !== part) {
+      callAny(blurrers, apply(activeOf, document, []), []);
+      apply(collapse, apply(selectionOf, window, []), [part, 0]);
+    }
   } else if (decoded === "" || apply(toLower, decoded, []) === "top") {
     apply(scrollTo, window, [0, 0]);
   }
