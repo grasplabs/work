@@ -488,9 +488,8 @@ export default m;`;
  * Markdown's entity decoder (`decode-named-character-reference`, under
  * the Markdown's Streamdown) makes an element as it loads, so its module
  * fails wherever no document exists (core's pages tests load every kit
- * module in workerd), and decodes each entity with `innerHTML`, which an
- * App page's frame refuses (Trusted Types with no policy); its own build
- * decodes from a table instead.
+ * module in workerd), and decodes each entity with `innerHTML`; its own
+ * build decodes from a table instead.
  */
 const loadsWithoutDom: Readonly<Record<string, string>> = {
   "decode-named-character-reference": "index.js",

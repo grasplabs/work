@@ -80,11 +80,12 @@ const attachKeyMs = 24 * 60 * 60 * 1000;
 
 /**
  * The last message the chat's person's list was told of, what it said
- * with it (`#tellList`), when the alarm tells it again, and how many
- * tries failed in a row.
+ * with it (`#tellList`): the list's cursor.
  */
 const listedKey = "listedThrough";
-const listRetryKey = "listRetryAt";
+
+/** The chat's person's list as the object delivers to it (`DeliveryMarks`). */
+const listDestination = "list";
 
 /** What the list was last told of the chat's turn (`#turnTold`), as JSON. */
 const turnToldKey = "turnTold";
@@ -94,8 +95,6 @@ const turnToldKey = "turnTold";
  * seed it replaces, until its list is told it (`#tellListNow`).
  */
 const titledKey = "titled";
-
-const listTriesKey = "listTries";
 
 /** The first pause before the list is told again, doubling, and the longest. */
 const listRetryMs = 500;
@@ -194,11 +193,11 @@ export class ChatSession extends ConversationObject {
     turnStarted: async (text, listed, scope) => {
       await this.#nameChat(text, listed.title, scope);
     },
-    choresAt: () => this.#listRetryAt(),
     chores: async () => {
-      const listRetry = this.#listRetryAt();
-      if (listRetry !== undefined && listRetry <= Date.now()) {
-        await this.#tellListNow();
+      // In the list's one chain, never beside a tell under way.
+      if (this.conversation.marks.dueNow(listDestination) !== undefined) {
+        this.#tellList();
+        await this.#listing;
       }
     },
     erasing: async () => {
@@ -637,12 +636,17 @@ export class ChatSession extends ConversationObject {
    * that changed.
    */
   async #tellListNow(): Promise<void> {
+    // As it was before this tell: one asked for, or failed, meanwhile is
+    // still due after it (`DeliveryMarks.done`).
+    const seen = this.conversation.marks.of(listDestination);
     try {
       await this.#tellListOf(
         this.conversation.transcript.facts === undefined
           ? undefined
           : await this.conversation.transcript.listed()
       );
+      this.conversation.stillHere();
+      this.conversation.marks.done(listDestination, seen);
     } catch (error) {
       log.warn("chat.changed_failed", {
         chatSession: this.ctx.id.name,
@@ -663,6 +667,7 @@ export class ChatSession extends ConversationObject {
       this.ctx.storage.kv.get(titledKey)
     ).data;
     const newer = listed !== undefined && listed.lastMessageId > through;
+    // Told it all already: nothing due either (`#tellListNow`).
     if (
       !newer &&
       titled === undefined &&
@@ -705,8 +710,6 @@ export class ChatSession extends ConversationObject {
     if (titled !== undefined) {
       this.#titleTold(titled);
     }
-    this.ctx.storage.kv.delete(listRetryKey);
-    this.ctx.storage.kv.delete(listTriesKey);
   }
 
   /** Notes the list was told title `titled` (`titledKey`), unless another came since. */
@@ -724,12 +727,8 @@ export class ChatSession extends ConversationObject {
     if (this.conversation.erased()) {
       return;
     }
-    const kept = z.int().safeParse(this.ctx.storage.kv.get(listTriesKey));
-    const tries = (kept.success ? kept.data : 0) + 1;
-    this.ctx.storage.kv.put(listTriesKey, tries);
-    this.ctx.storage.kv.put(
-      listRetryKey,
-      Date.now() + doublingMs(listRetryMs, tries, listRetryMostMs)
+    this.conversation.marks.failed(listDestination, ({ tries }) =>
+      doublingMs(listRetryMs, tries, listRetryMostMs)
     );
     try {
       await this.conversation.armChores();
@@ -751,12 +750,6 @@ export class ChatSession extends ConversationObject {
             this.conversation.live?.started === true ||
             this.conversation.shown.running,
         };
-  }
-
-  /** When the alarm tells the list again; `undefined` while it is told. */
-  #listRetryAt(): number | undefined {
-    const kept = z.int().safeParse(this.ctx.storage.kv.get(listRetryKey));
-    return kept.success ? kept.data : undefined;
   }
 
   /**

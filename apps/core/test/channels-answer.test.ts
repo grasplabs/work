@@ -1,10 +1,13 @@
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
+import { ChatTranscript } from "../src/chat-transcript.ts";
+import { DeliveryMarks } from "../src/delivery-marks.ts";
 import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -519,6 +522,116 @@ describe("a member's answer Teams throttles", setUpTime, () => {
       second: shown.split(second).length - 1,
       inOrder: shown.indexOf(first) < shown.indexOf(second),
     }).toStrictEqual({ early: [], first: 1, second: 1, inOrder: true });
+  });
+
+  it("posts an answer given while a retry was under way, asked for after one asked for while it waited", async () => {
+    const first = `First answer ${unique()}.`;
+    const second = `Second answer ${unique()}.`;
+    const third = `Third answer ${unique()}.`;
+    const person = await member(idp, says(first), says(second), says(third));
+    const { conversation } = person.teams;
+    await failsOnce(conversation, first, 429);
+    // Each ask for delivery, counted; told by flags, the object runs in
+    // its own context.
+    const flags = { asks: 0, armed: false, held: false, released: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its marks below
+    const { due } = DeliveryMarks.prototype;
+    const asks = vi
+      .spyOn(DeliveryMarks.prototype, "due")
+      .mockImplementation(function counted(
+        this: DeliveryMarks,
+        ...args: Parameters<DeliveryMarks["due"]>
+      ) {
+        flags.asks += 1;
+        due.apply(this, args);
+      });
+    // Once armed, the next delivery waits once it read how far the
+    // transcript went.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+    const { lastId } = ChatTranscript.prototype;
+    const held = vi
+      .spyOn(ChatTranscript.prototype, "lastId")
+      .mockImplementation(async function read(this: ChatTranscript) {
+        const last = await lastId.apply(this);
+        if (flags.armed) {
+          flags.armed = false;
+          flags.held = true;
+          while (!flags.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+        }
+        return last;
+      });
+    onTestFinished(() => {
+      flags.released = true;
+      asks.mockRestore();
+      held.mockRestore();
+    });
+
+    const asked = await handOver(
+      messageFrom(person.teams, { text: "What is the first thing?" })
+    );
+    await refusedIn(conversation, first);
+    const { object } = await teamsConversationOf(
+      person.userId,
+      { kind: "direct" },
+      conversation
+    );
+    // Answered while the refused post waits: asked for, nothing posted.
+    const before = flags.asks;
+    const next = await handOver(
+      messageFrom(person.teams, { text: "And the second thing?" })
+    );
+    await turnOver(person, second);
+    await vi.waitFor(() => {
+      expect(flags.asks).toBeGreaterThan(before);
+    });
+    // The retry's time come, without waiting it out.
+    await runInDurableObject(
+      object,
+      (_: unknown, state: DurableObjectState) => {
+        const mark = z
+          .record(z.string(), z.unknown())
+          .parse(state.storage.kv.get("delivery:posts"));
+        state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
+      }
+    );
+    flags.armed = true;
+    const woken = runDurableObjectAlarm(object);
+    await vi.waitFor(() => {
+      expect(flags.held).toBeTruthy();
+    });
+    // Answered while that retry is under way: asked for again.
+    const during = flags.asks;
+    const last = await handOver(
+      messageFrom(person.teams, { text: "And the third thing?" })
+    );
+    await turnOver(person, third);
+    await vi.waitFor(() => {
+      expect(flags.asks).toBeGreaterThan(during);
+    });
+    flags.released = true;
+    await woken;
+
+    await vi.waitFor(
+      async () => {
+        const shown = await answersIn(conversation);
+        expect(shown.some((answer) => answer.includes(third))).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await Promise.all([asked.settled(), next.settled(), last.settled()]);
+    const answers = await answersIn(conversation);
+    const shown = answers.join("\n");
+    expect({
+      first: shown.split(first).length - 1,
+      second: shown.split(second).length - 1,
+      third: shown.split(third).length - 1,
+      inOrder:
+        shown.indexOf(first) < shown.indexOf(second) &&
+        shown.indexOf(second) < shown.indexOf(third),
+    }).toStrictEqual({ first: 1, second: 1, third: 1, inOrder: true });
   });
 
   it("posts an answer given while the rest of a long one waited out Teams, after that rest", async () => {
