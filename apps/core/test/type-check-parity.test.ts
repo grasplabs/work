@@ -14,9 +14,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadBuiltinRelease } from "../src/builtins.ts";
-import { inspectDraft, withReferencesFrom } from "../src/draft-references.ts";
+import { inspectDraft } from "../src/draft-references.ts";
 import { buildPages, checkAppCode } from "../src/pages.ts";
 import { callStub } from "../src/sandboxed.ts";
+import { withReferencesFrom } from "./page-references.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
 // hold the checker to what the platform's previous one (TypeScript 6's

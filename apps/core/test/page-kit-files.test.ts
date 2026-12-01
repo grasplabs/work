@@ -12,16 +12,14 @@ import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { sealedPage } from "../src/app-releases.ts";
 import {
   frameAccess,
   frameObjectMaxBytes,
   kitFileResponse,
   stageFrame,
 } from "../src/page-frame.ts";
-import { pageArtifact } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
-import { rewritePages } from "./app-releases-harness.ts";
+import { rewritePages, sealedPagesOf } from "./app-releases-harness.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -44,7 +42,8 @@ import { signedInApi } from "./sign-in.ts";
 //   own hash (a bucket written without core's secret): never served, and
 //   gone, so nothing caches them; the import fails, and the frame with it.
 // - An older release's file gone from where it was kept, or refused
-//   there: kept again from the build's own code at the build's next open,
+//   there: kept again at the build's next open, from the build's own
+//   code or, for a sealed version, the artifact its release keeps it as,
 //   so the page starts again.
 // - Anything else under the kit's path: a 404 no cache keeps.
 // - This release's file compressed as the release built it, to a browser
@@ -213,14 +212,14 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     }).toStrictEqual({ status: 404, cache: "no-store", left: false });
   });
 
-  it("keeps again, at the next open, a file of an older release's kit gone from where it was kept, and the page starts", async () => {
+  it("keeps again, at the next open, a file of an older release's kit gone from where it was kept, from the artifact its version's release keeps it as, and the page starts", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Kit files" });
     await release(builder, app, files);
     // Its version sealed on a release whose kit had a file this one's
     // hasn't.
     const id = appIdSchema.parse(app);
-    const sealed = await sealedPage(env, id, 1);
+    const sealed = await sealedPagesOf(id);
     const older = `export const older = "${crypto.randomUUID()}";\n`;
     const file = await sha256Hex(older);
     const code = {
@@ -228,10 +227,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       kit: { ...sealed.code.kit, "kit~older": file },
       kitCode: { ...sealed.code.kitCode, [file]: older },
     };
-    await rewritePages(
-      id,
-      JSON.stringify({ code, artifact: await pageArtifact("production", code) })
-    );
+    await rewritePages(id, code);
     const opened = await builder.api.pages.open(app);
     await env.FILES.delete(`kit-files/${file}.js`);
     const lost = await loadFrame(opened);

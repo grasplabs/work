@@ -1,5 +1,9 @@
 import { appModuleName, pageIcons } from "@grasp-os/compiler";
-import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
+import {
+  sha256Hex,
+  sha256HexOfBytes,
+  toBase64,
+} from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -12,7 +16,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import {
   heldManifest,
   loadRelease,
-  sealedPage,
+  sealedPages,
   versionManifest,
 } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
@@ -21,12 +25,16 @@ import {
   frameAccess,
   frameKey,
   frameObjectMaxBytes,
+  frameStaged,
   stageFrame,
 } from "../src/page-frame.ts";
-import { pageArtifact } from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
-import { rewritePages } from "./app-releases-harness.ts";
+import {
+  rewritePages,
+  sealedPagesOf,
+  sealInOlderFormat,
+} from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -39,11 +47,11 @@ import {
   pathOf,
   routed,
 } from "./page-frames.ts";
-import { artifactKey, failure } from "./sealed-apps.ts";
+import { artifactKey, failure, sweptAway } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A page of a published version opens from the bytes its release sealed
-// (app-releases.ts, `sealedPage`): built while the candidate is built,
+// (app-releases.ts, `sealedPages`): built while the candidate is built,
 // its hashes in the candidate's report, never compiled when someone opens
 // it, and refused, not built, when the sealed bytes are missing.
 
@@ -169,6 +177,16 @@ const published = async (released: TestSource = files) => {
   return { builder, app: id, id: appIdSchema.parse(id) };
 };
 
+/**
+ * `files` with code of their own, `marker`: pages no other test's App
+ * seals, so no frame of them is staged yet. The same code is the same
+ * build, staged once for every App that has it.
+ */
+const own = (marker: string): TestSource =>
+  withFiles(files, {
+    "src/routes/index.tsx": `${files.files["src/routes/index.tsx"] ?? ""}export const marker = "${marker}";\n`,
+  });
+
 /** A page and a server function, as a builder's checks pass them. */
 const withHello = testApp(
   { name: "Sealed pages", tables: {} },
@@ -190,34 +208,6 @@ export const hello = query({
 `,
   }
 );
-
-/**
- * Seals the pages of `app`'s version 1 again as a release before the kit
- * was files sealed them (app-releases.ts, `sealedBeforeKitFiles`): its
- * kit's modules' code by name, and no kit files.
- */
-const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
-  const { code, artifact } = await sealedPage(env, app, 1);
-  await rewritePages(
-    app,
-    JSON.stringify({
-      code: {
-        entry: code.entry,
-        runtime: code.runtime,
-        modules: code.modules,
-        addresses: code.addresses,
-        kit: Object.fromEntries(
-          Object.entries(code.kit).map(([name, file]) => [
-            name,
-            code.kitCode[file] ?? "",
-          ])
-        ),
-        css: code.css,
-      },
-      artifact,
-    })
-  );
-};
 
 /** A page that draws an icon. */
 const withIcon = testApp(
@@ -242,7 +232,7 @@ export const Route = createFileRoute("/")({ component: Desk });
  * files. Answers the file's code.
  */
 const sealWithIconFiles = async (app: AppId): Promise<string> => {
-  const sealed = await sealedPage(env, app, 1);
+  const sealed = await sealedPagesOf(app);
   const icons = appModuleName(pageIcons.path);
   const { [icons]: iconsCode = "", ...modules } = sealed.code.modules;
   const { [icons]: address, ...addresses } = sealed.code.addresses;
@@ -264,14 +254,7 @@ const sealWithIconFiles = async (app: AppId): Promise<string> => {
     kit: { ...sealed.code.kit, "lucide-react~icons~inbox.js": file },
     kitCode: { ...sealed.code.kitCode, [file]: iconFile },
   };
-  await rewritePages(
-    app,
-    JSON.stringify({
-      ...sealed,
-      code,
-      artifact: await pageArtifact("production", code),
-    })
-  );
+  await rewritePages(app, code);
   return iconFile;
 };
 
@@ -315,6 +298,82 @@ const served = async (path: string) => {
   };
 };
 
+/** Where App `app`'s version 1 keeps its sealed pages in R2. */
+const sealedPagesKey = async (app: AppId): Promise<string> => {
+  const sealed = await loadRelease(env, app, 1);
+  const entry = sealed.manifest.artifacts.find(({ path }) =>
+    path.startsWith("pages/")
+  );
+  return await artifactKey(entry?.sha256 ?? "");
+};
+
+/** Someone who uses App `app`, shared with them by its builder. */
+const appUser = async (
+  builder: Awaited<ReturnType<typeof published>>["builder"],
+  app: string
+) => {
+  const user = await signedInApi(idp, "user");
+  await builder.api.apps.members.add(app, {
+    type: "person",
+    id: user.userId,
+    role: "user",
+  });
+  return user;
+};
+
+/** How many of `calls` (a spy's) were for `key`. */
+const callsFor = (calls: readonly (readonly unknown[])[], key: string) =>
+  calls.filter(([called]) => called === key).length;
+
+/**
+ * What `run` answers, and how many times it read and wrote each of
+ * `keys` in R2, by key.
+ */
+const touching = async <T>(
+  keys: Record<string, string>,
+  run: () => Promise<T>
+) => {
+  const reads = vi.spyOn(env.FILES, "get");
+  const writes = vi.spyOn(env.FILES, "put");
+  try {
+    const answer = await run();
+    return {
+      answer,
+      read: Object.fromEntries(
+        Object.entries(keys).map(([name, key]) => [
+          name,
+          callsFor(reads.mock.calls, key),
+        ])
+      ),
+      written: Object.fromEntries(
+        Object.entries(keys).map(([name, key]) => [
+          name,
+          callsFor(writes.mock.calls, key),
+        ])
+      ),
+    };
+  } finally {
+    reads.mockRestore();
+    writes.mockRestore();
+  }
+};
+
+/** The kit files App `app`'s version 1 sealed as artifacts of their own, by name. */
+const sealedKitFiles = async (app: AppId): Promise<string[]> => {
+  const sealed = await loadRelease(env, app, 1);
+  return sealed.manifest.artifacts
+    .filter(({ path }) => path.startsWith("kit/"))
+    .map(({ path, sha256 }) =>
+      path === `kit/${sha256}.js` ? sha256 : `${path} holds ${sha256}`
+    );
+};
+
+/** How many keys hold the bytes of artifact `sha256` in R2. */
+const keysOf = async (sha256: string): Promise<number> => {
+  const listed = await env.FILES.list({ prefix: `artifacts/${sha256}/` });
+  return listed.objects.length;
+};
+
 describe("pages sealed with their release", { timeout: 120_000 }, () => {
   it("opens a published page from its sealed bytes, without a build", async () => {
     const { builder, app, id } = await published();
@@ -322,7 +381,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
 
     const bundle = await builder.api.pages.open(app);
     const frame = await loadFrame(bundle);
-    const sealed = await sealedPage(env, id, 1);
+    const sealed = await sealedPagesOf(id);
 
     expect({
       artifact: bundle.artifact === sealed.artifact,
@@ -343,12 +402,8 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {
-    const { builder, app, id } = await published();
-    const sealed = await loadRelease(env, id, 1);
-    const entry = sealed.manifest.artifacts.find(
-      ({ path }) => path === "pages.json"
-    );
-    await env.FILES.delete(await artifactKey(entry?.sha256 ?? ""));
+    const { builder, app, id } = await published(own("gone"));
+    await env.FILES.delete(await sealedPagesKey(id));
     await clearBuildCache();
 
     expect({
@@ -360,20 +415,241 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses sealed bytes that were changed", async () => {
-    const { builder, app, id } = await published();
-    const sealed = await loadRelease(env, id, 1);
-    const entry = sealed.manifest.artifacts.find(
-      ({ path }) => path === "pages.json"
-    );
+  it("refuses sealed bytes that were changed once its frame is staged from them, and opens the frame staged from what was sealed till then", async () => {
+    const { builder, app, id } = await published(own("changed"));
+    const staged = await builder.api.pages.open(app);
     await env.FILES.put(
-      await artifactKey(entry?.sha256 ?? ""),
+      await sealedPagesKey(id),
       JSON.stringify({ changed: true })
     );
 
-    await expect(
-      failure(async () => await builder.api.pages.open(app))
-    ).resolves.toBe("version.artifact_corrupt");
+    // Its frame staged from the bytes checked as they were sealed: those,
+    // and only those, are served.
+    const opened = await builder.api.pages.open(app);
+    await env.FILES.delete(manifestKey(staged.artifact));
+    const restaged = await failure(
+      async () => await builder.api.pages.open(app)
+    );
+
+    expect({ opened: opened.artifact, restaged }).toStrictEqual({
+      opened: staged.artifact,
+      restaged: "version.artifact_corrupt",
+    });
+  });
+
+  it("opens a version whose frame is staged from the frame alone, for anyone with a role, its sealed pages unread, and reads them again once the frame is gone", async () => {
+    const { builder, app, id } = await published(own("staged"));
+    const user = await appUser(builder, app);
+    const pages = await sealedPagesKey(id);
+
+    const first = await touching(
+      { pages },
+      async () => await builder.api.pages.open(app)
+    );
+    const manifest = frameKey(first.answer.artifact);
+    const second = await touching(
+      { pages, manifest },
+      async () => await user.api.pages.open(app)
+    );
+    // Swept, or dropped as not what core staged: the next open stages it
+    // again from the sealed pages, and the page starts.
+    await env.FILES.delete(manifest);
+    const third = await touching(
+      { pages, manifest },
+      async () => await user.api.pages.open(app)
+    );
+    const frame = await loadFrame(third.answer);
+
+    expect({
+      read: [first.read.pages, second.read.pages, third.read.pages],
+      staged: [second.written.manifest, third.written.manifest],
+      artifacts: [second.answer.artifact, third.answer.artifact],
+      starts: frame === null ? null : await evaluateFrame(frame),
+    }).toStrictEqual({
+      read: [1, 0, 1],
+      staged: [0, 1],
+      artifacts: [first.answer.artifact, first.answer.artifact],
+      starts: { routeTree: "object" },
+    });
+  });
+
+  it("stages a version's frame once for opens of it at once, reading its sealed pages once", async () => {
+    const { builder, app, id } = await published(own("at once"));
+    const people = [
+      builder,
+      await appUser(builder, app),
+      await appUser(builder, app),
+    ];
+    const pages = await sealedPagesKey(id);
+    const { artifact } = await sealedPagesOf(id);
+    const manifest = frameKey(artifact);
+    // Each open looks whether the frame is staged before it stages it.
+    // The one reading the pages is held until every open has looked, and
+    // a turn longer, so all of them reach that one staging while it runs.
+    const counted = { looked: 0, read: 0, staged: 0 };
+    const looked = Promise.withResolvers<boolean>();
+    const { head, get, put } = {
+      head: env.FILES.head.bind(env.FILES),
+      get: env.FILES.get.bind(env.FILES),
+      put: env.FILES.put.bind(env.FILES),
+    };
+    Reflect.set(env.FILES, "head", async (key: string) => {
+      const found = await head(key);
+      if (key === manifest) {
+        counted.looked += 1;
+        if (counted.looked === people.length) {
+          setTimeout(() => {
+            looked.resolve(true);
+          }, 0);
+        }
+      }
+      return found;
+    });
+    Reflect.set(
+      env.FILES,
+      "get",
+      async (key: string, options?: R2GetOptions) => {
+        if (key === pages) {
+          counted.read += 1;
+          await looked.promise;
+        }
+        return await get(key, options);
+      }
+    );
+    Reflect.set(
+      env.FILES,
+      "put",
+      async (...args: Parameters<R2Bucket["put"]>) => {
+        if (args[0] === manifest) {
+          counted.staged += 1;
+        }
+        return await put(...args);
+      }
+    );
+    let opened: { artifact: string }[];
+    try {
+      opened = await Promise.all(
+        people.map(async (person) => await person.api.pages.open(app))
+      );
+    } finally {
+      Reflect.set(env.FILES, "head", head);
+      Reflect.set(env.FILES, "get", get);
+      Reflect.set(env.FILES, "put", put);
+    }
+
+    expect({
+      read: counted.read,
+      staged: counted.staged,
+      artifacts: opened.map((bundle) => bundle.artifact),
+    }).toStrictEqual({
+      read: 1,
+      staged: 1,
+      artifacts: [artifact, artifact, artifact],
+    });
+  });
+
+  it("checks who may open a version whose frame is staged, and whether it was revoked, at every open", async () => {
+    const { builder, app } = await published();
+    const user = await appUser(builder, app);
+    const staged = await builder.api.pages.open(app);
+    const opened = await user.api.pages.open(app);
+
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: user.userId,
+    });
+    const unshared = await failure(async () => await user.api.pages.open(app));
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.apps.releases.revoke(app, 1, { reason: "Leaks data" });
+    const revoked = await failure(
+      async () => await builder.api.pages.open(app)
+    );
+
+    expect({ opened: opened.artifact, unshared, revoked }).toStrictEqual({
+      opened: staged.artifact,
+      unshared: "app.not_found",
+      revoked: "version.revoked",
+    });
+  });
+
+  it("seals a version's pages without the kit's code, each kit file it loads an artifact stored once for every App, and opens them", async () => {
+    const one = await published(own("one of two"));
+    const two = await published(own("two of two"));
+    const holdsKitCode = async (app: AppId): Promise<boolean> => {
+      const object = await env.FILES.get(await sealedPagesKey(app));
+      const sealed: unknown = JSON.parse((await object?.text()) ?? "{}");
+      return (
+        typeof sealed === "object" &&
+        sealed !== null &&
+        Object.hasOwn(sealed, "kitCode")
+      );
+    };
+    const [kitOne, kitTwo] = await Promise.all([
+      sealedKitFiles(one.id),
+      sealedKitFiles(two.id),
+    ]);
+    const { code } = await sealedPagesOf(one.id);
+    const frame = await loadFrame(await one.builder.api.pages.open(one.app));
+
+    expect({
+      kitCode: [await holdsKitCode(one.id), await holdsKitCode(two.id)],
+      // Each file it loads, by the hash of its bytes, the same for both.
+      kit: kitOne.toSorted(),
+      shared: kitTwo.toSorted(),
+      keys: await Promise.all(kitOne.map(async (file) => await keysOf(file))),
+      starts: frame === null ? null : await evaluateFrame(frame),
+    }).toStrictEqual({
+      kitCode: [false, false],
+      kit: [...new Set(Object.values(code.kit))].toSorted(),
+      shared: kitOne.toSorted(),
+      keys: kitOne.map(() => 1),
+      starts: { routeTree: "object" },
+    });
+  });
+
+  it("keeps the kit artifacts another App's version names, read back whole, when an App that shared them deletes its release and is removed", async () => {
+    const gone = await published(withHello);
+    const kept = await published(own("kept"));
+    const keptFiles = await sealedKitFiles(kept.id);
+    const goneFiles = new Set(await sealedKitFiles(gone.id));
+    const shared = keptFiles.filter((file) => goneFiles.has(file));
+    const keptOpened = await kept.builder.api.pages.open(kept.app);
+    // A version without pages made current, the release with them deleted
+    // by retention, then the App removed.
+    const { version } = await commitApp(gone.builder.api, gone.app, {
+      "src/routes/index.tsx": null,
+    });
+    await makeLive(env, await gone.builder.api.whoami(), gone.app, version);
+    await sweptAway(gone.id, 1);
+    await gone.builder.api.apps.archive(gone.app);
+    await gone.builder.api.apps.remove(gone.app);
+    // Its frame lost too: it is staged again from its release.
+    await env.FILES.delete(frameKey(keptOpened.artifact));
+
+    const frame = await loadFrame(await kept.builder.api.pages.open(kept.app));
+    // Each shared kit file read back through the release that names it:
+    // its row, its bytes, and their hash.
+    const keptSealed = await sealedPages(env, kept.id, 1);
+    if (keptSealed === undefined) {
+      throw new Error("The kept App seals its pages");
+    }
+
+    expect({
+      shares: shared.length > 0,
+      deleted: await failure(async () => await loadRelease(env, gone.id, 1)),
+      read: await Promise.all(
+        shared.map(
+          async (file) =>
+            (await sha256HexOfBytes(await keptSealed.kitFile(file))) === file
+        )
+      ),
+      starts: frame === null ? null : await evaluateFrame(frame),
+    }).toStrictEqual({
+      shares: true,
+      deleted: "version.not_sealed",
+      read: shared.map(() => true),
+      starts: { routeTree: "object" },
+    });
   });
 
   it("names the integrity of every module and kit file its frame loads, of the very bytes served", async () => {
@@ -620,7 +896,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     };
     await makeLive(env, await builder.api.whoami(), app, version);
 
-    const sealed = await sealedPage(env, id, version);
+    const sealed = await sealedPagesOf(id, version);
     const frame = await loadFrame(await builder.api.pages.open(app));
     const running = await loadRelease(env, id, version);
 
@@ -662,14 +938,19 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
-  it("refuses a page sealed before the kit was files as outdated, not corrupt, and still runs its server functions", async () => {
+  it("refuses a version sealed in the older format as outdated, not corrupt, even with a frame of its pages staged, and still runs its server functions", async () => {
     const { builder, app, id } = await published(withHello);
-    await sealBeforeKitFiles(id);
+    const { artifact } = await builder.api.pages.open(app);
+    // The same pages, kept as releases kept them before their build was
+    // named in their manifest.
+    await sealInOlderFormat(id);
 
     expect({
+      staged: await frameStaged(env, artifact),
       open: await failure(async () => await builder.api.pages.open(app)),
       hello: await hello(await builder.api.whoami(), app),
     }).toStrictEqual({
+      staged: true,
       open: "version.format_unsupported",
       hello: { ok: true, value: "hello" },
     });
@@ -683,7 +964,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       return await builder.api.drafts.publish(subject, revision);
     };
     const current = await failure(publishUnchanged);
-    await sealBeforeKitFiles(id);
+    await sealInOlderFormat(id);
 
     const republished = await publishUnchanged();
     const frame = await loadFrame(await builder.api.pages.open(app));

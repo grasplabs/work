@@ -3,12 +3,7 @@ import {
   isAppLayout,
   isGeneratedPath,
 } from "@grasp-os/compiler";
-import { serverFunctionsIn } from "@grasp-os/runtime/definition";
-import {
-  ownFiles,
-  generatedPaths,
-  generateModules,
-} from "@grasp-os/runtime/host";
+import { ownFiles, generatedPaths } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -35,7 +30,7 @@ import type { BuildOptions } from "./pages.ts";
 // module makes them from files as they are, never from their copy of
 // `server/_generated/`, which is what a save and a draft's check build
 // (save-builds.ts): nothing of them is sealed. A running version's pages
-// get them from its release (page-references.ts).
+// get them from its release, built into its sealed pages (app-releases.ts).
 
 /**
  * The modules of what the host generates that a page's build holds, by
@@ -114,32 +109,6 @@ export const withReferencesText = async (
   }
   return references === undefined ? own : { ...own, ...references };
 };
-
-/**
- * The page modules `manifest` and `files`, the code it was inspected
- * from, generate: the references named from the functions its syntax
- * declares (app-definition.ts) and typed from the manifest, the data
- * model and the release's functions from the manifest.
- */
-const referencesOf = async (
-  manifest: AppManifest,
-  files: Readonly<Record<string, string>>
-): Promise<PageModules | undefined> =>
-  pageModulesOf(await generateModules(manifest, serverFunctionsIn(files)));
-
-/**
- * `files` with the references their pages import as
- * `@server/_generated/api`, generated from the manifest `manifestOf`
- * reads (see `withReferencesText`).
- */
-export const withReferencesFrom = async (
-  files: Record<string, string>,
-  manifestOf: () => Promise<AppManifest>
-): Promise<Record<string, string>> =>
-  await withReferencesText(
-    files,
-    async () => await referencesOf(await manifestOf(), files)
-  );
 
 /**
  * How inspecting a draft's server code went (`inspectDraft`): what it

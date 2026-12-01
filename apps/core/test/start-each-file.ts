@@ -88,7 +88,6 @@ await Promise.all([
   import("../src/app-tests.ts"),
   import("../src/app-publish.ts"),
   import("../src/app-releases.ts"),
-  import("../src/page-references.ts"),
 ]);
 
 /** Migrations, read by vite.config.ts into bindings. */

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
+import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
 import type { SourceRef } from "../src/brain-next.ts";
@@ -25,7 +26,6 @@ import {
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { withPageReferences } from "../src/page-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
@@ -57,6 +57,7 @@ import {
   startCommand,
 } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
+import { withReferencesFrom } from "./page-references.ts";
 import {
   resumed,
   runInstance,
@@ -718,7 +719,10 @@ describe(
       const sealedBuild = async () =>
         await pageErrors(
           fixture,
-          await withPageReferences(env, fixture.app, 1, sealedFiles)
+          await withReferencesFrom(
+            sealedFiles,
+            async () => await versionManifest(env, fixture.app, 1, sealedFiles)
+          )
         );
       const typedBefore = await sealedBuild();
 
@@ -2045,6 +2049,7 @@ describe(
       const fixture = await eventApp();
       const release = await seal(fixture);
       const references = await sealedText(release, generatedPaths.api);
+      const sealedFiles = await versionFiles(env, fixture.app, 1);
       const sealed = declaredWorkflows(release.app, release.workflows).find(
         ({ alias }) => alias === "review"
       );
@@ -2057,11 +2062,9 @@ describe(
         ),
         page: await pageErrors(
           fixture,
-          await withPageReferences(
-            env,
-            fixture.app,
-            1,
-            await versionFiles(env, fixture.app, 1)
+          await withReferencesFrom(
+            sealedFiles,
+            async () => await versionManifest(env, fixture.app, 1, sealedFiles)
           )
         ),
       }).toStrictEqual({
