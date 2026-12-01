@@ -1,12 +1,18 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import {
   codeStep,
   model,
   pausedReply,
   returnedText,
   says,
+  toolStep,
 } from "./agent-chat.ts";
+import { setObjectDb } from "./agent-code-runs.ts";
 import {
   answered,
   ask,
@@ -18,7 +24,7 @@ import {
   startChat,
   writing,
 } from "./chat-scenarios.ts";
-import type { Tab } from "./chat-scenarios.ts";
+import type { Person, Tab } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
@@ -71,6 +77,74 @@ const answeredWith = async (tab: Tab, text: string): Promise<void> => {
     },
     { timeout: 20_000, interval: 20 }
   );
+};
+
+/** The second check of a memory (agent-remember.ts) answers that it is theirs. */
+const theirs = says(JSON.stringify({ theirs: true }));
+
+/** The model keeps the person's wish for answers in Dutch, quoting it. */
+const keepsDutch = toolStep("remember", {
+  about: "me",
+  attribute: "preference",
+  value: "Dutch",
+  type: "preference",
+  statement: "Wants answers in Dutch",
+  quote: "always want answers in Dutch",
+});
+
+/** Whether the tab shows a memory kept: the remember call's result. */
+const keptShown = (tab: Tab): boolean =>
+  tab
+    .shown()
+    .some(
+      ({ role, text }) =>
+        role === "result" && text.startsWith("Saved as the memory")
+    );
+
+/**
+ * Has the database of `person`'s chat `chatId`'s own object fail the
+ * `failing`th read of a person's membership on its own from now (not one
+ * in a batch, as a turn's context reads theirs), as D1 out of reach for a
+ * moment does; the rest of its reads as they are. Answers how to put it
+ * back.
+ */
+const membershipReadFails = async (
+  person: Person,
+  chatId: string,
+  failing: number
+): Promise<() => Promise<void>> => {
+  const stub = chatSession(env, {
+    workspaceId: personalWorkspaceId(person.userId),
+    chatId: chatIdSchema.parse(chatId),
+  });
+  const real = env.DB;
+  let reads = 0;
+  const db = new Proxy(real, {
+    get: (target, property) => {
+      if (property === "prepare") {
+        return (query: string) => {
+          if (
+            query.startsWith('select "role" from "members"') &&
+            !(new Error("A read's caller").stack ?? "").includes(".batch")
+          ) {
+            reads += 1;
+            if (reads === failing) {
+              throw new Error("D1 is out of reach for a moment");
+            }
+          }
+          return target.prepare(query);
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  await setObjectDb(stub, db);
+  return async () => {
+    await setObjectDb(stub, real);
+  };
 };
 
 describe("a turn cut off", slow, () => {
@@ -235,5 +309,85 @@ describe("a turn cut off", slow, () => {
       pressed: pressed.toSorted(),
       asked: provider.requests.length,
     }).toStrictEqual({ pressed: ["agent.busy", "ok"], asked: 2 });
+  });
+
+  it("stays cut off when a Continue fails before it reaches the model, and the next Continue goes on", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(refused, says("Here it is."));
+    const chatId = await startChat(ann.api.chats, "Hi?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await cutOff(tab);
+    // The turn's own check of its person, as its setup asks it, can't be
+    // read once: the press's own check of them reads first.
+    const back = await membershipReadFails(ann, chatId, 2);
+    let first: string;
+    try {
+      first = await outcome(ann.api.chats.continueTurn(chatId, { model }));
+    } finally {
+      await back();
+    }
+    await cutOff(tab);
+    const askedBetween = provider.requests.length;
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    await answeredWith(tab, "Here it is.");
+
+    expect({
+      first,
+      askedBetween,
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      first: "agent.turn_unchecked",
+      askedBetween: 1,
+      asked: 2,
+    });
+  });
+
+  it("keeps what the person said in the question it continues, as their word", async () => {
+    const ann = await member(idp);
+    await fakeProvider(refused, keepsDutch, theirs, says("Noted."));
+    const chatId = await startChat(
+      ann.api.chats,
+      "I always want answers in Dutch. What changed this week?"
+    );
+    const tab = await openTab(ann.api.chats, chatId);
+    await cutOff(tab);
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    await answeredWith(tab, "Noted.");
+
+    expect(keptShown(tab)).toBeTruthy();
+  });
+
+  it("keeps what the person said while the continued turn ran, as their word", async () => {
+    const ann = await member(idp);
+    const looking = pausedReply(
+      { ...codeStep("export default async () => 1;"), text: "Looking now." },
+      3
+    );
+    await fakeProvider(
+      refused,
+      looking.reply,
+      keepsDutch,
+      theirs,
+      says("Noted.")
+    );
+    const chatId = await startChat(ann.api.chats, "What changed this week?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await cutOff(tab);
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    await writing(tab, "Loo");
+    await ask(ann.api.chats, chatId, "I always want answers in Dutch.");
+    await vi.waitFor(
+      () => {
+        expect(tab.queued()).toStrictEqual(["I always want answers in Dutch."]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    looking.release();
+    await answeredWith(tab, "Noted.");
+
+    expect(keptShown(tab)).toBeTruthy();
   });
 });

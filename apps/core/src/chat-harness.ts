@@ -2173,6 +2173,9 @@ export class ChatHarness {
     const kept: TurnRequest = continues
       ? { ...request, continues: { after: newest?.id } }
       : request;
+    // The record of the turn a continue picks up, as it was before the
+    // continue took its place.
+    let continued: TurnRecord | undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
@@ -2191,12 +2194,46 @@ export class ChatHarness {
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
+      if (continues && requestOf(turn)?.turnId !== request.turnId) {
+        continued = { ...turn };
+      }
       turn.request = JSON.stringify(kept);
       turn.ended = false;
       turn.answerId = null;
       turn.captureOwed = false;
       turn.startedAt = Date.now();
     }, context);
+    try {
+      return await this.#setUpAndSubmit(request);
+    } catch (error) {
+      // A continue that never reached pi leaves the chat as cut off as it
+      // was: the turn it continues has its record back, for the next.
+      if (continued !== undefined) {
+        await this.#restore(request.turnId, continued);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Gives the turn its record was `record` back in place of turn `turnId`,
+   * claimed but never in pi (`#submit`): unless another took it since.
+   */
+  async #restore(turnId: string, record: TurnRecord): Promise<void> {
+    await this.#conversation.commit(async (tx) => {
+      const turn = await tx.doc(TurnDoc);
+      if (requestOf(turn)?.turnId === turnId) {
+        Object.assign(turn, record);
+      }
+    }, context);
+  }
+
+  /**
+   * Sets turn `request` up, its record claimed (`#submit`), and submits
+   * its question, or its continue, to pi.
+   */
+  async #setUpAndSubmit(request: TurnRequest): Promise<Submission> {
+    const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
     this.#answering = undefined;
@@ -3102,9 +3139,12 @@ export class ChatHarness {
   /**
    * What the person said in turn `request`, for `remember` to check a
    * memory against: its question's words, then those of each question
-   * queued into it (`queueQuestion`) that pi placed so far. The agent's
-   * last words before the newest of those become what it answers
-   * (`#answering`), as they were before the question for the turn's own.
+   * queued into it (`queueQuestion`) that pi placed so far. A continue's
+   * are those of the turn it continues, from the question that asked it
+   * (`#askedLast`), and of the questions queued into either since. The
+   * agent's last words before the newest queued question become what it
+   * answers (`#answering`), as they were before the question for the
+   * turn's own.
    */
   async #saidIn(request: TurnRequest): Promise<string> {
     const placed = await this.#conversation.commit(
@@ -3112,11 +3152,16 @@ export class ChatHarness {
         await tx.submissionByRequest(this.#conversation.id, request.turnId),
       context
     );
-    const from = placed?.type === "input" ? placed.entry : undefined;
-    const said = [request.question.text];
+    const continues = placed?.type === "continue";
+    let from = placed?.type === "input" ? placed.entry : undefined;
+    if (continues) {
+      from = await this.#askedLast();
+    }
     if (from === undefined) {
       return request.question.text;
     }
+    // A continue's question is read from its entry, as the queued ones are.
+    const said = continues ? [] : [request.question.text];
     const seen: Message[] = [];
     let cursor: Cursor | undefined;
     do {
@@ -3127,15 +3172,18 @@ export class ChatHarness {
         cursor,
         context
       );
-      for (const { kind, data, model } of page.items) {
+      for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
+        const queued = questionDataOf(data).queued === true;
         if (
           kind === questionKind &&
           message?.role === "user" &&
-          questionDataOf(data).queued === true
+          (queued || (continues && id === from))
         ) {
           said.push(questionText(message));
-          this.#answering = lastWordsOf(seen);
+          if (queued) {
+            this.#answering = lastWordsOf(seen);
+          }
         }
         if (message !== undefined) {
           seen.push(message);
@@ -3144,6 +3192,32 @@ export class ChatHarness {
       cursor = page.next;
     } while (cursor !== undefined);
     return said.join("\n\n");
+  }
+
+  /**
+   * The entry of the chat's last question asked as a turn of its own, not
+   * queued into one: the question a continue goes on from (`#saidIn`).
+   */
+  async #askedLast(): Promise<EntryId | undefined> {
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- newest first, back to it
+      const page = await this.#conversation.entries(
+        { order: "descending" },
+        50,
+        cursor,
+        context
+      );
+      const asked = page.items.find(
+        ({ kind, data }) =>
+          kind === questionKind && questionDataOf(data).queued !== true
+      );
+      if (asked !== undefined) {
+        return asked.id;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return undefined;
   }
 
   /** What this object saw of turn `turnId`, if it is the one under way. */
