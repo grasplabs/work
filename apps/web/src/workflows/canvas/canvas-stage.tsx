@@ -12,6 +12,7 @@ import {
   PromptInputTools,
 } from "@grasp-os/ui/components/prompt-input";
 import { Separator } from "@grasp-os/ui/components/separator";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -23,6 +24,7 @@ import {
   LayoutGridIcon,
   MessageCircleIcon,
   MousePointerIcon,
+  PanelRightIcon,
   PlayIcon,
   PlusIcon,
   ScanIcon,
@@ -44,7 +46,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 import { GmailLogo } from "../../connections/brand-logos.ts";
@@ -66,7 +68,7 @@ import type { PaletteVariant } from "./step-palettes.tsx";
 // down; let go, it takes the slot, exactly centred.
 
 /** The four toolbars. */
-export type ToolbarVariant = "balk" | "composer" | "hoeken" | "rail";
+export type ToolbarVariant = "balk" | "composer" | "hoeken" | "rail" | "dock";
 
 /** Every toolbar, in the board's order. */
 export const toolbarVariants: readonly ToolbarVariant[] = [
@@ -74,7 +76,11 @@ export const toolbarVariants: readonly ToolbarVariant[] = [
   "composer",
   "hoeken",
   "rail",
+  "dock",
 ];
+
+/** How the docked toolbar sits on the composer: a shelf tucked behind it, or a pill on its edge. */
+export type Dock = "a" | "b";
 
 /** Whether `value` names a toolbar. */
 export const isToolbarVariant = (value: unknown): value is ToolbarVariant =>
@@ -115,7 +121,7 @@ export interface PaletteProps {
 const WORLD = 640;
 const AXIS = WORLD / 2;
 const CARD_W = 320;
-const CARD_H = 76;
+const CARD_H = 72;
 const GAP = 56;
 const TOP = 32;
 const PULL = 48;
@@ -128,7 +134,8 @@ const styles = stylex.create({
     width: "100%",
     height: { default: "40rem", [media.md]: "44rem" },
     overflow: "hidden",
-    borderRadius: radius["2xl"],
+    // Concentric: the bars in its corners (xl) stand space-4 in; the chat's composer (24) space-3.
+    borderRadius: `calc(${radius.xl} + ${space["4"]})`,
     cornerShape: radius.shape,
     backgroundColor: "var(--ground)",
     backgroundImage: `radial-gradient(${colors.border} ${size.textureDot}, transparent ${size.textureDot})`,
@@ -175,7 +182,8 @@ const styles = stylex.create({
     width: CARD_W,
     height: CARD_H,
     paddingInline: space["4"],
-    borderRadius: radius["2xl"],
+    // Concentric: the tile (lg) stands space-4 in, on every side of its corner.
+    borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
     color: colors.foreground,
@@ -207,7 +215,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: CARD_W,
     height: CARD_H,
-    borderRadius: radius["2xl"],
+    borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
     borderWidth: 1.5,
     borderStyle: "dashed",
@@ -284,12 +292,15 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
     padding: space["1"],
-    borderRadius: radius.full,
+    // Concentric with what it holds: Damsko's 32px controls are pills of 16 in the system's
+    // squircle, a space-1 in, so the bar is xl (16 + 4 = 20) in the same squircle.
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
     backgroundColor: colors.card,
     boxShadow: shadow.lg,
     pointerEvents: "auto",
   },
-  barColumn: { flexDirection: "column", borderRadius: radius.xl },
+  barColumn: { flexDirection: "column" },
   group: { display: "flex", alignItems: "center", gap: space["1"] },
   groupColumn: { flexDirection: "column" },
   divider: { height: space["5"], marginInline: space["1"] },
@@ -336,6 +347,85 @@ const styles = stylex.create({
   },
   progress: { width: space["20"] },
   pushEnd: { marginInlineStart: "auto" },
+  // ---- Docked on the composer ----
+  // The composer and its shelf: one column, one width, so their edges are flush.
+  dockColumn: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    // The composer's own width, so the shelf above it is exactly as wide.
+    maxWidth: size.promptInputWidth,
+    pointerEvents: "auto",
+  },
+  // a. A shelf with its top corners only, its foot tucked behind the composer's top edge: the
+  // composer's radius is 24, the shelf's top corners the same, and the tools stand space-2 in,
+  // so their 16 is 24 − 8: concentric.
+  shelf: {
+    position: "relative",
+    zIndex: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+    paddingInline: space["2"],
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: `calc(${space["2"]} + ${radius.promptInputRadius} / 2)`,
+    marginBlockEnd: `calc(-1 * ${radius.promptInputRadius} / 2)`,
+    borderStartStartRadius: radius.promptInputRadius,
+    borderStartEndRadius: radius.promptInputRadius,
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+  },
+  // The composer over the shelf's foot.
+  over: { position: "relative", zIndex: 1 },
+  // b. A pill centred on the composer's top edge, half over it.
+  pillDock: {
+    position: "absolute",
+    width: "max-content",
+    zIndex: 2,
+    // Its centre on the composer's top edge: the room kept above the composer.
+    insetBlockStart: space["5"],
+    insetInlineStart: "50%",
+    translate: "-50% -50%",
+  },
+  // Room above the composer for the pill's upper half.
+  pillRoom: { paddingBlockStart: space["5"] },
+  spread: { flexGrow: 1, justifyContent: "center" },
+  // The chat, open at the stage's end, flush to its edges: its outer corners are the stage's own,
+  // and the composer in its foot stands space-3 in from the stage's corner (24 = 36 − 12).
+  chat: {
+    position: "absolute",
+    zIndex: 6,
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    display: "flex",
+    flexDirection: "column",
+    width: "22rem",
+    overflow: "hidden",
+    backgroundColor: colors.card,
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.border,
+  },
+  chatBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    flexGrow: 1,
+    padding: space["4"],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
+  chatFoot: { padding: space["3"] },
+  chatHead: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBlockStart: space["3"],
+    paddingInline: space["4"],
+  },
+  footBesideChat: { insetInlineEnd: `calc(22rem + ${space["4"]})` },
   wide: { display: { default: "none", [media.md]: "flex" } },
   narrow: { display: { default: "flex", [media.md]: "none" } },
   palette: {
@@ -749,12 +839,14 @@ const Corners = ({ tools }: { tools: Tools }) => {
         </div>
       </div>
       <div {...stylex.props(styles.corner, styles.topEnd)}>
-        <RunState tools={tools} />
-        <Button size="sm" variant="outline">
-          <Icon icon={ShareIcon} />
-          {t({ message: "Share", context: "share a workflow" })}
-        </Button>
-        <RunButton tools={tools} />
+        <div {...stylex.props(styles.bar)}>
+          <RunState tools={tools} />
+          <Button size="sm" variant="ghost">
+            <Icon icon={ShareIcon} />
+            {t({ message: "Share", context: "share a workflow" })}
+          </Button>
+          <RunButton tools={tools} />
+        </div>
       </div>
     </>
   );
@@ -792,8 +884,10 @@ const Rail = ({ tools }: { tools: Tools }) => {
         </div>
       </div>
       <div {...stylex.props(styles.corner, styles.topEnd)}>
-        <RunState tools={tools} />
-        <RunButton tools={tools} />
+        <div {...stylex.props(styles.bar)}>
+          <RunState tools={tools} />
+          <RunButton tools={tools} />
+        </div>
       </div>
     </>
   );
@@ -804,7 +898,10 @@ const Composer = ({
   start,
   end,
   onFocusRef,
+  onSend,
 }: {
+  /** Sends: the board opens the chat with what was written. */
+  onSend?: () => void;
   /** Tools at the bar's start, after its own. */
   start?: ReactNode;
   /** Tools at the bar's end, before Send. */
@@ -816,7 +913,8 @@ const Composer = ({
     <div ref={onFocusRef} {...stylex.props(styles.composer)}>
       <PromptInput
         onSubmit={() => {
-          // The board sends nothing.
+          // The board sends nothing anywhere; a send only opens the chat.
+          onSend?.();
         }}
       >
         <PromptInputBody>
@@ -945,13 +1043,121 @@ const Ghost = ({ carry }: { carry: Carry }) => (
   </div>
 );
 
+/** The docked toolbar's tools: + and the modes at the start, zoom in the middle, Run at the end. */
+const DockTools = ({ tools }: { tools: Tools }) => (
+  <>
+    <AddButton tools={tools} />
+    <div {...stylex.props(styles.group, styles.wide)}>
+      <Modes tools={tools} />
+    </div>
+    <div {...stylex.props(styles.group, styles.wide, styles.spread)}>
+      <Zoom tools={tools} />
+    </div>
+    <div {...stylex.props(styles.group, styles.narrow, styles.spread)}>
+      <More tools={tools} />
+    </div>
+    <RunButton tools={tools} />
+  </>
+);
+
+/** The composer's own +: a file to the message, as the product's composer has it. */
+const Attach = () => {
+  const { t } = useLingui();
+  return (
+    <Button aria-label={t`Add a file`} size="icon-sm" variant="ghost">
+      <Icon icon={PlusIcon} />
+    </Button>
+  );
+};
+
+/** Gedockt: the toolbar on the composer, a shelf tucked behind it (a) or a pill on its edge (b). */
+const Docked = ({
+  dock,
+  tools,
+  onShelf,
+  onComposer,
+  onSend,
+}: {
+  dock: Dock;
+  tools: Tools;
+  onShelf: (element: HTMLElement | null) => void;
+  onComposer: (element: HTMLElement | null) => void;
+  onSend: () => void;
+}) => (
+  <div
+    data-dock={dock}
+    {...stylex.props(styles.dockColumn, dock === "b" && styles.pillRoom)}
+  >
+    {dock === "a" ? (
+      <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.shelf)}>
+        <DockTools tools={tools} />
+      </div>
+    ) : (
+      <div
+        data-toolbar="dock"
+        ref={onShelf}
+        {...stylex.props(styles.bar, styles.pillDock)}
+      >
+        <DockTools tools={tools} />
+      </div>
+    )}
+    <div {...stylex.props(styles.over)}>
+      <Composer onFocusRef={onComposer} onSend={onSend} start={<Attach />} />
+    </div>
+  </div>
+);
+
+/** The chat, open at the stage's end: what was asked, Grasp's answer, and the composer under them. */
+const ChatPanel = ({
+  onClose,
+  onComposer,
+}: {
+  onClose: () => void;
+  onComposer: (element: HTMLElement | null) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <aside aria-label={t`Chat`} data-chat="" {...stylex.props(styles.chat)}>
+      <div {...stylex.props(styles.chatHead)}>
+        <span {...stylex.props(styles.title)}>{t`Chat`}</span>
+        <Button
+          aria-label={t`Close the chat`}
+          onClick={onClose}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={PanelRightIcon} />
+        </Button>
+      </div>
+      <div {...stylex.props(styles.chatBody)}>
+        <Text size="sm">{t`Add an approval before the supplier is looked up.`}</Text>
+        <Text color="muted" size="sm">
+          {t`I put "Ask for approval" between the invoice reader and Exact. Run it once to see it ask.`}
+        </Text>
+      </div>
+      <div {...stylex.props(styles.chatFoot)}>
+        <Composer onFocusRef={onComposer} start={<Attach />} />
+      </div>
+    </aside>
+  );
+};
+
 /** The stage's chrome: its toolbar where the variant puts it, and the composer at the foot. */
 const Chrome = ({
   toolbar,
   tools,
   beside,
   onComposer,
+  dock,
+  chat,
+  onChat,
+  onShelf,
 }: {
+  dock: Dock;
+  /** The chat stands open at the stage's end (the docked variant). */
+  chat: boolean;
+  onChat: (open: boolean) => void;
+  onShelf: (element: HTMLElement | null) => void;
   /** The palette stands open at the start edge: the foot moves beside it. */
   beside: boolean;
   toolbar: ToolbarVariant;
@@ -959,6 +1165,47 @@ const Chrome = ({
   onComposer: (element: HTMLElement | null) => void;
 }) => {
   const merged = toolbar === "composer";
+  if (toolbar === "dock") {
+    return (
+      <>
+        {chat ? (
+          <ChatPanel
+            onClose={() => {
+              onChat(false);
+            }}
+            onComposer={onComposer}
+          />
+        ) : null}
+        <div
+          {...stylex.props(
+            styles.foot,
+            beside && styles.footBeside,
+            chat && styles.footBesideChat
+          )}
+        >
+          {chat ? (
+            <div
+              data-toolbar="dock"
+              ref={onShelf}
+              {...stylex.props(styles.bar)}
+            >
+              <DockTools tools={tools} />
+            </div>
+          ) : (
+            <Docked
+              dock={dock}
+              onComposer={onComposer}
+              onSend={() => {
+                onChat(true);
+              }}
+              onShelf={onShelf}
+              tools={tools}
+            />
+          )}
+        </div>
+      </>
+    );
+  }
   return (
     <>
       {toolbar === "hoeken" ? <Corners tools={tools} /> : null}
@@ -981,6 +1228,40 @@ const Chrome = ({
   );
 };
 
+/** The toolbar's move between the composer and the floating bar: it plays from where it stood
+ * (FLIP), with the spring, over Damsko's ui time; with reduced motion it is simply there. The bar
+ * is a new element in its new place, so the move runs when the element changes, from where the
+ * last one stood. */
+const useFlip = (element: HTMLElement | null) => {
+  const last = useRef<{ node: HTMLElement; box: DOMRect } | null>(null);
+  useLayoutEffect(() => {
+    if (element === null) {
+      return;
+    }
+    const to = element.getBoundingClientRect();
+    const from = last.current;
+    last.current = { node: element, box: to };
+    if (
+      from === null ||
+      from.node === element ||
+      to.width === 0 ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    element.animate(
+      [
+        {
+          transformOrigin: "top left",
+          transform: `translate(${String(from.box.left - to.left)}px, ${String(from.box.top - to.top)}px) scale(${String(from.box.width / to.width)}, ${String(from.box.height / to.height)})`,
+        },
+        { transformOrigin: "top left", transform: "none" },
+      ],
+      { duration: 300, easing: SPRING }
+    );
+  }, [element]);
+};
+
 /** The stage: a canvas at 100%, its composer, a toolbar, and a palette when one is given. */
 export const CanvasStage = ({
   toolbar,
@@ -989,7 +1270,15 @@ export const CanvasStage = ({
   readOnly = false,
   running = false,
   openPalette = false,
+  dock = "a",
+  chat = false,
+  onChat,
 }: {
+  /** The docked variant: a shelf (a) or a pill (b). */
+  dock?: Dock;
+  /** The chat stands open (the docked variant); the board holds it. */
+  chat?: boolean;
+  onChat?: (open: boolean) => void;
   toolbar: ToolbarVariant;
   /** The step palette it opens. */
   palette?: PaletteVariant;
@@ -1014,6 +1303,8 @@ export const CanvasStage = ({
   const [run, setRun] = useRun(steps.length, running);
   const world = useRef<HTMLDivElement | null>(null);
   const [composer, setComposer] = useState<HTMLElement | null>(null);
+  const [shelf, setShelf] = useState<HTMLElement | null>(null);
+  useFlip(shelf);
   const grab = useRef<[number, number] | null>(null);
   const inWorld = (x: number, y: number): [number, number] => {
     const box = world.current?.getBoundingClientRect();
@@ -1195,6 +1486,12 @@ export const CanvasStage = ({
       ) : null}
       <Chrome
         beside={paletteOpen && palette !== undefined}
+        chat={chat}
+        dock={dock}
+        onChat={(open) => {
+          onChat?.(open);
+        }}
+        onShelf={setShelf}
         onComposer={setComposer}
         toolbar={toolbar}
         tools={tools}

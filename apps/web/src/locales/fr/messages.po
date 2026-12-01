@@ -2125,6 +2125,10 @@ msgstr "A · Types d’étape"
 msgid "a · List"
 msgstr "a · Liste"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "a · Shelf behind the composer"
+msgstr "a · Étagère derrière le composeur"
+
 #: src/connections/http-connections.tsx
 msgid "A bearer token"
 msgstr "Un jeton bearer"
@@ -2683,6 +2687,10 @@ msgstr "Ajouter un modèle de secours"
 msgid "Add a field"
 msgstr "Ajouter un champ"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Add a file"
+msgstr "Ajouter un fichier"
+
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
 msgstr "Ajouter un objectif"
@@ -2755,6 +2763,10 @@ msgstr "Ajouter une voie"
 msgctxt "apps that can still be connected"
 msgid "Add an app"
 msgstr "Ajouter une app"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Add an approval before the supplier is looked up."
+msgstr "Ajoute une validation avant de chercher le fournisseur."
 
 #: src/connections/http-connections.tsx
 msgid "Add an HTTP connection"
@@ -4405,6 +4417,10 @@ msgstr "b · Connecteurs d'abord"
 msgid "b · In the composer"
 msgstr "b · Dans le composeur"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "b · Pill on its edge"
+msgstr "b · Pilule sur son bord"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "B · States"
 msgstr "B · États"
@@ -5244,6 +5260,7 @@ msgstr "Relance les factures impayées et rédige les rappels."
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
 #: src/settings/ai-spend.tsx
+#: src/workflows/canvas/canvas-stage.tsx
 msgid "Chat"
 msgstr "Chat"
 
@@ -5273,9 +5290,17 @@ msgstr "Arrière-plan du chat"
 msgid "Chat box"
 msgstr "Zone de chat"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Chat closed"
+msgstr "Chat fermé"
+
 #: src/chat/chat-window.tsx
 msgid "Chat name"
 msgstr "Nom du chat"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Chat open"
+msgstr "Chat ouvert"
 
 #: src/chat/chat-window.tsx
 #: src/connections/chat-reads.tsx
@@ -5636,6 +5661,10 @@ msgstr "La fermer"
 #: src/workflows/canvas/step-palette.tsx
 msgid "Close steps"
 msgstr "Fermer les étapes"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Close the chat"
+msgstr "Fermer le chat"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Close the ticket"
@@ -7670,6 +7699,10 @@ msgstr "Crépuscule"
 #: src/workflows/canvas/premium-lab.tsx
 msgid "e · Compact rail"
 msgstr "e · Rail compact"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "e · Docked on the composer"
+msgstr "e · Ancrée au composeur"
 
 #: src/workflows/canvas/card-lab.tsx
 msgid "E · Spacing and alignment"
@@ -10056,6 +10089,10 @@ msgstr "Niveau de réflexion"
 msgid "How hard should {name} think?"
 msgstr "Quel niveau de réflexion pour {name} ?"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "How it docks"
+msgstr "Comment elle s'ancre"
+
 #: src/connections/add-connector.tsx
 msgid "How it signs in"
 msgstr "Comment se fait la connexion"
@@ -10285,6 +10322,10 @@ msgstr "Je garde chaque fichier dans votre Brain, pour vous uniquement. Ce que j
 #: src/interview/words.ts
 msgid "I lost the connection. Please check your internet. I have kept what you said, and I keep trying."
 msgstr "J’ai perdu la connexion. Vérifiez votre connexion internet. J’ai gardé ce que vous avez dit et je continue d’essayer."
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "I put \"Ask for approval\" between the invoice reader and Exact. Run it once to see it ask."
+msgstr "J'ai placé « Demander une validation » entre le lecteur de factures et Exact. Exécutez-le une fois pour voir la demande."
 
 #: src/onboarding/setup-steps.tsx
 msgid "I sent it"
@@ -20666,6 +20707,10 @@ msgstr "La modification va dans le brouillon de l’application, qui déclare ce
 #: src/drafts/publish-errors.ts
 msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
 msgstr "La modification des données de l’App ne peut pas être appliquée : un enregistrement contient déjà une valeur qu’un nouveau champ n’accepte pas. Un administrateur peut voir l’enregistrement dans les paramètres de l’App."
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The chat"
+msgstr "Le chat"
 
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."

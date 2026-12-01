@@ -205,7 +205,8 @@ const styles = stylex.create({
     width: 260,
     height: 72,
     paddingInline: space["4"],
-    borderRadius: radius["2xl"],
+    // Concentric: the tile (lg) stands space-4 in.
+    borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
     boxShadow: shadow.md,
@@ -234,7 +235,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: 260,
     height: 72,
-    borderRadius: radius["2xl"],
+    borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
     borderWidth: 1.5,
     borderStyle: "dashed",

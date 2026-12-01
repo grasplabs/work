@@ -94,7 +94,8 @@ const styles = stylex.create({
     overflow: "hidden",
     color: colors.foreground,
     backgroundColor: colors.card,
-    borderRadius: radius["2xl"],
+    // Concentric: the tile, the strip and the panels inside (lg) stand the padding in.
+    borderRadius: `calc(${radius.lg} + ${space["5"]})`,
     cornerShape: radius.shape,
     boxShadow: shadow.md,
   },
@@ -597,11 +598,11 @@ const Actions = ({ shown }: { shown: boolean }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.actions, shown && styles.actionsShown)}>
-      <Button size="xs" variant="ghost">
+      <Button size="sm" variant="ghost">
         <Icon icon={PlayIcon} />
         {t({ message: "Test", context: "run a workflow step once" })}
       </Button>
-      <Button size="xs" variant="secondary">
+      <Button size="sm" variant="secondary">
         <Icon icon={SlidersHorizontalIcon} />
         {t({ message: "Set up", context: "open a workflow step's settings" })}
       </Button>

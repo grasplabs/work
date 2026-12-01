@@ -43,7 +43,7 @@ import { FamilyBoard, useFamily } from "./agent-family.tsx";
 import { AgentCard, AiStepCard } from "./ai-step-lab.tsx";
 import type { AiVariant } from "./ai-step-lab.tsx";
 import { CanvasStage, toolbarVariants } from "./canvas-stage.tsx";
-import type { ToolbarVariant } from "./canvas-stage.tsx";
+import type { Dock, ToolbarVariant } from "./canvas-stage.tsx";
 import {
   ExactMark,
   MollieMark,
@@ -155,7 +155,8 @@ const styles = stylex.create({
   refCard: {
     gap: space["4"],
     padding: space["5"],
-    borderRadius: radius["2xl"],
+    // Concentric: the tile and the panel inside (lg) stand the padding in, so the card's corner is lg + padding.
+    borderRadius: `calc(${radius.lg} + ${space["5"]})`,
     boxShadow: shadow.md,
   },
   // A luminous blue wash for the agent; a lighter one for an AI step.
@@ -172,7 +173,7 @@ const styles = stylex.create({
   inkCard: {
     gap: space["4"],
     padding: space["5"],
-    borderRadius: radius["2xl"],
+    borderRadius: `calc(${radius.lg} + ${space["5"]})`,
     boxShadow: shadow.lg,
   },
   // Deep ink with real depth: a light along its top inside, a soft mint halo round it.
@@ -185,7 +186,8 @@ const styles = stylex.create({
   // ---- The head ----
   head: {
     display: "flex",
-    alignItems: "center",
+    // The tile stands at the top, the padding in from the corner on both edges, however long the title.
+    alignItems: "flex-start",
     gap: space["3"],
     minWidth: 0,
   },
@@ -413,6 +415,7 @@ const styles = stylex.create({
   },
   variantsInk: { backgroundColor: colors.background },
   variant: { display: "flex", flexDirection: "column", gap: space["3"] },
+  tools: { display: "flex", flexWrap: "wrap", gap: space["3"] },
 });
 
 const at = stylex.create({
@@ -1396,17 +1399,24 @@ const PaletteSection = ({ pal }: { pal: PaletteVariant | undefined }) => {
 const ToolbarSection = ({
   tb,
   st,
+  dock,
+  chat,
 }: {
   tb: ToolbarVariant | undefined;
   st: "running" | "readonly" | undefined;
+  dock: Dock | undefined;
+  chat: boolean;
 }) => {
   const { t } = useLingui();
   const [shown, setShown] = useState<ToolbarVariant>(tb ?? "balk");
+  const [open, setOpen] = useState(chat);
+  const [docked, setDocked] = useState<Dock>(dock ?? "a");
   const names: Record<ToolbarVariant, string> = {
     balk: t`a · Floating bar`,
     composer: t`b · In the composer`,
     hoeken: t`c · Corners`,
     rail: t`d · Vertical rail`,
+    dock: t`e · Docked on the composer`,
   };
   return (
     <section id="toolbar" {...stylex.props(styles.section)}>
@@ -1435,8 +1445,39 @@ const ToolbarSection = ({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {shown === "dock" ? (
+        <div {...stylex.props(styles.tools)}>
+          <ToggleGroup
+            aria-label={t`How it docks`}
+            onValueChange={(next) => {
+              if (next[0] === "a" || next[0] === "b") {
+                setDocked(next[0]);
+              }
+            }}
+            size="sm"
+            value={[docked]}
+          >
+            <ToggleGroupItem value="a">{t`a · Shelf behind the composer`}</ToggleGroupItem>
+            <ToggleGroupItem value="b">{t`b · Pill on its edge`}</ToggleGroupItem>
+          </ToggleGroup>
+          <ToggleGroup
+            aria-label={t`The chat`}
+            onValueChange={(next) => {
+              setOpen(next[0] === "open");
+            }}
+            size="sm"
+            value={[open ? "open" : "closed"]}
+          >
+            <ToggleGroupItem value="closed">{t`Chat closed`}</ToggleGroupItem>
+            <ToggleGroupItem value="open">{t`Chat open`}</ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      ) : null}
       <CanvasStage
-        key={`${shown}-${st ?? "rest"}`}
+        chat={open}
+        dock={docked}
+        key={`${shown}-${st ?? "rest"}-${docked}`}
+        onChat={setOpen}
         readOnly={st === "readonly"}
         running={st === "running"}
         toolbar={shown}
@@ -1454,7 +1495,13 @@ export const PremiumLab = ({
   tb,
   st,
   pal,
+  dock,
+  chat,
 }: {
+  /** `?dock=`: how the docked toolbar sits on the composer. */
+  dock?: Dock;
+  /** `?chat=open`: the chat open beside the canvas. */
+  chat?: "open";
   /** `?pal=`: the step palette shown at #palette. */
   pal?: PaletteVariant;
   /** `?tb=`: the canvas toolbar shown at #toolbar. */
@@ -1518,7 +1565,7 @@ export const PremiumLab = ({
         ))}
       </ToggleGroup>
       <PaletteSection pal={pal} />
-      <ToolbarSection st={st} tb={tb} />
+      <ToolbarSection chat={chat === "open"} dock={dock} st={st} tb={tb} />
       <Reference />
       {directions
         .filter((each) => shown === "all" || each.look === shown)
