@@ -10,7 +10,7 @@ import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 
 import { errorResponse } from "../errors.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller, linkAnswerTokens } from "./interview-caller.ts";
 import { tellingText } from "./interviewer-text.ts";
@@ -83,7 +83,7 @@ export const interviewStoryResponse = async (
   // The model that says his lines tells it: someone is waiting for it.
   const settings = await modelSettings(env);
   const connected = settings.models.length > 0;
-  const model = connected ? modelForRole(settings, "quick") : undefined;
+  const model = connected ? defaultModelOf(settings) : undefined;
   if (model === undefined) {
     log.error("interview.no_model", {
       requestId,

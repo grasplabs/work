@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { isLocalDevRequest } from "../router-secret.ts";
@@ -58,8 +58,8 @@ const viaOf = async (env: Env): Promise<LabVia> => {
     return { quick: null, careful: null };
   }
   return {
-    quick: modelForRole(settings, "quick"),
-    careful: modelForRole(settings, "careful"),
+    quick: defaultModelOf(settings),
+    careful: defaultModelOf(settings),
   };
 };
 
@@ -85,7 +85,7 @@ const ask = async (
       requestId
     );
   }
-  const model = modelForRole(settings, asked.role);
+  const model = defaultModelOf(settings);
   let schema: z.ZodType;
   try {
     schema = z.fromJSONSchema(asked.schema);

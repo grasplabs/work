@@ -42,6 +42,7 @@ import { z } from "zod";
 
 import { deleteOutside } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
+import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
@@ -150,10 +151,6 @@ const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
  * first after `first`, doubling each time, never past `most`.
  */
 const deleteRetryMs = { first: 5000, most: 15 * 60 * 1000 };
-
-/** The pause before trying a deletion again after `attempts` failed. */
-const deleteRetryAfter = (attempts: number): number =>
-  Math.min(deleteRetryMs.first * 2 ** (attempts - 1), deleteRetryMs.most);
 
 /**
  * Tries of a deletion that fail before each further failure is logged as
@@ -1647,7 +1644,9 @@ export class Workspace extends DurableObject<Env> {
         return;
       }
       const attempts = row.attempts + 1;
-      const nextAt = Date.now() + deleteRetryAfter(attempts);
+      const nextAt =
+        Date.now() +
+        doublingMs(deleteRetryMs.first, attempts, deleteRetryMs.most);
       this.#db
         .update(chatDeletes)
         .set({ attempts, nextAt: new Date(nextAt) })

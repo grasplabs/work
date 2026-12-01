@@ -537,6 +537,74 @@ describe("a memory whose notice the person can't see in Teams", () => {
   );
 
   it(
+    "is retired when delivery gives up after ten minutes of Teams refusing a failed turn's line before its notice, and nothing said by then is posted later",
+    slow,
+    async () => {
+      const depot = `d${unique()}`;
+      const { said, statement, saves } = depotSaid(depot, marker());
+      const failed = say("failed", "en");
+      const ann = await member(
+        idp,
+        { ...readApiStep("chat"), text: "Let me look that up for you." },
+        { status: 500, errorType: "api_error" },
+        saves,
+        checked(true),
+        says("Noted."),
+        says("Fine.")
+      );
+      await failsOnce(ann.teams.conversation, failed, 429);
+      await handOver(messageFrom(ann.teams, { text: "What's on tomorrow?" }));
+      await refusedIn(ann.teams.conversation, failed);
+      await handOver(messageFrom(ann.teams, { text: said }));
+      const { object } = await teamsConversationOf(
+        ann.userId,
+        { kind: "direct" },
+        ann.teams.conversation
+      );
+      await turnOverIn(object, async () => {
+        const kept = await keptFor(ann.userId, `Depot ${depot}`);
+        expect(kept).toStrictEqual([statement]);
+      });
+      // Teams has refused its posts for ten minutes now, and refuses the
+      // next try too: delivery gives up.
+      await failsOnce(ann.teams.conversation, failed, 429);
+      await runInDurableObject(object, (_instance, state) => {
+        const now = Date.now();
+        state.storage.kv.put("deliverAt", {
+          at: now - 1,
+          failing: { since: now - 11 * 60_000, tries: 8 },
+        });
+      });
+      await runDurableObjectAlarm(object);
+      const retired = await retiredInLog(ann.userId);
+      await post(messageFrom(ann.teams, { text: "Thanks." }));
+      const { lines, activities } = await reached(ann.teams.conversation);
+
+      expect({
+        retired,
+        kept: await keptFor(ann.userId, `Depot ${depot}`),
+        // Its line, once, as it gave up.
+        failed: lines.filter((line) => line === failed).length,
+        // What was said by then is marked posted: never posted after.
+        stale: activities.some((activity) =>
+          JSON.stringify(activity).includes("Noted.")
+        ),
+        next: activities.some((activity) =>
+          JSON.stringify(activity).includes("Fine.")
+        ),
+      }).toStrictEqual({
+        retired: [
+          { actor: { type: "system" }, result: "done", cause: "card_refused" },
+        ],
+        kept: [],
+        failed: 1,
+        stale: false,
+        next: true,
+      });
+    }
+  );
+
+  it(
     "is shown with Undo under the failed line when the turn gives no answer after the save",
     slow,
     async () => {

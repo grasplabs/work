@@ -40,7 +40,6 @@ import {
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, idleDeadline } from "@grasp-os/shared/deadline";
 import type { Deadline, Stopped } from "@grasp-os/shared/deadline";
-import type { ModelRole } from "@grasp-os/shared/deployment-config";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -69,8 +68,7 @@ import { z } from "zod";
 
 import {
   aiRoutesOf,
-  readAiSource,
-  readModelChoice,
+  readAiSettings,
   smallModelOf,
   usableModels,
 } from "./ai-model-choice.ts";
@@ -253,45 +251,22 @@ export interface ModelsNow {
 
 /**
  * The models the organization's calls may use now, for whatever picks one
- * (a role's model, a chat's choices, a binding's approval).
+ * (the default, a chat's choices, a binding's approval).
  */
 export const modelSettings = async (env: Env): Promise<ModelsNow> => {
-  const [routes, choice, source] = await Promise.all([
+  const [routes, { choice, source }] = await Promise.all([
     aiRoutesOf(env),
-    readModelChoice(env),
-    readAiSource(env),
+    readAiSettings(env),
   ]);
   return { models: usableModels(routes, choice, source) };
 };
 
 /**
- * The model a small call of core's own goes to now (`smallModelOf`).
- * Throws `model.no_provider` while the organization has no model to use,
- * as every call would.
+ * The organization's default model. Throws `model.no_provider` while it
+ * has no model to use (no provider connected, or no model chosen), as
+ * every call would, which names none to go to it (`routingOf`).
  */
-const smallModelNow = async (env: Env): Promise<string> => {
-  const [routes, choice, source] = await Promise.all([
-    aiRoutesOf(env),
-    readModelChoice(env),
-    readAiSource(env),
-  ]);
-  const model = smallModelOf(routes, choice, source);
-  if (model === undefined) {
-    throw modelErrors.create("model.no_provider");
-  }
-  return model;
-};
-
-/**
- * The model for `role`: the organization's default. Both roles resolve
- * alike: an organization chooses its models, not one for each role.
- * Throws `model.no_provider` while it has no model to use (no provider
- * connected, or no model chosen), as every call would.
- */
-export const modelForRole = (
-  { models: chosen }: ModelsNow,
-  _role: ModelRole
-): string => {
+export const defaultModelOf = ({ models: chosen }: ModelsNow): string => {
   const [model] = chosen;
   if (model === undefined) {
     throw modelErrors.create("model.no_provider");
@@ -339,6 +314,9 @@ export const modelEffortsOf = (ref: string): ModelEfforts => {
   };
 };
 
+/** `<provider>/<model>`, one the deployment allows. */
+const modelNameSchema = z.string().min(1);
+
 /** What a call is for, such as `workflow.step` or `chat.turn`. */
 const purposePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/u;
 
@@ -348,8 +326,8 @@ const purposePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/u;
  * loop's requests carry the loop's (`models(env).agent`).
  */
 const sessionShape = {
-  /** `<provider>/<model>`, one the deployment allows. */
-  model: z.string().min(1),
+  /** `<provider>/<model>`, one the deployment allows; none for the default (`routingOf`). */
+  model: modelNameSchema.optional(),
   /**
    * The most tokens the answer may take, its thinking's among them where
    * the API counts it there: capped at the model's maximum, or refused for
@@ -457,7 +435,8 @@ const sessionShape = {
 };
 
 const sessionSchema = z.strictObject(sessionShape);
-type Session = z.output<typeof sessionSchema>;
+type Asked = z.output<typeof sessionSchema>;
+type Session = Asked & { model: string };
 
 /**
  * How long a call read whole may take, in milliseconds, retries included.
@@ -1921,16 +1900,33 @@ const graspRouting = async (
 };
 
 /**
- * Where `call` goes, as `via` lets it through (`Via`), or its refusal,
- * audited: a model of a provider with no key for it is never routed.
+ * Where `asked` goes, as `via` lets it through (`Via`), or its refusal,
+ * audited: a model of a provider with no key for it is never routed. One
+ * that names none goes to the default (a small call: `smallModelOf`), or
+ * fails as `model.no_provider`, unaudited, while there is none.
  */
 const routingOf = async (
   env: Env,
-  call: Session,
+  asked: Asked,
   via: Via
-): Promise<{ ref: ModelRef; routing: Routing }> => {
-  const routes = await routesOrFailed(env);
-  const ref = parseModelRef(call.model);
+): Promise<{ call: Session; ref: ModelRef; routing: Routing }> => {
+  const [routes, { choice, source }] = await Promise.all([
+    routesOrFailed(env),
+    // An admin's test goes by the providers alone.
+    via.kind === "test"
+      ? { choice: null, source: "own" as const }
+      : readAiSettings(env),
+  ]);
+  const chosen = usableModels(routes, choice, source);
+  const model =
+    via.kind === "small"
+      ? smallModelOf(routes, choice, source)
+      : (asked.model ?? chosen[0]);
+  if (model === undefined) {
+    throw modelErrors.create("model.no_provider");
+  }
+  const call = { ...asked, model };
+  const ref = parseModelRef(model);
   const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
   const connected = routes.organization.find(
     (route) => route.provider === provider
@@ -1945,15 +1941,11 @@ const routingOf = async (
     }
     const target = { credential: "organization" as const, ...connected };
     return {
+      call,
       ref,
       routing: await connectRouting(env, call, ref, target, []),
     };
   }
-  const [choice, source] = await Promise.all([
-    readModelChoice(env),
-    readAiSource(env),
-  ]);
-  const chosen = usableModels(routes, choice, source);
   if (chosen.length === 0) {
     return await refuse(env, call, {
       code: "model.no_provider",
@@ -1961,18 +1953,19 @@ const routingOf = async (
     });
   }
   if (source === "grasp") {
-    return await graspRouting(env, call, ref);
+    return { call, ...(await graspRouting(env, call, ref)) };
   }
   const at = chosen.indexOf(call.model);
-  const allowed =
-    via.kind === "small"
-      ? call.model === smallModelOf(routes, choice, source)
-      : at !== -1;
-  if (!allowed || ref === undefined || connected === undefined) {
+  if (
+    (via.kind !== "small" && at === -1) ||
+    ref === undefined ||
+    connected === undefined
+  ) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
   const target = { credential: "organization" as const, ...connected };
   return {
+    call,
     ref,
     routing: await connectRouting(
       env,
@@ -1990,10 +1983,10 @@ const routingOf = async (
  */
 const admit = async (
   env: Env,
-  call: Session,
+  asked: Asked,
   via: Via = chosenVia
 ): Promise<Route> => {
-  const { ref, routing } = await routingOf(env, call, via);
+  const { call, ref, routing } = await routingOf(env, asked, via);
   const { endpoint } = routing;
   try {
     createAuditEvent(
@@ -2150,6 +2143,31 @@ const troubleError = (
     ...(unbilled ? { unbilled: true } : {}),
   });
 
+/**
+ * What a failed request failed of, which the call's error and the stream's
+ * last message each word their own way (`answerCall`,
+ * `streamFailureMessage`). Cut off (`stopped`), only what it showed of its
+ * provider; else, in order, a refusal of its own (`answerFaultOf`), the
+ * provider's rate limit, what it showed of its provider (`troubleOf`), a
+ * refusal of the request itself, or none of these (`model.failed`).
+ */
+const failedOf = (route: Route, sent: Sent, stopped?: Stopped) => {
+  const trouble = troubleOf(route, sent, stopped);
+  const retryAfter = stopped === undefined ? sent.rateLimited : undefined;
+  const refused = stopped === undefined && sent.failure?.kind === "refused";
+  const code: ModelErrorCode =
+    (stopped === undefined ? answerFaultOf(sent) : undefined) ??
+    (retryAfter === undefined ? undefined : "model.rate_limited") ??
+    (trouble === undefined ? undefined : troubleCodes[trouble]) ??
+    (refused ? "model.request_refused" : "model.failed");
+  return {
+    code,
+    trouble,
+    retryAfter,
+    unbilled: provablyUnbilled(route, sent, stopped),
+  };
+};
+
 /** What a stream ends with for what its provider showed. */
 const troubleMessages: Readonly<Record<ProviderTrouble, string>> = {
   refused: "Your AI provider is refusing your key (model.provider_key_failed).",
@@ -2270,24 +2288,24 @@ const answerCall = async <Output>(
       log.warn("model.failed", failureFields(call.model, sent, failure));
       // oxlint-disable-next-line no-await-in-loop -- in order
       await record(env, request, sent, attempt, "failed", failure);
+      const { code, trouble, retryAfter, unbilled } = failedOf(
+        request,
+        sent,
+        limit.stopped()
+      );
+      if (trouble !== undefined) {
+        throw troubleError(request, trouble, retryAfter, unbilled);
+      }
       // Turned away by the provider's rate limit, retries and all: it
       // took nothing on, and asking again after the wait may get through.
       // Not one cut off meanwhile, by its deadline or its caller: that is
       // what it failed of then.
-      const stopped = limit.stopped();
-      const trouble = troubleOf(request, sent, stopped);
-      if (trouble !== undefined) {
-        throw troubleError(
-          request,
-          trouble,
-          stopped === undefined ? sent.rateLimited : undefined,
-          provablyUnbilled(request, sent, stopped)
-        );
-      }
-      if (sent.rateLimited !== undefined && stopped === undefined) {
-        throw modelErrors.create("model.rate_limited", {
+      if (code === "model.rate_limited") {
+        throw modelErrors.create(code, {
           model: call.model,
-          retryAfterSeconds: sent.rateLimited,
+          ...(retryAfter === undefined
+            ? {}
+            : { retryAfterSeconds: retryAfter }),
         });
       }
       // The provider refused the request itself (a 4xx other than its
@@ -2307,14 +2325,9 @@ const answerCall = async <Output>(
       // (`speak`) is Grasp's own voice on its own key, read by its own
       // words. Neither is used by the Brain's work queue, which needs
       // this code to tell an item's refused request from an outage.
-      if (
-        (sent.failure?.kind === "refused" ||
-          answerFaultOf(sent) !== undefined) &&
-        stopped === undefined
-      ) {
-        throw modelErrors.create("model.request_refused");
-      }
-      throw modelErrors.create("model.failed");
+      throw modelErrors.create(
+        code === "model.failed" ? code : "model.request_refused"
+      );
     }
     if (schema === undefined) {
       // oxlint-disable-next-line no-await-in-loop -- in order
@@ -2498,17 +2511,16 @@ const streamFailureMessage = (
   if (failure.stopped !== undefined) {
     return failureMessage(failure);
   }
-  const fault = answerFaultOf(sent);
-  if (fault === "model.declined") {
+  const { code, trouble, retryAfter } = failedOf(route, sent);
+  if (code === "model.declined") {
     return "The model declined to answer (model.declined).";
   }
-  if (fault === "model.context_too_long") {
+  if (code === "model.context_too_long") {
     return "The prompt is too long for the model's context window (model.context_too_long).";
   }
-  if (sent.rateLimited !== undefined) {
-    return `The model's provider is limiting requests for now (model.rate_limited). Try again in ${sent.rateLimited} seconds.`;
+  if (retryAfter !== undefined) {
+    return `The model's provider is limiting requests for now (model.rate_limited). Try again in ${retryAfter} seconds.`;
   }
-  const trouble = troubleOf(route, sent);
   return trouble === undefined
     ? failureMessage(failure)
     : troubleMessages[trouble];
@@ -2785,7 +2797,7 @@ const voiceIdPattern = /^[A-Za-z0-9_-]{1,64}$/u;
 const languagePattern = /^[a-z]{2}$/u;
 
 const speechSchema = z.strictObject({
-  model: sessionShape.model,
+  model: modelNameSchema,
   timeoutMs: timeoutMsSchema,
   purpose: sessionShape.purpose,
   trigger: sessionShape.trigger,
@@ -3275,7 +3287,7 @@ const maxListeningSeconds = 60 * 60;
 const maxListeningOpenMs = 60 * 60 * 1000;
 
 const listeningSchema = z.strictObject({
-  model: sessionShape.model,
+  model: modelNameSchema,
   purpose: sessionShape.purpose,
   trigger: sessionShape.trigger,
   provenance: sessionShape.provenance,
@@ -3504,7 +3516,7 @@ const voiceSessionsPath = "/v1/audio/sessions";
 const voiceSessionRequestMs = 20_000;
 
 const conversingSchema = z.strictObject({
-  model: sessionShape.model,
+  model: modelNameSchema,
   purpose: sessionShape.purpose,
   trigger: sessionShape.trigger,
   provenance: sessionShape.provenance,
@@ -3746,6 +3758,8 @@ const speakLine = async (
 export interface AgentModel {
   /** The model at the deployment's gateway, as the loop names it. */
   model: Model<Api>;
+  /** The model as a call names it: the session's, or the default. */
+  name: string;
   /**
    * Streams one request, with the tools its transcript declares. Whatever
    * model the loop passes, the request goes to this one, through the
@@ -3772,11 +3786,15 @@ const agentModel = async (
   provenance: () => readonly string[],
   onWait: Route["onWait"]
 ): Promise<AgentModel> => {
-  const session = parseCall(sessionSchema, fields);
-  // Refused up front, before the loop keeps or sends anything.
-  const { model } = await admit(env, session);
+  // Refused up front, before the loop keeps or sends anything; each
+  // request goes to the model admitted here.
+  const { call: session, model } = await admit(
+    env,
+    parseCall(sessionSchema, fields)
+  );
   return {
     model,
+    name: session.model,
     stream: (_model, context, options) => {
       const out = createAssistantMessageEventStream();
       // What fed this request: whatever the loop has read by now.
@@ -3808,7 +3826,8 @@ const agentModel = async (
 
 /**
  * The model gateway for core: `await models(env).call({ model, input,
- * purpose, trigger })`. Refuses a model the organization didn't choose
+ * purpose, trigger })`, to the organization's default model when it names
+ * none. Refuses a model the organization didn't choose
  * or its rules don't let the call use, sends the call to the provider
  * through connect, falling back to the organization's next model
  * when the provider refuses it before anything could be billed, and
@@ -3850,18 +3869,14 @@ export const models = (env: Env) => ({
   small: async <Output = undefined>(
     call: Omit<ModelCall<Output>, "model">
   ): Promise<ModelAnswer<Output>> =>
-    await callModel(
-      env,
-      { ...call, model: await smallModelNow(env) },
-      { kind: "small" }
-    ),
+    await callModel(env, call, { kind: "small" }),
   /**
    * An admin's test of a provider the organization connected: a call to
    * any of its models with the organization's key, whether or not chosen,
    * metered and audited like any (ai-providers.ts).
    */
   providerTest: async (
-    call: ModelCall<undefined>,
+    call: ModelCall<undefined> & { model: string },
     provider: ConnectTarget["provider"]
   ): Promise<ModelAnswer<undefined>> =>
     await callModel(env, call, { kind: "test", provider }),

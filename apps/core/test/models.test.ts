@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { aiModelsKind } from "../src/ai-model-choice.ts";
+import { usageRecorded } from "../src/model-usage.ts";
 import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1831,5 +1832,108 @@ describe("model gateway for agents", () => {
     });
 
     expect(firstMs).toBeLessThan(firstTokenBudgetMs);
+  });
+});
+
+/**
+ * `base` with what a request sends core's database and connect counted:
+ * the statements reading the organization's settings, and each call to
+ * connect, by its name.
+ */
+const countingEnv = (base: Env) => {
+  const connectCalls: string[] = [];
+  const count = { settings: 0, connect: connectCalls };
+  const database = new Proxy(base.DB, {
+    get: (target, key): unknown => {
+      if (key === "prepare") {
+        return (query: string) => {
+          count.settings += query.includes("org_settings") ? 1 : 0;
+          return target.prepare(query);
+        };
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const connect = new Proxy(base.CONNECT, {
+    get: (target, key): unknown => {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        count.connect.push(String(key));
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  return { count, countedEnv: { ...base, DB: database, CONNECT: connect } };
+};
+
+describe("what a model request reads before it is sent", () => {
+  beforeEach(makeWork);
+
+  it("reads the organization's providers once and its settings in one query, for a turn's request", async () => {
+    const { providerEnv } = await withProvider([answer("Hello.")]);
+    const { count, countedEnv } = countingEnv(providerEnv);
+    const agent = await models(countedEnv).agent({
+      model: anthropic,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+    const admitted = structuredClone(count);
+
+    const stream = agent.stream(
+      agent.model,
+      normalizeContext({
+        messages: [{ role: "user", content: "Hi.", timestamp: Date.now() }],
+      })
+    );
+    await stream.result();
+    await usageRecorded();
+
+    expect({
+      admitted,
+      request: {
+        settings: count.settings - admitted.settings,
+        connect: count.connect.slice(admitted.connect.length),
+      },
+    }).toStrictEqual({
+      admitted: { settings: 1, connect: ["aiProviderRoutes"] },
+      request: { settings: 1, connect: ["aiProviderRoutes", "modelFetch"] },
+    });
+  });
+
+  it("reads them once for a small call of core's own, which names no model, and sends it to its small model", async () => {
+    const { provider, providerEnv } = await withProvider([answer("A title")]);
+    const { count, countedEnv } = countingEnv(providerEnv);
+
+    const { model } = await models(countedEnv).small({
+      input: "Name this chat.",
+      purpose: "chat.title",
+      trigger: newPerson(),
+      work: work(),
+    });
+    await usageRecorded();
+
+    expect({ model, sent: provider.requests.length, count }).toStrictEqual({
+      model: "mistral/mistral-small-latest",
+      sent: 1,
+      count: { settings: 1, connect: ["aiProviderRoutes", "modelFetch"] },
+    });
+  });
+
+  it("sends a call that names no model to the organization's default", async () => {
+    const { providerEnv } = await withProvider([answer("Hello.")]);
+
+    const { model } = await models(providerEnv).call({
+      input: "Say hello.",
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect(model).toBe(mistral);
   });
 });

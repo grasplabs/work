@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { organizations } from "../db/core/schema.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import type { Took } from "./store.ts";
 
 // A team's map, drawn from what its lead agreed to (GRA-365): what the team
@@ -200,7 +200,7 @@ export const drawTeamMap = async (
   brief: TeamBrief,
   count: (took: Took) => void
 ): Promise<TeamMap> => {
-  const model = modelForRole(await modelSettings(env), "careful");
+  const model = defaultModelOf(await modelSettings(env));
   const { output, usage } = await models(env).call({
     model,
     purpose: "onboarding.drawing",

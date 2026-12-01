@@ -31,7 +31,7 @@ import { z } from "zod";
 
 import { derivedHmacKey } from "../derived-keys.ts";
 import { errorResponse } from "../errors.ts";
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models.ts";
 import { platformAi } from "../platform-ai.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
@@ -445,9 +445,7 @@ const failed = (message: string, status: number): Response =>
 /** The models it runs on: the notes' model, the organization's careful one. */
 const notesModelOf = async (env: Env): Promise<string | undefined> => {
   const settings = await modelSettings(env);
-  return settings.models.length > 0
-    ? modelForRole(settings, "careful")
-    : undefined;
+  return settings.models.length > 0 ? defaultModelOf(settings) : undefined;
 };
 
 interface Asked {

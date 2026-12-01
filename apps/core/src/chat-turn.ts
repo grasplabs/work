@@ -126,8 +126,8 @@ const instructionContextOf = (
  */
 export const questionSchema = z.strictObject({
   text: z.string().trim().min(1).max(100_000),
-  /** `<provider>/<model>`, one the deployment allows. */
-  model: z.string().min(1),
+  /** `<provider>/<model>`, one the deployment allows; none for its default (a chat app's). */
+  model: z.string().min(1).optional(),
   effort: z.enum(modelEfforts).optional(),
   /** The chat's files it carries (`attachFile`), each once. */
   files: z
@@ -198,7 +198,7 @@ export const turnQuestion = (
     subject,
     mentions,
     built,
-  }: z.output<typeof questionSchema>,
+  }: z.output<typeof questionSchema> & { model: string },
   files: { id: string; type: string }[],
   make: ChatMake | null,
   key: string | undefined
