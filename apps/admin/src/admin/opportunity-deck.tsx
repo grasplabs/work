@@ -78,7 +78,7 @@ const save = (name: string, html: string): void => {
 /** What asking for the deck came to: where it stands, if it answered, and what to show staff. */
 const asked = async (
   clientId: string,
-  kind: "read" | "make"
+  kind: "status" | "make"
 ): Promise<{ next: DeckState | null; failure: string | null }> => {
   try {
     const next = await deckFn({ data: { clientId, ask: { kind } } });
@@ -146,7 +146,7 @@ export const OpportunityDeck = ({ clientId }: { clientId: string }) => {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const ask = useCallback(
-    async (kind: "read" | "make"): Promise<void> => {
+    async (kind: "status" | "make"): Promise<void> => {
       const { next, failure: why } = await asked(clientId, kind);
       if (next !== null) {
         setState(next);
@@ -156,11 +156,11 @@ export const OpportunityDeck = ({ clientId }: { clientId: string }) => {
     [clientId]
   );
   const making = state?.refused === null && state.making !== null;
-  // Reads where it stands on opening, and again every while one is being made.
+  // Looks where it stands on opening, and again every while one is being made: never the deck, which only a download reads.
   useEffect(() => {
     const read = (): void => {
       setTimeout(() => {
-        void ask("read");
+        void ask("status");
       }, 0);
     };
     read();

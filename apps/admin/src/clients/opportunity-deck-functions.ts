@@ -32,7 +32,7 @@ export const deckFn = createServerFn({ method: "POST" })
     return {
       refused: null,
       making: answer.view.making,
-      madeAt: answer.view.deck?.at ?? null,
+      madeAt: answer.view.madeAt,
       heldBack: answer.view.heldBack,
     };
   });

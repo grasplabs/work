@@ -82,9 +82,16 @@ export const adminDeckResponse = async (
     asked.ask.kind === "make"
       ? await store.askDeck(asked.staff.email, by)
       : await store.deckView();
+  // Only a read hands the deck over: a make, and the page looking where it
+  // stands while one is made, get where it stands and none of it.
+  if (asked.ask.kind !== "read") {
+    return Response.json(
+      { ...view, deck: null },
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
   if (view.deck !== null) {
-    // Every answer that holds the deck, a make's too, is on record before
-    // it is read; a log that can't take it fails the answer.
+    // On record before it is read; a log that can't take it fails the read.
     await appendAuditEvent(env, {
       actor: by,
       action: "admin.opportunity_deck.read",

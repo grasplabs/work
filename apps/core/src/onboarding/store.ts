@@ -6424,6 +6424,7 @@ export class Onboarding extends DurableObject<Env> {
     const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
     return {
       making: owed.success ? owed.data.since : null,
+      madeAt: kept.success ? kept.data.at : null,
       deck: kept.success ? kept.data : null,
       heldBack: held.success ? held.data : null,
     };

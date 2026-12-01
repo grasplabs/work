@@ -127,8 +127,13 @@ export const opportunityDeckSchema = z.strictObject({
 });
 export type OpportunityDeck = z.infer<typeof opportunityDeckSchema>;
 
-/** What the admin asks: the deck core keeps, or a new one made. */
+/**
+ * What the admin asks: where the deck stands (`status`, none of it), the
+ * deck core keeps (`read`, on the audit record), or a new one made
+ * (`make`, none of it either).
+ */
 export const adminDeckAskSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("status") }),
   z.strictObject({ kind: z.literal("read") }),
   z.strictObject({ kind: z.literal("make") }),
 ]);
@@ -151,6 +156,9 @@ export type AdminDeckRequest = z.input<typeof adminDeckRequestSchema>;
  */
 export const adminDeckViewSchema = z.strictObject({
   making: z.string().nullable(),
+  /** When the deck core keeps was put together, if it keeps one. */
+  madeAt: z.string().nullable(),
+  /** The deck itself: only for a `read`. */
   deck: opportunityDeckSchema.nullable(),
   /** Why the last attempt gave no deck: too early, or the map's own problems. */
   heldBack: z

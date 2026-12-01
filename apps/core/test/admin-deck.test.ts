@@ -207,20 +207,27 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
       })),
       after: { ...after, heldBack: after.heldBack?.reasons },
     }).toStrictEqual({
-      before: { making: null, deck: null, heldBack: null },
+      before: { making: null, madeAt: null, deck: null, heldBack: null },
       asked: [null, null],
       events: [{ action: "onboarding.opportunity_deck.asked", by: staffEmail }],
-      after: { making: null, deck: null, heldBack: ["no_kickoff"] },
+      after: {
+        making: null,
+        madeAt: null,
+        deck: null,
+        heldBack: ["no_kickoff"],
+      },
     });
   });
 
-  it("puts every answer that holds the deck on record as read, a make's too", async () => {
+  it("hands the deck over only when it is read, on record each time; a make and a look at where it stands hold none", async () => {
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       state.storage.kv.put("opportunity_deck", deckFixture);
-      state.storage.kv.delete("opportunity_deck_owed");
-      state.storage.kv.put("opportunity_deck_asks", {
-        day: new Date().toISOString().slice(0, 10),
-        count: 3,
+      // One owed already: a make changes nothing.
+      state.storage.kv.put("opportunity_deck_owed", {
+        email: staffEmail,
+        since: "2026-01-05T09:00:00.000Z",
+        mark: 0,
+        started: null,
       });
     });
     const held: boolean[] = [];
@@ -230,7 +237,11 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
     };
     const events = await auditedDuring(async () => {
       await answer("make");
+      await answer("status");
       await answer("read");
+    });
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.kv.delete("opportunity_deck_owed");
     });
     expect({
       held,
@@ -239,6 +250,6 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
         .map(({ actor }) =>
           actor.type === "staff" ? actor.userId : actor.type
         ),
-    }).toStrictEqual({ held: [true, true], read: [staffEmail, staffEmail] });
+    }).toStrictEqual({ held: [false, false, true], read: [staffEmail] });
   });
 });
