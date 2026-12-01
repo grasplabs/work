@@ -1346,7 +1346,7 @@ const payloadOf = (
   }
   return {
     code: "internal.unexpected",
-    message: "Something went wrong.",
+    message: internalErrors.create("internal.unexpected").message,
     category: "operational",
     retryable: false,
     requestId,

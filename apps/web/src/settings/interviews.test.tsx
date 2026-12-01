@@ -545,7 +545,7 @@ describe("Settings › Interviews", () => {
       asked: fake.asked,
       mailed: teams.includes("Your reminder went to 4 people in 1 team."),
       refused: teams.includes(
-        "Ops got no reminder. That team got your reminder today already. You can remind it again tomorrow."
+        "Ops got no reminder. This team got your reminder today already. You can remind it again tomorrow."
       ),
     }).toStrictEqual({
       asked: ["nudge sales", "nudge ops"],

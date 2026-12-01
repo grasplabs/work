@@ -249,7 +249,7 @@ describe("the Discord alert card", () => {
     expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
       title: "Deploy failed: Acme",
       description: [
-        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A step of the deploy stopped it: the code says why.",
+        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A database migration failed to apply: release a fix.",
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
         `[Open in the admin dashboard](${link})`,
       ].join("\n\n"),

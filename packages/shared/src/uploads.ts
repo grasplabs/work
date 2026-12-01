@@ -81,7 +81,7 @@ export const uploadNameSchema = z
 
 export const uploadErrors = defineErrorFamily({
   "upload.invalid": "That isn't a valid upload.",
-  "upload.too_large": "This file is larger than 10 MB. Upload a smaller file.",
+  "upload.too_large": `This file is larger than ${uploadMaxBytes / 1024 / 1024} MB. Upload a smaller file.`,
   /**
    * Its name doesn't end in one of `uploadTypes`: .pdf, .docx, .xlsx,
    * .pptx, .html, .vtt, .txt, .md, .csv, .tsv, .json, .xml or .yaml.

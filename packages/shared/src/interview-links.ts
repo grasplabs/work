@@ -599,4 +599,15 @@ export const interviewErrors = defineErrorFamily({
     "You talked with Stephen already. There is nothing to remind you of.",
   "interview.no_address":
     "We have no email address to remind you at. This link stays open: come back when it suits you.",
+  // Why the live conversation (`/voice`) didn't open.
+  "interview.voice_elsewhere":
+    "Your interview is already open in another window. Close it there, then try again.",
+  "interview.voice_busy":
+    "Too many interviews are running right now. Try again in a few minutes.",
+  "interview.voice_closing":
+    "Your last conversation is still closing. Try again in a minute.",
+  "interview.voice_spent":
+    "That is as long as the interview can run today. Come back tomorrow to go on.",
+  "interview.voice_not_started": "The interview could not start. Try again.",
 });
+export type InterviewErrorCode = Parameters<typeof interviewErrors.create>[0];

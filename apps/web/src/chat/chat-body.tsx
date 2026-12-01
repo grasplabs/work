@@ -136,7 +136,7 @@ const continuesNow = (
 
 /** Why the chat's last question stopped short, in the page's words for its code, with its reference. */
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
-  stopped === null ? null : failureText(stopped);
+  stopped === null ? null : failureText(stopped, "own");
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>

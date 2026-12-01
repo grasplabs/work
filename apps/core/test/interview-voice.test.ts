@@ -889,6 +889,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
         error:
           "Too many interviews are running right now. Try again in a few minutes.",
         status: 503,
+        code: "interview.voice_busy",
       },
       asked: 0,
     });

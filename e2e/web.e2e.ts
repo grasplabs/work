@@ -127,7 +127,7 @@ test("invites someone with a role, says what each role may do, and withdraws the
   await dialog.getByRole("button", { name: "Send invites" }).click();
   await expect(
     dialog.getByText(
-      /Use an email address in one of the domains your organization signs in with/u
+      /Use an email address at one of the domains your company signs in with/u
     )
   ).toBeVisible();
   // The first Backspace goes to the refused address's tag, the second takes it away.

@@ -22,6 +22,15 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   state_not_found: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   "unable to create session": msg`You don't have access to Grasp at this company. Ask an admin.`,
+  access_denied: msg`Sign-in was cancelled or turned down. Sign in again, or ask an admin if it keeps happening.`,
+  consent_required: msg`Your company's sign-in needs your consent first. Sign in again and accept the request.`,
+  login_required: msg`Your company's sign-in asked you to sign in first. Sign in again.`,
+  temporarily_unavailable: msg`Your company's sign-in is unavailable right now. Try again in a few minutes.`,
+  invalid_state: msg`Sign-in took too long or was started in another browser. Sign in again.`,
+  // Better Auth sends these for a provider it can't use and for one-off
+  // failures alike (a token or discovery request that failed once).
+  invalid_provider: msg`Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening.`,
+  discovery_failed: msg`Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening.`,
 };
 
 const fallback = msg`Grasp couldn't sign you in. Try again, or ask an admin.`;

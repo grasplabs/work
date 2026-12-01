@@ -7,6 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
@@ -21,7 +22,6 @@ import {
 } from "./connection-list.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import type { Integration } from "./integrations.ts";
-import { PartNotLoaded } from "./part-not-loaded.tsx";
 import {
   allowedOf,
   changeableConnectionOf,

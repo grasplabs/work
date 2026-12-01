@@ -132,9 +132,10 @@ export const eventSourceErrors = defineErrorFamily({
     "This webhook-id was delivered before with another event. A retry sends the same event; a new event takes a new webhook-id.",
   "webhook.busy":
     "A workflow this event starts has started as many runs as it may this hour, or couldn't start one now. Try again later.",
-  "webhook.source_invalid": "That isn't a source you can create.",
-  "webhook.source_unavailable": "There is no such source.",
-  "webhook.delivery_unavailable": "There is no such delivery.",
+  "webhook.source_invalid":
+    "This source can't be added. Check its name and try again.",
+  "webhook.source_unavailable": "This source no longer exists.",
+  "webhook.delivery_unavailable": "This delivery is no longer kept.",
   "webhook.page_invalid": "That isn't a page of a source's deliveries.",
   "webhook.test_invalid":
     'A test event has a "type" and "data", of at most 64 KiB together.',

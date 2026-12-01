@@ -100,7 +100,7 @@ const whyWords: Record<
   core_error: "it answered with an error",
   invalid_answer: "what it answered can’t be read",
   timeout: "it didn’t answer in time",
-  no_answer: "the request to it failed",
+  no_answer: "the admin's request to it didn't complete",
 };
 
 /** Why a core wasn't read, as the rest of a sentence. */

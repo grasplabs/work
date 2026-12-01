@@ -8,6 +8,8 @@ import {
   toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { requestErrors } from "@grasp-os/shared/errors";
+import { interviewErrors } from "@grasp-os/shared/interview-links";
+import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 import {
   interviewVoiceMaxBytes,
   interviewVoiceRequestSchema,
@@ -248,36 +250,19 @@ const jsonOrNothing = async (answered: Response): Promise<unknown> => {
   }
 };
 
-/** Why a request went wrong, as the page is told it, with a code where the page acts on it. */
-const failed = (message: string, status: number, code?: string): Response =>
+/** Why the conversation didn't open, as the page is told it: its code, and core's English for it. */
+const failed = (code: InterviewErrorCode, status: number): Response =>
   Response.json(
-    { error: message, status, ...(code === undefined ? {} : { code }) },
+    { error: interviewErrors.create(code).message, status, code },
     { status, headers: linkHeaders }
   );
 
 /** Why no conversation was held, as the page is told it. */
 const notHeld = {
-  elsewhere: () =>
-    failed(
-      "Your interview is already open in another window. Close it there, then try again.",
-      409,
-      "interview.voice_elsewhere"
-    ),
-  busy: () =>
-    failed(
-      "Too many interviews are running right now. Try again in a few minutes.",
-      503
-    ),
-  closing: () =>
-    failed(
-      "Your last conversation is still closing. Try again in a minute.",
-      503
-    ),
-  spent: () =>
-    failed(
-      "That is as long as the interview can run today. Come back tomorrow to go on.",
-      429
-    ),
+  elsewhere: () => failed("interview.voice_elsewhere", 409),
+  busy: () => failed("interview.voice_busy", 503),
+  closing: () => failed("interview.voice_closing", 503),
+  spent: () => failed("interview.voice_spent", 429),
 } as const satisfies Record<ListeningRefusal, () => Response>;
 
 /**
@@ -491,7 +476,7 @@ const open = async (
   ): Promise<Response> => {
     log.warn("interview.voice_not_opened", { requestId, ...why });
     await onboardingStore(env).releaseListening(who, hold);
-    return failed("The interview could not start. Try again.", 503);
+    return failed("interview.voice_not_started", 503);
   };
   let answered: Response;
   try {

@@ -707,16 +707,16 @@ export type AiProviderTest =
 export const aiProviderErrors = defineErrorFamily({
   "ai_provider.invalid": "That isn't a valid AI provider request.",
   "ai_provider.endpoint_refused":
-    "That address can't be used: it must be a public HTTPS address, not a private or internal one.",
+    "This address can't be used. Use a public address that starts with https://.",
   "ai_provider.not_connected": "That AI provider isn't connected.",
   "ai_provider.model_unavailable":
-    "That model isn't one of a connected AI provider's.",
+    "None of your connected AI providers offers this model.",
   "ai_provider.grasp_unavailable":
-    "Grasp's AI isn't available on this deployment. Ask Grasp to check it.",
+    "Grasp's own AI isn't available for your company. Connect your company's own AI provider, or contact Grasp support.",
   "ai_provider.vault_unavailable":
-    "Keys can't be stored safely right now, so it wasn't saved. Ask Grasp to check the deployment.",
+    "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support.",
   "ai_provider.failed":
-    "The key couldn't be saved or removed. Try again, or ask Grasp to check the deployment.",
+    "This change couldn't be saved. Try again, and contact Grasp support if it keeps happening.",
 });
 
 /**
@@ -757,12 +757,12 @@ export type AiProviderKeySave = z.input<typeof aiProviderKeySaveSchema>;
 
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
-  "ai_key.invalid": "That isn't a valid AI provider key.",
+  "ai_key.invalid": "This isn't a valid key for this AI provider.",
   "ai_key.endpoint_refused":
-    "That address can't be used: it must be a public HTTPS address, not a private or internal one.",
+    "This address can't be used. Use a public address that starts with https://.",
   "ai_key.vault_unavailable":
-    "Keys can't be stored safely right now: the deployment has no token key.",
-  "ai_key.failed": "The key couldn't be saved or removed.",
+    "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support.",
+  "ai_key.failed": "The key couldn't be saved or removed. Try again.",
 });
 
 /**

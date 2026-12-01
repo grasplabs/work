@@ -687,7 +687,7 @@ const SourceInspector = ({
           content: (
             <CardWords>
               {starts === undefined
-                ? t`The workflows couldn't be read.`
+                ? t`The workflows couldn't be loaded. Reload the page to try again.`
                 : t`None yet: a workflow starts on its events from the workflow's Triggers tab.`}
             </CardWords>
           ),
@@ -711,7 +711,7 @@ const SourceInspector = ({
     const words = {
       reading: t`Reading the runs…`,
       read: t`No run started from it lately.`,
-      failed: t`The runs couldn't be read.`,
+      failed: t`The runs couldn't be loaded. Reload the page to try again.`,
     }[runs.state];
     recent = {
       id: "runs",

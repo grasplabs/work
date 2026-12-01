@@ -119,43 +119,6 @@ const unreachable = (): Refused => ({
   }),
 });
 
-/**
- * Core's words for why, in the language on screen: a code's are the page's
- * (error-words.ts); the live session's few without a code are said here by
- * core's English, and any other as core said it.
- */
-const inLanguage = (code: string | null, message: string): string => {
-  // Built on each call, so each line is in the language on screen now.
-  const said = new Map<string, string>([
-    [
-      "That is as long as the interview can run today. Come back tomorrow to go on.",
-      t`That is as long as the interview can run today. Come back tomorrow to go on.`,
-    ],
-    [
-      "The interview could not start. Try again.",
-      t`The interview could not start. Try again.`,
-    ],
-    [
-      "What was said could not be read. Try again.",
-      t`What was said could not be read. Try again.`,
-    ],
-    [
-      "Stephen lost his thread. Say it once more.",
-      t`Stephen lost his thread. Say it once more.`,
-    ],
-    [
-      "Stephen is busy. Try again in a minute.",
-      t`Stephen is busy. Try again in a minute.`,
-    ],
-    ["The interview is not set up yet.", t`The interview is not set up yet.`],
-    [
-      "Stephen could not be reached. Try again.",
-      t`Stephen could not be reached. Try again.`,
-    ],
-  ]);
-  return codeText(code, said.get(message) ?? message);
-};
-
 /** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
 const voiceFailureSchema = z.object({
   error: z.string().min(1),
@@ -174,9 +137,9 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   const voice = voiceFailureSchema.safeParse(payload);
   let said = t`Grasp couldn't do this just now. Try again in a moment.`;
   if (parsed.success) {
-    said = inLanguage(parsed.data.code, parsed.data.message);
+    said = codeText(parsed.data.code, parsed.data.message);
   } else if (voice.success) {
-    said = inLanguage(null, voice.data.error);
+    said = codeText(voice.data.code ?? null, voice.data.error);
   }
   return {
     refused: true,

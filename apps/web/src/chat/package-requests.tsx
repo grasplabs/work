@@ -232,7 +232,8 @@ export const PackageRequests = ({
   // Decided here: gone at once, whether or not core sends so.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
-    return <FailureLine>{failureText(requests.refused)}</FailureLine>;
+    // The chat's own requests, read by its person alone.
+    return <FailureLine>{failureText(requests.refused, "own")}</FailureLine>;
   }
   const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
   if (shown.length === 0) {

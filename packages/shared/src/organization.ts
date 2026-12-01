@@ -153,7 +153,7 @@ export interface OrganizationApi {
 /** Why a change to the organization was refused. */
 export const organizationErrors = defineErrorFamily({
   "organization.name_invalid":
-    "Give the organization a name of up to 80 characters, on one line.",
+    "Enter a company name of up to 80 characters, on one line.",
   "organization.time_zone_invalid": "That isn't a time zone Grasp knows.",
   "organization.logo_invalid": "Choose a PNG, JPEG or WebP image.",
   "organization.logo_too_large": "Choose an image of at most 512 KB.",

@@ -6,7 +6,11 @@ import {
   chatPictureMaxBytes,
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
-import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import {
+  internalErrors,
+  requestIdOf,
+  withReference,
+} from "@grasp-os/shared/errors";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
   serviceOutputMaxUnits,
@@ -420,7 +424,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "auth.principal_changed": msg`Someone else signed in on this browser. Reload the page to continue as them.`,
   "auth.unauthenticated": msg`Sign in to continue.`,
   "role.forbidden": msg`You don't have permission to do this.`,
-  "permission.person_inactive": msg`You no longer have access to Grasp.`,
+  "permission.person_inactive": msg`The person this runs for no longer has access to Grasp.`,
   "interview.link_invalid": msg`This link doesn't work. Ask whoever sent it for a new one.`,
   "interview.not_yet": msg`Your interview isn't open yet. You'll get an email when it is.`,
   "interview.paused": msg`The interviews are paused for now. Try again a little later.`,
@@ -434,6 +438,114 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "interview.withdrawn": msg`You withdrew from this interview. Nothing more is taken from it.`,
   "interview.finished": msg`You talked with Stephen already. There is nothing to remind you of.`,
   "interview.no_address": msg`We have no email address to remind you at. This link stays open: come back when it suits you.`,
+  "interview.voice_elsewhere": msg`Your interview is already open in another window. Close it there, then try again.`,
+  "interview.voice_busy": msg`Too many interviews are running right now. Try again in a few minutes.`,
+  "interview.voice_closing": msg`Your last conversation is still closing. Try again in a minute.`,
+  "interview.voice_spent": msg`That is as long as the interview can run today. Come back tomorrow to go on.`,
+  "interview.voice_not_started": msg`The interview could not start. Try again.`,
+  "member.not_found": msg`Grasp can't find this person. Reload the page.`,
+  "member.self": msg`You can't remove yourself or end your own sessions here. Ask another admin, or sign out.`,
+  "member.connections_pending": msg`They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself.`,
+  "member.name_invalid": msg`Enter a name of up to 100 characters on one line, with at least one letter or digit.`,
+  "member.role_changed": msg`Another admin changed their role at the same time. Check it, and try again.`,
+  "member.last_admin": msg`Your company needs at least one admin. Make someone else an admin first.`,
+  "member.invite_email": msg`Use an email address at one of the domains your company signs in with.`,
+  "member.invite_member": msg`They're a member already.`,
+  "member.invite_removed": msg`Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles.`,
+  "member.invite_pending": msg`They're invited already.`,
+  "member.guest_email": msg`Enter a valid email address.`,
+  "member.guest_refused": msg`This address belongs to someone in your company or at Grasp, so it can't be a guest's.`,
+  "member.invitation_not_found": msg`This invitation is no longer open: it was accepted or withdrawn.`,
+  "member.erase_not_removed": msg`Remove them from your company first: only someone removed can be erased.`,
+  "member.erase_name_mismatch": msg`That isn't their name as it stands now. Check who you're erasing, and type their name exactly.`,
+  "member.release_erasing": msg`Their data is still being erased. Try again in a minute.`,
+  "directory.not_found": msg`This directory connection no longer exists. Reload the page.`,
+  "directory.not_connected": msg`No company directory is connected yet.`,
+  "directory.inactive": msg`Grasp can no longer read your company directory. An admin needs to connect it again.`,
+  "directory.throttled": msg`Your company directory is limiting how often Grasp can read it. Try again in a few minutes.`,
+  "directory.provider_failed": msg`Your company directory didn't respond. Try again in a few minutes.`,
+  "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
+  "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
+  "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
+  "org_settings.billing_invalid": msg`Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.`,
+  "organization.name_invalid": msg`Enter a company name of up to 80 characters, on one line.`,
+  "organization.time_zone_invalid": msg`That isn't a time zone Grasp knows.`,
+  "organization.logo_invalid": msg`Choose a PNG, JPEG or WebP image.`,
+  "organization.logo_too_large": msg`Choose an image of at most 512 KB.`,
+  "organization.logo_too_wide": msg`Choose an image of at most 4096 by 4096 pixels.`,
+  "ai_provider.endpoint_refused": msg`This address can't be used. Use a public address that starts with https://.`,
+  "ai_provider.not_connected": msg`That AI provider isn't connected.`,
+  "ai_provider.model_unavailable": msg`None of your connected AI providers offers this model.`,
+  "ai_provider.grasp_unavailable": msg`Grasp's own AI isn't available for your company. Connect your company's own AI provider, or contact Grasp support.`,
+  "ai_provider.vault_unavailable": msg`Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support.`,
+  "ai_provider.failed": msg`This change couldn't be saved. Try again, and contact Grasp support if it keeps happening.`,
+  "audit.export_too_large": msg`Too many events for one export. Narrow the time range or the filter.`,
+  "audit.export_interrupted": msg`Older events were archived while exporting. Export again.`,
+  "audit.archive_unreadable": msg`Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where.`,
+  "audit.outbox_full": msg`Grasp couldn't record this change just now, so nothing changed. Try again in a moment.`,
+  "webhook.source_invalid": msg`This source can't be added. Check its name and try again.`,
+  "webhook.source_unavailable": msg`This source no longer exists.`,
+  "webhook.delivery_unavailable": msg`This delivery is no longer kept.`,
+  "webhook.test_invalid": msg`A test event has a "type" and "data", of at most 64 KiB together.`,
+  "document.old_format": msg`This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.`,
+  "document.slides": msg`Grasp can't read slides yet. Save them as a PDF and add that instead.`,
+  "document.unsupported": msg`Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.`,
+  "document.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
+  "document.empty": msg`This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.`,
+  "document.too_complex": msg`Grasp can't read this file: it's too large or complex. Try a smaller or simpler file.`,
+  "document.not_read": msg`The document couldn't be read just now. Try again in a moment.`,
+  "document.not_found": msg`This document is no longer there. Reload the page.`,
+  "place.not_found": msg`This connection no longer exists. Reload the page.`,
+  "place.not_connected": msg`Nothing to pick documents from is connected yet.`,
+  "place.inactive": msg`This connection stopped working and needs to be connected again.`,
+  "place.no_item": msg`This folder or file is no longer there.`,
+  "place.not_a_file": msg`This isn't a file Grasp can read.`,
+  "place.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
+  "place.throttled": msg`The service is limiting how often Grasp can read it. Try again in a few minutes.`,
+  "place.provider_failed": msg`The service didn't respond. Try again in a few minutes.`,
+  "place.other_tenant": msg`These files aren't in the account your company signs in to Grasp with.`,
+  "onboarding.no_roster": msg`Add your teams and people first.`,
+  "onboarding.past": msg`Choose today or a later start date.`,
+  "onboarding.not_found": msg`This person is no longer on the list.`,
+  "onboarding.no_team": msg`This team is no longer on the list.`,
+  "onboarding.not_now": msg`Interviews aren't running now: they aren't planned yet, they're paused, the agreements aren't in yet, or the interview period has ended.`,
+  "onboarding.no_failed_mail": msg`No email to this person failed.`,
+  "onboarding.nudged_today": msg`This team got your reminder today already. You can remind it again tomorrow.`,
+  "onboarding.nobody_to_nudge": msg`Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.`,
+  "onboarding.no_difference": msg`Nothing about this task needs settling.`,
+  "speech.limited": msg`Spoken answers are used up for today. Keep reading; the voice is back tomorrow.`,
+  "speech.busy": msg`The voice is busy. Try again in a moment.`,
+  "speech.unavailable": msg`Spoken answers aren't set up for your company yet.`,
+  "speech.failed": msg`The voice couldn't say that. Try again.`,
+  "transcription.limited": msg`Voice input is used up for today. Type your answers; voice is back tomorrow.`,
+  "transcription.busy": msg`Listening is busy right now. Type your answer, or try again in a moment.`,
+  "transcription.expired": msg`Voice input stopped after its time limit. Start it again to continue.`,
+  "transcription.unavailable": msg`Voice input isn't set up for your company yet. Type your answers.`,
+  "transcription.failed": msg`Voice input stopped. Try again, or type your answer.`,
+  "hear.limited": msg`Voice input is used up for today on this link. Type your answer; voice is back tomorrow.`,
+  "hear.busy": msg`Listening is busy right now. Type your answer, or try again in a moment.`,
+  "hear.unavailable": msg`Voice input isn't set up for your company yet. Type your answer.`,
+  "hear.failed": msg`That couldn't be written down. Say it once more, or type it.`,
+  "project.not_found": msg`This project no longer exists, or it isn't shared with you.`,
+  "project.member_invalid": msg`This person or team can't be added to the project.`,
+  "project.item_not_found": msg`This App or workflow no longer exists, or you can't open it.`,
+  "request.timeout": msg`This took too long to reach Grasp. Check your internet connection and try again.`,
+  "internal.unexpected": msg`Something went wrong. Try again, and contact Grasp support if it keeps happening.`,
+};
+
+/**
+ * Who reads a refusal: anyone it reaches (`any`: a run's page, an App, an
+ * admin's screen), or the person it speaks of (`own`: their own chat,
+ * which nobody else reads), for whom a code's words may say "you".
+ */
+export type Reader = "any" | "own";
+
+/**
+ * The words for a code where the reader is the person it speaks of
+ * (`own`); any other code, and any other reader, read `words`.
+ */
+const ownWords: Readonly<Record<string, MessageDescriptor>> = {
+  "permission.person_inactive": msg`You no longer have access to Grasp.`,
 };
 
 /** What `error` holds under `key`, if it is an object that holds it. */
@@ -454,14 +566,32 @@ export const codeOf = (error: unknown): string | undefined => {
  */
 export const codeText = (
   code: string | null | undefined,
-  fallback: string
+  fallback: string,
+  reader: Reader = "any"
 ): string => {
-  const known =
-    typeof code === "string" && Object.hasOwn(words, code)
-      ? words[code]
-      : undefined;
+  const table = reader === "own" ? ownWords : undefined;
+  let known: MessageDescriptor | undefined;
+  if (
+    typeof code === "string" &&
+    table !== undefined &&
+    Object.hasOwn(table, code)
+  ) {
+    known = table[code];
+  } else if (typeof code === "string" && Object.hasOwn(words, code)) {
+    known = words[code];
+  }
   return known === undefined ? fallback : i18n._(known);
 };
+
+/**
+ * Whether `sentence` is what a failure nobody planned for says
+ * (`internal.unexpected`), in the page's words or core's English: it says
+ * only that something failed, which a failed page's or part's title and
+ * its reference say already.
+ */
+export const isUnplannedText = (sentence: string): boolean =>
+  sentence === codeText("internal.unexpected", "") ||
+  sentence === internalErrors.create("internal.unexpected").message;
 
 /**
  * What the service itself said when its tool failed
@@ -485,11 +615,15 @@ const serviceWordsIn = (error: unknown): string | undefined => {
  * (`{ code, message }`): the page's words for its code, or its message;
  * for a tool that failed, then what its service said.
  */
-export const errorMessage = (error: unknown): string => {
+export const errorMessage = (
+  error: unknown,
+  reader: Reader = "any"
+): string => {
   const message = fieldOf(error, "message");
   const text = codeText(
     codeOf(error),
-    typeof message === "string" ? message : String(error)
+    typeof message === "string" ? message : String(error),
+    reader
   );
   const said = serviceWordsIn(error);
   return said === undefined
@@ -498,11 +632,11 @@ export const errorMessage = (error: unknown): string => {
 };
 
 /**
- * What a person reads of a failure: `errorMessage`, and the request ID
- * core gave it, if any, to quote.
+ * What a person reads of a failure: `errorMessage`, as `reader` reads it,
+ * and the request ID core gave it, if any, to quote.
  */
-export const failureText = (error: unknown): string =>
-  withReference(errorMessage(error), requestIdOf(error));
+export const failureText = (error: unknown, reader: Reader = "any"): string =>
+  withReference(errorMessage(error, reader), requestIdOf(error));
 
 /**
  * `refusal` as a frame is handed it, its message in the page's words for

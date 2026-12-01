@@ -216,6 +216,39 @@ describe("Settings › Members › Teams", () => {
     );
   });
 
+  it("says a change raced by a team deleted, or a person removed or taken off, since the page read them", async () => {
+    await shown();
+    const said: string[] = [];
+    for (const code of [
+      "TEAM_NOT_FOUND",
+      "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION",
+      "USER_IS_NOT_A_MEMBER_OF_THE_TEAM",
+    ]) {
+      refusing(code);
+      // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
+      await click(found("button", "Sales"));
+      // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
+      await typedName("Support");
+      // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
+      await click(found("button", "Save changes"));
+      said.push(dialogText("dialog"));
+      // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
+      await click(found("button", "Cancel"));
+    }
+
+    expect(
+      said.map((text, index) =>
+        text.includes(
+          [
+            "This team no longer exists. Reload the page.",
+            "Someone here is no longer a member of your company. Reload the page.",
+            "Someone here is no longer in this team. Reload the page.",
+          ][index] ?? ""
+        )
+      )
+    ).toStrictEqual([true, true, true]);
+  });
+
   it("says in the open delete dialog why core kept the team: it is on the staff list", async () => {
     await shown();
     const asked = refusing(staffListTeamRefusals.onList);

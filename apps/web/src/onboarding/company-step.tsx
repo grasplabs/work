@@ -28,6 +28,7 @@ import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
 import { CircleCheckIcon, FileIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -39,7 +40,10 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { prepare, say } from "../voice/voice.ts";
 import { CalmStep } from "./calm-frame.tsx";
-import { useConnectionReturn } from "./connection-return.ts";
+import {
+  connectionReturnOf,
+  useConnectionReturn,
+} from "./connection-return.ts";
 import {
   csvRows,
   directoryListOf,
@@ -502,9 +506,23 @@ const devAccounts = (): OnboardingDirectoryAccount[] | null => {
   });
 };
 
+/** Offered on this step, where it always is, when the same sign-in again may not help. */
+const staffListWay = msg`Or use a staff list.`;
+
+/** What this step says of a directory sign-in that came back with `code`: why, and the staff list where it may serve better. */
+export const staffStepReturn = (code: string, i18n: I18n): string => {
+  const returned = connectionReturnOf(code);
+  return returned.otherWay
+    ? `${returned.said} ${i18n._(staffListWay)}`
+    : returned.said;
+};
+
 /** A directory sign-in that didn't connect, and why: one that came back refused (`useConnectionReturn`), or one the step couldn't start. */
 const useNotConnected = (suites: readonly DirectorySuite[]) => {
-  const returnedWhy = useConnectionReturn();
+  const { i18n } = useLingui();
+  const returned = useConnectionReturn();
+  const returnedWhy =
+    returned === null ? null : staffStepReturn(returned.code, i18n);
   const [notConnected, setNotConnected] = useState<{
     suite: DirectorySuite;
     why: string;

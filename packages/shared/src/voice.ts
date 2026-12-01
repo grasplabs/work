@@ -193,9 +193,9 @@ export type SpeechStreamEvent =
 export const speechErrors = defineErrorFamily({
   "speech.invalid": "That isn't a line the voice can say.",
   "speech.limited":
-    "The voice has said a lot today. Read on, and it speaks again tomorrow.",
+    "Spoken answers are used up for today. Keep reading; the voice is back tomorrow.",
   "speech.busy": "The voice is busy. Try again in a moment.",
-  "speech.unavailable": "The voice isn't set up for this deployment yet.",
+  "speech.unavailable": "Spoken answers aren't set up for your company yet.",
   "speech.failed": "The voice couldn't say that. Try again.",
 });
 
@@ -269,12 +269,13 @@ export const transcriptionCloseCodes = {
 export const transcriptionErrors = defineErrorFamily({
   "transcription.invalid": "That isn't something live transcription takes.",
   "transcription.limited":
-    "Stephen has listened a lot today. Type your answers, and he listens again tomorrow.",
+    "Voice input is used up for today. Type your answers; voice is back tomorrow.",
   "transcription.busy":
     "Listening is busy right now. Type your answer, or try again in a moment.",
   "transcription.expired":
-    "This listening session reached its end. Start a new one to go on.",
+    "Voice input stopped after its time limit. Start it again to continue.",
   "transcription.unavailable":
-    "Live transcription isn't set up for this deployment yet.",
-  "transcription.failed": "Live transcription stopped. Try again.",
+    "Voice input isn't set up for your company yet. Type your answers.",
+  "transcription.failed":
+    "Voice input stopped. Try again, or type your answer.",
 });

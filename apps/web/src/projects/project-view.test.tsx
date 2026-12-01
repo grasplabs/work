@@ -769,7 +769,7 @@ describe("A project's page", () => {
     await shown(session, project("builder"), { connections });
     const builder = {
       said: document.body.textContent?.includes(
-        "Microsoft stopped letting Grasp in"
+        "Grasp can no longer use Microsoft"
       ),
       reconnect: link("Reconnect")?.getAttribute("href"),
       more: document.body.textContent?.includes("1 more"),

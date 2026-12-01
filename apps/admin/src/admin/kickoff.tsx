@@ -18,6 +18,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import {
   answerMaxLength,
   isVisionShared,
+  kickoffErrors,
   transcriptFileKinds,
   transcriptFileMaxBytes,
   transcriptMaxLength,
@@ -49,6 +50,7 @@ import type { ReactNode } from "react";
 
 import { kickoffFn } from "../clients/kickoff-functions.ts";
 import type { KickoffAnswer, KickoffRefusal } from "../clients/kickoff.ts";
+import { wordsOf } from "../shared-words.ts";
 import { InvalidFieldError, useAction } from "../use-action.ts";
 import { formatDate } from "./words.ts";
 
@@ -122,6 +124,9 @@ export const visionWords: Record<VisionField, string> = {
   languages: "The languages the teams work in",
 };
 
+/** Core's English for a kickoff code. */
+const kickoffWords = wordsOf(kickoffErrors);
+
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
@@ -129,16 +134,13 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   shut_out:
     "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
   refused: "The company’s Grasp turned the request away.",
-  "kickoff.too_short": "That is too short to be a conversation.",
-  "kickoff.too_long":
-    "That transcript is too long. Bring in the conversation itself, without attachments.",
-  "kickoff.unreadable":
-    "That file couldn’t be read. Bring in a .txt, .vtt, .srt or .docx transcript, or paste it.",
-  "kickoff.not_read":
-    "The conversation couldn’t be read just now. Try again in a moment.",
-  "kickoff.invalid": "That isn’t something the kickoff takes.",
-  "kickoff.purged":
-    "Something was erased from the onboarding while this was being read, so nothing of it was kept. Bring the transcript in again.",
+  // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
+  "kickoff.too_short": kickoffWords("kickoff.too_short"),
+  "kickoff.too_long": kickoffWords("kickoff.too_long"),
+  "kickoff.unreadable": kickoffWords("kickoff.unreadable"),
+  "kickoff.not_read": kickoffWords("kickoff.not_read"),
+  "kickoff.invalid": kickoffWords("kickoff.invalid"),
+  "kickoff.purged": kickoffWords("kickoff.purged"),
   not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
 };
 

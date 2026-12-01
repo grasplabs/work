@@ -84,4 +84,39 @@ describe("what waits, read for the inbox", () => {
 
     expect({ read, marks }).toStrictEqual({ read: "ready", marks: 1 });
   });
+
+  it("says a part it couldn't read in its own words, or a known code's", async () => {
+    const said = async (code: string): Promise<unknown> => {
+      const session = {
+        waiting: {
+          list: async () =>
+            await Promise.resolve({
+              ...feed,
+              unread: [{ part: "notifications", code }],
+            }),
+        },
+        notifications: {
+          markRead: async () => {
+            await Promise.resolve();
+          },
+        },
+      };
+      // SAFETY: `readWaiting` reaches only what `session` has.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+      const core = { withSession: withSessionOn(session) } as unknown as Pick<
+        CoreConnection,
+        "withSession"
+      >;
+      const { notifications } = await readWaiting(core, identity);
+      return notifications.state === "refused" ? notifications.message : null;
+    };
+
+    expect([
+      await said("internal.unexpected"),
+      await said("request.forbidden"),
+    ]).toStrictEqual([
+      "Part of your inbox couldn't be loaded, so some items may be missing. Reload the page to try again.",
+      "You don't have access to this.",
+    ]);
+  });
 });

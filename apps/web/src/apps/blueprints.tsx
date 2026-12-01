@@ -50,7 +50,7 @@ export const SaveAsBlueprint = ({
     {
       loadingText: t`Saving`,
       successText: t`Saved`,
-      errorText: t`Could not save`,
+      errorText: t`Not saved`,
     }
   );
   return (

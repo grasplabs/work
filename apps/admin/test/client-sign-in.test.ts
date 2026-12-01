@@ -106,6 +106,31 @@ describe("a client's sign-in", () => {
     });
   });
 
+  it("says which field isn't right in words of its own, never zod's", () => {
+    expect({
+      tenant: signInProblem({ ...entra, entraTenantId: "not-a-guid" }),
+      workspace: signInProblem({
+        domains: ["acme.test"],
+        admins: ["ada@acme.test"],
+        googleHostedDomain: "not a domain",
+      }),
+      domains: signInProblem({ ...entra, domains: [], admins: [] }),
+      admins: signInProblem({ ...entra, admins: ["not an address"] }),
+      neither: signInProblem({
+        domains: ["acme.test"],
+        admins: ["ada@acme.test"],
+      }),
+    }).toStrictEqual({
+      tenant: "The Entra tenant isn't a tenant ID: paste the GUID Entra shows.",
+      workspace:
+        "The Google Workspace isn't a domain: give its primary domain, such as example.com.",
+      domains:
+        "Give the email domains its people sign in with, such as example.com.",
+      admins: "Give each first admin as an email address.",
+      neither: "Give an Entra tenant or a Google Workspace.",
+    });
+  });
+
   it("says who can't sign in, and why, as the new-client form shows it", () => {
     expect(
       signInProblem({ ...entra, admins: ["ada@acme.test", "bo@gmail.test"] })

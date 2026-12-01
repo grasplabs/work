@@ -57,7 +57,7 @@ export const ProfileName = ({ name }: { name: string }) => {
   return (
     <SettingRow
       {...(failure === undefined ? {} : { error: failure })}
-      failed={t`Could not save. Your name is kept.`}
+      failed={t`Couldn't save. Your name is kept.`}
       help={t`How Grasp and your colleagues see you`}
       label={t`Name`}
       onRetry={() => {

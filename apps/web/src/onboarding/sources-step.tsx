@@ -440,7 +440,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
         }}
         title={t`The app didn't connect`}
       >
-        {returnClosed ? null : returned}
+        {returnClosed ? null : (returned?.said ?? null)}
       </TopError>
       {connecting === null ? null : (
         <ConnectDialog

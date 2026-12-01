@@ -41,7 +41,7 @@ export const clientSignInSchema = z
     ({ entraTenantId, googleHostedDomain }) =>
       entraTenantId !== undefined || googleHostedDomain !== undefined,
     {
-      message: "An Entra tenant or a Google Workspace",
+      message: "Give an Entra tenant or a Google Workspace.",
       path: ["entraTenantId"],
     }
   )
@@ -68,6 +68,20 @@ export const clientSignInSchema = z
   });
 
 /**
+ * What staff read of a field that isn't right, by the field: never zod's
+ * own words ("Invalid GUID"), which name the check, not the fix.
+ */
+const fieldProblems: Readonly<Record<string, string>> = {
+  entraTenantId:
+    "The Entra tenant isn't a tenant ID: paste the GUID Entra shows.",
+  googleHostedDomain:
+    "The Google Workspace isn't a domain: give its primary domain, such as example.com.",
+  domains:
+    "Give the email domains its people sign in with, such as example.com.",
+  admins: "Give each first admin as an email address.",
+};
+
+/**
  * Why `signIn` isn't a client's sign-in, in words; null when it is.
  */
 export const signInProblem = (signIn: unknown): string | null => {
@@ -76,7 +90,16 @@ export const signInProblem = (signIn: unknown): string | null => {
     return null;
   }
   const [issue] = parsed.error.issues;
-  return issue?.message ?? "The sign-in isn't complete.";
+  if (issue === undefined) {
+    return "The sign-in isn't complete.";
+  }
+  if (issue.code === "custom") {
+    return issue.message;
+  }
+  const field = String(issue.path[0] ?? "");
+  return Object.hasOwn(fieldProblems, field)
+    ? (fieldProblems[field] ?? "The sign-in isn't complete.")
+    : "The sign-in isn't complete.";
 };
 export type ClientSignIn = z.input<typeof clientSignInSchema>;
 /** A client's sign-in as its record keeps it, once checked. */

@@ -1,3 +1,6 @@
+import { aiKeyErrors, aiProviderErrors } from "@grasp-os/shared/ai-providers";
+import { auditErrors as auditOutboxErrors } from "@grasp-os/shared/audit";
+import { auditErrors } from "@grasp-os/shared/audit-log";
 import { brainErrors } from "@grasp-os/shared/brain";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
@@ -7,11 +10,26 @@ import {
   brainUploadErrors,
 } from "@grasp-os/shared/brain-sources";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { directoryErrors } from "@grasp-os/shared/directory";
+import { placeErrors } from "@grasp-os/shared/document-places";
+import {
+  authErrors,
+  internalErrors,
+  requestErrors,
+} from "@grasp-os/shared/errors";
+import { eventSourceErrors } from "@grasp-os/shared/event-sources";
+import { hrErrors } from "@grasp-os/shared/hr";
+import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
+import { memberErrors } from "@grasp-os/shared/members";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
+import { documentErrors } from "@grasp-os/shared/onboarding-documents";
+import { orgSettingsErrors } from "@grasp-os/shared/org-settings";
+import { organizationErrors } from "@grasp-os/shared/organization";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { projectErrors } from "@grasp-os/shared/projects";
 import { roleErrors } from "@grasp-os/shared/roles";
 import {
   serviceOutputMaxUnits,
@@ -20,10 +38,12 @@ import {
 import { skillErrors } from "@grasp-os/shared/skills";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { uploadErrors } from "@grasp-os/shared/uploads";
+import { speechErrors, transcriptionErrors } from "@grasp-os/shared/voice";
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { codeText, failureText, inWords } from "./error-words.ts";
+import { messages as englishCatalog } from "./locales/en/messages.po";
 import { messages as dutch } from "./locales/nl/messages.po";
 
 /** Each of the model gateway's error codes, which the type keeps complete. */
@@ -221,11 +241,11 @@ const areaCodes: [string, string][] = [
     "request.forbidden": true,
     "request.not_found": true,
     "request.upgrade_required": false,
-    // The rest are said where they show (guest sign-in, a slow request).
+    "request.timeout": true,
+    // The rest are said where they show (guest sign-in), or never reach a person.
     "request.rate_limited": false,
     "request.too_deep": false,
     "request.too_large": false,
-    "request.timeout": false,
     "request.unsupported_value": false,
     "request.too_expensive": false,
   }),
@@ -253,7 +273,199 @@ const areaCodes: [string, string][] = [
     "interview.withdrawn": true,
     "interview.finished": true,
     "interview.no_address": true,
+    "interview.voice_elsewhere": true,
+    "interview.voice_busy": true,
+    "interview.voice_closing": true,
+    "interview.voice_spent": true,
+    "interview.voice_not_started": true,
   }),
+];
+
+/** The codes of company settings, the setup and the interview that a person or an admin reads. */
+const settingsCodes: [string, string][] = [
+  ...personCodes(memberErrors, {
+    "member.not_found": true,
+    "member.self": true,
+    "member.connections_pending": true,
+    "member.role_invalid": false,
+    "member.name_invalid": true,
+    "member.role_changed": true,
+    "member.last_admin": true,
+    "member.invite_email": true,
+    "member.invite_member": true,
+    "member.invite_removed": true,
+    "member.invite_pending": true,
+    "member.guest_email": true,
+    "member.guest_refused": true,
+    "member.invitation_not_found": true,
+    "member.erase_not_removed": true,
+    "member.invalid": false,
+    "member.erase_name_mismatch": true,
+    "member.release_erasing": true,
+  }),
+  ...personCodes(directoryErrors, {
+    "directory.not_found": true,
+    "directory.not_connected": true,
+    "directory.inactive": true,
+    "directory.cursor_invalid": false,
+    "directory.throttled": true,
+    "directory.provider_failed": true,
+    "directory.other_tenant": true,
+    "directory.too_large": true,
+    "directory.invalid": false,
+    // A daily read's outcome: Settings › Members and roles says it in
+    // words of its own (directory-reads.tsx).
+    "directory.read_too_long": false,
+    "directory.read_failed": false,
+    "directory.not_admin": true,
+    "directory.deleted_refused": false,
+    "directory.deleted_unsupported": false,
+    // The directory's groups have no screen yet; the domain lookup is
+    // Grasp's staff's, in the admin.
+    "directory.group_gone": false,
+    "directory.group_refused": false,
+    "directory.groups_not_granted": false,
+    "directory.group_not_mappable": false,
+    "directory.team_not_found": false,
+    "directory.unknown_domain": false,
+  }),
+  ...personCodes(orgSettingsErrors, {
+    "org_settings.own_agents_invalid": false,
+    "org_settings.billing_invalid": true,
+  }),
+  ...personCodes(organizationErrors, {
+    "organization.name_invalid": true,
+    "organization.time_zone_invalid": true,
+    "organization.logo_invalid": true,
+    "organization.logo_too_large": true,
+    "organization.logo_too_wide": true,
+    "organization.changes_invalid": false,
+  }),
+  ...personCodes(aiProviderErrors, {
+    "ai_provider.invalid": false,
+    "ai_provider.endpoint_refused": true,
+    "ai_provider.not_connected": true,
+    "ai_provider.model_unavailable": true,
+    "ai_provider.grasp_unavailable": true,
+    "ai_provider.vault_unavailable": true,
+    "ai_provider.failed": true,
+  }),
+  // Connect's answers to core, which core says as `ai_provider.*`.
+  ...personCodes(aiKeyErrors, {
+    "ai_key.invalid": false,
+    "ai_key.endpoint_refused": false,
+    "ai_key.vault_unavailable": false,
+    "ai_key.failed": false,
+  }),
+  ...personCodes(auditErrors, {
+    "audit.invalid": false,
+    "audit.export_too_large": true,
+    "audit.export_interrupted": true,
+    "audit.archive_unreadable": true,
+  }),
+  ...personCodes(auditOutboxErrors, { "audit.outbox_full": true }),
+  // The rest are the sending system's, in its delivery's answer.
+  ...personCodes(eventSourceErrors, {
+    "webhook.signature_invalid": false,
+    "webhook.body_invalid": false,
+    "webhook.delivery_conflict": false,
+    "webhook.busy": false,
+    "webhook.source_invalid": true,
+    "webhook.source_unavailable": true,
+    "webhook.delivery_unavailable": true,
+    "webhook.page_invalid": false,
+    "webhook.test_invalid": true,
+  }),
+  ...personCodes(documentErrors, {
+    "document.old_format": true,
+    "document.slides": true,
+    "document.unsupported": true,
+    "document.too_large": true,
+    "document.empty": true,
+    "document.too_complex": true,
+    "document.not_read": true,
+    "document.not_found": true,
+    "document.invalid": false,
+  }),
+  // No screen reads an HR platform any more.
+  ...personCodes(hrErrors, {
+    "hr.not_found": false,
+    "hr.not_connected": false,
+    "hr.refused": false,
+    "hr.inactive": false,
+    "hr.throttled": false,
+    "hr.provider_failed": false,
+    "hr.too_large": false,
+    "hr.invalid": false,
+  }),
+  ...personCodes(placeErrors, {
+    "place.not_found": true,
+    "place.not_connected": true,
+    "place.inactive": true,
+    "place.no_item": true,
+    "place.not_a_file": true,
+    "place.too_large": true,
+    "place.cursor_invalid": false,
+    "place.throttled": true,
+    "place.provider_failed": true,
+    "place.other_tenant": true,
+    "place.invalid": false,
+  }),
+  ...personCodes(onboardingErrors, {
+    "onboarding.invalid": false,
+    // Grasp's staff read these, in the admin, in core's English; the
+    // admin says `onboarding.staff_only` in a line of its own.
+    "onboarding.staff_only": false,
+    "onboarding.no_link": false,
+    "onboarding.no_work": false,
+    "onboarding.no_address": false,
+    "onboarding.reminder_not_owed": false,
+    "onboarding.nothing_to_draw": false,
+    "onboarding.agreements_kept": false,
+    "onboarding.interviews_kept": false,
+    // The setup says these in words of its own (forget-kickoff.tsx,
+    // forget-teams.tsx).
+    "onboarding.kickoff_unfinished": false,
+    "onboarding.teams_unfinished": false,
+    "onboarding.no_roster": true,
+    "onboarding.past": true,
+    "onboarding.not_found": true,
+    "onboarding.no_team": true,
+    "onboarding.not_now": true,
+    "onboarding.no_failed_mail": true,
+    "onboarding.nudged_today": true,
+    "onboarding.nobody_to_nudge": true,
+    "onboarding.no_difference": true,
+  }),
+  ...personCodes(speechErrors, {
+    "speech.invalid": false,
+    "speech.limited": true,
+    "speech.busy": true,
+    "speech.unavailable": true,
+    "speech.failed": true,
+  }),
+  ...personCodes(transcriptionErrors, {
+    "transcription.invalid": false,
+    "transcription.limited": true,
+    "transcription.busy": true,
+    "transcription.expired": true,
+    "transcription.unavailable": true,
+    "transcription.failed": true,
+  }),
+  ...personCodes(hearErrors, {
+    "hear.invalid": false,
+    "hear.limited": true,
+    "hear.busy": true,
+    "hear.unavailable": true,
+    "hear.failed": true,
+  }),
+  ...personCodes(projectErrors, {
+    "project.invalid": false,
+    "project.not_found": true,
+    "project.member_invalid": true,
+    "project.item_not_found": true,
+  }),
+  ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];
 
 /** A tool's failure as connect sends it, with what its service said. */
@@ -384,6 +596,50 @@ describe("a refusal's text", () => {
   it("has words of its own, translated, for every code of connections, the Brain and signing in that a person reads", () => {
     i18n.loadAndActivate({ locale: "nl", messages: dutch });
     const untranslated = areaCodes.flatMap(([code, english]) => {
+      const said = codeText(code, "");
+      return said === "" || said === english ? [code] : [];
+    });
+
+    expect(untranslated).toStrictEqual([]);
+  });
+
+  it('says a person no longer a member to them as "you", and to anyone else as the person it runs for', () => {
+    const gone = refusal(
+      "permission.person_inactive",
+      "The person this runs for no longer has access to Grasp."
+    );
+
+    expect([failureText(gone, "own"), failureText(gone)]).toStrictEqual([
+      "You no longer have access to Grasp. Reference: r-1",
+      "The person this runs for no longer has access to Grasp. Reference: r-1",
+    ]);
+  });
+
+  it("says in English exactly what core says, for every code of these areas a person reads", () => {
+    i18n.loadAndActivate({ locale: "en", messages: englishCatalog });
+    const models = Object.keys(modelCodes).flatMap(
+      (code): [string, string][] => {
+        const known = modelErrors.codeOf({ code });
+        return known === undefined
+          ? []
+          : [[known, modelErrors.create(known).message]];
+      }
+    );
+    // A limit both sides take from one constant (`upload.too_large`'s
+    // `uploadMaxBytes`) is compared as each says it, filled in.
+    const drifted = [...models, ...areaCodes, ...settingsCodes].flatMap(
+      ([code, core]) => {
+        const said = codeText(code, "");
+        return said === core ? [] : [{ code, said, core }];
+      }
+    );
+
+    expect(drifted).toStrictEqual([]);
+  });
+
+  it("has words of its own, translated, for every code of company settings, the setup and the interview that a person or an admin reads", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const untranslated = settingsCodes.flatMap(([code, english]) => {
       const said = codeText(code, "");
       return said === "" || said === english ? [code] : [];
     });

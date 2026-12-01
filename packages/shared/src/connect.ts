@@ -3108,7 +3108,7 @@ export const connectionErrors = defineErrorFamily({
   "connection.not_own_account":
     "This isn't the account you sign in to Grasp with. Connect that one.",
   "connection.staff_not_allowed":
-    "Grasp staff can't connect accounts in a client's deployment.",
+    "Grasp's staff can't connect accounts in a company's Grasp.",
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**

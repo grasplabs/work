@@ -133,11 +133,11 @@ export type KickoffInput = z.input<typeof kickoffInputSchema>;
 
 /** Why the kickoff was refused. */
 export const kickoffErrors = defineErrorFamily({
-  "kickoff.too_short": "That is too short to be a conversation.",
+  "kickoff.too_short": "This is too short to be a conversation.",
   "kickoff.too_long":
-    "That transcript is too long. Bring in the conversation itself, without attachments.",
+    "This transcript is too long. Bring in the conversation itself, without attachments.",
   "kickoff.unreadable":
-    "That file couldn't be read. Bring in a .txt, .vtt, .srt or .docx transcript, or paste it.",
+    "This file couldn't be read. Bring in a .txt, .vtt, .srt or .docx transcript, or paste it.",
   "kickoff.not_read":
     "The conversation couldn't be read just now. Try again in a moment.",
   "kickoff.invalid": "That isn't something the kickoff takes.",
