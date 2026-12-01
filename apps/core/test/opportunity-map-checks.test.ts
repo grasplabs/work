@@ -179,7 +179,7 @@ describe("the opportunity map's checks", () => {
   });
 
   it("refuses a short part of a name as written, and leaves ordinary words alone", () => {
-    const named = "Bo spends her mornings on it.";
+    const named = "Every morning Bo spends hers on it.";
     expect(
       mapProblems(
         input,
@@ -316,6 +316,44 @@ describe("the opportunity map's checks", () => {
     ).toStrictEqual([
       57_000, 57_000, 4.5, 4.5, 57_000, 1_200_000, 3_000_000, 5,
     ]);
+  });
+});
+
+describe("whose names the checks catch", () => {
+  /** The problems a point saying `text` gives, with `names` on the staff list and `smallTeams` under five. */
+  const said = (
+    text: string,
+    names: readonly string[] = [
+      "Jan van Dijk",
+      "Peter de Vries",
+      "Anne ter Horst",
+      "Mark Smit",
+    ],
+    smallTeams: readonly string[] = ["IT"]
+  ) =>
+    mapProblems(
+      { ...input, names: [...names], smallTeams: [...smallTeams] },
+      analysis,
+      draftOf(slide({ points: [{ text, sources: ["coverage"] }] }))
+    );
+
+  it("leaves Dutch running text, a verb at a sentence's start and a word a small team's short name spells alone", () => {
+    expect({
+      dutch: said(
+        "Controleer de factuur van de klant en zet hem ter goedkeuring klaar."
+      ),
+      verb: said("Mark the invoice as paid, then send it to the client."),
+      it: said("Send it to the client once it is checked."),
+    }).toStrictEqual({ dutch: [], verb: [], it: [] });
+  });
+
+  it("still catches a whole name any way of case, a surname alone, a first name mid-sentence and a small team by name", () => {
+    expect({
+      whole: said("jan van dijk checks every invoice.").length,
+      surname: said("Smit checks every invoice.").length,
+      firstName: said("Every morning Jan checks the invoices.").length,
+      team: said("The IT team checks every invoice.").length,
+    }).toStrictEqual({ whole: 1, surname: 1, firstName: 1, team: 1 });
   });
 });
 

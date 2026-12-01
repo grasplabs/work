@@ -131,32 +131,74 @@ const comparable = (text: string): string =>
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
-/** Whether `text` holds `word` as a whole word (letters and digits around it don't count as a match). */
-const holdsWord = (text: string, word: string, caseless: boolean): boolean =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])${escaped(word)}(?![\\p{L}\\p{N}])`,
-    caseless ? "iu" : "u"
-  ).test(text);
-
 /** The shortest part of someone's name looked for alone: a single letter is an initial, or a word. */
 const namePartMin = 2;
 
+/** A small team's name this short is matched as written (case and all): "IT", never "it". */
+const teamShortMax = 3;
+
+/** What of a name is looked for, and how. */
+interface NameMark {
+  word: string;
+  /** Any way of case (the whole name), or only as written. */
+  caseless: boolean;
+  /** Not as the first word of its sentence or line (a first name alone). */
+  midSentence: boolean;
+}
+
 /**
  * What of someone's name gives them away: the whole name, any way of
- * case, and each part as written (capitalised, so "Bo" and not "bonus"
- * or "bo"). A short part may be an ordinary word too ("Jan" in January's
- * place): such a draft is sent back, the cheaper mistake.
+ * case; each part as the staff list writes it, with its capital, so "Bo"
+ * and not "bonus" or "bo". A part the list writes in lower case ("van",
+ * "de", "ter") is part of a name only inside it, never alone. A first
+ * name alone counts only past the start of its sentence: a step starts
+ * with its verb, and a verb may be a name ("Mark the invoice as paid"),
+ * while a surname, or the whole name, counts wherever it is. A short part
+ * may still be an ordinary word ("Jan" in January's place): such a draft
+ * is sent back, the cheaper mistake.
  */
-const nameMarks = (name: string): { word: string; caseless: boolean }[] => {
+const nameMarks = (name: string): NameMark[] => {
   const whole = name.trim();
-  const parts = whole
-    .split(/\s+/u)
-    .filter((part) => part.length >= namePartMin);
+  const parts = whole.split(/\s+/u);
   return [
-    { word: whole, caseless: true },
-    ...parts.map((part) => ({ word: part, caseless: false })),
+    { word: whole, caseless: true, midSentence: false },
+    ...parts.flatMap((part, at) =>
+      part.length < namePartMin || part === part.toLowerCase()
+        ? []
+        : [
+            {
+              word: part,
+              caseless: false,
+              midSentence: at === 0 && parts.length > 1,
+            },
+          ]
+    ),
   ];
 };
+
+/** Where a sentence or a line begins: nothing before, or a full stop, a colon or a break and space. */
+const sentenceStart = /(?:^|[.!?:;\n])[\s"'‘’“”(]*$/u;
+
+/** Whether `text` holds `mark` as a whole word, as it is looked for. */
+const holdsMark = (text: string, mark: NameMark): boolean =>
+  [
+    ...text.matchAll(
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])${escaped(mark.word)}(?![\\p{L}\\p{N}])`,
+        mark.caseless ? "giu" : "gu"
+      )
+    ),
+  ].some(
+    ({ index }) =>
+      !mark.midSentence || !sentenceStart.test(text.slice(0, index))
+  );
+
+/** How a small team's name is looked for: a short one as written, a longer one any way of case. */
+const teamMark = (team: string): NameMark => ({
+  word: team,
+  caseless: team.length > teamShortMax,
+  midSentence: false,
+});
 
 /**
  * A number written in a line: digits with their separators and a decimal,
@@ -462,15 +504,13 @@ const nameProblems = (
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
     for (const name of input.names) {
       if (
-        nameMarks(name).some(({ word, caseless }) =>
-          holdsWord(withoutIds(line.text), word, caseless)
-        )
+        nameMarks(name).some((mark) => holdsMark(withoutIds(line.text), mark))
       ) {
         problems.push(`${line.where} names someone on the staff list.`);
       }
     }
     for (const team of input.smallTeams) {
-      if (holdsWord(withoutIds(line.text), team, true)) {
+      if (holdsMark(withoutIds(line.text), teamMark(team))) {
         problems.push(
           `${line.where} names a team with fewer than ${minTeamShown} people.`
         );
