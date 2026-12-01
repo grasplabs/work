@@ -277,8 +277,6 @@ const unrunAs = (error: unknown): "expired" | "changedSince" | undefined => {
     return "expired";
   }
   return code === "connect.pending_changed" ||
-    code === "connect.files_changed" ||
-    code === "connect.connection_changed" ||
     agentErrors.codeOf(error) === "agent.held_call_not_found"
     ? "changedSince"
     : undefined;
