@@ -265,25 +265,17 @@ export interface TurnRequest {
    */
   personal: boolean;
   context: TurnContext;
-  /** What the turn's capture for the Brain records besides how it ended. */
-  capture: {
-    /**
-     * Always so: every turn is its person's, asked there and then. Kept
-     * for the release before, which reads it (contract: drop `capture`).
-     */
-    attended: boolean;
-  };
 }
 
 /**
  * What a turn's capture for the Brain holds, as its ChatSession delivers
- * it: how it ended, the message it answered with, if any, and whether its
- * person asked it there and then (`Workspace.captureTurn`).
+ * it: how it ended, and the message it answered with, if any
+ * (`Workspace.captureTurn`).
  */
-export type TurnCapture = {
+export interface TurnCapture extends JsonObject {
   outcome: TurnOutcome;
   answerId: number | null;
-} & Pick<TurnRequest["capture"], "attended">;
+}
 
 /** Why a turn stopped before it answered, when no model said so. */
 export type TurnStop =
@@ -792,21 +784,6 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
   turn.request === ""
     ? undefined
     : turnRequestSchema.parse(JSON.parse(turn.request));
-
-/**
- * RELEASE WINDOW, until the contract step one release after this one:
- * then this, and its two uses (`endWoken`, `#requestOf`), go. Whether
- * `request` is a turn an agent's wake-up started on a release before
- * agents stopped waking chats: its record still says so in its scope
- * (`unattended`, which `turnRequestSchema` keeps), and nothing applies the
- * read-only limits such a turn had any more. Read here alone, never as a
- * field of `AgentScope`. By the contract step every chat object that held
- * one has opened on this release, which ended it: its alarm wakes it while
- * the turn runs, at the latest as its held calls end with the day.
- */
-const wokenScopeSchema = z.object({ unattended: z.literal(true) });
-const wokeBeforeRelease = (request: TurnRequest): boolean =>
-  wokenScopeSchema.safeParse(request.scope).success;
 
 /**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
@@ -1833,8 +1810,6 @@ export class ChatHarness {
         const owed: TurnCapture = {
           outcome: end.outcome,
           answerId: turn.answerId,
-          // A request kept before it said is no one's there and then.
-          attended: settling.capture.attended,
         };
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
@@ -2176,47 +2151,6 @@ export class ChatHarness {
   }
 
   /**
-   * RELEASE WINDOW (`wokeBeforeRelease`): ends the turn a wake-up started,
-   * if the chat's record holds one unsettled; true when it did, which its
-   * chat then says. The object does this as it opens the Harness, before
-   * `setUpStored`, so such a turn is never set up, nothing of its scope
-   * reaches a tool, and it never goes on, whether pi runs it, its step
-   * waits on its person or it holds questions. What its step waits on is
-   * declined in connect, as a stop declines it (agent.ts `executeCode`'s
-   * cancel, which needs the tools set up), before pi stops it and drops
-   * what it holds queued; then it settles as overdue.
-   */
-  async endWoken(): Promise<boolean> {
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    if (
-      turn?.ended !== false ||
-      request === undefined ||
-      !wokeBeforeRelease(request)
-    ) {
-      return false;
-    }
-    this.#stopped = "overdue";
-    await declineWaiting(
-      this.#env,
-      request.scope.personId,
-      (this.#step?.held ?? []).map(({ id, key }) => ({
-        id,
-        key,
-        reason: null,
-        answer: null,
-      }))
-    );
-    await this.#halt();
-    await this.#settle(request.turnId, {
-      outcome: "failed",
-      answer: "",
-      stopped: "overdue",
-    });
-    return true;
-  }
-
-  /**
    * Sets the turn a restart cut short up again, as its request was: its
    * request admitted again first, so nothing runs for a person who left.
    * The object does this as it opens the Harness, before any call reaches
@@ -2288,18 +2222,11 @@ export class ChatHarness {
     return (await this.#requestOf(turnId)) !== undefined;
   }
 
-  /**
-   * Turn `turnId`'s request, as the chat keeps its turn; none for another,
-   * nor for one a wake-up started (RELEASE WINDOW, `wokeBeforeRelease`),
-   * which is never taken again: a `run` of it would submit it afresh if
-   * it hadn't submitted its question yet.
-   */
+  /** Turn `turnId`'s request, as the chat keeps its turn; none for another. */
   async #requestOf(turnId: string): Promise<TurnRequest | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
     const request = turn === undefined ? undefined : requestOf(turn);
-    return request?.turnId === turnId && !wokeBeforeRelease(request)
-      ? request
-      : undefined;
+    return request?.turnId === turnId ? request : undefined;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
@@ -3439,7 +3366,6 @@ export class ChatHarness {
         await tx.doc(CaptureDoc, `${request.turnId}:${turn.answerId}`, {
           outcome: "answered",
           answerId: turn.answerId,
-          attended: request.capture.attended,
         });
         turn.answerId = null;
       }
@@ -3452,8 +3378,6 @@ export class ChatHarness {
         const owed = await tx.doc(CaptureDoc, request.turnId, {
           outcome: "answered",
           answerId,
-          // A request kept before it said is no one's there and then.
-          attended: request.capture.attended,
         });
         owed.answerId = answerId;
       }

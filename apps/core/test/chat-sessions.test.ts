@@ -128,7 +128,6 @@ const sessionOf = (
     shared: false,
     personal: true,
     context: { skills: [] },
-    capture: { attended: true },
   }),
 });
 

@@ -55,8 +55,7 @@ import { startedChat } from "./started-chats.ts";
 //   read, or an answer, which can quote it (this turn's step, an earlier
 //   turn's, the recall, whatever the prompt held) and would outlive it
 //   being erased or the person losing it (threat 2; review rounds 1, 2).
-// - A chat platform's chat or a woken turn is handed over (threats 3,
-//   4).
+// - A chat platform's chat is handed over (threat 3).
 // - A deleted chat's turns stay, or come back with a hand-over that lands
 //   after the delete (threat 6).
 // - A delete whose erasure failed lets the chat go (threat 7).
@@ -1367,7 +1366,6 @@ describe("a turn delivered again", () => {
     const capture = {
       outcome: "answered",
       answerId,
-      attended: true,
       answeredAt: Date.parse(first?.at ?? ""),
     } as const;
     // Delivered again after the drain took the first, twice at once, as a
