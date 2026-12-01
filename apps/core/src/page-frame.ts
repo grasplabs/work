@@ -39,6 +39,7 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { pageFramePolicy } from "./security-headers.ts";
 
@@ -802,7 +803,11 @@ export const deletePreviewBuilds = async (
   }
 };
 
-/** Keeps `modules` where frames load them, each with core's MAC (`keep`), `held` or not. */
+/**
+ * Keeps `modules` where frames load them, each with core's MAC (`keep`),
+ * `held` or not: every write settled before it answers or throws, so none
+ * lands after the staging ended (app-preview.ts deletes what one left).
+ */
 export const stageModules = async (
   env: Env,
   modules: readonly StagedModule[],
@@ -811,7 +816,7 @@ export const stageModules = async (
   if (modules.some(({ bytes }) => bytes.byteLength > frameObjectMaxBytes)) {
     throw oversizedBuild();
   }
-  await Promise.all(
+  await allInOrder(
     modules.map(async ({ scope, hash, bytes }) => {
       const mac = await stagedMac(
         env,
@@ -952,7 +957,7 @@ const unarchivedKitFiles = async (
  */
 const archiveKitFiles = async (env: Env, kit: KitSource): Promise<void> => {
   const unarchived = await unarchivedKitFiles(env, kit.files);
-  await Promise.all(
+  await allInOrder(
     unarchived.map(async ({ file, key, mac, released }) => {
       const bytes = await kit.bytesOf(file);
       if ((await sha256HexOfBytes(bytes)) !== file) {
@@ -1296,7 +1301,7 @@ const stageBuild = async (
     const now = options.now ?? new Date();
     const held = (options.scope ?? artifact) !== artifact;
     const { code, kit } = await load();
-    const [staged] = await Promise.all([
+    const [staged] = await allInOrder([
       frameStaged(env, artifact, { held, now }),
       archiveKitFiles(env, kit),
     ]);

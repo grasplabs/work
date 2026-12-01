@@ -1649,6 +1649,63 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }).toStrictEqual({ staged: 1, left: false });
   });
 
+  it("waits for every write of a staging that failed before its clean-up, so no write lands after it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    await passed(app);
+    // Of the change's new modules, R2 refuses one at once, and holds the
+    // put of another until the clean-up deleted, or a while passed.
+    const keys: { refused?: string; held?: string } = {};
+    const hold = Promise.withResolvers<null>();
+    const deleted = Promise.withResolvers<null>();
+    await withR2(
+      {
+        put: async (key, done) => {
+          if (
+            key.startsWith("page-modules/") &&
+            key === (keys.refused ??= key)
+          ) {
+            throw new Error("R2 refused the write.");
+          }
+          if (key.startsWith("page-modules/") && keys.held === undefined) {
+            keys.held = key;
+            await hold.promise;
+          }
+          return await done();
+        },
+        delete: async (done) => {
+          deleted.resolve(null);
+          return await done();
+        },
+      },
+      async () => {
+        await writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskSaying("Lost"),
+        });
+        await until(() => keys.held !== undefined);
+        await Promise.race([deleted.promise, scheduler.wait(2000)]);
+        hold.resolve(null);
+        // The draft moves on.
+        await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Next"),
+        });
+        await passed(app);
+      }
+    );
+
+    expect({
+      held:
+        keys.held === undefined ? undefined : await env.FILES.head(keys.held),
+      refused:
+        keys.refused === undefined
+          ? undefined
+          : await env.FILES.head(keys.refused),
+    }).toStrictEqual({ held: null, refused: null });
+  });
+
   it("stages nothing of a build it can't note first, answers its pass unchecked, and builds the next pass", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

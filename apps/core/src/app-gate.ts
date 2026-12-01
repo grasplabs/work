@@ -39,6 +39,7 @@ import { sealedBy } from "./draft-seals.ts";
 import { draftErased } from "./draft-store.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
+import { allInOrder } from "./in-order.ts";
 import { latestApproval } from "./packages/approvals.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
@@ -614,10 +615,7 @@ const gatePages = async (
             frame = { page, artifact, staged };
           })
         : undefined;
-    const checking = compiled.check();
-    await Promise.allSettled([checking, framing]);
-    await framing;
-    const checked = await checking;
+    const [checked] = await allInOrder([compiled.check(), framing]);
     // A type check that couldn't finish (`rule: "check"`) is unfinished
     // too (`savedBuild`), its compile's findings answered beside it.
     return standIn ? { ...checked, standIn: true as const } : checked;
