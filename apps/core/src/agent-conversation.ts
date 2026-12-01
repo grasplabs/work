@@ -2032,6 +2032,9 @@ export class AgentConversation {
 
   /** Delivers what the outbox holds, the turn records too; how many are left. */
   async #drainAudit(): Promise<number> {
+    // As it was before this drain: a drain beside it that fails keeps its
+    // own mark (`DeliveryMarks.done`).
+    const seen = this.marks.of(auditDestination);
     const left =
       (await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) +
       (await this.#writeTurnRecords());
@@ -2039,7 +2042,7 @@ export class AgentConversation {
       return left;
     }
     if (left === 0) {
-      this.marks.done(auditDestination);
+      this.marks.done(auditDestination, seen);
       return 0;
     }
     this.marks.failed(auditDestination, ({ tries }) =>
@@ -3131,8 +3134,7 @@ export class AgentConversation {
     if (this.erased()) {
       return;
     }
-    const audit = this.marks.of(auditDestination);
-    if (audit !== undefined && audit.at <= Date.now()) {
+    if (this.marks.dueNow(auditDestination) !== undefined) {
       await this.#drainAudit();
     }
     await this.#surface.chores();

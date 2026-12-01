@@ -6,9 +6,11 @@ import { z } from "zod";
 // when the next try is due, and since when tries fail. A delivery goes at
 // once; one that fails is tried again from the object's alarm (`next`),
 // later each time, until the destination takes it, at least once, as each
-// destination takes what it is given again. How far a destination got
-// (its cursor: the list's last message, a thread's last post) is its own,
-// beside its mark.
+// destination takes what it is given again. A delivery clears the mark it
+// read as it began (`done`), never one written since: a delivery asked
+// for, or a try that failed, meanwhile is still due. How far a destination
+// got (its cursor: the list's last message, a thread's last post) is its
+// own, beside its mark.
 
 /** Where delivery to one destination stands. */
 const markSchema = z.strictObject({
@@ -18,11 +20,13 @@ const markSchema = z.strictObject({
   failing: z
     .strictObject({ since: z.number(), tries: z.int().positive() })
     .optional(),
+  /** Asked for again while it fails: due, at the time its next try waits for. */
+  again: z.literal(true).optional(),
 });
 export type DeliveryMark = z.infer<typeof markSchema>;
 
 /** How a failing delivery fails: since when, and how many tries in a row. */
-export type Failing = NonNullable<DeliveryMark["failing"]>;
+type Failing = NonNullable<DeliveryMark["failing"]>;
 
 /** The key-value storage prefix of every mark. */
 const prefix = "delivery:";
@@ -40,18 +44,26 @@ export class DeliveryMarks {
     return markSchema.safeParse(this.#kv.get(`${prefix}${destination}`)).data;
   }
 
+  /** The mark of `destination`, when its time has come. */
+  dueNow(destination: string): DeliveryMark | undefined {
+    const mark = this.of(destination);
+    return mark !== undefined && mark.at <= Date.now() ? mark : undefined;
+  }
+
   /**
    * Delivery to `destination` is due, by `at` should the object stop
    * before it goes: kept so its alarm delivers it then. A delivery that
-   * fails keeps the time its next try waits for.
+   * fails keeps the time its next try waits for, and notes it is due
+   * again (`again`), so a delivery under way doesn't clear it (`done`).
    */
   due(destination: string, at: number): void {
     const mark = this.of(destination);
-    if (mark?.failing === undefined) {
-      this.#kv.put(`${prefix}${destination}`, {
-        at: Math.max(at, (mark?.at ?? 0) + 1),
-      });
-    }
+    this.#kv.put(
+      `${prefix}${destination}`,
+      mark?.failing === undefined
+        ? { at: Math.max(at, (mark?.at ?? 0) + 1) }
+        : { ...mark, again: true }
+    );
   }
 
   /**
@@ -71,14 +83,12 @@ export class DeliveryMarks {
   }
 
   /**
-   * `destination` took what was due: due no more, unless due again since
-   * the mark was `seen` (none: whatever it is now).
+   * `destination` took what was due as of `seen`, its mark as the
+   * delivery began (none for none): due no more, unless the mark changed
+   * since (asked for again, or a try that failed meanwhile).
    */
-  done(destination: string, seen?: DeliveryMark): void {
-    if (
-      seen === undefined ||
-      JSON.stringify(this.of(destination)) === JSON.stringify(seen)
-    ) {
+  done(destination: string, seen: DeliveryMark | undefined): void {
+    if (JSON.stringify(this.of(destination)) === JSON.stringify(seen)) {
       this.#kv.delete(`${prefix}${destination}`);
     }
   }

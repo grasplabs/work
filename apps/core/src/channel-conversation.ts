@@ -35,7 +35,6 @@ import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
-import type { DeliveryMark } from "./delivery-marks.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
@@ -465,7 +464,7 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Posts what is due (asked for, or kept in `deliverAt`), never before
+   * Posts what is due (asked for, or kept in its mark, `postsDestination`), never before
    * the time a refused post waits for, as far as the turn has gone:
    * nothing while it works; what it said, the cards of the writes it holds
    * and the notices of what it saved while its step waits on its person or
@@ -474,7 +473,7 @@ export class ChannelConversation extends ConversationObject {
    * refused for a while is tried again later (`#later`).
    */
   async #pass(): Promise<void> {
-    const due = this.#deliverAt();
+    const due = this.conversation.marks.of(postsDestination);
     if (
       due === undefined ||
       (due.failing !== undefined && due.at > Date.now()) ||
@@ -696,7 +695,7 @@ export class ChannelConversation extends ConversationObject {
     } catch (error) {
       const refusal = refusalOf(error);
       // Once a message, not each time it is tried again.
-      if (this.#deliverAt()?.failing === undefined) {
+      if (this.conversation.marks.of(postsDestination)?.failing === undefined) {
         const { platform } = await this.#place();
         await countSignal(this.ownEnv, platform, "send_failed");
       }
@@ -772,6 +771,8 @@ export class ChannelConversation extends ConversationObject {
     log.error("channel.delivery_given_up", {
       channelConversation: this.ctx.id.name,
     });
+    // As it was as it gave up: one asked for since is still due.
+    const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
     if (this.#posted().part !== undefined || unposted.said) {
@@ -785,7 +786,7 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: unposted.through });
-      this.conversation.marks.done(postsDestination);
+      this.conversation.marks.done(postsDestination, seen);
     });
     this.#owed = [];
   }
@@ -957,10 +958,6 @@ export class ChannelConversation extends ConversationObject {
       this.ctx.storage.kv.get(heldShownKey)
     ).data;
     return kept?.turn === turn ? kept.ids : [];
-  }
-
-  #deliverAt(): DeliveryMark | undefined {
-    return this.conversation.marks.of(postsDestination);
   }
 
   /**

@@ -194,9 +194,10 @@ export class ChatSession extends ConversationObject {
       await this.#nameChat(text, listed.title, scope);
     },
     chores: async () => {
-      const list = this.conversation.marks.of(listDestination);
-      if (list !== undefined && list.at <= Date.now()) {
-        await this.#tellListNow();
+      // In the list's one chain, never beside a tell under way.
+      if (this.conversation.marks.dueNow(listDestination) !== undefined) {
+        this.#tellList();
+        await this.#listing;
       }
     },
     erasing: async () => {
@@ -635,12 +636,17 @@ export class ChatSession extends ConversationObject {
    * that changed.
    */
   async #tellListNow(): Promise<void> {
+    // As it was before this tell: one asked for, or failed, meanwhile is
+    // still due after it (`DeliveryMarks.done`).
+    const seen = this.conversation.marks.of(listDestination);
     try {
       await this.#tellListOf(
         this.conversation.transcript.facts === undefined
           ? undefined
           : await this.conversation.transcript.listed()
       );
+      this.conversation.stillHere();
+      this.conversation.marks.done(listDestination, seen);
     } catch (error) {
       log.warn("chat.changed_failed", {
         chatSession: this.ctx.id.name,
@@ -661,6 +667,7 @@ export class ChatSession extends ConversationObject {
       this.ctx.storage.kv.get(titledKey)
     ).data;
     const newer = listed !== undefined && listed.lastMessageId > through;
+    // Told it all already: nothing due either (`#tellListNow`).
     if (
       !newer &&
       titled === undefined &&
@@ -703,7 +710,6 @@ export class ChatSession extends ConversationObject {
     if (titled !== undefined) {
       this.#titleTold(titled);
     }
-    this.conversation.marks.done(listDestination);
   }
 
   /** Notes the list was told title `titled` (`titledKey`), unless another came since. */
