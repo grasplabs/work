@@ -47,7 +47,7 @@ import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { pageErrors, surfaceKinds } from "@grasp-os/shared/pages";
+import { surfaceKinds } from "@grasp-os/shared/pages";
 import type { SurfaceSummary } from "@grasp-os/shared/pages";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
@@ -91,8 +91,9 @@ import {
   requireMigrationsTarget,
 } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
+import type { SealedCode } from "./page-frame.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
-import type { BuildProfile, BuiltPage, PageBuildResult } from "./pages.ts";
+import type { BuildProfile, PageBuildResult } from "./pages.ts";
 import {
   artifactKey,
   generationsOf,
@@ -304,10 +305,10 @@ const releaseReadMs = (env: Env, manifest: ReleaseManifest): number => {
 };
 
 /** The bytes of the artifact `entry` names, checked against its hash and size. */
-const artifactText = async (
+const artifactBytes = async (
   read: ArtifactReader,
   entry: ReleaseArtifact
-): Promise<string> => {
+): Promise<ArrayBuffer | Uint8Array> => {
   const bytes = await read(entry.sha256, entry.bytes);
   if (
     bytes === undefined ||
@@ -322,13 +323,51 @@ const artifactText = async (
       path: entry.path,
     });
   }
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-    bytes
-  );
+  return bytes;
 };
 
-/** Where a release's sealed pages are among its artifacts: one build of them all. */
-const pageArtifactPath = "pages.json";
+/** The text of the artifact `entry` names (`artifactBytes`), as UTF-8. */
+const artifactText = async (
+  read: ArtifactReader,
+  entry: ReleaseArtifact
+): Promise<string> =>
+  new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    await artifactBytes(read, entry)
+  );
+
+/**
+ * Where a release's sealed pages are among its artifacts: one build of
+ * them all, named by its artifact (`pageArtifact`, what an admin
+ * approves and its frame is staged under). The manifest names it so, in
+ * the text its hash covers, so whoever reads the manifest, as every open
+ * does, knows which build the pages are without reading them.
+ */
+const sealedPagesPath = (artifact: string): string => `pages/${artifact}.json`;
+
+const sealedPagesPattern = /^pages\/(?<artifact>[0-9a-f]{64})\.json$/u;
+
+/**
+ * Where a release keeps each kit file its pages load, by its name, the
+ * SHA-256 of its bytes: an artifact like any other, so the same file
+ * sealed by every App and version is stored once, and kept while any
+ * release names it (sealed-artifacts.ts). Their pages' frame loads it
+ * from where core archives it, put back from here when it is gone
+ * (page-frame.ts `stageSealedFrame`).
+ */
+const kitArtifactPath = (file: string): string => `kit/${file}.js`;
+
+/**
+ * Where releases sealed before their pages were named by their build kept
+ * them, the kit's code in them: a format this release doesn't read,
+ * refused as such (`version.format_unsupported`), to publish again.
+ */
+const olderPagesPath = "pages.json";
+
+/** Whether `path` is of a release's sealed pages: their build, its kit files, or the older format's. */
+const isPagesPath = (path: string): boolean =>
+  path === olderPagesPath ||
+  sealedPagesPattern.test(path) ||
+  path.startsWith("kit/");
 
 /**
  * Where the surfaces those pages declare are, apart: what the host lists
@@ -340,35 +379,18 @@ const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * Sealed pages, as their artifact holds them: core's own build of them,
- * the kit's files they load (`FrameCode.kitCode`) with it, so they open on
- * the kit they were sealed with whatever release runs.
+ * the App's alone; the kit's files they load are artifacts of their own
+ * (`kitArtifactPath`).
  */
-const sealedPageSchema = z.strictObject({
-  code: z.strictObject({
-    entry: z.string(),
-    runtime: z.string(),
-    modules: z.record(z.string(), z.string()),
-    addresses: z.record(z.string(), z.string()),
-    kit: z.record(z.string(), kitFileSchema),
-    kitCode: z.record(kitFileSchema, z.string()),
-    lazyKit: z.array(kitFileSchema),
-    css: z.string(),
-  }),
-  artifact: z.string(),
+const sealedPagesSchema = z.strictObject({
+  entry: z.string(),
+  runtime: z.string(),
+  modules: z.record(z.string(), z.string()),
+  addresses: z.record(z.string(), z.string()),
+  kit: z.record(z.string(), kitFileSchema),
+  lazyKit: z.array(kitFileSchema),
+  css: z.string(),
 });
-
-/**
- * Whether `sealed` is pages sealed before the kit was files: their kit's
- * modules' code by name, with no `kitCode`. Refused as a format this
- * release doesn't read, to publish a new version.
- */
-const sealedBeforeKitFiles = (sealed: unknown): boolean => {
-  const code: unknown =
-    typeof sealed === "object" && sealed !== null
-      ? Reflect.get(sealed, "code")
-      : undefined;
-  return typeof code === "object" && code !== null && !("kitCode" in code);
-};
 
 /** Sealed surfaces, as their artifact holds them. */
 const sealedSurfacesSchema = z.array(
@@ -389,13 +411,13 @@ const verifiedRelease = async (
   /**
    * Whether the sealed pages are read too. A load to run the App's code
    * leaves them: they are read, and checked against their hashes, when a
-   * page opens (`sealedPage`), and by a read-back (`readBackRelease`).
+   * page opens (`sealedPages`), and by a read-back (`readBackRelease`).
    */
   { pages }: { pages: boolean }
 ): Promise<Omit<Release, "manifestHash">> => {
   const texts = new Map<string, string>();
   for (const entry of manifest.artifacts) {
-    if (!pages && entry.path === pageArtifactPath) {
+    if (!pages && isPagesPath(entry.path)) {
       continue;
     }
     // One after the other: a release has a few dozen, and a failure stops
@@ -688,54 +710,76 @@ export const readBackRelease = async (
 };
 
 /**
- * The sealed build of the pages of `app`'s `version`: the very bytes
- * its release sealed, read back and checked against the manifest's hash
- * of them and the build's own (`artifact`, what an admin approves),
- * never built. `page.not_sealed` when the release seals no pages,
- * `version.artifact_corrupt` when their bytes are missing or changed,
- * `version.format_unsupported` for pages sealed before the kit was files
- * (`sealedBeforeKitFiles`), and the refusals of a release that can't load
- * (`checkedManifest`).
+ * The sealed pages of `app`'s `version`, not read yet: the build they
+ * are (`artifact`), as the release's manifest names them, how to read
+ * that build (`read`) and each kit file it loads (`kitFile`): the very
+ * bytes its release sealed, read back and checked against the manifest's
+ * hash of them, the build against its name too, never built;
+ * `version.artifact_corrupt` when their bytes are missing or changed.
+ * Undefined when the release seals no pages; `version.format_unsupported`
+ * for pages sealed in the older format (`olderPagesPath`), and the
+ * refusals of a release that can't load (`checkedManifest`), read now. A
+ * page's open reads this every time, and the pages only when their frame
+ * isn't staged (page-frame.ts `stageSealedFrame`).
  */
-export const sealedPage = async (
+export const sealedPages = async (
   env: Env,
   app: AppId,
   version: number
-): Promise<BuiltPage> => {
+): Promise<
+  | {
+      artifact: string;
+      read: () => Promise<SealedCode>;
+      kitFile: (file: string) => Promise<ArrayBuffer | Uint8Array>;
+    }
+  | undefined
+> => {
   const { manifest } = await checkedManifest(env, app, version);
-  const path = pageArtifactPath;
-  const entry = manifest.artifacts.find((named) => named.path === path);
-  if (entry === undefined) {
-    throw pageErrors.create("page.not_sealed");
-  }
-  const text = await artifactText(await storedArtifacts(env, manifest), entry);
-  let parsed: unknown = undefined;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // Read as corrupt below.
-  }
-  if (sealedBeforeKitFiles(parsed)) {
+  if (manifest.artifacts.some(({ path }) => path === olderPagesPath)) {
     throw versionErrors.create("version.format_unsupported");
   }
-  try {
-    const sealed = sealedPageSchema.parse(parsed);
-    if (
+  const entry = manifest.artifacts.find(({ path }) =>
+    sealedPagesPattern.test(path)
+  );
+  const artifact = sealedPagesPattern.exec(entry?.path ?? "")?.groups?.artifact;
+  if (entry === undefined || artifact === undefined) {
+    return undefined;
+  }
+  let reader: Promise<ArtifactReader> | undefined;
+  const stored = async (): Promise<ArtifactReader> => {
+    reader ??= storedArtifacts(env, manifest);
+    return await reader;
+  };
+  const read = async (): Promise<SealedCode> => {
+    const text = await artifactText(await stored(), entry);
+    try {
+      const code = sealedPagesSchema.parse(JSON.parse(text));
       // Sealed releases hold production's builds alone: a preview's
       // artifact never passes for one.
-      sealed.artifact !== (await pageArtifact("production", sealed.code))
-    ) {
-      throw new Error("The page doesn't match its hash");
+      if ((await pageArtifact("production", code)) !== artifact) {
+        throw new Error("The page doesn't match its build");
+      }
+      return code;
+    } catch (error) {
+      log.error("release.page_corrupt", {
+        app,
+        version,
+        ...errorFields(error),
+      });
+      throw versionErrors.create("version.artifact_corrupt", {
+        path: entry.path,
+      });
     }
-    return sealed;
-  } catch (error) {
-    log.error("release.page_corrupt", {
-      app,
-      version,
-      ...errorFields(error),
-    });
-    throw versionErrors.create("version.artifact_corrupt", { path });
-  }
+  };
+  const kitFile = async (file: string): Promise<ArrayBuffer | Uint8Array> => {
+    const path = kitArtifactPath(file);
+    const named = manifest.artifacts.find((each) => each.path === path);
+    if (named?.sha256 !== file) {
+      throw versionErrors.create("version.artifact_corrupt", { path });
+    }
+    return await artifactBytes(await stored(), named);
+  };
+  return { artifact, read, kitFile };
 };
 
 /**
@@ -1146,6 +1190,26 @@ const builtPages = async (
   );
 };
 
+/**
+ * The artifacts of `pages`, as a release seals them: their own build,
+ * named by its artifact (`sealedPagesPath`), each kit file it loads apart
+ * (`kitArtifactPath`), and the surfaces they declare.
+ */
+const pagesArtifacts = (pages: PageBuildResult): Promise<Artifact>[] => {
+  const { kitCode, ...own } = pages.code;
+  return [
+    artifactOf(sealedPagesPath(pages.artifact), canonicalText(own)),
+    ...Object.entries(kitCode).map(async ([file, text]) => {
+      const kept = await artifactOf(kitArtifactPath(file), text);
+      if (kept.entry.sha256 !== file) {
+        throw new Error(`The kit's file ${file} holds other bytes.`);
+      }
+      return kept;
+    }),
+    artifactOf(surfacesArtifactPath, canonicalText(pages.surfaces)),
+  ];
+};
+
 /** A release as sealed: its artifacts, and its canonical manifest and hash. */
 interface PackagedRelease {
   readonly artifacts: readonly Artifact[];
@@ -1218,15 +1282,7 @@ const packaged = async (
     ...Object.entries(sdk.modules).map(
       async ([name, code]) => await artifactOf(`${sdkArtifactDir}${name}`, code)
     ),
-    ...(pages === null
-      ? []
-      : [
-          artifactOf(
-            pageArtifactPath,
-            canonicalText({ code: pages.code, artifact: pages.artifact })
-          ),
-          artifactOf(surfacesArtifactPath, canonicalText(pages.surfaces)),
-        ]),
+    ...(pages === null ? [] : pagesArtifacts(pages)),
     artifactOf(checkEvidencePath, report),
   ]);
   artifacts.sort((a, b) => (a.entry.path < b.entry.path ? -1 : 1));

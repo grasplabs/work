@@ -34,15 +34,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { z } from "zod";
 
-import { sealedSurfaces } from "./app-releases.ts";
-import {
-  appFor,
-  findVersion,
-  getApp,
-  listApps,
-  usableApp,
-  versionFiles,
-} from "./apps.ts";
+import { sealedPages, sealedSurfaces } from "./app-releases.ts";
+import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
@@ -57,8 +50,7 @@ import {
   standingOf,
 } from "./page-delivery.ts";
 import type { LeasedBuild, PageLease } from "./page-delivery.ts";
-import { frameAccess, stageFrame } from "./page-frame.ts";
-import { versionPageCodes } from "./page-references.ts";
+import { frameAccess, stageSealedFrame } from "./page-frame.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -172,10 +164,12 @@ export const withinAnswer = <Answer>(answer: Answer): Answer => {
  * lease on that build for the person: only a build that gets the App's
  * data now (its release not revoked), once this request of theirs is
  * counted (`admitted`). One that doesn't is refused before its code is
- * where a frame can load it; one that does is put there (`stageFrame`).
- * Which route the frame shows is its router's, from the page's address:
- * the routes are the App's code, which reads what it is given as anyone's
- * link (spec 10.7.7), so core never reads the address.
+ * where a frame can load it; one that does is put there, from what its
+ * release sealed, which its manifest names and is read only when its
+ * frame isn't staged already (`stageSealedFrame`). Which route the frame shows is its router's, from
+ * the page's address: the routes are the App's code, which reads what it
+ * is given as anyone's link (spec 10.7.7), so core never reads the
+ * address.
  */
 const openPage = async (
   env: Env,
@@ -190,17 +184,18 @@ const openPage = async (
   if (version === null) {
     throw appErrors.create("app.not_running");
   }
-  const raw = await versionFiles(env, id, version);
-  const built = await versionPageCodes(env, id, version, raw, {
-    unsealed: "refuse",
-  });
-  const { artifact } = built;
+  // A version with no pages seals none.
+  const sealed = await sealedPages(env, id, version);
+  if (sealed === undefined) {
+    throw pageErrors.create("page.not_found");
+  }
+  const { artifact } = sealed;
   const build = { artifact, version };
   await requireDelivery(env, by, id, build, {
     operation: "open",
     stage: "admission",
   });
-  await stageFrame(env, artifact, built.code);
+  await stageSealedFrame(env, artifact, sealed);
   return {
     app: id,
     name: appName,

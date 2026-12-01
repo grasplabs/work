@@ -35,7 +35,7 @@ import type { BuildOptions } from "./pages.ts";
 // module makes them from files as they are, never from their copy of
 // `server/_generated/`, which is what a save and a draft's check build
 // (save-builds.ts): nothing of them is sealed. A running version's pages
-// get them from its release (page-references.ts).
+// get them from its release, built into its sealed pages (app-releases.ts).
 
 /**
  * The modules of what the host generates that a page's build holds, by

@@ -191,12 +191,11 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.invalid": "not-found",
   "app.not_running": "not-running",
   "page.build_failed": "broken",
-  "page.not_sealed": "broken",
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
   "auth.principal_changed": "principal-changed",
-  // A sealed version's page, refused as it is opened (`sealedPage`).
+  // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",
   "version.manifest_corrupt": "corrupt",
   "version.not_sealed": "not-sealed",
