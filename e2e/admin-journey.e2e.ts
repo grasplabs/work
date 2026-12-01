@@ -158,23 +158,18 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await expect(
     page.getByRole("heading", { level: 1, name: "Pick your language" })
   ).toBeVisible();
+  // A language picked goes straight on.
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Let’s start" }).click();
-  // Which AI Grasp thinks with comes first: the stack's providers are
-  // connected and a model is chosen (e2e/people.ts), so it only says so.
+  // Which AI Grasp runs on comes first: the stack's providers are
+  // connected and a model is chosen (e2e/people.ts), so it goes on.
   await expect(
-    page.getByRole("heading", { name: "Which AI should I think with?" })
+    page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
   ).toBeVisible();
-  await expect(page.getByText(/^Connected: /u)).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
-  // How this works, before its own way on is pressed.
-  await expect(
-    page.getByText(/^Your people, documents and tools first\./u)
-  ).toBeVisible();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
 
   // The staff list, dropped right on the step under any sign-in: four
-  // people in three teams, Lea leading Sales.
+  // people in three teams, Lea leading Sales. Kept, the step goes on.
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -196,53 +191,35 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
       ].join("\n")
     ),
   });
-  await expect(
-    page.getByText(
-      "Thank you. From your staff list I can see 4 people in 3 teams."
-    )
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("4 people in 3 teams")).toBeVisible();
 
-  // Documents, tools and the HR platform wait for later.
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
+  // Where the documents live, and documents, wait for later.
+  await expect(
+    page.getByRole("heading", {
+      name: "Where does your company’s knowledge live?",
+    })
+  ).toBeVisible();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(
     page.getByRole("heading", {
       name: "Upload documents about how you work",
     })
   ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Which tools do people actually use?" })
-  ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await readOn(
-    page,
-    page.getByRole("button", { name: "We don’t use an HR platform" })
-  );
-  await page
-    .getByRole("button", { name: "We don’t use an HR platform" })
-    .click();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("button", { name: "Continue" }).click();
 
-  // Confirm: Ona leads Ops, and Legal doesn't take part.
+  // Who Stephen talks to: Ona leads Ops, and Legal doesn't take part.
   await expect(
-    page.getByRole("heading", {
-      name: "Almost done: is this your organization?",
-    })
+    page.getByRole("heading", { name: "Choose who to interview" })
   ).toBeVisible();
-  await page.getByRole("combobox", { name: "Lead of Ops" }).click();
-  await page.getByRole("option", { name: "Ona Smit" }).click();
-  await page.getByRole("switch", { name: "Legal takes part" }).click();
-  await page.getByRole("button", { name: "This is right" }).click();
-  await expect(
-    page.getByText("Thank you. I’ll start with these 2 leads.")
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Ona Smit leads the team" }).click();
+  await page.getByRole("checkbox", { name: "Everyone in Legal" }).click();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Plan: the first links go out today, at a moment already past, to
-  // every team that takes part. Then launch.
+  // every team that takes part. Then on.
   await expect(
     page.getByRole("heading", {
       name: "Schedule the interviews",
@@ -259,17 +236,14 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await page.getByLabel("Time", { exact: true }).fill("00:00");
   // What it says is the day it saves: the links due today go out below.
   await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: "What happens next" })
-      .getByText(`Leads get their link on ${said(today)} at 0:00.`)
+    page.getByText(
+      `Leads get their link on ${said(today)} at 0:00. Everyone else right after their lead has talked to me.`
+    )
   ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "I sent it" }));
-  await page.getByRole("button", { name: "I sent it" }).click();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(
-    page.getByRole("heading", {
-      name: "That’s everything from you. Now I’ll talk to your team.",
-    })
+    page.getByRole("heading", { name: "What happens next" })
   ).toBeVisible();
 
   // What went out: a link to each lead, once, with the link itself left
