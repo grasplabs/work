@@ -92,6 +92,27 @@ export interface LabSample {
   settings: Readonly<Record<string, Record<string, string>>>;
   /** Each agent step's own settings, by its id. */
   agents?: Readonly<Record<string, AgentSpec>>;
+  /** Each condition's rule in plain words, by its id. */
+  rules?: Readonly<Record<string, SampleRule>>;
+  /** What a rule can read in this workflow. */
+  fields?: readonly string[];
+}
+
+/** How a condition's rule compares its field. */
+export type RuleOp =
+  | "found"
+  | "notFound"
+  | "is"
+  | "over"
+  | "under"
+  | "contains"
+  | "yes";
+
+/** A condition's rule in plain words: a field, how it compares, and a value where it takes one. */
+export interface SampleRule {
+  field: string;
+  op: RuleOp;
+  value?: string;
 }
 
 const outlook = { name: "Outlook", brand: "microsoft" } as const;
@@ -178,6 +199,20 @@ const long: LabSample = {
     forecast: { app: exact },
     post: { app: teams },
   },
+  rules: {
+    known: { field: "Supplier in Exact", op: "found" },
+    large: {
+      field: "Invoice total, VAT included",
+      op: "over",
+      value: "€10,000",
+    },
+  },
+  fields: [
+    "Supplier in Exact",
+    "Invoice total, VAT included",
+    "VAT number",
+    "Purchase order",
+  ],
   settings: {
     read: { app: "Outlook", action: "Read an email" },
     fields: {
@@ -375,6 +410,16 @@ const bigEmailAgent: LabSample = {
     },
     post: { app: "Teams", action: "Post a message" },
   },
+  rules: {
+    urgent: { field: "Urgent", op: "yes" },
+    confident: { field: "Every claim has a source", op: "yes" },
+  },
+  fields: [
+    "Urgent",
+    "Every claim has a source",
+    "Kind of email",
+    "Customer in HubSpot",
+  ],
   agents: {
     sort: {
       reads: [
@@ -457,6 +502,8 @@ const onboarding: LabSample = {
     kickoff: { app: outlook },
   },
   settings: sampleSettings,
+  rules: { hasClient: { field: "Client named in the email", op: "found" } },
+  fields: ["Client named in the email", "KvK number", "Risk score"],
 };
 
 /** The lab's samples, smallest first: `?s=tiny`, `onboarding`, `big-email-agent`, `long`. */
@@ -516,6 +563,21 @@ const said = (sample: LabSample): LabSample => ({
       saidValues(values),
     ])
   ),
+  ...(sample.rules === undefined
+    ? {}
+    : {
+        rules: Object.fromEntries(
+          Object.entries(sample.rules).map(([id, rule]) => [
+            id,
+            {
+              ...rule,
+              field: say(rule.field),
+              ...(rule.value === undefined ? {} : { value: say(rule.value) }),
+            },
+          ])
+        ),
+      }),
+  ...(sample.fields === undefined ? {} : { fields: sample.fields.map(say) }),
   ...(sample.agents === undefined
     ? {}
     : {

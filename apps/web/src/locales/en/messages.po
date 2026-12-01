@@ -1912,6 +1912,10 @@ msgstr "**You:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "€10,000"
+msgstr "€10,000"
+
 #: src/workflows/canvas/sample-runs.ts
 msgid "€2,480.50, VAT included"
 msgstr "€2,480.50, VAT included"
@@ -2478,7 +2482,6 @@ msgstr "Add a source"
 msgid "Add a source for each system that sends Grasp events."
 msgstr "Add a source for each system that sends Grasp events."
 
-#: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-spine.tsx
 #: src/workflows/canvas/flow-tree.tsx
 #: src/workflows/canvas/flow-wrap.tsx
@@ -2499,6 +2502,10 @@ msgstr "Add a time"
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
 msgstr "Add a trigger"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "Add a way"
+msgstr "Add a way"
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "apps that can still be connected"
@@ -5029,6 +5036,10 @@ msgstr "Click or drop a picture."
 msgid "Client ID (optional)"
 msgstr "Client ID (optional)"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Client named in the email"
+msgstr "Client named in the email"
+
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Client onboarding"
@@ -5209,6 +5220,10 @@ msgstr "Company instructions"
 #: src/workflows/canvas/sample-words.ts
 msgid "Compare the invoice with the order"
 msgstr "Compare the invoice with the order"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "Comparison"
+msgstr "Comparison"
 
 #: src/workflows/canvas/sample-runs.ts
 msgid "Complaint"
@@ -5540,6 +5555,10 @@ msgstr "Contact"
 msgctxt "a group of an app's tools"
 msgid "Contacts"
 msgstr "Contacts"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "contains"
+msgstr "contains"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -5956,6 +5975,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Customer"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Customer in HubSpot"
+msgstr "Customer in HubSpot"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Customers"
@@ -6045,6 +6068,7 @@ msgstr "Deadline"
 msgid "Deal keeper"
 msgstr "Deal keeper"
 
+#: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Decide"
@@ -6617,6 +6641,10 @@ msgstr "Dismissed an opportunity"
 msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Dither"
+
+#: src/workflows/canvas/flow-graph.tsx
+msgid "Do something"
+msgstr "Do something"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Do something in an app"
@@ -7406,6 +7434,10 @@ msgid "Every {days} at {time}"
 msgstr "Every {days} at {time}"
 
 #: src/workflows/canvas/sample-words.ts
+msgid "Every claim has a source"
+msgstr "Every claim has a source"
+
+#: src/workflows/canvas/sample-words.ts
 msgid "Every claim in the reply comes from an article found"
 msgstr "Every claim in the reply comes from an article found"
 
@@ -7850,6 +7882,7 @@ msgid "Fewest characters"
 msgstr "Fewest characters"
 
 #: src/apps/indexes-view.tsx
+#: src/workflows/canvas/condition-panel.tsx
 msgid "Field"
 msgstr "Field"
 
@@ -9721,6 +9754,14 @@ msgstr "Invoice charged twice"
 msgid "Invoice chaser"
 msgstr "Invoice chaser"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Invoice total, VAT included"
+msgstr "Invoice total, VAT included"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is"
+msgstr "is"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is"
@@ -9736,14 +9777,34 @@ msgctxt "a table filter"
 msgid "is at most"
 msgstr "is at most"
 
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is found"
+msgstr "is found"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is less than"
+msgstr "is less than"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is more than"
+msgstr "is more than"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is not"
 msgstr "is not"
 
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is not found"
+msgstr "is not found"
+
 #: src/interview/words.ts
 msgid "Is that correct?"
 msgstr "Is that correct?"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "is yes"
+msgstr "is yes"
 
 #: src/workflows/business-process.tsx
 msgctxt "business process"
@@ -10387,6 +10448,10 @@ msgstr "Keyboard shortcuts"
 msgid "Kind"
 msgstr "Kind"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Kind of email"
+msgstr "Kind of email"
+
 #: src/connections/integrations-sidebar.tsx
 msgid "Kinds of app"
 msgstr "Kinds of app"
@@ -10407,6 +10472,10 @@ msgstr "Known"
 #: src/onboarding/knowledge-bar.tsx
 msgid "Known about your organization"
 msgstr "Known about your organization"
+
+#: src/workflows/canvas/sample-words.ts
+msgid "KvK number"
+msgstr "KvK number"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Lanes"
@@ -13837,6 +13906,7 @@ msgstr "others"
 msgid "Otherwise"
 msgstr "Otherwise"
 
+#: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/flow-graph.tsx
 msgctxt "a workflow branch"
 msgid "Otherwise"
@@ -14674,6 +14744,10 @@ msgstr "Pulse"
 msgid "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 msgstr "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Purchase order"
+msgstr "Purchase order"
+
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Purchase-to-Pay"
@@ -15479,6 +15553,10 @@ msgctxt "a workflow step that loops"
 msgid "Repeat"
 msgstr "Repeat"
 
+#: src/workflows/canvas/flow-graph.tsx
+msgid "Repeat and wait"
+msgstr "Repeat and wait"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "Repeat for"
 msgstr "Repeat for"
@@ -15855,6 +15933,10 @@ msgstr "Right arrow for more"
 msgid "Rings"
 msgstr "Rings"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "Risk score"
+msgstr "Risk score"
+
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Risk-to-Compliance"
@@ -15933,6 +16015,7 @@ msgstr "rows"
 
 #: src/brain/brain.ts
 #: src/interview/words.ts
+#: src/workflows/canvas/condition-panel.tsx
 msgid "Rule"
 msgstr "Rule"
 
@@ -18082,6 +18165,10 @@ msgstr "Sums up the week's work for the team."
 #: src/workflows/canvas/sample-runs.ts
 msgid "Supplier"
 msgstr "Supplier"
+
+#: src/workflows/canvas/sample-words.ts
+msgid "Supplier in Exact"
+msgstr "Supplier in Exact"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Supplier invoices"
@@ -20629,6 +20716,7 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
+#: src/workflows/canvas/condition-panel.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
 msgstr "Value"
@@ -20669,6 +20757,7 @@ msgstr "Variant"
 
 #: src/settings/billing-card.tsx
 #: src/workflows/canvas/sample-runs.ts
+#: src/workflows/canvas/sample-words.ts
 msgid "VAT number"
 msgstr "VAT number"
 
@@ -21063,10 +21152,19 @@ msgstr "Was: {before}"
 msgid "Wave"
 msgstr "Wave"
 
+#: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/canvas/condition-panel.tsx
+msgid "Way {number}"
+msgstr "Way {number}"
+
 #. A folder of sources: conversations, Pulse, documents or connections
 #: src/brain/brain.ts
 msgid "Way of collecting"
 msgstr "Way of collecting"
+
+#: src/workflows/canvas/condition-panel.tsx
+msgid "Ways"
+msgstr "Ways"
 
 #: src/brain/brain.ts
 msgid "Ways of collecting"
@@ -21730,6 +21828,10 @@ msgstr "When should {name} work?"
 #: src/agents/setup/schedule-step.tsx
 msgid "When someone asks"
 msgstr "When someone asks"
+
+#: src/workflows/canvas/flow-graph.tsx
+msgid "When something fails"
+msgstr "When something fails"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "When the contact form is sent"

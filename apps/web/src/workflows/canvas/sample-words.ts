@@ -307,6 +307,17 @@ const phrases: ReadonlyMap<string, MessageDescriptor> = new Map([
   ["Follow up", msg`Follow up`],
   ["Review", msg`Review`],
   ["Welcome", msg`Welcome`],
+  ["Supplier in Exact", msg`Supplier in Exact`],
+  ["Invoice total, VAT included", msg`Invoice total, VAT included`],
+  ["VAT number", msg`VAT number`],
+  ["Purchase order", msg`Purchase order`],
+  ["€10,000", msg`€10,000`],
+  ["Every claim has a source", msg`Every claim has a source`],
+  ["Kind of email", msg`Kind of email`],
+  ["Customer in HubSpot", msg`Customer in HubSpot`],
+  ["Client named in the email", msg`Client named in the email`],
+  ["KvK number", msg`KvK number`],
+  ["Risk score", msg`Risk score`],
 ]);
 
 /** A sample's phrase in the page's language; a name, or anything else, as written. */

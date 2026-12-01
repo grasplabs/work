@@ -627,7 +627,8 @@ const RichCard = ({
   // The app's own mark leads the fact line; a missing account follows it.
   const missing =
     detail?.missing === true ? (
-      <Badge size="sm" variant="warning">
+      // Quiet: a dot in the warning's colour beside the words, not a filled pill.
+      <Badge dot size="sm" variant="warning">
         {t`Not connected`}
       </Badge>
     ) : null;

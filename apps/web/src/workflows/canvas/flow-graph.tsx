@@ -7,8 +7,10 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -29,14 +31,15 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { FlowPhase } from "./flow-phases.tsx";
-import { addOrder, kindOf, scopeWordOf, stepKinds } from "./step-kinds.ts";
+import { kindOf, scopeWordOf, stepKinds } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 
 // Concept E (concept/workflow-canvas only): concept A's line, left to
@@ -451,6 +454,17 @@ const useLayout = (
   return layout;
 };
 
+/** The + on a line's menu: every kind of step, in the groups a person thinks in. */
+const addGroups: readonly {
+  label: MessageDescriptor;
+  kinds: readonly StepKindName[];
+}[] = [
+  { label: msg`Do something`, kinds: ["call", "generate", "agent"] },
+  { label: msg`Decide`, kinds: ["if", "decide"] },
+  { label: msg`Repeat and wait`, kinds: ["forEach", "wait", "waitForEvent"] },
+  { label: msg`When something fails`, kinds: ["try", "raise"] },
+];
+
 /** The + on a line: a short menu of every kind of step, in plain words. */
 export const AddOn = ({
   at,
@@ -475,17 +489,23 @@ export const AddOn = ({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center">
-          <DropdownMenuLabel>{t`Add a step`}</DropdownMenuLabel>
-          {addOrder.map((kind) => (
-            <DropdownMenuItem
-              icon={stepKinds[kind].icon}
-              key={kind}
-              onSelect={() => {
-                onAdd(kind, where);
-              }}
-            >
-              {i18n._(stepKinds[kind].add)}
-            </DropdownMenuItem>
+          {/* The kinds in groups a person thinks in, each by its short name. */}
+          {addGroups.map((group, index) => (
+            <DropdownMenuGroup key={group.kinds.join(",")}>
+              {index === 0 ? null : <DropdownMenuSeparator />}
+              <DropdownMenuLabel>{i18n._(group.label)}</DropdownMenuLabel>
+              {group.kinds.map((kind) => (
+                <DropdownMenuItem
+                  icon={stepKinds[kind].icon}
+                  key={kind}
+                  onSelect={() => {
+                    onAdd(kind, where);
+                  }}
+                >
+                  {i18n._(stepKinds[kind].word)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -573,10 +593,12 @@ export const edgesFrom = (
           from: task.id,
           to: first.id,
           kind: "fork",
+          // A way its builder named says its name; else what its kind says.
           label:
-            branch.kind === "else"
+            branch.name ??
+            (branch.kind === "else"
               ? words.otherwise
-              : words.branch(branch.kind),
+              : words.branch(branch.kind)),
           add: { parent: task.id, scope, index: 0 },
         });
         chain(task, scope, branch.tasks);

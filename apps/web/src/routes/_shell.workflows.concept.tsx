@@ -1,4 +1,7 @@
-import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import type {
+  DiagramScope,
+  DiagramTask,
+} from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -43,6 +46,7 @@ import type { ReactNode } from "react";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { formatNumber } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import type { ConditionProps } from "../workflows/canvas/condition-panel.tsx";
 import { FlowCanvas } from "../workflows/canvas/flow-canvas.tsx";
 import type { Collision } from "../workflows/canvas/flow-check.ts";
 import { FlowGraph, useEdgesOf } from "../workflows/canvas/flow-graph.tsx";
@@ -77,7 +81,7 @@ import {
   sampleNameOf,
   wordsOf,
 } from "../workflows/canvas/sample-lab.ts";
-import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
+import type { SampleRule, StepDetail } from "../workflows/canvas/sample-lab.ts";
 import { sampleRuns } from "../workflows/canvas/sample-runs.ts";
 import type { SampleRun } from "../workflows/canvas/sample-runs.ts";
 import {
@@ -86,7 +90,11 @@ import {
   sampleRun,
   sampleTasks,
 } from "../workflows/canvas/sample.ts";
-import { isKindName, stepKinds } from "../workflows/canvas/step-kinds.ts";
+import {
+  isKindName,
+  scopeWordOf,
+  stepKinds,
+} from "../workflows/canvas/step-kinds.ts";
 import type { StepKindName } from "../workflows/canvas/step-kinds.ts";
 import {
   FloatingStepPanel,
@@ -410,6 +418,16 @@ const useRunFocus = (
       latest.current.flow.reveal(`[data-node="${CSS.escape(key)}"]`);
     }
   }, [id, key, waiting, started, height]);
+};
+
+/** What a way out of a condition is called: its own name, or what its kind says. */
+const useWayWord = () => {
+  const { t, i18n } = useLingui();
+  return (scope: DiagramScope): string =>
+    scope.name ??
+    (scope.kind === "else"
+      ? t({ message: "Otherwise", context: "a workflow branch" })
+      : i18n._(scopeWordOf(scope.kind)));
 };
 
 /** A sample's runs, and the one the address asks to show, if any. */
@@ -918,6 +936,9 @@ const ConceptE = ({
   const [settings, setSettings] = useState<
     Record<string, Record<string, string>>
   >(sample.settings);
+  const [rules, setRules] = useState<Record<string, SampleRule>>(
+    sample.rules ?? {}
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [bands, setBands] = useState<readonly PhaseBand[]>([]);
@@ -1035,6 +1056,67 @@ const ConceptE = ({
     }
     setSelected(id);
   };
+  const wayWord = useWayWord();
+  /** A condition's rule and ways, where it has a rule. */
+  const conditionOf = (step: DiagramTask): ConditionProps | undefined => {
+    const rule = rules[step.id];
+    if (rule === undefined) {
+      return undefined;
+    }
+    return {
+      rule,
+      fields: sample.fields ?? [rule.field],
+      ways: step.scopes.map((scope) => ({ name: wayWord(scope) })),
+      onRule: (next) => {
+        setRules({ ...rules, [step.id]: next });
+      },
+      onWayName: (index, name) => {
+        setTasks(
+          changed(tasks, step.id, (task) => ({
+            ...task,
+            scopes: task.scopes.map((scope, at) =>
+              at === index ? { ...scope, name } : scope
+            ),
+          }))
+        );
+      },
+      onAddWay: () => {
+        const id = `new${String(made)}`;
+        setMade(made + 1);
+        // It stands before Otherwise, which stays last, and is named by its place.
+        const at =
+          step.scopes.at(-1)?.kind === "else"
+            ? step.scopes.length - 1
+            : step.scopes.length;
+        const number = at + 1;
+        const way: DiagramScope = {
+          kind: "then",
+          name: t`Way ${number}`,
+          guarded: false,
+          next: null,
+          tasks: [
+            {
+              id,
+              pointer: `/new/${String(made)}`,
+              kind: "call",
+              label: i18n._(stepKinds.call.add),
+              detail: null,
+              guarded: false,
+              next: { kind: "continue" },
+              scopes: [],
+            },
+          ],
+        };
+        setTasks(
+          changed(tasks, step.id, (task) => ({
+            ...task,
+            scopes: task.scopes.toSpliced(at, 0, way),
+          }))
+        );
+        setSettings({ ...settings, [id]: newSettings.call });
+      },
+    };
+  };
   /** What the open step's panel shows and does, in any seat. */
   const panelProps = (step: DiagramTask) => {
     const detail = sample.details[step.id];
@@ -1043,6 +1125,7 @@ const ConceptE = ({
       detail,
       fact: lineOf(step, detail),
       agent: sample.agents?.[step.id],
+      condition: conditionOf(step),
       run: stepIn(step.id),
       inRun: shownRun !== undefined,
       before,

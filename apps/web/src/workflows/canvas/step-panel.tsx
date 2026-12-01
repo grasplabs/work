@@ -43,6 +43,8 @@ import { Link as RouterLink } from "@tanstack/react-router";
 
 import { formatDuration, formatSince, formatTime } from "../../format.ts";
 import { PagePanel } from "../../frame/page-panel.tsx";
+import { RuleSection, WaysSection } from "./condition-panel.tsx";
+import type { ConditionProps } from "./condition-panel.tsx";
 import type { FlowView } from "./flow-viewport.tsx";
 import { wordsOf } from "./sample-lab.ts";
 import type { AgentSpec, StepDetail } from "./sample-lab.ts";
@@ -173,6 +175,8 @@ interface StepPanelProps {
   run?: StepRun | undefined;
   /** A run is looked at. */
   inRun?: boolean;
+  /** A condition's rule and ways, to read and change. */
+  condition?: ConditionProps | undefined;
   onTitle: (title: string) => void;
   onSetting: (key: string, value: string) => void;
   onOpen: (id: string) => void;
@@ -609,6 +613,7 @@ const StepBody = ({
   agent,
   run,
   inRun = false,
+  condition,
   onTitle,
   onSetting,
   onOpen,
@@ -621,8 +626,11 @@ const StepBody = ({
   const kind = kindOf(task);
   const ran = runWord(state);
   const name = task.label ?? task.id;
+  // A condition with a rule says it as one; its sentence is not asked twice.
   const shown = Object.entries(settings).filter(
-    ([key]) => fields[key] !== undefined
+    ([key]) =>
+      fields[key] !== undefined &&
+      !(condition !== undefined && key === "condition")
   );
   return (
     <>
@@ -674,7 +682,9 @@ const StepBody = ({
               {t`This step can't run until someone connects an account.`}
             </AlertDescription>
             <AlertAction>
-              <Button size="xs" variant="outline">{t`Connect`}</Button>
+              <Button asChild size="xs" variant="outline">
+                <RouterLink to="/connectors">{t`Connect`}</RouterLink>
+              </Button>
             </AlertAction>
           </Alert>
         ) : null}
@@ -688,6 +698,12 @@ const StepBody = ({
               onSetting("instructions", next);
             }}
           />
+        )}
+        {condition === undefined ? null : (
+          <>
+            <RuleSection condition={condition} flat={flat} readOnly={inRun} />
+            <WaysSection condition={condition} flat={flat} readOnly={inRun} />
+          </>
         )}
         {shown.length === 0 || agent !== undefined ? null : (
           <SettingsSection
