@@ -17,6 +17,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 
 import type { Support } from "./drawing-support.ts";
+import { nameMarks, wordsPattern } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
 import { inUnitOf } from "./work-drawing.ts";
@@ -155,33 +156,39 @@ export interface Intake {
   rests: Rest[];
 }
 
-const escaped = (text: string): string =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
-
 /**
- * Takes the names on the staff list out of a text: each first and last
- * name, as a whole word, becomes "someone". A word that is also a name
- * ("Mark") goes too: better a word lost than a name kept.
+ * Takes the names on the staff list out of a text: each whole name, any
+ * way of case, and each part of one that gives someone away alone, as
+ * written (`nameMarks`), becomes "someone". The small words names are
+ * made with ("van", "de", "von") stay where they stand alone. A word that
+ * is also a name ("Mark") goes too: better a word lost than a name kept.
  */
 export const withoutNames = (
   names: readonly string[]
 ): ((text: string) => string) => {
-  const words = [
+  const marks = names.flatMap(nameMarks);
+  // The longest first, so a whole name goes before any part of it.
+  const wordsOf = (caseless: boolean): string[] => [
     ...new Set(
-      names.flatMap((name) =>
-        name.split(/\s+/u).filter((word) => word.length >= 2)
-      )
+      marks
+        .filter((mark) => mark.caseless === caseless)
+        .map(({ word }) => word)
+        .toSorted((one, other) => other.length - one.length)
     ),
   ];
-  if (words.length === 0) {
+  const patterns = [wordsOf(true), wordsOf(false)]
+    .map((words, at) =>
+      words.length === 0 ? null : wordsPattern(words, at === 0)
+    )
+    .filter((pattern) => pattern !== null);
+  if (patterns.length === 0) {
     return (text) => text;
   }
-  const named = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${words.map(escaped).join("|")})(?![\\p{L}\\p{N}])`,
-    "gu"
-  );
   return (text) => {
-    const said = text.replaceAll(named, "someone");
+    let said = text;
+    for (const pattern of patterns) {
+      said = said.replaceAll(pattern, "someone");
+    }
     // A sentence that started with a name starts with a capital still.
     return said.startsWith("someone") && !text.startsWith("someone")
       ? `S${said.slice(1)}`

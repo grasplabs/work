@@ -396,6 +396,21 @@ describe("whose names the checks catch", () => {
     }).toStrictEqual({ dutch: [], verb: [], it: [] });
   });
 
+  it("leaves a sentence opening with a word a name writes with a capital, and still catches the rest of that name", () => {
+    const names = [
+      "Sofie Van den Broeck",
+      "Pieter De Smet",
+      "Klaus Von der Heide",
+    ];
+    expect({
+      van: said("Van maandag tot vrijdag komt de post binnen.", names),
+      de: said("De planner kijkt elke ochtend.", names),
+      von: said("Von Montag bis Freitag kommt die Post.", names),
+      surname: said("Every morning Smet checks the invoices.", names).length,
+      whole: said("sofie van den broeck checks every invoice.", names).length,
+    }).toStrictEqual({ van: [], de: [], von: [], surname: 1, whole: 1 });
+  });
+
   it("still catches a whole name any way of case, a surname alone, a first name mid-sentence and a small team by name", () => {
     expect({
       whole: said("jan van dijk checks every invoice.").length,

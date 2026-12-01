@@ -42,3 +42,91 @@ export const namedIn = (
         known.has(word) || (word.endsWith("s") && known.has(word.slice(0, -1)))
     );
 };
+
+// How a name on the staff list is looked for in text people read: the
+// one rule both the Brain's filter (brain-intake.ts `withoutNames`) and
+// the map's name check (opportunity-map-checks.ts) go by.
+
+/** The shortest part of someone's name looked for alone: a single letter is an initial, or a word. */
+const namePartMin = 2;
+
+/**
+ * The small words names are made with, in the company's languages: never
+ * a name alone, whatever their capitals ("De Smet", "Van den Broeck"),
+ * for each is an ordinary word too, at a sentence's start as well.
+ */
+const particles = new Set([
+  "van",
+  "von",
+  "de",
+  "den",
+  "der",
+  "des",
+  "del",
+  "della",
+  "di",
+  "da",
+  "du",
+  "la",
+  "le",
+  "ter",
+  "ten",
+  "te",
+  "zu",
+]);
+
+/** What of a name is looked for, and how. */
+export interface NameMark {
+  word: string;
+  /** Any way of case (the whole name), or only as written. */
+  caseless: boolean;
+  /** Not as the first word of a sentence in a drawn step (a first name alone). */
+  midSentence: boolean;
+}
+
+/**
+ * What of someone's name gives them away: the whole name, any way of
+ * case; each part as the staff list writes it, with its capital, so "Bo"
+ * and not "bonus" or "bo". A part the list writes in lower case ("bin"),
+ * or one of the small words names are made with (`particles`), is part of
+ * a name only inside it, never alone. A first name alone is marked
+ * (`midSentence`) for a check that reads steps, which start with a verb
+ * that may be a name ("Mark the invoice as paid").
+ */
+export const nameMarks = (name: string): NameMark[] => {
+  const whole = name.trim();
+  // An erased entry's empty name, or an initial alone, is no one's name.
+  if (whole.length < namePartMin) {
+    return [];
+  }
+  const parts = whole.split(/\s+/u);
+  return [
+    { word: whole, caseless: true, midSentence: false },
+    ...parts.flatMap((part, at) =>
+      part.length < namePartMin ||
+      part === part.toLowerCase() ||
+      particles.has(part.toLowerCase())
+        ? []
+        : [
+            {
+              word: part,
+              caseless: false,
+              midSentence: at === 0 && parts.length > 1,
+            },
+          ]
+    ),
+  ];
+};
+
+const escaped = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+
+/** Any of `words` as a whole word, as `caseless` says, every one of them. */
+export const wordsPattern = (
+  words: readonly string[],
+  caseless: boolean
+): RegExp =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${words.map(escaped).join("|")})(?![\\p{L}\\p{N}])`,
+    caseless ? "giu" : "gu"
+  );

@@ -13,6 +13,9 @@ import type {
   MapDraft,
 } from "@grasp-os/shared/opportunity-map";
 
+import { nameMarks, wordsPattern } from "./names.ts";
+import type { NameMark } from "./names.ts";
+
 // The opportunity map's checks in code (opportunity-map.ts): what no model
 // gets the last word on, run on every draft before it is kept. Pure, so
 // each rule is tested on its own. A draft with any problem is sent back to
@@ -128,54 +131,8 @@ const comparable = (text: string): string =>
     .replaceAll(/[^\p{L}\p{N}']+/gu, " ")
     .trim();
 
-const escaped = (text: string): string =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-
-/** The shortest part of someone's name looked for alone: a single letter is an initial, or a word. */
-const namePartMin = 2;
-
 /** A small team's name this short is matched as written (case and all): "IT", never "it". */
 const teamShortMax = 3;
-
-/** What of a name is looked for, and how. */
-interface NameMark {
-  word: string;
-  /** Any way of case (the whole name), or only as written. */
-  caseless: boolean;
-  /** Not as the first word of a sentence in a drawn step (a first name alone). */
-  midSentence: boolean;
-}
-
-/**
- * What of someone's name gives them away: the whole name, any way of
- * case; each part as the staff list writes it, with its capital, so "Bo"
- * and not "bonus" or "bo". A part the list writes in lower case ("van",
- * "de", "ter") is part of a name only inside it, never alone. In a drawn
- * step a first name alone counts only past the start of its sentence: a
- * step starts with its verb, and a verb may be a name ("Mark the invoice
- * as paid"). Anywhere else ("Ingrid leads the review"), and a surname or
- * the whole name in a step too, it counts wherever it is. A short part
- * may still be an ordinary word ("Jan" in January's place): such a draft
- * is sent back, the cheaper mistake.
- */
-const nameMarks = (name: string): NameMark[] => {
-  const whole = name.trim();
-  const parts = whole.split(/\s+/u);
-  return [
-    { word: whole, caseless: true, midSentence: false },
-    ...parts.flatMap((part, at) =>
-      part.length < namePartMin || part === part.toLowerCase()
-        ? []
-        : [
-            {
-              word: part,
-              caseless: false,
-              midSentence: at === 0 && parts.length > 1,
-            },
-          ]
-    ),
-  ];
-};
 
 /** Where a sentence or a line begins: nothing before, or a full stop, a colon or a break and space. */
 const sentenceStart = /(?:^|[.!?:;\n])[\s"'‘’“”(]*$/u;
@@ -190,14 +147,7 @@ const markIn = (
   mark: NameMark,
   step = false
 ): string | undefined =>
-  [
-    ...text.matchAll(
-      new RegExp(
-        `(?<![\\p{L}\\p{N}])${escaped(mark.word)}(?![\\p{L}\\p{N}])`,
-        mark.caseless ? "giu" : "gu"
-      )
-    ),
-  ].find(
+  [...text.matchAll(wordsPattern([mark.word], mark.caseless))].find(
     ({ index }) =>
       !(mark.midSentence && step) || !sentenceStart.test(text.slice(0, index))
   )?.[0];

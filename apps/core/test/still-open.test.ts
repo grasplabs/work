@@ -203,6 +203,65 @@ describe("a statement the Brain keeps", () => {
   });
 });
 
+describe("a statement the Brain keeps, in the company's languages", () => {
+  const clean = withoutNames([
+    "Jan van Dijk",
+    "Anne ter Horst",
+    "Lotte van den Berg",
+    "Klaus von der Heide",
+    "María de la Cruz",
+    "Jean du Pont",
+    "Sofie Van den Broeck",
+    "Pieter De Smet",
+  ]);
+
+  it("keeps a name's small word where it stands alone: van, de, ter, von, der, de la, du", () => {
+    expect([
+      clean("De klant stuurt de factuur van maart ter goedkeuring."),
+      clean("Der Kunde schickt die Rechnung von März."),
+      clean("El cliente manda la factura de la semana."),
+      clean("Le client envoie la facture du mois."),
+    ]).toStrictEqual([
+      "De klant stuurt de factuur van maart ter goedkeuring.",
+      "Der Kunde schickt die Rechnung von März.",
+      "El cliente manda la factura de la semana.",
+      "Le client envoie la facture du mois.",
+    ]);
+  });
+
+  it("keeps a sentence's first word that a name writes with a capital, Van and De", () => {
+    expect([
+      clean("Van maandag tot vrijdag komt de post binnen."),
+      clean("De planner kijkt elke ochtend."),
+    ]).toStrictEqual([
+      "Van maandag tot vrijdag komt de post binnen.",
+      "De planner kijkt elke ochtend.",
+    ]);
+  });
+
+  it("leaves a text alone for an erased entry's empty name", () => {
+    expect(withoutNames(["", " "])("Tickets arrive in Zendesk.")).toBe(
+      "Tickets arrive in Zendesk."
+    );
+  });
+
+  it("still takes out each name, whole or a part of it", () => {
+    expect([
+      clean("Vraag het aan Jan van Dijk of aan Horst."),
+      clean("Frag Klaus von der Heide."),
+      clean("Pregunta a María de la Cruz."),
+      clean("Demande à Dupont, pas à Jean du Pont."),
+      clean("Sofie Van den Broeck en De Smet plannen."),
+    ]).toStrictEqual([
+      "Vraag het aan someone of aan someone.",
+      "Frag someone.",
+      "Pregunta a someone.",
+      "Demande à Dupont, pas à someone.",
+      "Someone en De someone plannen.",
+    ]);
+  });
+});
+
 describe("what the team already told about a piece of work", () => {
   it("counts as told by someone only what says how the work goes", () => {
     expect({

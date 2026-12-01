@@ -190,11 +190,11 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       },
       // No statement kind at all.
       { kind: "goal", text: "Everyone wants Zendesk.", cites: zendeskSaid },
-      // Five people, in words that name two of them.
+      // Five people, in words that name two of them: a whole name is one "someone".
       {
         kind: "tool",
         text: "Max and Noor Nijs keep the tickets in Zendesk.",
-        checked: "Someone and someone someone keep the tickets in Zendesk.",
+        checked: "Someone and someone keep the tickets in Zendesk.",
         cites: zendeskSaid,
       },
     ]);
@@ -224,7 +224,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       statements: [
         "Ghosts use Zendesk.",
-        "Someone and someone someone keep the tickets in Zendesk.",
+        "Someone and someone keep the tickets in Zendesk.",
         "Tickets come in through Zendesk.",
         "Zendesk sends the tickets on.",
       ],
@@ -232,7 +232,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       // kind that exists, is checked against what it cites.
       checked: [
         "Ghosts use Zendesk.",
-        "Someone and someone someone keep the tickets in Zendesk.",
+        "Someone and someone keep the tickets in Zendesk.",
         "Someone answers in Zendesk.",
         "Tickets come in through Zendesk.",
         "Zendesk sends the tickets on.",
