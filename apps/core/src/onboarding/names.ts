@@ -244,9 +244,25 @@ export interface FoundName {
   read: string;
 }
 
-/** A match's words as a mark's are kept, to find whose they are: one space, one apostrophe, small letters. */
-const keyOf = (words: string): string =>
-  words.replaceAll(/\s+/gu, " ").replaceAll("’", "'").toLowerCase();
+/** Words with one space between them and one kind of apostrophe, as a mark's are kept. */
+const plainOf = (words: string): string =>
+  words.replaceAll(/\s+/gu, " ").replaceAll("’", "'");
+
+/** A match's words as a mark's are kept, to find whose they may be: plain (`plainOf`), in small letters. */
+const keyOf = (words: string): string => plainOf(words).toLowerCase();
+
+/** Whether `words`, found, are `mark` in the case it asks for: any for a caseless one, else as written but its first `freeCase` letters. */
+const fits = (mark: NameMark, words: string): boolean => {
+  if (mark.caseless) {
+    return true;
+  }
+  const [found, word] = [plainOf(words), plainOf(mark.word)];
+  const free = mark.freeCase ?? 0;
+  return (
+    found.slice(0, free).toLowerCase() === word.slice(0, free).toLowerCase() &&
+    found.slice(free) === word.slice(free)
+  );
+};
 
 /**
  * The staff list's names, prepared once to be looked for in any number of
@@ -256,16 +272,13 @@ const keyOf = (words: string): string =>
  * (a soft hyphen in "Dijk"), and keeps them where no name is.
  */
 export const namesOn = (names: readonly string[]) => {
-  const owners = new Map<string, { name: string; midSentence: boolean }[]>();
+  const owners = new Map<string, { name: string; mark: NameMark }[]>();
   const looked: NameMark[] = [];
   for (const name of names) {
     for (const mark of nameMarks(name)) {
       looked.push(mark);
       const key = keyOf(mark.word);
-      owners.set(key, [
-        ...(owners.get(key) ?? []),
-        { name, midSentence: mark.midSentence },
-      ]);
+      owners.set(key, [...(owners.get(key) ?? []), { name, mark }]);
     }
   }
   const pattern =
@@ -297,16 +310,19 @@ export const namesOn = (names: readonly string[]) => {
       }
       const { read } = readOf(text);
       for (const { 0: words, index } of read.matchAll(pattern)) {
-        const owned = owners.get(keyOf(words));
-        if (owned === undefined) {
+        // Whose they are: each whose mark they are in the case it asks for.
+        const owned = (owners.get(keyOf(words)) ?? []).filter(({ mark }) =>
+          fits(mark, words)
+        );
+        if (owned.length === 0) {
           unowned.push(words);
         }
-        for (const owner of owned ?? []) {
+        for (const { name, mark } of owned) {
           if (
-            !named.has(owner.name) &&
-            !skip({ ...owner, words, index, read })
+            !named.has(name) &&
+            !skip({ name, midSentence: mark.midSentence, words, index, read })
           ) {
-            named.set(owner.name, words);
+            named.set(name, words);
           }
         }
       }

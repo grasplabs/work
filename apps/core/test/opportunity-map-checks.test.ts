@@ -495,6 +495,17 @@ describe("whose names the checks catch", () => {
     ).toStrictEqual([1, 1, 1, 1, 1, 1]);
   });
 
+  it("tells whose name a word is by the case each name's mark asks for: a step's verb stays a verb", () => {
+    const roster = { names: ["Don Smith", "Alice DON"], smallTeams: [] };
+    expect(
+      [
+        { where: "step 1", text: "Don the protective gloves.", step: true },
+        { where: "a point", text: "Alice DON checks it." },
+        { where: "a point", text: "DON checks it." },
+      ].map((line) => privateProblems(roster, [line]).length)
+    ).toStrictEqual([0, 1, 1]);
+  });
+
   it("makes its patterns once for a check, however many lines it reads", () => {
     const lines = Array.from({ length: 60 }, (_, line) => ({
       where: `line ${line}`,

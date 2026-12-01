@@ -406,6 +406,21 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ]);
   });
 
+  it("takes out a name of a part written in capitals as written, and a first name with its capital", () => {
+    const cased = withoutNames(["Don Smith", "Alice DON"]);
+    expect([
+      cased("Don the protective gloves."),
+      cased("Alice DON checks it."),
+      cased("DON checks it."),
+      cased("Put the gloves on, don."),
+    ]).toStrictEqual([
+      "Someone the protective gloves.",
+      "Someone checks it.",
+      "Someone checks it.",
+      "Put the gloves on, don.",
+    ]);
+  });
+
   it("makes its pattern once for a staff list, however many texts it cleans", () => {
     const made = compilations(() => {
       const cleaning = withoutNames([
