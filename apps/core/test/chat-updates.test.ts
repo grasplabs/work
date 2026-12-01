@@ -15,6 +15,7 @@ const state: ChatState = {
   running: false,
   queued: [],
   stopped: null,
+  cutOff: false,
   held: 0,
   worked: 0,
   provenanceVersion: 0,

@@ -244,21 +244,51 @@ export const turnStopError = (stop: TurnStop): Error => {
   }
 };
 
+/** Logs `error`, an unplanned one that stopped a turn of chat `chatId`: the log line's request ID. */
+const loggedFailure = (chatId: ChatId, error: unknown): string => {
+  const requestId = crypto.randomUUID();
+  log.error("agent.turn_failed", { requestId, chatId, ...errorFields(error) });
+  return requestId;
+};
+
 /**
  * Why a turn under way stopped short of an answer, as its person reads
  * it: an unplanned error is logged, and shown as one, with the log line's
  * request ID for them to quote.
  */
-export const stopReason = (chatId: ChatId, error: unknown): string => {
+export const stopReason = (chatId: ChatId, error: unknown): string =>
+  isExpectedError(error)
+    ? error.message
+    : withReference(
+        internalErrors.create("internal.unexpected").message,
+        loggedFailure(chatId, error)
+      );
+
+/**
+ * The stops that say nothing a person can act on: an unplanned failure, a
+ * check that couldn't run (`agent.turn_unchecked`).
+ */
+const unsaid: ReadonlySet<string> = new Set([
+  "internal.unexpected",
+  "agent.turn_unchecked",
+]);
+
+/**
+ * Why a turn under way stopped short, as its person reads it beside
+ * Continue: a reason they can act on, in core's words (it ran too long,
+ * it read something its chat no longer may); none for one that says
+ * nothing they can act on (`unsaid`), an unplanned failure logged, where
+ * the page says the answer was cut off.
+ */
+export const turnStopReason = (
+  chatId: ChatId,
+  error: unknown
+): string | null => {
   if (isExpectedError(error)) {
-    return error.message;
+    return unsaid.has(error.code) ? null : error.message;
   }
-  const requestId = crypto.randomUUID();
-  log.error("agent.turn_failed", { requestId, chatId, ...errorFields(error) });
-  return withReference(
-    internalErrors.create("internal.unexpected").message,
-    requestId
-  );
+  loggedFailure(chatId, error);
+  return null;
 };
 
 /**

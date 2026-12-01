@@ -25,6 +25,8 @@ export interface ChatState {
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
   stopped: string | null;
+  /** Whether its last turn ended cut off, for Continue to pick up. */
+  cutOff: boolean;
   held: number;
   /** Changes whenever the chat's agent writes an App's draft. */
   worked: number;
@@ -219,6 +221,7 @@ export class ChatUpdates {
       running,
       queued,
       stopped,
+      cutOff,
       held,
       worked,
       provenanceVersion,
@@ -240,6 +243,7 @@ export class ChatUpdates {
       running,
       ...(queued.length === 0 ? {} : { queued }),
       stopped,
+      cutOff,
       held,
       worked,
       checking,

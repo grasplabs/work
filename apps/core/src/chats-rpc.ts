@@ -114,6 +114,11 @@ const askedSchema = lazy(() =>
   })
 );
 
+/** The model a continue goes on with, as the page sends it (`ChatsApi.continueTurn`). */
+const continuedSchema = lazy(() =>
+  questionSchema.pick({ model: true, effort: true })
+);
+
 /** Build it as the page sends it (`ChatBuild`). */
 const buildSchema = lazy(() =>
   questionSchema.pick({ text: true, effort: true }).extend({
@@ -1073,6 +1078,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     await withPerson(this.#check, async (person) => {
       await this.#started(chatId);
       await declineHeldAppCall(this.#env, person, { chatId, via: "web" }, id);
+    });
+  }
+
+  async continueTurn(
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      // Its model and effort only: whatever else the page passed goes no
+      // further.
+      const parsed = continuedSchema().safeParse(model);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await this.#chatsOf(person.userId).continueTurn(
+        await this.#idOf(chatId),
+        person.userId,
+        parsed.data
+      );
     });
   }
 

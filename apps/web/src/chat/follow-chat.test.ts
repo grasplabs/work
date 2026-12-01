@@ -28,6 +28,7 @@ const update = (changes: Partial<ChatUpdate> = {}): ChatUpdate => ({
   partial: null,
   running: false,
   stopped: null,
+  cutOff: false,
   held: 0,
   worked: 0,
   ...changes,

@@ -5335,6 +5335,11 @@ msgstr "Contexto usado"
 msgid "Continue"
 msgstr "Continuar"
 
+#: src/chat/cut-off.tsx
+msgctxt "pick up an answer cut off"
+msgid "Continue"
+msgstr "Continuar"
+
 #. placeholder {0}: suiteNames[suite]
 #: src/onboarding/company-step.tsx
 msgid "Continue with {0}"
@@ -17935,6 +17940,11 @@ msgstr "El agente consultó algo"
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "Los agentes de los miembros de {team} dejan de usar {name}. Sus versiones quedan como historial, y una nueva solicitud aprobada con su nombre para el equipo la recupera."
+
+#: src/chat/cut-off.tsx
+#: src/chat/failure.ts
+msgid "The answer was cut off."
+msgstr "La respuesta se cortó."
 
 #: src/brain/gap-actions.tsx
 msgid "The answer, and who gave it, are taken away for good. The question stays closed."

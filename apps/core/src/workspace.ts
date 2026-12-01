@@ -908,6 +908,27 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
+   * Picks up `personId`'s own chat's last turn where it was cut off
+   * (`ChatSession.continueTurn`), with `model` at its effort, and resolves
+   * once pi has it, as `send` does; refused as it refuses. The chat shows
+   * running while it is handed over.
+   */
+  async continueTurn(
+    chatId: unknown,
+    personId: string,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).continueTurn(
+        personId,
+        listedOf(chat),
+        model
+      );
+    });
+  }
+
+  /**
    * Moves chat `chatId` up its person's list as a question is sent in it
    * (`send`), keeping where it stood before the first of those still
    * being taken: what a refused one puts it back to. Answers when.

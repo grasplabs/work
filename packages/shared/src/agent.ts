@@ -50,6 +50,8 @@ export const agentErrors = defineErrorFamily({
     "Who reaches the company's first agent, and what it may do, is set on its own page, under Access.",
   "agent.busy":
     "The agent is still working in this chat. Wait for it, or stop it.",
+  "agent.nothing_to_continue":
+    "The last answer in this chat wasn't cut off, so there's nothing to continue.",
   "agent.conversation_answering":
     "One of your conversations in a chat app is still being answered. Try again in a moment.",
   "agent.delete_under_way":

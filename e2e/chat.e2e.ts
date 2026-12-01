@@ -123,15 +123,35 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   await page.keyboard.press("ControlOrMeta+k");
   await expect(chats).toHaveCount(0);
 
-  // Trying again asks the question again, in place: drawn once, its new
-  // answer under the one that failed.
+  // Trying again picks the turn up where it stopped, in place: the
+  // question isn't asked again, and the answer, failing once more, says so
+  // once, under it.
+  const chatId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   await messages.getByRole("button", { name: "Try again" }).click();
-  await expect(messages.getByRole("alert")).toHaveCount(2, { timeout: 30_000 });
+  const { core, api } = apiOf(user);
+  try {
+    await expect
+      .poll(
+        async () => {
+          const { messages: kept } = await api.chats.history(
+            chatId,
+            Number.MAX_SAFE_INTEGER
+          );
+          return kept.filter(
+            (each) => each.role === "assistant" && each.end === "failed"
+          ).length;
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(2);
+  } finally {
+    core[Symbol.dispose]();
+  }
   await expect(
     messages.getByRole("article", { name: "You" }).filter({ hasText: question })
   ).toHaveCount(1);
-  // The first try's failure stays where it was; the new one is last.
-  await expect(messages.getByRole("alert").last()).toContainText(
+  await expect(messages.getByRole("alert")).toHaveCount(1);
+  await expect(messages.getByRole("alert")).toContainText(
     "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
     { timeout: 30_000 }
   );

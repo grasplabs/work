@@ -88,11 +88,6 @@ export const channels = sqliteTable("channels", {
     .notNull()
     .references(() => releases.id),
   updatedAt: timestamp("updated_at").notNull(),
-  /**
-   * Nothing reads or writes it: a channel's halted rollout says why
-   * nothing new deploys on it.
-   */
-  stoppedBy: text("stopped_by"),
 });
 
 /**
@@ -139,11 +134,8 @@ export const rollouts = sqliteTable(
     startedAt: timestamp("started_at").notNull(),
     /** When it was done or superseded; null while it runs or is halted. */
     endedAt: timestamp("ended_at"),
-    /**
-     * Why it halted: `failed`, 3 failed. Null while it never halted.
-     * `own_failed` is no longer written: a later contract can drop it.
-     */
-    haltedReason: text("halted_reason", { enum: ["own_failed", "failed"] }),
+    /** Why it halted: `failed`, 3 failed. Null while it never halted. */
+    haltedReason: text("halted_reason", { enum: ["failed"] }),
     /** When staff last resumed it; null while they never did. */
     resumedAt: timestamp("resumed_at"),
     /** Organizations it took to the release. */

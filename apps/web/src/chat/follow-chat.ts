@@ -45,6 +45,8 @@ export interface ChatView {
   provenance: ChatProvenance;
   /** Why the last question stopped short; `null` once another starts. */
   stopped: string | null;
+  /** Whether the last turn ended cut off, for Continue to pick up. */
+  cutOff: boolean;
   /** Changes whenever the agent had a write held: read them again. */
   held: number;
   /** Changes whenever the agent writes an App's draft: read what it worked on again. */
@@ -93,6 +95,7 @@ export const emptyView: ChatView = {
   queued: [],
   provenance: { sources: [] },
   stopped: null,
+  cutOff: false,
   held: 0,
   worked: 0,
   checking: false,
@@ -146,6 +149,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
     stopped: update.stopped,
+    cutOff: update.cutOff,
     held: update.held,
     worked: update.worked,
     checking: update.checking ?? false,

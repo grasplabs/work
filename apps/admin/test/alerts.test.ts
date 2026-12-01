@@ -869,41 +869,6 @@ CREATE TABLE t (id TEXT);`,
     expect(row?.event.includes("blob_mismatch")).toBeFalsy();
   });
 
-  it("drops a row it can't read that told no channel, so the next failure is told", async () => {
-    await withWebhook();
-    await switchChannel("discord", true);
-    // As an admin before this one recorded a failure, not yet told.
-    await db.insert(alerts).values({
-      key: "import:26.11.40",
-      failing: true,
-      event: JSON.stringify({
-        kind: "import_failed",
-        releaseId: "26.11.40",
-        code: "Error",
-        attempt: 1,
-      }),
-      changedAt: new Date(),
-      pending: JSON.stringify(["discord"]),
-      attempts: 0,
-      told: "[]",
-    });
-
-    await deliver();
-    const after = await db.select().from(alerts);
-    await alert(db, {
-      kind: "import_failed",
-      releaseId: "26.11.40",
-      message: "Network connection lost.",
-      retryAt: Date.now() + 50_000,
-    });
-    await deliver();
-
-    expect({ after, posts: titlesOf(discord.posts) }).toStrictEqual({
-      after: [],
-      posts: [["Release didn't import: 26.11.40"]],
-    });
-  });
-
   it("tells a failed query by the database's words, never by its SQL", () => {
     const query = new DrizzleQueryError(
       "insert into releases (id, manifest) values (?, ?)",

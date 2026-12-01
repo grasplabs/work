@@ -119,6 +119,17 @@ const staff = "nick@grasp.test";
 /** The newest release, on every channel: the one promoted through them. */
 const promoted = "26.10.4";
 
+/**
+ * Each channel's rollout of `promoted`, by whoever promoted it there and
+ * when (as the audit events below say). Edge's and Beta's companies run
+ * it; Stable's is still deploying it, or, with `done`, runs it too.
+ */
+const rollouts = [
+  { channel: "edge", by: "system", startedAt: at(13), done: true },
+  { channel: "beta", by: staff, startedAt: at(13, "12:00"), done: true },
+  { channel: "stable", by: staff, startedAt: at(14), done: mode === "done" },
+] as const;
+
 const sqlString = (value: string | null): string =>
   value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
 
@@ -137,6 +148,8 @@ const statements = [
   // What the last run wrote, children first.
   `DELETE FROM audit_events WHERE id LIKE 'seed-%'`,
   `DELETE FROM client_deploys WHERE client_id IN (${companyIds})`,
+  `DELETE FROM client_deploys WHERE rollout_id LIKE 'seed-%'`,
+  `DELETE FROM rollouts WHERE id LIKE 'seed-%'`,
   `DELETE FROM client_provisions WHERE client_id IN (${companyIds})`,
   `DELETE FROM client_placements WHERE client_id IN (${companyIds})`,
   // The companies, releases and workers in place, as anything else a local
@@ -228,16 +241,32 @@ const statements = [
       ]);
     })
     .join(", ")}`,
-  `INSERT INTO channels (id, release_id, updated_at) VALUES ${[
-    "edge",
-    "beta",
-    "stable",
-  ]
-    .map((channel) => row([channel, promoted, at(14)]))
+  // Each channel's rollout of the promoted release, as its promotion
+  // started it, with the move: any live one before it superseded.
+  `UPDATE rollouts SET status = 'superseded', ended_at = ${at(13)} WHERE channel IN ('edge', 'beta', 'stable') AND status IN ('running', 'halted')`,
+  `INSERT INTO rollouts (id, channel, release_id, status, started_by, started_at, ended_at, halted_reason, resumed_at, done, failed) VALUES ${rollouts
+    .map(({ channel, by, startedAt, done }) =>
+      row([
+        `seed-rollout-${channel}`,
+        channel,
+        promoted,
+        done ? "done" : "running",
+        by,
+        startedAt,
+        done ? at(14, "09:10") : null,
+        null,
+        null,
+        done ? 1 : 0,
+        0,
+      ])
+    )
+    .join(", ")}`,
+  `INSERT INTO channels (id, release_id, updated_at) VALUES ${rollouts
+    .map(({ channel, startedAt }) => row([channel, promoted, startedAt]))
     .join(
       ", "
     )} ON CONFLICT(id) DO UPDATE SET release_id = excluded.release_id, updated_at = excluded.updated_at`,
-  `INSERT INTO client_deploys (client_id, release_id, run_id, status, error, started_at, ended_at) VALUES ${row(
+  `INSERT INTO client_deploys (client_id, release_id, run_id, status, error, started_at, ended_at, rollout_id) VALUES ${row(
     [
       "veldkamp",
       promoted,
@@ -246,6 +275,7 @@ const statements = [
       null,
       at(14, "09:00"),
       mode === "running" ? null : at(14, "09:10"),
+      "seed-rollout-stable",
     ]
   )}`,
   `INSERT INTO audit_events (id, at, actor, action, client_id, target, detail) VALUES ${[
