@@ -804,7 +804,7 @@ describe("the inbox", () => {
     expect({
       tried: page.tried,
       open: beside()?.question,
-      reason: panelText().includes("That question is closed already."),
+      reason: panelText().includes("This question is already closed."),
       sendFailed: panelText().includes("Could not send"),
       alerts: document.querySelectorAll("aside [role='alert']").length,
       open_: buttonOf("Open") === undefined,

@@ -1422,9 +1422,7 @@ describe(SourcesPage, () => {
     expect({
       whileHeld,
       refused: [
-        refusedText.includes(
-          "This file's text is too long for the Brain to keep."
-        ),
+        refusedText.includes("This file's text is too long to keep."),
         refusedText.includes("Core's own words"),
       ],
       sameOnRetry: uploadIds[0] === uploadIds[1],
@@ -1636,7 +1634,7 @@ describe(SourcesPage, () => {
       sent: [uploadIds.length, versionIds.length],
       calls: calls.filter((call) => call.startsWith("upload")),
       said: [refusedText, panel()].map((text) =>
-        text.includes("This file is over the upload limit of 10 MB.")
+        text.includes("This file is larger than 10 MB.")
       ),
     }).toStrictEqual({ sent: [0, 0], calls: [], said: [true, true] });
   });

@@ -545,7 +545,7 @@ describe("a connector made from a URL", slow, () => {
     );
     expect(asked).toBe(
       returnedText(
-        "This connection isn't active: it needs to be connected again."
+        "This connection stopped working and needs to be connected again."
       )
     );
   });
@@ -592,7 +592,7 @@ describe("a connector made from a URL", slow, () => {
       offered: "true",
       markedAsItsTools: true,
       asked: returnedText(
-        "This connection isn't active: it needs to be connected again."
+        "This connection stopped working and needs to be connected again."
       ),
     });
   });
@@ -747,7 +747,7 @@ const failedListing = async (
 const nearlyMiBOfBlanks = " ".repeat(1024 * 1024 - 4096);
 
 /** The lead before what a server said, then one JSON string of it. */
-const lead = "The action reported an error. Its server said: ";
+const lead = "The service returned an error. Its server said: ";
 
 /**
  * Whether `text`, a result the model read or the words a card shows, says

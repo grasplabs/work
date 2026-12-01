@@ -8,11 +8,17 @@ import { defineErrorFamily } from "./errors.ts";
  */
 export const brainExportErrors = defineErrorFamily({
   "brain.export_refused":
-    "The Brain can't start an export now: it is restoring one. Try again once the restore is done.",
+    "The Brain is being restored from an export. Try again once that's finished.",
+  /** It couldn't install Grasp's own skills before the restore. */
   "brain.restore_unprepared":
-    "The Brain couldn't install Grasp's own skills before the restore, so it didn't start it: try again shortly.",
+    "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes.",
+  /** It adds nothing until the restore is done. */
   "brain.restoring":
-    "The Brain is restoring an export and adds nothing until it is done: add it again shortly.",
+    "The Brain is being restored and can't take anything new right now. Try again in a few minutes.",
+  /**
+   * It restores a whole export of this deployment's company only into a
+   * Brain that holds nothing, one at a time.
+   */
   "brain.restore_refused":
-    "The Brain can't restore that export now: it restores a whole export of this deployment's company only into a Brain that holds nothing, one at a time.",
+    "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way.",
 });

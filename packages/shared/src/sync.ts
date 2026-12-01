@@ -319,21 +319,27 @@ export const pickSyncPlacesSchema = z.strictObject({
 export type PickSyncPlaces = z.input<typeof pickSyncPlacesSchema>;
 export const syncErrors = defineErrorFamily({
   "sync.invalid": "That isn't a valid request for a page of a sync.",
+  /** No such connection, or its connector has no such sync. */
   "sync.not_found":
-    "There's no such connection, or its connector has no such sync.",
-  "sync.inactive": "This connection needs reconnecting before it can sync.",
+    "This connection no longer exists, or can no longer be read this way.",
+  "sync.inactive":
+    "This connection stopped working and needs to be connected again.",
+  /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
-    "That place isn't the connection's own account or a place picked on it.",
+    "This isn't one of the places chosen for this connection.",
   "sync.picks_changed":
-    "The places picked were changed in the meantime: look at them again.",
+    "Someone else changed the chosen places. Look at them again.",
   "sync.unacknowledged":
-    "Confirm who will read everything in the places you pick before saving them.",
+    "Confirm who will be able to read everything in these places before you save.",
   "sync.not_shared":
-    "Places are picked only on a connection shared with the company.",
+    "You can choose places only on a connection shared with the company.",
   "sync.restart":
     "The source no longer knows that cursor: list it again from the start.",
-  "sync.throttled": "The provider is throttling reads: try again later.",
-  "sync.provider_failed": "The provider didn't answer the read.",
+  /** The provider is throttling reads; a sync run waits and reads again. */
+  "sync.throttled":
+    "The service is limiting how often Grasp can read it, so it couldn't be read just now.",
+  "sync.provider_failed":
+    "The service didn't respond, so it couldn't be read just now.",
 });
 
 /**

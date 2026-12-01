@@ -389,11 +389,11 @@ export interface BrainMemoriesApi {
 /** What core answers a correction it can't take as it is. */
 export const brainMemoryErrors = defineErrorFamily({
   "brain.correction_reused":
-    "This correction was saved before with other words. Start it again.",
+    "This correction was already saved in a different form. Make the correction again.",
   "brain.audience_not_yours":
-    "You can share only with a team of yours, or with everyone, of three people or more.",
+    "You can share only with a team you're in, or with everyone, and with at least three people.",
   "brain.share_reused":
-    "This was shared before with other readers. Start it again.",
+    "This was already shared with different people. Share it again.",
   "brain.share_taken_back":
-    "This share was taken back or replaced since. Start it again to share it.",
+    "This share was withdrawn or replaced. Share it again if you still want to.",
 });

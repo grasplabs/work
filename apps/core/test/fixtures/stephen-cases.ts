@@ -440,9 +440,9 @@ const followUps = ({ suite }: StephenContext): StephenCall =>
         },
       };
 /** What a turn hears of a connection it may not use. */
-const noSuchConnection = "There's no such connection.";
+const noSuchConnection = "This connection no longer exists.";
 /** What a turn hears when the app refused a call. */
-const actionFailed = "The action reported an error.";
+const actionFailed = "The service returned an error.";
 
 /**
  * Reading a table in finance's drive, on Microsoft 365 `workbook`, on

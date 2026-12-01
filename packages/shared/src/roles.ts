@@ -38,7 +38,7 @@ export const canBuild = (role: string): boolean =>
 
 /** Why a call was refused for the caller's role. */
 export const roleErrors = defineErrorFamily({
-  "role.forbidden": "Your role doesn't allow that.",
+  "role.forbidden": "You don't have permission to do this.",
 });
 
 /** Refuses anyone but an admin, with `role.forbidden`. */

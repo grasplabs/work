@@ -722,7 +722,7 @@ export const permissionErrors = defineErrorFamily({
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
   "permission.person_inactive":
-    "The person this acts for no longer has access to this deployment.",
+    "The person this runs for no longer has access to Grasp.",
   "permission.invalid": "That isn't a valid permission request.",
   "permission.not_found": "This request no longer exists. Reload the page.",
   "permission.not_requested": "Someone already answered this request.",

@@ -3062,63 +3062,93 @@ export interface ConnectApi
 export const connectionErrors = defineErrorFamily({
   "connection.invalid": "That isn't a valid connection request.",
   "connection.audience_changed":
-    "Who may use this connection was changed in the meantime. Look at it again before you change it.",
+    "Someone else changed who can use this connection. Reload the page, then make your change.",
   "connection.brain_erasing":
-    "What the Brain kept from this connection is still being erased. Choose who may use it once that is done.",
+    "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
+  /**
+   * This deployment can't connect it now: no sign-in, client, vault or
+   * Composio key set up for it, a tenant it doesn't serve, Composio's
+   * catalog not listed, or a login its service didn't answer.
+   */
   "connection.provider_unavailable":
-    "Connecting this provider isn't set up for this deployment.",
+    "This service can't be connected right now. If it keeps happening, contact Grasp support.",
+  /**
+   * The flow expired, was already used, was started by someone else, or
+   * was dropped as its person's erasure began.
+   */
   "connection.flow_invalid":
-    "This connection attempt has expired, was already used, or was started by someone else. Start again.",
+    "This connection attempt can't be finished. Try connecting again.",
+  /**
+   * The provider or Composio didn't complete the connection or change: the
+   * person cancelled, the exchange failed, no refresh token came, or a key
+   * login was turned away.
+   */
   "connection.provider_refused":
-    "The provider didn't complete the connection. Start again.",
+    "The service didn't accept this, so nothing changed. Try again.",
+  /** Composio refused connect's own key (401 or 403): trying again won't help. */
   "connection.provider_forbidden":
-    "Grasp's connection service isn't allowed to finish this at the provider. Tell Grasp; trying again won't help.",
+    "The service refused Grasp's access, so nothing changed. Contact Grasp support.",
   "connection.provider_pending":
-    "The provider was still finishing the connection, so nothing was connected yet. Start again in a minute.",
+    "The service is still finishing the connection. Try connecting again in a minute.",
   "connection.provider_not_answering":
-    "The provider isn't answering just now, so nothing was connected. Try again in a minute.",
+    "The service isn't responding, so nothing was connected. Try again in a minute.",
   "connection.wrong_account":
-    "That account isn't in your organization. Connect an account of your organization.",
+    "This account isn't from your company. Connect your work account.",
   "connection.refresh_failed":
-    "The provider didn't renew this connection's access. Try again shortly.",
+    "The service didn't renew Grasp's access. Try again in a few minutes.",
+  /** The directory stays connected as it was. */
   "connection.directory_unreadable":
-    "That account can't read your directory, so the directory stays connected as it was. Connect it again with an account that administers your directory.",
+    "This account can't read your company directory, so nothing changed. Connect it again with an admin account.",
   "connection.directory_unchecked":
-    "Grasp couldn't check that this account can read your directory just now, so the directory stays connected as it was. Try again in a moment.",
+    "Grasp couldn't check this account just now, so nothing changed. Try again in a moment.",
   "connection.already_connected":
     "That account is already connected here. Disconnect it first to connect it again.",
   "connection.not_own_account":
-    "A personal connection must be to your own account, the one you sign in with.",
+    "Connect your own account: the one you sign in to Grasp with.",
   "connection.staff_not_allowed":
     "Grasp staff can't connect accounts in a client's deployment.",
   "connection.not_offered":
-    "Your organization doesn't offer this connection. An admin can offer it.",
+    "Your company doesn't offer this connection. An admin can offer it.",
+  /**
+   * The access granted wasn't exactly what the connection asks for, no
+   * more and no less; an administrator of the Microsoft or Google account
+   * may have to grant it.
+   */
   "connection.scopes_refused":
-    "The access granted wasn't exactly what this connection asks for, so it wasn't kept. An administrator of your organization's Microsoft or Google account has to grant everything it asks for, and nothing more; then connect it again.",
+    "The access given didn't match what Grasp asked for, so nothing was connected. Connect again and approve everything it asks for.",
+  /** It signs in only with an app of its own, which nobody registered for Grasp yet. */
   "connection.own_auth_required":
-    "This app signs in only with an app of its own, which nobody registered for Grasp yet.",
+    "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
-    "The app didn't accept that key. Check it and what you typed with it, then try again.",
+    "The service didn't accept these details. Check them and try again.",
   "connection.erase_pending":
-    "Their connections aren't all revoked at their providers yet. Erasing them goes on once they are.",
+    "Some of their connections are still being disconnected, so their data can't be erased yet. Try again later.",
+  /** It must be an https origin whose name leads only to public internet addresses. */
   "connection.http_origin_refused":
-    "That origin can't be approved: it must be an https origin whose name leads only to public internet addresses.",
+    "This web address can't be used. Use a public address that starts with https://.",
   "connection.tools_changed":
-    "Someone changed this connection's tools at the same time. Look at them again and make your change once more.",
+    "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
   "connection.no_tools":
-    "None of the tools chosen is one Grasp runs, so nothing was changed. Allow at least one other tool.",
+    "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
+  /**
+   * Its address must be an https URL with a name, not an IP address, that
+   * leads only to public internet addresses.
+   */
   "connection.server_refused":
-    "That server can't be added: its address must be an https URL with a name, not an IP address, that leads only to public internet addresses.",
+    "This address can't be added. Use a public web address that starts with https://, not an IP address.",
+  /**
+   * Its sign-in doesn't follow MCP's authorization (protected-resource and
+   * authorization-server metadata, PKCE with S256).
+   */
   "connection.sign_in_unsupported":
-    "That server's sign-in doesn't follow MCP's authorization (protected-resource and authorization-server metadata, PKCE with S256), so Grasp can't connect to it safely.",
+    "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
-  "connection.connector_exists":
-    "A connector for that server was already added.",
+  "connection.connector_exists": "This server was already added.",
   "connection.company_network_unavailable":
-    "This deployment can't reach your company's network, so nothing can be connected through it yet.",
+    "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   "connection.connector_built_in":
-    "A connector built into Grasp serves that server: connect it from the catalog.",
+    "Grasp already has a connector for this server. Connect it from Connectors.",
 });
 
 /** Which App's held actions of which binding to drop. */
@@ -3312,9 +3342,9 @@ export interface ConnectorContract {
 export const connectErrors = defineErrorFamily({
   "connect.invalid":
     "That isn't a valid call: an action name, JSON input and options.",
-  "connect.connection_not_found": "There's no such connection.",
+  "connect.connection_not_found": "This connection no longer exists.",
   "connect.connection_inactive":
-    "This connection isn't active: it needs to be connected again.",
+    "This connection stopped working and needs to be connected again.",
   "connect.not_owner":
     "This is someone's personal connection: only calls for its owner can use it.",
   "connect.action_not_found": "This connection has no such action.",
@@ -3341,50 +3371,91 @@ export const connectErrors = defineErrorFamily({
     "A call with this idempotency key was interrupted after it was sent, and the person it acted for said it took effect: it won't be sent again, and what it returned isn't known.",
   "connect.resolved_not_done":
     "A call with this idempotency key was interrupted after it was sent, and the person it acted for said it didn't take effect: it may be sent once more, with the same input.",
+  /**
+   * What the call sent is no longer kept, so nobody can read what saying
+   * it didn't happen would let go out again: only that it happened can be
+   * said.
+   */
   "connect.outcome_not_kept":
-    "What this call sent is no longer kept, so nobody can read what saying it didn't happen would let go out again: only that it happened can be said.",
+    "What was sent is no longer kept, so you can only confirm that it happened.",
+  /** It was resolved or recovered, or it isn't the caller's. */
   "connect.outcome_not_found":
-    "There's no call of unknown outcome like that for you to resolve: it was resolved or recovered, or it isn't yours.",
-  "connect.action_failed": "The action reported an error.",
+    "This no longer needs your answer: it was already sorted out.",
+  "connect.action_failed": "The service returned an error.",
+  /** It was confirmed or declined, or it isn't the caller's. */
   "connect.pending_not_found":
-    "There's no such action waiting for you: it was confirmed or declined, or it isn't yours.",
+    "This is no longer waiting for you: it was already confirmed or declined.",
+  /** It waited past the end of the day it was asked on. */
   "connect.pending_expired":
-    "This action waited past the end of the day it was asked on, so it ended and nothing was done. Ask again.",
+    "This action expired at the end of the day, so nothing was done. Ask for it again.",
   "connect.pending_changed":
-    "This isn't the action you were shown, so nothing was done. Look at it again.",
+    "This action changed since you saw it, so nothing was done. Look at it again.",
+  /** A file it attaches was deleted, or isn't the same. */
   "connect.files_changed":
-    "The files this action attaches aren't the ones you were shown (a file was deleted, or isn't the same), so nothing was done.",
-  "connect.declined":
-    "The person this action acts for declined it, or it was dropped when its connection or person went, so it won't run.",
+    "The attached files changed since you saw them, so nothing was done. Look at it again.",
+  /**
+   * The person it acts for declined it, or it was dropped when its
+   * connection or person went.
+   */
+  "connect.declined": "This action was declined or dropped, so it won't run.",
   "connect.connection_changed":
-    "This connection now reaches another account than when the action was asked for, so it wasn't run.",
+    "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again.",
+  /** Its server didn't take the call, or no longer serves the connection. */
   "connect.server_unavailable":
-    "The connection's server didn't take the call, so nothing was done.",
+    "The service couldn't take this, so nothing was done. Try again later.",
+  /** Its details name the wait, `retryAfterSeconds`: up to an hour. */
   "connect.rate_limited":
-    "The outside system asked Grasp to slow down on this connection, so nothing was sent. Try again after `retryAfterSeconds`.",
-  "connect.catalog_entry_not_found": "There's no such entry in the catalog.",
+    "The service is limiting how often Grasp can use it, so nothing was sent. Try again later.",
+  "connect.catalog_entry_not_found": "This connector isn't available.",
+  /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":
-    "Composio's toolkits can't be listed right now. Try again shortly.",
+    "Some connectors can't be loaded right now. Try again in a few minutes.",
+  /**
+   * The class of action is off for the person it acts for. An admin turns
+   * it on under Agents, on the company's first agent's Access, under What
+   * he may do: for Microsoft 365, Google Workspace, shared mailboxes and
+   * apps added by their URL, a change of the company's things is Change
+   * the company's, a message to other people is Reach others, and reading
+   * the company's mailboxes, calendars and files is Read the company's; a
+   * turn nobody was there for never sends a message to other people
+   * through them.
+   */
   "connect.class_off":
-    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, under Agents, on the company's first agent's Access part, under What he may do. There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
+    "Your company hasn't allowed this kind of action for you, so it wasn't done. Admins decide what's allowed on the company's first agent's page, under Access.",
+  /**
+   * A tool of an app its admin didn't allow, or set to Never (each tool's
+   * Never, Read or Write, on the app's page under Connectors), or one
+   * Grasp doesn't know.
+   */
   "connect.class_unknown":
-    "It isn't known what kind of action this is, so it wasn't done: a tool of an app its admin didn't allow, or set to Never (each tool's Never, Read or Write, on the app's page in Grasp under Connectors), or one Grasp doesn't know.",
+    "Grasp can't tell what kind of action this is, so it wasn't done. Admins choose which actions Grasp may use on the service's page under Connectors.",
+  /** The app now describes it as another kind than when it was checked. */
   "connect.class_changed":
-    "The app now describes this action as another kind than when it was checked, so it wasn't done. Try again.",
+    "This action changed since Grasp checked it, so it wasn't done. Try again.",
   "connect.tool_blocked":
-    "An admin blocked this tool of the app, so it wasn't done.",
+    "An admin has blocked this action, so it wasn't done.",
+  /** Whatever is allowed. */
   "connect.never":
-    "Grasp never deletes, shares, forwards, sets rules or settings, or pays, whatever is allowed, so it wasn't done.",
+    "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",
+  /**
+   * The company hasn't pointed Grasp at this app for the person. An admin
+   * chooses whose chats read in it on the app's page under Connectors, in
+   * its Access card.
+   */
   "connect.app_not_pointed":
-    "Your company hasn't pointed Grasp at this app for you, so it wasn't read. An admin chooses whose chats read in it in Grasp, on the app's page under Connectors, in its Access card.",
+    "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors.",
   "connect.app_reads_limited":
-    "An admin limited whose chats Grasp reads in this app for, and you aren't among them, so it wasn't read. Only an admin can change that.",
+    "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read.",
   "connect.resource_not_pointed":
-    "Your company pointed Grasp at other parts of this app for you, not this one, so it wasn't read.",
+    "You have access to other parts of this service, not this one, so nothing was read.",
+  /**
+   * Its method, path or headers, or where it was redirected, aren't what
+   * an admin approved.
+   */
   "connect.http_refused":
-    "That request isn't one this connection allows: its method, path or headers, or where it was redirected, aren't what an admin approved, so nothing was changed.",
+    "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do.",
   "connect.mailbox_not_pointed":
-    "This mailbox isn't yours, and your company hasn't pointed Grasp at it for you, so nothing was done in it. An admin can.",
+    "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.",
 });
 
 /**

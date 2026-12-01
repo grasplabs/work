@@ -61,7 +61,7 @@ export const NoteActions = ({
         i18n.locale
       );
     } catch {
-      toast.error(t`The export didn't work. Try again.`);
+      toast.error(t`This couldn't be exported. Try again.`);
     }
   };
   const actions: DropdownMenuMoreItem[] = [

@@ -549,9 +549,12 @@ export const brainGapAnswerSchema = z
 
 /** Why a gap couldn't be asked about, answered or closed. */
 export const brainGapErrors = defineErrorFamily({
-  "brain.gap_not_found": "The brain has no such question.",
-  "brain.gap_closed": "That question is closed already.",
-  "brain.gap_invalid": "That isn't an answer the brain takes.",
+  "brain.gap_not_found": "This question is no longer open. Reload the page.",
+  "brain.gap_closed": "This question is already closed.",
+  /** The answer is empty, or longer than `brainGapTextMaxLength`. */
+  "brain.gap_invalid":
+    "This answer can't be saved. Check that it isn't empty or too long.",
+  /** Nobody who can sign in holds the question's role on the staff list. */
   "brain.gap_no_owner":
-    "Nobody who can sign in holds that question's role on the staff list, so there is no one to ask yet.",
+    "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to the role on the staff list first.",
 });

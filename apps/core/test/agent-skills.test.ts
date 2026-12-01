@@ -154,7 +154,7 @@ describe("a chat's skills", setUpTime, () => {
       texts: false,
     });
     expect(returnedOf(results[2]?.text)).toBe(
-      "There's no such skill, or not at that version."
+      "This skill or version no longer exists."
     );
   });
 });

@@ -159,8 +159,8 @@ export const failureText = (error: unknown): string =>
 
 /** Why core refused a request before it reached any feature. */
 export const requestErrors = defineErrorFamily({
-  "request.forbidden": "Forbidden.",
-  "request.not_found": "Not found.",
+  "request.forbidden": "You don't have access to this.",
+  "request.not_found": "This page or item doesn't exist.",
   "request.upgrade_required":
     "This endpoint only accepts WebSocket connections.",
   "request.rate_limited": "Too many requests. Try again in a minute.",
@@ -176,7 +176,7 @@ export const requestErrors = defineErrorFamily({
 /** Why a call needs a person to sign in (again). */
 export const authErrors = defineErrorFamily({
   "auth.principal_changed":
-    "Someone else signed in on this browser since this page was opened.",
+    "Someone else signed in on this browser. Reload the page to continue as them.",
   "auth.unauthenticated": "Sign in to continue.",
 });
 

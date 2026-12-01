@@ -42,8 +42,8 @@ const RemovedInput = ({
   if (withheld === "revoked") {
     return (
       <Trans>
-        What was sent is withheld: the run that sent it may no longer read what
-        it read.
+        What was sent can&apos;t be shown, because the run no longer has access
+        to what it used.
       </Trans>
     );
   }

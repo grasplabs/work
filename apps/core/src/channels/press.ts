@@ -277,10 +277,42 @@ const unrunAs = (error: unknown): "expired" | "changedSince" | undefined => {
     return "expired";
   }
   return code === "connect.pending_changed" ||
+    code === "connect.files_changed" ||
+    code === "connect.connection_changed" ||
     agentErrors.codeOf(error) === "agent.held_call_not_found"
     ? "changedSince"
     : undefined;
 };
+
+/**
+ * The line for a confirmed write that failed for a cause it can name, by
+ * its code; any other failure says only that one change didn't work
+ * (`stopped`).
+ */
+const stopReasons: Readonly<Record<string, PressLine>> = {
+  "connect.action_failed": "stoppedRefused",
+  "connect.server_unavailable": "stoppedUnavailable",
+  "connect.connection_inactive": "stoppedConnection",
+  "connect.connection_not_found": "stoppedConnection",
+  "connect.class_off": "stoppedNotAllowed",
+  "connect.class_unknown": "stoppedNotAllowed",
+  "connect.tool_blocked": "stoppedNotAllowed",
+  "connect.never": "stoppedNotAllowed",
+  "connect.app_not_pointed": "stoppedNotAllowed",
+  "connect.app_reads_limited": "stoppedNotAllowed",
+  "connect.resource_not_pointed": "stoppedNotAllowed",
+  "connect.mailbox_not_pointed": "stoppedNotAllowed",
+  "connect.http_refused": "stoppedNotAllowed",
+  "permission.denied": "stoppedNotAllowed",
+  "permission.person_inactive": "stoppedNotAllowed",
+  "agent.held_call_failed": "stoppedApp",
+};
+
+/** `stopReasons`' line for `error`, or `stopped`. */
+const stopLineOf = (error: unknown): PressLine =>
+  isExpectedError(error) && Object.hasOwn(stopReasons, error.code)
+    ? (stopReasons[error.code] ?? "stopped")
+    : "stopped";
 
 /**
  * How confirmed write `write` that failed ended, as its card shows it. A
@@ -318,7 +350,7 @@ const failedAs = (
   if (unrun !== undefined) {
     return { state: "skipped", outcome: ranBefore ? "stopped" : unrun };
   }
-  return { state: "failed", outcome: "stopped" };
+  return { state: "failed", outcome: stopLineOf(error) };
 };
 
 /** Confirms, or with `confirm` false declines, one write of the card, as `identity`, `via` `platform`. */

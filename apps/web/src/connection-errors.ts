@@ -4,6 +4,8 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { codeText } from "./error-words.ts";
+
 /** One family of coded errors, as `defineErrorFamily` makes it. */
 interface Family<Code extends string> {
   codeOf: (error: unknown) => Code | undefined;
@@ -19,17 +21,22 @@ const messageIn = <Code extends string>(
   return known === undefined ? undefined : family.create(known).message;
 };
 
-// The known codes' messages are core's, in English; the fallback is the page's.
-const fallback = msg`Connecting didn't work. Try again, or ask an admin.`;
+// Any other code: core's callback sends `internal.unexpected` when finishing
+// failed on Grasp's side (connections.ts `errorCodeOf`).
+const fallback = msg`The connection didn't finish because of a problem on Grasp's side. Try connecting again.`;
 
 /**
  * What a flow that didn't finish says, by the code core's callback sends
- * back in `?connectionError=`. Anyone can put anything in a link, so the
- * page shows only a known code's own message, never the value itself.
+ * back in `?connectionError=`: the page's words for it (error-words.ts),
+ * or core's message for a known code the page has none for. Anyone can put
+ * anything in a link, so the page never shows the value itself.
  */
 export const connectionErrorMessage = (code: string): string =>
-  messageIn(connectionErrors, code) ??
-  messageIn(connectErrors, code) ??
-  messageIn(roleErrors, code) ??
-  messageIn(authErrors, code) ??
-  i18n._(fallback);
+  codeText(
+    code,
+    messageIn(connectionErrors, code) ??
+      messageIn(connectErrors, code) ??
+      messageIn(roleErrors, code) ??
+      messageIn(authErrors, code) ??
+      i18n._(fallback)
+  );

@@ -587,7 +587,7 @@ export const interviewErrors = defineErrorFamily({
   "interview.sign_in": "Sign in with your work account to open your interview.",
   "interview.deleted":
     "You deleted this interview. Start again to talk with Stephen.",
-  "interview.limited": "That was a lot at once. Wait a minute, then go on.",
+  "interview.limited": "You're going a bit fast. Wait a minute, then continue.",
   "interview.invalid": "That isn't something an interview takes.",
   "interview.not_participating":
     "Read what this interview is for and agree to take part first.",

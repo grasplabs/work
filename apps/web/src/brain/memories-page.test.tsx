@@ -507,8 +507,8 @@ describe(MemoriesPage, () => {
     });
   });
 
-  it("says why core refused", async () => {
-    await shown("Not signed in");
-    expect(document.body.textContent).toContain("Not signed in");
+  it("says why core refused, in the page's words for its code", async () => {
+    await shown("Core's own words");
+    expect(document.body.textContent).toContain("Sign in to continue.");
   });
 });

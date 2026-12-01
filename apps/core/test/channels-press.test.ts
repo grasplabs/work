@@ -401,6 +401,20 @@ describe("a press that mustn't run anything", setUpTime, () => {
     );
   });
 
+  it("says why a confirmed write failed when it can: its connection stopped working since the card showed it", async () => {
+    const turn = await heldTurn(idp);
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(turn.mail.id)
+      .run();
+    await post(pressOn(turn.person.teams, turn));
+    const edits = await editsOf(turn);
+    expect({
+      mail: await mailOf(turn.mail),
+      said: edits.at(-1)?.includes(inJson(say("stoppedConnection", "en"))),
+    }).toStrictEqual({ mail: { calls: 0, to: [] }, said: true });
+  });
+
   it("[GRA-700 P?] when the first write ends badly, nothing after it runs, and the card says how", async () => {
     const turn = await heldTurn(idp, ["invalid"]);
     await post(pressOn(turn.person.teams, turn));
