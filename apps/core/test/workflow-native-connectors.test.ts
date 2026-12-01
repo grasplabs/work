@@ -704,9 +704,9 @@ describe("a workflow binding a native connector's operation", () => {
       `native-${unique()}`
     );
     const testRun = await testRunOf(builder, workflow.id, definitionOf(key));
+    // The read's answer as the tool returns it: Graph's attachment, its
+    // content read as text, with nothing else (no mailbox or message).
     const answer = {
-      mailbox,
-      messageId: "m1",
       id: "a1",
       name: "notes.txt",
       contentType: "text/plain",
