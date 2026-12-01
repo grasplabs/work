@@ -244,22 +244,25 @@ export const connections = sqliteTable(
 );
 
 /**
- * A connector's version (GRA-2325): its source, the one ES module built
- * from it (the compiler's `connector` target), and the manifest connect
- * read by loading that module in an isolate of its own, never one it was
- * handed. `id` names the build as `nativeRelease` names a release's:
- * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
+ * A connector's version (GRA-2325): its source, the one ES module core
+ * built from it (the compiler's `connector` target), and the manifest
+ * connect read by loading that module in an isolate of its own, never one
+ * it was handed. `id` names the build as `nativeRelease` names a
+ * release's: `name+<hash>`, the hash the first 16 hex digits of its code's
+ * SHA-256.
  *
  * A connector made from a URL has one version, which the platform
  * generated (`provenance`): its source is exactly `mcpConnectorSource` of
  * its manifest's own fields, which connect checks as it writes the row
  * (src/mcp-connectors.ts `addConnector`), so no source a person or an
- * agent wrote is ever kept or run here until GRA-1378 approves one.
+ * agent wrote is ever kept here until GRA-1378 approves one.
  *
- * Its `code` is not tied to its `source`: connect takes it as core built
- * it, and runs it only to read its manifest, which must be the one the
- * source makes. Before GRA-1378 runs it for anything else, it must be
- * built again from the source, or checked against it.
+ * What connect checks is the source and the manifest it read from the
+ * code. It does not check that the code was built from the source: it
+ * takes the code as core sent it, and loads it only to read its manifest,
+ * in an isolate that reaches nothing. Anything that later runs stored
+ * code (GRA-1378) must first build it again from its source, or check it
+ * against it.
  */
 export const connectorVersions = sqliteTable(
   "connector_versions",

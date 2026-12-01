@@ -723,6 +723,19 @@ describe("a connector's server", () => {
   });
 });
 
+/**
+ * A connector's code as a person could write it by hand, not built from
+ * its source: an MCP server that answers its handshake, and everything
+ * else (its manifest) with `answer`, an expression of `body`, the request.
+ */
+const handWritten = (answer: string): string =>
+  `export default { fetch: async (request) => {
+  const body = await request.json();
+  if (body.id === undefined) return new Response(null, { status: 202 });
+  if (body.method === "initialize") return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: body.params.protocolVersion, capabilities: {}, serverInfo: { name: "by-hand", version: "1" } } });
+  return ${answer};
+} };`;
+
 /** A JSON column's value. */
 const parsed = (text: unknown): unknown => JSON.parse(String(text));
 
@@ -853,7 +866,7 @@ describe("a connector made from a URL, as core sends it", () => {
     });
   });
 
-  it("is kept only while the manifest its code makes is a connector made from a URL's alone: no tools or hosts of its own beside its server", async () => {
+  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools or hosts of its own is not", async () => {
     const asked = generatedConnector(admin(), {
       name: "Linear",
       url: linear.url,
@@ -867,7 +880,9 @@ describe("a connector made from a URL, as core sends it", () => {
     // hand-written code could: its source is still the generated one.
     const answering = (more: Record<string, unknown>) => ({
       ...asked,
-      code: `export default { fetch: async (request) => { const { id } = await request.json(); return Response.json({ jsonrpc: "2.0", id, result: ${JSON.stringify(isRecord(made) ? { ...made, ...more } : {})} }); } };`,
+      code: handWritten(
+        `Response.json({ jsonrpc: "2.0", id: body.id, result: ${JSON.stringify(isRecord(made) ? { ...made, ...more } : {})} })`
+      ),
     });
     const refused = {
       tool: await outcome(
@@ -881,10 +896,36 @@ describe("a connector made from a URL, as core sends it", () => {
         exports.default.addConnector(answering({ hosts: ["api.linear.app"] }))
       ),
     };
+    // Kept, though not built from its source: connect loads stored code
+    // only to read its manifest, in an isolate that reaches nothing, and
+    // whatever runs it later must check it against its source first.
     const { id } = await exports.default.addConnector(answering({}));
     expect({ refused, added: id }).toStrictEqual({
       refused: { tool: "connection.invalid", host: "connection.invalid" },
       added: asked.id,
     });
+  });
+
+  it("is refused when its code answers its manifest with more than connect reads, once it read that much", async () => {
+    const asked = generatedConnector(admin(), {
+      name: "Linear",
+      url: linear.url,
+      auth: { kind: "oauth" },
+    });
+    // An answer that never ends: a megabyte of blanks after another.
+    const endless = {
+      ...asked,
+      code: handWritten(
+        `new Response(new ReadableStream({ pull: (controller) => { controller.enqueue(new Uint8Array(1024 * 1024).fill(32)); } }), { headers: { "content-type": "application/json" } })`
+      ),
+    };
+    expect({
+      endless: await outcome(exports.default.addConnector(endless)),
+      versions: await env.DB.prepare(
+        "SELECT count(*) AS count FROM connector_versions WHERE connector = ?"
+      )
+        .bind(asked.id)
+        .first<number>("count"),
+    }).toStrictEqual({ endless: "connection.invalid", versions: 0 });
   });
 });
