@@ -330,6 +330,17 @@ const answerOf = <Returns extends AnySchema | undefined>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return checked.value as ApiAnswer<Returns>;
   }
+  // More than a check reads (`valueLimits.steps`): a read asked for too
+  // much, which the caller fixes by asking for less. A write's answer
+  // still leaves what it did unknown.
+  if (
+    !write &&
+    checked?.issues.some(({ code }) => code === "value.too_complex") === true
+  ) {
+    throw new ToolError(`${name}'s answer is too large to read: ask for less`, {
+      code: "too_large",
+    });
+  }
   // A write the vendor took went through, and what it made can't be told.
   throw new ToolError(`${name}'s answer isn't what the connector expects`, {
     code: "failed",
@@ -338,20 +349,36 @@ const answerOf = <Returns extends AnySchema | undefined>(
 };
 
 /**
+ * How a vendor's error answers read, where they differ from the default:
+ * the code an answer names (`{ error: { code } }`, or `{ code }`), whether
+ * an answer other than a 429 is a rate limit, and the statuses it refuses
+ * a request as not valid with (400 and 422).
+ */
+export interface VendorErrors {
+  code?: (body: unknown) => string | undefined;
+  isThrottled?: (status: number, code: string | undefined) => boolean;
+  invalid?: readonly number[];
+}
+
+/**
  * The API one call of a tool may use: its `routes` on the connector's
  * `hosts` under its `base`, at the vendor called `name` in the errors a
- * caller sees.
+ * caller sees, its error answers read as `errors` says.
  */
 export const apiFor = (
   name: string,
   hosts: readonly string[],
   routes: readonly Route[],
-  base = ""
+  base = "",
+  errors: VendorErrors = {}
 ): { api: Api; wrote: () => boolean } => {
   const vendor = providerFetch({
     name,
-    errorCodeOf,
-    invalidStatuses: [400, 422],
+    errorCodeOf: errors.code ?? errorCodeOf,
+    ...(errors.isThrottled === undefined
+      ? {}
+      : { isThrottled: errors.isThrottled }),
+    invalidStatuses: errors.invalid ?? [400, 422],
   });
   let wrote = false;
   /** Whether the write's own answer says it did nothing. */

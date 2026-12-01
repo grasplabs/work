@@ -1,3 +1,5 @@
+import googleWorkspace from "@grasp-os/connector-google-workspace";
+import { toolClassOf } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
   ConnectionPerson,
@@ -527,6 +529,44 @@ describe("Google Workspace", () => {
     }).toStrictEqual({ modifying: active, reading: askedAgain });
   });
 
+  it("asks, with only a tool's own class on, every right the tool needs: no tool needs another class's", async () => {
+    const { declaration, manifest } = googleWorkspace;
+    const googleSignInDeclared = declaration.auth?.signIn;
+    const implied: Readonly<Record<string, readonly string[]>> =
+      googleSignInDeclared?.kind === "oauth2"
+        ? (googleSignInDeclared.rights?.implied ?? {})
+        : {};
+    const lacking = await Promise.all(
+      Object.entries(declaration.tools ?? {}).map(
+        async ([name, { scopes }]) => {
+          const action = manifest.actions[name];
+          const toolClass =
+            action === undefined ? "never" : toolClassOf(action);
+          const asked = await googleAskedFor(
+            toolClass === "never" ? [] : [toolClass]
+          );
+          const held = new Set(
+            (asked ?? []).flatMap((right) => [right, ...(implied[right] ?? [])])
+          );
+          return scopes
+            .filter((scope) => !held.has(scope))
+            .map((scope) => `${name} (${toolClass}) ${scope}`);
+        }
+      )
+    );
+    expect(lacking.flat()).toStrictEqual([]);
+    // So with Reach others on and Change own off, no label change goes to
+    // Google with a grant that lacks gmail.modify: its class is off.
+    expect(
+      toolClassOf(
+        manifest.actions["gmail.users.messages.modify.create"] ?? {
+          readOnly: true,
+          reach: "others",
+        }
+      )
+    ).toBe("change-own");
+  });
+
   it("asks the connections whose grant lacks a class's rights to connect again, in place, and only those", async () => {
     const anna = await connectGoogle(googleDefaultGrant);
     const ben = await connectGoogle(
@@ -575,19 +615,16 @@ describe("Google Workspace", () => {
     }).toStrictEqual({ connectionId: anna.connectionId, ...active });
   });
 
-  it("counts a connection made before grants were kept as holding what Google was asked for then", async () => {
-    // Kept before grants were: gmail.modify, reading events and Drive.
-    const { connectionId } = await connectGoogle();
-    await keptBeforeGrants(connectionId);
+  it("asks again for a connection made before grants were kept: its connector declares no old set", async () => {
+    const kept = await connectGoogle(googleDefaultGrant);
+    const unkept = await connectGoogle(googleDefaultGrant);
+    await keptBeforeGrants(unkept.connectionId);
 
-    await exports.default.requireClassRights({
-      classes: ["read-company", "change-company", "reach-others"],
-    });
-    await expect(stored(connectionId)).resolves.toStrictEqual(active);
-
-    // Putting events in the person's own calendar wasn't asked then.
-    await exports.default.requireClassRights({ classes: ["change-own"] });
-    await expect(stored(connectionId)).resolves.toStrictEqual(askedAgain);
+    await exports.default.requireClassRights({ classes: ["reach-others"] });
+    expect({
+      kept: await stored(kept.connectionId),
+      unkept: await stored(unkept.connectionId),
+    }).toStrictEqual({ kept: active, unkept: askedAgain });
   });
 });
 

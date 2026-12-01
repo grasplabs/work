@@ -10,21 +10,20 @@ export const nativeToolClasses: Readonly<
   Record<string, Readonly<Record<string, string>>>
 > = {
   "google": {
-    "calendar.create": "change-own",
-    "calendar.get": "read-company",
-    "calendar.list": "read-company",
-    "files.createDraft": "change-own",
-    "files.list": "read-company",
-    "files.read": "read-company",
-    "files.search": "read-company",
-    "mail.createDraft": "change-own",
-    "mail.get": "read-own",
-    "mail.label": "change-own",
-    "mail.labels": "read-own",
-    "mail.list": "read-own",
-    "mail.readAttachment": "read-own",
-    "mail.send": "reach-others",
-    "sheets.read": "read-company",
+    "calendar.calendars.events.create": "change-own",
+    "calendar.calendars.events.get": "read-company",
+    "calendar.calendars.events.list": "read-company",
+    "drive.files.get": "read-company",
+    "drive.files.list": "read-company",
+    "gmail.users.drafts.create": "change-own",
+    "gmail.users.labels.list": "read-own",
+    "gmail.users.messages.attachments.get": "read-own",
+    "gmail.users.messages.get": "read-own",
+    "gmail.users.messages.list": "read-own",
+    "gmail.users.messages.modify.create": "change-own",
+    "gmail.users.messages.send.create": "reach-others",
+    "spreadsheets.get": "read-company",
+    "upload.drive.files.create": "change-own",
   },
   "microsoft": {
     "calendar.create": "change-own",
@@ -82,8 +81,8 @@ export const nativeItemReads: Readonly<
   Record<string, Readonly<Record<string, string>>>
 > = {
   "google": {
-    "mail.get": "item",
-    "mail.readAttachment": "file",
+    "gmail.users.messages.attachments.get": "file",
+    "gmail.users.messages.get": "item",
   },
   "microsoft": {
     "onenote.read": "item",
@@ -92,9 +91,9 @@ export const nativeItemReads: Readonly<
 
 /**
  * Each native tool that reads, changes or sends email (its manifest's
- * `mail`), by its connector's provider, then its name: whether its
- * resource is a mailbox, and the input properties holding the addresses
- * it mails. Core holds them to the mail rules: the shared-mailbox
+ * `mail`), by its connector's provider, then its name: the input
+ * property its mailbox is in (its resource), and the input properties
+ * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -105,7 +104,7 @@ export const nativeMailTools: Readonly<
       Record<
         string,
         {
-          readonly mailbox: boolean;
+          readonly mailbox: string | null;
           readonly recipients: readonly string[];
         }
       >
@@ -113,25 +112,25 @@ export const nativeMailTools: Readonly<
   >
 > = {
   "google": {
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.label": {"mailbox":true,"recipients":[]},
-    "mail.labels": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
+    "gmail.users.drafts.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
+    "gmail.users.labels.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.attachments.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.modify.create": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.send.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
   },
   "microsoft": {
-    "mail.categorise": {"mailbox":true,"recipients":[]},
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.createReplyDraft": {"mailbox":true,"recipients":[]},
-    "mail.flag": {"mailbox":true,"recipients":[]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.move": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.thread": {"mailbox":true,"recipients":[]},
+    "mail.categorise": {"mailbox":"mailbox","recipients":[]},
+    "mail.createDraft": {"mailbox":"mailbox","recipients":["to","cc","bcc"]},
+    "mail.createReplyDraft": {"mailbox":"mailbox","recipients":[]},
+    "mail.flag": {"mailbox":"mailbox","recipients":[]},
+    "mail.get": {"mailbox":"mailbox","recipients":[]},
+    "mail.list": {"mailbox":"mailbox","recipients":[]},
+    "mail.move": {"mailbox":"mailbox","recipients":[]},
+    "mail.readAttachment": {"mailbox":"mailbox","recipients":[]},
+    "mail.send": {"mailbox":"mailbox","recipients":["to","cc","bcc"]},
+    "mail.thread": {"mailbox":"mailbox","recipients":[]},
   },
 };
 
@@ -143,4 +142,14 @@ export const nativeMailTools: Readonly<
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
   "google": ["calendar", "drive", "gmail", "shared-drives"],
   "microsoft": ["calendar", "drive", "libraries", "mail"],
+};
+
+/**
+ * The kind of tenant each native connector's sign-in is pinned to, by its
+ * provider: `guid`, an Entra tenant ID; `domain`, a hosted domain. Core
+ * gives its connections the organization's own (connections.ts
+ * `tenantOf`).
+ */
+export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {
+  "google": "domain",
 };

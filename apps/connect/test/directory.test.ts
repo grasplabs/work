@@ -212,6 +212,13 @@ const connectDirectory = async (
 const withoutTenant = ({ tenant: _none, ...account }: Account): Account =>
   account;
 
+/** What a Google sign-in's page is asked for: the domain it hints at, and how it asks. */
+const hints = (url: URL) => ({
+  hd: url.searchParams.get("hd"),
+  prompt: url.searchParams.get("prompt"),
+  accessType: url.searchParams.get("access_type"),
+});
+
 const read = async (connectionId: string, cursor: string | null = null) =>
   await exports.default.readDirectory({ connectionId, cursor });
 
@@ -431,6 +438,104 @@ describe("the directory's connection", () => {
       });
     }
   );
+
+  it("of Google for any organization is the directory's alone: Workspace's declared sign-in and the documents' stay held to the company's domain, and every flow to Google's issuer, its own client and a verified address", async () => {
+    const admin = someone("admin");
+    const other = `${guid()}.test`;
+    const open = {
+      provider: "google-directory",
+      scope: "shared",
+      tenant: anyTenant,
+    } as const;
+    const pinned = {
+      provider: "google-directory",
+      scope: "shared",
+      tenant: acmeDomain,
+    } as const;
+    const documents = {
+      provider: "google-documents",
+      scope: "shared",
+      tenant: acmeDomain,
+    } as const;
+    const elsewhere: Account = {
+      ...directoryAccount(admin, "google-directory"),
+      tenant: other,
+    };
+    const [anyUrl, pinnedUrl, suiteUrl] = await Promise.all([
+      startAs(admin, open),
+      startAs(admin, pinned),
+      startAs(admin, { provider: "google", tenant: acmeDomain }),
+    ]);
+    expect({
+      any: hints(anyUrl),
+      pinned: hints(pinnedUrl),
+      suite: hints(suiteUrl),
+      unverified: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...elsewhere, emailVerified: false },
+          open
+        )
+      ),
+      anotherClient: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...elsewhere, audience: clients.google.id },
+          open
+        )
+      ),
+      pinnedElsewhere: await outcome(
+        connectAccount(providers, admin, elsewhere, pinned)
+      ),
+      suiteAny: await outcome(
+        startAs(admin, { provider: "google", tenant: anyTenant })
+      ),
+      suiteElsewhere: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...ownAccount(admin, "google"), tenant: other },
+          { provider: "google", tenant: acmeDomain }
+        )
+      ),
+      documentsAny: await outcome(
+        startAs(admin, { ...documents, tenant: anyTenant })
+      ),
+      documentsElsewhere: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          {
+            ...ownAccount(admin, "google"),
+            tenant: other,
+            audience: clients.googleDocuments.id,
+            granted:
+              "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly",
+          },
+          documents
+        )
+      ),
+      kept: await outcome(connectAccount(providers, admin, elsewhere, open)),
+    }).toStrictEqual({
+      any: {
+        hd: null,
+        prompt: "select_account consent",
+        accessType: "offline",
+      },
+      pinned: { hd: acmeDomain, prompt: "consent", accessType: "offline" },
+      suite: { hd: acmeDomain, prompt: "consent", accessType: "offline" },
+      unverified: "connection.wrong_account",
+      anotherClient: "connection.wrong_account",
+      pinnedElsewhere: "connection.wrong_account",
+      suiteAny: "connection.provider_unavailable",
+      suiteElsewhere: "connection.wrong_account",
+      documentsAny: "connection.provider_unavailable",
+      documentsElsewhere: "connection.wrong_account",
+      kept: "ok",
+    });
+  });
 
   it("takes no connector calls, and is the only kind of connection read", async () => {
     const admin = someone("admin");

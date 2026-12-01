@@ -482,15 +482,15 @@ const requireAppClassOn = async (
 };
 
 /**
- * Each native mail tool whose resource is a mailbox (`nativeMailTools`), by
- * its provider, then its name.
+ * Each native mail tool whose resource is its mailbox (`nativeMailTools`),
+ * by its provider, then its name.
  */
 const mailboxTools: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   Object.entries(nativeMailTools).map(([provider, tools]) => [
     provider,
     new Set(
       Object.entries(tools).flatMap(([tool, { mailbox }]) =>
-        mailbox ? [tool] : []
+        mailbox === null ? [] : [tool]
       )
     ),
   ])

@@ -263,9 +263,11 @@ const entryId = "\0connector-entry";
 
 /**
  * The code still written with the old kit, Zod and the runtime, which may
- * import what it does until it moves to `sdkConnector` (GRA-2323,
- * GRA-2324, GRA-2329): every connector package that depends on the kit,
- * and the sample connectors of connect's tests written with it.
+ * import what it does until it moves to `sdkConnector` (GRA-2324,
+ * GRA-2329): every connector package that depends on the kit, the sample
+ * connectors of connect's tests written with it, and Google Workspace's
+ * native syncs, with the entry that serves them (`withNativeSyncs`), until
+ * they are declared syncs (GRA-2311).
  */
 const oldKit = [
   ...connectorPackages()
@@ -273,6 +275,14 @@ const oldKit = [
       Object.hasOwn(manifest.dependencies ?? {}, "@grasp-os/connector-kit")
     )
     .map(({ dir }) => dir),
+  ...[
+    "index.ts",
+    "calendar-sync.ts",
+    "drive-sync.ts",
+    "gmail-sync.ts",
+    "google-sync.ts",
+    "shared-drive-sync.ts",
+  ].map((file) => path.join(packages, "google-workspace/src", file)),
   ...[
     "sample-connector.ts",
     "sample-sync-connector.ts",
@@ -296,6 +306,40 @@ const ownFolderOf = (entry: string): string => {
     ? path.join(packages, name)
     : path.dirname(entry);
 };
+
+/**
+ * Refuses, while bundling one on the old kit, any import a module of the
+ * connector's own files makes but of `sdkConnector` and of its own files,
+ * unless that module is on the old kit itself: Google Workspace's declared
+ * tools are held to what the `connector` target holds a connector to
+ * while its native syncs keep it here (GRA-2311). Type-only imports never
+ * get here: the transform erased them.
+ */
+const connectorImports = (folder: string): Plugin => ({
+  name: "connector-imports",
+  // Before Vite's own resolver, which would resolve the import first.
+  enforce: "pre",
+  resolveId: (source, importer) => {
+    if (
+      importer === undefined ||
+      source.startsWith("\0") ||
+      !isWithin(folder, importer) ||
+      importer.split(path.sep).includes("node_modules") ||
+      oldKit.some((each) => isWithin(each, importer))
+    ) {
+      return null;
+    }
+    const ownFile =
+      (source.startsWith("./") || source.startsWith("../")) &&
+      isWithin(folder, path.resolve(path.dirname(importer), source));
+    if (source === sdkConnector || ownFile) {
+      return null;
+    }
+    throw new Error(
+      `${importer} imports "${source}": a connector imports ${sdkConnector} and its own files, nothing else.`
+    );
+  },
+});
 
 /**
  * The isolate's main module for a connector on the old kit: its MCP server
@@ -333,7 +377,7 @@ const oldKitBundle = async (entry: string): Promise<string> => {
       root,
       logLevel: "warn",
       mode: "production",
-      plugins: [entryModule(entry)],
+      plugins: [connectorImports(ownFolderOf(entry)), entryModule(entry)],
       resolve: { conditions: [...defaultClientConditions, isolateCondition] },
       build: {
         write: false,
@@ -414,13 +458,22 @@ export const buildConnectors = async (
         `${entry} is named or signs in as only a connector made from a URL does`
       );
     }
+    // One serving its vendor's MCP server has no tools of its own.
+    if (declaration !== undefined && declaration.mcp === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
+      await checkMirrorOf(entry, declaration);
+    }
     let code: string;
-    if (declaration !== undefined) {
-      // One serving its vendor's MCP server has no tools of its own.
-      if (declaration.mcp === undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-        await checkMirrorOf(entry, declaration);
-      }
+    if (oldKit.some((each) => isWithin(each, entry))) {
+      // Google Workspace's declared one too, whose entry serves the old
+      // kit's native syncs besides (`withNativeSyncs`) until GRA-2311.
+      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
+      code = await oldKitBundle(entry);
+    } else if (declaration === undefined) {
+      throw new Error(
+        `${entry} exports no connector made with defineConnector from ${sdkConnector}`
+      );
+    } else {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
       const built: ConnectorBuild = await builder(ownFiles(entry));
       if (!built.ok) {
@@ -429,13 +482,6 @@ export const buildConnectors = async (
         );
       }
       ({ code } = built);
-    } else if (oldKit.some((each) => isWithin(each, entry))) {
-      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      code = await oldKitBundle(entry);
-    } else {
-      throw new Error(
-        `${entry} exports no connector made with defineConnector from ${sdkConnector}`
-      );
     }
     if (connectors.some((each) => each.manifest.name === manifest.name)) {
       throw new Error(`Two connectors are named ${manifest.name}`);

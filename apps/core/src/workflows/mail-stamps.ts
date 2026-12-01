@@ -113,48 +113,52 @@ export interface StampedCall {
 }
 
 /**
- * The input properties holding the addresses a native tool that mails
- * someone mails, by its provider, then its name (its manifest's `mail`
- * `recipients`, `nativeMailTools`): the sends and drafts core stamps.
+ * A native tool that mails someone, as its manifest's `mail` and
+ * `resource` say (`nativeMailTools`): the input property naming the
+ * mailbox it sends from, and those holding the addresses it mails.
  */
-const mailSends: ReadonlyMap<
-  string,
-  ReadonlyMap<string, readonly string[]>
-> = new Map(
+interface MailSend {
+  readonly mailbox: string | null;
+  readonly recipients: readonly string[];
+}
+
+/**
+ * Each native tool that mails someone (`MailSend`), by its provider, then
+ * its name: the sends and drafts core stamps.
+ */
+const mailSends: ReadonlyMap<string, ReadonlyMap<string, MailSend>> = new Map(
   Object.entries(nativeMailTools).map(([provider, tools]) => [
     provider,
     new Map(
-      Object.entries(tools).flatMap(([tool, { recipients }]) =>
-        recipients.length > 0 ? [[tool, recipients] as const] : []
+      Object.entries(tools).flatMap(([tool, send]) =>
+        send.recipients.length > 0 ? [[tool, send] as const] : []
       )
     ),
   ])
 );
 
 /**
- * The call's connection's owner and the recipient properties of `action`
- * as its own provider declares them, if that provider is a native one
- * that mails by it; none otherwise. A name no provider mails by is
- * answered without asking connect whose the connection is.
+ * The call's connection's owner and `action` as its own provider declares
+ * it (`MailSend`), if that provider is a native one that mails by it;
+ * none otherwise. A name no provider mails by is answered without asking
+ * connect whose the connection is.
  */
 const mailingOf = async (
   env: Env,
   connectionId: string,
   action: string
-): Promise<
-  { owner: ConnectionOwner; recipients: readonly string[] } | undefined
-> => {
+): Promise<{ owner: ConnectionOwner; send: MailSend } | undefined> => {
   if (![...mailSends.values()].some((tools) => tools.has(action))) {
     return undefined;
   }
   const [owner] = await connectionOwnersOf(env, [connectionId]);
-  const recipients =
+  const send =
     owner?.source === "native"
       ? mailSends.get(owner.provider)?.get(action)
       : undefined;
-  return owner === undefined || recipients === undefined
+  return owner === undefined || send === undefined
     ? undefined
-    : { owner, recipients };
+    : { owner, send };
 };
 
 /** An address, alone. */
@@ -253,7 +257,7 @@ export const stampedMail = async (
     // Not a native tool that mails someone: it puts no stamp on mail.
     return { input };
   }
-  const addresses = mailing.recipients.flatMap((field) =>
+  const addresses = mailing.send.recipients.flatMap((field) =>
     stringsOf(input[field]).flatMap((text) => {
       const address = addressOf(text);
       return address === undefined
@@ -281,7 +285,11 @@ export const stampedMail = async (
       .get();
   let decided = await decidedOf();
   if (decided === undefined) {
-    const senders = sendersOf(mailing.owner, input.mailbox);
+    const { mailbox } = mailing.send;
+    const senders = sendersOf(
+      mailing.owner,
+      mailbox === null ? undefined : input[mailbox]
+    );
     await db
       .insert(resourceRunMailCalls)
       .values({
