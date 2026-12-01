@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { workflowDrawingLimits as drawn } from "./brain-records.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
@@ -42,12 +43,16 @@ export type DeckFuture = (typeof deckFutures)[number];
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 
+// Every list and line copied from a drawing takes as much as the drawing
+// holds (`workflowDrawingLimits`): a drawing the Brain keeps is never one
+// the deck can't.
+
 const deckStepSchema = z.strictObject({
   /** The step as drawn. */
-  text: text(600),
+  text: text(drawn.stepText),
   /** At most 26 characters, verb first: what the drawing shows under its stop. */
   short: text(40),
-  tool: z.string().max(200).nullable(),
+  tool: z.string().max(drawn.fewWords).nullable(),
   future: z.enum(deckFutures),
   /** A normal one, in minutes, as people said; null when nobody did. */
   minutes: z.number().nullable(),
@@ -73,19 +78,21 @@ const deckProcessSchema = z.strictObject({
   dropped: z.boolean(),
   /** What starts it, short. */
   trigger: z.string().max(80).nullable(),
-  steps: z.array(deckStepSchema).min(1).max(40),
+  steps: z.array(deckStepSchema).min(1).max(drawn.steps),
   exceptions: z
     .array(
       z.strictObject({
         short: text(60),
-        when: text(400),
+        when: text(drawn.shortText),
         outOfTen: z.number().nullable(),
         /** The step (from 0) it follows. */
         after: z.int(),
       })
     )
-    .max(12),
-  waits: z.array(z.strictObject({ short: text(80), text: text(600) })).max(8),
+    .max(drawn.differently),
+  waits: z
+    .array(z.strictObject({ short: text(80), text: text(drawn.shortText) }))
+    .max(drawn.waits),
   /** A private list or notebook people keep for it, short. */
   own: z.string().max(80).nullable(),
   /** Named phases over its steps, from 1, in order, covering every step once. */

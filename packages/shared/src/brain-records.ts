@@ -271,9 +271,29 @@ const gapRecordSchema = z.strictObject({
   about: ids,
 });
 
-const shortText = z.string().trim().max(300);
-const stepText = z.string().trim().min(1).max(300);
-const fewWords = z.string().trim().max(80);
+/**
+ * The most a drawing of a workflow holds (`workflowVersionRecordSchema`):
+ * what the opportunity deck draws from it takes as much
+ * (@grasp-os/shared/opportunity-deck).
+ */
+export const workflowDrawingLimits = {
+  /** Its steps. */
+  steps: 30,
+  /** Where it sits still. */
+  waits: 10,
+  /** Cases off the normal path. */
+  differently: 10,
+  /** A step's words. */
+  stepText: 300,
+  /** Any other line of it. */
+  shortText: 300,
+  /** A role or a tool. */
+  fewWords: 80,
+} as const;
+
+const shortText = z.string().trim().max(workflowDrawingLimits.shortText);
+const stepText = z.string().trim().min(1).max(workflowDrawingLimits.stepText);
+const fewWords = z.string().trim().max(workflowDrawingLimits.fewWords);
 const count = z.number().min(0).max(1_000_000);
 const outOfTen = z.number().min(0).max(10);
 
@@ -338,9 +358,9 @@ const workflowVersionRecordSchema = z.strictObject({
         documented: z.boolean(),
       })
     )
-    .max(30),
+    .max(workflowDrawingLimits.steps),
   /** Where it sits still, and for what. */
-  waits: z.array(shortText).max(10),
+  waits: z.array(shortText).max(workflowDrawingLimits.waits),
   /** Cases off the normal path: when, what is done then, how many in ten, and after which step. */
   differently: z
     .array(
@@ -348,10 +368,10 @@ const workflowVersionRecordSchema = z.strictObject({
         when: shortText,
         does: shortText,
         outOfTen: outOfTen.nullable(),
-        after: z.int().min(0).max(30),
+        after: z.int().min(0).max(workflowDrawingLimits.steps),
       })
     )
-    .max(10),
+    .max(workflowDrawingLimits.differently),
   decides: shortText,
   own: shortText,
   ai: shortText,

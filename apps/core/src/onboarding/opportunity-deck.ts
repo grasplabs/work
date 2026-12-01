@@ -137,7 +137,7 @@ const ask = async <T>(
 };
 
 /** A drawing's piece of work, with what it is sized at. */
-interface Drawn {
+export interface Drawn {
   id: string;
   title: string;
   team: string | null;
@@ -292,7 +292,7 @@ const stepsOf = (
 };
 
 /** One drawn piece of work as the deck shows it, from the model's labels where they fit. */
-const processOf = (
+export const processOf = (
   each: Drawn,
   labels: Labels | undefined,
   runLabels: ReadonlyMap<string, string>
@@ -321,19 +321,40 @@ const processOf = (
         ? null
         : cut(said(labels?.trigger, drawing.starts), 60),
     steps,
-    exceptions: drawing.differently.map((one, k) => ({
-      short: cut(
-        labelAt(labels?.exceptions, drawing.differently.length, k, one.when),
-        50
-      ),
-      when: one.when,
-      outOfTen: one.outOfTen,
-      after: Math.min(one.after, steps.length - 1),
-    })),
-    waits: drawing.waits.map((text, k) => ({
-      short: cut(labelAt(labels?.waits, drawing.waits.length, k, text), 60),
-      text,
-    })),
+    // A case or a wait the drawing left blank is none to show.
+    exceptions: drawing.differently.flatMap((one, k) =>
+      one.when.trim() === ""
+        ? []
+        : [
+            {
+              short: cut(
+                labelAt(
+                  labels?.exceptions,
+                  drawing.differently.length,
+                  k,
+                  one.when
+                ),
+                50
+              ),
+              when: one.when,
+              outOfTen: one.outOfTen,
+              after: Math.min(one.after, steps.length - 1),
+            },
+          ]
+    ),
+    waits: drawing.waits.flatMap((text, k) =>
+      text.trim() === ""
+        ? []
+        : [
+            {
+              short: cut(
+                labelAt(labels?.waits, drawing.waits.length, k, text),
+                60
+              ),
+              text,
+            },
+          ]
+    ),
     own:
       drawing.own.trim() === ""
         ? null
