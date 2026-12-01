@@ -460,15 +460,6 @@ export const makeOpportunityDeck = async (
   if (typeof input === "string") {
     return { heldBack: [input] };
   }
-  const written = await writeOpportunityMap(env, input, by);
-  if (written.status !== "ready") {
-    return {
-      heldBack:
-        written.status === "blocked" ? written.problems : [written.reason],
-    };
-  }
-  const { map } = written;
-  const language = languageNames[input.locale];
   const [listed, drawings] = await Promise.all([
     listOpportunities(env, staff),
     onboardingStore(env).standingDrawings(),
@@ -498,6 +489,20 @@ export const makeOpportunityDeck = async (
         (b.opportunity.hoursPerWeek ?? -1) - (a.opportunity.hoursPerWeek ?? -1)
     )
     .slice(0, processesMax);
+  // Nothing drawn (only work seen in activity, say): no deck to make, and
+  // no model asked for one.
+  if (drawn.length === 0) {
+    return { heldBack: ["nothing_drawn"] };
+  }
+  const written = await writeOpportunityMap(env, input, by);
+  if (written.status !== "ready") {
+    return {
+      heldBack:
+        written.status === "blocked" ? written.problems : [written.reason],
+    };
+  }
+  const { map } = written;
+  const language = languageNames[input.locale];
   const labelled = await ask(env, by, {
     system: labelSystem(language),
     input: `<processes>\n${JSON.stringify(drawn.map(briefOf))}\n</processes>`,

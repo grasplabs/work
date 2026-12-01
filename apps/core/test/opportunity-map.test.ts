@@ -689,6 +689,31 @@ describe(
       });
     });
 
+    it("holds back a deck with no work drawn in it, before any model is asked", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      // Every piece of work stands with no step drawn: nothing to put on a slide.
+      await runInDurableObject(onboardingStore(env), (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE brain_drawings SET drawing = json_set(drawing, '$.steps', json('[]'))"
+        );
+      });
+      const outcomes: DeckOutcome[] = [];
+      const { requests } = await mapWith(
+        deckReplies(listed.map(({ id }) => id)),
+        async () => {
+          outcomes.push(
+            await makeOpportunityDeck(env, staff, actorOf(staff), "Acme")
+          );
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      expect({ made: outcomes, asked: requests.length }).toStrictEqual({
+        made: [{ heldBack: ["nothing_drawn"] }],
+        asked: 0,
+      });
+    });
+
     it("gives up a deck cut off on its way, asking no model for it again", async () => {
       await auditedTeam(uniqueWord());
       const { listed } = await opportunitiesOf();

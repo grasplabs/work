@@ -115,7 +115,8 @@ export const opportunityDeckSchema = z.strictObject({
   talked: z.int(),
   asked: z.int(),
   summary: z.array(deckCardSchema).max(4),
-  processes: z.array(deckProcessSchema).max(40),
+  /** At least one: a deck with no work drawn is held back (core's `nothing_drawn`), never kept. */
+  processes: z.array(deckProcessSchema).min(1).max(40),
   roadmap: z.array(text(600)).max(6),
   footnote: text(200),
   /** When it was put together (ISO 8601). */

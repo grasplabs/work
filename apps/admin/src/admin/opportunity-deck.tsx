@@ -53,6 +53,8 @@ const reasonWords: Readonly<Record<string, string>> = {
   no_kickoff:
     "Bring in the first conversation first: the map starts from what leadership asked.",
   no_opportunities: "Nothing has been drawn from the interviews yet.",
+  nothing_drawn:
+    "There is nothing to put in the deck yet: no work has been drawn.",
   staff_not_let_in:
     "The company stopped letting Grasp’s staff in while it was being made.",
   failed: "Something went wrong while it was being made. Make it again.",
