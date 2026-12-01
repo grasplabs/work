@@ -22,9 +22,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import {
-  bindingNameSchema,
-} from "@grasp-os/shared/permissions";
+import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
 import {
