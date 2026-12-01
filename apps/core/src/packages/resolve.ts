@@ -65,13 +65,16 @@ import { builtSubject } from "./subjects.ts";
 const metadataConcurrency = 2;
 
 /**
- * Most copies placed per package the cap allows: npm's tree may hold a
- * version at several places (300 libraries each nesting their own copy of
- * 6 shared packages are 312 packages in 2,106 copies), and replace one. A
- * graph past this many placements is refused, so resolving always ends,
- * within a few seconds of CPU.
+ * The most steps one resolution takes, the one bound on its work: a pick
+ * and each edge it reads, a range checked against a version, a place
+ * weighed, a peer weighed beside it, a step of a lookup or of a walk of
+ * the tree, a comparison of names, a copy placed and each edge it copies.
+ * Past it the graph is refused as too large, so resolving always ends,
+ * in about a second of CPU. The largest real request takes about 61,000
+ * steps, a graph of 450 packages about 3.9 million, and 300 libraries
+ * each nesting their own copy of 6 shared packages about 21 million.
  */
-const placementsPerPackage = 5;
+const workLimit = 50_000_000;
 
 /** The platform's own scope, never an npm package's. */
 const platformScope = "@grasp-os/";
@@ -140,8 +143,6 @@ const inNameOrder = (a: string, b: string): number | undefined => {
  */
 const meets = (version: string, range: string): boolean =>
   range === "*" || range === "" || satisfies(version, range);
-const found = (from: Node | undefined, name: string): Node | undefined =>
-  from && (from.children.get(name) ?? found(from.parent, name));
 const under = (copy: Node | undefined, at: Node): boolean =>
   copy !== undefined && (copy === at || under(copy.parent, at));
 /** The deepest place for `name` from `from`: never inside a package that peers it. */
@@ -224,8 +225,9 @@ const edgesOf = (version: NpmVersion, from: string): Map<string, Edge> => {
  * - A peer conflict resolves with a warning, as `--force` does; npm
  *   refuses one with the App's own dependency (`ERESOLVE`).
  * - A tag as what is asked for (`next`) is refused (`registryRange`).
- * - The cap counts each `name@version` once; the copies placed are
- *   bounded too, so resolving always ends, whatever the edges say.
+ * - The cap counts each `name@version` once, and each package read; its
+ *   work is bounded too (`workLimit`), so resolving always ends, whatever
+ *   the edges say.
  */
 const resolveGraph = async (
   env: Env,
@@ -233,17 +235,37 @@ const resolveGraph = async (
   entries: string[]
 ): Promise<{ lock: GraspLock; findings: DependencyFinding[] }> => {
   const mature = Date.now() - packageMaturityMs;
+  let work = 0;
+  const spend = (steps = 1): void => {
+    work += steps;
+    if (work > workLimit) {
+      throw overCap();
+    }
+  };
   /** npm's order of names and paths; a collator only for a character npm's names don't have. */
   let collator: Intl.Collator | undefined;
-  const collate = (a: string, b: string): number =>
-    inNameOrder(a, b) ?? (collator ??= new Intl.Collator("en")).compare(a, b);
+  const collate = (a: string, b: string): number => {
+    spend();
+    return (
+      inNameOrder(a, b) ?? (collator ??= new Intl.Collator("en")).compare(a, b)
+    );
+  };
   const byName = (edges: Iterable<Edge>): Edge[] =>
     [...edges].toSorted((a, b) => collate(a.name, b.name));
   const inOrder = (a: Node, b: Node): number =>
     a.depth - b.depth || collate(a.path, b.path);
   /** Whether `copy` meets `edge`, each version against each range read once. */
   const verdicts = new Map<string, boolean>();
+  /** The copy npm's lookup finds for `name` from `from`, a step a level. */
+  const found = (from: Node | undefined, name: string): Node | undefined => {
+    if (from === undefined) {
+      return undefined;
+    }
+    spend();
+    return from.children.get(name) ?? found(from.parent, name);
+  };
   const fits = (copy: Node, edge: Edge): boolean => {
+    spend();
     const asked = `${copy.version} ${edge.range}`;
     const verdict = verdicts.get(asked) ?? meets(copy.version, edge.range);
     verdicts.set(asked, verdict);
@@ -277,7 +299,8 @@ const resolveGraph = async (
    * before one that is. Each name's usable releases are read once.
    */
   const releases = new Map<string, Release[]>();
-  const pick = async (name: string, range: string): Promise<Node> => {
+  const picked = async (name: string, range: string): Promise<Node> => {
+    spend();
     // An optional peer's range is checked here, before anything is read.
     registryRange({ name, range, peer: false, optional: false }, name);
     const { versions, latest } = await metadataOf(name);
@@ -310,10 +333,19 @@ const resolveGraph = async (
     }
     const { version, integrity, license, publishedAt } = chosen;
     const entry = { name, version, integrity, license, publishedAt };
+    const edges = edgesOf(chosen, packageKey(entry));
+    spend(edges.size);
     return {
-      ...node(name, version, edgesOf(chosen, packageKey(entry))),
+      ...node(name, version, edges),
       entry: { ...entry, dependencies: {} },
     };
+  };
+  /** Each range picked once: peer sets ask for the same ones again. */
+  const picks = new Map<string, Promise<Node>>();
+  const pick = async (name: string, range: string): Promise<Node> => {
+    const known = picks.get(`${name} ${range}`) ?? picked(name, range);
+    picks.set(`${name} ${range}`, known);
+    return await known;
   };
   const root: Node = node(
     "",
@@ -340,6 +372,7 @@ const resolveGraph = async (
     const reached = new Set([root]);
     for (const at of reached) {
       for (const edge of at.edges.values()) {
+        spend();
         const copy = found(at, edge.name);
         if (copy && copy !== skip && follow(copy, edge)) {
           reached.add(copy);
@@ -355,6 +388,7 @@ const resolveGraph = async (
   /** Each edge that finds `copy`, among `from`. */
   const users = (copy: Node, from = inTree()): [Node, Edge][] =>
     [...from].flatMap((at): [Node, Edge][] => {
+      spend();
       const edge = at.edges.get(copy.name);
       return edge &&
         (edge.peer || !edge.optional) &&
@@ -382,6 +416,7 @@ const resolveGraph = async (
     asking: Node,
     deepest: Node
   ): Decision => {
+    spend();
     const current = at.children.get(dep.name);
     if (current === undefined) {
       const hidden = at === asking ? undefined : found(at.parent, dep.name);
@@ -413,27 +448,32 @@ const resolveGraph = async (
       : at === asking;
     return at === deepest && nests ? "place" : "conflict";
   };
-  /** Whether the peers of `dep` in `set` fit beside it at `at`. */
+  /**
+   * Whether the peers of `dep` in `set` fit beside it at `at`, each peer
+   * checked once: one that didn't fit has ended the check already.
+   */
   const peersFit = (
     at: Node,
     dep: Node,
     set: Map<string, Node>,
     asking: Node,
     deepest: Node,
-    path: string[]
+    checked: Set<string>
   ): boolean =>
     [...dep.edges.values()].every((edge) => {
+      spend();
       const peer = set.get(edge.name);
-      if (!edge.peer || !peer || path.includes(edge.name)) {
+      if (!edge.peer || !peer || checked.has(edge.name)) {
         return true;
       }
+      checked.add(edge.name);
       const target = nesting(at, edge.name);
       const below = nesting(deepest, edge.name);
       const decision = check(target, peer, edge, asking, below);
       return (
         decision === "keep" ||
         (decision !== "conflict" &&
-          peersFit(target, peer, set, asking, below, [...path, edge.name]))
+          peersFit(target, peer, set, asking, below, checked))
       );
     });
   /**
@@ -458,6 +498,7 @@ const resolveGraph = async (
       }
       set.set(name, dep);
       for (const next of byName(dep.edges.values())) {
+        spend();
         const own = source.edges.get(next.name);
         const there = found(source, next.name);
         if (
@@ -482,7 +523,10 @@ const resolveGraph = async (
   const queue = [root];
   /** Queued in npm's order, after those equal to it. */
   const enqueue = (copy: Node): void => {
-    const at = queue.findIndex((queued) => inOrder(copy, queued) < 0);
+    const at = queue.findIndex((queued) => {
+      spend();
+      return inOrder(copy, queued) < 0;
+    });
     queue.splice(at === -1 ? queue.length : at, 0, copy);
   };
   const seen = new Set<Node>();
@@ -490,8 +534,6 @@ const resolveGraph = async (
   const conflicted = new Set<Edge>();
   /** Each `name@version` placed: every one counts towards the cap. */
   const placedVersions = new Set<string>();
-  /** Copies placed, a nested or replaced one too: bounded so resolving always ends. */
-  let placements = 0;
   /**
    * Where `dep` goes for `edge` (`place-dep`): from the deepest place it
    * may go up to the highest where it and its peers fit, else alone where
@@ -514,7 +556,7 @@ const resolveGraph = async (
       if (
         decision === "conflict" ||
         (decision !== "keep" &&
-          !peersFit(at, dep, set, asking, start, [edge.name]))
+          !peersFit(at, dep, set, asking, start, new Set([edge.name])))
       ) {
         break;
       }
@@ -531,6 +573,7 @@ const resolveGraph = async (
     set: Map<string, Node>,
     start: Node
   ): void => {
+    spend();
     const now = found(from, edge.name);
     if (now && fits(now, edge)) {
       return;
@@ -552,15 +595,12 @@ const resolveGraph = async (
       }
     }
     const old = target.children.get(dep.name);
+    spend(dep.edges.size);
     const copy = copyOf(dep, target);
     target.children.set(dep.name, copy);
     tree = undefined;
     placedVersions.add(packageKey(copy));
-    placements += 1;
-    if (
-      placedVersions.size > dependencyMaxPackages ||
-      placements > placementsPerPackage * dependencyMaxPackages
-    ) {
+    if (placedVersions.size > dependencyMaxPackages) {
       throw overCap();
     }
     // What now finds it outside its range is taken again.

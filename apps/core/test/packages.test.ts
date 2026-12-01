@@ -606,6 +606,70 @@ describe("asking for packages", () => {
     expect(Object.keys(lock.packages)).toHaveLength(libraries.length + 2);
   });
 
+  it("resolves packages that each peer every other one, checking each peer once, not every order of them", async () => {
+    const base = named("mutual");
+    const names = Array.from({ length: 16 }, (_, at) => `${base}-${at}`);
+    const others = (name: string) =>
+      Object.fromEntries(
+        names
+          .filter((other) => other !== name)
+          .map((other) => [other, "^1.0.0"])
+      );
+    await Promise.all(
+      names.map(
+        async (name) =>
+          await publish(
+            plain(name, "1.0.0", { peerDependencies: others(name) })
+          )
+      )
+    );
+    const { builder, app } = await appOfBuilder();
+
+    const { lock } = await asked(builder, app, { [`${base}-0`]: "^1.0.0" });
+
+    expect(lock.packages).toStrictEqual(
+      Object.fromEntries(
+        names.map((name) => [
+          `${name}@1.0.0`,
+          expect.objectContaining({
+            dependencies: Object.fromEntries(
+              Object.keys(others(name)).map((other) => [other, "1.0.0"])
+            ),
+          }),
+        ])
+      )
+    );
+  });
+
+  it("refuses as too large, within its bound of work, packages whose two majors each peer every other package's other major", async () => {
+    const base = named("crossed");
+    const names = Array.from({ length: 80 }, (_, at) => `${base}-${at}`);
+    const others = (name: string, range: string) =>
+      Object.fromEntries(
+        names.filter((other) => other !== name).map((other) => [other, range])
+      );
+    await Promise.all(
+      names.map(async (name) => {
+        await publish(
+          plain(name, "1.0.0", { peerDependencies: others(name, "^2.0.0") })
+        );
+        await publish(
+          plain(name, "2.0.0", { peerDependencies: others(name, "^1.0.0") })
+        );
+      })
+    );
+    const { builder, app } = await appOfBuilder();
+
+    const { code } = await failure(
+      asked(builder, app, {
+        [`${base}-0`]: "^2.0.0",
+        [`${base}-1`]: "^1.0.0",
+      })
+    );
+
+    expect(code).toBe("package.quota");
+  });
+
   it("refuses at the cap a chain of peers past it, having read no more packages than the cap allows", async () => {
     const base = named("chain");
     const link = (at: number) => `${base}-${at}`;
