@@ -489,10 +489,9 @@ export const idempotentCalls = sqliteTable(
 
 /**
  * Side effects held until the person they act for confirms them (threat
- * model R7, CN7, CN15): those from chat or from a person using an App,
- * and every one of a turn nobody was there for. The exact
- * call, and everything its confirmation is checked against. One per
- * subject, person, connection, action and idempotency key, like the
+ * model R7, CN7, CN15): those from chat or from a person using an App.
+ * The exact call, and everything its confirmation is checked against.
+ * One per subject, person, connection, action and idempotency key, like the
  * answers above, so a repeat of the call finds the same one. A row exists
  * only while it waits: confirming, declining or dropping it deletes it, in
  * one batch with its audit event.
@@ -546,11 +545,6 @@ export const pendingActions = sqliteTable(
      * decided, as every other does.
      */
     endsAt: timestamp("ends_at"),
-    /**
-     * Asked for by a turn nobody was there for
-     * (`CapabilityClaims.unattended`): its person is told so when shown it.
-     */
-    unattended: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * Held in a chat app's conversation (`CapabilityClaims.chatApp`), which
      * Grasp never shows as a chat: decided on its card there, and left out

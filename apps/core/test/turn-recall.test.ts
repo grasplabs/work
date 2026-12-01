@@ -2114,33 +2114,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
     }).toStrictEqual({ steered: 1, marker: false });
   });
 
-  it("keeps a run an earlier release pinned to the Brain grant, and the turn goes on", async () => {
-    const depot = word();
-    const fact = `Depot ${depot} opens at seven`;
-    const chat = await recallingChat(says("Noted."), says("And again."));
-    await added(fact, owner(chat.personId));
-    await chat.ask(`When does depot ${depot} open?`);
-    // Its run pinned to the grant too, as a release before this one, which
-    // checked an agent's grant to read the Brain, wrote it.
-    await runInDurableObject(
-      chatObjectOf(chat.stub, chat.chat.id),
-      (_object, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO run_sources (run_id, source_id, withheld_at) SELECT DISTINCT run_id, 'brain-grant', NULL FROM run_sources"
-        );
-      }
-    );
-    const before = chat.provider.requests.length;
-    const answered = await outcome(chat.ask("Thanks!"));
-    const body = JSON.stringify(chat.provider.requests[before]?.body ?? "");
-
-    expect({
-      answered,
-      fact: body.includes(fact),
-      withheld: body.includes(withheldResult),
-    }).toStrictEqual({ answered: "ok", fact: true, withheld: false });
-  });
-
   it("withholds what it handed over once the person may no longer read it, and audits how much, never which or what it said", async () => {
     /** A chat whose first turn recalled `fact` from a source `readers` may read. */
     const recalled = async (readers: (personId: string) => SourceReaders) => {

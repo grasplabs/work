@@ -1300,9 +1300,7 @@ export class ConnectionsApi extends RunApi {
         input
       );
       // Which of its web addresses the person typed in this chat: connect
-      // asks before visiting any other. Sent whenever the input names one,
-      // so a connect from before the rule refuses the call rather than
-      // run it unasked.
+      // asks before visiting any other. Sent whenever the input names one.
       const typedAddresses = await typedAddressesOf(
         this.env,
         scope,

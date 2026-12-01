@@ -5153,7 +5153,7 @@ export const brainTeamGroups = sqliteTable("brain_team_groups", {
 export const brainTeamGroupSaves = sqliteTable("brain_team_group_saves", {
   id: text().primaryKey(),
   savedAt: timestamp("saved_at").notNull(),
-  /** The groups before, as JSON: each one's id, name, teams and whether confirmed. */
+  /** The groups before, as JSON: each one's id, name and teams. */
   before: text().notNull(),
   /** The groups after, as JSON, the same way. */
   after: text().notNull(),

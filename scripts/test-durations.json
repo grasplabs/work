@@ -491,7 +491,6 @@
   "@grasp-os/core test/transcription-relay.test.ts": 67.1,
   "@grasp-os/core test/turn-profile.test.ts": 23.6,
   "@grasp-os/core test/turn-recall.test.ts": 143.2,
-  "@grasp-os/core test/unattended-turns.test.ts": 4.7,
   "@grasp-os/core test/user-agent.test.ts": 2.2,
   "@grasp-os/core test/waiting.test.ts": 6.4,
   "@grasp-os/core test/watched-mailbox-lineage.test.ts": 71.2,

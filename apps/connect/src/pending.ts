@@ -78,10 +78,9 @@ import { heldDeletions } from "./held-deletions.ts";
 
 // Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
-// using an App), and every side effect of a turn nobody was there for, is
-// stored here, exactly, bound to the person it acts for and to the
-// connection's account, and connect returns a reference to it instead of
-// carrying it out. The person sees it, with its exact input, through core,
+// using an App) is stored here, exactly, bound to the person it acts for
+// and to the connection's account, and connect returns a reference to it
+// instead of carrying it out. The person sees it, with its exact input, through core,
 // from their own session; confirming runs that stored input through the
 // normal call path, with its idempotency key, and declining drops it.
 // Nothing of it is left but the audit events and, for a chat's under a
@@ -389,7 +388,6 @@ const summaryOf = ({
     inputHash: row.inputHash,
     requestedAt: row.createdAt.toISOString(),
     ...(row.endsAt === null ? {} : { endsAt: row.endsAt.toISOString() }),
-    ...(row.unattended ? { unattended: true as const } : {}),
     binding: bindingOf(row),
   };
 };
@@ -588,10 +586,6 @@ export const hold = async (
           sameCaller,
           eq(pendingActions.inputHash, inputHash),
           eq(pendingActions.context, context),
-          // One a person asked for and one a turn nobody was there for
-          // asked for are never the same action: the second ends with the
-          // day and says so, whatever the first does.
-          eq(pendingActions.unattended, claims.unattended),
           or(
             isNull(pendingActions.endsAt),
             gt(pendingActions.endsAt, new Date(heldAt))
@@ -632,7 +626,6 @@ export const hold = async (
           ),
           stamp: value(stamp, "stamp"),
           endsAt: value(claims.heldUntil ?? null, "ends_at"),
-          unattended: value(claims.unattended ? 1 : 0, "unattended"),
           chatApp: value(claims.chatApp ? 1 : 0, "chat_app"),
           visits: value(
             visits.length === 0 ? null : JSON.stringify(visits),
