@@ -132,10 +132,11 @@ export const retryDelay =
  * (src/clients/apply.ts) or provisioning it (src/hosting/workflow.ts):
  * uploads, migrations and a smoke check of up to about 80 s. A retry
  * resumes the same operation, so it's retried less often, and later:
- * 1 minute, then 2, or past a 429's block (`retryDelay`). Its timeout is the longest a Workerflow attempt runs
- * (its 14-minute handler budget). An attempt that runs out goes on beside
- * its retry, so each attempt takes the client for itself first
- * (src/runners.ts, `takeAttempt`), and one that timed out acts no more.
+ * 1 minute, then 2, or past a 429's block (`retryDelay`). Its timeout is
+ * the longest a Workerflow attempt runs (its 14-minute handler budget).
+ * An attempt that runs out goes on beside its retry, so each attempt
+ * takes the client for itself first (src/runners.ts, `takeAttempt`), and
+ * one that timed out acts no more.
  */
 export const deployStepConfig = {
   retries: { limit: 2, delay: retryDelay(60_000), backoff: "constant" },

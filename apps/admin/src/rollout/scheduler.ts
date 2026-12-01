@@ -482,7 +482,11 @@ const asRead = (rollout: RolloutRow, status: Rollout["status"]) =>
 
 /**
  * Each channel's current rollout: its live one of the channel's release,
- * else its latest done one.
+ * else its latest done one. A channel with a release and no rollout of it
+ * can't happen, as every move writes the channel's rollout with it
+ * (src/rollout/channels.ts); should one turn up, its organizations would
+ * wait with nothing starting them, so it is logged as an error each pass
+ * (`rollout.channel_without_rollout`).
  */
 const currentRollouts = async (
   db: AdminDatabase,
@@ -507,12 +511,20 @@ const currentRollouts = async (
         .orderBy(desc(rollouts.startedAt));
     })
   );
-  return rows.flatMap((ofChannel) => {
+  return rows.flatMap((ofChannel, index) => {
     const row =
       ofChannel.find(({ status }) =>
         liveRolloutStatuses.some((live) => live === status)
       ) ?? ofChannel[0];
-    if (row === undefined || row.status === "superseded") {
+    if (row === undefined) {
+      const channel = channelIds[index];
+      const releaseId = channel === undefined ? null : releases[channel];
+      if (releaseId !== null) {
+        log.error("rollout.channel_without_rollout", { channel, releaseId });
+      }
+      return [];
+    }
+    if (row.status === "superseded") {
       return [];
     }
     return [

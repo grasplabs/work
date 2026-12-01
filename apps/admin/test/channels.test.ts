@@ -37,7 +37,7 @@ import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
-import { db, staff } from "./hosting.ts";
+import { db, onChannel, staff } from "./hosting.ts";
 import {
   livePlacedClient,
   placedClientRecord,
@@ -771,10 +771,7 @@ describe("release channels", () => {
 
     await leave(promoted, urgent, noon, {
       ...env,
-      DB: landing(
-        "UPDATE channels SET release_id = ? WHERE id = 'stable'",
-        later
-      ),
+      DB: racingDb(async () => await onChannel(later)),
     });
     await leave(pinned, urgent, noon, {
       ...env,
@@ -785,10 +782,7 @@ describe("release channels", () => {
       ),
     });
     // Stable set back to the urgent release: nothing lets it through.
-    await db
-      .update(channels)
-      .set({ releaseId: urgent })
-      .where(eq(channels.id, "stable"));
+    await onChannel(urgent);
 
     expect({
       promoted: await leaveOf(promoted),
@@ -988,6 +982,52 @@ describe("release channels", () => {
         { releaseId: first, status: "superseded", startedBy: "system" },
         { releaseId: next, status: "done", startedBy: "system" },
       ],
+    });
+  });
+
+  it("logs a channel with a release and no rollout of it as an error, and starts nothing on it", async () => {
+    const before = await placedRelease("feat(core): before");
+    const waiting = await live("beta", before);
+    const release = await placedRelease("feat(core): no rollout");
+    // What no move in the admin leaves: Beta on a release, with no
+    // rollout of it.
+    const now = new Date();
+    await db
+      .insert(channels)
+      .values({ id: "beta", releaseId: release, updatedAt: now })
+      .onConflictDoUpdate({
+        target: channels.id,
+        set: { releaseId: release, updatedAt: now },
+      });
+    const entries: unknown[] = [];
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation((entry: unknown) => {
+        entries.push(entry);
+      });
+    try {
+      await rolloutPass(env);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect({
+      logged: entries.filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "rollout.channel_without_rollout"
+      ),
+      started: await startedOf([waiting.clientId]),
+    }).toStrictEqual({
+      logged: [
+        {
+          event: "rollout.channel_without_rollout",
+          channel: "beta",
+          releaseId: release,
+        },
+      ],
+      started: 0,
     });
   });
 
