@@ -75,8 +75,9 @@ export interface Support {
     /** How many the whole team does, quiet and busy apart. */
     volume: { quiet: string[]; busy: string[] };
     /**
-     * How many they themselves do, quiet and busy apart: never shown as anyone's, only as the
-     * middle of three or more, times how many do the work (brain-intake.ts `volumesOf`).
+     * How many they themselves do, quiet and busy apart: never shown with anyone's name, only as
+     * the middle of those who gave one, from one up, times how many do the work (brain-intake.ts
+     * `volumesOf`, `ownCountsLeast`).
      */
     own: { quiet: string[]; busy: string[] };
     /** The quickest, the normal and the longest apart. */
@@ -400,8 +401,9 @@ export const checkedSupport = async (
         quiet: givers(asked.volume.quiet),
         busy: givers(asked.volume.busy),
       },
-      // Someone's own count, checked as any number is: only ever used as the middle of three or
-      // more, times how many do the work, so no one's own shows (Grasp's owner, 2026-11-29).
+      // Someone's own count, checked as any number is: only ever used as the middle of those who
+      // gave one, from one up, times how many do the work, never with their name (Grasp's owner,
+      // 2026-11-29; brain-intake.ts `ownCountsLeast`).
       own: {
         quiet: givers(asked.own.quiet),
         busy: givers(asked.own.busy),

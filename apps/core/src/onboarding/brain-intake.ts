@@ -268,9 +268,9 @@ const volumesOf = (
       { of: "team", per, low, high: Math.max(low, high), basis: "estimated" },
     ];
   }
-  // No team count: the middle of what three or more gave as their own, a quiet and a busy one,
-  // so it is no one person's (Grasp's owner, 2026-11-29). Times how many do the work, it sizes
-  // the work (opportunities.ts).
+  // No team count: the middle of what they gave as their own, a quiet and a busy one, from one
+  // person's count up (`ownCountsLeast`, Grasp's owner, 2026-11-29), said as their own count.
+  // Times how many do the work, it sizes the work (opportunities.ts).
   // Only counts one person could do in a working week, by the time they say one takes: one that
   // can't be is a slip (a count per month taken per week, the team's taken as their own) and
   // would size the work at hundreds of hours (a simulated run, 2026-11-29).

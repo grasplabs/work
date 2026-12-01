@@ -45,9 +45,9 @@ import { teamsWithMembers } from "./organization-teams.ts";
 //
 // - Size: cases a week (the whole team's count; a month's in weeks) times
 //   how long one takes (the middle of the quickest and the longest). Where
-//   nobody gave the team's count, the middle of three or more people's own
-//   counts times how many do the work by the team's map, with the range of a
-//   quiet and a busy week (Grasp's owner, 2026-11-29).
+//   nobody gave the team's count, the middle of people's own counts, from one
+//   person's up, times how many do the work by the team's map, with the range
+//   of a quiet and a busy week (Grasp's owner, 2026-11-29).
 // - Fit: the systems its steps name; one not connected for the company is
 //   a setup step, never a lower rank.
 // - Risk: a step that touches money, legal matters or customers keeps a
