@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
+import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { AppId } from "./ids.ts";
 import type {
@@ -1199,14 +1200,66 @@ export interface ChatStop {
   details?: { requestId: string };
 }
 
-/** One part of what waits for a chat's person: as found, or why it couldn't be read. */
+/**
+ * What of a chat waits for its person, by kind. A new kind is one more
+ * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
+ * page (waiting-for-you.tsx).
+ */
+export interface ChatWaitingKinds {
+  connection: ChatConnectionRequest;
+  packages: DependencyRequest;
+  step: ChatHeldStep;
+  action: PendingAction;
+  appWrite: HeldAppCall;
+}
+
+export type ChatWaitingKind = keyof ChatWaitingKinds;
+
+/** One thing of `kind` that waits for a chat's person (`ChatWaitingKinds`). */
+export interface ChatWaitingOf<K extends ChatWaitingKind> {
+  kind: K;
+  item: ChatWaitingKinds[K];
+}
+
+export type ChatWaiting = {
+  [K in ChatWaitingKind]: ChatWaitingOf<K>;
+}[ChatWaitingKind];
+
+/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+export interface ChatWaits {
+  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  at: number;
+  /** What waits, each kind oldest first: whole, but held App writes' first page (unbounded). */
+  waiting: ChatWaiting[];
+  /** How many more held App writes wait than `waiting` carries. */
+  appWritesMore: number;
+  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
+  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+}
+
+/** One kind of what waits: as found, or why it couldn't be read. */
 export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
 
-/** The connections and npm packages a chat's agent asked for that wait, oldest first (`ChatUpdate.waits`). */
-export interface ChatWaits {
-  connections: ChatWaitsPart<ChatConnectionRequest[]>;
-  packages: ChatWaitsPart<DependencyRequest[]>;
-}
+/** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
+export const waitingOf = <K extends ChatWaitingKind>(
+  waits: ChatWaits,
+  kind: K
+): ChatWaitsPart<ChatWaitingKinds[K][]> => {
+  const refused = waits.refused.find((each) => each.kind === kind);
+  if (refused !== undefined) {
+    return { refused: refused.stop };
+  }
+  const ofKind = (
+    waiting: ChatWaiting | ChatWaitingOf<K>
+  ): waiting is ChatWaitingOf<K> => waiting.kind === kind;
+  const found: ChatWaitingKinds[K][] = [];
+  for (const waiting of waits.waiting) {
+    if (ofKind(waiting)) {
+      found.push(waiting.item);
+    }
+  }
+  return { found };
+};
 
 /**
  * What changed in a chat since the last update: the messages stored since,
@@ -1299,14 +1352,7 @@ export interface ChatUpdate {
    * what it did. False while a turn runs.
    */
   cutOff: boolean;
-  /**
-   * Changes whenever something of the chat waits for the person, or no
-   * longer does: a write its agent had held for them to confirm
-   * (`heldStep`, `heldCalls`: read them again then), or what `waits` says.
-   * Only a count, from when the object last started; never what waits.
-   */
-  held: number;
-  /** What waits besides held writes (`ChatWaits`): whole first, then only when it changes. */
+  /** What waits for the person (`ChatWaits`): whole once read, then only when it changes. */
   waits?: ChatWaits;
   /**
    * What the chat's agent worked on, the most recently first (`ChatWork`):
@@ -1437,13 +1483,10 @@ export interface ChatSubscriptionApi {
   endedBy: () => Promise<"displaced" | null>;
 }
 
-/** The most held App calls one page of `ChatsApi.heldCalls` lists. */
-export const heldAppCallsPage = 50;
-
 /**
  * A write to an App the chat's agent asked for after the chat used
  * something only its person may read, held until that person confirms
- * or declines it (`ChatsApi.heldCalls`). `request` is the call exactly as
+ * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
  * it would run; confirming names its `requestHash`.
  */
 export interface HeldAppCall {
@@ -1468,7 +1511,7 @@ export interface ChatHeldStep {
   /** The step's call, which `decide` names. */
   step: string;
   calls: {
-    /** The held action's ID, as `pendingActions` lists it. */
+    /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
     state: "waiting" | "decided";
     /** Why it waits again: its confirmation was refused as it ran. */
@@ -1492,6 +1535,15 @@ export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
 export type ChatHeldDecided =
   | { id: string; outcome: "decided" | "duplicate" }
   | { id: string; outcome: "refused"; reason: string };
+
+/**
+ * How `ChatsApi.decide` took each decision, and the change of what waits
+ * from which a read shows them all (`ChatWaits.at`).
+ */
+export interface ChatHeldAnswer {
+  decided: ChatHeldDecided[];
+  at: number;
+}
 
 export interface ChatsApi {
   /** The models a question may name, the default first. */
@@ -1631,27 +1683,20 @@ export interface ChatsApi {
    */
   sendNow: (chatId: string) => Promise<void>;
   /**
-   * The code step of the chat's turn that waits on the person's decision
-   * on the calls it held, with each call, by its held action's ID
-   * (`pendingActions`): `waiting`, or `decided` (and being carried out),
-   * with why it waits again when its confirmation was refused. `null` when
-   * no step waits.
-   */
-  heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
-  /**
    * Decides calls the chat's code step `step` waits on: one press, or
    * Approve all and Decline all. Each answers at once, before anything is
    * carried out: `decided`, `duplicate` for one decided already (another
    * press, another tab: not an error, the decision that stands holds), or
    * `refused` with core's reason. Once every call of the step is decided,
    * the step runs those approved, with the input the person was shown
-   * (`inputHash`), and the agent goes on in the same turn.
+   * (`inputHash`), and the agent goes on in the same turn. `at`: the
+   * change of what waits whose read first shows them (`ChatWaits.at`).
    */
   decide: (
     chatId: string,
     step: string,
     decisions: ChatHeldDecision[]
-  ) => Promise<ChatHeldDecided[]>;
+  ) => Promise<ChatHeldAnswer>;
   /**
    * Rates an answer of the person's own chat, by its message's `id`, or
    * takes the rating back (`null`). Kept with the chat, where only its
@@ -1692,13 +1737,6 @@ export interface ChatsApi {
    * `id`. Audited; the agent is told.
    */
   denyConnection: (chatId: string, id: string) => Promise<void>;
-  /**
-   * The writes to Apps the chat's agent asked for after the chat used
-   * something only the person can read, which wait for them, oldest
-   * first, at most {@link heldAppCallsPage} a page: a full page goes on
-   * `after` its last one's `id`.
-   */
-  heldCalls: (chatId: string, after?: string) => Promise<HeldAppCall[]>;
   /**
    * Confirms the chat's held App call `id` for exactly the request whose
    * SHA-256 is `requestHash`, and runs it once, as the agent acting for

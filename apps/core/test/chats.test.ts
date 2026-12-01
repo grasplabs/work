@@ -7,6 +7,7 @@ import type {
   ChatProvenance,
   ChatReplyUsage,
   ChatUpdate,
+  ChatWaits,
 } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -44,6 +45,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
+import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -166,10 +168,12 @@ const follow = async (
   // Put together as the page does.
   let partial: ChatPartial | null = null;
   let provenance: ChatProvenance | undefined;
+  let waits: ChatWaits | undefined;
   const subscription = await chats.watch(chatId, after, (update) => {
     updates.push(update);
     partial = applyPartial(partial, update.partial);
     provenance = update.provenance ?? provenance;
+    waits = update.waits ?? waits;
   });
   return {
     updates,
@@ -187,7 +191,7 @@ const follow = async (
         : {
             running: last.running,
             stopped: last.stopped,
-            held: last.held,
+            waits,
             partial,
             provenance,
           };
@@ -997,11 +1001,21 @@ describe("chats", () => {
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoice.", model });
 
-    // Its turn waits at the step that held it: the follower already knows
-    // a write waits.
+    // Its turn waits at the step that held it: the follower already has
+    // the write that waits.
     await vi.waitFor(
       () => {
-        expect(follower.now()).toMatchObject({ running: true, held: 1 });
+        const now = follower.now();
+        const waits = now?.waits;
+        expect({
+          running: now?.running,
+          step: waits && stepIn(waits)?.calls.map(({ state }) => state),
+          actions: waits && actionsIn(waits).map(({ action }) => action),
+        }).toStrictEqual({
+          running: true,
+          step: ["waiting"],
+          actions: ["mail.send"],
+        });
       },
       { timeout: 10_000 }
     );
@@ -1097,7 +1111,7 @@ describe("chats", () => {
     ]);
     const again = await vi.waitFor(
       async () => {
-        const read = await ann.chats.heldStep(chat.id);
+        const read = await heldStepOf(ann.chats, chat.id);
         expect(read?.calls.find(({ id }) => id === sent.id)?.reason).toBe(
           "connect.pending_changed"
         );

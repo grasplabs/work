@@ -1,9 +1,14 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatUpdate } from "@grasp-os/shared/chat";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { evictDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -985,11 +990,13 @@ const followedPage = async (
     subscription[Symbol.dispose]();
   });
   const asked = (): string[] | undefined => {
-    const waits = updates.findLast((update) => update.waits !== undefined)
-      ?.waits?.connections;
-    return waits === undefined || "refused" in waits
+    const waits = updates.findLast(
+      (update) => update.waits !== undefined
+    )?.waits;
+    const read = waits && waitingOf(waits, "connection");
+    return read === undefined || "refused" in read
       ? undefined
-      : waits.found.map(({ id }) => id);
+      : read.found.map(({ id }) => id);
   };
   return { updates, ended, asked };
 };
@@ -1124,12 +1131,13 @@ describe(
         { timeout: 20_000, interval: 50 }
       );
 
+      const connections = waits && waitingOf(waits, "connection");
       expect({
         connections:
-          waits === undefined || "found" in waits.connections
+          connections === undefined || "found" in connections
             ? undefined
-            : waits.connections.refused.code,
-        packages: waits?.packages,
+            : connections.refused.code,
+        packages: waits && waitingOf(waits, "packages"),
       }).toStrictEqual({
         connections: "permission.person_inactive",
         packages: { found: [] },
@@ -1165,9 +1173,12 @@ describe(
         () => {
           const sent = page.frames
             .flatMap(({ waits }) => (waits === undefined ? [] : [waits]))
-            .map(({ connections }) =>
-              "refused" in connections ? "refused" : connections.found.length
-            );
+            .map((waits) => {
+              const connections = waitingOf(waits, "connection");
+              return "refused" in connections
+                ? "refused"
+                : connections.found.length;
+            });
           expect(sent.at(-1)).toBe(1);
           return sent;
         },
@@ -1175,6 +1186,116 @@ describe(
       );
 
       expect(parts).toStrictEqual(["refused", 1]);
+    });
+
+    it("reads what waits again quickly at first while a read keeps failing, then once a minute, logs the failure once, and stops once a read goes through", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // The object's clock, a day ahead: its alarm wakes it only when run
+      // here.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 86_400_000 });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const connect = { reads: 0, back: false };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          connect.reads += 1;
+          await Promise.resolve();
+          if (!connect.back) {
+            throw new Error("Connect is out of reach");
+          }
+          return await read();
+        }),
+      });
+      onTestFinished(restore);
+      const page = await followedChat(object, person.userId);
+      /** How long after now what waits is read again; none once it isn't. */
+      const nextIn = async (): Promise<number | null> => {
+        const mark = await runInDurableObject(
+          object,
+          (_instance, state) =>
+            state.storage.kv.get<{ at: number }>("delivery:waits") ?? null
+        );
+        // To the second: the object's clock and this one read a few
+        // milliseconds apart.
+        return mark === null
+          ? null
+          : Math.round((mark.at - Date.now()) / 1000) * 1000;
+      };
+      /** Runs the object's alarm once its pause is over: the reads made by then. */
+      const due = async (): Promise<number> => {
+        const pause = (await nextIn()) ?? 0;
+        const before = connect.reads;
+        vi.setSystemTime(Date.now() + pause);
+        await runDurableObjectAlarm(object);
+        await vi.waitFor(
+          () => {
+            expect(connect.reads).toBe(before + 1);
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        return pause;
+      };
+      await vi.waitFor(
+        () => {
+          expect(connect.reads).toBe(1);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Quick for the first minute: 1 s, doubling, at most 5 s.
+      const pauses: number[] = [];
+      let waited = 0;
+      while (waited < 60_000) {
+        // oxlint-disable-next-line no-await-in-loop -- one read after another
+        const pause = await due();
+        pauses.push(pause);
+        waited += pause;
+      }
+      // Then a minute each time; nothing before it is due.
+      const slow = await nextIn();
+      vi.setSystemTime(Date.now() + (slow ?? 0) - 1000);
+      const early = connect.reads;
+      await runDurableObjectAlarm(object);
+      const notYet = connect.reads - early;
+      const requestIds = new Set(
+        page.frames.flatMap(({ waits }) => {
+          const stop = waits?.refused.find(
+            ({ kind }) => kind === "connection"
+          )?.stop;
+          return stop?.details === undefined ? [] : [stop.details.requestId];
+        })
+      );
+      connect.back = true;
+      await due();
+      await vi.waitFor(
+        async () => {
+          await expect(nextIn()).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+
+      expect({
+        first: pauses.slice(0, 4),
+        rest: new Set(pauses.slice(4)),
+        slow,
+        notYet,
+        logged: requestIds.size,
+      }).toStrictEqual({
+        first: [1000, 2000, 4000, 5000],
+        rest: new Set([5000]),
+        slow: 60_000,
+        notYet: 0,
+        logged: 1,
+      });
     });
 
     it("sends a page that follows its first update at once, messages and the answer being written, while what waits is still being read", async () => {

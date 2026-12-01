@@ -148,7 +148,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 0,
         });
@@ -215,7 +214,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 2,
           unreadBefore: true,
@@ -273,7 +271,6 @@ describe("a chat shown twice from one watch", () => {
           running: watches === 1,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: readUpTo,
         });
@@ -320,7 +317,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 2,
         });
@@ -374,7 +370,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 2,
         });
@@ -444,7 +439,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 2,
           unreadBefore: true,
@@ -523,7 +517,6 @@ describe("a chat shown twice from one watch", () => {
       running: false,
       stopped: null,
       cutOff: false,
-      held: 0,
       worked: [],
       seenUpTo: 4,
       ...(older === undefined ? {} : { older }),
@@ -612,7 +605,6 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
           seenUpTo: 4,
         });

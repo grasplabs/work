@@ -13,7 +13,7 @@ import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
-  ChatHeldDecided,
+  ChatHeldAnswer,
   ChatHeldStep,
   ChatOutput,
   ChatProvenance,
@@ -225,6 +225,9 @@ const runningKey = "running";
  * offers Continue for it before pi is opened again.
  */
 const cutOffKey = "cutOff";
+
+/** How often what waits changed (`ChatState.held`), kept so it never goes back. */
+const heldKey = "held";
 
 /**
  * Kept once its person's object marked the chat deleted (`markDeleting`),
@@ -489,7 +492,7 @@ export class AgentConversation {
       waiting: null,
       stopped: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
-      held: 0,
+      held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
     };
     this.#host = {
@@ -723,6 +726,11 @@ export class AgentConversation {
       await this.#erasureChecked();
     }
     return this.#held.waiting(personId, after);
+  }
+
+  /** How many App writes held for `personId` wait (`heldAppCalls`, every page). */
+  heldAppCallsCount(personId: string): number {
+    return this.#held.waitingCount(personId);
   }
 
   /**
@@ -1622,11 +1630,12 @@ export class AgentConversation {
       this.unchecked = new Set([...this.maskedRuns(), ...unchecked]);
     }
     // Results its followers were shown withheld, readable again: sent as
-    // they read.
+    // they read. The check cleared: what waits, which a failed check keeps
+    // from being listed (`#erasureChecked`), is read again at once.
     const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
     if (freed.length > 0) {
       this.#surface.replaced?.(await this.transcript.resultsOf(freed));
-      this.#surface.changed();
+      this.#bump("held");
     }
     return unchecked;
   }
@@ -2753,7 +2762,7 @@ export class AgentConversation {
     personId: string,
     step: unknown,
     decisions: unknown
-  ): Promise<ChatHeldDecided[]> {
+  ): Promise<ChatHeldAnswer> {
     await this.ownChat(personId);
     const parsed = z
       .object({
@@ -2776,9 +2785,11 @@ export class AgentConversation {
       async (harness) =>
         await harness.decide(personId, parsed.data.step, parsed.data.decisions)
     );
-    // Every tab of the chat reads its held calls again as the step's
-    // state changes, told by the harness's sync (`ChatHost.heldChanged`).
-    return decided;
+    // Every tab of the chat reads what waits again as the step's state
+    // changes (`ChatHost.heldChanged`); a read from this change on began
+    // after the decisions, whatever they changed.
+    this.#bump("held");
+    return { decided, at: this.shown.held };
   }
 
   /**
@@ -2801,7 +2812,7 @@ export class AgentConversation {
     });
   }
 
-  /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`). */
+  /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */
   async heldStep(personId: string): Promise<ChatHeldStep | null> {
     await this.ownChat(personId);
     return await this.work((harness) => harness.heldStep());
@@ -3135,9 +3146,10 @@ export class AgentConversation {
     return this.#shownWorked;
   }
 
-  /** Bumps the count a page reads what waits again on, and tells the followers. */
+  /** Counts a change of what waits, which its followers read again, and tells them. */
   #bump(count: "held"): void {
     this.shown[count] += 1;
+    this.#ctx.storage.kv.put(heldKey, this.shown[count]);
     this.#surface.changed();
   }
 

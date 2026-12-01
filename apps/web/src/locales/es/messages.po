@@ -964,6 +964,7 @@ msgstr "{more, plural, one {{words} y # más} other {{words} y # más}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# archivo más} other {# archivos más}}"
 
+#: src/chat/approvals.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {y # más} other {y # más}}"
@@ -20853,7 +20854,6 @@ msgstr "Intentar"
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
 #: src/brain/skills-page.tsx
-#: src/chat/approvals.tsx
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/models-unavailable.tsx

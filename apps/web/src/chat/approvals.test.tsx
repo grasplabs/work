@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import type {
+  ChatHeldAnswer,
   ChatHeldDecided,
   ChatHeldDecision,
   ChatHeldStep,
+  ChatWaits,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
 import type {
@@ -35,12 +37,12 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { droppedUnder, withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../test-core.ts";
 import { WaitingForYou } from "./waiting-for-you.tsx";
 
-// The calls one step of the chat's code holds for its person, against
-// core's chats and connect's pending actions as the page reaches them over
-// RPC, faked: each shows as one row (or as the email it sends), what it
+// The calls one step of the chat's code holds for its person, as core
+// sends them with the chat and takes their decisions over RPC, faked:
+// each shows as one row (or as the email it sends), what it
 // sends one press away, decided by one `chats.decide` for a press or for
 // Approve all, flipped at once and back with core's reason when core
 // refuses it.
@@ -194,45 +196,50 @@ const note: HeldAppCall = {
 };
 
 /**
- * The chat's waiting calls, read again each time a bump of `bumps` says
- * what waits changed, as core's `ChatUpdate.held` does; its turn runs
- * from the start if `running`, and as each of `runs` says since.
+ * The chat's waiting calls, as core sends them with the chat (`ChatWaits`):
+ * each send of `sends` hands every tab what waits now; its turn runs from
+ * the start if `running`, and as each of `runs` says since. `tabs`: how
+ * many tabs show the chat.
  */
 const Page = ({
-  bumps,
+  first,
+  sends,
   runs,
   onConfirmed,
   running: from,
+  tabs,
 }: {
-  bumps: (() => void)[];
+  first: ChatWaits | undefined;
+  sends: ((waits: ChatWaits) => void)[];
   runs: ((on: boolean) => void)[];
   onConfirmed: () => void;
   running: boolean;
+  tabs: number;
 }) => {
-  const [version, setVersion] = useState(0);
+  const [waits, setWaits] = useState(first);
   const [running, setRunning] = useState(from);
   useEffect(() => {
-    bumps.push(() => {
-      setVersion((was) => was + 1);
-    });
+    sends.push(setWaits);
     runs.push(setRunning);
-  }, [bumps, runs]);
+  }, [sends, runs]);
   return (
     <>
       {/* Where the person types: the chat's box, outside the card. */}
       <input aria-label="Ask Grasp" />
-      <WaitingForYou
-        chatId="chat-1"
-        onApproved={() => {
-          // No packages here.
-        }}
-        onConfirmed={onConfirmed}
-        running={running}
-        sourceNames={new Map()}
-        version={version}
-        // Nothing else waits: no connections or packages asked for.
-        waits={{ connections: { found: [] }, packages: { found: [] } }}
-      />
+      {Array.from({ length: tabs }, (_, tab) => (
+        <section aria-label={`Tab ${tab + 1}`} key={tab}>
+          <WaitingForYou
+            chatId="chat-1"
+            onApproved={() => {
+              // No packages here.
+            }}
+            onConfirmed={onConfirmed}
+            running={running}
+            sourceNames={new Map()}
+            waits={waits}
+          />
+        </section>
+      ))}
     </>
   );
 };
@@ -250,14 +257,15 @@ type Answer = (
  * `appFailure`: why core's confirmation of an App write fails once it took
  * the write, which then no longer waits. `hold` changes what connect holds
  * of the calls, `holdApps` the App writes core holds; `refuse` makes
- * connect's list, or core's App writes, refused with `why` until it is
- * called with none; `end` ends the step, `hold` with `later` set holds it
- * only from `begin` on; `stall` keeps core's step from answering until the
- * function it returns is called; `appDecline` answers a decline of an App
- * write; `run` starts or ends the chat's turn; `changed` says what waits
- * changed, as core's `ChatUpdate.held` does. `dropsFirstAppsRead` drops
- * the connection under the first read of the App writes. Shown, it waits
- * out the pause its arrival holds, as a person reading it does.
+ * core's read of connect's calls, or of its App writes, refused with
+ * `why` until it is called with none; `end` ends the step, `hold` with
+ * `later` set holds it only from `begin` on; `appDecline` answers a
+ * decline of an App write; `moreApps` how many more App writes wait than
+ * core sends; `run` starts or ends the chat's turn;
+ * `changed` sends what waits now, as core does once it changed and once
+ * it read again what it couldn't. Each decision changes what waits: core
+ * sends it before its answer. Shown, it waits out the pause its arrival
+ * holds, as a person reading it does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -269,7 +277,8 @@ const shown = async (
     appFailure,
     appDecline,
     later: holdsLater = false,
-    dropsFirstAppsRead = false,
+    tabs = 1,
+    moreApps = 0,
   }: {
     answer?: Answer;
     running?: boolean;
@@ -278,7 +287,9 @@ const shown = async (
     appFailure?: string;
     appDecline?: () => Promise<void>;
     later?: boolean;
-    dropsFirstAppsRead?: boolean;
+    tabs?: number;
+    /** How many more App writes wait than core sends. */
+    moreApps?: number;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -287,11 +298,9 @@ const shown = async (
   let appsHeld = apps;
   let held = actions;
   let ended = holdsLater;
-  let stalled: Promise<boolean> | undefined;
   const refusing: { actions?: string; apps?: string } = {};
-  // How many times the page read what connect holds, and the App writes.
-  let lists = 0;
-  let appReads = 0;
+  // Each change of what waits, as core counts them (`ChatWaits.at`).
+  let at = 0;
   const step: ChatHeldStep = {
     step: "call-1",
     calls: actions.map(({ id }) => ({
@@ -299,6 +308,47 @@ const shown = async (
       state: "waiting",
       reason: reasons[id] ?? null,
     })),
+  };
+  /** What waits now, as core reads it: nothing else than the step and the App writes. */
+  const waitsNow = (): ChatWaits => {
+    const refused = (["action", "appWrite"] as const).flatMap((kind) => {
+      const why = refusing[kind === "action" ? "actions" : "apps"];
+      return why === undefined
+        ? []
+        : [{ kind, stop: { code: "test.refused", message: why } }];
+    });
+    const unread = new Set(refused.map(({ kind }) => kind));
+    return {
+      at,
+      waiting: [
+        ...(ended
+          ? []
+          : [{ kind: "step" as const, item: structuredClone(step) }]),
+        ...(unread.has("action")
+          ? []
+          : held
+              .filter(({ id }) => step.calls.some((call) => call.id === id))
+              .map((item) => ({ kind: "action" as const, item }))),
+        ...(unread.has("appWrite")
+          ? []
+          : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
+      ],
+      appWritesMore: moreApps,
+      refused,
+    };
+  };
+  const sends: ((waits: ChatWaits) => void)[] = [];
+  const runs: ((on: boolean) => void)[] = [];
+  /**
+   * What waits changed: core sends it to every tab, inside the press or
+   * the test's step that changed it (`act`).
+   */
+  const send = () => {
+    at += 1;
+    const waits = waitsNow();
+    for (const to of sends) {
+      to(waits);
+    }
   };
   const taken: Answer = async (decisions) => {
     await Promise.resolve();
@@ -310,26 +360,15 @@ const shown = async (
     }
     return decisions.map(({ id }) => ({ id, outcome: "decided" }));
   };
+  const lists = vi.fn<() => Promise<readonly PendingAction[]>>(
+    async () => await Promise.resolve(held)
+  );
   const session = {
     chats: {
-      heldStep: async () => {
-        await stalled;
-        return ended ? null : step;
-      },
-      heldCalls: async () => {
-        appReads += 1;
-        await Promise.resolve();
-        if (dropsFirstAppsRead && appReads === 1) {
-          throw droppedUnder();
-        }
-        if (refusing.apps !== undefined) {
-          throw new Error(refusing.apps);
-        }
-        return appsHeld;
-      },
       confirmHeldCall: async (_chatId: string, id: string) => {
         await Promise.resolve();
         appsHeld = appsHeld.filter((call) => call.id !== id);
+        send();
         if (appFailure !== undefined) {
           throw new Error(appFailure);
         }
@@ -342,40 +381,35 @@ const shown = async (
           })
         )();
         appsHeld = appsHeld.filter((call) => call.id !== id);
+        send();
       },
       decide: async (
         _chatId: string,
         _step: string,
         decisions: ChatHeldDecision[]
-      ) => {
+      ): Promise<ChatHeldAnswer> => {
         decides.push(decisions);
-        return await (answer ?? taken)(decisions);
+        const decided = await (answer ?? taken)(decisions);
+        send();
+        return { decided, at };
       },
     },
-    pendingActions: {
-      list: async () => {
-        lists += 1;
-        await Promise.resolve();
-        if (refusing.actions !== undefined) {
-          throw new Error(refusing.actions);
-        }
-        return held;
-      },
-    },
+    // What the Inbox reads: never the card.
+    pendingActions: { list: lists },
   };
   const core = { withSession: withSessionOn(session) };
-  const bumps: (() => void)[] = [];
-  const runs: ((on: boolean) => void)[] = [];
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
         <Page
-          bumps={bumps}
-          runs={runs}
+          first={waitsNow()}
           onConfirmed={() => {
             carriedOn.push("chat-1");
           }}
           running={running}
+          runs={runs}
+          sends={sends}
+          tabs={tabs}
         />
       ),
     }),
@@ -399,8 +433,7 @@ const shown = async (
     decides,
     carriedOn,
     step,
-    lists: () => lists,
-    appReads: () => appReads,
+    lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
@@ -416,14 +449,6 @@ const shown = async (
     begin: () => {
       ended = false;
     },
-    stall: () => {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      stalled = promise;
-      return () => {
-        stalled = undefined;
-        resolve(true);
-      };
-    },
     /** The chat's turn starts (`true`) or ends. */
     run: async (on: boolean) => {
       act(() => {
@@ -434,9 +459,15 @@ const shown = async (
       await settled();
     },
     changed: async () => {
+      act(send);
+      await settled();
+    },
+    /** Core sends what waits now in the update that says the turn ended. */
+    endedWith: async () => {
       act(() => {
-        for (const bump of bumps) {
-          bump();
+        send();
+        for (const set of runs) {
+          set(false);
         }
       });
       await settled();
@@ -518,6 +549,17 @@ const pressAtOnce = async (name: string | RegExp): Promise<void> => {
 const press = async (name: string | RegExp): Promise<void> => {
   await later(pauseMs);
   await pressAtOnce(name);
+};
+
+/** What tab `at` shows of the step's calls: their answers, and how a decided one stands. */
+const tab = (at: number) => {
+  const found = document.querySelector(`section[aria-label="Tab ${at}"]`);
+  return {
+    answers: [...(found?.querySelectorAll("button") ?? [])]
+      .map((each) => each.getAttribute("aria-label") ?? "")
+      .filter((label) => /^(?:Decline|Approve): /u.test(label)),
+    status: found?.querySelector("output")?.getAttribute("aria-label"),
+  };
 };
 
 /** How each decided call stands, as its status is named. */
@@ -1016,6 +1058,95 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reason: true, approve: "Approve" });
   });
 
+  it("show a call that waits again with core's reason though core sent that before its answer to the press", async () => {
+    const page = await shown([issue], {
+      // Refused as it ran, before core answered the press.
+      answer: async (decisions) => {
+        await Promise.resolve();
+        const [call] = page.step.calls;
+        if (call !== undefined) {
+          call.reason = "permission.denied";
+        }
+        return decisions.map(({ id }) => ({ id, outcome: "decided" }));
+      },
+    });
+    await press("Approve: Create issue");
+    await later(pauseMs);
+
+    expect({
+      reason: pageText().includes(
+        "Grasp doesn't have access to do this, so nothing was done."
+      ),
+      approve: approves().map(({ usable }) => usable),
+    }).toStrictEqual({ reason: true, approve: [true] });
+  });
+
+  it("take a decision made in one tab off its row there at once, and off the other tab's once core sends it", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const page = await shown([issue], {
+      tabs: 2,
+      answer: async () => await promise,
+    });
+    await press("Approve: Create issue");
+    const pressed = [tab(1), tab(2)];
+    const [call] = page.step.calls;
+    if (call !== undefined) {
+      call.state = "decided";
+    }
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+
+    expect({ pressed, sent: [tab(1), tab(2)] }).toStrictEqual({
+      pressed: [
+        { answers: [], status: "Create issue: In progress" },
+        {
+          answers: ["Decline: Create issue", "Approve: Create issue"],
+          status: undefined,
+        },
+      ],
+      sent: [
+        { answers: [], status: "Create issue: In progress" },
+        { answers: [], status: "Create issue: Decided" },
+      ],
+    });
+  });
+
+  it("show an App write core sends first in the update that ends the turn", async () => {
+    const page = await shown([], { later: true });
+    page.holdApps([{ ...note, expiresAt: tomorrow() }]);
+    await page.endedWith();
+    await later(pauseMs);
+
+    expect(answersOf()).toStrictEqual([
+      "Decline: Make a change in this App",
+      "Approve: Make a change in this App",
+    ]);
+  });
+
+  it("say in one plain line how many more App writes wait than core sent", async () => {
+    await shown([], { apps: [note], moreApps: 3 });
+
+    expect(pageText()).toContain("and 3 more");
+  });
+
+  it("read nothing of its own: it shows what core sends, never asks connect, and never reads again on a timer", async () => {
+    const { lists } = await shown([issue], { apps: [note] });
+    await later(60_000);
+
+    expect({
+      lists: lists.mock.calls.length,
+      shown: answersOf(),
+    }).toStrictEqual({
+      lists: 0,
+      shown: [
+        "Decline: Create issue",
+        "Approve: Create issue",
+        "Decline: Make a change in this App",
+        "Approve: Make a change in this App",
+      ],
+    });
+  });
+
   it("name two calls of one sentence by their place, and keep focus on how a pressed one stands", async () => {
     await shown([
       issue,
@@ -1268,22 +1399,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("read the App writes again on the next connection when the one their read went on drops, and show them, never as refused", async () => {
-    const { appReads } = await shown([], {
-      apps: [{ ...note, expiresAt: tomorrow() }],
-      dropsFirstAppsRead: true,
-    });
-
-    expect({
-      reads: appReads(),
-      shown: marks().includes("Notes"),
-      refused: pageText().includes(
-        "The App changes waiting for you can't be shown right now."
-      ),
-    }).toStrictEqual({ reads: 2, shown: true, refused: false });
-  });
-
-  it("show nothing of the App writes while their read is refused, only that they can't be shown, read them again a moment later, and show them once a read lists them", async () => {
+  it("show nothing of the App writes while core couldn't read them, only that they can't be shown, and show them once core sends them again", async () => {
     const { refuse, changed } = await shown([], {
       apps: [{ ...note, expiresAt: tomorrow() }],
     });
@@ -1302,21 +1418,25 @@ describe("a step's held calls", () => {
       content: content(),
       neutral: neutral(),
       answers: answersOf(),
+      // Core reads them again by itself: nothing to press.
+      buttons: [...document.querySelectorAll("button")].length,
     };
-    await later(6000);
-    const stillRefused = content();
+    // Read again by core, a while later.
     refuse("apps");
-    await later(6000);
+    await changed();
 
     expect({
       before,
       refused,
-      stillRefused,
       after: { content: content(), neutral: neutral() },
     }).toStrictEqual({
       before: [true, true],
-      refused: { content: [false, false], neutral: true, answers: [] },
-      stillRefused: [false, false],
+      refused: {
+        content: [false, false],
+        neutral: true,
+        answers: [],
+        buttons: 0,
+      },
       after: { content: [true, true], neutral: false },
     });
   });
@@ -1346,7 +1466,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show nothing of a step's calls while connect's read is refused, say they can't be shown now, and show them again once a read returns them", async () => {
+  it("show nothing of a step's calls while core couldn't read them from connect, say they can't be shown now, and show them again once core sends them", async () => {
     const { refuse, changed, decides } = await shown([email]);
     const content = (): boolean =>
       ["ben@acme.test", "Invoice INV-7"].some((words) =>
@@ -1364,7 +1484,7 @@ describe("a step's held calls", () => {
       approves: approves().map(({ usable }) => usable),
     };
     refuse("actions");
-    await later(6000);
+    await changed();
     const after = content();
     await press("Send: Send an email");
 
@@ -1445,14 +1565,11 @@ describe("a step's held calls", () => {
 
   it("hold every answer a moment when the card first comes, however long after the chat's other answers were read", async () => {
     const page = await shown([issue], { later: true });
-    const release = page.stall();
     page.begin();
-    await page.changed();
     // The chat's other answers were read, and their pause is over, before
-    // core's step answers.
+    // core sends the step.
     await later(pauseMs);
-    release();
-    await settled();
+    await page.changed();
     const arrived = approves().map(({ usable }) => usable);
     await later(pauseMs);
 

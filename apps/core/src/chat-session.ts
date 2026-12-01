@@ -13,8 +13,9 @@ import type {
   ChatStopped,
   ChatToolEvent,
   ChatUpdate,
+  ChatWaiting,
+  ChatWaitingKind,
   ChatWaits,
-  ChatWaitsPart,
 } from "@grasp-os/shared/chat";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -63,7 +64,9 @@ import type { ChatState } from "./chat-updates.ts";
 import { memberOf } from "./connections.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
+import { shownAppCalls } from "./held-app-calls.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
+import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
@@ -109,9 +112,17 @@ const titledKey = "titled";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
-/** The first pause before what waits is read again after a failed read, doubling, and the longest. */
-const waitsRetryMs = 1000;
-const waitsRetryMostMs = 60 * 1000;
+/** Where what waits is read again from after a read that failed (`DeliveryMarks`). */
+const waitsDestination = "waits";
+
+/**
+ * The pause before what waits is read again after reads that failed,
+ * `failing`: quick at first, as what failed (connect out of reach) tells
+ * core nothing once it is back (1 s, doubling, at most 5 s), for a minute,
+ * then a minute each time. What core sees clear marks a change instead.
+ */
+const waitsPause = ({ since, tries }: { since: number; tries: number }) =>
+  Date.now() - since < 60_000 ? doublingMs(1000, tries, 5000) : 60_000;
 
 /**
  * A message's position as a watch names it in its socket's address: a
@@ -245,6 +256,9 @@ export class ChatSession extends ConversationObject {
       await this.#nameChat(text, listed.title, scope);
     },
     chores: async () => {
+      if (this.conversation.marks.dueNow(waitsDestination) !== undefined) {
+        this.#waitsDue();
+      }
       // In the list's one chain, never beside a tell under way.
       if (this.conversation.marks.dueNow(listDestination) !== undefined) {
         this.#tellList();
@@ -294,9 +308,9 @@ export class ChatSession extends ConversationObject {
     held: number | null;
     value?: ChatWaits;
     reading?: Promise<void>;
-    failed: number;
-    retry?: ReturnType<typeof setTimeout>;
-  } = { held: null, failed: 0 };
+    /** The request ID an unplanned failure of the reads failing now was logged with. */
+    logged?: string;
+  } = { held: null };
 
   readonly #replaced = new Map<number, number>();
 
@@ -1281,13 +1295,13 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * What waits for the chat's person besides its held step (`ChatWaits`),
-   * as read last, for an update to go with at once: never awaited, so no
-   * message or answer streaming in waits on core's database or connect.
+   * What waits for the chat's person (`ChatWaits`), as read last, for an
+   * update to go with at once: never awaited, so no message or answer
+   * streaming in waits on core's database, the chat's step or connect.
    * Read again in the background once what waits changed
-   * (`ChatState.held`), for a follow that begins (`fresh`: after it), or
-   * a while after a part failed but by a permission (later each time);
-   * once read, its followers are sent it.
+   * (`ChatState.held`, the read's `at`), for a follow that begins
+   * (`fresh`: after it), or a while after a part failed but by a
+   * permission (later each time); once read, its followers are sent it.
    */
   #waitsNow(fresh = false): ChatWaits | undefined {
     const waits = this.#waits;
@@ -1299,22 +1313,20 @@ export class ChatSession extends ConversationObject {
       waits.held = held;
       waits.reading = (async () => {
         try {
-          const read = await this.#waitsRead();
+          const read = { at: held, ...(await this.#waitsRead()) };
           Object.assign(waits, { value: read, reading: undefined });
-          const failed = [read.connections, read.packages].some(
-            (part) =>
-              "refused" in part && !part.refused.code.startsWith("permission.")
+          const failed = read.refused.some(
+            ({ stop }) => !stop.code.startsWith("permission.")
           );
-          waits.failed = failed ? waits.failed + 1 : 0;
-          clearTimeout(waits.retry);
-          if (failed) {
-            waits.retry = setTimeout(
-              () => {
-                waits.held = null;
-                this.#watchChanged();
-              },
-              doublingMs(waitsRetryMs, waits.failed, waitsRetryMostMs)
-            );
+          const { marks } = this.conversation;
+          const due = marks.of(waitsDestination);
+          if (!failed) {
+            marks.done(waitsDestination, due);
+            waits.logged = undefined;
+          } else if (due === undefined) {
+            // Read again from the alarm (`#waitsDue`), later each time.
+            marks.failed(waitsDestination, waitsPause);
+            await this.conversation.armChores();
           }
           this.#watchChanged();
         } finally {
@@ -1327,26 +1339,91 @@ export class ChatSession extends ConversationObject {
     return waits.value;
   }
 
-  /** `ChatWaits` as the page's reads read it, each part on its own: connections named while they are a member. */
-  async #waitsRead(): Promise<ChatWaits> {
-    const ref = this.conversation.ref();
-    const part = async <T>(read: () => Promise<T>): Promise<ChatWaitsPart<T>> =>
-      await read().then(
-        (found) => ({ found }),
-        (error: unknown) => ({ refused: stopReason(ref.chatId, error) })
-      );
-    const [connections, packages] = await Promise.all([
-      part(async () => {
-        const userId = personOfWorkspace(ref.workspaceId) ?? "";
-        const member = await memberOf(this.ownEnv, userId);
-        if (member === null) {
-          throw permissionErrors.create("permission.person_inactive");
+  /** What waits is due again after failed reads (`waitsPause`): read for followers; with none, no more. */
+  #waitsDue(): void {
+    const { marks } = this.conversation;
+    if (chatFollowers(this.ctx).length === 0) {
+      marks.done(waitsDestination, marks.of(waitsDestination));
+      return;
+    }
+    marks.failed(waitsDestination, waitsPause);
+    this.#waits.held = null;
+    this.#watchChanged();
+  }
+
+  /** What waits (`ChatWaits`), each kind on its own; what is connect's only for a member. */
+  async #waitsRead(): Promise<Omit<ChatWaits, "at">> {
+    const { ownEnv: env, conversation } = this;
+    const ref = conversation.ref();
+    const userId = personOfWorkspace(ref.workspaceId) ?? "";
+    const identity = async () => {
+      const member = await memberOf(env, userId);
+      if (member === null) {
+        throw permissionErrors.create("permission.person_inactive");
+      }
+      return member.identity;
+    };
+    const held = conversation.heldStep(userId);
+    // Held App writes have no bound: only their first page is sent.
+    let appWritesMore = 0;
+    const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
+      step: async () => {
+        const step = await held;
+        return step === null ? [] : [{ kind: "step", item: step }];
+      },
+      action: async () => {
+        const step = await held;
+        const ids = new Set(step?.calls.map(({ id }) => id));
+        if (ids.size === 0) {
+          return [];
         }
-        return await chatRequests(this.ownEnv, member.identity, ref);
-      }),
-      part(async () => await chatPackageRequests(this.ownEnv, ref)),
-    ]);
-    return { connections, packages };
+        const actions = await heldInGrasp(env, await identity());
+        return actions.flatMap((action) =>
+          ids.has(action.id) ? [{ kind: "action", item: action }] : []
+        );
+      },
+      appWrite: async () => {
+        const rows = await conversation.heldAppCalls(userId, "web", Date.now());
+        appWritesMore = conversation.heldAppCallsCount(userId) - rows.length;
+        const calls = await shownAppCalls(env, rows);
+        return calls.map((item) => ({ kind: "appWrite", item }));
+      },
+      connection: async () => {
+        const requests = await chatRequests(env, await identity(), ref);
+        return requests.map((item) => ({ kind: "connection", item }));
+      },
+      packages: async () => {
+        const requests = await chatPackageRequests(env, ref);
+        return requests.map((item) => ({ kind: "packages", item }));
+      },
+    };
+    const kinds: readonly ChatWaitingKind[] = [
+      "step",
+      "action",
+      "appWrite",
+      "connection",
+      "packages",
+    ];
+    const waits = this.#waits;
+    const read = await Promise.all(
+      kinds.map(
+        async (kind) =>
+          await readers[kind]().then(
+            (waiting) => ({ waiting, refused: [] }),
+            (error: unknown) => {
+              // An unplanned failure logged once while reads go on failing.
+              const stop = stopReason(ref.chatId, error, waits.logged);
+              waits.logged ??= stop.details?.requestId;
+              return { waiting: [], refused: [{ kind, stop }] };
+            }
+          )
+      )
+    );
+    return {
+      waiting: read.flatMap(({ waiting }) => waiting),
+      appWritesMore,
+      refused: read.flatMap(({ refused }) => refused),
+    };
   }
 
   /**
@@ -1552,10 +1629,6 @@ export class ChatSession extends ConversationObject {
 
   async decide(...args: Parameters<AgentConversation["decide"]>) {
     return await this.conversation.decide(...args);
-  }
-
-  async heldStep(...args: Parameters<AgentConversation["heldStep"]>) {
-    return await this.conversation.heldStep(...args);
   }
 
   async activeTurn(...args: Parameters<AgentConversation["activeTurn"]>) {

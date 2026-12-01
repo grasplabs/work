@@ -1,3 +1,4 @@
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { useState } from "react";
 
@@ -21,7 +22,6 @@ import type { SourceName } from "./sources.tsx";
 
 export const WaitingForYou = ({
   chatId,
-  version,
   waits,
   running,
   sourceNames,
@@ -29,9 +29,7 @@ export const WaitingForYou = ({
   onApproved,
 }: {
   chatId: string;
-  /** Changes when core says something waits, or no longer does (`ChatUpdate.held`). */
-  version: number;
-  /** The connections and packages its agent asked for, as core sends them; none before. */
+  /** What waits for the person, as core sends it; none before. */
   waits: ChatWaits | undefined;
   /** Whether the chat's turn runs. */
   running: boolean;
@@ -43,11 +41,11 @@ export const WaitingForYou = ({
   onApproved: () => void;
 }) => {
   const pause = useAnswersPause();
+  const connections = waits && waitingOf(waits, "connection");
+  const packages = waits && waitingOf(waits, "packages");
   // A list that reads otherwise holds every answer from the render that draws it.
   const listed =
-    waits === undefined
-      ? undefined
-      : JSON.stringify([waits.connections, waits.packages]);
+    waits === undefined ? undefined : JSON.stringify([connections, packages]);
   const [drawn, setDrawn] = useState(listed);
   if (listed !== drawn) {
     setDrawn(listed);
@@ -63,17 +61,17 @@ export const WaitingForYou = ({
         pause={pause}
         running={running}
         sourceNames={sourceNames}
-        version={version}
+        waits={waits}
       />
       <ConnectionRequests
         chatId={chatId}
         pause={pause}
-        requests={waits?.connections}
+        requests={connections}
       />
       <PackageRequests
         onApproved={onApproved}
         pause={pause}
-        requests={waits?.packages}
+        requests={packages}
       />
     </>
   );

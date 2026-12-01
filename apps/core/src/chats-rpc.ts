@@ -21,14 +21,12 @@ import type {
   ChatSearchHit,
   ChatStart,
   ChatsApi,
-  ChatHeldDecided,
+  ChatHeldAnswer,
   ChatHeldDecision,
-  ChatHeldStep,
   ChatStopped,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
-  HeldAppCall,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
@@ -54,11 +52,7 @@ import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
-import {
-  confirmHeldAppCall,
-  declineHeldAppCall,
-  heldAppCallsOf,
-} from "./held-app-calls.ts";
+import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
@@ -221,7 +215,6 @@ const chatUpdateSchema = z.looseObject({
   replaced: z.array(z.looseObject({ id: z.int().positive() })).optional(),
   partial: z.looseObject({}).nullable(),
   running: z.boolean(),
-  held: z.int().nonnegative(),
 });
 
 /**
@@ -1008,13 +1001,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   // Grasp's own chats' held App calls alone: a chat app's are shown and
   // decided on its card there (channels/held.ts), and its conversation is
   // no chat here (GRA-1919).
-  async heldCalls(chatId: string, after?: string): Promise<HeldAppCall[]> {
-    return await withPerson(this.#check, async (person) => {
-      await this.#started(chatId);
-      return await heldAppCallsOf(this.#env, person, chatId, "web", after);
-    });
-  }
-
   async confirmHeldCall(
     chatId: string,
     id: string,
@@ -1067,22 +1053,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async heldStep(chatId: string): Promise<ChatHeldStep | null> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          refOf(userId, await this.#idOf(chatId))
-        ).heldStep(userId)
-    );
-  }
-
   async decide(
     chatId: string,
     step: string,
     decisions: ChatHeldDecision[]
-  ): Promise<ChatHeldDecided[]> {
+  ): Promise<ChatHeldAnswer> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>

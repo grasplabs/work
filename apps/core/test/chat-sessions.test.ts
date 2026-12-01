@@ -33,7 +33,7 @@ import {
 import { runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { followedChat } from "./chat-follow.ts";
+import { followedChat, heldStepOf } from "./chat-follow.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { mockIdp } from "./idp.ts";
@@ -613,7 +613,7 @@ describe("a chat's ChatSession", () => {
       { id: first.id },
       "confirmed"
     );
-    const read = await person.api.chats.heldStep(asking.chat.id);
+    const read = await heldStepOf(person.api.chats, asking.chat.id);
     const meanwhile = {
       read: read?.calls.map(({ id, state }) => ({ id, state })),
       asked: asking.provider.requests.length,

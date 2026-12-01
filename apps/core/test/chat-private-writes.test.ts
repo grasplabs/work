@@ -1,5 +1,6 @@
 import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
-import { heldAppCallsPage } from "@grasp-os/shared/chat";
+import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,6 +17,7 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain-next.ts";
+import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
@@ -29,14 +31,17 @@ import {
   codeStep,
   model,
   personalChatsOf,
+  refusingCallsOf,
   returnedOf,
   returnedText,
   says,
+  setObjectEnv,
   toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -226,11 +231,17 @@ const heldNote = async ({
     });
   }
   await notes.ask(`When does depot ${depot} open? Note it.`);
-  const [held] = await notes.person.api.chats.heldCalls(notes.chat.id);
+  const [held] = await heldCallsOf(notes.person.api.chats, notes.chat.id);
   if (held === undefined) {
     throw new Error("Nothing was held");
   }
   return { ...notes, held, title };
+};
+
+/** The App writes `waits` lists, by ID, or the code that refused their read. */
+const writes = (waits: ChatWaits): string[] | string => {
+  const read = waitingOf(waits, "appWrite");
+  return "found" in read ? read.found.map(({ id }) => id) : read.refused.code;
 };
 
 /** `notes`' person confirming `held`, exactly as it was shown to them: how it went. */
@@ -334,7 +345,7 @@ describe("what a chat writes for others once it used something only its person m
       const said = `When does depot ${depot} open? I always want answers in Dutch.`;
       await ask(said);
       const someone = await signedInApi(idp, "builder");
-      const [held] = await builder.api.chats.heldCalls(chat.id);
+      const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const request = callOf(release, "notes.create", { title: marker });
       const heldId = held?.id ?? "";
       const hash = held?.requestHash ?? "";
@@ -382,7 +393,7 @@ describe("what a chat writes for others once it used something only its person m
         confirmed,
         replayed,
         after: await titles(),
-        waiting: await builder.api.chats.heldCalls(chat.id),
+        waiting: await heldCallsOf(builder.api.chats, chat.id),
         // Their own memory was kept without a question.
         remembered: kept.memories.length > 0,
       }).toStrictEqual({
@@ -608,7 +619,7 @@ describe("what a chat writes for others once it used something only its person m
       await ask(`When does depot ${depot} open?`);
       // Recalls nothing, and writes what the model may still hold.
       await ask(`Add a note about the ${word()} locks.`);
-      const [held] = await builder.api.chats.heldCalls(chat.id);
+      const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const declined = await outcome(
         builder.api.chats.declineHeldCall(chat.id, held?.id ?? "")
       );
@@ -677,7 +688,7 @@ describe("what a chat writes for others once it used something only its person m
 
       expect({
         answers: await answers(chats.stub, chat.id),
-        held: await person.api.chats.heldCalls(chat.id),
+        held: await heldCallsOf(person.api.chats, chat.id),
         after: await titles(),
       }).toStrictEqual({
         answers: ["written"],
@@ -763,7 +774,7 @@ describe("what a chat writes for others once it used something only its person m
 
       expect({
         later,
-        now: await person.api.chats.heldCalls(chat.id),
+        now: await heldCallsOf(person.api.chats, chat.id),
         confirmed: await confirmedAsShown(notes),
         kept,
         after: await titles(),
@@ -942,7 +953,7 @@ describe("what a chat writes for others once it used something only its person m
       );
 
       const tries = {
-        listed: await outcome(person.api.chats.heldCalls(chatId)),
+        listed: await outcome(heldCallsOf(person.api.chats, chatId)),
         confirmed: await outcome(
           person.api.chats.confirmHeldCall(
             chatId,
@@ -1155,7 +1166,47 @@ describe("what a chat writes for others once it used something only its person m
   });
 
   it(
-    "lists every waiting hold of a chat, oldest first, page after page",
+    "sends a chat's held writes again as soon as their erasure check clears, without waiting for the read to be tried again",
+    slow,
+    async () => {
+      const { person, chats, chat, held } = await heldNote();
+      const object = chatObjectOf(chats.stub, chat.id);
+      // The Brain away: what the chat read can't be checked against an
+      // erasure, so its held writes aren't listed.
+      const restore = await setObjectEnv(object, {
+        BRAIN_STORE: refusingCallsOf(env.BRAIN_STORE, "erasedOf"),
+      });
+      const page = await followedChat(object, person.userId);
+      const refusedAt = await vi.waitFor(
+        () => {
+          const last = page.frames.findLast(({ waits }) => waits)?.waits;
+          expect(last && writes(last)).toBe("agent.erasure_unchecked");
+          return last?.at ?? 0;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await restore();
+      // Back, as the page's next read of its history finds.
+      await object.history(person.userId, Number.MAX_SAFE_INTEGER);
+      // A change of what waits after the one refused: read again for it,
+      // not by the retry, which reads at the same change.
+      const listed = await vi.waitFor(
+        () => {
+          const later = page.frames.findLast(
+            ({ waits }) => waits !== undefined && waits.at > refusedAt
+          )?.waits;
+          expect(later).toBeDefined();
+          return later && writes(later);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect(listed).toStrictEqual([held.id]);
+    }
+  );
+
+  it(
+    "sends the first page of a chat's waiting holds, oldest first, and how many more wait",
     slow,
     async () => {
       const notes = await heldNote();
@@ -1184,25 +1235,23 @@ describe("what a chat writes for others once it used something only its person m
           now + at + 1
         );
       }
-      const first = await person.api.chats.heldCalls(chat.id);
-      const second = await person.api.chats.heldCalls(
-        chat.id,
-        first.at(-1)?.id
-      );
-      const ids = [...first, ...second].map(({ id }) => id);
+      const waits = await waitsOf(person.api.chats, chat.id);
+      const read = waitingOf(waits, "appWrite");
+      const listed = "found" in read ? read.found : [];
+      const ids = listed.map(({ id }) => id);
 
       expect({
-        first: first.length,
-        second: second.length,
+        listed: listed.length,
         once: new Set(ids).size,
         oldestFirst: ids[0] === held.id,
-        lastHeld: second.at(-1)?.request,
+        lastSent: listed.at(-1)?.request,
+        more: waits.appWritesMore,
       }).toStrictEqual({
-        first: heldAppCallsPage,
-        second: 1,
-        once: heldAppCallsPage + 1,
+        listed: heldAppCallsPage,
+        once: heldAppCallsPage,
         oldestFirst: true,
-        lastHeld: `{"at":${heldAppCallsPage}}`,
+        lastSent: `{"at":${heldAppCallsPage - 1}}`,
+        more: 1,
       });
     }
   );

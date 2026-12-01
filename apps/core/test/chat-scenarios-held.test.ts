@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { heldStepOf } from "./chat-follow.ts";
 import {
   answered,
   ask,
@@ -54,7 +55,7 @@ const waitingCall = async (
 ): Promise<ChatHeldStep> =>
   await vi.waitFor(
     async () => {
-      const step = await chats.heldStep(chatId);
+      const step = await heldStepOf(chats, chatId);
       expect(step?.calls).toHaveLength(1);
       return step ?? { step: "", calls: [] };
     },
@@ -174,7 +175,7 @@ describe("a call held for its person", slow, () => {
       ),
       told: sentText(provider.requests.slice(asked)).includes("message-1"),
       inbox: await ann.api.pendingActions.list(),
-      waitingNow: await chats.heldStep(chatId),
+      waitingNow: await heldStepOf(chats, chatId),
     }).toStrictEqual({
       waiting: {
         running: true,
@@ -218,7 +219,7 @@ describe("a call held for its person", slow, () => {
       // The server got the send once, never again, however it ended.
       calls,
       inbox: await ann.api.pendingActions.list(),
-      waiting: await ann.api.chats.heldStep(chatId),
+      waiting: await heldStepOf(ann.api.chats, chatId),
     }).toStrictEqual({
       said: { role: "assistant", text: "Done.", end: "done" },
       calls: 1,
@@ -268,7 +269,7 @@ describe("a call held for its person", slow, () => {
     const after = {
       sent: await mail.did(),
       inbox: await ann.api.pendingActions.list(),
-      waiting: await ann.api.chats.heldStep(chatId),
+      waiting: await heldStepOf(ann.api.chats, chatId),
     };
     // The model's one reply left is for the next question.
     await ask(ann.api.chats, chatId, "Anything new?");
@@ -314,7 +315,7 @@ describe("a call held for its person", slow, () => {
       ),
       sent: await mail.did(),
       inbox: await ann.api.pendingActions.list(),
-      waiting: await ann.api.chats.heldStep(chatId),
+      waiting: await heldStepOf(ann.api.chats, chatId),
     }).toStrictEqual({
       steps: 1,
       asked: 3,

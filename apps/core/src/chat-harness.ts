@@ -210,7 +210,7 @@ export interface ChatHost {
   ) => Promise<void>;
   /**
    * How the turn's waiting step stands changed (`ChatHarness.heldStep`):
-   * the chat's followers read it again (`ChatUpdate.held`).
+   * the chat's followers read it again (`ChatWaits.step`).
    */
   heldChanged: () => void;
   /**
@@ -3595,7 +3595,7 @@ export class ChatHarness {
       this.#host.parked(parked);
     }
     this.#told.parked = parked;
-    // The chat's pages read the step again (`ChatUpdate.held`) whenever
+    // The chat's pages read the step again (`ChatWaits.step`) whenever
     // how it stands changes, whoever changed it: it waits, a call is
     // decided (in the chat, on a Teams card, in the Inbox, by Stop or a
     // message instead), waits again with why, is carried out, and the

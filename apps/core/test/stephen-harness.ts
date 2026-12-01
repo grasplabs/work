@@ -41,7 +41,13 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { askIn, chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
+import {
+  askIn,
+  chatObjectOf,
+  heldStepIn,
+  model,
+  setObjectEnv,
+} from "./agent-chat.ts";
 import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -899,7 +905,7 @@ const settled = async (
   const object = chatObjectOf(stub, chatId);
   await vi.waitFor(
     async () => {
-      const step = await object.heldStep(personId);
+      const step = await heldStepIn(object, personId);
       if (step !== null && !decided.has(step.step)) {
         decided.add(step.step);
         await object.decide(

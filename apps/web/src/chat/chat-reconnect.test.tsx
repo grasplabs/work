@@ -127,7 +127,6 @@ describe("a chat in a tab the person left", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
         });
         const made = subscription();

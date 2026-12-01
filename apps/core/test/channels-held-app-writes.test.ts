@@ -14,6 +14,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { askIn, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -697,7 +698,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         text: `When does depot ${depot} open? Note it.`,
         model,
       });
-      const [inGrasp] = await held.person.api.chats.heldCalls(web.id);
+      const [inGrasp] = await heldCallsOf(held.person.api.chats, web.id);
       /** The lines said in their direct message after a press carrying `press`. */
       const saidAfter = async (press: unknown[]) => {
         const before = await linesAfterCard(held);
@@ -726,7 +727,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
           chatId: web.id,
         },
       ]);
-      const stillInGrasp = await held.person.api.chats.heldCalls(web.id);
+      const stillInGrasp = await heldCallsOf(held.person.api.chats, web.id);
 
       expect({
         forged,

@@ -30,12 +30,13 @@ export interface ChatState {
   stopped: ChatStop | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
+  /** How often what waits changed, over the chat's life: what `waits` is read again on, never sent. */
   held: number;
   /** What the chat's agent worked on, the most recently first. */
   worked: ChatWork[];
   /** What the chat's answers may hold. */
   provenance: ChatProvenance;
-  /** The connections and packages its agent asked for that wait; none before they are read. */
+  /** What waits for its person; none before it is read. */
   waits: ChatWaits | undefined;
   /** Whether its turn checks the drafts it wrote now. */
   checking: boolean;
@@ -207,7 +208,6 @@ export class ChatUpdates {
       queued,
       stopped,
       cutOff,
-      held,
       worked,
       provenance,
       waits,
@@ -235,7 +235,6 @@ export class ChatUpdates {
       ...(queued.length === 0 ? {} : { queued }),
       stopped,
       cutOff,
-      held,
       ...(workedNow === this.#workedSent ? {} : { worked }),
       checking,
       waiting,

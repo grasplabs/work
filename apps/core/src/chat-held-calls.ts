@@ -1,7 +1,6 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { heldAppCallsPage } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
-import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { heldAppCalls } from "./db/chat/schema.ts";
@@ -20,6 +19,9 @@ export type HeldOutcome =
   | "expired"
   | "unknown"
   | "failed";
+
+/** The most holds one read of `ChatHeldCalls.waiting` lists: a full page goes on after its last. */
+export const heldAppCallsPage = 50;
 
 /** Most characters of a function's path a held App call keeps. */
 export const maxHeldFunctionChars = 256;
@@ -130,6 +132,22 @@ export class ChatHeldCalls {
       .returning()
       .get();
     return rowOf(this.#chat(), row);
+  }
+
+  /** How many of `personId`'s holds still wait. */
+  waitingCount(personId: string): number {
+    return (
+      this.#db
+        .select({ waiting: count() })
+        .from(heldAppCalls)
+        .where(
+          and(
+            eq(heldAppCalls.personId, personId),
+            eq(heldAppCalls.status, "waiting")
+          )
+        )
+        .get()?.waiting ?? 0
+    );
   }
 
   /**
