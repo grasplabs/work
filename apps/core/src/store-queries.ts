@@ -55,7 +55,7 @@ import type { PhysicalSearch } from "./store-search.ts";
 //
 // - A caller reads records it may not see, through any terminal: the
 //   table's read mode comes from the store's own record of the pinned
-//   schema (`sdk_schemas`), never from the request. `none` refuses;
+//   schema (store-host.ts, `applySchema`), never from the request. `none` refuses;
 //   `appMembers` and `appBuilders` refuse a caller core didn't find to be
 //   one (`data.access_denied`); `owner` adds `owner_id = principal` to the
 //   one SQL statement every terminal runs, so counts, aggregates, `unique`

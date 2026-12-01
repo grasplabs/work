@@ -49,12 +49,6 @@ export const store = sqliteTable(
      */
     inventoriedAt: integer("inventoried_at"),
     /**
-     * Unused since cursors became plain keyset cursors (store-cursors.ts).
-     * Kept for one release so a rolled-back core, which still signs its
-     * cursors with it, keeps paging; dropped in the release after.
-     */
-    cursorKey: text("cursor_key"),
-    /**
      * The schema in force (store-host.ts, `applySchema`), as a canonical
      * schema manifest, and its hash: the one schema the store reads and
      * writes under. Both null until the store's first schema, and written
@@ -76,12 +70,6 @@ export const store = sqliteTable(
      */
     schemaVersion: integer("schema_version"),
     schemaAppliedAt: integer("schema_applied_at"),
-    /**
-     * What App preferences kept of a store, which nothing reads or writes
-     * since they were removed: kept because Durable Object SQLite only
-     * expands, and dropped in the contract step (GRA-1550).
-     */
-    preferencesContract: text("preferences_contract"),
     /**
      * How many bytes the store's change history holds
      * (`sdk_record_changes.bytes`, summed): kept with each change added
@@ -332,22 +320,6 @@ export const outbox = sqliteTable(
 );
 
 /**
- * Which consumer, another App or a workflow, made each commit through the
- * store's public functions. Unused since each App's store is its own:
- * kept only until a later release drops it, as an older core may still run
- * on this schema (expand, then contract). The purge still clears it.
- */
-export const commitWriters = sqliteTable("sdk_commit_writers", {
-  /** The commit's place in the store's order of commits. */
-  commit: integer().primaryKey(),
-  receiptId: text("receipt_id").notNull(),
-  resourceId: text("resource_id").notNull(),
-  resourceVersion: integer("resource_version").notNull(),
-  principal: text().notNull(),
-  committedAt: integer("committed_at").notNull(),
-});
-
-/**
  * The store's files (spec 9.6, 10.7.5; file-host.ts): one row per upload,
  * its bytes in the deployment's private R2, in chunks under the store's
  * own prefix. `uploading` until its bytes are checked (size, hash, type),
@@ -515,25 +487,6 @@ export const fileRefs = sqliteTable(
     index("sdk_file_refs_file").on(table.fileId),
   ]
 );
-
-/**
- * What App preferences kept, one row per person who ever changed one.
- * Nothing writes it since App preferences were removed (an App keeps each
- * person's settings in a table with an `owner` row rule); kept because
- * Durable Object SQLite only expands, and dropped in the contract step
- * (GRA-1550). Until then a person's erasure removes their rows
- * (store-host.ts, `forgetPerson`), and a deleted store's purge all of
- * them.
- */
-export const preferences = sqliteTable("sdk_preferences", {
-  personId: text("person_id").primaryKey(),
-  revision: integer().notNull(),
-  valueJson: text("value_json").notNull(),
-  updatedAt: integer("updated_at").notNull(),
-  lastKey: text("last_key"),
-  lastInputHash: text("last_input_hash"),
-  lastAnswerJson: text("last_answer_json"),
-});
 
 /**
  * A cascade past one commit's bound (store-host.ts, `#planCascadeJob`): the
@@ -713,148 +666,5 @@ export const migrationRows = sqliteTable(
     primaryKey({
       columns: [table.migrationId, table.tableId, table.recordId],
     }),
-  ]
-);
-
-/*
- * Unused since an App's schema changes apply at publish in one
- * transaction (store-host.ts, `applySchema`): the per-schema records,
- * pending targets, backfills, migration work queues, receipts and rules
- * owed of the contract model before it. Kept so a rolled-back core still
- * opens the store (expand only, one release at a time); dropped in
- * GRA-1550.
- */
-export const schemas = sqliteTable("sdk_schemas", {
-  schemaHash: text("schema_hash").primaryKey(),
-  manifest: text().notNull(),
-  createdAt: integer("created_at").notNull(),
-  abandonedAt: integer("abandoned_at"),
-  supersededAt: integer("superseded_at"),
-});
-
-export const schemaActivations = sqliteTable("sdk_schema_activations", {
-  receiptId: text("receipt_id").primaryKey(),
-  resourceId: text("resource_id").notNull(),
-  resourceVersion: integer("resource_version").notNull(),
-  schemaHash: text("schema_hash").notNull(),
-  baseHash: text("base_hash"),
-  contractHash: text("contract_hash").notNull(),
-  planHash: text("plan_hash").notNull(),
-  plan: text().notNull(),
-  answers: text().notNull().default("[]"),
-  createdAt: integer("created_at").notNull(),
-  abandonedAt: integer("abandoned_at"),
-});
-
-export const owedResourceKinds = ["app", "workflow"] as const;
-
-export const rulesOwed = sqliteTable(
-  "sdk_rules_owed",
-  {
-    owedId: text("owed_id").primaryKey(),
-    resourceKind: text("resource_kind", { enum: owedResourceKinds }).notNull(),
-    resourceId: text("resource_id").notNull(),
-    resourceVersion: integer("resource_version").notNull(),
-    schemaHash: text("schema_hash").notNull(),
-    owedAt: integer("owed_at").notNull(),
-    dueAt: integer("due_at").notNull(),
-  },
-  (table) => [index("sdk_rules_owed_due").on(table.dueAt)]
-);
-
-export const reservedFields = sqliteTable(
-  "sdk_reserved_fields",
-  {
-    tableName: text("table_name").notNull(),
-    fieldName: text("field_name").notNull(),
-    descriptor: text().notNull(),
-    targetHash: text("target_hash").notNull(),
-    reservedAt: integer("reserved_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.tableName, table.fieldName] })]
-);
-
-export const abandonedTargets = sqliteTable(
-  "sdk_abandoned_targets",
-  {
-    targetHash: text("target_hash").notNull(),
-    baseHash: text("base_hash"),
-    attempt: integer().notNull(),
-    scanned: integer().notNull(),
-    filled: integer().notNull(),
-    failure: text().notNull(),
-    schemas: text().notNull(),
-    consumers: text().notNull(),
-    reserved: text().notNull(),
-    abandonedBy: text("abandoned_by").notNull(),
-    abandonedAt: integer("abandoned_at").notNull(),
-    auditedAt: integer("audited_at"),
-  },
-  (table) => [primaryKey({ columns: [table.targetHash, table.attempt] })]
-);
-
-export const backfills = sqliteTable(
-  "sdk_schema_backfills",
-  {
-    targetHash: text("target_hash").primaryKey(),
-    targetManifest: text("target_manifest").notNull(),
-    baseHash: text("base_hash"),
-    fills: text().notNull(),
-    scanBounds: text("scan_bounds").notNull(),
-    state: text({ enum: ["running", "complete", "failed"] }).notNull(),
-    attempt: integer().notNull().default(1),
-    leaseUntil: integer("lease_until"),
-    lookedAt: integer("looked_at"),
-    stalls: integer().notNull().default(0),
-    stallScanned: integer("stall_scanned"),
-    lastBatch: integer("last_batch").notNull().default(0),
-    lastOutcome: text("last_outcome"),
-    cursorTable: text("cursor_table"),
-    cursorRecord: text("cursor_record"),
-    cursorOwner: text("cursor_owner"),
-    cursorCreatedAt: integer("cursor_created_at"),
-    migrations: text(),
-    phase: text({ enum: ["scan", "work"] })
-      .notNull()
-      .default("scan"),
-    readyAt: integer("ready_at"),
-    scanned: integer().notNull().default(0),
-    filled: integer().notNull().default(0),
-    failure: text(),
-    failureRevision: integer("failure_revision"),
-    createdAt: integer("created_at").notNull(),
-    completedAt: integer("completed_at"),
-  },
-  (table) => [
-    check("sdk_schema_backfills_attempt", sql`${table.attempt} >= 1`),
-    check(
-      "sdk_schema_backfills_failure",
-      sql`(${table.state} = 'failed') = (${table.failure} IS NOT NULL)`
-    ),
-    uniqueIndex("sdk_schema_backfills_one_pending")
-      .on(sql`(${table.state} <> 'complete')`)
-      .where(sql`state <> 'complete'`),
-  ]
-);
-
-export const migrationWork = sqliteTable(
-  "sdk_migration_work",
-  {
-    targetHash: text("target_hash").notNull(),
-    tableId: text("table_id").notNull(),
-    recordId: text("record_id").notNull(),
-    audience: text().notNull(),
-    queuedAt: integer("queued_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.targetHash, table.tableId, table.recordId],
-    }),
-    index("sdk_migration_work_batches").on(
-      table.targetHash,
-      table.tableId,
-      table.audience,
-      table.recordId
-    ),
   ]
 );

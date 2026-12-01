@@ -65,7 +65,7 @@ const storedAsIs = async (
   const { definition, definitionHash } = await findVersion(env, app, of);
   await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Stored as is', 0)"
+    "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"
   )
     .bind(
       app,
@@ -242,7 +242,7 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     const tree = await sha256Hex(json);
     await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, 2, 1, ?, ?, ?, ?, ?, 'Definition only', 0)"
+      "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, 1, ?, ?, ?, ?, ?, 0)"
     )
       .bind(
         app,

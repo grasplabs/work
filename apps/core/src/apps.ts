@@ -139,8 +139,7 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   (publish.ts, `publish`), else refused as a conflict.
 
 export type AppRow = typeof apps.$inferSelect;
-/** A version as this release writes it: never the previous release's `screens`. */
-export type VersionRow = Omit<typeof appVersions.$inferSelect, "screens">;
+export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
 const storedTreeSchema = z.record(z.string(), z.string());
@@ -1222,18 +1221,12 @@ export const commitDraft = async (
     version,
     parent,
     tree,
-    // Its code's hash: its tree's, the whole of its code.
-    code: tree,
     definition: stored.definition.text,
     definitionHash: stored.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -1676,9 +1669,6 @@ export const activateVersion = async (
             .set({
               currentVersion: number,
               liveLabel: label,
-              // Kept for one release: the release before reads whether an
-              // App is open to its people from it (schema.ts).
-              status: "published",
             })
             .where(
               and(

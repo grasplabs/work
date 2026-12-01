@@ -255,7 +255,7 @@ const appVersion = async (
   version: number
 ): Promise<void> => {
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at) VALUES (?, ?, 'tree', 0, ?, '', ?)"
+    "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, ?, 'tree', 0, ?, ?)"
   )
     .bind(app, version, author.userId, Date.now())
     .run();

@@ -18,7 +18,6 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { knowledgeSignalKinds } from "@grasp-os/shared/knowledge-signals";
 import type {
   BlueprintWorkflow,
   DeclaredPermission,
@@ -201,22 +200,6 @@ export const verifications = sqliteTable(
   },
   (table) => [index("verifications_identifier_idx").on(table.identifier)]
 );
-
-/**
- * The signing keys of the removed App tokens. Nothing reads or writes it
- * now; it stays until a later release drops it (expand, then contract),
- * since the release before this one still runs against it while a deploy
- * rolls out.
- */
-export const jwks = sqliteTable("jwks", {
-  id: text().primaryKey(),
-  publicKey: text("public_key").notNull(),
-  privateKey: text("private_key").notNull(),
-  createdAt: timestamp("created_at").notNull(),
-  expiresAt: timestamp("expires_at"),
-  alg: text(),
-  crv: text(),
-});
 
 /** The deployment's one organization. */
 export const organizations = sqliteTable("organizations", {
@@ -479,12 +462,6 @@ export const chatWorkflowOffers = sqliteTable(
     workflowId: text("workflow_id").notNull(),
     /** Its name when offered, as the card shows it. */
     workflowName: text("workflow_name").notNull(),
-    /**
-     * Unused since a press starts the version live as it is pressed:
-     * written and read by nothing. Dropped in a later release (expand,
-     * then contract).
-     */
-    version: integer(),
     /**
      * Its input, as the live version's contract took it as it was
      * offered: canonical JSON, checked again by the start.
@@ -1088,11 +1065,8 @@ export const apps = sqliteTable(
      * The version put up for review, and where the App was in its life
      * (draft, published, archived), with when and by whom that last
      * changed. Unused since publishing went straight from the App's draft:
-     * nothing reads them, `pending_version` is never written either, and
-     * only `status` is still written (as a
-     * publish, an archive and a restore change it), so a roll back to the
-     * release before finds each App open or closed as it is. Dropped in a
-     * later release (expand, then contract).
+     * nothing reads or changes them; `status` keeps the `draft` an App is
+     * inserted with. Triggers name them, so their drop rebuilds those.
      */
     pendingVersion: integer("pending_version"),
     status: text({ enum: ["draft", "published", "archived"] })
@@ -1373,12 +1347,6 @@ export const blueprints = sqliteTable(
     appId: text("app_id").references(() => apps.id),
     version: integer(),
     /**
-     * Unused since an admin approves access, never a version: nothing
-     * reads it, and it is written false. Dropped in a later release
-     * (expand, then contract).
-     */
-    approved: integer({ mode: "boolean" }).notNull(),
-    /**
      * What each App created from it asks for (JSON, `DeclaredPermission[]`),
      * each waiting for an admin there.
      */
@@ -1450,12 +1418,6 @@ export const appVersions = sqliteTable(
     parent: integer(),
     tree: text().notNull(),
     /**
-     * The hash of the version's code: its tree, the whole of its code.
-     * Null for a version committed before the column, which is no
-     * blueprint's.
-     */
-    code: text(),
-    /**
      * The version's App definition (@grasp-os/runtime's definition-types.ts), as its
      * text (`definitionText`): its name, tables with their stable IDs, access and
      * permissions, from which its `grasp.config.ts` and `server/schema.ts`
@@ -1468,43 +1430,13 @@ export const appVersions = sqliteTable(
     definitionHash: text("definition_hash"),
     files: integer().notNull(),
     authorId: text("author_id").notNull(),
-    /**
-     * Unused since every version is a published draft, which says nothing
-     * of its own: written empty. Dropped in a later release (expand, then
-     * contract).
-     */
-    message: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
-    /**
-     * Unused since an admin approves access, never a version: nothing
-     * reads it, and it is written null. Dropped in a later release
-     * (expand, then contract).
-     */
-    approved: integer(),
-    /**
-     * The previous release's names of the version's screens (JSON). Read
-     * by nothing here: kept while that release may still serve next to
-     * this one, and dropped once none does (expand, then contract).
-     */
-    screens: text({ mode: "json" })
-      .$type<string[]>()
-      .notNull()
-      .default(sql`'[]'`),
     /**
      * Whether the version has pages (`hasPages`), written when it is
      * committed: so listing every App someone can open is one query and
-     * reads no files (`listAppOverviews`). Migration 0218 sets it from
-     * `screens`; a version the previous release commits while both serve
-     * gets none (the default) until its next version.
+     * reads no files (`listAppOverviews`).
      */
     pages: integer({ mode: "boolean" }).notNull().default(false),
-    /**
-     * The chat's agent that wrote and proposed it (JSON, `AgentProposer`).
-     * Unused since a builder publishes the App's shared draft themselves:
-     * nothing reads or writes it. Kept so a roll back to the release before
-     * still has it; dropped in a later release (expand, then contract).
-     */
-    proposedBy: text("proposed_by", { mode: "json" }).$type<AgentProposer>(),
     /**
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
@@ -1562,16 +1494,6 @@ export const sdkReleaseManifests = sqliteTable(
     manifest: text().notNull(),
     sealedAt: timestamp("sealed_at").notNull(),
     /**
-     * Unused since retention keeps the last versions rather than 90 days
-     * (src/release-retention.ts): dropped in a later release.
-     */
-    lastCurrentAt: timestamp("last_current_at"),
-    /**
-     * Unused since the sweep deletes a release in the one statement that
-     * checks nothing keeps it: dropped in a later release.
-     */
-    unreferencedSince: timestamp("unreferenced_since"),
-    /**
      * When an admin revoked it: it runs no more (`version.revoked`), but
      * its bytes stay for audit and recovery, under the same retention.
      */
@@ -1621,59 +1543,6 @@ export const sdkArtifactRefs = sqliteTable(
     primaryKey({ columns: [table.seal, table.sha256] }),
     index("sdk_artifact_refs_sha256").on(table.sha256),
   ]
-);
-
-/**
- * Unused since artifacts are rows with a generation each
- * (`sdk_artifacts`): kept while a release that writes it may serve or be
- * rolled back to, and dropped in a later release, with the
- * `release-artifacts/` objects it counted.
- */
-export const sdkReleaseArtifacts = sqliteTable(
-  "sdk_release_artifacts",
-  {
-    sha256: text().notNull(),
-    appId: text("app_id").notNull(),
-    version: integer().notNull(),
-    reservedAt: timestamp("reserved_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.sha256, table.appId, table.version] }),
-    index("sdk_release_artifacts_release").on(table.appId, table.version),
-  ]
-);
-
-/**
- * Unused since an artifact's bytes go once nothing references them
- * (`sdk_release_artifacts`), with no deletion marks: dropped in a later
- * release.
- */
-export const sdkArtifactDeletions = sqliteTable("sdk_artifact_deletions", {
-  sha256: text().primaryKey(),
-  owner: text().notNull(),
-  startedAt: timestamp("started_at").notNull(),
-});
-
-/** Unused, as `sdk_release_artifacts` is: dropped with it in a later release. */
-export const sdkArtifactCandidates = sqliteTable("sdk_artifact_candidates", {
-  sha256: text().primaryKey(),
-  queuedAt: timestamp("queued_at").notNull(),
-});
-
-/**
- * Unused since a version whose release was deleted is published again,
- * tests and all, before it runs (src/app-publish.ts): dropped in a later
- * release.
- */
-export const sdkReleaseTombstones = sqliteTable(
-  "sdk_release_tombstones",
-  {
-    appId: text("app_id").notNull(),
-    version: integer().notNull(),
-    manifestHash: text("manifest_hash").notNull(),
-    deletedAt: timestamp("deleted_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.appId, table.version] })]
 );
 
 /**
@@ -1795,44 +1664,6 @@ export const businessStoreVersions = sqliteTable(
 );
 
 /**
- * Who first claimed each store. Unused since each App has one store of its own: kept only until a later
- * release drops it, as an older core may still run on this schema (expand,
- * then contract).
- */
-export const sdkStoreOwners = sqliteTable(
-  "sdk_store_owners",
-  {
-    storeId: text("store_id").primaryKey(),
-    appId: text("app_id"),
-    workflowId: text("workflow_id"),
-    claimedAt: timestamp("claimed_at").notNull(),
-  },
-  () => [
-    check(
-      "sdk_store_owners_one_owner",
-      sql`(app_id IS NULL) <> (workflow_id IS NULL)`
-    ),
-  ]
-);
-
-/**
- * The stores workflows declared before workflows stopped owning stores.
- * Unused since each App has one store of its own: kept only until a later
- * release drops it, as an older core may still run on this schema (expand,
- * then contract).
- */
-export const workflowStores = sqliteTable(
-  "workflow_stores",
-  {
-    workflowId: text("workflow_id").notNull(),
-    name: text().notNull(),
-    storeId: text("store_id").notNull().unique(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.workflowId, table.name] })]
-);
-
-/**
  * The one store of each App of spec 8's layout, keyed by the App: created
  * by the host when it first seals a version of the App that needs one
  * (data-stores.ts, `appStoreFor`), in the batch that lists it in the
@@ -1926,14 +1757,6 @@ export const appTestRuns = sqliteTable(
      */
     models: text().notNull().default("{}"),
     /**
-     * Unused since a test's runs make no store calls: kept only until a
-     * later release drops it, with `store_id`, as an older core may still
-     * run on this schema (expand, then contract).
-     */
-    operations: text().notNull().default("{}"),
-    /** Unused, as `operations` is. */
-    storeId: text("store_id"),
-    /**
      * A fault its test gave it (`restartAfterStep`): the task after whose
      * step's first journaled outcome its activation is restarted, once.
      */
@@ -1988,61 +1811,6 @@ export const appTestDecisions = sqliteTable(
       table.status
     ),
   ]
-);
-
-/**
- * The fixture stores chats' previews ran on before a preview ran on a
- * throwaway store that empties itself (draft-runs.ts). Nothing writes or
- * reads it: dropped by the next contract migration.
- */
-export const previewFixtureStores = sqliteTable(
-  "preview_fixture_stores",
-  {
-    storeId: text("store_id").primaryKey(),
-    appId: text("app_id").notNull(),
-    /**
-     * Whose chat's preview it is: what their removal discards at once
-     * (`discardPreviewStoresOf`). Null for one recorded before core kept
-     * it, left to the sweep.
-     */
-    personId: text("person_id"),
-    createdAt: timestamp("created_at").notNull(),
-    /**
-     * When the sweep tries it again, once a discard of it failed or ran out
-     * of time: until then it steps past it, so a store that keeps failing
-     * never holds up the rest. Null until one did.
-     */
-    retryAfter: timestamp("retry_after"),
-  },
-  (table) => [
-    index("preview_fixture_stores_created_at").on(table.createdAt),
-    index("preview_fixture_stores_person").on(table.personId),
-  ]
-);
-
-/**
- * Published templates: each version's content, written once by an admin
- * and never changed, for a workflow's template binding to read.
- *
- * Unused since workflows lost their own actions, the only readers of a
- * template (GRA-1641): nothing reads or writes it. Kept so a rollback to
- * the release before still has it; a later release drops it (expand,
- * then contract).
- */
-export const resourceTemplates = sqliteTable(
-  "resource_templates",
-  {
-    id: text().notNull(),
-    version: integer().notNull(),
-    contract: text().notNull(),
-    /** The content, as canonical JSON. */
-    content: text().notNull(),
-    /** The SHA-256 of `content`. */
-    contentHash: text("content_hash").notNull(),
-    publishedBy: text("published_by").notNull(),
-    publishedAt: timestamp("published_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.id, table.version] })]
 );
 
 /**
@@ -2377,36 +2145,6 @@ export const runLineageAttempts = sqliteTable(
 );
 
 /**
- * The build jobs that were building, a lease each: at most a fixed number
- * built at once. A lease counts while it is
- * unsettled, up to `admitted_at + reserved_ms` at most, whatever becomes
- * of the step that took it. One row per lease a job's step took, by the
- * job's own sequence (`seq`): its step, the round it waited and the
- * engine's attempt.
- *
- * Unused since build jobs went (GRA-1633): nothing reads or writes it.
- * Kept so a rollback to the release before still has it; a later
- * release drops it (expand, then contract).
- */
-export const buildLeases = sqliteTable(
-  "build_leases",
-  {
-    jobId: text("job_id").notNull(),
-    seq: integer().notNull(),
-    admittedAt: timestamp("admitted_at").notNull(),
-    reservedMs: integer("reserved_ms").notNull(),
-    settledAt: timestamp("settled_at"),
-  },
-  (table) => [
-    primaryKey({ columns: [table.jobId, table.seq] }),
-    // By when they were taken: what admission counts (those unsettled),
-    // what a lease checks it still holds by (any taken since it ended),
-    // and what retention drops.
-    index("build_leases_admitted_idx").on(table.admittedAt),
-  ]
-);
-
-/**
  * The steps of workflow runs, App runs and independent ones, held because
  * the organization's AI provider refused its key, isn't answering, or is
  * limiting requests
@@ -2432,91 +2170,6 @@ export const workflowAiWaits = sqliteTable(
 );
 
 /**
- * Written and read no more: model calls no longer wait in a queue. Dropped
- * in a later release, once no running version reads it (expand, then
- * contract).
- */
-export const workflowModelWaits = sqliteTable(
-  "workflow_model_waits",
-  {
-    runId: text("run_id").notNull(),
-    stepHash: text("step_hash").notNull(),
-    owner: text().notNull(),
-    waitingFor: text("waiting_for", { enum: ["client", "person"] }),
-    retryAt: timestamp("retry_at").notNull(),
-    seenAt: timestamp("seen_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.runId, table.stepHash] }),
-    index("workflow_model_waits_seen_idx").on(table.seenAt),
-  ]
-);
-
-/**
- * The token core put on each address of the deployment's mail domain that
- * a workflow run's step mailed through a native mail connector
- * (src/workflows/mail-stamps.ts): `local+<token>@domain`. Mail back to
- * the tokened address starts its runs under the run, in its lineage, only
- * when it goes to `address` (the address the run mailed, without the
- * token) and comes from one of `senders` (the mailbox the run sent from,
- * and its connection's account). `origin` is the SHA-256 of the step's
- * key, the connection and the address, so the same call made again under
- * its key carries the same token. Removed with its run's details
- * (src/workflows/retention.ts).
- */
-export const runMailStamps = sqliteTable(
-  "run_mail_stamps",
-  {
-    token: text().primaryKey(),
-    runId: text("run_id")
-      .notNull()
-      .references(() => workflowRuns.id),
-    origin: text().notNull(),
-    address: text().notNull(),
-    senders: text({ mode: "json" }).$type<string[]>().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("run_mail_stamps_origin_idx").on(table.origin),
-    index("run_mail_stamps_run_idx").on(table.runId),
-  ]
-);
-
-/**
- * What each mail call of a workflow run's step was sent with
- * (src/workflows/mail-stamps.ts): its recipients that carry a token, as
- * they were and as they went, none for a call that stamped nothing; and,
- * for a native mail connector's call, the call's stamp, which its message
- * carries as a header, with every recipient the call named and who sent
- * it (the mailbox it names, its connection's account and that account's
- * email address). A copy of the message that reaches a watched mailbox
- * starts its runs under the run only when the mailbox is one of
- * `recipients` and its From one of `senders`. Keyed by the SHA-256 of the
- * step's key, the connection, the action and the call's input, so the
- * same call made again under its key sends what it sent the first time,
- * whatever core learned since. Removed with its run's details
- * (src/workflows/retention.ts).
- */
-export const runMailCalls = sqliteTable(
-  "run_mail_calls",
-  {
-    origin: text().primaryKey(),
-    runId: text("run_id")
-      .notNull()
-      .references(() => workflowRuns.id),
-    replaced: text({ mode: "json" }).$type<Record<string, string>>().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    stamp: text(),
-    recipients: text({ mode: "json" }).$type<string[]>(),
-    senders: text({ mode: "json" }).$type<string[]>(),
-  },
-  (table) => [
-    index("run_mail_calls_run_idx").on(table.runId),
-    uniqueIndex("run_mail_calls_stamp_idx").on(table.stamp),
-  ]
-);
-
-/**
  * The messages that claimed each stamp at each source of connector events
  * (src/workflows/mail-stamps.ts): a source is a connection and the
  * mailbox it reads (`[connection, resource]`), and a message is what an
@@ -2537,23 +2190,6 @@ export const runMailStampClaims = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.stamp, table.source, table.eventKey] }),
   ]
-);
-
-/**
- * Each run a stamp's run lineage refused to start
- * (src/workflows/connector-events.ts), by the trigger key it would have
- * had, with the stamp that made it the lineage's: its refusal is audited
- * once, however often its event is delivered again. Removed with the
- * stamp's run's details (src/workflows/retention.ts).
- */
-export const runMailStampRefusals = sqliteTable(
-  "run_mail_stamp_refusals",
-  {
-    triggerKey: text("trigger_key").primaryKey(),
-    stamp: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [index("run_mail_stamp_refusals_stamp_idx").on(table.stamp)]
 );
 
 /**
@@ -2600,93 +2236,6 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
   depth: integer().notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
-
-/**
- * The domains Email Routing delivered mail for (src/workflows/
- * inbound-email.ts): the deployment's mail domain, learned from the
- * envelope recipient Email Routing sets, which no sender can choose. A
- * run's mail to an address on one is stamped (`run_mail_stamps`).
- */
-export const mailDomains = sqliteTable("mail_domains", {
-  domain: text().primaryKey(),
-  firstSeenAt: timestamp("first_seen_at").notNull(),
-});
-
-/**
- * Settled outcomes of Apps' own workflows' runs (`workflow_runs`) owed to
- * the Brain. Nothing writes or reads it: dropped by the next contract
- * migration.
- */
-export const brainCaptureIntents = sqliteTable(
-  "brain_capture_intents",
-  {
-    seq: integer().primaryKey({ autoIncrement: true }),
-    /** The Brain's event ID: one intent per event. */
-    eventId: text("event_id").notNull(),
-    /** The run the outcome rests on: its erasure drops the intent. */
-    evidenceId: text("evidence_id").notNull(),
-    state: text({ enum: ["pending", "dead"] })
-      .notNull()
-      .default("pending"),
-    /** Failed deliveries. */
-    attempts: integer().notNull().default(0),
-    /** The code of the last failed delivery. */
-    lastError: text("last_error"),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("brain_capture_intents_event_idx").on(table.eventId),
-    index("brain_capture_intents_evidence_idx").on(table.evidenceId),
-    index("brain_capture_intents_state_idx").on(
-      table.state,
-      table.attempts,
-      table.seq
-    ),
-  ]
-);
-
-/**
- * What a run's recalls of the old Brain cited (GRA-299). Nothing writes or
- * reads it since GRA-1941; it stays for a rollback to the release before, which
- * still does, and the next contract migration drops it (expand, then contract).
- */
-export const runBrainEvidence = sqliteTable(
-  "run_brain_evidence",
-  {
-    runId: text("run_id").notNull(),
-    documentId: text("document_id").notNull(),
-    collectionId: text("collection_id").notNull(),
-    /** The document's version it recalled. */
-    version: integer().notNull(),
-    /**
-     * What stood for that version's text as it was recalled, by today's
-     * Brain's recall, gone since GRA-1941.
-     */
-    pinned: text().notNull(),
-    /**
-     * The permission of the binding it came through: an App's `brain`
-     * permission, or a JSON workflow's knowledge binding's.
-     */
-    permissionId: text("permission_id").notNull(),
-    /**
-     * Whether a recall cited it, so the Brain must still admit the run:
-     * a JSON workflow's knowledge search or read pins it without (GRA-299).
-     * Only ever set, never cleared, as the rest only grows.
-     */
-    recalled: integer({ mode: "boolean" }).notNull().default(true),
-    recordedAt: timestamp("recorded_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [
-        table.runId,
-        table.documentId,
-        table.version,
-        table.permissionId,
-      ],
-    }),
-  ]
-);
 
 /**
  * Each App that read the Brain by default, declaring no permission to
@@ -2807,22 +2356,6 @@ export const runStateWriters = sqliteTable(
 );
 
 /**
- * Nothing writes or reads it. Kept until GRA-1589 drops it, so a core
- * still serving during a rollout keeps working (expand, then contract).
- */
-export const runEvidenceHolds = sqliteTable(
-  "run_evidence_holds",
-  {
-    runId: text("run_id").notNull(),
-    heldRunId: text("held_run_id").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.runId, table.heldRunId] }),
-    index("run_evidence_holds_held_run_id_idx").on(table.heldRunId),
-  ]
-);
-
-/**
  * What the chat whose agent had a run started had read (GRA-1093;
  * workflow-starts.ts): each of its sources still unwithheld then, with the
  * chat's scope, copied once as the start is admitted. Before anything
@@ -2862,46 +2395,6 @@ export const runInboxes = sqliteTable(
   },
   (table) => [
     uniqueIndex("run_inboxes_run_binding_idx").on(table.runId, table.binding),
-  ]
-);
-
-/**
- * The pauses, resumes and cancels of Apps' own workflows' runs
- * (`workflow_runs`). Nothing writes or reads it: dropped by the next
- * contract migration.
- */
-export const workflowRunControls = sqliteTable(
-  "workflow_run_controls",
-  {
-    id: text().primaryKey(),
-    runId: text("run_id")
-      .notNull()
-      .references(() => workflowRuns.id),
-    kind: text({ enum: ["pause", "resume", "cancel"] }).notNull(),
-    state: text({ enum: ["admitted", "applied", "superseded"] }).notNull(),
-    generation: integer().notNull(),
-    /** Who asked for it: a person, by their user ID. */
-    requestedBy: text("requested_by").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    settledAt: timestamp("settled_at"),
-    /**
-     * When the repair next sends it again (src/workflows/controls.ts),
-     * moved on further each time it does, so receipts that never settle
-     * don't keep newer ones waiting.
-     */
-    retryAt: timestamp("retry_at").notNull(),
-    /** How often the repair sent it again. */
-    retries: integer().notNull().default(0),
-  },
-  (table) => [
-    uniqueIndex("workflow_run_controls_unresolved_idx")
-      .on(table.runId, table.kind)
-      .where(sql`state = 'admitted'`),
-    // The repair (src/workflows/controls.ts): receipts the engine is
-    // still to confirm, next due first.
-    index("workflow_run_controls_admitted_idx")
-      .on(table.retryAt, table.id)
-      .where(sql`state = 'admitted'`),
   ]
 );
 
@@ -3246,242 +2739,6 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * Unused since GRA-1636: nothing reads or writes it; kept for a rollback
- * to the release before, and dropped by GRA-1547 (expand, then contract).
- *
- * The dependency policy generation, in its one row (`id` is `policy`;
- * none yet counts as 0). It goes up, in the batch that makes the change,
- * each time who holds `dependencies.approve` changes. A decision lands
- * only under the generation its person reviewed, and a build is admitted
- * only under the one it read: what was checked before a change isn't
- * acted on after it.
- */
-export const dependencyPolicy = sqliteTable("dependency_policy", {
-  id: text().primaryKey(),
-  generation: integer().notNull(),
-});
-
-/**
- * Unused since GRA-1636, when the App's builder came to approve its
- * packages: nothing reads or writes it; kept for a rollback to the
- * release before, and dropped by GRA-1547 (expand, then contract).
- *
- * Who held `dependencies.approve` (src/dependencies/approvers.ts): a
- * member (`subject_type` `person`, `subject_id` their user ID) or a team.
- * One row per grant, never deleted, so who granted and who revoked stays
- * readable; only its status and the revoke columns ever change. Whether
- * the member or team is still there is read from the organization's own
- * tables each time.
- */
-export const dependencyApprovers = sqliteTable(
-  "dependency_approvers",
-  {
-    id: text().primaryKey(),
-    subjectType: text("subject_type", { enum: ["person", "team"] }).notNull(),
-    subjectId: text("subject_id").notNull(),
-    status: text({ enum: ["active", "revoked"] }).notNull(),
-    grantedBy: text("granted_by").notNull(),
-    grantedAt: timestamp("granted_at").notNull(),
-    revokedBy: text("revoked_by"),
-    revokedAt: timestamp("revoked_at"),
-  },
-  (table) => [
-    // A member or team holds it once: a second live grant is refused.
-    uniqueIndex("dependency_approvers_live_idx")
-      .on(table.subjectType, table.subjectId)
-      .where(sql`status = 'active'`),
-  ]
-);
-
-/**
- * Unused since GRA-1636, when the lock moved into its request's snapshot:
- * nothing reads or writes it; kept for a rollback to the release before,
- * and dropped by GRA-1547 (expand, then contract).
- *
- * The exact lock (`grasp.lock.json`) the resolver produced for one of an
- * App's dependency graphs (src/packages/resolve.ts), by the graph's hash:
- * what a build of an approved graph unpacks, by integrity, and with which
- * export conditions per target. One per App and graph. Its packages never
- * change (the graph's hash covers them; the first lock's ranges and times
- * stay its provenance); a later resolve of the same graph sets the
- * targets it asks for (`mergedLock`), each write conditional on the lock
- * as it was read. At most `packageLimits.lockBytes`.
- */
-export const dependencyLocks = sqliteTable(
-  "dependency_locks",
-  {
-    /**
-     * Whose it is: an App (`app`, its ID) or an independent workflow
-     * resource (`workflow`, its ID). No foreign key names both tables,
-     * so a trigger refuses a subject neither has (migration 0097).
-     */
-    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
-    subjectId: text("subject_id").notNull(),
-    graphHash: text("graph_hash").notNull(),
-    lock: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    /**
-     * Until when an address of one of its artifacts handed out holds
-     * (src/packages/address.ts): until then the lock never gives up its
-     * room to a new one (src/packages/locks.ts), so what was handed out
-     * keeps being served. Null when none was.
-     */
-    servedUntil: timestamp("served_until"),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.subjectType, table.subjectId, table.graphHash],
-    }),
-  ]
-);
-
-/**
- * Unused since GRA-1636, when core stopped keeping tarballs and package
- * builds of its own: nothing reads or writes it; kept for a rollback to
- * the release before, and dropped by GRA-1547 (expand, then contract),
- * with the `npm-tarballs/` and `package-builds/` objects.
- *
- * Files of the deployment's package store that may no longer be needed,
- * recorded before they could be left behind (src/packages/cleanup.ts): a
- * tarball (`kind` `tarball`, `key` its integrity) as it is stored, and the
- * tarballs and pinned artifacts of a lock as it is deleted; an artifact
- * (`kind` `build`, `key` its hash) as a build writes its files. The clock
- * deletes the files of one no lock names once it is an hour old, then the
- * row; one a lock names loses its row only. Recording one again moves its
- * time on.
- */
-export const packageCleanups = sqliteTable(
-  "package_cleanups",
-  {
-    key: text().primaryKey(),
-    kind: text({ enum: ["tarball", "build"] }).notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    // The clock's sweep: records an hour old, oldest first.
-    index("package_cleanups_created_at_idx").on(table.createdAt),
-  ]
-);
-
-/**
- * The trusted record of each compiler build core keeps in R2
- * (src/build-cache.ts), by its cache key: the SHA-256 and size of the
- * bytes the build that passed its gates wrote, which a cached object must
- * hash to before it is served. Only core writes it, and only the build
- * that holds the key's lease. Also the key's lease (`holder`,
- * `lease_expires_at`), so builds of the same files in any isolate run
- * once, and its integrity failures: past a few, the key is quarantined
- * (`quarantined_at`) and nothing is served from or written to the cache
- * for it.
- *
- * Unused since build jobs went (GRA-1633): nothing reads or writes it.
- * Kept so a rollback to the release before still has it; a later
- * release drops it (expand, then contract).
- */
-export const buildReceipts = sqliteTable("build_receipts", {
-  key: text().primaryKey(),
-  /**
-   * The R2 object holding the bytes: the key and the holder that kept
-   * them, so a holder that lost its lease writes only an object of its
-   * own, which no receipt names.
-   */
-  objectKey: text("object_key"),
-  sha256: text(),
-  bytes: integer(),
-  builtAt: timestamp("built_at"),
-  holder: text(),
-  leaseExpiresAt: timestamp("lease_expires_at"),
-  integrityFailures: integer("integrity_failures").notNull().default(0),
-  /**
-   * The `built_at` of the build whose bytes last failed their check: each
-   * kept build counts one failure at most, however many read it.
-   */
-  failedBuiltAt: timestamp("failed_built_at"),
-  quarantinedAt: timestamp("quarantined_at"),
-});
-
-/**
- * Unused since GRA-1636: nothing reads or writes it; kept for a rollback
- * to the release before, and dropped by GRA-1547 (expand, then contract).
- *
- * The one build under way of each target of an App's graph
- * (src/packages/build.ts): a build takes its lease before it builds, and
- * gives it back when it ends; another of the same App, graph and target
- * waits for it, then hands out what it pinned. A lease that outlived
- * `expiresAt` (a build that died) may be taken, and the clock deletes it
- * once nobody did (src/packages/cleanup.ts).
- */
-export const dependencyBuildLeases = sqliteTable(
-  "dependency_build_leases",
-  {
-    /**
-     * Whose it is: an App (`app`, its ID) or an independent workflow
-     * resource (`workflow`, its ID). No foreign key names both tables,
-     * so a trigger refuses a subject neither has (migration 0097).
-     */
-    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
-    subjectId: text("subject_id").notNull(),
-    graphHash: text("graph_hash").notNull(),
-    target: text().notNull(),
-    holder: text().notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [
-        table.subjectType,
-        table.subjectId,
-        table.graphHash,
-        table.target,
-      ],
-    }),
-    // The clock's sweep of leases that lapsed.
-    index("dependency_build_leases_expires_at_idx").on(table.expiresAt),
-  ]
-);
-
-/**
- * Unused since GRA-1636: nothing reads or writes it; kept for a rollback
- * to the release before, and dropped by GRA-1547 (expand, then contract).
- *
- * Each refused admission the audit trail recorded, once per App, graph,
- * set of targets, policy generation in force and reason
- * (src/dependencies/requests.ts):
- * a build asking again and again for the same refused graph adds no more
- * audit rows. Only for a graph some request of the App's names; a refusal
- * of any other hash is logged, never stored.
- */
-export const dependencyAdmissionRefusals = sqliteTable(
-  "dependency_admission_refusals",
-  {
-    /**
-     * Whose it is: an App (`app`, its ID) or an independent workflow
-     * resource (`workflow`, its ID). No foreign key names both tables,
-     * so a trigger refuses a subject neither has (migration 0097).
-     */
-    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
-    subjectId: text("subject_id").notNull(),
-    graphHash: text("graph_hash").notNull(),
-    targets: text().notNull(),
-    policyGeneration: integer("policy_generation").notNull(),
-    reason: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [
-        table.subjectType,
-        table.subjectId,
-        table.graphHash,
-        table.targets,
-        table.policyGeneration,
-        table.reason,
-      ],
-    }),
-  ]
-);
-
-/**
  * The catalog entries an admin stopped offering (connections.ts): one row
  * each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry, admins included, until an admin offers
@@ -3797,11 +3054,9 @@ export const brainSyncDisconnects = sqliteTable(
  * agent, by the ID its permissions, audit events and instruction file name.
  * `face` is the figure it is drawn with; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
- * instruction-files.ts; the database's `instructions` column, nullable and
- * unnamed here, is dropped in a later release: expand, then contract);
- * `modelRole` the role it asks the gateway for, or null for the model a
- * chat would use anyway; `state` whether it answers. No row for the
- * first agent, the organization's: as Grasp ships it.
+ * instruction-files.ts); `modelRole` the role it asks the gateway for, or
+ * null for the model a chat would use anyway; `state` whether it answers.
+ * No row for the first agent, the organization's: as Grasp ships it.
  */
 export const agents = sqliteTable(
   "agents",
@@ -3875,11 +3130,9 @@ export const agentReach = sqliteTable("agent_reach", {
  * for, at the times `cron` names in `time_zone`, for the person
  * `person_id`, with the opening line an admin wrote as its question. Such
  * a turn only read; nothing fires them now. `next_at` is the next time
- * it fires, moved on as it fires, so one time fires once; `retry_at` is
- * set once after a fire that couldn't start. `workspace_id` and `chat_id`
- * are the chat its turns are in, in the person's own Workspace object,
- * made at its first fire. `last_at` and `last_outcome` say how its last fire went: `started`,
- * or the code of why it didn't.
+ * it fires, moved on as it fires, so one time fires once. `last_at` and
+ * `last_outcome` say how its last fire went: `started`, or the code of
+ * why it didn't.
  */
 export const agentWakes = sqliteTable(
   "agent_wakes",
@@ -3892,8 +3145,6 @@ export const agentWakes = sqliteTable(
     opening: text().notNull(),
     state: text({ enum: ["on", "paused"] }).notNull(),
     nextAt: timestamp("next_at"),
-    retryAt: timestamp("retry_at"),
-    ...optionalChatColumns(),
     lastAt: timestamp("last_at"),
     lastOutcome: text("last_outcome"),
     madeBy: text("made_by").notNull(),
@@ -3909,30 +3160,7 @@ export const agentWakes = sqliteTable(
     index("agent_wakes_next_idx")
       .on(table.nextAt)
       .where(sql`${table.nextAt} IS NOT NULL`),
-    wholeChat("agent_wakes"),
   ]
-);
-
-/**
- * The places an agent works in that an admin changed (agent-reach.ts):
- * one row per agent and chat platform, by its adapter's name. `who`
- * narrows who reaches the agent there (`asAgent`: as for the agent as a
- * whole); `acts` says whether it does things there or only answers. The
- * organization's own agent keeps `stephen_places`. No row: as the agent,
- * and it acts.
- */
-export const agentPlaces = sqliteTable(
-  "agent_places",
-  {
-    agentId: text("agent_id").notNull(),
-    place: text().notNull(),
-    who: text({ enum: ["asAgent", "nobody", "everyone", "teams"] }).notNull(),
-    teams: text().notNull().default("[]"),
-    acts: integer({ mode: "boolean" }).notNull(),
-    changedBy: text("changed_by").notNull(),
-    changedAt: timestamp("changed_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.agentId, table.place] })]
 );
 
 /**
@@ -3950,11 +3178,6 @@ export const agentDocuments = sqliteTable(
     type: text().$type<ChatFileType>().notNull(),
     /** The file's size, in bytes. */
     bytes: integer().notNull(),
-    /**
-     * How long `text` is, as JavaScript counts it (`text.length`): the
-     * units the agent's code slices it by, which SQLite's `length` isn't.
-     */
-    chars: integer().notNull(),
     text: text().notNull(),
     addedBy: text("added_by").notNull(),
     addedAt: timestamp("added_at").notNull(),
@@ -4241,79 +3464,6 @@ export const improvementSignals = sqliteTable(
 );
 
 /**
- * The statistics Apps recorded, added up by the UTC day: one row per App,
- * measure, day and dimensions (canonical JSON), holding how many points,
- * their sum, lowest and highest. Read and written by nothing since an
- * App's own measures became its own tables (GRA-1533): kept for this
- * release, as the schema expands before it contracts, and dropped in the
- * next.
- */
-export const appStatistics = sqliteTable(
-  "app_statistics",
-  {
-    appId: text("app_id").notNull(),
-    measure: text().notNull(),
-    /** `YYYY-MM-DD`, UTC. */
-    day: text().notNull(),
-    /** Canonical JSON of the point's dimensions, `{}` for none. */
-    dimensions: text().notNull(),
-    count: integer().notNull(),
-    sum: real().notNull(),
-    min: real().notNull(),
-    max: real().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.appId, table.measure, table.day, table.dimensions],
-    }),
-    // A day's rows of an App, counted against its daily bound.
-    index("app_statistics_app_day_idx").on(table.appId, table.day),
-    // The sweep of rows past the retention.
-    index("app_statistics_day_idx").on(table.day),
-  ]
-);
-
-/**
- * The statistics points the attempts of a workflow run's steps recorded
- * through Apps' methods, not yet added up into `app_statistics`. Read and
- * written by nothing since GRA-1533, like `app_statistics`: dropped with
- * it in the next release.
- */
-export const appStatisticSteps = sqliteTable(
-  "app_statistic_steps",
-  {
-    /** The step's idempotency key (`stepIdempotencyKey`): its run's ID first. */
-    stepKey: text("step_key").notNull(),
-    /** The attempt of the step, an ID the run's engine gives each. */
-    attempt: text().notNull(),
-    appId: text("app_id").notNull(),
-    measure: text().notNull(),
-    /** `YYYY-MM-DD`, UTC. */
-    day: text().notNull(),
-    /** Canonical JSON of the point's dimensions, `{}` for none. */
-    dimensions: text().notNull(),
-    count: integer().notNull(),
-    sum: real().notNull(),
-    min: real().notNull(),
-    max: real().notNull(),
-    /** Set on the step's marker only: the step completed with this attempt. */
-    committed: integer({ mode: "boolean" }).notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [
-        table.stepKey,
-        table.attempt,
-        table.appId,
-        table.measure,
-        table.day,
-        table.dimensions,
-      ],
-    }),
-  ]
-);
-
-/**
  * Every version of core the clock has seen running (src/platform-updates.ts),
  * each recorded once: the insert of a version not here is audited as
  * `platform.updated` in the same batch.
@@ -4397,12 +3547,6 @@ export const notifications = sqliteTable(
      */
     title: text(),
     body: text(),
-    /**
-     * The previous release's screen a message opened on. Neither read
-     * nor written here: kept while that release may still serve next to
-     * this one, and dropped once none does (expand, then contract).
-     */
-    screen: text(),
   },
   (table) => [
     // A person's list, latest first.
@@ -4427,165 +3571,6 @@ export const notifications = sqliteTable(
 );
 
 /**
- * A chat an App once opened, through a link, for someone who wasn't a
- * member, with a model.
- *
- * Unused since that feature went (GRA-2234): nothing reads or writes it.
- * Kept so a rollback to the release before still has it; a later release
- * drops it (expand, then contract).
- */
-export const guestChats = sqliteTable(
-  "guest_chats",
-  {
-    id: text().primaryKey(),
-    appId: text("app_id").notNull(),
-    permissionId: text("permission_id").notNull(),
-    invitedBy: text("invited_by").notNull(),
-    name: text().notNull(),
-    skill: text().notNull(),
-    model: text().notNull(),
-    tokenHash: text("token_hash").notNull(),
-    turns: integer().notNull(),
-    busyUntil: timestamp("busy_until"),
-    createdAt: timestamp("created_at").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-    openedAt: timestamp("opened_at"),
-    endedAt: timestamp("ended_at"),
-    ended: text({ enum: ["finished", "revoked"] }),
-    bindingAlias: text("binding_alias"),
-  },
-  (table) => [
-    uniqueIndex("guest_chats_token_idx").on(table.tokenHash),
-    index("guest_chats_app_idx").on(table.appId, table.createdAt, table.id),
-    index("guest_chats_open_idx")
-      .on(table.appId, table.createdAt, table.id)
-      .where(sql`ended IS NULL`),
-    index("guest_chats_expires_idx").on(table.expiresAt),
-  ]
-);
-
-/**
- * Who could open a published App without being a member: each address
- * its builders listed, and each domain whose every address could.
- *
- * Unused since App visitors went (GRA-2235): nothing reads or writes it,
- * and a migration emptied it. Kept so a rollback to the release before
- * still has it; a later release drops it (expand, then contract).
- */
-export const appVisitorEntries = sqliteTable(
-  "app_visitor_entries",
-  {
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id, { onDelete: "cascade" }),
-    kind: text({ enum: ["address", "domain"] }).notNull(),
-    value: text().notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.appId, table.kind, table.value] })]
-);
-
-/**
- * The functions each version of an App granted its visitors, by path.
- *
- * Unused since App visitors went (GRA-2235): nothing reads or writes it,
- * and a migration emptied it. Kept so a rollback to the release before
- * still has it; a later release drops it (expand, then contract).
- */
-export const appVisitorGrants = sqliteTable(
-  "app_visitor_grants",
-  {
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id, { onDelete: "cascade" }),
-    version: integer().notNull(),
-    function: text().notNull(),
-    grantedBy: text("granted_by").notNull(),
-    grantedAt: timestamp("granted_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.appId, table.version, table.function] }),
-  ]
-);
-
-/**
- * The sign-in codes mailed to an App's visitors, each as its SHA-256.
- *
- * Unused since App visitors went (GRA-2235): nothing reads or writes it,
- * and a migration emptied it. Kept so a rollback to the release before
- * still has it; a later release drops it (expand, then contract).
- */
-export const appVisitorCodes = sqliteTable(
-  "app_visitor_codes",
-  {
-    id: text().primaryKey(),
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id, { onDelete: "cascade" }),
-    address: text().notNull(),
-    codeHash: text("code_hash").notNull(),
-    tries: integer().notNull(),
-    /** When it was used, or ran out of tries: it takes nothing after. */
-    usedAt: timestamp("used_at"),
-    sentAt: timestamp("sent_at").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-  },
-  (table) => [
-    index("app_visitor_codes_address_idx").on(
-      table.appId,
-      table.address,
-      table.sentAt
-    ),
-    index("app_visitor_codes_sent_idx").on(table.appId, table.sentAt),
-    index("app_visitor_codes_sweep_idx").on(table.sentAt),
-  ]
-);
-
-/**
- * The sessions of an App's signed-in visitors, each as its token's SHA-256.
- *
- * Unused since App visitors went (GRA-2235): nothing reads or writes it,
- * and a migration emptied it. Kept so a rollback to the release before
- * still has it; a later release drops it (expand, then contract).
- */
-export const appVisitorSessions = sqliteTable(
-  "app_visitor_sessions",
-  {
-    id: text().primaryKey(),
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id, { onDelete: "cascade" }),
-    address: text().notNull(),
-    tokenHash: text("token_hash").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("app_visitor_sessions_token_idx").on(table.tokenHash),
-    index("app_visitor_sessions_expires_idx").on(table.expiresAt),
-  ]
-);
-
-/**
- * The messages of a chat in `guest_chats`. Unused since GRA-2234, and kept
- * for a rollback to the release before, as that table is.
- */
-export const guestMessages = sqliteTable(
-  "guest_messages",
-  {
-    chatId: text("chat_id")
-      .notNull()
-      .references(() => guestChats.id, { onDelete: "cascade" }),
-    seq: integer().notNull(),
-    role: text({ enum: ["guest", "agent"] }).notNull(),
-    text: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.chatId, table.seq] })]
-);
-
-/**
  * The deployment's stores, one per App (`app_default_stores`,
  * src/data-stores.ts): an inventory, never a copy of their records. Each
  * store's records, receipts and outbox live in its own Durable Object
@@ -4602,14 +3587,6 @@ export const businessStores = sqliteTable("business_stores", {
    * record's own `_ownerId`, never this.
    */
   ownerId: text("owner_id").notNull(),
-  /**
-   * Unused; dropped in a later release (expand, then contract): nothing
-   * reads them, and the release a store serves is its App's current
-   * version's binding (`sdk_resource_bindings`).
-   */
-  activeSchemaVersion: integer("active_schema_version"),
-  activeSchemaHash: text("active_schema_hash"),
-  activeFunctionManifestHash: text("active_operation_manifest_hash"),
   /**
    * Unused since each App has one store of its own: kept only until a later
    * release drops it, as an older core may still run on this schema (expand,
@@ -4633,32 +3610,6 @@ export const businessStores = sqliteTable("business_stores", {
   /** The deletion that set `closingAt`: only it closes the store, or clears the mark. */
   closingOwner: text("closing_owner"),
 });
-
-/**
- * Whom a store was shared with to manage it. Unused since each App has one store of its own: kept only until a later
- * release drops it, as an older core may still run on this schema (expand,
- * then contract).
- */
-export const businessStoreMembers = sqliteTable(
-  "business_store_members",
-  {
-    storeId: text("store_id")
-      .notNull()
-      .references(() => businessStores.id),
-    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
-    memberId: text("member_id").notNull(),
-    role: text({ enum: ["manage"] }).notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.storeId, table.memberType, table.memberId] }),
-    index("business_store_members_member_idx").on(
-      table.memberType,
-      table.memberId
-    ),
-  ]
-);
 
 /**
  * The deployment's independent workflows (spec 3, 13.2, 24;
@@ -4878,12 +3829,6 @@ export const triggerResources = sqliteTable(
     kind: text({
       enum: ["connector", "webhook", "schedule", "email"],
     }).notNull(),
-    /**
-     * Unused since a trigger has no versions: written 1, as it is NOT
-     * NULL, and read by nothing. Dropped in a later release (expand, then
-     * contract).
-     */
-    currentVersion: integer("current_version").notNull(),
     enabled: integer({ mode: "boolean" }).notNull(),
     createdAt: timestamp("created_at").notNull(),
     deletedAt: timestamp("deleted_at"),
@@ -5132,80 +4077,6 @@ export const keptEventKeys = sqliteTable(
 );
 
 /**
- * Unused since a trigger has no versions and keeps its configuration on
- * its own row (`trigger_resources`, where migration 0251 copied each
- * trigger's): written and read by nothing. Dropped in a later release
- * (expand, then contract).
- */
-export const triggerResourceVersions = sqliteTable(
-  "trigger_resource_versions",
-  {
-    triggerId: text("trigger_id")
-      .notNull()
-      .references(() => triggerResources.id),
-    version: integer().notNull(),
-    workflowResourceId: text("workflow_resource_id")
-      .notNull()
-      .references(() => workflowResources.id),
-    workflowResourceVersion: integer("workflow_resource_version").notNull(),
-    configHash: text("config_hash").notNull(),
-    principalBinding: text("principal_binding").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    /**
-     * Never written or read. Kept, with its index, until GRA-1592 drops
-     * it (expand, then contract).
-     */
-    eventContract: text("event_contract"),
-    /** A connector trigger's event type. */
-    eventType: text("event_type"),
-    /**
-     * For a schedule trigger: its five-field cron expression, the IANA time
-     * zone it is read in, and the input each of its runs starts with
-     * (canonical JSON, accepted by the workflow version it pins), all
-     * checked as the version was written (trigger-resources.ts). Null for
-     * any other kind.
-     */
-    scheduleCron: text("schedule_cron"),
-    scheduleTimeZone: text("schedule_time_zone"),
-    scheduleInput: text("schedule_input"),
-    /**
-     * For a connector trigger: the connection whose events start it, the
-     * part of it (a mailbox, a drive) or null for the account's own, and
-     * how each event becomes its run's input (canonical JSON: input fields
-     * to JSON Pointers into the event, and literal defaults), checked as
-     * the version was written (trigger-resources.ts). Its event type is
-     * `event_type`, with no `event_contract`. An email trigger keeps its
-     * mapping of each message here too, with no connection. Null for any
-     * other kind.
-     */
-    connectionId: text("connection_id"),
-    connectionResource: text("connection_resource"),
-    inputMapping: text("input_mapping"),
-    /**
-     * For a webhook trigger (GRA-1560): the event source whose events
-     * start it (`event_sources`), of type `event_type`; each event's data
-     * is its run's input. Null for any other kind.
-     */
-    eventSourceId: text("event_source_id"),
-  },
-  (table) => [
-    primaryKey({ columns: [table.triggerId, table.version] }),
-    // The webhook triggers' versions that take a source's events.
-    index("trigger_resource_versions_source")
-      .on(table.eventSourceId, table.eventType)
-      .where(sql`${table.eventSourceId} IS NOT NULL`),
-    // Dropped with its column (GRA-1592).
-    index("trigger_resource_versions_event")
-      .on(table.eventContract, table.eventType)
-      .where(sql`${table.eventContract} IS NOT NULL`),
-    // The connector triggers' versions that take a connection's events.
-    index("trigger_resource_versions_connection")
-      .on(table.connectionId, table.eventType)
-      .where(sql`${table.connectionId} IS NOT NULL`),
-  ]
-);
-
-/**
  * When each schedule trigger next starts its run (workflows/schedule-
  * triggers.ts): the occurrence due next, none once it stopped. Only a
  * live, enabled trigger starts anything; a disabled one's waits here
@@ -5222,11 +4093,6 @@ export const triggerSchedules = sqliteTable(
     triggerId: text("trigger_id")
       .primaryKey()
       .references(() => triggerResources.id),
-    /**
-     * Unused since a trigger has no versions: written and read by
-     * nothing. Dropped in a later release (expand, then contract).
-     */
-    version: integer(),
     nextAt: timestamp("next_at"),
     failedStarts: integer("failed_starts").notNull().default(0),
     attempts: integer().notNull().default(0),
@@ -5268,12 +4134,6 @@ export const agentHeldStarts = sqliteTable(
     workflowResourceId: text("workflow_resource_id")
       .notNull()
       .references(() => workflowResources.id),
-    /**
-     * Unused since a held start starts the version live as it is
-     * confirmed: written and read by nothing. Dropped in a later release
-     * (expand, then contract).
-     */
-    workflowResourceVersion: integer("workflow_resource_version"),
     /** Null once the start is no longer open (held-starts.ts). */
     input: text(),
     inputHash: text("input_hash").notNull(),
@@ -5646,11 +4506,10 @@ export const workflowResourceRuns = sqliteTable(
  * What each mail call of an independent workflow's run sent, for a native
  * mail connector's send or draft (src/workflows/mail-stamps.ts): the
  * call's stamp, which its message carries as a header, with every
- * recipient the call named and who sent it, as `run_mail_calls` keeps an
- * App run's. A copy that reaches a mailbox a connector trigger watches
- * starts the trigger's run under the run, in its lineage
- * (src/workflows/connector-triggers.ts). Keyed as `run_mail_calls` is.
- * Removed with its run's details (src/workflows/retention.ts).
+ * recipient the call named and who sent it. A copy that reaches a mailbox
+ * a connector trigger watches starts the trigger's run under the run, in
+ * its lineage (src/workflows/connector-triggers.ts). Removed with its
+ * run's details (src/workflows/retention.ts).
  */
 export const resourceRunMailCalls = sqliteTable(
   "resource_run_mail_calls",
@@ -5745,53 +4604,6 @@ export const workflowRunFileChunks = sqliteTable(
  * sends each again, backing off, so an instance the engine made before
  * that end never keeps its lease or alarm.
  */
-/**
- * Never written or read: workflows no longer emit events. Kept, with its
- * indexes and trigger, until GRA-1592 drops it (expand, then contract).
- */
-export const workflowEmittedEvents = sqliteTable(
-  "workflow_emitted_events",
-  {
-    id: text().primaryKey(),
-    runId: text("run_id")
-      .notNull()
-      .references(() => workflowResourceRuns.id),
-    workflowResourceId: text("workflow_resource_id").notNull(),
-    version: integer().notNull(),
-    taskId: text("task_id").notNull(),
-    binding: text().notNull(),
-    contractId: text("contract_id").notNull(),
-    source: text().notNull(),
-    type: text().notNull(),
-    subject: text(),
-    dataschema: text(),
-    /** The data, canonical JSON; null once retention removed it. */
-    data: text(),
-    createdAt: timestamp("created_at").notNull(),
-    deliveredAt: timestamp("delivered_at"),
-    detailsRemovedAt: timestamp("details_removed_at"),
-    /** How many deliveries of it failed and were tried again. */
-    deliveryAttempts: integer("delivery_attempts").notNull().default(0),
-    /**
-     * Until when a drain holds it (its lease), or, after a failed
-     * delivery, when it is tried again; null for one never tried.
-     */
-    deliveryAt: timestamp("delivery_at"),
-    /**
-     * Why it was closed undeliverable (a workflow error code), set with
-     * `delivered_at`; null for one delivered, or closed by retention.
-     */
-    undeliverable: text(),
-  },
-  (table) => [
-    index("workflow_emitted_events_run").on(table.runId),
-    // The events still to deliver, oldest first.
-    index("workflow_emitted_events_undelivered")
-      .on(table.createdAt)
-      .where(sql`${table.deliveredAt} IS NULL`),
-  ]
-);
-
 export const workflowResourceRunTerminations = sqliteTable(
   "workflow_resource_run_terminations",
   {
@@ -6078,11 +4890,8 @@ export const workflowStateSnapshots = sqliteTable("workflow_state_snapshots", {
  * Whether each independent workflow is paused (src/workflow-pause.ts):
  * one row, once it was paused, moved on by every write (`revision`), each
  * write only over the revision it read. While `paused_at` is set it
- * starts no runs (workflow-starts.ts). Its stage and go-live columns are
- * unused since a workflow's live version is its current one, made live
- * by a publish (src/workflow-publish.ts): nothing reads or writes them;
- * kept while a release that writes them may serve or be rolled back to
- * (expand, then contract), and dropped in a later release.
+ * starts no runs (workflow-starts.ts). A workflow's live version is its
+ * current one, made live by a publish (src/workflow-publish.ts).
  */
 export const workflowResourceLifecycles = sqliteTable(
   "workflow_resource_lifecycles",
@@ -6091,24 +4900,8 @@ export const workflowResourceLifecycles = sqliteTable(
       .primaryKey()
       .references(() => workflowResources.id),
     revision: integer().notNull(),
-    stage: text({
-      enum: ["mapped", "designed", "testing", "live", "scaling"],
-    }),
-    liveVersion: integer("live_version"),
-    liveApprovedBy: text("live_approved_by"),
-    liveApprovedAt: timestamp("live_approved_at"),
-    /**
-     * Whether whoever asked for the live version approved it themselves,
-     * allowed only while nobody else could (GRA-1227).
-     */
-    liveSelfApproved: integer("live_self_approved", { mode: "boolean" })
-      .notNull()
-      .default(false),
     pausedBy: text("paused_by"),
     pausedAt: timestamp("paused_at"),
-    goLiveVersion: integer("go_live_version"),
-    goLiveRequestedBy: text("go_live_requested_by"),
-    goLiveRequestedAt: timestamp("go_live_requested_at"),
     updatedAt: timestamp("updated_at").notNull(),
   }
 );
@@ -6297,9 +5090,6 @@ export const workflowResourceProcesses = sqliteTable(
  * over, in the order they were added. `body` is the record as
  * `brainRecordSchema` parsed it, as canonical JSON, so a record sent again
  * compares as the same text. No row names who added it: the audit log does.
- * The database's `purged_at` column, left from the Knowledge term purge
- * (gone since GRA-1911), is unnamed here and dropped in a later release
- * (expand, then contract).
  */
 export const brainRecords = sqliteTable(
   "brain_records",
@@ -6328,13 +5118,6 @@ export const brainRecords = sqliteTable(
     body: text().notNull(),
     addedAt: timestamp("added_at").notNull(),
     /**
-     * When the record stopped counting: what a replaced kickoff transcript
-     * gave the brain, left out of `brain.read`. Nothing sets it any more
-     * (GRA-1748: the kickoff is a source of the new Brain, and its rows
-     * here were removed by migration 0259); dropped in a later release.
-     */
-    retiredAt: timestamp("retired_at"),
-    /**
      * When an admin took the record out of the brain (brain-forget.ts):
      * its body is then a tombstone holding no words, only what a removed
      * source still shows (its kind and day). Kept, never deleted, so its
@@ -6348,8 +5131,7 @@ export const brainRecords = sqliteTable(
 
 /**
  * The company's groups of teams (brain-team-groups.ts): the brain's
- * regions. One row per group, in the company's order. A group Grasp
- * proposed has no `confirmedAt` until an admin confirms it, or changes it.
+ * regions. One row per group, in the company's order.
  */
 export const brainTeamGroups = sqliteTable("brain_team_groups", {
   id: text().primaryKey(),
@@ -6359,12 +5141,6 @@ export const brainTeamGroups = sqliteTable("brain_team_groups", {
   teamIds: text("team_ids").notNull(),
   /** Its place in the company's order. */
   position: integer().notNull(),
-  /**
-   * When it was kept: set on every row, as every group counts (GRA-1993).
-   * Kept for the release before, which reads a row without it as a
-   * proposal (expand, then contract).
-   */
-  confirmedAt: timestamp("confirmed_at"),
   savedAt: timestamp("saved_at").notNull(),
 });
 
@@ -6399,136 +5175,6 @@ export const brainGapStates = sqliteTable("brain_gap_states", {
   /** Their name when they answered, as they chose to give it. */
   answeredBy: text("answered_by"),
 });
-
-// What is left of Knowledge's host tables: Grasp's own records about the
-// old Brain's Knowledge database, gone since GRA-1941.
-
-/**
- * A file once uploaded into a Knowledge collection. Nothing writes or reads it
- * since GRA-1941; it stays for a rollback to the release before, which still
- * does, and the next contract migration drops it (expand, then contract).
- */
-export const uploads = sqliteTable(
-  "uploads",
-  {
-    id: text().primaryKey(),
-    /** A collection in Knowledge. */
-    collectionId: text("collection_id").notNull(),
-    /** The file's name, and the path of its document. */
-    path: text().notNull(),
-    mediaType: text("media_type").notNull(),
-    /** The file's size. */
-    bytes: integer().notNull(),
-    /** The file's SHA-256, in hex, which R2 checks the original against. */
-    sha256: text().notNull(),
-    uploadedBy: text("uploaded_by").notNull(),
-    /** JSON: the audit log's actor for the person who uploaded it. */
-    actor: text().notNull(),
-    status: text({
-      enum: ["pending", "extracting", "saving", "ready", "failed"],
-    }).notNull(),
-    /** The code of the error it failed with. */
-    failure: text(),
-    /** The document and version it was saved as, once ready. */
-    documentId: text("document_id"),
-    version: integer(),
-    createdAt: timestamp("created_at").notNull(),
-    updatedAt: timestamp("updated_at").notNull(),
-  },
-  (table) => [
-    index("uploads_path_idx").on(
-      table.collectionId,
-      table.path,
-      table.createdAt
-    ),
-    index("uploads_original_idx").on(table.collectionId, table.sha256),
-    index("uploads_status_idx").on(table.status, table.updatedAt),
-  ]
-);
-
-/**
- * Originals of `uploads` to delete from R2. Nothing writes or reads it since
- * GRA-1941; it stays for a rollback to the release before, which still does,
- * and the next contract migration drops it (expand, then contract).
- */
-export const uploadCleanups = sqliteTable("upload_cleanups", {
-  /** The original's key in R2. */
-  key: text().primaryKey(),
-  /** The upload whose original it is. */
-  uploadId: text("upload_id").notNull(),
-  /**
-   * When its original may have been written, at the latest: the upload's
-   * creation, or 0 for one known to be written already.
-   */
-  createdAt: timestamp("created_at").notNull(),
-});
-
-/**
- * The daily computations of Knowledge's usage signals. Nothing writes or
- * reads it; `knowledge_signals` references it, and the next contract
- * migration drops both (expand, then contract).
- */
-export const knowledgeSignalComputations = sqliteTable(
-  "knowledge_signal_computations",
-  {
-    id: text().primaryKey(),
-    /** The UTC day it is the computation of, such as `2026-09-29`. */
-    day: text().notNull(),
-    startedAt: timestamp("started_at").notNull(),
-    finishedAt: timestamp("finished_at"),
-  },
-  (table) => [
-    index("knowledge_signal_computations_day_idx").on(table.day),
-    index("knowledge_signal_computations_started_idx").on(
-      table.startedAt,
-      table.id
-    ),
-  ]
-);
-
-/**
- * Knowledge's usage signals. Nothing writes or reads it since GRA-1941; it
- * stays for a rollback to the release before, which still does, and the next
- * contract migration drops it (expand, then contract).
- */
-export const knowledgeSignals = sqliteTable(
-  "knowledge_signals",
-  {
-    computation: text()
-      .notNull()
-      .references(() => knowledgeSignalComputations.id),
-    id: text().notNull(),
-    kind: text({ enum: knowledgeSignalKinds }).notNull(),
-    collectionId: text("collection_id").notNull(),
-    subject: text().notNull(),
-    /** User ID: the collection's owner when it was computed. */
-    owner: text().notNull(),
-    /**
-     * Ranks it within its kind: a question's searches, the days since an
-     * unread document changed. Null for an overdue document, ranked by its
-     * review date as it is when listed.
-     */
-    value: integer(),
-    evidence: text({ mode: "json" }).$type<Json>().notNull(),
-    evidenceAt: timestamp("evidence_at"),
-  },
-  (table) => [
-    primaryKey({ columns: [table.computation, table.id] }),
-    uniqueIndex("knowledge_signals_subject_idx").on(
-      table.computation,
-      table.collectionId,
-      table.kind,
-      table.subject
-    ),
-    index("knowledge_signals_owner_idx").on(
-      table.computation,
-      table.owner,
-      table.kind,
-      table.value,
-      table.id
-    ),
-  ]
-);
 
 /**
  * One request Stephen took on outside Grasp (channels/stephen-requests.ts):
@@ -6603,68 +5249,6 @@ export const stephenRequestQuestions = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [index("stephen_request_questions_topic_idx").on(table.topicId)]
-);
-
-/**
- * What an owner or admin was doing about one thing Needs you listed.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and swept until then.
- */
-export const stephenRequestNeeds = sqliteTable("stephen_request_needs", {
-  key: text().primaryKey(),
-  status: text({ enum: ["working", "fixed", "leftAsIs"] }).notNull(),
-  statusBy: text("status_by").notNull(),
-  statusAt: timestamp("status_at").notNull(),
-});
-
-/**
- * Grasp's proposal for one thing Needs you listed, in one language.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and swept until then.
- */
-export const stephenRequestProposals = sqliteTable(
-  "stephen_request_proposals",
-  {
-    key: text().notNull(),
-    locale: text().notNull(),
-    text: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.key, table.locale] })]
-);
-
-/**
- * Where an owner or admin had the weekly summary of Stephen's requests go.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and erased until then.
- */
-export const stephenSummaryReaders = sqliteTable("stephen_summary_readers", {
-  personId: text("person_id").primaryKey(),
-  via: text({ enum: ["teams", "email"] }).notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
-
-/**
- * One weekly summary, queued for one reader. Nothing writes or sends it
- * since Workflows › Requests went; it is dropped in a later release, and
- * swept and erased until then.
- */
-export const stephenSummaries = sqliteTable(
-  "stephen_summaries",
-  {
-    /** The Monday of the week it sums up. */
-    week: text().notNull(),
-    personId: text("person_id").notNull(),
-    via: text({ enum: ["teams", "email"] }).notNull(),
-    state: text({ enum: ["queued", "sent", "failed"] }).notNull(),
-    attempts: integer().notNull().default(0),
-    reason: text(),
-    queuedAt: timestamp("queued_at").notNull(),
-    /** While a run sends it: no other run takes it until then. */
-    claimedUntil: timestamp("claimed_until"),
-    settledAt: timestamp("settled_at"),
-  },
-  (table) => [primaryKey({ columns: [table.week, table.personId] })]
 );
 
 /**
@@ -7166,29 +5750,6 @@ export const sourceReaderGroups = sqliteTable("source_reader_groups", {
    */
   directoryTriedAt: timestamp("directory_tried_at"),
 });
-
-/**
- * No longer read or written (GRA-2207): what a place picked on a shared
- * connection holds is read by the connection's audience, not by the
- * readers its source names, so no pair of a place and a reader is kept.
- * The table stays until a later release drops it (expand, then contract),
- * so a release before this one, after a rollback, finds it as it left it.
- * It held pairs of a place's group and a reader as the Brain names them
- * (an account's token, a tenant, a group), never an address or an object
- * ID.
- */
-export const sourceReaderPairs = sqliteTable(
-  "source_reader_pairs",
-  {
-    place: text().notNull(),
-    principal: text().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.place, table.principal] }),
-    // A read finds a person's pairs by the readers they proved.
-    index("source_reader_pairs_principal_idx").on(table.principal, table.place),
-  ]
-);
 
 /**
  * What Grasp proposes for a team's routine (opportunities.ts, GRA-1750),

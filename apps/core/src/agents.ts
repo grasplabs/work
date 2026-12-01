@@ -12,8 +12,7 @@ import { agents } from "./db/core/schema.ts";
 // The company's agents, as records the agents pages list and edit. The
 // first of them, Stephen, has the organization's ID. What an agent is told
 // is its instruction file in the Brain (instruction-files.ts), never its
-// row: the row's `instructions` column is no longer read or written, and
-// goes in a later release (expand, then contract).
+// row.
 //
 // Core keeps a row only for an agent an admin made or changed, as its
 // other settings do. The first agent has none until then and reads as

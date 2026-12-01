@@ -98,7 +98,7 @@ export const resultLimits = {
 } as const;
 
 /**
- * What a run ran on, kept with its record (`chat_code_runs`): the agent
+ * What a run ran on, kept with its record (`code_runs`): the agent
  * loop's exact version (pi-ai is pinned to the same one in the catalog,
  * and exports no version of its own to read), the runtime's compatibility
  * date, and whether the runtime enforces the isolate's CPU limit. Only a

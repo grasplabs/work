@@ -1503,7 +1503,7 @@ describe("the built-in blueprints", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Hello', '', 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 1, 'grasp', 'From the release', 0, 1)"
+        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 1, 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare("DELETE FROM blueprints WHERE id = 'hello'"),
     ]);

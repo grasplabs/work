@@ -119,7 +119,7 @@ const storedUnchecked = async (
   const tree = await sha256Hex(json);
   await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'Earlier', 0)"
+    "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 0)"
   )
     .bind(
       app,

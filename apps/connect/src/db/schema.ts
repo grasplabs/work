@@ -746,24 +746,6 @@ export const connectionTokens = sqliteTable("connection_tokens", {
 });
 
 /**
- * No longer read or written (GRA-2207): a shared connection's places are
- * read by its Brain audience, not by the readers SharePoint names, so no
- * token for a company's SharePoint host is asked for. The table stays
- * until a later release drops it (expand, then contract), so a release
- * before this one, after a rollback, finds it as it left it. A row still
- * in it goes with its grant's `connection_tokens` row (ON DELETE CASCADE).
- */
-export const connectionTenantTokens = sqliteTable("connection_tenant_tokens", {
-  connectionId: text("connection_id")
-    .primaryKey()
-    .references(() => connectionTokens.connectionId, { onDelete: "cascade" }),
-  host: text().notNull(),
-  sealed: text().notNull(),
-  accessExpiresAt: timestamp("access_expires_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
-
-/**
  * A place of a shared connection an admin picked for one of its
  * connector's syncs (`places: "picked"`: a shared drive, a document
  * library): the only places that sync reads of it (sync.ts). Who picked

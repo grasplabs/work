@@ -65,8 +65,6 @@ import {
   skillDecisions,
   skillDeletions,
   skillShares,
-  stephenSummaries,
-  stephenSummaryReaders,
   teamMembers,
   teamPins,
   users,
@@ -542,8 +540,7 @@ const interview: ErasureStep = {
  * that was theirs, found by its keyed hash (`person_erasures`), so
  * whichever area runs first, their notifications, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
- * words: channels/stephen-requests.ts), with where their weekly summary
- * of it went.
+ * words: channels/stephen-requests.ts).
  * Removing them took out their chat accounts, notifications and teams
  * already; this takes them out again, in case any came back since.
  */
@@ -626,10 +623,6 @@ const channels: ErasureStep = {
           )
         ),
       db.delete(stephenRequests).where(eq(stephenRequests.personId, userId)),
-      db
-        .delete(stephenSummaryReaders)
-        .where(eq(stephenSummaryReaders.personId, userId)),
-      db.delete(stephenSummaries).where(eq(stephenSummaries.personId, userId)),
       completed(db, userId, "channels"),
     ]);
   },
@@ -696,10 +689,7 @@ const workspaceArea: ErasureStep = {
 
 /**
  * What they left in the company's Apps that is theirs alone (GRA-1184):
- * what App preferences kept of them in every App's store
- * (`sdk_preferences`, which nothing writes since they were removed, until
- * GRA-1550 drops it), what the forms they sent held in each
- * store's outbox for its webhooks, and the deliveries of the
+ * what the forms they sent held in each store's outbox for its webhooks, and the deliveries of the
  * forms they sent to the Apps' webhooks (app-webhooks.ts): one still
  * waiting carries what they sent out of the company, so it goes unsent,
  * and one settled names them by ID only, so it goes too. None is queued
@@ -711,7 +701,7 @@ const workspaceArea: ErasureStep = {
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
  * (app-preview.ts): its records the App's, kept as an App's store keeps
- * them, their preferences and the values of their changes theirs, gone.
+ * them, the values of their changes theirs, gone.
  */
 const apps: ErasureStep = {
   area: "apps",
