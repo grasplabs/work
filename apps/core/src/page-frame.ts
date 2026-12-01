@@ -1689,6 +1689,33 @@ export const pageModuleResponse = async (
 //   page puts on the window itself comes after the insertion, and
 //   cancelling there is too late for it. A dropped file reaches a file
 //   field only through the field's own drop handler (the kit's has one).
+// - No link is followed, here or in a new tab. A sandboxed frame opens
+//   no new tab, but WebKit looked up and connected to the host of a
+//   clicked link to one before refusing it (one connection, no request:
+//   a host name of the page's choosing carries data out), and Chromium
+//   and Firefox opened it on a middle or Command click. So the window's
+//   first capturing listeners cancel every `click` and `auxclick` with an
+//   `a` or `area` on its path, whatever its target, and show the page it
+//   as not cancelled, as a paste; cancelling can't be undone. Not by
+//   target: markup sets one past any setter, a `<base>` made by script
+//   sets one, a target holding a newline and a "<" reads as `_blank`, and
+//   the page can change any of them after the check, while the click is
+//   on its way. For the path to hold every link, every shadow root is
+//   open (one asked for closed too) and `setHTMLUnsafe` takes no markup
+//   that declares one. A click script makes that passes a link where
+//   these listeners can't cancel it is refused: one that can't be
+//   cancelled, or won't reach the document (a link not in it, which
+//   WebKit follows too, or an event kept inside a shadow root). A link
+//   to a part of this document still scrolls there, from a bubbling
+//   listener on the window unless the page cancelled the click, without
+//   changing the frame's address (WebKit counts that as a load of the
+//   frame, which the page stops). A router's links, which cancel the
+//   click themselves, work as before. A form with a target sends nothing
+//   (`form-action 'none'`), `window.open` opens nothing (no
+//   `allow-popups`), and MathML's `href` navigates the frame itself,
+//   which the page's policy refuses and the page stops. A person can
+//   still open a link they see from the browser's own menu, as they can
+//   copy its address.
 //
 // All of it is one closure, so nothing it keeps is reachable from the
 // page's code. A classic script's top-level `const` is a binding of the
@@ -1956,6 +1983,124 @@ apply(listen, window, ["paste", (event) => {
     apply(execCommand, document, ["insertText", false, text]);
   }
 }, false]);
+// No link is followed (see above): every shadow root is open, so a
+// click's path holds every link it passes through.
+const attachShadow = Element.prototype.attachShadow;
+lock(Element.prototype, "attachShadow", {
+  writable: false,
+  value: function (init) {
+    return apply(attachShadow, this, [{ __proto__: null, ...init, mode: "open" }]);
+  },
+});
+const includes = String.prototype.includes;
+for (const owner of [Element.prototype, globalThis.ShadowRoot?.prototype]) {
+  const setUnsafe = owner?.setHTMLUnsafe;
+  if (typeof setUnsafe === "function") {
+    lock(owner, "setHTMLUnsafe", {
+      writable: false,
+      value: function (html, options) {
+        const text = toText(html);
+        if (apply(includes, apply(toLower, text, []), ["shadowroot"])) {
+          throw new Refusal("A page declares no shadow root in markup.", "NotSupportedError");
+        }
+        return apply(setUnsafe, this, [text, options]);
+      },
+    });
+  }
+}
+const isAnchor = (node) => {
+  try {
+    const name = apply(toLower, apply(localNameOf, node, []), []);
+    return name === "a" || name === "area";
+  } catch {
+    return false;
+  }
+};
+const pathOf = Event.prototype.composedPath;
+const anchorOf = (event) => {
+  const path = apply(pathOf, event, []);
+  for (let at = 0; at < path.length; at += 1) {
+    if (isAnchor(path[at])) {
+      return path[at];
+    }
+  }
+  return null;
+};
+const guardLinks = (event) => {
+  if (anchorOf(event) !== null) {
+    shield(event);
+  }
+};
+apply(listen, window, ["click", guardLinks, true]);
+apply(listen, window, ["auxclick", guardLinks, true]);
+const getAttribute = Element.prototype.getAttribute;
+const byId = Document.prototype.getElementById;
+const scrollIntoView = Element.prototype.scrollIntoView;
+const scrollTo = window.scrollTo;
+const slice = String.prototype.slice;
+apply(listen, window, ["click", (event) => {
+  const anchor = anchorOf(event);
+  const href = anchor === null ? null : apply(getAttribute, anchor, ["href"]);
+  if (href === null || !apply(startsWith, href, ["#"]) || apply(weakHas, cancelledByPage, [event])) {
+    return;
+  }
+  const part = apply(byId, document, [apply(slice, href, [1])]);
+  if (part !== null) {
+    apply(scrollIntoView, part, []);
+  } else if (href === "#" || apply(toLower, href, []) === "#top") {
+    apply(scrollTo, window, [0, 0]);
+  }
+}, false]);
+// A click script makes is refused where the window's listeners can't
+// cancel it: when it can't be cancelled, or won't reach the document,
+// and passes a link on its way, as the browser takes it (a node's slot,
+// else its parent node, else a shadow root's host if the event crosses).
+const getter = (owner, name) => Object.getOwnPropertyDescriptor(owner, name).get;
+const parents = [getter(Element.prototype, "assignedSlot"), getter(Text.prototype, "assignedSlot"), getter(Node.prototype, "parentNode"), getter(ShadowRoot.prototype, "host")];
+const parentOf = (node, composed) => {
+  for (let at = 0; at < (composed ? 4 : 3); at += 1) {
+    try {
+      const found = apply(parents[at], node, []);
+      if (found) {
+        return found;
+      }
+    } catch {}
+  }
+  return null;
+};
+const refuseClick = (node, cancelable, composed) => {
+  let anchor = false;
+  let root = node;
+  for (let at = node; at !== null; at = parentOf(at, composed)) {
+    anchor = anchor || isAnchor(at);
+    root = at;
+  }
+  if (anchor && (!cancelable || root !== document)) {
+    throw new Refusal("A page follows no link.", "NotSupportedError");
+  }
+};
+const click = HTMLElement.prototype.click;
+lock(HTMLElement.prototype, "click", {
+  writable: false,
+  value: function () {
+    refuseClick(this, true, true);
+    return apply(click, this, []);
+  },
+});
+const dispatch = EventTarget.prototype.dispatchEvent;
+const typeOf = getter(Event.prototype, "type");
+const cancelableOf = getter(Event.prototype, "cancelable");
+const composedOf = getter(Event.prototype, "composed");
+lock(EventTarget.prototype, "dispatchEvent", {
+  writable: false,
+  value: function (event) {
+    const type = apply(typeOf, event, []);
+    if (type === "click" || type === "auxclick") {
+      refuseClick(this, apply(cancelableOf, event, []), apply(composedOf, event, []));
+    }
+    return apply(dispatch, this, [event]);
+  },
+});
 // Whether workers may start (see above): two workers of this script's
 // own, one from \`data:\` (an origin of its own) and one from \`blob:\` (the
 // frame's), each say whether reading \`caches\` there is refused, touching

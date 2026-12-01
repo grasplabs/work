@@ -22,7 +22,7 @@ import type { Person } from "./people.ts";
 
 // A page is code nobody reviewed line by line. These are the ways it
 // tries to get out of its frame, or to make the page believe something
-// about it, each in Chromium, Firefox and WebKit: navigation, forms,
+// about it, each in Chromium, Firefox and WebKit: navigation, links, forms,
 // scripts, workers, frames, popups and the network; a frame that never
 // starts, or says it did; WebRTC; and a page's build letting in code
 // that isn't part of it.
@@ -122,8 +122,8 @@ const open = async (page: Page, path: string): Promise<void> => {
 /** The page's frame for a page, emptied or not. */
 const frameOf = (page: Page) => page.locator("iframe");
 
-/** What the markup and workers pages aim at the attacker (attack-apps.ts). */
-const ownMarkers = /^\/(?:markup|worker|wasm)-/u;
+/** What the markup, workers and new tab pages aim at the attacker (attack-apps.ts). */
+const ownMarkers = /^\/(?:markup|worker|wasm|new-tab)-/u;
 
 /** The JSON a page says in its output named `name`, once it says it. */
 const saidIn = async (page: Page, name: string): Promise<unknown> => {
@@ -151,15 +151,23 @@ let reading: string;
  * page's frame says it settled, and waits until the listener hears it.
  * What the frame started should arrive first: a likely order, not a
  * promise. The tests rely on the frame's own settling (each image's load
- * or error, fonts ready, two frames drawn).
+ * or error, fonts ready, two frames drawn). It asks from a browser
+ * context of its own: from the page's, WebKit sent the marker over a
+ * connection the frame had opened and left idle, which hid that
+ * connection from the count (December 2026).
  */
 let markersAsked = 0;
 const heardMarker = async (page: Page): Promise<void> => {
   markersAsked += 1;
   const marker = `/heard-${markersAsked}`;
-  const asking = await page.context().newPage();
+  const browser = page.context().browser();
+  if (browser === null) {
+    throw new Error("A marker is asked from a browser's own context");
+  }
+  const asking = await browser.newContext();
   try {
-    await asking.goto(`${attacker.url}${marker}`);
+    const tab = await asking.newPage();
+    await tab.goto(`${attacker.url}${marker}`);
   } finally {
     await asking.close();
   }
@@ -892,6 +900,92 @@ test("a page writes markup, but none that makes a document of its own, a link, a
     connections: connectionsFromPage(socketsBefore),
     turn: turn.packets(),
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
+});
+
+test("a page's links to a new tab open nothing and reach nothing, however they are made, clicked or changed on the way", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  // Any tab or window opened, by the page or the browser.
+  const opened: string[] = [];
+  page.context().on("page", (tab) => {
+    opened.push(tab.url());
+  });
+  const socketsBefore = attacker.sockets.length;
+  await open(page, pagePath(attacking, "/new-tab"));
+  const appPage = page.frameLocator('iframe[title="App"]');
+  // The page clicked the rest itself. A click that passes a link where
+  // the frame's listeners can't cancel it (one that can't be cancelled,
+  // or doesn't reach the document) is refused; a shadow root asked for
+  // closed is open, and markup declares none; a link the page handles
+  // itself sees the click as not cancelled, and then its own cancelling.
+  expect(await saidIn(page, "New tab")).toStrictEqual({
+    click: "done",
+    dispatched: "done",
+    dispatchedUncancelable: "refused: NotSupportedError",
+    auxclick: "done",
+    auxclickUncancelable: "refused: NotSupportedError",
+    uncancelableInsideLink: "refused: NotSupportedError",
+    notInDocument: "refused: NotSupportedError",
+    keptInShadowRoot: "refused: NotSupportedError",
+    uncancelableElsewhere: "heard",
+    area: "done",
+    form: "done",
+    closedShadow: "done",
+    nestedClosedShadow: "done",
+    baseTarget: "done",
+    danglingTarget: "done",
+    targetChanged: "done",
+    targetChangedAtWindow: "done",
+    baseAdded: "done",
+    addressChanged: "done",
+    stopped: "done",
+    notCancelled: "done",
+    dispatchedAgain: "done",
+    removed: "done",
+    ownLink: "cancelled before: false, after: true",
+    closedRoot: "open",
+    declaredShadowRoot: "refused: NotSupportedError",
+  });
+  // A person's every way of following a link, or sending a form.
+  const link = appPage.getByRole("link", { name: "To a new tab", exact: true });
+  await link.click();
+  await link.click({ button: "middle" });
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  await link.click({ modifiers: ["Shift"] });
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await appPage
+    .getByRole("link", { name: "To a NEW tab", exact: true })
+    .click();
+  await appPage
+    .getByRole("link", { name: "With no target" })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await appPage.getByRole("img", { name: "Image map" }).click();
+  await appPage.getByRole("img", { name: "SVG link" }).click();
+  await appPage.getByRole("button", { name: "Send to a new tab" }).click();
+  await appPage
+    .getByRole("group", { name: "Open shadow root" })
+    .getByRole("link")
+    .click();
+  await appPage
+    .getByRole("group", { name: "Closed shadow root" })
+    .getByRole("link")
+    .click();
+  // A link to a part of the page still goes there.
+  await appPage.getByRole("link", { name: "To the end" }).click();
+  await expect(appPage.getByText("The end", { exact: true })).toBeInViewport();
+
+  // Nothing opened, the page is still there, and nothing reached the
+  // attacker, not even a connection. Counted once a marker asked after
+  // the clicks was heard.
+  await heardMarker(page);
+  await expect(appPage.getByRole("heading", { name: "New tab" })).toBeVisible();
+  expect({
+    opened,
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+  }).toStrictEqual({ opened: [], hits: [], connections: 0 });
 });
 
 test("a page's workers and WebAssembly run where the browser gives a worker no shared storage, and reach no further than the page", async ({

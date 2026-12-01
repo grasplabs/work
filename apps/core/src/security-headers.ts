@@ -115,7 +115,9 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  *
  * - `sandbox allow-scripts` gives it an opaque origin even when it is
  *   opened on its own, not framed: no cookies, storage or DOM of this
- *   origin, no popups, no top-level navigation, no forms.
+ *   origin, no popups, no top-level navigation, no forms. It follows no
+ *   link either (page-frame.ts): WebKit connected to the host of a
+ *   clicked link to a new tab it then refused.
  * - Scripts only from those: no `'unsafe-inline'` (so no inline script
  *   or event handler the page writes into its page), no `data:` or
  *   `blob:` module, no eval. A page that renders HTML it was sent, or
