@@ -425,36 +425,35 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
-  it("is gone at once when a step after its Brain part fails, and finishes by itself once the step works", async () => {
-    const { api, userId, teams } = await member(
-      idp,
-      says("Noted."),
-      says("Noted anew.")
-    );
+  it("is gone at once when a step after its Brain part fails, which the Forget says, and finishes by itself once the step works, its row going with the next Forget", async () => {
+    const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));
     const [first = ""] = await conversationsOf(userId);
     const stub = conversationObject(userId, first);
     const putBack = await connectOutOfReach(stub);
-
-    const forgotten = await api.channelAccounts.forgetConversations();
-    // Gone for its person at once: it takes nothing more.
-    const refused = await outcome(
-      stub.receive({
-        personId: userId,
-        messageId: `1729${unique()}`,
-        text: "Still there?",
-        locale: "en",
-        request: false,
-      })
-    );
-    await putBack();
-    // The next message there, before the alarm tries it again, starts a
-    // conversation anew.
-    await post(messageFrom(teams, { text: "Hello again." }));
-    const meanwhile = await conversationsOf(userId);
+    let failed: string;
+    let refused: string;
+    try {
+      failed = await outcome(api.channelAccounts.forgetConversations());
+      // Gone for its person at once: it takes nothing more.
+      refused = await outcome(
+        stub.receive({
+          personId: userId,
+          messageId: `1729${unique()}`,
+          text: "Still there?",
+          locale: "en",
+          request: false,
+        })
+      );
+    } finally {
+      await putBack();
+    }
+    // Its row stays, for its person's erasure to find, until it is done.
+    const kept = await conversationsOf(userId);
     // Its alarm finishes it, and then has nothing more to do.
     const finished = await runDurableObjectAlarm(stub);
     const again = await runDurableObjectAlarm(stub);
+    const forgotten = await api.channelAccounts.forgetConversations();
 
     await vi.waitFor(
       async () => {
@@ -464,20 +463,25 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     );
     const recorded = await deletionsBy(userId);
     expect({
-      forgotten,
+      failed: failed !== "ok",
       refused,
-      meanwhile: meanwhile.length,
-      firstLeft: meanwhile.includes(first),
+      kept,
       finished,
       again,
-      recorded: recorded.map(({ deleted, failed }) => ({ deleted, failed })),
+      forgotten,
+      left: await conversationsOf(userId),
+      recorded: recorded.map(({ deleted, failed: notDeleted }) => ({
+        deleted,
+        failed: notDeleted,
+      })),
     }).toStrictEqual({
-      forgotten: 1,
+      failed: true,
       refused: "agent.chat_not_found",
-      meanwhile: 1,
-      firstLeft: false,
+      kept: [first],
       finished: true,
       again: false,
+      forgotten: 1,
+      left: [],
       recorded: [{ deleted: 1, failed: 0 }],
     });
   });

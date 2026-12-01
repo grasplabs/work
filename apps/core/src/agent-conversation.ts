@@ -10,7 +10,6 @@ import type {
   AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
-import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
@@ -45,7 +44,7 @@ import type {
   CodeRunAdmission,
   CodeRunCall,
 } from "./agent-scope.ts";
-import type { CodeRunEnd, TurnContext } from "./agent.ts";
+import type { CodeRunEnd } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import { eraseChat } from "./brain-next-origins.ts";
@@ -87,7 +86,7 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript } from "./chat-transcript.ts";
-import type { ChatFacts, TranscriptAnswer } from "./chat-transcript.ts";
+import type { ChatFacts } from "./chat-transcript.ts";
 import {
   answersAlone,
   liveTurnOf,
@@ -269,38 +268,17 @@ let harnessClass: typeof ChatHarness | undefined;
  */
 export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
   calls: ToolCall[];
-  provenance: ChatProvenance;
 };
 
-/** A turn of the chat's asker as it ended, and the mark its chat app's text gave the model. */
+/** A turn of the chat's asker as it ended. */
 export interface TurnOver {
   end: SessionTurnEnd;
-  channel: TurnContext["channel"];
 }
 
-/**
- * A point in what the conversation said (`said`), for whoever delivers it
- * elsewhere: kept as it is and handed back, never read. Today it names a
- * message of the transcript copy; once the transcript is pi's own log it
- * names an entry there, and one kept from before names nothing: `said`
- * then goes on from the log's end, so nothing is said twice.
- */
-export const saidCursorSchema = z.string().brand<"SaidCursor">();
-export type SaidCursor = z.infer<typeof saidCursorSchema>;
-
-/** What the conversation said after a point (`said`). */
-export interface Said {
-  /** Each question's answer there, in order (`TranscriptAnswer`). */
-  answers: TranscriptAnswer[];
-  /** Whether its turn ended with its last question given no words. */
-  unanswered: boolean;
-  /** The memories its agent saved there, each with the point just past it. */
-  saved: { memory: ChatSavedMemory; through: SaidCursor }[];
-  /** Its last question, if any, the one its turn answers: its key, and when it was asked (ms). */
-  asking: { key: string | null; at: number } | null;
-  /** The point all of this goes up to. */
-  through: SaidCursor;
-}
+/** What the conversation said after a message of its transcript (`said`), up to message `through`. */
+export type Said = ReturnType<ChatTranscript["answersAfter"]> & {
+  through: number;
+};
 
 /**
  * What a conversation's object adds around its agent (chat-session.ts):
@@ -2303,7 +2281,6 @@ export class AgentConversation {
         return {
           ...end,
           ...this.runs.gathered(request.turnId),
-          provenance: this.provenance(),
         };
       } catch (error) {
         // pi drops a Harness storage failed before the failing call returns.
@@ -2441,37 +2418,19 @@ export class AgentConversation {
   }
 
   /**
-   * What the conversation said for its person after `after` (a cursor an
-   * earlier call gave; none for its start), up to `upTo` when given, else
-   * all it holds: its last question's answer whole once its turn is
-   * `ended` (`ChatTranscript.answersAfter`). A cursor this conversation
-   * can't place counts as its end: nothing before it is said again.
+   * What the conversation said for its person after message `after` of
+   * its transcript (none for its start), up to message `upTo` when given,
+   * else all it holds: its last question's answer whole once its turn is
+   * `ended` (`ChatTranscript.answersAfter`).
    */
-  said(after: unknown, upTo: unknown, ended: boolean): Said {
-    const end = this.transcript.lastId;
-    const at = (cursor: unknown, none: number): number => {
-      if (cursor === undefined) {
-        return none;
-      }
-      const kept = saidCursorSchema.safeParse(cursor).data;
-      return kept !== undefined && /^\d+$/u.test(kept)
-        ? Math.min(Number(kept), end)
-        : end;
-    };
-    const from = at(after, 0);
-    const through = Math.max(from, at(upTo, end));
-    const said = this.transcript.answersAfter(from, through, ended);
-    const cursor = (id: number) => saidCursorSchema.parse(String(id));
-    return {
-      answers: said.answers,
-      unanswered: said.unanswered,
-      saved: said.saved.map(({ memory, id }) => ({
-        memory,
-        through: cursor(id),
-      })),
-      asking: said.asking,
-      through: cursor(through),
-    };
+  said(
+    after: number | undefined,
+    upTo: number | undefined,
+    ended: boolean
+  ): Said {
+    const from = after ?? 0;
+    const through = Math.max(from, upTo ?? this.transcript.lastId);
+    return { ...this.transcript.answersAfter(from, through, ended), through };
   }
 
   /**
@@ -2772,7 +2731,7 @@ export class AgentConversation {
       if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
-      return { end, channel: context.channel };
+      return { end };
     } finally {
       await this.endLive(live);
     }

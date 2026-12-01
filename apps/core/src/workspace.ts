@@ -215,7 +215,7 @@ const answerUnseen = ({
 
 /**
  * A chat not being deleted (`chatDeletes`): one that is is gone for every
- * read of a person's surface and every chat app's thread, at once.
+ * read of a person's surface, at once.
  */
 const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDeletes.chatId} = ${chats.id})`;
 
@@ -1988,11 +1988,10 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * The chat, if it is `personId`'s, whichever channel it came through:
-   * for core's own calls on a decision made for it (`heldDecided`,
-   * `connectionDecided`, `packagesDecided`), a chat app's included, never
-   * for what a person's surface reads (`#graspChat`). Anyone else's is
-   * refused as if there were none.
+   * The chat, if it is `personId`'s: for core's own calls on a decision
+   * made for it (`heldDecided`, `connectionDecided`, `packagesDecided`),
+   * one being deleted included, never for what a person's surface reads
+   * (`#graspChat`). Anyone else's is refused as if there were none.
    */
   #ownChat(chatId: unknown, personId: string): Chat {
     const chat = this.#chat(chatId);

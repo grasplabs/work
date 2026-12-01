@@ -46,7 +46,7 @@ import { proposedTitle, stopReason } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { ConversationObject, holding } from "./conversation-object.ts";
+import { ConversationObject } from "./conversation-object.ts";
 import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
@@ -162,13 +162,13 @@ export class ChatSession extends ConversationObject {
     factsOf: async (ref) =>
       await workspace(this.env, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
-      const { workspaceId, chatId } = this.#conversation.ref();
+      const { workspaceId, chatId } = this.conversation.ref();
       await callObject(async () => {
         await workspace(this.env, workspaceId).captureTurn(chatId, capture);
       });
     },
     turnLost: async () => {
-      const { workspaceId, chatId } = this.#conversation.ref();
+      const { workspaceId, chatId } = this.conversation.ref();
       await workspace(this.env, workspaceId).turnLost(chatId);
     },
     carried: (messageId, fileIds) => {
@@ -194,7 +194,7 @@ export class ChatSession extends ConversationObject {
       }
     },
     erasing: async () => {
-      await eraseChatFiles(this.#env, this.#conversation.ref());
+      await eraseChatFiles(this.#env, this.conversation.ref());
     },
     ended: () => {
       endChatWatches(this.ctx);
@@ -202,9 +202,10 @@ export class ChatSession extends ConversationObject {
   };
 
   /** The chat's agent and what it keeps (agent-conversation.ts). */
-  readonly #conversation = holding(
-    this,
-    new AgentConversation(this.ctx, this.#env, this.#surface)
+  protected readonly conversation = new AgentConversation(
+    this.ctx,
+    this.#env,
+    this.#surface
   );
 
   /**
@@ -225,7 +226,7 @@ export class ChatSession extends ConversationObject {
   /** The calls a press took: Build it, Make it, Change it (chat-taken-calls.ts). */
   readonly #taken = new ChatTakenCalls(
     this.ctx.storage.kv,
-    this.#conversation.transcript
+    this.conversation.transcript
   );
 
   /**
@@ -244,14 +245,14 @@ export class ChatSession extends ConversationObject {
     card: FileCard,
     key?: string
   ): Promise<{ id: string; ready?: ChatFile }> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const now = Date.now();
     const stale = this.#files.sweepable(now);
     for (const id of stale) {
       // oxlint-disable-next-line no-await-in-loop -- few, and rare
-      await deleteChatFile(this.#env, this.#conversation.ref(), id);
+      await deleteChatFile(this.#env, this.conversation.ref(), id);
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     this.#files.drop(stale);
     // No await from here on: of two calls with one key, one begins the file.
     const kept = key === undefined ? undefined : this.#attachedWith(key, now);
@@ -270,7 +271,7 @@ export class ChatSession extends ConversationObject {
       const ready = this.#files.card(kept);
       return ready === undefined ? { id: kept } : { id: kept, ready };
     }
-    this.#conversation.requireRoom();
+    this.conversation.requireRoom();
     return this.ctx.storage.transactionSync(() => {
       const id = this.#files.begin(card, now);
       if (id === undefined) {
@@ -295,7 +296,7 @@ export class ChatSession extends ConversationObject {
     personId: string,
     key: string
   ): Promise<ChatFile | undefined> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const kept = this.#attachedWith(key, Date.now());
     return kept === undefined ? undefined : this.#files.card(kept);
   }
@@ -323,11 +324,11 @@ export class ChatSession extends ConversationObject {
     personId: string,
     fileIds: readonly string[]
   ): Promise<{ id: string; type: string }[]> {
-    this.#conversation.requireRoom();
+    this.conversation.requireRoom();
     if (fileIds.length === 0) {
       return [];
     }
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     return this.#files.unsent(fileIds);
   }
 
@@ -341,7 +342,7 @@ export class ChatSession extends ConversationObject {
     fileId: string,
     by: AuditActor
   ): Promise<ChatFile> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const kept = this.#files.get(fileId);
     if (kept === undefined) {
       throw agentErrors.create("agent.file_not_found");
@@ -349,14 +350,14 @@ export class ChatSession extends ConversationObject {
     // Checked again for one ready already: its bytes are answered only as
     // its record names them.
     if (
-      !(await storedAs(this.#env, this.#conversation.ref(), fileId, {
+      !(await storedAs(this.#env, this.conversation.ref(), fileId, {
         bytes: kept.storedBytes,
         sha256: kept.sha256,
       }))
     ) {
       throw agentErrors.create("agent.file_not_found");
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     // Audited only by the call that made it ready: one removed meanwhile
     // was never attached, and one a call made ready meanwhile is that
     // call's.
@@ -365,7 +366,7 @@ export class ChatSession extends ConversationObject {
       if (ready === undefined) {
         return { card: this.#files.card(fileId), attached: false };
       }
-      this.#conversation.outbox(by, "chat.file_attached", {
+      this.conversation.outbox(by, "chat.file_attached", {
         file: fileId,
         type: kept.type,
         bytes: kept.bytes,
@@ -373,7 +374,7 @@ export class ChatSession extends ConversationObject {
       return { card: ready, attached: true };
     });
     if (attached) {
-      this.#conversation.deliverAudit();
+      this.conversation.deliverAudit();
     }
     if (card === undefined) {
       throw agentErrors.create("agent.file_not_found");
@@ -395,20 +396,20 @@ export class ChatSession extends ConversationObject {
     fileId: string,
     by: AuditActor
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // pi's turn, or a question being prepared that may carry it, which
     // holds the turn from before its first await (`#turn`).
     if (
       (await this.activeTurn()) !== undefined ||
-      this.#conversation.live !== undefined
+      this.conversation.live !== undefined
     ) {
       throw agentErrors.create("agent.busy");
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     const removed = this.ctx.storage.transactionSync(() => {
       const marked = this.#files.remove(fileId);
       if (marked === true) {
-        this.#conversation.outbox(by, "chat.file_removed", { file: fileId });
+        this.conversation.outbox(by, "chat.file_removed", { file: fileId });
       }
       return marked;
     });
@@ -416,9 +417,9 @@ export class ChatSession extends ConversationObject {
       throw agentErrors.create("agent.file_not_found");
     }
     if (removed) {
-      this.#conversation.deliverAudit();
+      this.conversation.deliverAudit();
     }
-    await deleteChatFile(this.#env, this.#conversation.ref(), fileId);
+    await deleteChatFile(this.#env, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
   }
 
@@ -431,13 +432,13 @@ export class ChatSession extends ConversationObject {
     messageId: number | null,
     query: string
   ): Promise<ChatSearchSnippet | null> {
-    if ((await this.#conversation.factsOrNone()) === undefined) {
+    if ((await this.conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
     const message =
       messageId === null
         ? undefined
-        : this.#conversation.transcript.message(messageId);
+        : this.conversation.transcript.message(messageId);
     return message === undefined ? null : snippetOf(saidOf(message), query);
   }
 
@@ -468,7 +469,7 @@ export class ChatSession extends ConversationObject {
     tool: TakenTool,
     callId: string
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     this.#taken.release(tool, callId);
   }
 
@@ -482,9 +483,9 @@ export class ChatSession extends ConversationObject {
     callId: unknown,
     notFound: "agent.plan_not_found"
   ): Promise<Taken> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     if (
-      this.#conversation.live !== undefined ||
+      this.conversation.live !== undefined ||
       (await this.activeTurn()) !== undefined
     ) {
       throw agentErrors.create("agent.busy");
@@ -499,7 +500,7 @@ export class ChatSession extends ConversationObject {
   async files(
     personId: string
   ): Promise<(ChatFile & { question: number | null })[]> {
-    await this.#conversation.ownedBy(personId);
+    await this.conversation.ownedBy(personId);
     return this.#files.list();
   }
 
@@ -511,16 +512,12 @@ export class ChatSession extends ConversationObject {
     personId: string,
     fileId: string
   ): Promise<(ChatFile & { text: string }) | undefined> {
-    await this.#conversation.ownedBy(personId);
+    await this.conversation.ownedBy(personId);
     const card = this.#files.card(fileId);
     if (card === undefined || isChatPictureType(card.type)) {
       return card === undefined ? undefined : { ...card, text: "" };
     }
-    const bytes = await readChatFile(
-      this.#env,
-      this.#conversation.ref(),
-      fileId
-    );
+    const bytes = await readChatFile(this.#env, this.conversation.ref(), fileId);
     return bytes === null
       ? undefined
       : { ...card, text: new TextDecoder().decode(bytes) };
@@ -543,11 +540,7 @@ export class ChatSession extends ConversationObject {
     ) {
       return undefined;
     }
-    const bytes = await readChatFile(
-      this.#env,
-      this.#conversation.ref(),
-      fileId
-    );
+    const bytes = await readChatFile(this.#env, this.conversation.ref(), fileId);
     return bytes === null ? undefined : { type, bytes };
   }
 
@@ -561,7 +554,7 @@ export class ChatSession extends ConversationObject {
     fileId: string
   ): Promise<ChatPictureType | undefined> {
     try {
-      await this.#conversation.ownChat(personId);
+      await this.conversation.ownChat(personId);
     } catch {
       return undefined;
     }
@@ -579,18 +572,18 @@ export class ChatSession extends ConversationObject {
     rating: ChatRating | null,
     by: AuditActor
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const rated = this.ctx.storage.transactionSync(() => {
-      if (!this.#conversation.transcript.rate(messageId, rating)) {
+      if (!this.conversation.transcript.rate(messageId, rating)) {
         return false;
       }
-      this.#conversation.outbox(by, "chat.answer_rated", {});
+      this.conversation.outbox(by, "chat.answer_rated", {});
       return true;
     });
     if (!rated) {
       throw agentErrors.create("agent.invalid_request");
     }
-    this.#conversation.deliverAudit();
+    this.conversation.deliverAudit();
   }
 
   /**
@@ -617,7 +610,7 @@ export class ChatSession extends ConversationObject {
    * that changed.
    */
   async #tellListNow(): Promise<void> {
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const listed = transcript.listed();
     const told = z.int().safeParse(this.ctx.storage.kv.get(listedKey));
     let through = told.success ? told.data : 0;
@@ -637,7 +630,7 @@ export class ChatSession extends ConversationObject {
     const turnNowTold =
       titled === undefined ? turn : { ...turn, title: titled };
     try {
-      const ref = this.#conversation.ref();
+      const ref = this.conversation.ref();
       const person = workspace(this.#env, ref.workspaceId);
       for (;;) {
         const page = newer
@@ -646,7 +639,7 @@ export class ChatSession extends ConversationObject {
         // oxlint-disable-next-line no-await-in-loop -- a page after the other
         await person.chatChanged(ref, listed ?? null, page.said, turnNowTold);
         // Erased meanwhile: refused into the catch, which keeps nothing.
-        this.#conversation.stillHere();
+        this.conversation.stillHere();
         this.ctx.storage.kv.put(turnToldKey, turnNow);
         if (
           listed === undefined ||
@@ -690,7 +683,7 @@ export class ChatSession extends ConversationObject {
 
   /** Has the alarm tell the list again, later each time a tell fails in a row. */
   async #tellListLater(): Promise<void> {
-    if (this.#conversation.erased()) {
+    if (this.conversation.erased()) {
       return;
     }
     const kept = z.int().safeParse(this.ctx.storage.kv.get(listTriesKey));
@@ -698,7 +691,7 @@ export class ChatSession extends ConversationObject {
     this.ctx.storage.kv.put(listTriesKey, tries);
     this.ctx.storage.kv.put(listRetryKey, Date.now() + retryPauseOf(tries));
     try {
-      await this.#conversation.armChores();
+      await this.conversation.armChores();
     } catch {
       // Told again with the next message kept.
     }
@@ -710,12 +703,12 @@ export class ChatSession extends ConversationObject {
    * it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
-    return this.#conversation.transcript.facts === undefined
+    return this.conversation.transcript.facts === undefined
       ? undefined
       : {
           running:
-            this.#conversation.live?.started === true ||
-            this.#conversation.shown.running,
+            this.conversation.live?.started === true ||
+            this.conversation.shown.running,
         };
   }
 
@@ -734,12 +727,12 @@ export class ChatSession extends ConversationObject {
     personId: string,
     readUpTo: number | null
   ): Promise<{ messages: ChatMessage[]; older: boolean }> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // What an erasure took is replaced before anything of the chat is shown.
-    await this.#conversation.replaceErased();
+    await this.conversation.replaceErased();
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const { after, older } = transcript.firstPage(readUpTo);
     return { messages: this.#frameAfter(after).messages, older };
   }
@@ -756,9 +749,9 @@ export class ChatSession extends ConversationObject {
     if (!upTo.success) {
       throw agentErrors.create("agent.invalid_request");
     }
-    await this.#conversation.ownChat(personId);
-    await this.#conversation.replaceErased();
-    const { transcript } = this.#conversation;
+    await this.conversation.ownChat(personId);
+    await this.conversation.replaceErased();
+    const { transcript } = this.conversation;
     const { after, older } = transcript.pageBefore(upTo.data);
     return { messages: this.#shownAfter(after, upTo.data), older };
   }
@@ -770,15 +763,15 @@ export class ChatSession extends ConversationObject {
    */
   async #checkForFollowers(): Promise<void> {
     try {
-      await this.#conversation.replaceErased();
+      await this.conversation.replaceErased();
     } catch (error) {
       log.warn("chat.follow_unchecked", {
         chatSession: this.ctx.id.name,
         ...errorFields(error),
       });
-      this.#conversation.unchecked ??= this.#conversation.maskedRuns();
+      this.conversation.unchecked ??= this.conversation.maskedRuns();
     } finally {
-      this.#conversation.checking = undefined;
+      this.conversation.checking = undefined;
     }
     this.#watchChanged();
   }
@@ -811,7 +804,7 @@ export class ChatSession extends ConversationObject {
     through: number;
     more: boolean;
   } {
-    const end = this.#conversation.transcript.frameEnd(after);
+    const end = this.conversation.transcript.frameEnd(after);
     return {
       messages: this.#shownAfter(after, end),
       through: end === undefined ? after : end - 1,
@@ -832,8 +825,8 @@ export class ChatSession extends ConversationObject {
     only?: readonly number[]
   ): ChatMessage[] {
     const carried = this.#files.carriedAfter(after, before);
-    return this.#conversation.transcript
-      .shownAfter(after, before, this.#conversation.maskedRuns(), only)
+    return this.conversation.transcript
+      .shownAfter(after, before, this.conversation.maskedRuns(), only)
       .flatMap((message) => {
         const shown = withFiles(message, carried);
         return shown === undefined ? [] : [shown];
@@ -854,9 +847,9 @@ export class ChatSession extends ConversationObject {
       stopped,
     }: { text: string; built: QuestionBuilt; stopped: string }
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const { plan, app, workflow } = built;
-    this.#conversation.transcript.keepAlone(
+    this.conversation.transcript.keepAlone(
       { role: "user", content: text, timestamp: Date.now() },
       {
         plan,
@@ -864,7 +857,7 @@ export class ChatSession extends ConversationObject {
         ...(workflow === undefined ? {} : { workflow }),
       }
     );
-    this.#conversation.shown.stopped = stopped;
+    this.conversation.shown.stopped = stopped;
     this.#tellList();
     this.#watchChanged();
     try {
@@ -891,17 +884,17 @@ export class ChatSession extends ConversationObject {
     question: Question,
     key?: string
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
-    const chat = await this.#conversation.turnChat(personId);
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
     const as = { id: key ?? crypto.randomUUID(), key };
-    await this.#conversation.ask(chat, listed, question, as, (turnId, end) => {
+    await this.conversation.ask(chat, listed, question, as, (turnId, end) => {
       // Why one under way stopped short, shown only while no later turn
       // took the chat, as one may have as this one ended (`#endLive`):
       // that one's stop is the chat's now.
-      if ("stopped" in end && this.#conversation.lastTurn === turnId) {
-        this.#conversation.shown.stopped = stopReason(
+      if ("stopped" in end && this.conversation.lastTurn === turnId) {
+        this.conversation.shown.stopped = stopReason(
           chat.ref.chatId,
           end.stopped
         );
@@ -918,11 +911,11 @@ export class ChatSession extends ConversationObject {
    * it (workspace.ts `sentBefore`).
    */
   async questionStands(personId: string, at: number): Promise<boolean> {
-    await this.#conversation.ownChat(personId);
-    if (this.#conversation.live !== undefined) {
+    await this.conversation.ownChat(personId);
+    if (this.conversation.live !== undefined) {
       return true;
     }
-    const listed = this.#conversation.transcript.listed();
+    const listed = this.conversation.transcript.listed();
     return (
       (listed !== undefined && listed.lastAt >= at) ||
       (await this.activeTurn()) !== undefined
@@ -939,10 +932,10 @@ export class ChatSession extends ConversationObject {
    * again.
    */
   async cancel(personId: string): Promise<ChatStopped | false> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
-    const turnId = (await this.activeTurn()) ?? this.#conversation.live?.id;
+    const turnId = (await this.activeTurn()) ?? this.conversation.live?.id;
     if (turnId === undefined) {
       return false;
     }
@@ -955,12 +948,12 @@ export class ChatSession extends ConversationObject {
    * written; nothing when no turn runs, or none is queued.
    */
   async sendNow(personId: string): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const turnId = await this.activeTurn();
     if (turnId === undefined) {
       return;
     }
-    await this.#conversation.work(async (harness) => {
+    await this.conversation.work(async (harness) => {
       await harness.sendNow(turnId);
     });
   }
@@ -981,7 +974,7 @@ export class ChatSession extends ConversationObject {
     scope: Omit<AgentScope, "runId">
   ): void {
     if (
-      this.#conversation.transcript.listed() !== undefined ||
+      this.conversation.transcript.listed() !== undefined ||
       title !== seedTitleOf(question)
     ) {
       return;
@@ -994,7 +987,7 @@ export class ChatSession extends ConversationObject {
             return;
           }
           // Told as the rest of the list is, again until it is.
-          if (this.#conversation.erased()) {
+          if (this.conversation.erased()) {
             return;
           }
           this.ctx.storage.kv.put(titledKey, proposed);
@@ -1030,22 +1023,22 @@ export class ChatSession extends ConversationObject {
       return new Response(null, { status: 400 });
     }
     try {
-      await this.#conversation.ownChat(personId);
+      await this.conversation.ownChat(personId);
     } catch (error) {
       if (agentErrors.codeOf(error) === "agent.chat_not_found") {
         return new Response(null, { status: 404 });
       }
       throw error;
     }
-    await this.#conversation.replaceErased();
-    if (this.#conversation.erased()) {
+    await this.conversation.replaceErased();
+    if (this.conversation.erased()) {
       return new Response(null, { status: 404 });
     }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
     // Read with no await after the accept below: a message kept meanwhile
     // is in this read or pushed after it.
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const page =
       after.data === null ? transcript.firstPage(seen.data) : undefined;
     const from = page?.after ?? after.data ?? 0;
@@ -1062,7 +1055,7 @@ export class ChatSession extends ConversationObject {
     const frame = this.#frameAfter(from);
     updates.add(
       frame.messages,
-      toolsShown(this.#conversation.runs.toolEvents())
+      toolsShown(this.conversation.runs.toolEvents())
     );
     const { socket, response } = acceptChatWatcher(
       this.ctx,
@@ -1070,7 +1063,7 @@ export class ChatSession extends ConversationObject {
       frame.through,
       updates.next(
         this.#watchState(),
-        () => this.#conversation.provenance(),
+        () => this.conversation.provenance(),
         this.#shownAgain
       )
     );
@@ -1084,8 +1077,8 @@ export class ChatSession extends ConversationObject {
   /** The chat as its followers see it now, besides its messages. */
   #watchState(): ChatState {
     return {
-      ...this.#conversation.shown,
-      output: outputOf(this.#conversation.runs.output),
+      ...this.conversation.shown,
+      output: outputOf(this.conversation.runs.output),
     };
   }
 
@@ -1123,10 +1116,10 @@ export class ChatSession extends ConversationObject {
     // restart) none is sent stored messages, only what the turn shows now:
     // one is made first, and the flush after it sends them as it left them
     // (`#maskedRuns`).
-    const checked = this.#conversation.unchecked !== undefined;
-    if (!checked && this.#conversation.checking === undefined) {
-      this.#conversation.checking = this.#checkForFollowers();
-      this.ctx.waitUntil(this.#conversation.checking);
+    const checked = this.conversation.unchecked !== undefined;
+    if (!checked && this.conversation.checking === undefined) {
+      this.conversation.checking = this.#checkForFollowers();
+      this.ctx.waitUntil(this.conversation.checking);
     }
     const state = this.#watchState();
     pushChatUpdates(this.ctx, (socket, after) => {
@@ -1137,7 +1130,7 @@ export class ChatSession extends ConversationObject {
       updates.add(frame.messages);
       const update = updates.next(
         state,
-        () => this.#conversation.provenance(),
+        () => this.conversation.provenance(),
         this.#shownAgain
       );
       if (frame.more || updates.againLeft) {
@@ -1187,82 +1180,82 @@ export class ChatSession extends ConversationObject {
   // members.
 
   async openCodeRun(...args: Parameters<AgentConversation["openCodeRun"]>) {
-    return await this.#conversation.openCodeRun(...args);
+    return await this.conversation.openCodeRun(...args);
   }
 
   async closeCodeRun(...args: Parameters<AgentConversation["closeCodeRun"]>) {
-    return await this.#conversation.closeCodeRun(...args);
+    return await this.conversation.closeCodeRun(...args);
   }
 
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {
-    return await this.#conversation.endTurnRun(...args);
+    return await this.conversation.endTurnRun(...args);
   }
 
   async codeRunOutput(...args: Parameters<AgentConversation["codeRunOutput"]>) {
-    await this.#conversation.codeRunOutput(...args);
+    await this.conversation.codeRunOutput(...args);
   }
 
   async runOutput(...args: Parameters<AgentConversation["runOutput"]>) {
-    return await this.#conversation.runOutput(...args);
+    return await this.conversation.runOutput(...args);
   }
 
   async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {
-    await this.#conversation.keepMade(...args);
+    await this.conversation.keepMade(...args);
   }
 
   codeRunRetention(...args: Parameters<AgentConversation["codeRunRetention"]>) {
-    return this.#conversation.codeRunRetention(...args);
+    return this.conversation.codeRunRetention(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {
-    return await this.#conversation.turnGuard(...args);
+    return await this.conversation.turnGuard(...args);
   }
 
   markDeleting(...args: Parameters<AgentConversation["markDeleting"]>) {
-    this.#conversation.markDeleting(...args);
+    this.conversation.markDeleting(...args);
   }
 
   async run(...args: Parameters<AgentConversation["run"]>) {
-    return await this.#conversation.run(...args);
+    return await this.conversation.run(...args);
   }
 
   async queueQuestion(...args: Parameters<AgentConversation["queueQuestion"]>) {
-    return await this.#conversation.queueQuestion(...args);
+    return await this.conversation.queueQuestion(...args);
   }
 
   async note(...args: Parameters<AgentConversation["note"]>) {
-    await this.#conversation.note(...args);
+    await this.conversation.note(...args);
   }
 
   async decide(...args: Parameters<AgentConversation["decide"]>) {
-    return await this.#conversation.decide(...args);
+    return await this.conversation.decide(...args);
   }
 
   async heldStep(...args: Parameters<AgentConversation["heldStep"]>) {
-    return await this.#conversation.heldStep(...args);
+    return await this.conversation.heldStep(...args);
   }
 
   async activeTurn(...args: Parameters<AgentConversation["activeTurn"]>) {
-    return await this.#conversation.activeTurn(...args);
+    return await this.conversation.activeTurn(...args);
   }
 
   async turnUnderWay(...args: Parameters<AgentConversation["turnUnderWay"]>) {
-    return await this.#conversation.turnUnderWay(...args);
+    return await this.conversation.turnUnderWay(...args);
   }
 
   async abort(...args: Parameters<AgentConversation["abort"]>) {
-    return await this.#conversation.abort(...args);
+    return await this.conversation.abort(...args);
   }
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {
-    await this.#conversation.erase(...args);
+    await this.conversation.erase(...args);
   }
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {
-    await this.#conversation.heldChanged(...args);
+    await this.conversation.heldChanged(...args);
   }
 
   override async alarm(): Promise<void> {
-    await this.#conversation.alarm();
+    await this.conversation.alarm();
   }
 }

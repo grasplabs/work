@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -7,11 +8,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import {
-  AgentConversation,
-  deleteOutside,
-  saidCursorSchema,
-} from "./agent-conversation.ts";
+import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type {
   ConversationSurface,
   Said,
@@ -36,7 +33,7 @@ import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
-import { ConversationObject, holding } from "./conversation-object.ts";
+import { ConversationObject } from "./conversation-object.ts";
 import { modelSettings } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
@@ -55,25 +52,21 @@ import { retireUnseen } from "./unseen-memories.ts";
 // it posted it, and posts what the conversation said after that
 // (`#deliver`), so a restart, a retry or a second call goes on from there
 // and nothing it keeps can disagree with pi. What it keeps:
-// - `posted`: what was said up to where is posted, and the cards of a
+// - `posted`: the transcript's message up to which what was said, and the
+//   notices of the memories saved there, are posted, and the cards of a
 //   long answer posted so far. Moved only once the platform took a post:
 //   a post that failed in a way that may still have reached it is sent
-//   again, a rare answer twice rather than one lost.
-// - `noticed`: the memories saved up to where have their notices posted.
+//   again, a rare card twice rather than one lost.
 // - `heldShown`: the held writes already on a card of the turn, by their
 //   IDs, and the turn.
 // - `deliverAt`: that delivery is due, and since when posts fail: one
 //   alarm at it. A post refused for a while makes it the time to try
 //   again, and nothing is posted before then; else delivery goes at once,
 //   and the alarm, a minute on, only for an object that stopped first.
-// Each moves forward only, written behind one check that the
-// conversation is still there (`#write`), by one delivery at a time. The object never reads the
-// transcript or its IDs: a point in what was said (`SaidCursor`) is the
-// conversation's, kept and handed back as it is. Once the transcript is
-// pi's own log, a point kept from before names nothing there, and the
-// conversation goes on from the log's end: no answer is posted twice.
-// Offers, counts and settling a request follow an answer once, best
-// effort: a restart in between loses them.
+// Each is written behind one check that the conversation is still there
+// (`#write`), by one delivery at a time. Offers, counts and settling a
+// request follow an answer once, best effort: a restart in between loses
+// them.
 
 /**
  * A post refused for a while (a rate limit, a network error, a 5xx) is
@@ -87,17 +80,14 @@ const retryMostMs = 60_000;
 const retryWindowMs = 10 * 60_000;
 
 const postedKey = "posted";
-const noticedKey = "noticed";
 const heldShownKey = "heldShown";
 const deliverAtKey = "deliverAt";
 const forgetKey = "forget";
 
 const postedSchema = z.strictObject({
-  after: saidCursorSchema.optional(),
+  after: z.int().optional(),
   /** A long answer half posted: where what it answers ends, and its cards posted. */
-  part: z
-    .strictObject({ upTo: saidCursorSchema, sent: z.int().positive() })
-    .optional(),
+  part: z.strictObject({ upTo: z.int(), sent: z.int().positive() }).optional(),
 });
 type Posted = z.infer<typeof postedSchema>;
 
@@ -156,13 +146,17 @@ const spreadOf = (seed: string): number => {
 /**
  * What `said` posts on `platform`, in the language its first answer's
  * question was asked in: its answers' words, on as many cards as they
- * take, a rating on a Teams answer whose turn ended, then `line`.
+ * take, a rating on a Teams answer whose turn ended, then `line`, then
+ * the notice of each memory saved there, with Undo (each with its memory).
  */
 const partsOf = (
   said: Said,
   line: RefusedLine | undefined,
   platform: ChatChannel
-): { locale: ChannelLocale; parts: (string | PostableCard)[] } => {
+): {
+  locale: ChannelLocale;
+  parts: { part: string | PostableCard; saved?: ChatSavedMemory }[];
+} => {
   const { locale } = askedBy(said.answers[0]?.key ?? said.asking?.key ?? null);
   const text = said.answers
     .map((answer) => answer.text)
@@ -183,8 +177,13 @@ const partsOf = (
             text,
             platform,
             ...(rate === null ? {} : { rate }),
-          })),
-      ...(line === undefined ? [] : [say(line, locale)]),
+          })
+      ).map((part) => ({ part })),
+      ...(line === undefined ? [] : [{ part: say(line, locale) }]),
+      ...said.saved.map(({ memory }) => ({
+        part: rememberedCard({ locale, platform, saved: memory }),
+        saved: memory,
+      })),
     ],
   };
 };
@@ -201,13 +200,6 @@ export class ChannelConversation extends ConversationObject {
 
   /** The delivery under way (`#deliverNow`), which the next waits for. */
   #delivering: Promise<void> = Promise.resolve();
-
-  /**
-   * Whether delivery was asked for in this life since the last pass
-   * began: the next pass goes then, as one whose `deliverAt` storage
-   * didn't keep, and keeps `deliverAt`.
-   */
-  #asked = false;
 
   #typing: (() => void) | undefined;
 
@@ -248,7 +240,7 @@ export class ChannelConversation extends ConversationObject {
     },
     captured: async ({ outcome, answerId, answeredAt }) => {
       // Only a direct message's, for its person's own Brain.
-      const facts = await this.#conversation.factsOrNone();
+      const facts = await this.conversation.factsOrNone();
       if (
         facts === undefined ||
         !answersAlone(facts) ||
@@ -257,8 +249,8 @@ export class ChannelConversation extends ConversationObject {
       ) {
         return;
       }
-      const { chatId, workspaceId } = this.#conversation.ref();
-      this.#conversation.keepEvent(
+      const { chatId, workspaceId } = this.conversation.ref();
+      this.conversation.keepEvent(
         await turnNotedEvent({
           producer: "channel",
           personId: facts.personId,
@@ -279,10 +271,10 @@ export class ChannelConversation extends ConversationObject {
     },
     erasing: async () => {
       // Saved, their notices never posted: nobody will see them now.
-      const personId = personOfChannel(this.#conversation.ref().workspaceId);
+      const personId = personOfChannel(this.conversation.ref().workspaceId);
       if (personId !== undefined) {
-        const { saved } = this.#conversation.said(
-          this.ctx.storage.kv.get(noticedKey),
+        const { saved } = this.conversation.said(
+          this.#posted().after,
           undefined,
           true
         );
@@ -299,9 +291,10 @@ export class ChannelConversation extends ConversationObject {
     },
   };
 
-  readonly #conversation = holding(
-    this,
-    new AgentConversation(this.ctx, this.env, this.#surface)
+  protected readonly conversation = new AgentConversation(
+    this.ctx,
+    this.env,
+    this.#surface
   );
 
   /**
@@ -315,7 +308,7 @@ export class ChannelConversation extends ConversationObject {
     const message = channelMessageSchema.parse(sent);
     this.#requireOf(message.personId);
     // Its facts kept, and its tables made, before anything of it is.
-    if ((await this.#conversation.factsOrNone()) === undefined) {
+    if ((await this.conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
     const { platform, userId } = await this.#place();
@@ -332,10 +325,10 @@ export class ChannelConversation extends ConversationObject {
     if (model === undefined) {
       throw modelErrors.create("model.no_provider");
     }
-    const chat = await this.#conversation.turnChat(userId);
+    const chat = await this.conversation.turnChat(userId);
     const key = keyOf(message.locale, request);
     try {
-      await this.#conversation.ask(
+      await this.conversation.ask(
         chat,
         { title: "", make: null },
         { text: message.text, model },
@@ -347,7 +340,7 @@ export class ChannelConversation extends ConversationObject {
     } catch (error) {
       // A turn of its own that failed before pi had the question: its
       // typing stops, and the door says why.
-      if (this.#conversation.live === undefined) {
+      if (this.conversation.live === undefined) {
         this.#stopTyping();
       }
       throw error;
@@ -359,9 +352,10 @@ export class ChannelConversation extends ConversationObject {
    * (Settings › Forget chat apps, channel-threads.ts): refused while its
    * turn works (`agent.conversation_answering`), and while it is being
    * forgotten already (`agent.delete_under_way`); one that waits on its
-   * person stops. It then deletes itself, again by the alarm until done.
-   * False, with nothing written, for one already erased: nothing of it is
-   * left to forget.
+   * person stops. It then deletes itself, again by the alarm until done:
+   * refused with why should that fail now, so its row stays for its
+   * person's erasure to find. False, with nothing written, for one
+   * already erased: nothing of it is left to forget.
    */
   async forget(
     personId: string,
@@ -375,7 +369,7 @@ export class ChannelConversation extends ConversationObject {
       }
     };
     underWay();
-    if (this.#conversation.erased()) {
+    if (this.conversation.erased()) {
       return false;
     }
     // Checked again in the step that marks it: of two at once, one goes.
@@ -397,16 +391,22 @@ export class ChannelConversation extends ConversationObject {
    */
   async eraseFor(personId: string): Promise<void> {
     this.#requireOf(personId);
-    if (!this.#conversation.erased()) {
+    if (!this.conversation.erased()) {
       await this.#markGone("agent.busy");
     }
-    await this.#conversation.erase();
+    await this.conversation.erase();
   }
 
   override async alarm(): Promise<void> {
-    await (this.ctx.storage.kv.get(forgetKey) === undefined
-      ? this.#conversation.alarm()
-      : this.#forgetSteps());
+    if (this.ctx.storage.kv.get(forgetKey) === undefined) {
+      await this.conversation.alarm();
+      return;
+    }
+    try {
+      await this.#forgetSteps();
+    } catch {
+      // Tried again by the alarm its steps set.
+    }
   }
 
   /** A turn this object started ended, or its step waits on its person. */
@@ -436,20 +436,21 @@ export class ChannelConversation extends ConversationObject {
    * object stop first. Never throws.
    */
   #deliver(): void {
-    if (this.#conversation.erased()) {
+    if (this.conversation.erased()) {
       return;
     }
-    this.#asked = true;
     try {
+      // Changed every time, so a pass under way keeps it (`#pass`).
       this.#write(() => {
-        if (this.#deliverAt() === undefined) {
+        const due = this.#deliverAt();
+        if (due?.failing === undefined) {
           this.ctx.storage.kv.put(deliverAtKey, {
-            at: Date.now() + retryMostMs,
+            at: Math.max(Date.now() + retryMostMs, (due?.at ?? 0) + 1),
           });
         }
       });
     } catch (error) {
-      // Delivered all the same, as asked in this life (`#asked`).
+      // Delivered all the same: only the alarm, should it stop, is lost.
       log.warn("channel.delivery_unmarked", {
         channelConversation: this.ctx.id.name,
         ...errorFields(error),
@@ -464,7 +465,7 @@ export class ChannelConversation extends ConversationObject {
     const run = (async () => {
       await before;
       try {
-        await this.#conversation.armChores();
+        await this.conversation.armChores();
         await this.#pass();
       } catch (error) {
         log.error("channel.delivery_unkept", {
@@ -482,53 +483,48 @@ export class ChannelConversation extends ConversationObject {
    * the time a refused post waits for, as far as the turn has gone:
    * nothing while it works; what it said, the cards of the writes it holds
    * and the notices of what it saved while its step waits on its person or
-   * once it settled. Done, the next delivery is due only when asked for. A
-   * post refused for a while is tried again later (`#later`).
+   * once it settled. Done, the next delivery is due only when asked for
+   * since it began. A post refused for a while is tried again later
+   * (`#later`).
    */
   async #pass(): Promise<void> {
     const due = this.#deliverAt();
     if (
-      (due === undefined && !this.#asked) ||
-      (due?.failing !== undefined && due.at > Date.now()) ||
-      this.#conversation.erased()
+      due === undefined ||
+      (due.failing !== undefined && due.at > Date.now()) ||
+      this.conversation.erased()
     ) {
       return;
     }
-    this.#asked = false;
     try {
-      const state = await this.#conversation.settled();
-      if (state !== "running") {
-        const where = await this.#place();
-        const thread = await this.#poster();
+      const where = await this.#place();
+      const thread = await this.#poster();
+      const state = await this.conversation.settled();
+      // Read with nothing awaited before what was said is read: a turn
+      // that started meanwhile is never taken as ended.
+      if (state !== "running" && this.conversation.live === undefined) {
         await this.#postSaid(state === "settled", where, thread);
-        // Cards that can't go now hold back neither the notices nor what
-        // follows the answer: tried again after them.
+        // Cards that can't go now hold back nothing that follows the
+        // answer: tried again after it.
         let held: { error: unknown } | undefined;
         try {
           await this.#postHeld(where, thread);
         } catch (error) {
           held = { error };
         }
-        await this.#postNotices(where, thread);
         await this.#afterAnswers(where, thread);
         if (held !== undefined) {
           throw held.error;
         }
       }
-      // Done: due again only when asked for since, and failing no more.
+      // Done, and failing no more: due again only if asked for since.
       this.#write(() => {
-        if (this.#asked) {
-          this.ctx.storage.kv.put(deliverAtKey, {
-            at: Date.now() + retryMostMs,
-          });
-        } else {
+        if (JSON.stringify(this.#deliverAt()) === JSON.stringify(due)) {
           this.ctx.storage.kv.delete(deliverAtKey);
         }
       });
     } catch (error) {
-      // Asked again, should keeping the next try fail too (`#later`).
-      this.#asked = true;
-      if (!this.#conversation.erased()) {
+      if (!this.conversation.erased()) {
         await this.#later(error);
       }
     }
@@ -547,11 +543,7 @@ export class ChannelConversation extends ConversationObject {
     thread: Conversation
   ): Promise<void> {
     let posted = this.#posted();
-    const said = this.#conversation.said(
-      posted.after,
-      posted.part?.upTo,
-      ended
-    );
+    const said = this.conversation.said(posted.after, posted.part?.upTo, ended);
     const last = said.answers.at(-1);
     const line = said.unanswered
       ? (this.#ends.get(last?.key ?? "")?.line ?? "failed")
@@ -559,10 +551,24 @@ export class ChannelConversation extends ConversationObject {
     const { locale, parts } = partsOf(said, line, where.platform);
     let reached = true;
     for (let at = posted.part?.sent ?? 0; at < parts.length; at += 1) {
-      const part = parts[at];
+      const { part, saved } = parts[at] ?? {};
       if (part !== undefined) {
         // oxlint-disable-next-line no-await-in-loop -- in order
-        reached = (await this.#sent(thread, part, locale, true)) && reached;
+        const took = await this.#sent(
+          thread,
+          part,
+          locale,
+          saved === undefined
+        );
+        if (saved === undefined) {
+          reached &&= took;
+        } else if (!took) {
+          // Nobody sees it to undo it (GRA-1920).
+          // oxlint-disable-next-line no-await-in-loop -- once, for this one
+          await retireUnseen(this.env, where.userId, "card_refused", [
+            saved.memory,
+          ]);
+        }
       }
       const next: Posted =
         at + 1 < parts.length
@@ -598,12 +604,12 @@ export class ChannelConversation extends ConversationObject {
    * (`ChatCodeRuns.mailed`), whichever turn's card it is.
    */
   async #postHeld(where: Row, thread: Conversation): Promise<void> {
-    const { runs } = this.#conversation;
+    const { runs } = this.conversation;
     const turn = runs.latestTurn();
     if (turn === undefined) {
       return;
     }
-    const { asking } = this.#conversation.said(
+    const { asking } = this.conversation.said(
       this.#posted().after,
       undefined,
       false
@@ -612,7 +618,7 @@ export class ChannelConversation extends ConversationObject {
     const { cards, waiting } = await heldCards(
       this.env,
       {
-        chat: this.#conversation.ref(),
+        chat: this.conversation.ref(),
         userId: where.userId,
         platform: where.platform,
         locale,
@@ -624,51 +630,18 @@ export class ChannelConversation extends ConversationObject {
     );
     for (const { card, writes } of cards) {
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      if (await this.#sent(thread, card, locale, true)) {
-        this.#write(() => {
-          const shown = this.#heldShown(turn.turnId).filter((id) =>
-            waiting.includes(id)
-          );
-          this.ctx.storage.kv.put(heldShownKey, {
-            turn: turn.turnId,
-            ids: [...shown, ...writes],
-          });
-          runs.keepMailed(waiting);
+      await this.#sent(thread, card, locale, true);
+      // Refused too: the same card would be refused again.
+      this.#write(() => {
+        const shown = this.#heldShown(turn.turnId).filter((id) =>
+          waiting.includes(id)
+        );
+        this.ctx.storage.kv.put(heldShownKey, {
+          turn: turn.turnId,
+          ids: [...shown, ...writes],
         });
-      }
-    }
-  }
-
-  /**
-   * Posts the notice of each memory saved in what is posted (`posted`)
-   * whose notice isn't (`noticed`), each with Undo: one the platform
-   * refuses is retired, as nobody sees it to undo it (GRA-1920).
-   */
-  async #postNotices(where: Row, thread: Conversation): Promise<void> {
-    const { after } = this.#posted();
-    if (after === undefined) {
-      return;
-    }
-    const { saved, asking } = this.#conversation.said(
-      this.ctx.storage.kv.get(noticedKey),
-      after,
-      true
-    );
-    const { locale } = askedBy(asking?.key ?? null);
-    for (const { memory, through } of saved) {
-      const notice = rememberedCard({
-        locale,
-        platform: where.platform,
-        saved: memory,
+        runs.keepMailed(waiting);
       });
-      // oxlint-disable-next-line no-await-in-loop -- in the order saved
-      if (!(await this.#sent(thread, notice, locale, false))) {
-        // oxlint-disable-next-line no-await-in-loop -- once, for this one
-        await retireUnseen(this.env, where.userId, "card_refused", [
-          memory.memory,
-        ]);
-      }
-      this.#keep(noticedKey, through);
     }
   }
 
@@ -689,7 +662,7 @@ export class ChannelConversation extends ConversationObject {
         platform: where.platform,
         userId: where.userId,
         direct: where.direct,
-        chat: this.#conversation.ref(),
+        chat: this.conversation.ref(),
         locale: askedBy(owed[0]?.key ?? null).locale,
         answers: owed,
         calls,
@@ -785,7 +758,7 @@ export class ChannelConversation extends ConversationObject {
           ...errorFields(error),
         });
       });
-      await (within ? this.#conversation.armChores() : this.#giveUp());
+      await (within ? this.conversation.armChores() : this.#giveUp());
     } catch (error_) {
       // Its storage failed too, or it is gone: the alarm set before tries
       // again, in the object's own context.
@@ -808,15 +781,13 @@ export class ChannelConversation extends ConversationObject {
       channelConversation: this.ctx.id.name,
     });
     const where = await this.#place();
-    const noticed = this.ctx.storage.kv.get(noticedKey);
-    const said = this.#conversation.said(noticed, undefined, true);
-    const { locale } = askedBy(said.asking?.key ?? null);
     const posted = this.#posted();
-    const unposted = this.#conversation.said(posted.after, undefined, true);
+    const said = this.conversation.said(posted.after, undefined, true);
+    const { locale } = askedBy(said.asking?.key ?? null);
     if (
       posted.part !== undefined ||
-      unposted.answers.length > 0 ||
-      unposted.unanswered
+      said.answers.length > 0 ||
+      said.unanswered
     ) {
       try {
         const thread = await this.#poster();
@@ -833,7 +804,6 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: said.through });
-      this.ctx.storage.kv.put(noticedKey, said.through);
       this.ctx.storage.kv.delete(deliverAtKey);
     });
     this.#owed = [];
@@ -849,26 +819,27 @@ export class ChannelConversation extends ConversationObject {
     also?: () => void
   ): Promise<void> {
     const mark = (works: boolean) => {
-      if (works || this.#conversation.live !== undefined) {
+      if (works || this.conversation.live !== undefined) {
         throw agentErrors.create(refusal);
       }
       this.ctx.storage.transactionSync(() => {
         also?.();
-        this.#conversation.markDeleting();
+        this.conversation.markDeleting();
       });
     };
-    if ((await this.#conversation.factsOrNone()) === undefined) {
+    if ((await this.conversation.factsOrNone()) === undefined) {
       mark(false);
       return;
     }
-    await this.#conversation.work((harness) => {
+    await this.conversation.work((harness) => {
       mark(harness.activeTurn() !== undefined && !harness.waitsOnPerson());
     });
   }
 
   /**
    * Forgetting's steps, each safe to repeat: what lives outside the
-   * conversation (`deleteOutside`), then everything it kept.
+   * conversation (`deleteOutside`), then everything it kept. Throws what
+   * failed, once the alarm is set to try again.
    */
   async #forgetSteps(): Promise<void> {
     const kept = forgetSchema.safeParse(this.ctx.storage.kv.get(forgetKey));
@@ -876,28 +847,29 @@ export class ChannelConversation extends ConversationObject {
       return;
     }
     try {
-      const ref = this.#conversation.ref();
+      const ref = this.conversation.ref();
       await deleteOutside(this.env, { ref, ...kept.data, producer: "channel" });
-      await this.#conversation.erase();
+      await this.conversation.erase();
     } catch (error) {
       log.warn("channel.forget_failed", {
         channelConversation: this.ctx.id.name,
         ...errorFields(error),
       });
       await this.ctx.storage.setAlarm(Date.now() + retryMostMs);
+      throw error;
     }
   }
 
   /** Refuses anyone but the conversation's person, by its name. */
   #requireOf(personId: string): void {
-    if (personOfChannel(this.#conversation.ref().workspaceId) !== personId) {
+    if (personOfChannel(this.conversation.ref().workspaceId) !== personId) {
       throw agentErrors.create("agent.chat_not_found");
     }
   }
 
   /** Its row, read once a life: refused as no such chat once it has none. */
   async #place(): Promise<Row> {
-    this.#row ??= await channelThreadAt(this.env, this.#conversation.ref());
+    this.#row ??= await channelThreadAt(this.env, this.conversation.ref());
     if (this.#row === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
@@ -916,7 +888,7 @@ export class ChannelConversation extends ConversationObject {
    */
   #write(change: () => void): void {
     this.ctx.storage.transactionSync(() => {
-      this.#conversation.stillHere();
+      this.conversation.stillHere();
       change();
     });
   }
@@ -955,7 +927,7 @@ export class ChannelConversation extends ConversationObject {
     ...args: Parameters<AgentConversation["holdAppCall"]>
   ) {
     const held = await super.holdAppCall(...args);
-    this.#conversation.runs.heldNow(held.id);
+    this.conversation.runs.heldNow(held.id);
     return held;
   }
 
@@ -969,7 +941,7 @@ export class ChannelConversation extends ConversationObject {
     decision: "approved" | "denied"
   ): Promise<void> {
     this.#requireOf(personId);
-    await this.#conversation.note(
+    await this.conversation.note(
       packagesDecidedNote[decision],
       crypto.randomUUID()
     );
@@ -979,12 +951,12 @@ export class ChannelConversation extends ConversationObject {
   // chat in Grasp has none of; the rest it shares (`ConversationObject`).
 
   async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
-    return await this.#conversation.keepRead(...args);
+    return await this.conversation.keepRead(...args);
   }
 
   async heldWriteRefusal(
     ...args: Parameters<AgentConversation["heldWriteRefusal"]>
   ) {
-    return await this.#conversation.heldWriteRefusal(...args);
+    return await this.conversation.heldWriteRefusal(...args);
   }
 }
