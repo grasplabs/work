@@ -2957,6 +2957,16 @@ msgstr "Agent for {person}"
 msgid "Agent not found"
 msgstr "Agent not found"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgctxt "the agent card's look"
+msgid "Agent: ink"
+msgstr "Agent: ink"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgctxt "the agent card's look"
+msgid "Agent: light"
+msgstr "Agent: light"
+
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -3583,6 +3593,10 @@ msgstr "Approval"
 #: src/workflows/canvas/premium-lab.tsx
 msgid "Approval · Sanne de Wit"
 msgstr "Approval · Sanne de Wit"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Approval · the CFO"
+msgstr "Approval · the CFO"
 
 #: src/apps/app-webhooks.tsx
 #: src/brain/skills-page.tsx
@@ -8126,6 +8140,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Evidence"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Exact · Action"
+msgstr "Exact · Action"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Exact found a supplier with the invoice's VAT number, or else its name and address"
 msgstr "Exact found a supplier with the invoice's VAT number, or else its name and address"
@@ -8794,6 +8812,7 @@ msgid "Forwarded to our team"
 msgstr "Forwarded to our team"
 
 #: src/inbox/items.ts
+#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 msgid "Found"
@@ -11662,6 +11681,7 @@ msgstr "Look for overdue invoices and say which."
 msgid "Look the client up in the KvK register"
 msgstr "Look the client up in the KvK register"
 
+#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Look the supplier up in Exact"
 msgstr "Look the supplier up in Exact"
@@ -14651,6 +14671,10 @@ msgstr "Our first conversation is deleted. I’m still erasing what I took from 
 #: src/workflows/canvas/sample-words.ts
 msgid "Our tone of voice"
 msgstr "Our tone of voice"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Outlook · facturen@noordkade.nl"
+msgstr "Outlook · facturen@noordkade.nl"
 
 #: src/connections/native-descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
@@ -19029,6 +19053,7 @@ msgstr "Supplier invoices"
 msgid "Supplier is known"
 msgstr "Supplier is known"
 
+#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Supplier number"
 msgstr "Supplier number"
@@ -19570,6 +19595,10 @@ msgstr "The agent asks for npm packages for {subject}"
 msgid "The agent looked something up"
 msgstr "The agent looked something up"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The agent's card"
+msgstr "The agent's card"
+
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
@@ -20044,6 +20073,10 @@ msgstr "The logo could not be put back"
 #: src/settings/workspace-name.tsx
 msgid "The logo could not be removed"
 msgstr "The logo could not be removed"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The marks in the tile. Outlook, Exact, Mollie and Sendcloud are simple stand-ins in their brand's colour until Damsko has their own marks."
+msgstr "The marks in the tile. Outlook, Exact, Mollie and Sendcloud are simple stand-ins in their brand's colour until Damsko has their own marks."
 
 #: src/onboarding/setup-steps.tsx
 msgid "The message"

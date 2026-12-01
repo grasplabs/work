@@ -16,6 +16,7 @@ import {
   SparklesIcon,
   SplitIcon,
   UserSparklesIcon,
+  UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
@@ -38,6 +39,12 @@ import {
   HubSpotLogo,
   ShopifyLogo,
 } from "../../connections/brand-logos.ts";
+import {
+  ExactMark,
+  MollieMark,
+  OutlookMark,
+  SendcloudMark,
+} from "./concept-marks.ts";
 
 // The premium card board (`/workflows/card-lab?r=3`, concept/workflow-canvas
 // only): the same seven steps drawn four ways, each on a canvas with its
@@ -151,8 +158,10 @@ const styles = stylex.create({
     backgroundImage: `linear-gradient(165deg, color-mix(in oklab, ${colors.info} 16%, ${colors.card}) 0%, color-mix(in oklab, ${colors.info} 6%, ${colors.card}) 60%, ${colors.card} 100%)`,
     boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.info} 22%, transparent)`,
   },
+  // An AI step: the agent's light, quieter, in lavender: one model call, not a worker.
   refAi: {
-    backgroundImage: `linear-gradient(165deg, color-mix(in oklab, ${colors.lavender} 10%, ${colors.card}) 0%, ${colors.card} 70%)`,
+    backgroundImage: `linear-gradient(165deg, color-mix(in oklab, ${colors.lavender} 13%, ${colors.card}) 0%, color-mix(in oklab, ${colors.lavender} 5%, ${colors.card}) 60%, ${colors.card} 100%)`,
+    boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.lavender} 18%, transparent)`,
   },
   // Glas: the light falls on it from above; its edge catches it.
   glassCard: {
@@ -236,6 +245,15 @@ const styles = stylex.create({
     color: colors.mintDeep,
     [iconVars.size]: size.iconDefault,
   },
+  // Referentie: an icon with a logo's weight, in its kind's hue.
+  tileRef: {
+    [iconVars.size]: `calc(${size.avatarLg} / 2)`,
+    [iconVars.stroke]: `calc(${size.iconStroke} * 1.25)`,
+  },
+  toneCondition: { color: colors.warning },
+  toneApproval: { color: colors.info },
+  toneAi: { color: colors.lavender },
+  toneAgent: { color: colors.info },
   tileInk: {
     backgroundColor: `color-mix(in oklab, ${colors.brandPaper} 10%, transparent)`,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandPaper} 18%, transparent)`,
@@ -360,6 +378,13 @@ const styles = stylex.create({
     backgroundColor: `color-mix(in oklab, ${colors.foreground} 6%, transparent)`,
   },
   mono: { fontFamily: font.mono },
+  marks: { display: "flex", flexWrap: "wrap", gap: space["6"] },
+  markCell: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["2"],
+  },
   // On an ink card: the paper's light, a veil of it behind.
   pillInk: {
     color: `color-mix(in oklab, ${colors.brandPaper} 92%, transparent)`,
@@ -452,6 +477,7 @@ const styles = stylex.create({
 const at = stylex.create({
   width: (share: number) => ({ width: `${String(share * 100)}%` }),
   point: (x: number, y: number) => ({ left: x, top: y }),
+  down: (by: number) => ({ marginBlockStart: by }),
 });
 
 /** Whether a pill stands on an ink card: then it takes the paper's light. */
@@ -486,6 +512,15 @@ const Pill = ({
   </span>
 );
 
+/** An agent's tool or model as a pill led by its mark; on an ink card, in the paper's light. */
+const ToolPill = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+  <span
+    {...stylex.props(styles.pill, use(OnInk) ? styles.pillInk : styles[tone])}
+  >
+    {children}
+  </span>
+);
+
 /** A card's mark: an app's own logo, a person's face or the kind's icon, on its tile. */
 const Tile = ({
   look,
@@ -494,6 +529,7 @@ const Tile = ({
   icon,
   person,
   dark,
+  kind,
 }: {
   look: Direction;
   logo?: IconData;
@@ -501,7 +537,16 @@ const Tile = ({
   icon?: IconData;
   person?: string;
   dark: boolean;
+  kind: Step["kind"];
 }) => {
+  const hue = {
+    condition: styles.toneCondition,
+    approval: styles.toneApproval,
+    ai: styles.toneAi,
+    agent: styles.toneAgent,
+    trigger: null,
+    action: null,
+  }[kind];
   if (person !== undefined) {
     return (
       <Avatar decorative name={person} size={look === "still" ? "sm" : "lg"}>
@@ -513,6 +558,8 @@ const Tile = ({
     <span
       {...stylex.props(
         styles.tile,
+        look === "reference" && styles.tileRef,
+        look === "reference" && !dark && hue,
         dark && styles.tileInk,
         look === "still" && styles.tileStill
       )}
@@ -545,37 +592,53 @@ interface Step {
   status?: string;
 }
 
+/** A card's surface in a direction: its ground, its wash, its lift. */
+const surfaceOf = (
+  look: Direction,
+  kind: Step["kind"],
+  inkAgent: boolean,
+  dark: boolean
+) => {
+  const thinks = kind === "agent" || kind === "ai";
+  return [
+    styles.card,
+    look === "reference" && styles.refCard,
+    look === "reference" && kind === "agent" && !inkAgent && styles.refAgent,
+    look === "reference" && kind === "ai" && styles.refAi,
+    look === "glass" && styles.glassCard,
+    look === "glass" && thinks && styles.glassThinks,
+    look === "ink" && styles.inkCard,
+    dark && styles.inkThinks,
+    look === "still" && styles.stillCard,
+  ];
+};
+
 /** One card, in a direction. */
 const Card = ({
   look,
   step,
+  agentInk = false,
   children,
 }: {
   look: Direction;
   step: Step;
+  /** Referentie's switch: the agent as an ink card in the same flow. */
+  agentInk?: boolean;
   children: ReactNode;
 }) => {
   const thinks = step.kind === "agent" || step.kind === "ai";
-  const dark = look === "ink" && thinks;
+  const inkAgent = agentInk && step.kind === "agent";
+  const dark = (look === "ink" && thinks) || inkAgent;
   return (
     <article
       data-step={step.id}
-      {...stylex.props(
-        styles.card,
-        look === "reference" && styles.refCard,
-        look === "reference" && step.kind === "agent" && styles.refAgent,
-        look === "reference" && step.kind === "ai" && styles.refAi,
-        look === "glass" && styles.glassCard,
-        look === "glass" && thinks && styles.glassThinks,
-        look === "ink" && styles.inkCard,
-        dark && styles.inkThinks,
-        look === "still" && styles.stillCard
-      )}
+      {...stylex.props(...surfaceOf(look, step.kind, inkAgent, dark))}
     >
       <div {...stylex.props(styles.head)}>
         <Tile
           dark={dark}
           icon={step.icon}
+          kind={step.kind}
           logo={step.logo}
           look={look}
           name={step.app}
@@ -610,10 +673,13 @@ const Card = ({
 const Holds = ({
   look,
   kind,
+  ink = false,
   children,
 }: {
   look: Direction;
   kind: Step["kind"];
+  /** On an ink card in any direction. */
+  ink?: boolean;
   children: ReactNode;
 }) => {
   if (look === "still") {
@@ -625,8 +691,8 @@ const Holds = ({
       {...stylex.props(
         styles.panel,
         look === "glass" && styles.panelGlass,
-        look === "ink" && thinks && styles.panelInk,
-        look === "reference" && kind === "agent" && styles.panelAgent
+        ((look === "ink" && thinks) || ink) && styles.panelInk,
+        look === "reference" && kind === "agent" && !ink && styles.panelAgent
       )}
     >
       {children}
@@ -702,9 +768,9 @@ const Option = ({
 };
 
 /** The seven steps' words, in the page's language. */
-const useSteps = () => {
+const useSteps = (look: Direction) => {
   const { t } = useLingui();
-  return {
+  const steps = {
     trigger: {
       id: "trigger",
       kind: "trigger",
@@ -751,13 +817,49 @@ const useSteps = () => {
       person: "Sanne de Wit",
     },
   } satisfies Record<string, Step>;
+  if (look !== "reference") {
+    return steps;
+  }
+  // Referentie: the invoice flow in the apps it runs on, an approval by a role.
+  return {
+    ...steps,
+    trigger: {
+      ...steps.trigger,
+      subtitle: t`Outlook · facturen@noordkade.nl`,
+      logo: OutlookMark,
+      app: "Outlook",
+    },
+    action: {
+      ...steps.action,
+      title: t`Look the supplier up in Exact`,
+      subtitle: t`Exact · Action`,
+      logo: ExactMark,
+      app: "Exact",
+    },
+    approval: {
+      id: "approval",
+      kind: "approval",
+      title: t`Ask the CFO to approve`,
+      subtitle: t`Approval · the CFO`,
+      icon: UsersIcon,
+    },
+  } satisfies Record<string, Step>;
 };
 
 /** The seven cards of a direction, in two columns, with what each holds. */
-const DirectionCards = ({ look }: { look: Direction }) => {
+const DirectionCards = ({
+  look,
+  agentInk,
+  rightOffset,
+}: {
+  look: Direction;
+  agentInk: boolean;
+  /** How far the right column stands down, so the line between the columns is short. */
+  rightOffset: number;
+}) => {
   const { t } = useLingui();
-  const steps = useSteps();
-  const darkAgent = look === "ink";
+  const steps = useSteps(look);
+  const darkAgent = look === "ink" || agentInk;
   return (
     <>
       <div {...stylex.props(styles.column)}>
@@ -802,16 +904,23 @@ const DirectionCards = ({ look }: { look: Direction }) => {
         </Card>
         <Card look={look} step={steps.action}>
           <Holds kind="action" look={look}>
-            <Facts look={look}>
-              <Fact label={t`Order`} look={look} tone="blue" value="#10482" />
-              <Fact label={t`Items`} look={look} tone="purple" value="2" />
-              <Fact
-                label={t`Amount`}
-                look={look}
-                tone="green"
-                value={t`€384.00`}
-              />
-            </Facts>
+            {look === "reference" ? (
+              <Facts look={look}>
+                <Pill label={t`Found`} tone="blue" value="Drukkerij Delta" />
+                <Pill label={t`Supplier number`} tone="purple" value="20418" />
+              </Facts>
+            ) : (
+              <Facts look={look}>
+                <Fact label={t`Order`} look={look} tone="blue" value="#10482" />
+                <Fact label={t`Items`} look={look} tone="purple" value="2" />
+                <Fact
+                  label={t`Amount`}
+                  look={look}
+                  tone="green"
+                  value={t`€384.00`}
+                />
+              </Facts>
+            )}
           </Holds>
         </Card>
         <Card look={look} step={steps.ai}>
@@ -838,8 +947,8 @@ const DirectionCards = ({ look }: { look: Direction }) => {
             </Facts>
           </Holds>
         </Card>
-        <Card look={look} step={steps.agent}>
-          <Holds kind="agent" look={look}>
+        <Card agentInk={agentInk} look={look} step={steps.agent}>
+          <Holds ink={agentInk} kind="agent" look={look}>
             {look === "still" ? (
               <Fact
                 label={t`Chose`}
@@ -879,7 +988,7 @@ const DirectionCards = ({ look }: { look: Direction }) => {
           </Holds>
           {look === "still" ? null : (
             <Facts look={look}>
-              <span {...stylex.props(styles.pill, styles.grey)}>
+              <ToolPill tone="grey">
                 <BrandIcon
                   decorative
                   logo={HubSpotLogo}
@@ -888,16 +997,16 @@ const DirectionCards = ({ look }: { look: Direction }) => {
                   tile={false}
                 />
                 HubSpot
-              </span>
-              <span {...stylex.props(styles.pill, styles.purple)}>
+              </ToolPill>
+              <ToolPill tone="purple">
                 <Icon icon={SparklesIcon} />
                 Mistral Large
-              </span>
+              </ToolPill>
             </Facts>
           )}
         </Card>
       </div>
-      <div {...stylex.props(styles.column)}>
+      <div {...stylex.props(styles.column, at.down(rightOffset))}>
         <Card look={look} step={steps.condition}>
           <Holds kind="condition" look={look}>
             {look === "still" ? (
@@ -1051,10 +1160,53 @@ const useLines = (canvas: HTMLElement | null) => {
   return lines;
 };
 
+/** How far the right column stands down: the condition's middle level with the agent's. */
+const useStepDown = (canvas: HTMLElement | null, on: boolean): number => {
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    if (canvas === null || !on) {
+      return () => {
+        // Nothing to step down.
+      };
+    }
+    const read = () => {
+      const from = canvas
+        .querySelector('[data-step="agent"]')
+        ?.getBoundingClientRect();
+      const to = canvas
+        .querySelector('[data-step="condition"]')
+        ?.getBoundingClientRect();
+      if (from === undefined || to === undefined) {
+        return;
+      }
+      const move = from.top + from.height / 2 - (to.top + to.height / 2);
+      if (Math.abs(move) > 1) {
+        setOffset((now) => Math.max(0, now + move));
+      }
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+    };
+  }, [canvas, on]);
+  return offset;
+};
+
 /** A direction on its canvas: its cards, its lines, its sockets. */
-const DirectionCanvas = ({ look }: { look: Direction }) => {
+const DirectionCanvas = ({
+  look,
+  agentInk = false,
+}: {
+  look: Direction;
+  agentInk?: boolean;
+}) => {
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
   const lines = useLines(canvas);
+  // Referentie: the right column stands down until its first card is level with the last of the
+  // left, so the line between the columns is a short S across the gap, never the canvas's height.
+  const rightOffset = useStepDown(canvas, look === "reference");
   const lineLook = {
     reference: styles.lineRef,
     glass: styles.lineGlass,
@@ -1095,7 +1247,50 @@ const DirectionCanvas = ({ look }: { look: Direction }) => {
           </g>
         ))}
       </svg>
-      <DirectionCards look={look} />
+      <DirectionCards
+        agentInk={agentInk}
+        look={look}
+        rightOffset={rightOffset}
+      />
+    </div>
+  );
+};
+
+/** The apps' marks in Referentie's white tile: the brands' own, and stand-ins drawn for the concept. */
+const Marks = () => {
+  const { t } = useLingui();
+  const marks = [
+    { name: "Outlook", logo: OutlookMark, own: false },
+    { name: "Exact", logo: ExactMark, own: false },
+    { name: "Mollie", logo: MollieMark, own: false },
+    { name: "Sendcloud", logo: SendcloudMark, own: false },
+    { name: "Gmail", logo: GmailLogo, own: true },
+    { name: "Shopify", logo: ShopifyLogo, own: true },
+    { name: "HubSpot", logo: HubSpotLogo, own: true },
+  ];
+  return (
+    <div {...stylex.props(styles.section)}>
+      <Text color="muted" size="sm">
+        {t`The marks in the tile. Outlook, Exact, Mollie and Sendcloud are simple stand-ins in their brand's colour until Damsko has their own marks.`}
+      </Text>
+      <div {...stylex.props(styles.marks)}>
+        {marks.map((each) => (
+          <span key={each.name} {...stylex.props(styles.markCell)}>
+            <span {...stylex.props(styles.tile)}>
+              <BrandIcon
+                decorative
+                logo={each.logo}
+                name={each.name}
+                size="lg"
+                tile={false}
+              />
+            </span>
+            <Text color={each.own ? "default" : "muted"} size="sm">
+              {each.name}
+            </Text>
+          </span>
+        ))}
+      </div>
     </div>
   );
 };
@@ -1163,6 +1358,8 @@ const Reference = () => {
 export const PremiumLab = () => {
   const { t } = useLingui();
   const [shown, setShown] = useState<string>("all");
+  // Referentie's agent: the blue wash, or Inkt's ink card in the same flow.
+  const [agent, setAgent] = useState<string>("light");
   const directions: { look: Direction; name: string; about: string }[] = [
     {
       look: "reference",
@@ -1230,7 +1427,37 @@ export const PremiumLab = () => {
                 {each.about}
               </Text>
             </div>
-            <DirectionCanvas look={each.look} />
+            {each.look === "reference" ? (
+              <ToggleGroup
+                aria-label={t`The agent's card`}
+                onValueChange={(next) => {
+                  const [value] = next;
+                  if (value !== undefined) {
+                    setAgent(value);
+                  }
+                }}
+                size="sm"
+                value={[agent]}
+              >
+                <ToggleGroupItem value="light">
+                  {t({
+                    message: "Agent: light",
+                    context: "the agent card's look",
+                  })}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="ink">
+                  {t({
+                    message: "Agent: ink",
+                    context: "the agent card's look",
+                  })}
+                </ToggleGroupItem>
+              </ToggleGroup>
+            ) : null}
+            <DirectionCanvas
+              agentInk={each.look === "reference" && agent === "ink"}
+              look={each.look}
+            />
+            {each.look === "reference" ? <Marks /> : null}
           </section>
         ))}
     </div>
