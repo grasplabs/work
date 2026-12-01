@@ -29,7 +29,7 @@ export const SecretOnce = ({ secret }: { secret: string }) => {
       {/* Mounted with each secret, so Copied never carries over. */}
       <Snippet key={secret} aria-label={t`Copy the secret`} value={secret} />
       <Alert variant="warning">
-        {t`Copy it now: you won't see it again. Lost, it can only be replaced.`}
+        {t`Copy it now: it won't be shown again. If you lose it, you'll have to make a new one.`}
       </Alert>
     </>
   );

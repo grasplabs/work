@@ -496,7 +496,7 @@ export const UiWords = ({ children }: { children: ReactNode }) => {
       },
       remove: t`Remove picture`,
       retry: t`Try again`,
-      retryTip: t`Could not save. Try again?`,
+      retryTip: t`Couldn't save. Try again.`,
       saved: t`Saved`,
       saving: t`Saving`,
     },

@@ -340,7 +340,9 @@ describe("the Incoming events settings", () => {
     await typeName("  Stripe ");
     await submit();
     const shownOnce = copyValue("Copy the secret");
-    const warned = document.body.textContent.includes("you won't see it again");
+    const warned = document.body.textContent.includes(
+      "it won't be shown again"
+    );
     const signing =
       document.body.textContent.includes("webhook-signature: v1,") &&
       document.body.textContent.includes(secret);

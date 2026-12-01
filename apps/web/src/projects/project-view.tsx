@@ -569,7 +569,7 @@ const StoppedConnection = ({
         style={styles.failingWords}
         variant="destructive"
       >
-        <AlertTitle>{t`${name} stopped letting Grasp in`}</AlertTitle>
+        <AlertTitle>{t`Grasp can no longer use ${name}`}</AlertTitle>
         <AlertDescription>
           {builds
             ? t`Reconnect it so the Apps and workflows that use it work again.`
