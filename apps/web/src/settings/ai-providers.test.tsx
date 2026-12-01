@@ -714,7 +714,7 @@ describe("Settings › AI providers", () => {
     await testKey("OpenAI");
     await vi.waitFor(() => {
       expect(text()).toContain(
-        "Test failed: Grasp couldn't get an answer from the AI. Try again."
+        "Test failed: Grasp couldn't get an answer from the AI model. Try again."
       );
     });
   });

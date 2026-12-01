@@ -331,19 +331,19 @@ describe("a failed answer", () => {
     }).toStrictEqual({
       failed: { said: cutOff, ways: ["Continue"] },
       timeout: {
-        said: "Your AI provider took too long to answer. Try again.",
+        said: "The AI model took too long to answer. Try again.",
         ways: ["Try again"],
       },
       rateLimited: {
-        said: "Your AI provider is busy or limiting use. Try again in a few minutes.",
+        said: "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
         ways: ["Try again"],
       },
       outage: {
-        said: "Your AI provider isn't responding, probably because of an outage on their side. Try again later.",
+        said: "The AI model isn't responding, probably because of an outage. Try again later.",
         ways: ["Try again"],
       },
       declined: {
-        said: "The AI declined to answer this. Try asking in a different way.",
+        said: "The AI model declined to answer this. Try asking in a different way.",
         ways: [],
       },
       tooLong: {
@@ -365,7 +365,7 @@ describe("a failed answer", () => {
     }).toStrictEqual({
       said: [
         cutOff,
-        "Your AI provider is busy or limiting use. Try again in a few minutes.",
+        "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
       ],
       ways: [],
     });

@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
@@ -503,7 +504,7 @@ describe("a chat's Workspace object", () => {
     expect({
       made: await anns.createChat("Ben's", ben.userId).then(
         () => "made",
-        (error: unknown) => (error instanceof Error ? error.message : "")
+        (error: unknown) => agentErrors.codeOf(error)
       ),
       started: await anns
         .startChat(crypto.randomUUID(), ben.userId, {
@@ -513,12 +514,12 @@ describe("a chat's Workspace object", () => {
         })
         .then(
           () => "made",
-          (error: unknown) => (error instanceof Error ? error.message : "")
+          (error: unknown) => agentErrors.codeOf(error)
         ),
       annsChats: await ann.api.chats.list(),
     }).toStrictEqual({
-      made: "This chat no longer exists.",
-      started: "This chat no longer exists.",
+      made: "agent.chat_not_found",
+      started: "agent.chat_not_found",
       annsChats: [],
     });
   });

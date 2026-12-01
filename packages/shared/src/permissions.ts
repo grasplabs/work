@@ -718,7 +718,7 @@ export type HeldContext = z.infer<typeof heldContextSchema>;
 /** Why a permission call was refused. */
 export const permissionErrors = defineErrorFamily({
   "permission.denied":
-    "Grasp doesn't have access to do this, so it wasn't done.",
+    "Grasp doesn't have access to do this, so nothing was done.",
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
   "permission.person_inactive":

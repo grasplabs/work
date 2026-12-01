@@ -1892,9 +1892,7 @@ describe(AppWorkspace, () => {
         // The chat is the person's, but too many of their pages follow
         // chats at once.
         throw Object.assign(
-          new Error(
-            "Grasp is open in too many tabs. Close some, then try again."
-          ),
+          new Error("Too much is open on this page at once. Reload the page."),
           { code: "agent.too_many_watches" }
         );
       }
@@ -1906,12 +1904,12 @@ describe(AppWorkspace, () => {
         await Promise.resolve();
       });
       expect(
-        says("Grasp is open in too many tabs. Close some, then try again.")
+        says("Too much is open on this page at once. Reload the page.")
       ).toBeTruthy();
     });
 
     const said = says(
-      "Grasp is open in too many tabs. Close some, then try again."
+      "Too much is open on this page at once. Reload the page."
     );
     await press(button("More"));
 

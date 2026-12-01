@@ -2,7 +2,8 @@ import { defineErrorFamily } from "./errors.ts";
 
 /** Why the model gateway refused or failed a model call. */
 export const modelErrors = defineErrorFamily({
-  "model.invalid_call": "That isn't a valid model call.",
+  "model.invalid_call":
+    "The AI model couldn't take this request. If it keeps happening, contact Grasp support.",
   /** Grasp's AI is chosen, and this deployment has no route to it. */
   "model.unconfigured":
     "Grasp's AI isn't set up here yet. An admin can connect your company's own AI provider in Settings › AI and spend.",
@@ -12,12 +13,12 @@ export const modelErrors = defineErrorFamily({
   "model.provider_key_failed":
     "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
   "model.provider_unavailable":
-    "Your AI provider isn't responding, probably because of an outage on their side. Try again later.",
+    "The AI model isn't responding, probably because of an outage. Try again later.",
   "model.not_allowed":
-    "Your company doesn't allow this AI model. Choose another one.",
+    "This AI model isn't allowed for your company. Choose another one.",
   /** The AI provider's rate limit, or a spending limit it reports as one. */
   "model.rate_limited":
-    "Your AI provider is busy or limiting use. Try again in a few minutes.",
+    "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
   /**
    * The organization's AI provider account has no credit left, or reached
    * its spending limit: asking again fails the same until an admin adds
@@ -26,7 +27,7 @@ export const modelErrors = defineErrorFamily({
    * throws says `model.rate_limited` with no wait to keep for the same.
    */
   "model.provider_out_of_credit":
-    "Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider.",
+    "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider.",
   "model.answer_too_long":
     "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model.",
   "model.grasp_limit_reached":
@@ -35,28 +36,28 @@ export const modelErrors = defineErrorFamily({
    * The catch-all: a provider failure Grasp doesn't recognise, Grasp's own
    * failure relaying the call, or a refusal of what the call reached.
    */
-  "model.failed": "Grasp couldn't get an answer from the AI. Try again.",
+  "model.failed": "Grasp couldn't get an answer from the AI model. Try again.",
   /**
    * The provider refused the request itself, as it was (a bad request, a
    * prompt too long for the model, its content policy): asking the same
    * again gets the same.
    */
   "model.request_refused":
-    "Your AI provider refused this request. Try asking in a different way.",
+    "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening.",
   "model.invalid_output":
-    "The AI gave an answer Grasp couldn't use. Try again.",
+    "The AI model gave an answer Grasp couldn't use. Try again.",
   /**
    * A streamed answer the AI provider sent nothing of for too long, or
    * that ran past the longest a streamed request may take: a failure,
    * never a stop someone asked for.
    */
-  "model.timeout": "Your AI provider took too long to answer. Try again.",
+  "model.timeout": "The AI model took too long to answer. Try again.",
   /**
    * The model declined to answer: a refusal, or the provider's content
    * filter. Asking the same again gets the same.
    */
   "model.declined":
-    "The AI declined to answer this. Try asking in a different way.",
+    "The AI model declined to answer this. Try asking in a different way.",
   /**
    * The conversation is past the model's context window, also once pi
    * summarized what of it could be: asking the same again gets the same.

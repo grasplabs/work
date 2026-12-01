@@ -1,3 +1,4 @@
+import { ownAgentsMax } from "./agent-limits.ts";
 import {
   chatFileMaxBytes,
   chatPictureMaxBytes,
@@ -11,27 +12,26 @@ import { defineErrorFamily } from "./errors.ts";
 export const agentErrors = defineErrorFamily({
   "agent.chat_not_found": "This chat no longer exists.",
   "agent.held_call_not_found":
-    "This is no longer waiting for you: it was already answered, or it expired at the end of the day.",
+    "This is no longer waiting for you: it was already answered, or it expired.",
   "agent.held_asked_before_update":
     "Grasp was updated after this was asked, so it can't be done. Ask for it again.",
   "agent.held_call_in_chat_app":
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
-    "The App couldn't make this change, so it may not have been done. Check the App.",
+    "The App ran into a problem with this change, so it may not have been made. Check the App.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid":
     "The agent's name, job or picture can't be used. Check them and try again.",
   "agent.unknown": "This agent no longer exists.",
   "agent.name_taken": "Another agent already has that name.",
-  "agent.too_many_own":
-    "You already have the most agents you can have. Delete one to create another.",
+  "agent.too_many_own": `You've reached the limit of ${ownAgentsMax} agents. Delete one to create another.`,
   "agent.not_offered": "This agent isn't shared with your company.",
   "agent.own_off":
     "Your company has turned off personal agents. An admin can turn them back on.",
   "agent.app_unknown": "Your company doesn't offer this app.",
   "agent.first_stays": "The company's first agent can't be deleted.",
   "agent.model_unknown":
-    "Your company doesn't offer this AI model. Choose another one.",
+    "This AI model isn't allowed for your company. Choose another one.",
   // An agent's documents (core's agent-documents.ts).
   "agent.document_unsupported":
     "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file.",
@@ -41,7 +41,7 @@ export const agentErrors = defineErrorFamily({
   "agent.document_unknown":
     "This document is no longer there. Reload the page.",
   "agent.documents_full":
-    "This agent's documents hold as much text as they can. Remove a document first.",
+    "This agent's documents are full. Remove a document first.",
   "agent.document_named":
     "The agent already has another document with that name. Remove it first, or rename the file.",
   // An agent's wake-ups (core's agent-wakes.ts).
@@ -59,14 +59,15 @@ export const agentErrors = defineErrorFamily({
   "agent.delete_under_way":
     "Your conversations are being deleted. If any remain, try again in a moment.",
   "agent.invalid_question":
-    "This message can't be sent. A message can be up to 100,000 characters.",
+    "This message couldn't be sent. Reload the page and send it again.",
   "agent.invalid_request": "That isn't a valid request for a chat.",
   "agent.invalid_title": "Give the chat a name of 1 to 200 characters.",
   "agent.too_many_chats":
     "You've reached the limit of 500 chats. Delete one to start a new chat.",
   "agent.too_many_watches":
-    "Grasp is open in too many tabs. Close some, then try again.",
-  "agent.chat_full": "This chat is full. Start a new chat to continue.",
+    "Too much is open on this page at once. Reload the page.",
+  "agent.chat_full":
+    "This chat has become too long. Start a new chat to continue.",
   "agent.run_ended":
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":

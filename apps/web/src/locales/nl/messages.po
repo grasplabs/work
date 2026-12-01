@@ -8226,8 +8226,8 @@ msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp kon het deze keer niet helemaal opzetten."
 
 #: src/error-words.ts
-msgid "Grasp couldn't get an answer from the AI. Try again."
-msgstr "Grasp kon geen antwoord van de AI krijgen. Probeer het opnieuw."
+msgid "Grasp couldn't get an answer from the AI model. Try again."
+msgstr "Grasp kon geen antwoord van het AI-model krijgen. Probeer het opnieuw."
 
 #: src/error-words.ts
 msgid "Grasp couldn't reach this chat for a while, so the answer stopped."
@@ -8242,8 +8242,8 @@ msgid "Grasp deletes what it keeps of every conversation you had with Stephen in
 msgstr "Grasp verwijdert wat het bewaart van elk gesprek dat je met Stephen in een chat-app had, en wat je Brain eruit heeft onthouden. De volgende keer dat je schrijft, begint hij opnieuw. De berichten blijven in de chat-app zelf staan. Dit kan niet ongedaan worden gemaakt."
 
 #: src/error-words.ts
-msgid "Grasp doesn't have access to do this, so it wasn't done."
-msgstr "Grasp heeft geen toegang om dit te doen, dus het is niet gedaan."
+msgid "Grasp doesn't have access to do this, so nothing was done."
+msgstr "Grasp heeft hiervoor geen toegang, dus er is niets gedaan."
 
 #: src/inbox/outcome-details.tsx
 msgid "Grasp doesn't know where this came from, so it can't be resolved here."
@@ -8268,10 +8268,6 @@ msgstr "Grasp is aan het bouwen"
 #: src/frame/setting-up.tsx
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp is het aan het bouwen. Dit duurt een minuut of twee."
-
-#: src/error-words.ts
-msgid "Grasp is open in too many tabs. Close some, then try again."
-msgstr "Grasp is in te veel tabbladen geopend. Sluit er een paar en probeer het dan opnieuw."
 
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
@@ -17028,7 +17024,6 @@ msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It st
 msgstr "Stephen kan hem in Microsoft Teams aanbieden aan iedereen die hem mag starten. Hij start pas als ze op Starten drukken, en draait namens hen."
 
 #: src/error-words.ts
-#: src/settings/chat-accounts.tsx
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
 msgstr "Stephen is nog bezig een van je gesprekken te beantwoorden. Probeer het zo opnieuw."
 
@@ -17715,12 +17710,32 @@ msgid "The agents of {team}'s members no longer use {name}. Its versions stay as
 msgstr "De agents van de leden van {team} gebruiken {name} niet meer. De versies blijven als geschiedenis bewaard, en een nieuw goedgekeurd deelverzoek met deze naam voor het team brengt hem terug."
 
 #: src/error-words.ts
-msgid "The AI declined to answer this. Try asking in a different way."
-msgstr "De AI wilde hier geen antwoord op geven. Probeer het op een andere manier te vragen."
+msgid "The AI model couldn't take this request. If it keeps happening, contact Grasp support."
+msgstr "Het AI-model kon dit verzoek niet aannemen. Gebeurt het steeds, neem dan contact op met Grasp-support."
 
 #: src/error-words.ts
-msgid "The AI gave an answer Grasp couldn't use. Try again."
-msgstr "De AI gaf een antwoord dat Grasp niet kon gebruiken. Probeer het opnieuw."
+msgid "The AI model declined to answer this. Try asking in a different way."
+msgstr "Het AI-model wilde hier geen antwoord op geven. Probeer het op een andere manier te vragen."
+
+#: src/error-words.ts
+msgid "The AI model gave an answer Grasp couldn't use. Try again."
+msgstr "Het AI-model gaf een antwoord dat Grasp niet kon gebruiken. Probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
+msgstr "Het AI-model is nu even druk. Probeer het over een paar minuten opnieuw, of vraag een beheerder de uitgavenlimiet te controleren als het blijft gebeuren."
+
+#: src/error-words.ts
+msgid "The AI model isn't responding, probably because of an outage. Try again later."
+msgstr "Het AI-model reageert niet, waarschijnlijk door een storing. Probeer het later opnieuw."
+
+#: src/error-words.ts
+msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
+msgstr "Het AI-model heeft dit verzoek geweigerd. Pas aan wat er gevraagd wordt, of laat het een beheerder weten als het blijft gebeuren."
+
+#: src/error-words.ts
+msgid "The AI model took too long to answer. Try again."
+msgstr "Het AI-model deed er te lang over om te antwoorden. Probeer het opnieuw."
 
 #: src/chat/chat-markdown.ts
 #: src/chat/thread.tsx
@@ -17756,10 +17771,6 @@ msgstr "De app is veranderd sinds deze preview werd geopend. Laad de pagina opni
 msgid "The App changes waiting for you can't be shown right now."
 msgstr "De app-wijzigingen die op je wachten, kunnen nu niet worden getoond."
 
-#: src/error-words.ts
-msgid "The App couldn't make this change, so it may not have been done. Check the App."
-msgstr "De app kon deze wijziging niet doorvoeren, dus mogelijk is ze niet gedaan. Controleer de app."
-
 #: src/apps/resource-bindings.tsx
 msgid "The App has no permission to read the Brain. Grant one first."
 msgstr "De app heeft geen recht om het Brein te lezen. Verleen er eerst een."
@@ -17771,6 +17782,10 @@ msgstr "De app heeft geen recht om de platformstatistieken te lezen. Verleen er 
 #: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "De app heeft te veel connectoren om ze op deze pagina allemaal te controleren, dus deze koppeling is niet gecontroleerd. Het volgende verzoek wordt zoals altijd gecontroleerd."
+
+#: src/error-words.ts
+msgid "The App ran into a problem with this change, so it may not have been made. Check the App."
+msgstr "De app liep bij deze wijziging tegen een probleem aan, dus mogelijk is ze niet doorgevoerd. Controleer de app."
 
 #: src/apps/app-workflows.tsx
 msgid "The App starts no workflow of its own."
@@ -18632,8 +18647,8 @@ msgid "This agent no longer exists."
 msgstr "Deze agent bestaat niet meer."
 
 #: src/error-words.ts
-msgid "This agent's documents hold as much text as they can. Remove a document first."
-msgstr "De documenten van deze agent bevatten zoveel tekst als ze kunnen. Verwijder eerst een document."
+msgid "This agent's documents are full. Remove a document first."
+msgstr "De documenten van deze agent zitten vol. Verwijder eerst een document."
 
 #: src/error-words.ts
 msgid "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model."
@@ -18642,6 +18657,10 @@ msgstr "Dit AI-model kan geen antwoord schrijven dat zo lang is. Vraag om een ko
 #: src/error-words.ts
 msgid "This AI model can't write answers as long as this App needs. Choose another model."
 msgstr "Dit AI-model kan geen antwoorden schrijven die zo lang zijn als deze app nodig heeft. Kies een ander model."
+
+#: src/error-words.ts
+msgid "This AI model isn't allowed for your company. Choose another one."
+msgstr "Dit AI-model is niet toegestaan voor je bedrijf. Kies een ander model."
 
 #: src/error-words.ts
 msgid "This answer stopped because it used something you no longer have access to."
@@ -18851,10 +18870,6 @@ msgid "This chat has read private information, and this could share it with othe
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
 
 #: src/error-words.ts
-msgid "This chat is full. Start a new chat to continue."
-msgstr "Deze chat is vol. Begin een nieuwe chat om verder te gaan."
-
-#: src/error-words.ts
 msgid "This chat no longer exists."
 msgstr "Deze chat bestaat niet meer."
 
@@ -18953,7 +18968,7 @@ msgstr "Dit bestand is groter dan {fileMax} MB. Kies een kleiner bestand."
 
 #: src/error-words.ts
 msgid "This file is no longer attached. Attach it again."
-msgstr "Dit bestand is niet meer toegevoegd. Voeg het opnieuw toe."
+msgstr "Dit bestand is niet meer bijgevoegd. Voeg het opnieuw toe."
 
 #: src/error-words.ts
 msgid "This file is still used in a record. Remove it from the record first."
@@ -18988,8 +19003,8 @@ msgid "This interview went on in another window. You now see that one."
 msgstr "Dit gesprek ging verder in een ander venster. Je ziet nu dat gesprek."
 
 #: src/error-words.ts
-msgid "This is no longer waiting for you: it was already answered, or it expired at the end of the day."
-msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is aan het eind van de dag verlopen."
+msgid "This is no longer waiting for you: it was already answered, or it expired."
+msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is verlopen."
 
 #: src/onboarding/setup-steps.tsx
 msgid "This is right"
@@ -19065,8 +19080,8 @@ msgid "This memory has changed or is no longer yours to share. Look at it again 
 msgstr "Deze herinnering is veranderd of je mag hem niet meer delen. Bekijk hem eerst opnieuw."
 
 #: src/error-words.ts
-msgid "This message can't be sent. A message can be up to 100,000 characters."
-msgstr "Dit bericht kan niet worden verstuurd. Een bericht mag tot 100.000 tekens lang zijn."
+msgid "This message couldn't be sent. Reload the page and send it again."
+msgstr "Dit bericht kon niet worden verstuurd. Laad de pagina opnieuw en stuur het nog een keer."
 
 #: src/agents/agents-overview.tsx
 #: src/frame/ui-words.tsx
@@ -19635,6 +19650,10 @@ msgstr "Er lopen al te veel runs van deze workflow voor deze persoon. Wacht tot 
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
 msgstr "Te veel pogingen. Wacht een minuut en probeer het dan opnieuw."
+
+#: src/error-words.ts
+msgid "Too much is open on this page at once. Reload the page."
+msgstr "Er is te veel tegelijk geopend op deze pagina. Laad de pagina opnieuw."
 
 #: src/workflows/run-page.tsx
 msgctxt "how long a workflow run took"
@@ -21884,10 +21903,6 @@ msgctxt "who wrote a message"
 msgid "You"
 msgstr "Jij"
 
-#: src/error-words.ts
-msgid "You already have the most agents you can have. Delete one to create another."
-msgstr "Je hebt al het maximale aantal agents. Verwijder er een om een nieuwe te maken."
-
 #: src/interview/words.ts
 msgid "You and AI"
 msgstr "Jij en AI"
@@ -22085,6 +22100,10 @@ msgid "You've dictated as much as you can today."
 msgstr "Je hebt vandaag zoveel gedicteerd als kan."
 
 #: src/error-words.ts
+msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
+msgstr "Je hebt de limiet van {agentsMax} agents bereikt. Verwijder er een om een nieuwe te maken."
+
+#: src/error-words.ts
 msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
 msgstr "Je hebt de limiet van 500 chats bereikt. Verwijder er een om een nieuwe chat te beginnen."
 
@@ -22108,10 +22127,6 @@ msgstr "Je toegang tot deze app is veranderd, dus wat hij toont wordt bijgewerkt
 msgid "Your agents"
 msgstr "Jouw agents"
 
-#: src/error-words.ts
-msgid "Your AI provider is busy or limiting use. Try again in a few minutes."
-msgstr "Je AI-aanbieder is druk of beperkt het gebruik. Probeer het over een paar minuten opnieuw."
-
 #: src/chat/thread.tsx
 msgid "Your AI provider is refusing your company's key."
 msgstr "Je AI-aanbieder weigert de sleutel van je bedrijf."
@@ -22119,18 +22134,6 @@ msgstr "Je AI-aanbieder weigert de sleutel van je bedrijf."
 #: src/error-words.ts
 msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
 msgstr "Je AI-aanbieder weigert de sleutel van je bedrijf. Een beheerder kan hem controleren of vervangen in Instellingen › AI en kosten."
-
-#: src/error-words.ts
-msgid "Your AI provider isn't responding, probably because of an outage on their side. Try again later."
-msgstr "Je AI-aanbieder reageert niet, waarschijnlijk door een storing aan hun kant. Probeer het later opnieuw."
-
-#: src/error-words.ts
-msgid "Your AI provider refused this request. Try asking in a different way."
-msgstr "Je AI-aanbieder heeft dit verzoek geweigerd. Probeer het op een andere manier te vragen."
-
-#: src/error-words.ts
-msgid "Your AI provider took too long to answer. Try again."
-msgstr "Je AI-aanbieder deed er te lang over om te antwoorden. Probeer het opnieuw."
 
 #: src/settings/ai-providers.tsx
 msgid "Your AI runs on Grasp’s AI"
@@ -22192,14 +22195,6 @@ msgid "Your choice"
 msgstr "Jouw keuze"
 
 #: src/error-words.ts
-msgid "Your company doesn't allow this AI model. Choose another one."
-msgstr "Je bedrijf staat dit AI-model niet toe. Kies een ander model."
-
-#: src/error-words.ts
-msgid "Your company doesn't offer this AI model. Choose another one."
-msgstr "Je bedrijf biedt dit AI-model niet aan. Kies een ander model."
-
-#: src/error-words.ts
 msgid "Your company doesn't offer this app."
 msgstr "Je bedrijf biedt deze app niet aan."
 
@@ -22232,7 +22227,10 @@ msgid "Your company’s admins are still setting Grasp up. There is nothing you 
 msgstr "De beheerders van je bedrijf zijn Grasp nog aan het instellen. Je hoeft niets te doen: deze pagina opent Grasp voor je zodra ze klaar zijn."
 
 #: src/error-words.ts
-#: src/settings/chat-accounts.tsx
+msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
+msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder kan tegoed toevoegen of de limiet verhogen bij je AI-aanbieder."
+
+#: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."
 msgstr "Je gesprekken worden verwijderd. Als er nog over zijn, probeer het dan zo opnieuw."
 
@@ -22271,10 +22269,6 @@ msgstr "De bestanden van je export"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"
 msgstr "Jouw instructies"
-
-#: src/error-words.ts
-msgid "Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider."
-msgstr "Het AI-account van je organisatie heeft zijn limiet bereikt. Vraag je beheerder om tegoed toe te voegen of de limiet te verhogen bij je AI-aanbieder."
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"

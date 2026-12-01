@@ -999,7 +999,7 @@ describe("a step's held calls", () => {
     expect({
       reason: pageText().includes("It waited past its day."),
       older: pageText().includes(
-        "Grasp doesn't have access to do this, so it wasn't done."
+        "Grasp doesn't have access to do this, so nothing was done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
@@ -1010,7 +1010,7 @@ describe("a step's held calls", () => {
 
     expect({
       reason: pageText().includes(
-        "Grasp doesn't have access to do this, so it wasn't done."
+        "Grasp doesn't have access to do this, so nothing was done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, approve: "Approve" });
@@ -1164,7 +1164,7 @@ describe("a step's held calls", () => {
       reasons: { [issue.id]: "permission.denied" },
       answer: async () => await promise,
     });
-    const reason = "Grasp doesn't have access to do this, so it wasn't done.";
+    const reason = "Grasp doesn't have access to do this, so nothing was done.";
     const before = {
       reason: pageText().includes(reason),
       approve: approves().find(({ name }) => name === "Approve: Create issue")

@@ -1,9 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  agentAudienceSchema,
-  agentInputSchema,
-  ownAgentsMax,
-} from "@grasp-os/shared/agents";
+import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
+import { agentAudienceSchema, agentInputSchema } from "@grasp-os/shared/agents";
 import type { Agent, AgentSaid, AgentSettings } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import {

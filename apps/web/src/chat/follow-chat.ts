@@ -12,6 +12,7 @@ import type {
   ChatPartial,
   ChatProvenance,
   ChatQueued,
+  ChatStop,
   ChatToolEvent,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -45,7 +46,7 @@ export interface ChatView {
   queued: ChatQueued[];
   provenance: ChatProvenance;
   /** Why the last question stopped short; `null` once another starts. */
-  stopped: string | null;
+  stopped: ChatStop | null;
   /** Whether the last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   /** Changes whenever the agent had a write held: read them again. */

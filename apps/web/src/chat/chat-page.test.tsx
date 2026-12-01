@@ -6,6 +6,7 @@ import type {
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
+  ChatStop,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { internalErrors } from "@grasp-os/shared/errors";
@@ -361,7 +362,7 @@ const endedAs =
   (
     reply: Partial<ChatMessage>,
     cutOff: boolean,
-    stopped: string | null = null
+    stopped: ChatStop | null = null
   ) =>
   async (
     _chatId: string,
@@ -856,8 +857,9 @@ describe("a chat's own page", () => {
       text: "Let me look.",
       code: [{ callId: "call-1", code: "export default async () => 1;" }],
     };
+    // Core's code for why, which the page says in its own words.
     const overdue = "This answer took too long, so it was stopped.";
-    const shownFor = async (stopped: string | null) => {
+    const shownFor = async (stopped: ChatStop | null) => {
       const { asked } = await opened(
         "chat-a",
         undefined,
@@ -882,7 +884,10 @@ describe("a chat's own page", () => {
     };
 
     expect({
-      overdue: await shownFor(overdue),
+      overdue: await shownFor({
+        code: "agent.turn_overdue",
+        message: "Core's English.",
+      }),
       unsaid: await shownFor(null),
     }).toStrictEqual({
       overdue: {
@@ -921,7 +926,7 @@ describe("a chat's own page", () => {
       stopped: { said: [], ways: ["Ask again"] },
       rateLimited: {
         said: [
-          "Your AI provider is busy or limiting use. Try again in a few minutes.",
+          "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
         ],
         ways: ["Try again"],
       },

@@ -2369,8 +2369,9 @@ const answerCall = async <Output>(
       // model, its content policy), on any key, or answered with a
       // refusal of its own (`answerFaultOf`: the model declined, or the
       // prompt is past its window), and nothing cut it off: asking the
-      // same again gets the same. Worded and retried as a failed call
-      // wherever it reaches people (`model.failed`).
+      // same again gets the same. Retried as a failed call is
+      // (`model.failed`), and said in words of its own: the request was
+      // refused, so what is asked has to change.
       //
       // Only here, a call that ends with an error: the streamed answers
       // (`agent`) end with a message instead, which names its own code

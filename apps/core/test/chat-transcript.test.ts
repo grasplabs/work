@@ -190,7 +190,7 @@ describe("a chat's list row, told by its own object", () => {
     await object.keepBuilt(userId, {
       text: "Build it",
       built,
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     await vi.waitFor(() => {
       expect(hold.held).toBeTruthy();
@@ -199,7 +199,7 @@ describe("a chat's list row, told by its own object", () => {
     await object.keepBuilt(userId, {
       text: "Build it again",
       built,
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     hold.released = true;
 

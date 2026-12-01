@@ -227,14 +227,6 @@ const lines = {
     fr: "Le modèle d’IA a mis trop de temps à répondre. Réessayez.",
     es: "El modelo de IA ha tardado demasiado en responder. Vuelve a intentarlo.",
   },
-  /** The answer asked for is longer than the model writes. */
-  answerTooLong: {
-    en: "The AI model can't write an answer that long. Ask me for a shorter one.",
-    nl: "Het AI-model kan niet zo'n lang antwoord schrijven. Vraag me om een korter antwoord.",
-    de: "Das KI-Modell kann keine so lange Antwort schreiben. Fragen Sie mich nach einer kürzeren.",
-    fr: "Le modèle d’IA ne peut pas écrire une réponse aussi longue. Demandez-moi une réponse plus courte.",
-    es: "El modelo de IA no puede escribir una respuesta tan larga. Pídeme una más corta.",
-  },
   /** The model declined to answer: the same question gets the same. */
   declined: {
     en: "The AI model declined to answer this. Try asking in a different way.",
@@ -263,7 +255,7 @@ const lines = {
     en: "I stopped because this used something you no longer have access to. Ask me again, and I'll leave it out.",
     nl: "Ik ben gestopt, omdat dit iets gebruikte waar je geen toegang meer toe hebt. Vraag het me opnieuw, dan laat ik het weg.",
     de: "Ich habe aufgehört, weil dabei etwas verwendet wurde, auf das Sie keinen Zugriff mehr haben. Fragen Sie mich noch einmal, dann lasse ich es weg.",
-    fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Redemandez-moi, et je le laisserai de côté.",
+    fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
     es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
   },
   /** Any other turn that failed. */

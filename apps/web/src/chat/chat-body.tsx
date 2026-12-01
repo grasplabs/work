@@ -13,6 +13,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 
+import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
@@ -133,6 +134,10 @@ const continuesNow = (
   pending: unknown
 ): boolean => cutOff && !running && pending === undefined;
 
+/** Why the chat's last question stopped short, in the page's words for its code, with its reference. */
+const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
+  stopped === null ? null : failureText(stopped);
+
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
@@ -206,7 +211,8 @@ export const ChatConversation = ({
   // A turn cut off says why in the thread, with Continue, where core said
   // (core says an unplanned failure in no words: the thread says it was
   // cut off).
-  const stopped = view.cutOff ? null : view.stopped;
+  const said = stopSaid(view);
+  const stopped = view.cutOff ? null : said;
   const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading />}>
@@ -245,7 +251,7 @@ export const ChatConversation = ({
               }
             : undefined
         }
-        cutOffWhy={view.stopped ?? undefined}
+        cutOffWhy={said ?? undefined}
         thinkingControl={thinkingShownIn(chat)}
         output={view.output}
         partial={view.partial}

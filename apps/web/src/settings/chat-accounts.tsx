@@ -37,6 +37,7 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
+import { codeText } from "../error-words.ts";
 import {
   BrandDiscord,
   BrandGitHub,
@@ -299,8 +300,8 @@ const ForgetConversations = () => {
   const dialog = useHeldDialog();
   const [deleted, setDeleted] = useState<number | "answering" | "under_way">();
   const refusals = {
-    answering: t`Stephen is still answering one of your conversations. Try again in a moment.`,
-    under_way: t`Your conversations are being deleted. If any remain, try again in a moment.`,
+    answering: codeText("agent.conversation_answering", ""),
+    under_way: codeText("agent.delete_under_way", ""),
   };
   const went =
     typeof deleted === "number"

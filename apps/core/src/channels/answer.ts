@@ -65,7 +65,6 @@ export type RefusedLine =
   | "modelNotAllowed"
   | "aiDown"
   | "aiSlow"
-  | "answerTooLong"
   | "declined"
   | "chatFull"
   | "accessStopped"
@@ -88,7 +87,6 @@ const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
   "model.not_allowed": "modelNotAllowed",
   "model.provider_unavailable": "aiDown",
   "model.timeout": "aiSlow",
-  "model.answer_too_long": "answerTooLong",
   "model.declined": "declined",
   "model.context_too_long": "chatFull",
 };
@@ -151,7 +149,6 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   modelNotAllowed: "failed",
   aiDown: "failed",
   aiSlow: "failed",
-  answerTooLong: "failed",
   declined: "failed",
   chatFull: "failed",
   accessStopped: "failed",
@@ -171,7 +168,6 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     modelNotAllowed: "failed",
     aiDown: "failed",
     aiSlow: "failed",
-    answerTooLong: "failed",
     declined: "failed",
     chatFull: "failed",
     accessStopped: "failed",
