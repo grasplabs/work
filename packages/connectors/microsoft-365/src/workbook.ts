@@ -347,6 +347,49 @@ const tableArgs = { drive, workbook: graphId, table };
 /** Most rows one page holds. */
 const maxPageRows = 200;
 
+/**
+ * The most cells of a table's body a read takes. A register is read whole
+ * for each page, as Graph can't page a range, and Graph's answer is
+ * checked against `graphRange` within a million steps (`valueLimits.steps`
+ * in runtime): a cell takes six at most (its value tried as each kind it
+ * may be, and its number format), a row two more, so a body this size
+ * always fits. Past it, a read is refused as too large, as one past the
+ * check's limit is: asking for a smaller page doesn't help.
+ */
+const maxBodyCells = 100_000;
+
+/** Why a table whose body holds `cells` cells isn't read. */
+const tooLarge = (cells: string): ToolError =>
+  new ToolError(
+    `The table holds ${cells} cells, and a read takes a table of at most ${maxBodyCells}, whole for each page`,
+    { code: "too_large" }
+  );
+
+/**
+ * The body of the table at `path`, as Graph answers it: refused as too
+ * large past `maxBodyCells`, or past the answer's check.
+ */
+const bodyOf = async (api: Api, path: TablePath): Promise<GraphRange> => {
+  let range: GraphRange;
+  try {
+    range = await api.get(bodyRoute, {
+      path: { ...path },
+      query: { $select: "values,numberFormat" },
+      returns: graphRange,
+    });
+  } catch (error) {
+    if (error instanceof ToolError && error.details?.code === "too_large") {
+      throw tooLarge(`more than ${maxBodyCells}`);
+    }
+    throw error;
+  }
+  const cells = range.values.reduce((count, row) => count + row.length, 0);
+  if (cells > maxBodyCells) {
+    throw tooLarge(String(cells));
+  }
+  return range;
+};
+
 /** The row a page starts at: a `next` this tool handed out, else 0. */
 const startOf = (at: string | undefined): number => {
   if (at === undefined) {
@@ -368,7 +411,7 @@ const startOf = (at: string | undefined): number => {
 export const workbookTools = {
   "drives.items.workbook.tables.dataBodyRange.list": tool({
     description:
-      "Reads the rows of a named table in an Excel workbook (a drive item), a page at a time: each row's index in the table's body, from 0, and its cells under the header row's columns, a day as { date }.",
+      "Reads the rows of a named table in an Excel workbook (a drive item), a page at a time: each row's index in the table's body, from 0, and its cells under the header row's columns, a day as { date }. The table is read whole for each page: one of more than 100000 cells (rows times columns), or more than 200 columns, is refused as too large.",
     readOnly: true,
     reach: "company",
     scopes: ["Files.Read.All"],
@@ -384,12 +427,14 @@ export const workbookTools = {
       checkTable(path.table);
       const start = startOf(at);
       const columns = await columnsOf(api, path);
+      if (columns.length > maxColumns) {
+        throw new ToolError(
+          `The table has ${columns.length} columns, and a row is read with at most ${maxColumns}`,
+          { code: "too_large" }
+        );
+      }
       // A register is read whole and paged here: Graph can't page a range.
-      const range = await api.get(bodyRoute, {
-        path: { ...path },
-        query: { $select: "values,numberFormat" },
-        returns: graphRange,
-      });
+      const range = await bodyOf(api, path);
       const end = Math.min(start + (top ?? 100), range.values.length);
       const items: Infer<typeof TableRow>[] = [];
       for (let index = start; index < end; index += 1) {

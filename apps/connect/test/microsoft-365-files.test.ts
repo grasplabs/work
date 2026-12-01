@@ -703,6 +703,87 @@ describe("the Microsoft 365 connector's Excel tools", () => {
     );
   });
 
+  it("read a table of as many as a hundred thousand cells, whatever they hold, and refuse a larger or wider one as too large, whatever the page", async () => {
+    const connection = await connected();
+    /** A table of `rows` rows of `width` cells, each `cell`. */
+    const put = (
+      name: string,
+      rows: number,
+      width: number,
+      cell: (row: number, column: number) => string | number | boolean
+    ) => {
+      graph.putTable(
+        register,
+        name,
+        Array.from({ length: width }, (_, column) => `C${column}`),
+        Array.from({ length: rows }, (_, row) =>
+          Array.from({ length: width }, (_cell, column) => cell(row, column))
+        )
+      );
+    };
+    // The most cells a read takes, each of the kind the answer's check
+    // takes longest over: a yes or no, tried as text and a number first.
+    put("Flags", 500, 200, (row, column) => (row + column) % 2 === 0);
+    // More cells than a read takes, though the answer's check reads them.
+    put("Readings", 1000, 130, (row, column) => (row + column) % 100);
+    // More than the answer's check reads.
+    put("Ledger", 1100, 200, (row) => row % 2 === 0);
+    put("Wide", 1, 201, () => "x");
+    const list = async (table: string) =>
+      await call(
+        connection,
+        "drives.items.workbook.tables.dataBodyRange.list",
+        { drive: financeDrive, workbook: register, table, top: 200 },
+        { resource: register }
+      );
+    const flags = z
+      .object({
+        items: z.array(z.object({ values: z.array(z.unknown()) })),
+        next: z.string().nullable(),
+      })
+      .parse(await outputOf(list("Flags")));
+    expect({
+      flags: {
+        rows: flags.items.length,
+        cells: flags.items.reduce(
+          (count, { values }) => count + values.length,
+          0
+        ),
+        next: flags.next,
+      },
+      refused: await Promise.all(
+        ["Readings", "Ledger", "Wide"].map(
+          async (table) => await toolError(list(table))
+        )
+      ),
+    }).toMatchObject({
+      flags: { rows: 200, cells: 40_000, next: "200" },
+      refused: [
+        {
+          error: {
+            code: "too_large",
+            message:
+              "The table holds 130000 cells, and a read takes a table of at most 100000, whole for each page",
+          },
+        },
+        {
+          error: {
+            code: "too_large",
+            message:
+              "The table holds more than 100000 cells, and a read takes a table of at most 100000, whole for each page",
+          },
+        },
+        {
+          error: {
+            code: "too_large",
+            message:
+              "The table has 201 columns, and a row is read with at most 200",
+          },
+        },
+      ],
+    });
+  });
+
   it("reach only a named table: never a named range, a table the workbook doesn't have, or another name for one", async () => {
     const connection = await connected();
     const list = async (table: string) =>

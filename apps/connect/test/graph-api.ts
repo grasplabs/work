@@ -1365,6 +1365,20 @@ export const fakeGraph = (providers?: ReturnType<typeof fakeProviders>) => {
     /** The rows of workbook `id`'s supplier table, as Excel holds them. */
     supplierRowsOf: (id: string): readonly SheetCell[][] =>
       workbooks.get(id)?.get(supplierTable)?.rows ?? [],
+    /**
+     * Gives workbook `id` the named table `name`: `columns`, and `rows` as
+     * a person types them.
+     */
+    putTable: (
+      id: string,
+      name: string,
+      columns: string[],
+      rows: readonly (readonly (string | number | boolean)[])[]
+    ) => {
+      workbooks
+        .get(id)
+        ?.set(name, { columns, rows: rows.map((row) => row.map(typed)) });
+    },
     /** The person shares their own To Do list `id` with someone. */
     shareList: (id: string) => {
       sharedSince.add(id);
