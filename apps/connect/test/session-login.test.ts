@@ -164,7 +164,7 @@ const internet = fakeInternet(async (request, url) => {
 });
 const audit = auditEvents();
 
-type App = "sample-login" | "sample-cookie";
+type App = "sample-login" | "sample-cookie" | "sample-cookie-expiry";
 
 /**
  * Gives `fields` for the app's shared connection, as an admin does,
@@ -213,6 +213,7 @@ const connect = async (
 const ordersAt = {
   "sample-login": { host: sampleLoginApiHost, path: "/api/orders" },
   "sample-cookie": { host: sampleCookieHost, path: "/session/orders" },
+  "sample-cookie-expiry": { host: sampleCookieHost, path: "/session/orders" },
 } as const;
 
 /**
@@ -395,7 +396,13 @@ const timedOut = (): Response => {
  * or (`atOnce`) before connect reads or drops it.
  */
 const brokenOff =
-  (status: number, { atOnce = false } = {}) =>
+  (
+    status: number,
+    {
+      atOnce = false,
+      headers = {},
+    }: { atOnce?: boolean; headers?: Record<string, string> } = {}
+  ) =>
   (): Response =>
     new Response(
       new ReadableStream<Uint8Array>({
@@ -414,7 +421,10 @@ const brokenOff =
           );
         },
       }),
-      { status, headers: { "content-type": "application/json" } }
+      {
+        status,
+        headers: { "content-type": "application/json", ...headers },
+      }
     );
 
 /** A vendor that can't answer for now, maybe saying for how long. */
@@ -566,6 +576,37 @@ describe("a connector's sign-in with a call", () => {
         },
       ],
     });
+  });
+
+  it("keeps a cookie session the login's headers hold, however its body ends", async () => {
+    const person = someone("admin");
+    const renewed = async (provider: App, atOnce: boolean) => {
+      vendor.login = undefined;
+      const id = await connect(person, provider);
+      let token = "";
+      vendor.login = () => {
+        token = vendor.next();
+        vendor.sessions.add(token);
+        return brokenOff(200, {
+          atOnce,
+          headers: { "set-cookie": `${sampleCookieName}=${token}; Path=/` },
+        })();
+      };
+      await expire(id);
+      const result = await outcome(call(id, person, "orders.list"));
+      const row = await tokenRow(id);
+      return {
+        result,
+        sentWith: token !== "" && sentSessions().at(-1) === token,
+        paused: row?.pausedUntil ?? null,
+      };
+    };
+    const kept = { result: "ok", sentWith: true, paused: null };
+
+    expect({
+      dropped: await renewed("sample-cookie", true),
+      read: await renewed("sample-cookie-expiry", false),
+    }).toStrictEqual({ dropped: kept, read: kept });
   });
 
   it("SL1: logs in for no 401 from a host the session doesn't go to, and keeps the fields", async () => {
@@ -1036,9 +1077,12 @@ describe("a connector's sign-in with a call", () => {
 
   it("SL6: waits ever longer between logins answered any other way without a session, as a wrong password or a lockout may be", async () => {
     const person = someone("admin");
-    const pauses = async (answer: () => Response): Promise<number[]> => {
+    const pauses = async (
+      answer: () => Response,
+      provider: App = "sample-login"
+    ): Promise<number[]> => {
       vendor.login = undefined;
-      const id = await connect(person);
+      const id = await connect(person, provider);
       vendor.login = answer;
       return await pausesOf(id, person, { tries: 4, start: 0, refused: false });
     };
@@ -1046,6 +1090,16 @@ describe("a connector's sign-in with a call", () => {
     const notFound = await pauses(answered(404));
     const locked = await pauses(answered(429));
     const lockedBrokenOff = await pauses(brokenOff(429, { atOnce: true }));
+    // No session cookie: the headers, which came whole, said so, however
+    // the body ends.
+    const cookieBrokenOff = await pauses(
+      brokenOff(200, { atOnce: true }),
+      "sample-cookie"
+    );
+    const cookieExpiryBrokenOff = await pauses(
+      brokenOff(200),
+      "sample-cookie-expiry"
+    );
     const noSession = await pauses(() => json({ message: "Welcome" }));
     const page = await pauses(() => new Response("<html>Sign in</html>"));
     const longPage = await pauses(() => new Response("x".repeat(65 * 1024)));
@@ -1062,6 +1116,8 @@ describe("a connector's sign-in with a call", () => {
       notFound,
       locked,
       lockedBrokenOff,
+      cookieBrokenOff,
+      cookieExpiryBrokenOff,
       noSession,
       page,
       longPage,
@@ -1072,6 +1128,8 @@ describe("a connector's sign-in with a call", () => {
       notFound: [1, 1, 2, 4],
       locked: [1, 1, 2, 4],
       lockedBrokenOff: [1, 1, 2, 4],
+      cookieBrokenOff: [1, 1, 2, 4],
+      cookieExpiryBrokenOff: [1, 1, 2, 4],
       noSession: [1, 1, 2, 4],
       page: [1, 1, 2, 4],
       longPage: [1, 1, 2, 4],

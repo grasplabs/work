@@ -84,8 +84,8 @@ export type LoginAnswer =
    * when the vendor answered the login without one, with any status but
    * a 5xx or a 408 (a 2xx, a 3xx, a 404, a 422, a 429), as some answer a
    * wrong password or lock an account out; not when it judged nothing (a
-   * 5xx, a 408, no answer, a 2xx whose body broke off) or the login
-   * wasn't sent.
+   * 5xx, a 408, no answer, a 2xx whose body broke off where the session
+   * would have been in it, not in a cookie) or the login wasn't sent.
    */
   | { refused: false; judged: boolean; retryAfterSeconds?: number };
 
@@ -238,10 +238,11 @@ const sessionFrom = async (
     session !== "" &&
     session.length <= maxSessionLength &&
     ("cookie" in token ? cookieSafe.test(session) : headerSafe.test(session));
-  // A body that broke off judged nothing: it may have held a session.
+  // A body that broke off judged nothing where it would have held the
+  // session; a cookie's is in the headers, which came whole.
   return fits
     ? { session, expiresAt: expiryOf(json, expiresIn, session, now) }
-    : { refused: false, judged: read !== undefined };
+    : { refused: false, judged: read !== undefined || "cookie" in token };
 };
 
 /**

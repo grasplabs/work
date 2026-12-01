@@ -124,7 +124,11 @@ export const connectionOf = async (
   }
   // An app that signs in with a call: a shared connection an admin gives
   // the fields of, which the sample API logs in.
-  if (provider === "sample-login" || provider === "sample-cookie") {
+  if (
+    provider === "sample-login" ||
+    provider === "sample-cookie" ||
+    provider === "sample-cookie-expiry"
+  ) {
     const person = someone("admin");
     const user = `user-${crypto.randomUUID()}`;
     const { connectionId } = await exports.default.connectWithKey({
