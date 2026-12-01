@@ -1,3 +1,4 @@
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import type {
   DependencyFinding,
   DependencyRequest,
@@ -18,15 +19,13 @@ import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useId } from "react";
 
-import { PauseNote } from "../answer-pause.tsx";
+import { PauseNote, useHoldOnChange } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import type { CoreConnection } from "../core-connection.ts";
-import { errorMessage } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
@@ -60,29 +59,6 @@ const styles = stylex.create({
 // approves or denies them here, in their own session, which the agent
 // can't reach. The card shows the request as stored, and a decision names
 // the graph it showed, so what is approved is what was shown.
-
-/** What the page read of the chat's requests. */
-type Requests =
-  | { state: "loading" }
-  | { state: "refused"; message: string }
-  | { state: "ready"; requests: DependencyRequest[] };
-
-/** The chat's requests. Outside the component, as the React Compiler can't compile `try`. */
-const readRequests = async (
-  core: CoreConnection,
-  chatId: string
-): Promise<Requests> => {
-  try {
-    const requests = await core.withSession(
-      async (session) => await session.chats.packageRequests(chatId),
-      undefined,
-      { repeatable: true }
-    );
-    return { state: "ready", requests };
-  } catch (error) {
-    return { state: "refused", message: errorMessage(error) };
-  }
-};
 
 const severities: Record<DependencyFinding["severity"], MessageDescriptor> = {
   critical: msg({ message: "Critical", context: "an advisory's severity" }),
@@ -236,18 +212,15 @@ const PackageRequest = ({
 };
 
 /**
- * The chat's package requests, each with its decision. Read again when
- * `version` changes (`ChatUpdate.held`: something waits, or no longer
- * does) and after each decision.
+ * The chat's package requests, each with its decision, as core sends
+ * them (`ChatWaits.packages`); none before it has.
  */
 export const PackageRequests = ({
-  chatId,
-  version,
+  requests,
   pause,
   onApproved,
 }: {
-  chatId: string;
-  version: number;
+  requests: ChatWaits["packages"] | undefined;
   /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
   pause: AnswersPause;
   /**
@@ -257,50 +230,24 @@ export const PackageRequests = ({
   onApproved: () => void;
 }) => {
   const { t } = useLingui();
-  const [read, setRead] = useState<Requests>({ state: "loading" });
-  const readBefore = useRef(false);
-  const holdAnswers = useEffectEvent(() => {
-    pause.hold();
-  });
-  const core = useCore();
-  const [reads, setReads] = useState(0);
-  useEffect(() => {
-    let current = true;
-    const load = async (): Promise<void> => {
-      const found = await readRequests(core, chatId);
-      // A read for another chat, or an older one, doesn't show. Any read
-      // after the first may move the cards (one decided goes, often before
-      // its decision has answered: core says so as it takes it; another
-      // comes): every answer in the chat holds a moment.
-      if (current) {
-        if (readBefore.current) {
-          holdAnswers();
-        }
-        readBefore.current = true;
-        setRead(found);
-      }
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `version` and `reads` say when to read again
-  }, [core, chatId, version, reads]);
-  if (read.state === "refused") {
-    return <FailureLine>{read.message}</FailureLine>;
+  // A change may move the cards (one decided goes, often before its
+  // decision has answered: core says so as it takes it; another comes):
+  // every answer in the chat holds a moment.
+  useHoldOnChange(requests, pause);
+  if (requests !== undefined && "refused" in requests) {
+    return <FailureLine>{failureText(requests.refused)}</FailureLine>;
   }
-  if (read.state === "loading" || read.requests.length === 0) {
+  if (requests === undefined || requests.found.length === 0) {
     return null;
   }
   return (
     <section aria-label={t`Package requests`} {...stylex.props(styles.list)}>
-      {read.requests.map((request) => (
+      {requests.found.map((request) => (
         <PackageRequest
           key={request.id}
           onApproved={onApproved}
           onDecided={() => {
             pause.hold();
-            setReads(reads + 1);
           }}
           pause={pause}
           request={request}

@@ -1,4 +1,10 @@
-import type { ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
+import type {
+  ChatConnectionRequest,
+  ChatUpdate,
+  ChatWaits,
+  ChatWork,
+} from "@grasp-os/shared/chat";
+import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -134,29 +140,82 @@ export const openedChat = async (
   return { messages: first?.messages ?? [], older: first?.older ?? false };
 };
 
+/** What a page's follow of chats is handed: `chats.watch`. */
+interface Watching {
+  watch: (
+    chatId: string,
+    after: number | null,
+    onUpdate: (update: ChatUpdate) => void
+  ) => PromiseLike<Disposable>;
+}
+
+/**
+ * The first update a page that follows chat `chatId` on `chats` is sent;
+ * refused as its follow is.
+ */
+const firstUpdateOf = async (
+  chats: Watching,
+  chatId: string
+): Promise<ChatUpdate> => {
+  const first = Promise.withResolvers<ChatUpdate>();
+  const subscription = await chats.watch(chatId, null, (update) => {
+    first.resolve(update);
+  });
+  try {
+    return await first.promise;
+  } finally {
+    subscription[Symbol.dispose]();
+  }
+};
+
+/**
+ * A part of what waits for chat `chatId`'s person, as a page that follows
+ * it on `chats` is sent it (`ChatUpdate.waits`): what was found, or thrown
+ * as it was refused, by its code.
+ */
+const waitingOf = async <T>(
+  chats: Watching,
+  chatId: string,
+  part: (
+    waits: ChatWaits
+  ) => { found: T } | { refused: { code: string; message: string } }
+): Promise<T> => {
+  const { waits } = await firstUpdateOf(chats, chatId);
+  if (waits === undefined) {
+    throw new Error("The follow sent nothing of what waits");
+  }
+  const read = part(waits);
+  if ("refused" in read) {
+    throw Object.assign(new Error(read.refused.message), {
+      code: read.refused.code,
+    });
+  }
+  return read.found;
+};
+
+/** The connections chat `chatId`'s agent asked for that wait (`waitingOf`). */
+export const connectionRequestsOf = async (
+  chats: Watching,
+  chatId: string
+): Promise<ChatConnectionRequest[]> =>
+  await waitingOf(chats, chatId, ({ connections }) => connections);
+
+/** The packages chat `chatId`'s agent asked for that wait (`waitingOf`). */
+export const packageRequestsOf = async (
+  chats: Watching,
+  chatId: string
+): Promise<DependencyRequest[]> =>
+  await waitingOf(chats, chatId, ({ packages }) => packages);
+
 /**
  * What chat `chatId` worked on, as a page that follows it on `chats` is
  * sent it in its first update (`ChatUpdate.worked`); refused as its
  * follow is.
  */
 export const workedOf = async (
-  chats: {
-    watch: (
-      chatId: string,
-      after: number | null,
-      onUpdate: (update: ChatUpdate) => void
-    ) => PromiseLike<Disposable>;
-  },
+  chats: Watching,
   chatId: string
 ): Promise<ChatWork[]> => {
-  const first = Promise.withResolvers<ChatUpdate>();
-  const subscription = await chats.watch(chatId, null, (update) => {
-    first.resolve(update);
-  });
-  try {
-    const update = await first.promise;
-    return update.worked ?? [];
-  } finally {
-    subscription[Symbol.dispose]();
-  }
+  const { worked } = await firstUpdateOf(chats, chatId);
+  return worked ?? [];
 };

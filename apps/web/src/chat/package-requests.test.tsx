@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import type {
   DependencyDecision,
   DependencyRequest,
@@ -11,7 +12,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -19,8 +20,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { useAnswersPause } from "../answer-pause.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 
-// The npm packages a chat's agent asked for, against core's chats and
-// dependencies as the page reaches them over RPC, faked: approving them
+// The npm packages a chat's agent asked for, as core sends them with the
+// chat (`ChatWaits.packages`), and their decisions as the page reaches
+// them over RPC, faked: approving them
 // carries the work on (the agent's turn ended asking), denying them
 // doesn't, and neither does an approval core refuses. A request that
 // moves up into the place of one decided holds its answers a moment.
@@ -58,15 +60,39 @@ const request: DependencyRequest = {
 
 let root: Root | undefined;
 
+/** What core sent of the chat's requests last, and who hears when it sends again. */
+const sent: {
+  requests: ChatWaits["packages"] | undefined;
+  listeners: Set<() => void>;
+} = { requests: undefined, listeners: new Set() };
+
+/** Core sends `requests` with the chat, as its follow does. */
+const send = (requests: ChatWaits["packages"]): void => {
+  sent.requests = requests;
+  for (const listener of sent.listeners) {
+    listener();
+  }
+};
+
 /** The requests with the pause the chat's answers share. */
-const Requests = ({ onApproved }: { onApproved: () => void }) => (
-  <PackageRequests
-    chatId="chat-1"
-    onApproved={onApproved}
-    pause={useAnswersPause()}
-    version={0}
-  />
-);
+const Requests = ({ onApproved }: { onApproved: () => void }) => {
+  const requests = useSyncExternalStore(
+    (listener) => {
+      sent.listeners.add(listener);
+      return () => {
+        sent.listeners.delete(listener);
+      };
+    },
+    () => sent.requests
+  );
+  return (
+    <PackageRequests
+      onApproved={onApproved}
+      pause={useAnswersPause()}
+      requests={requests}
+    />
+  );
+};
 
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -78,18 +104,20 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The chat's package cards, `asked`, against a core that refuses decisions when `refuse` says so. */
+/**
+ * The chat's package cards, `asked`, as core sends them, against a core
+ * that refuses decisions when `refuse` says so and sends what waits again
+ * once one is taken.
+ */
 const shown = async (refuse = false, asked = [request]) => {
   const decided: { approved: boolean }[] = [];
   const decidedIds: string[] = [];
   let carriedOn = 0;
+  const left = (): ChatWaits["packages"] => ({
+    found: asked.filter(({ id }) => !decidedIds.includes(id)),
+  });
+  send(left());
   const session = {
-    chats: {
-      packageRequests: async (): Promise<DependencyRequest[]> =>
-        await Promise.resolve(
-          asked.filter(({ id }) => !decidedIds.includes(id))
-        ),
-    },
     dependencies: {
       decide: async (
         id: string,
@@ -101,6 +129,7 @@ const shown = async (refuse = false, asked = [request]) => {
         }
         decided.push({ approved: decision.approved });
         decidedIds.push(id);
+        send(left());
         return request;
       },
     },

@@ -15,6 +15,7 @@ import type {
   ChatStop,
   ChatToolEvent,
   ChatUpdate,
+  ChatWaits,
   ChatWork,
 } from "@grasp-os/shared/chat";
 import { authErrors } from "@grasp-os/shared/errors";
@@ -57,6 +58,11 @@ export interface ChatView {
    * until what it worked on changes (`ChatUpdate.worked`).
    */
   worked: readonly ChatWork[];
+  /**
+   * The connections and packages its agent asked for that wait (`ChatWaits`):
+   * the same until they change; none before the first update.
+   */
+  waits?: ChatWaits;
   /** Whether the turn checks the drafts it wrote now, past its answer. */
   checking: boolean;
   /** What the turn's model request waits on now, if anything. */
@@ -134,6 +140,14 @@ const mergedTools = (
 };
 
 /**
+ * `now`, unless it reads the same as `had` (or isn't sent): then `had`, the
+ * same object, so a page that reads again on a change of it, never does
+ * for a follow begun again.
+ */
+const sameOr = <T>(had: T, now: T | undefined): T =>
+  now === undefined || JSON.stringify(now) === JSON.stringify(had) ? had : now;
+
+/**
  * `view` with `update` applied: new messages and calls added once, in
  * order, a message it has that reads otherwise now (`replaced`: one an
  * erasure withheld since) in place of the one it had, and a window
@@ -163,13 +177,8 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     stopped: update.stopped,
     cutOff: update.cutOff,
     held: update.held,
-    // The same list while it reads the same: a page that reads again on
-    // a change of it never does for a follow begun again.
-    worked:
-      update.worked === undefined ||
-      JSON.stringify(update.worked) === JSON.stringify(view.worked)
-        ? view.worked
-        : update.worked,
+    worked: sameOr(view.worked, update.worked),
+    waits: sameOr(view.waits, update.waits),
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,
     loaded: true,

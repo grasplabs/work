@@ -1,7 +1,7 @@
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 // The pause before the answers of something that came into the place of
 // one just answered can be used: the Inbox's item that opens after an
@@ -58,6 +58,24 @@ export interface AnswersPause {
 export const useAnswersPause = (): AnswersPause => {
   const [armed, hold] = useArmed(false);
   return { held: !armed, hold };
+};
+
+/** Holds `pause` each time `value` changes after the first one given: one answer of a list core sends may go, another come. */
+export const useHoldOnChange = (value: unknown, pause: AnswersPause): void => {
+  // None before the first it was given.
+  const seen = useRef<unknown>(null);
+  const hold = useEffectEvent(() => {
+    pause.hold();
+  });
+  useEffect(() => {
+    if (value === undefined) {
+      return;
+    }
+    if (seen.current !== null && seen.current !== value) {
+      hold();
+    }
+    seen.current = value;
+  }, [value]);
 };
 
 /**

@@ -21,6 +21,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -477,7 +478,10 @@ describe("a connector made from a URL", slow, () => {
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
-    const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+    const [request] = await connectionRequestsOf(
+      person.api.chats,
+      chat.chat.id
+    );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
     const { provenance } = await chat.ask("Now look.");
@@ -667,7 +671,10 @@ describe("the built-in Linear", slow, () => {
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
-    const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+    const [request] = await connectionRequestsOf(
+      person.api.chats,
+      chat.chat.id
+    );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
     const { provenance } = await chat.ask("Now look.");
@@ -710,7 +717,7 @@ const failedListing = async (
   );
   const chat = await chats.newChat();
   await chat.ask("Which issues are open for my team?");
-  const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+  const [request] = await connectionRequestsOf(person.api.chats, chat.chat.id);
   await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
   return {
     look: async () => {

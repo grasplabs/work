@@ -322,6 +322,7 @@ export const ChatConversation = ({
           running={view.running}
           sourceNames={sourceNames}
           version={view.held}
+          waits={view.waits}
         />
       </ChatThread>
     </Suspense>

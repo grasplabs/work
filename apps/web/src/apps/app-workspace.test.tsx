@@ -363,7 +363,6 @@ const opened = async (
       return await forApp();
     },
     watch,
-    connectionRequests: async () => await Promise.resolve([]),
     heldCalls: async () => await Promise.resolve([]),
     models: async () => await Promise.resolve(["openai/gpt-5"]),
     send: async (chatId: string, question: ChatQuestion) => {

@@ -19,7 +19,11 @@ import { resolveDependencies } from "../src/packages/resolve.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
-import { workedOf } from "./chat-follow.ts";
+import {
+  connectionRequestsOf,
+  packageRequestsOf,
+  workedOf,
+} from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
@@ -191,8 +195,8 @@ const answersFor = async (api: Api, chatId: string) => ({
   ),
   removeFile: await outcome(api.chats.removeFile(chatId, "file")),
   worked: await outcome(workedOf(api.chats, chatId)),
-  packageRequests: await outcome(api.chats.packageRequests(chatId)),
-  connectionRequests: await outcome(api.chats.connectionRequests(chatId)),
+  packageRequests: await outcome(packageRequestsOf(api.chats, chatId)),
+  connectionRequests: await outcome(connectionRequestsOf(api.chats, chatId)),
   grantConnection: await outcome(
     api.chats.grantConnection(chatId, "permission")
   ),
