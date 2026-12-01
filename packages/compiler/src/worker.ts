@@ -41,6 +41,7 @@ import {
 } from "./app-code.ts";
 import { assertNoBindings } from "./authority.ts";
 import { extractCandidates } from "./candidates.ts";
+import { checkParts, partCharacters } from "./check-parts.ts";
 import type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
 import { classProblems, classSitesOf } from "./classes.ts";
 import type { ClassSite } from "./classes.ts";
@@ -761,7 +762,8 @@ const withFunctions = (
 /**
  * The type check of the App's pages against the kit's types, which core
  * runs in the checker's isolate (checked-build.ts): `buildPages`' last
- * gate, beside its compile and import checks.
+ * gate, beside its compile and import checks. In parts (check-parts.ts),
+ * the same for every target, so a write's check and publishing's agree.
  */
 const pagesCheck = (
   app: Record<string, string>,
@@ -775,14 +777,19 @@ const pagesCheck = (
     untyped: ReadonlySet<string>;
   }
 ): TypeCheckPlan => ({
-  request: typeCheckRequest(
+  requests: checkParts(
     // The release's functions as what their module exports: the route
     // tree hands them on, and their descriptors are data no type reads.
     Object.hasOwn(app, pageFunctions.path)
       ? { ...app, [pageFunctions.path]: pageFunctionsDeclaration }
       : app,
-    pagesTarget,
-    Object.keys(app).filter((path) => isTypeOnlyFile(path))
+    {
+      paths: pagesTarget.options.paths,
+      unreported: Object.keys(app).filter((path) => isTypeOnlyFile(path)),
+    },
+    partCharacters
+  ).map(({ files, unreported, part }) =>
+    typeCheckRequest(files, pagesTarget, unreported, part)
   ),
   found,
   unparsed: [...unparsed],
@@ -1124,7 +1131,7 @@ export const buildGeneratedWorkflow = (
   }
   const built = compileCode(generatedWorkflowCode, files);
   return built.ok
-    ? { built, typeCheck: { request: typeCheckRequest(files) } }
+    ? { built, typeCheck: { requests: [typeCheckRequest(files)] } }
     : { built };
 };
 
@@ -1489,10 +1496,12 @@ export const checkAppCode = (
   return {
     built,
     typeCheck: {
-      request: typeCheckRequest(
-        { ...checked, ...packageDeclarations(approved) },
-        appCodeTarget
-      ),
+      requests: [
+        typeCheckRequest(
+          { ...checked, ...packageDeclarations(approved) },
+          appCodeTarget
+        ),
+      ],
       found: built.ok ? [] : built.diagnostics,
       unparsed: [...unparsed],
       // A draft whose server code doesn't register is checked against the

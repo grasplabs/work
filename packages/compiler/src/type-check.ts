@@ -221,7 +221,23 @@ export interface TypeCheckRequest {
    * import it, as TypeScript reads a project's dependencies.
    */
   readonly unreported?: readonly string[];
+  /**
+   * The files this check is the part of the App for (check-parts.ts):
+   * what a refusal at the ceiling names, and whose declaration files,
+   * if any, it checks (`isAppDeclaration`). Absent for the App's whole
+   * check: every file it reports.
+   */
+  readonly part?: readonly string[];
 }
+
+/**
+ * Whether `path` is one of the App's own declaration files, which a check
+ * reads every declaration file whole to check (`skipLibCheck` off), the
+ * kit's too: not the host's under `.grasp/` (an approved package's
+ * `declare module` line, worker.ts `packageDeclarations`).
+ */
+export const isAppDeclaration = (path: string): boolean =>
+  path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder);
 
 const encoder = new TextEncoder();
 
@@ -233,7 +249,8 @@ const encoder = new TextEncoder();
 export const typeCheckRequest = (
   files: Readonly<Record<string, string>>,
   { options, allowed }: TypeTarget = generatedTarget,
-  unreported: readonly string[] = []
+  unreported: readonly string[] = [],
+  part?: readonly string[]
 ): TypeCheckRequest => ({
   files: Object.fromEntries(
     Object.entries(files).map(([path, text]) => [path, encoder.encode(text)])
@@ -241,6 +258,7 @@ export const typeCheckRequest = (
   options,
   ...(allowed === undefined ? {} : { allowed: [...allowed] }),
   ...(unreported.length === 0 ? {} : { unreported: [...unreported] }),
+  ...(part === undefined ? {} : { part: [...part] }),
 });
 
 /** Where the kit's packages are, for a target that resolves any of them. */
@@ -478,17 +496,21 @@ const checkedPart = (
  */
 const tooHeavy = (
   checked: readonly string[],
-  part: "pages" | "server"
+  part: "pages" | "server",
+  /** Whether it is one part of the App's check (check-parts.ts): named by its files, as other parts share their folder. */
+  named: boolean
 ): Diagnostic[] => {
   const folder = sharedFolder(checked);
   const files =
     checked.length === 1
       ? "1 file and what it imports"
       : `${checked.length.toLocaleString("en-US")} files and what they import`;
-  const what =
-    folder === ""
-      ? `the App's ${part === "pages" ? "pages" : "server code"} (${files})`
-      : `${folder} (${files})`;
+  let what = `${folder} (${files})`;
+  if (named) {
+    what = `${new Intl.ListFormat("en-US").format(checked)} (${files})`;
+  } else if (folder === "") {
+    what = `the App's ${part === "pages" ? "pages" : "server code"} (${files})`;
+  }
   const advice =
     part === "pages"
       ? "Split the pages, or simplify the types they share."
@@ -551,22 +573,26 @@ export const diagnosticsOfRun = (
     files,
     root,
     unreported = [],
+    part,
   }: {
     files: Readonly<Record<string, Uint8Array>>;
     root: string;
     unreported?: readonly string[];
+    part?: readonly string[];
   }
 ): Diagnostic[] => {
   const said = stderr.trim().split("\n")[0] ?? "";
   const because = said === "" ? "" : `: ${said}`;
   const others = new Set(unreported.map((path) => `/${path}`));
   if (exitCode === EXIT_CRASHED) {
-    const checked = Object.keys(files).filter(
-      (path) => !others.has(`/${path}`) && !isGeneratedPath(path)
-    );
-    const part = checkedPart(checked);
-    if (part !== undefined && atTheCeiling(stderr, memoryBytes)) {
-      return tooHeavy(checked, part);
+    const checked =
+      part ??
+      Object.keys(files).filter(
+        (path) => !others.has(`/${path}`) && !isGeneratedPath(path)
+      );
+    const kind = checkedPart(checked);
+    if (kind !== undefined && atTheCeiling(stderr, memoryBytes)) {
+      return tooHeavy(checked, kind, part !== undefined);
     }
     return stopped(
       `The type check stopped before it finished${because}. Simplify the App's types (a type that recurses without end overflows the type checker).`
@@ -648,7 +674,7 @@ export interface TypeCheckRun {
 export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
-  { files, options, allowed, unreported }: TypeCheckRequest
+  { files, options, allowed, unreported, part }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
@@ -693,16 +719,17 @@ export const typeCheck = (
       paths,
       // The kit's declarations are never checked (only App files'
       // diagnostics count), and skipping them is most of a check's time
-      // and lets tsrs parse them lazily: only an App with declaration
-      // files of its own, which must be checked, has the library checked
-      // with them. The host's under `.grasp/` (an approved package's
-      // `declare module` line, worker.ts `packageDeclarations`) are not
+      // and lets tsrs parse them lazily: only a check of the App's own
+      // declaration files (`isAppDeclaration`), which must be checked, has
+      // the library checked with them. In parts, that is the part of
+      // those files alone (check-parts.ts): every other part reads them
+      // for their types and checks none, so one line of them doesn't
+      // check the kit in every part. The host's under `.grasp/` are not
       // the App's: with them, a check took 32 to 51 MB more memory and
-      // twice to four times the time (November 2026).
-      skipLibCheck: !app.some(
-        (path) =>
-          path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
-      ),
+      // twice to four times the time (November 2026); with one App
+      // declaration file, the 200-file App's whole check took 54 MB
+      // without it and passed the ceiling with it (December 2026).
+      skipLibCheck: !(part ?? app).some((path) => isAppDeclaration(path)),
     },
     files: app
       .filter((path) => !typesOnly.has(path))
@@ -733,7 +760,12 @@ export const typeCheck = (
   return {
     diagnostics: diagnosticsOfRun(
       { exitCode, reply, stderr: errors.join(""), memoryBytes },
-      { files, root, ...(unreported === undefined ? {} : { unreported }) }
+      {
+        files,
+        root,
+        ...(unreported === undefined ? {} : { unreported }),
+        ...(part === undefined ? {} : { part }),
+      }
     ),
     files: read.size,
     memoryBytes,

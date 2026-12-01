@@ -220,19 +220,19 @@ export class GateStore {
     this.#db = drizzle(ctx.storage);
   }
 
-  /** Its module records as a draft's pages build reuses and keeps them (pages.ts). */
-  previewRecords(): PreviewRecords {
+  /** Its records of `kind` as a draft's pages build reuses and keeps them (pages.ts): its modules', or its type check's parts'. */
+  previewRecords(kind: "module" | "check"): PreviewRecords {
     return {
-      reused: (keys) => this.records("module", keys),
+      reused: (keys) => this.records(kind, keys),
       keep: (keys, made) => {
-        this.keep("module", made, keys);
+        this.keep(kind, made, keys);
       },
     };
   }
 
   /** The records of `kind` kept under `keys`, by key, as their JSON text. */
   records(
-    kind: "module" | "lint",
+    kind: "module" | "lint" | "check",
     keys: readonly string[]
   ): Record<string, string> {
     const wanted = new Map(keys.map((key) => [storedKey(key), key]));
@@ -259,7 +259,7 @@ export class GateStore {
    * every record of that kind under another key: the set a gate used.
    */
   keep(
-    kind: "module" | "lint",
+    kind: "module" | "lint" | "check",
     made: Readonly<Record<string, string>>,
     used?: readonly string[]
   ): void {
@@ -590,7 +590,8 @@ const gatePages = async (
       env,
       app,
       withReferences,
-      store.previewRecords()
+      store.previewRecords("module"),
+      store.previewRecords("check")
     );
     const { built } = compiled;
     // Stopped at a bound: unfinished (`savedBuild`), built again next time.

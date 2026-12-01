@@ -339,13 +339,18 @@ describe("a run of tsc", () => {
   });
 
   it("names what ran into the ceiling, and what to do, by what was checked", () => {
-    const said = (paths: readonly string[], unreported: string[] = []) =>
+    const said = (
+      paths: readonly string[],
+      unreported: string[] = [],
+      part?: string[]
+    ) =>
       diagnosticsOfRun(atTheCeiling, {
         files: Object.fromEntries(
           paths.map((path) => [path, new Uint8Array()])
         ),
         root: "/.kit/node_modules/",
         unreported,
+        ...(part === undefined ? {} : { part }),
       }).map(({ message }) => message);
     const cause =
       "needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause.";
@@ -361,6 +366,18 @@ describe("a run of tsc", () => {
       ),
       onePage: said(["src/routes/index.tsx"]),
       serverCode: said(["server/orders.ts", "tests/orders.test.ts"]),
+      // One part of the App's check (check-parts.ts): its own pages, by
+      // name, as the other parts' pages share their folder.
+      part: said(
+        [
+          "src/routes/orders.index.tsx",
+          "src/routes/orders.$id.tsx",
+          "src/routes/people.index.tsx",
+          "src/lib/format.ts",
+        ],
+        ["src/routes/people.index.tsx"],
+        ["src/routes/orders.$id.tsx", "src/routes/orders.index.tsx"]
+      ),
     }).toStrictEqual({
       pages: [
         `The type check of src/routes/orders/ (2 files and what they import) ${cause} Split the pages, or simplify the types they share.`,
@@ -370,6 +387,9 @@ describe("a run of tsc", () => {
       ],
       serverCode: [
         `The type check of the App's server code (2 files and what they import) ${cause} Simplify the types the server code and its tests share.`,
+      ],
+      part: [
+        `The type check of src/routes/orders.$id.tsx and src/routes/orders.index.tsx (2 files and what they import) ${cause} Split the pages, or simplify the types they share.`,
       ],
     });
   });
