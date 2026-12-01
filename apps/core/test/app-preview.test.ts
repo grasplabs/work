@@ -6,7 +6,11 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -17,7 +21,7 @@ import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { frameKey } from "../src/page-frame.ts";
+import { deleteExpired, frameKey } from "../src/page-frame.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { sourceParts, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
@@ -32,7 +36,12 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import { loadFrame, modulePartsOf, servedAll } from "./page-frames.ts";
+import {
+  frameDocument,
+  loadFrame,
+  modulePartsOf,
+  servedAll,
+} from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
 import { outcome, previewCall, previewOf, refreshed } from "./previews.ts";
@@ -1218,6 +1227,132 @@ const passedByTheReleaseBefore = async (
   await evictDurableObject(previewOf(app));
 };
 
+const day = 24 * 60 * 60 * 1000;
+
+/** Moves the test's clock on `days` a day at a time (`withDaysPassing`). */
+type DaysPass = (app: AppId, days: number) => Promise<void>;
+
+/**
+ * An R2 object as kept, put when `putAt` says (by the test's clock), or
+ * as R2 says for one put before the test's clock ran.
+ */
+const putWhen = <Kept extends R2Object | null>(
+  kept: Kept,
+  putAt: ReadonlyMap<string, Date>
+): Kept =>
+  kept === null
+    ? kept
+    : new Proxy(kept, {
+        get: (target, property): unknown => {
+          if (property === "uploaded") {
+            return putAt.get(target.key) ?? target.uploaded;
+          }
+          const value: unknown = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+
+/** Runs the clock's sweep over everything it reads, as of the clock now. */
+const sweptAll = async (): Promise<void> => {
+  for (const prefix of ["page-frames/", "page-modules/"]) {
+    let cursor: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another, as the clock's sweep reads them
+      const listed = await env.FILES.list({
+        prefix,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await deleteExpired(env, listed.objects, new Date());
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor !== undefined);
+  }
+};
+
+/**
+ * Runs `test` with R2 keeping when each object was put by the test's
+ * clock, which `daysPass` moves on a day at a time: each day the App's
+ * object's alarm runs once due, and the clock's sweep reads everything.
+ * So what the sweep and the object see of a staged build's age is months
+ * in moments. Core's clock is the test's only within `daysPass` (a
+ * sign-in holds hours), so between them what R2 keeps reads as put now.
+ * Put back however it ends.
+ */
+const withDaysPassing = async <T>(
+  test: (daysPass: DaysPass) => Promise<T>
+): Promise<T> => {
+  const { FILES: files } = env;
+  const putAt = new Map<string, Date>();
+  let at = Date.now();
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (property === "put") {
+        return async (key: string, ...rest: unknown[]): Promise<unknown> => {
+          const done: unknown = await Reflect.apply(value, target, [
+            key,
+            ...rest,
+          ]);
+          putAt.set(key, new Date(at));
+          return done;
+        };
+      }
+      if (property === "head" || property === "get") {
+        return async (...args: unknown[]): Promise<unknown> =>
+          putWhen(
+            z
+              .custom<R2Object | null>()
+              .parse(await Reflect.apply(value, target, args)),
+            putAt
+          );
+      }
+      if (property === "list") {
+        return async (...args: unknown[]): Promise<unknown> => {
+          const listed = z
+            .custom<R2Objects>()
+            .parse(await Reflect.apply(value, target, args));
+          return {
+            ...listed,
+            objects: listed.objects.map((kept) => putWhen(kept, putAt)),
+          };
+        };
+      }
+      return (...args: unknown[]): unknown =>
+        Reflect.apply(value, target, args);
+    },
+  });
+  const daysPass: DaysPass = async (app, days) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    try {
+      for (let passed = 0; passed < days; passed += 1) {
+        at += day;
+        vi.setSystemTime(at);
+        // oxlint-disable-next-line no-await-in-loop -- one day after another
+        const alarm = await runInDurableObject(
+          previewOf(app),
+          async (_instance, state) => await state.storage.getAlarm()
+        );
+        if (alarm !== null && alarm <= at) {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await runDurableObjectAlarm(previewOf(app));
+        }
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await sweptAll();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  try {
+    return await test(daysPass);
+  } finally {
+    env.FILES = files;
+  }
+};
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1842,6 +1977,149 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       // Its refused verdict and the build kept say all: no gate again.
       builds: 0,
       checked: "refused",
+    });
+  });
+
+  it("keeps a refused draft's last good build for as long as the draft keeps it, however long ago and by whichever release it was built, and lets it go once the draft passes again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const kept = await withDaysPassing(async (daysPass) => {
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Good"),
+      });
+      const good = await apps.preview.open(app);
+      const refused = await writeDraft(builder, app, {
+        "src/routes/index.tsx": "export default function Desk( {",
+      });
+      // Two months nobody opens it: past every limit of a staged build's.
+      await daysPass(app, 61);
+      // Then a release whose gate refuses the draft as it is, as the one
+      // before did.
+      await passedByTheReleaseBefore(app, refused);
+      await previewOf(app).prepare();
+      const fixing = await apps.preview.open(app);
+      const frame = await loadFrame(fixing);
+      const shown = await servedAll(frame, fixing.refresh ?? { modules: {} });
+      const asked = await answer(apps.preview.update(app, refused, {}));
+      // The draft passes: its build is the one kept, the old one no more.
+      const fixedAt = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Fixed"),
+      });
+      const fixed = await apps.preview.open(app);
+      await daysPass(app, 31);
+      const later = await apps.preview.open(app);
+      const laterFrame = await loadFrame(later);
+      return {
+        fixing: {
+          frame: fixing.artifact === good.artifact,
+          fallback: fixing.fallback,
+          behind: fixing.behind,
+          loaded: frame?.status,
+          says: /["`]Good ["`]/u.test(shown.code),
+        },
+        asked,
+        later: {
+          revision: later.revision === fixedAt,
+          frame: later.artifact === fixed.artifact,
+          waited: later.cold,
+          loaded: laterFrame?.status,
+        },
+        old: await env.FILES.head(frameKey(good.artifact)),
+      };
+    });
+
+    expect(kept).toStrictEqual({
+      fixing: {
+        frame: true,
+        fallback: true,
+        behind: undefined,
+        loaded: 200,
+        says: true,
+      },
+      asked: "page.build_failed",
+      later: { revision: true, frame: true, waited: undefined, loaded: 200 },
+      // Nothing names it any more: the sweep took it.
+      old: null,
+    });
+  });
+
+  it("lets a refused draft's last good build go with the sweep once the draft is discarded", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps, drafts } = builder.api;
+    const kept = await withDaysPassing(async (daysPass) => {
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Good"),
+      });
+      const good = await apps.preview.open(app);
+      const refused = await writeDraft(builder, app, {
+        "src/routes/index.tsx": "export default function Desk( {",
+      });
+      await daysPass(app, 31);
+      const before = await apps.preview.open(app);
+      await drafts.discard({ kind: "app", id: app }, refused);
+      // The build of the preview it starts, waited for.
+      await previewOf(app).prepare();
+      const discarded = await apps.preview.open(app);
+      await daysPass(app, 31);
+      const later = await apps.preview.open(app);
+      return {
+        before: before.artifact === good.artifact,
+        later: {
+          frame: later.artifact === discarded.artifact,
+          appVersion: later.refresh?.appVersion,
+          waited: later.cold,
+        },
+        old: await env.FILES.head(frameKey(good.artifact)),
+      };
+    });
+
+    expect(kept).toStrictEqual({
+      before: true,
+      later: { frame: true, appVersion: 1, waited: undefined },
+      old: null,
+    });
+  });
+
+  it("never opens a refused draft's last good build, however long kept, once a package it bundles is revoked, and lets it go", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const chart = await chartPackage();
+    const request = await approvedFor(builder, app, [chart]);
+    const kept = await withDaysPassing(async (daysPass) => {
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskCharting(chart),
+      });
+      const charted = await apps.preview.open(app);
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": "export default function Desk( {",
+      });
+      await daysPass(app, 61);
+      const before = await apps.preview.open(app);
+      await revokeUnheard(chart, request);
+      const reopened = await apps.preview.open(app);
+      const revokedFrame = await frameDocument(before);
+      await daysPass(app, 31);
+      return {
+        before: before.artifact === charted.artifact,
+        reopened: {
+          fallback: reopened.fallback,
+          appVersion: reopened.refresh?.appVersion,
+          bundled: graphsOf(await loadFrame(reopened)),
+        },
+        revokedFrame: revokedFrame.status,
+        old: await env.FILES.head(frameKey(charted.artifact)),
+      };
+    });
+
+    expect(kept).toStrictEqual({
+      before: true,
+      // As a draft whose page doesn't build opens: on the App's version.
+      reopened: { fallback: true, appVersion: 1, bundled: [] },
+      revokedFrame: 403,
+      old: null,
     });
   });
 

@@ -11,7 +11,7 @@ import { sealedBy } from "./draft-seals.ts";
 // the viewer's own frame token and lease (app-preview-rpc.ts). A build of
 // another toolchain (a release that changed the compiler or the kit)
 // still opens at once, while the draft is built again for this one; only
-// a build nobody kept (none yet, or one the sweep took) is built as the
+// a build nobody kept (none yet, or one gone) is built as the
 // open asks, by the same `prepare`. A deploy that changes neither builds
 // nothing again: core deploys many times a day.
 //
@@ -22,7 +22,9 @@ import { sealedBy } from "./draft-seals.ts";
 // bundles still approved). One record is kept, the last build that passed
 // the gate, or the App's version built for its frames: it stands in while a newer change builds, or is refused (the
 // gate's verdict is kept beside it, app-gate.ts), whichever release built
-// it, while its frame is staged. So a release whose gate refuses the draft
+// it, however long ago: the object keeps its frame staged for as long as
+// it keeps it (app-preview.ts `#lookAfterKept`), and lets the sweep take
+// it once another is kept. So a release whose gate refuses the draft
 // as it was leaves its last good build running, as a change of the
 // draft's that is refused does; only the verdict is the release's own.
 // It names the package graphs it bundles, which are checked still approved
@@ -35,6 +37,9 @@ export const previewResultFormat = 3;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
+
+/** Where it keeps when that build's frame was last looked after (`looked`). */
+const lookedKey = "built-looked";
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
@@ -133,7 +138,27 @@ export class PreviewResults<Said> {
       format: previewResultFormat,
       toolchain: sealedBy,
     });
+    // Its build staged it, or found it staged (page-frame.ts `stageFrame`).
+    this.#storage.put(lookedKey, Date.now());
     this.#failed = undefined;
+  }
+
+  /**
+   * When the frame of the build kept was last looked after: as it was
+   * kept, or since (app-preview.ts `#lookAfterKept`); undefined while none
+   * is kept.
+   */
+  lookedAt(): number | undefined {
+    return this.kept() === undefined
+      ? undefined
+      : this.#storage.get<number>(lookedKey);
+  }
+
+  /** Notes that the frame of the build kept, if one is, was looked after now. */
+  looked(): void {
+    if (this.kept() !== undefined) {
+      this.#storage.put(lookedKey, Date.now());
+    }
   }
 
   /**
@@ -171,6 +196,7 @@ export class PreviewResults<Said> {
     }
     this.#generation += 1;
     this.#storage.delete(resultKey);
+    this.#storage.delete(lookedKey);
     this.#failed = undefined;
   }
 
@@ -246,5 +272,6 @@ export class PreviewResults<Said> {
   discard(): void {
     this.#discarded = true;
     this.#storage.delete(resultKey);
+    this.#storage.delete(lookedKey);
   }
 }

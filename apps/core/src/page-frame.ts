@@ -603,7 +603,11 @@ const day = 24 * 60 * 60 * 1000;
 
 /**
  * How long a staged build is kept after it was last staged: the clock's
- * sweep deletes what is older (`sweepPageFrames`).
+ * sweep deletes what is older (`sweepPageFrames`). Staged builds are a
+ * cache, one per write of a draft and per version opened, that nothing
+ * counts references to: the sweep is what bounds what R2 holds of them.
+ * A build something keeps for as long as it exists (a draft's last good
+ * build, app-preview.ts) is put again in place before then (`frameKept`).
  */
 export const frameKeepMs = 30 * day;
 
@@ -621,6 +625,15 @@ const frameRefreshMs = frameKeepMs / 2;
  * limit while a frame of it runs.
  */
 const frameVouchMs = frameRefreshMs / 2;
+
+/**
+ * How often what keeps a build for good looks after its frame
+ * (`frameKept`): a manifest vouched for at one look is no older than
+ * `frameVouchMs` plus this at the next, which puts it and its modules
+ * again, so no module of it is ever near the sweep's limit (under
+ * `frameVouchMs + frameRefreshMs + frameLookMs`, 26.25 days, of 30).
+ */
+export const frameLookMs = frameVouchMs / 2;
 
 const framesPrefix = "page-frames/";
 const modulesPrefix = "page-modules/";
@@ -1155,6 +1168,27 @@ export const kitFileResponse = async (
 const kitFileIntegrity = (file: string): string =>
   `sha256-${toBase64(fromHex(file) ?? new Uint8Array())}`;
 
+/** Puts `manifest`, of the build of `artifact`, with core's MAC: once its modules are. */
+const putManifest = async (
+  env: Env,
+  artifact: string,
+  manifest: FrameManifest,
+  vouch: string
+): Promise<void> => {
+  const text = JSON.stringify(manifest);
+  if (encoder.encode(text).byteLength > frameObjectMaxBytes) {
+    throw oversizedBuild();
+  }
+  await env.FILES.put(frameKey(artifact), text, {
+    customMetadata: {
+      mac: await stagedMac(env, manifestPurpose, [artifact, text]),
+      // That it was staged in full under core's key now, read by the next
+      // staging alone: what is served is checked by `mac`.
+      staged: vouch,
+    },
+  });
+};
+
 /** Stages all of a build's App modules and its manifest (`stageFrame`), the manifest last. */
 const stageAll = async (
   env: Env,
@@ -1187,19 +1221,25 @@ const stageAll = async (
     ),
     preview,
   };
-  const text = JSON.stringify(manifest);
-  if (encoder.encode(text).byteLength > frameObjectMaxBytes) {
-    throw oversizedBuild();
-  }
-  await env.FILES.put(frameKey(artifact), text, {
-    customMetadata: {
-      mac: await stagedMac(env, manifestPurpose, [artifact, text]),
-      // That it was staged in full under core's key now, read by the next
-      // staging alone: what is served is checked by `mac`.
-      staged: vouch,
-    },
-  });
+  await putManifest(env, artifact, manifest, vouch);
 };
+
+/**
+ * The build of `artifact`'s manifest as kept, when it was staged in full
+ * under core's key now (its mark, `vouch`), with that mark; else null.
+ */
+const stagedHead = async (
+  env: Env,
+  artifact: string
+): Promise<{ head: R2Object; vouch: string } | null> => {
+  const vouch = await stagedMac(env, stagedPurpose, artifact);
+  const head = await env.FILES.head(frameKey(artifact));
+  return head?.customMetadata?.staged === vouch ? { head, vouch } : null;
+};
+
+/** Whether `head`, a manifest's, was put recently enough to stand for its modules (`frameVouchMs`). */
+const vouches = (head: R2Object, now: Date): boolean =>
+  now.getTime() - head.uploaded.getTime() < frameVouchMs;
 
 /**
  * Whether the build of `artifact` is staged, in full, under core's key now,
@@ -1212,13 +1252,8 @@ export const frameStaged = async (
   artifact: string,
   now = new Date()
 ): Promise<boolean> => {
-  const vouch = await stagedMac(env, stagedPurpose, artifact);
-  const kept = await env.FILES.head(frameKey(artifact));
-  return (
-    kept !== null &&
-    kept.customMetadata?.staged === vouch &&
-    now.getTime() - kept.uploaded.getTime() < frameVouchMs
-  );
+  const staged = await stagedHead(env, artifact);
+  return staged !== null && vouches(staged.head, now);
 };
 
 /** The stagings running now in this isolate, by artifact (`stageFrame`). */
@@ -2124,6 +2159,53 @@ const storedManifest = async (
     return null;
   }
   return parsed.data;
+};
+
+/**
+ * Whether the build of `artifact` is staged, as `frameStaged`, for what
+ * keeps it as long as it exists, at least every `frameLookMs` (a draft's
+ * last good build, app-preview.ts), however long ago and by whichever
+ * release it was built: past `frameVouchMs` it is put again in place, its
+ * modules as they are kept and then its manifest, so the sweep never takes
+ * it (`frameKeepMs`). Nothing is built or restaged from code, so a release
+ * keeps a build only an older one could make. Only one staged in full
+ * under core's key now: under a key since rotated, or with a module gone,
+ * it is gone, and what it left goes with the sweep. Its frame's document
+ * checks each module as it serves it all the same (`servedIntegrity`).
+ */
+export const frameKept = async (
+  env: Env,
+  artifact: string
+): Promise<boolean> => {
+  const staged = await stagedHead(env, artifact);
+  if (staged === null) {
+    return false;
+  }
+  if (vouches(staged.head, new Date())) {
+    return true;
+  }
+  const manifest = await storedManifest(env, frameKey(artifact), artifact);
+  if (manifest === null || manifest === undefined) {
+    return false;
+  }
+  const put = await Promise.all(
+    [...new Set(Object.values(manifest.app))].map(async (hash) => {
+      const key = moduleKey(manifest.scope, hash);
+      const module = await env.FILES.get(key);
+      if (module === null) {
+        return false;
+      }
+      await env.FILES.put(key, await module.arrayBuffer(), {
+        customMetadata: module.customMetadata ?? {},
+      });
+      return true;
+    })
+  );
+  if (put.includes(false)) {
+    return false;
+  }
+  await putManifest(env, artifact, manifest, staged.vouch);
+  return true;
 };
 
 /**

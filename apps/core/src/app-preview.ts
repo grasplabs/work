@@ -41,7 +41,7 @@ import type {
 import { changesAnything, filesOf } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { deletePreviewModules, frameStaged } from "./page-frame.ts";
+import { deletePreviewModules, frameKept, frameLookMs } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
 import {
   buildFailed,
@@ -164,9 +164,19 @@ export class AppPreview extends DurableObject<Env> {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
+  /**
+   * Sets the object's one alarm for the soonest of its duties: its draft's
+   * audit, and looking after the frame of the build it keeps
+   * (`#lookAfterKept`), every `frameLookMs` while it keeps one.
+   */
   #wake(): void {
-    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
+    wakeFor(this.ctx, [
+      () => this.#draft?.nextWake() ?? null,
+      () => {
+        const looked = this.#results.lookedAt();
+        return looked === undefined ? null : looked + frameLookMs;
+      },
+    ]);
   }
 
   /**
@@ -342,9 +352,29 @@ export class AppPreview extends DurableObject<Env> {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /** Hands what the draft audited to the log, while any is left. */
+  /**
+   * Hands what the draft audited to the log, while any is left, and looks
+   * after the frame of the build it keeps.
+   */
   override async alarm(): Promise<void> {
     await this.#store().drainAudit(loneNotesPerDrain);
+    await this.#lookAfterKept();
+  }
+
+  /**
+   * Looks after the frame of the build kept for the frames, as every read
+   * of it does (`#kept`): staged for as long as it is kept, however long
+   * ago and by whichever release it was built (page-frame.ts
+   * `frameKept`). Run by the object's alarm, so a draft nobody opens
+   * keeps it too. The build kept is what names it: once another is kept
+   * (the draft built again, published or discarded), or none (the App
+   * removed, a package of it revoked), it is looked after no more, and
+   * goes with the sweep.
+   */
+  async #lookAfterKept(): Promise<void> {
+    await this.#kept();
+    this.#results.looked();
+    this.#wake();
   }
 
   /**
@@ -846,6 +876,8 @@ export class AppPreview extends DurableObject<Env> {
       },
       generation
     );
+    // Looked after from now on (`#lookAfterKept`).
+    this.#wake();
     Object.assign(line, {
       shows: fallback ? "fallback" : "draft",
       staging: frame.staged ? "staged" : "kept",
@@ -949,16 +981,17 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`), and every package graph it bundles still
-   * approved, as its frame's document checks (`bundlesRevoked`). Every
-   * way a kept build leaves this object reads it here. One that bundles a
-   * graph revoked since, though no revocation reached this object (its
-   * prepare lost on the way), is dropped, so the draft is built again,
-   * and nothing of it is handed out meanwhile.
+   * still staged (`frameKept`, which puts it again in place once old),
+   * and every package graph it bundles still approved, as its frame's
+   * document checks (`bundlesRevoked`). Every way a kept build leaves
+   * this object reads it here. One that bundles a graph revoked since,
+   * though no revocation reached this object (its prepare lost on the
+   * way), is dropped, so the draft is built again, and nothing of it is
+   * handed out meanwhile.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
-    if (kept === undefined || !(await frameStaged(this.env, kept.artifact))) {
+    if (kept === undefined || !(await frameKept(this.env, kept.artifact))) {
       return undefined;
     }
     if (await bundlesRevoked(this.env, kept.graphs)) {
@@ -975,7 +1008,7 @@ export class AppPreview extends DurableObject<Env> {
    * newer one reaching the frame as an update once built (`prepared`).
    * A build of another toolchain (a release that changed the compiler or
    * the kit) is answered the same way, the draft built again meanwhile.
-   * Only with no build kept at all (none made yet, or one the sweep took)
+   * Only with no build kept at all (none made yet, or its frame gone)
    * does the open wait, for the same `prepare` a change runs: then it
    * answers that build or why it failed. Nothing is built here otherwise;
    * a newer change nobody is building (the object restarted under it) is
