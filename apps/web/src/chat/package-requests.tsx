@@ -247,7 +247,8 @@ export const PackageRequests = ({
           onDecided={(taken) => {
             pause.hold();
             if (taken) {
-              setGone(new Set([...gone, request.id]));
+              // To the set as it is then: another may have gone meanwhile.
+              setGone((before) => new Set([...before, request.id]));
             }
           }}
           pause={pause}

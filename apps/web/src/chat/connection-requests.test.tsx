@@ -176,12 +176,17 @@ const settled = async (): Promise<void> => {
  * says so and sends what waits again once one is taken, unless `told` is
  * false (its notice lost). Every other call the page makes of its chats
  * is kept (`calls`): none should be. With `waiting`, everything that
- * waits under the answer shows, probed at each commit (`commits`).
+ * waits under the answer shows, probed at each commit (`commits`). With
+ * `answering`, core answers no decision before it settles.
  */
 const shown = async (
   asked: ChatConnectionRequest[] | { code: string; message: string },
   refuse = false,
-  { told = true, waiting = false }: { told?: boolean; waiting?: boolean } = {}
+  {
+    told = true,
+    waiting = false,
+    answering = Promise.resolve(),
+  }: { told?: boolean; waiting?: boolean; answering?: Promise<unknown> } = {}
 ) => {
   const decided: string[] = [];
   const calls: string[] = [];
@@ -195,7 +200,7 @@ const shown = async (
       : { refused: asked };
   send(left());
   const decide = async (decision: string): Promise<void> => {
-    await Promise.resolve();
+    await answering;
     if (refuse) {
       throw new Error("Someone decided meanwhile.");
     }
@@ -386,6 +391,32 @@ describe("the chat's connection requests", () => {
       decided: ["grant request-1"],
       left: false,
       kept: true,
+    });
+  });
+
+  it("keeps every card decided here away once their answers land, two decided at once included", async () => {
+    const answers = Promise.withResolvers<boolean>();
+    const { decided } = await shown([own, other], false, {
+      told: false,
+      answering: answers.promise,
+    });
+    // Both pressed before core answers either.
+    await press("Grant Gmail, sanne@acme.test");
+    await press("Grant Outlook, sanne@acme.test");
+    await act(async () => {
+      answers.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      decided: decided.toSorted(),
+      left: ["Use Gmail", "Use Outlook"].filter((card) =>
+        document.body.textContent.includes(card)
+      ),
+    }).toStrictEqual({
+      decided: ["grant request-1", "grant request-3"],
+      left: [],
     });
   });
 
