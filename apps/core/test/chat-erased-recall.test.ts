@@ -330,6 +330,20 @@ type Row = Record<string, SqlStorageValue>;
 /** Tables another table of the store makes itself (the word indexes' pages). */
 const madeByAnother = /^(?:sqlite_|(?:chunk|memory)_(?:words|stems)_)/u;
 
+/** Until `follow` was sent messages that read otherwise (`ChatUpdate.replaced`). */
+const toldOfReplaced = async (follow: {
+  frames: readonly ChatUpdate[];
+}): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      expect(
+        follow.frames.some(({ replaced }) => replaced !== undefined)
+      ).toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
 /** Kills `stub`'s object, as a crash or a restore restarts it. */
 const kill = async (stub: DurableObjectStub): Promise<void> => {
   try {
@@ -761,6 +775,133 @@ describe("what a chat shows of what it read from the Brain", () => {
         awayAfter: true,
         backAfter: false,
       });
+    }
+  );
+
+  it.each([
+    "alone",
+    "beside another page, sent it first",
+    "after the chat's object restarted",
+  ])(
+    "sends a page that follows again %s the result erased while it was away, withheld",
+    async (way) => {
+      const depot = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      const source = await added(
+        `${depot} ships on Fridays`,
+        owner(person.userId)
+      );
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      // A fresh stub each time: one an object was killed through is broken.
+      const object = () => chatObjectOf(stub, chat.id);
+      const page = await followedChat(object(), person.userId);
+      await vi.waitFor(
+        () => {
+          expect(
+            resultsOf(page.messages()).some((text) => text.includes(depot))
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const last = page.messages().at(-1)?.id ?? 0;
+      const other =
+        way === "alone"
+          ? undefined
+          : await followedChat(object(), person.userId);
+      page.close();
+      await eraseSource(env, {
+        source,
+        readers: owner(person.userId),
+        reason: "deleted",
+      });
+      if (other !== undefined) {
+        // Found by a check while it is away, and sent the other page.
+        await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+        await toldOfReplaced(other);
+      }
+      if (way === "after the chat's object restarted") {
+        await kill(object());
+      }
+      const back = await followedChat(object(), person.userId, last);
+      const first = await vi.waitFor(
+        () => {
+          const [update] = back.frames;
+          expect(update).toBeDefined();
+          return update;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        messages: first?.messages.length,
+        replaced: resultsOf(first?.replaced ?? []),
+      }).toStrictEqual({ messages: 0, replaced: [withheldResult] });
+    },
+    120_000
+  );
+
+  it(
+    "sends a page that follows again the result it was shown withheld while the Brain couldn't say what was erased, as it reads once it can",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      await added(`${depot} ${marker}`, owner(person.userId));
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      const object = chatObjectOf(stub, chat.id);
+      const restore = await setObjectEnv(object, {
+        BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
+      });
+      let last: number;
+      let away: string[];
+      try {
+        const page = await followedChat(object, person.userId);
+        await vi.waitFor(
+          () => {
+            expect(resultsOf(page.messages())).toContain(withheldResult);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        last = page.messages().at(-1)?.id ?? 0;
+        away = resultsOf(page.messages());
+        page.close();
+      } finally {
+        await restore();
+      }
+      const back = await followedChat(object, person.userId, last);
+      const first = await vi.waitFor(
+        () => {
+          const [update] = back.frames;
+          expect(update).toBeDefined();
+          return update;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        away: away.some((text) => text.includes(marker)),
+        messages: first?.messages.length,
+        back: resultsOf(first?.replaced ?? []).some((text) =>
+          text.includes(marker)
+        ),
+      }).toStrictEqual({ away: false, messages: 0, back: true });
     }
   );
 

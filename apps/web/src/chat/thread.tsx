@@ -680,14 +680,16 @@ const DayLine = ({
 };
 
 /**
- * The rows with the New line over the answer that holds reply `before`,
- * the first the person hadn't seen as the chat opened (unread.ts); as
+ * The rows with the New line over the row that holds message `before`
+ * (unread.ts): the answer with the first reply the person hadn't seen as
+ * the chat opened, or the first row when all it opened with was new; as
  * they are where there is none.
  */
 const withNewLine = (rows: readonly Row[], before: number | undefined) => {
   const at = rows.findIndex(
     (row) =>
-      row.kind === "answer" && row.replies.some(({ id }) => id === before)
+      (row.kind === "answer" && row.replies.some(({ id }) => id === before)) ||
+      (row.kind === "question" && row.message.id === before)
   );
   return at === -1
     ? [...rows]

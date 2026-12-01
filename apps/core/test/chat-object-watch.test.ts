@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
+import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
@@ -250,6 +250,48 @@ describe("a chat followed on its own object", () => {
         fits: true,
         readBack: true,
       });
+    }
+  );
+
+  it(
+    "sends a page back to a single message larger than one update carries that message as it is, never the newest window",
+    slow,
+    async () => {
+      const { userId, object, chats, chatId } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      // Small as a row, past a frame as JSON: each character escaped.
+      const [large] = await storedInChat(chats.stub, chatId, userId, [
+        {
+          message: {
+            role: "user",
+            content: [{ type: "text", text: "\u0001".repeat(800_000) }],
+            timestamp: Date.now(),
+          },
+        },
+      ]);
+      const again = await followedChat(
+        chatSession(env, {
+          workspaceId: chats.id,
+          chatId: chatIdSchema.parse(chatId),
+        }),
+        userId,
+        last
+      );
+      await vi.waitFor(() => {
+        expect(again.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const [first] = again.frames;
+
+      expect({
+        window: first?.older,
+        messages: first?.messages.map(({ id }) => id),
+        large: JSON.stringify(first?.messages).length > frameBytes,
+      }).toStrictEqual({ window: undefined, messages: [large], large: true });
     }
   );
 

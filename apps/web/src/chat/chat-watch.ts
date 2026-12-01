@@ -71,7 +71,7 @@ const keptKey = (userId: string, chatId: string): string =>
 const keep = (key: string, view: ChatView): void => {
   kept.delete(key);
   kept.set(key, {
-    view: { ...view, seenUpTo: undefined, stale: true },
+    view: { ...view, seenUpTo: undefined, unreadBefore: false, stale: true },
     failure: undefined,
   });
   for (const oldest of kept.keys()) {

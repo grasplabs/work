@@ -150,17 +150,20 @@ type Window = Awaited<ReturnType<ChatTranscript["window"]>> & {
 /**
  * What one follower is sent next, as pi's log has it (`#followerRead`):
  * the messages after the last it was sent, a frame of them, with those it
- * has that read otherwise now (`replaced`); or, when those don't fit one
- * frame, the newest window in place of all it has.
+ * has that read otherwise (`replaced`); or, when there are more than that
+ * or those don't fit, the newest window in place of all it has. And how
+ * far into what read otherwise it went (`ChatUpdates.replacedThrough`).
  */
-type FollowerRead =
+type FollowerRead = { replacedThrough: number | undefined } & (
   | { frame: Frame; replaced: Shown[] }
-  | { window: Window; replaced?: undefined };
+  | { window: Window; replaced?: undefined }
+);
 
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but
  * a new start for a window, which sends what the chat shows whole and says
- * once what goes with it (`first`, and `older`, `answeredBuilds`).
+ * once what goes with it (`first`, and `older`, `answeredBuilds`,
+ * `unreadBefore`).
  */
 const updatesFor = (
   read: FollowerRead,
@@ -168,10 +171,15 @@ const updatesFor = (
   had?: ChatUpdates
 ): ChatUpdates => {
   if (!("window" in read)) {
-    return had ?? new ChatUpdates();
+    const updates = had ?? new ChatUpdates();
+    updates.replacedThrough = read.replacedThrough;
+    return updates;
   }
-  const { older, answeredBuilds } = read.window;
-  return new ChatUpdates({ ...first, older, answeredBuilds });
+  const { older, answeredBuilds, unreadBefore } = read.window;
+  return new ChatUpdates(
+    { ...first, older, answeredBuilds, unreadBefore },
+    read.replacedThrough
+  );
 };
 
 export class ChatSession extends ConversationObject {
@@ -217,9 +225,7 @@ export class ChatSession extends ConversationObject {
       this.#toolShown(event);
     },
     replaced: (ids) => {
-      for (const id of ids) {
-        this.#replaced.add(id);
-      }
+      this.#replaced.push(...ids);
     },
     turnStarted: async (text, listed, scope) => {
       await this.#nameChat(text, listed.title, scope);
@@ -262,11 +268,13 @@ export class ChatSession extends ConversationObject {
   #flushAgain = false;
 
   /**
-   * The messages that read otherwise now (an erasure withheld them, or a
-   * result shown withheld is readable again), for the next flush to send
-   * each follower that has them (`#flush`), as they read as it goes.
+   * The messages that read otherwise since this object started (an
+   * erasure withheld them, or a result shown withheld is readable again),
+   * in order: each follower is sent those it has, as they read as it goes,
+   * and keeps how far into this it got (`ChatUpdates.replacedThrough`).
+   * Never cleared, so no follower misses one another's flush sent.
    */
-  readonly #replaced = new Set<number>();
+  readonly #replaced: number[] = [];
 
   /**
    * How many times what the chat's followers are shown changed in this
@@ -791,26 +799,6 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * The newest page of `personId`'s own chat as they open it (or, with
-   * `readUpTo` behind it, from the first message they haven't seen), and
-   * whether there is more before it.
-   */
-  async firstPage(
-    personId: string,
-    readUpTo: number | null
-  ): Promise<{ messages: ChatMessage[]; older: boolean }> {
-    await this.conversation.ownChat(personId);
-    // What an erasure took is withheld before anything of the chat is shown.
-    await this.conversation.withholdErased();
-    // Its list shows its turn as it is now: one a restart ended too.
-    this.#tellList();
-    const { shown, older } =
-      await this.conversation.transcript.window(readUpTo);
-    // Rendered as the chat withholds now, with no await before it goes.
-    return { messages: this.#render(shown), older };
-  }
-
-  /**
    * The page of `personId`'s own chat before the message with ID `before`,
    * as its follow shows messages: refused as no such chat for anyone else.
    */
@@ -1124,15 +1112,19 @@ export class ChatSession extends ConversationObject {
     const changes = this.#changes;
     let first: FollowerRead;
     try {
-      first = await this.#readNow(async () =>
-        after.data === null
-          ? { window: await this.#windowRead(seen.data) }
-          : await this.#followerRead(
-              after.data,
-              [],
-              async () => await this.#windowRead(null)
-            )
-      );
+      first = await this.#readNow(async () => {
+        if (after.data !== null) {
+          // Back from where it got to: what it has that reads otherwise
+          // now goes with what came since.
+          return await this.#followerRead(
+            after.data,
+            undefined,
+            async () => await this.#windowRead(null)
+          );
+        }
+        const replacedThrough = this.#replaced.length;
+        return { window: await this.#windowRead(seen.data), replacedThrough };
+      });
     } catch (error) {
       // Erased meanwhile, the reads refused.
       if (agentErrors.codeOf(error) === "agent.chat_not_found") {
@@ -1160,7 +1152,7 @@ export class ChatSession extends ConversationObject {
         this.#watchState(),
         () => this.conversation.provenance(),
         this.#render(shown.shown),
-        []
+        this.#render(first.replaced ?? [])
       )
     );
     this.#follows.set(socket, updates);
@@ -1201,20 +1193,41 @@ export class ChatSession extends ConversationObject {
 
   /**
    * What a follower that got to message `after` is sent next
-   * (`FollowerRead`): the frame after it with those of `replaced` it has,
-   * or, when they don't fit one frame (`frameBytes`), the window `window`
-   * reads instead.
+   * (`FollowerRead`): the frame after it, with the messages it has that
+   * read otherwise since it got `from` into them (`#replaced`). One with
+   * none yet (`from` undefined: new, or one the object lost track of) is
+   * sent every result the chat shows withheld now, and every message that
+   * read otherwise since the object started: what it has may predate
+   * either. When more follow than a frame, or what reads otherwise doesn't
+   * fit beside it, the window `window` reads instead. A single message
+   * larger than a frame goes as a frame of its own.
    */
   async #followerRead(
     after: number,
-    replaced: readonly Shown[],
+    from: number | undefined,
     window: () => Promise<Window>
   ): Promise<FollowerRead> {
-    const frame = await this.conversation.transcript.frameAfter(after);
-    const had = replaced.filter(({ id }) => id <= after);
-    return frame.more || shownBytes(frame.shown) + shownBytes(had) > frameBytes
-      ? { window: await window() }
-      : { frame, replaced: had };
+    const { transcript } = this.conversation;
+    const replacedThrough = this.#replaced.length;
+    const withheld =
+      from === undefined
+        ? await transcript.resultsOf([...this.conversation.shownWithheld()])
+        : [];
+    const ids = new Set(
+      [...withheld, ...this.#replaced.slice(from ?? 0, replacedThrough)].filter(
+        (id) => id <= after
+      )
+    );
+    const frame = await transcript.frameAfter(after);
+    const replaced = await transcript.only([...ids]);
+    // As it goes out: a withheld result is its short stand-in.
+    const replacedBytes =
+      replaced.length === 0 ? 0 : JSON.stringify(this.#render(replaced)).length;
+    return frame.more ||
+      (replaced.length > 0 &&
+        shownBytes(frame.shown) + replacedBytes > frameBytes)
+      ? { window: await window(), replacedThrough }
+      : { frame, replaced, replacedThrough };
   }
 
   /** The chat as its followers see it now, besides its messages. */
@@ -1267,7 +1280,7 @@ export class ChatSession extends ConversationObject {
   /**
    * Sends each follower its next update (`#followerRead`): the messages the
    * chat shows after the last it was sent, a frame of them, with those it
-   * has that read otherwise now (`#replaced`), or the newest window in
+   * has that read otherwise since (`#replaced`), or the newest window in
    * place of all it has. One with more to come gets them in the next flush.
    */
   async #flush(): Promise<void> {
@@ -1280,31 +1293,34 @@ export class ChatSession extends ConversationObject {
       this.conversation.checking = this.#checkForFollowers();
       this.ctx.waitUntil(this.conversation.checking);
     }
-    // Read for this flush, and let go of only as it goes out: should it
-    // fail, the next sends them.
-    const replacedIds = checked ? [...this.#replaced] : [];
-    const { transcript } = this.conversation;
-    const followers = chatFollowersAt(this.ctx);
+    const followers = chatFollowersAt(this.ctx).map((follower) => ({
+      ...follower,
+      had: this.#follows.get(follower.socket),
+    }));
     // Each follower's next update, read first from pi's log: one read for
     // followers that got as far, one window for all that take it.
     const reads = await this.#readNow(async () => {
-      const replaced = await transcript.only(replacedIds);
       let window: Promise<Window> | undefined;
-      const frames = new Map<number, Promise<FollowerRead>>();
+      const readOnce = async () => {
+        window ??= this.#windowRead(null);
+        return await window;
+      };
+      const shared = new Map<string, Promise<FollowerRead>>();
       return await Promise.all(
-        followers.map(async ({ after }) => {
-          let read = frames.get(after);
+        followers.map(async ({ after, had }) => {
+          const from = had?.replacedThrough;
+          if (!checked) {
+            return {
+              frame: { shown: [], through: after, more: false },
+              replaced: [],
+              replacedThrough: from,
+            };
+          }
+          const key = `${after}:${from ?? "none"}`;
+          let read = shared.get(key);
           if (read === undefined) {
-            read = checked
-              ? this.#followerRead(after, replaced, async () => {
-                  window ??= this.#windowRead(null);
-                  return await window;
-                })
-              : Promise.resolve({
-                  frame: { shown: [], through: after, more: false },
-                  replaced: [],
-                });
-            frames.set(after, read);
+            read = this.#followerRead(after, from, readOnce);
+            shared.set(key, read);
           }
           return await read;
         })
@@ -1313,21 +1329,18 @@ export class ChatSession extends ConversationObject {
     // From here on no await: each rendered as the chat withholds now, and
     // sent with the turn as it is now, so no follower gets a result an
     // erasure counted meanwhile, nor an answer's end without its message.
-    for (const id of replacedIds) {
-      this.#replaced.delete(id);
-    }
     const state = this.#watchState();
     const provenance = () => this.conversation.provenance();
     const updates = new Map<
       WebSocket,
       { update: ChatUpdate; through: number }
     >();
-    for (const [at, { socket }] of followers.entries()) {
+    for (const [at, { socket, had }] of followers.entries()) {
       const read = reads[at];
       if (read === undefined) {
         continue;
       }
-      const follow = updatesFor(read, {}, this.#follows.get(socket));
+      const follow = updatesFor(read, {}, had);
       this.#follows.set(socket, follow);
       if ("window" in read) {
         // A new start: every call the chat keeps.

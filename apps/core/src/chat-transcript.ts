@@ -897,16 +897,19 @@ export class ChatTranscript {
    * or, when the person hadn't seen as far back (`readUpTo`; `null` counts
    * as read), everything they hadn't from the question of its turn, so the
    * chat opens at its New line, as long as that fits one frame
-   * (`frameBytes`). What it shows, as `frameAfter` reads it, and whether
-   * the chat has more before it (`older`).
+   * (`frameBytes`). What it shows, as `frameAfter` reads it, whether the
+   * chat has more before it (`older`), and whether what they hadn't seen
+   * begins before it (`unreadBefore`: it didn't fit).
    */
-  async window(
-    readUpTo: number | null
-  ): Promise<
-    Awaited<ReturnType<ChatTranscript["frameAfter"]>> & { older: boolean }
+  async window(readUpTo: number | null): Promise<
+    Awaited<ReturnType<ChatTranscript["frameAfter"]>> & {
+      older: boolean;
+      unreadBefore: boolean;
+    }
   > {
     const page = await this.pageBefore();
-    if (readUpTo !== null && readUpTo < page.after) {
+    const unread = readUpTo !== null && readUpTo < page.after;
+    if (unread) {
       // From the question of the turn of the first message they hadn't seen.
       let unseen = readUpTo + 1;
       await this.#each("ascending", { after: readUpTo }, ({ id }) => {
@@ -919,10 +922,15 @@ export class ChatTranscript {
         return {
           ...frame,
           older: after > 0 && (await this.#anyFrom(after)),
+          unreadBefore: false,
         };
       }
     }
-    return { ...(await this.frameAfter(page.after)), older: page.older };
+    return {
+      ...(await this.frameAfter(page.after)),
+      older: page.older,
+      unreadBefore: unread,
+    };
   }
 
   /**

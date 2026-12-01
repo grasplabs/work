@@ -1267,6 +1267,13 @@ export interface ChatUpdate {
    * its New line at once, without asking.
    */
   seenUpTo?: number | null;
+  /**
+   * In a watch's first update from the start only, when so: the person
+   * hadn't read messages before its window either (more were unread than
+   * one update carries), so everything it shows is new; the page reads
+   * what is before it as ever (`history`).
+   */
+  unreadBefore?: true;
   /** The chat's provenance: in the first update, and whenever it changes. */
   provenance?: ChatProvenance;
   /**

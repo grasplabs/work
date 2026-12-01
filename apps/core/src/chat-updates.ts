@@ -117,6 +117,8 @@ const outputChange = (
 export interface FirstUpdate {
   /** Where its person had read to as they began to follow it, from the start. */
   seenUpTo?: number | null;
+  /** Whether they hadn't read messages before the window either. */
+  unreadBefore?: boolean;
   /** Whether the chat has messages before the window. */
   older?: boolean;
   /** What the chat's answered Builds it made, read from the whole chat. */
@@ -146,8 +148,17 @@ export class ChatUpdates {
   /** Sent once, in the next update. */
   #first: FirstUpdate;
 
-  constructor(first: FirstUpdate = {}) {
+  /**
+   * How far into the chat's messages that read otherwise this follower
+   * was sent (chat-session.ts `#replaced`); none for one it has nothing of
+   * yet, or the object lost track of, which is sent what reads otherwise
+   * now whole.
+   */
+  replacedThrough: number | undefined;
+
+  constructor(first: FirstUpdate = {}, replacedThrough?: number) {
     this.#first = first;
+    this.replacedThrough = replacedThrough;
   }
 
   /** Adds the calls of the chat's code `tools` to what goes next. */
@@ -180,12 +191,13 @@ export class ChatUpdates {
       waiting,
     } = state;
     const tools = this.#unsentTools.splice(0);
-    const { seenUpTo, older, answeredBuilds } = this.#first;
+    const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
     this.#first = {};
     const update: ChatUpdate = {
       messages,
       ...(replaced.length === 0 ? {} : { replaced }),
       ...(seenUpTo === undefined ? {} : { seenUpTo }),
+      ...(unreadBefore === true ? { unreadBefore: true as const } : {}),
       ...(older === undefined ? {} : { older }),
       ...(answeredBuilds === undefined ? {} : { answeredBuilds }),
       partial: partialUpdate(this.#shown, partial),
