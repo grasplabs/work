@@ -154,8 +154,8 @@ export class ChatFileRecords {
 
   /**
    * Binds `fileIds` to question `messageId`, which carried them: each once,
-   * so none is carried by two. Synchronous, so the copy binds them in the
-   * transaction that keeps the question.
+   * so none is carried by two. Synchronous, so the sync binds them in the
+   * transaction that shows the question (chat-harness.ts `#keep`).
    */
   carry(messageId: number, fileIds: readonly string[]): void {
     if (fileIds.length > 0) {

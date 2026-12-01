@@ -2,8 +2,6 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { chatPlanSchema } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
-import type { ChatTranscript } from "./chat-transcript.ts";
-
 // The calls of a chat's agent a person's press takes, each once
 // (chats-rpc.ts): Build it the plan it proposed (`proposePlan`). Kept in
 // the chat's own object beside
@@ -31,32 +29,33 @@ const takenSchema = z.array(z.string());
 /** The calls a press took in the chat whose object holds `kv`. */
 export class ChatTakenCalls {
   readonly #kv: DurableObjectStorage["kv"];
-  readonly #transcript: ChatTranscript;
 
-  constructor(kv: DurableObjectStorage["kv"], transcript: ChatTranscript) {
+  constructor(kv: DurableObjectStorage["kv"]) {
     this.#kv = kv;
-    this.#transcript = transcript;
   }
 
   /**
-   * The arguments of the call `callId` to `tool`, as the tool took them,
-   * and when the model made it, marked taken so none is taken twice:
-   * `notFound` for a call the chat doesn't hold, one the tool refused,
-   * or one taken already. Synchronous: no other call takes it between the
-   * check and the mark.
+   * The arguments of the call `callId` to `tool`, as the tool took them
+   * (`call`, as the transcript read it: `ChatTranscript.call`), and when
+   * the model made it, marked taken so none is taken twice: `notFound`
+   * for a call the chat doesn't hold, one the tool refused, or one taken
+   * already. Synchronous: no other call takes it between the check and
+   * the mark.
    */
   take(
     tool: TakenTool,
     callId: unknown,
+    call: { args: unknown; at: number } | undefined,
     notFound: "agent.plan_not_found"
   ): Taken {
-    const taken = this.#taken(tool);
-    const call =
-      typeof callId === "string" && !taken.includes(callId)
-        ? this.#transcript.call(tool, callId)
-        : undefined;
     const args = takenSchemas[tool].safeParse(call?.args);
-    if (typeof callId !== "string" || call === undefined || !args.success) {
+    const taken = this.#taken(tool);
+    if (
+      typeof callId !== "string" ||
+      call === undefined ||
+      !args.success ||
+      taken.includes(callId)
+    ) {
       throw agentErrors.create(notFound);
     }
     this.#kv.put(takenKey(tool), [...taken, callId]);

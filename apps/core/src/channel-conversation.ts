@@ -85,6 +85,13 @@ const heldShownKey = "heldShown";
 const deliverAtKey = "deliverAt";
 const forgetKey = "forget";
 
+/**
+ * The memories saved in the conversation whose notices were never posted,
+ * as it was marked gone (`#markGone`): retired as it is erased.
+ */
+const unseenKey = "unseen";
+const unseenSchema = z.array(z.string());
+
 const postedSchema = z.strictObject({
   after: z.int().optional(),
   /** A long answer half posted: where what it answers ends, and its cards posted. */
@@ -271,16 +278,12 @@ export class ChannelConversation extends ConversationObject {
       await this.#deliverNow();
     },
     erasing: async () => {
-      // Saved, their notices never posted: nobody will see them now.
+      // Saved, their notices never posted: nobody will see them now. Read
+      // as it was marked gone (`#markGone`), as pi is closed by now.
       const personId = personOfChannel(this.conversation.ref().workspaceId);
-      if (personId !== undefined) {
-        const { saved } = this.#unposted();
-        await retireUnseen(
-          this.ownEnv,
-          personId,
-          "no_asker",
-          saved.map(({ memory }) => memory.memory)
-        );
+      const unseen = unseenSchema.safeParse(this.ctx.storage.kv.get(unseenKey));
+      if (personId !== undefined && unseen.success) {
+        await retireUnseen(this.ownEnv, personId, "no_asker", unseen.data);
       }
     },
     ended: () => {
@@ -492,15 +495,17 @@ export class ChannelConversation extends ConversationObject {
       const where = await this.#place();
       const thread = await this.#poster();
       const state = await this.conversation.settled();
+      // Read with nothing awaited before how far the transcript went is: a
+      // turn that started meanwhile is never taken as ended.
+      const upTo = this.conversation.shownUpTo();
       let more = false;
-      // Read with nothing awaited before what was said is read: a turn
-      // that started meanwhile is never taken as ended.
       if (state !== "running" && this.conversation.live === undefined) {
-        await this.#postSaid(state === "settled", where, thread);
+        await this.#postSaid(state === "settled", upTo, where, thread);
         // Short of all that was said (the rest of a long answer cut short,
         // or a failed question's line): what follows is due next.
         more =
-          (this.#posted().after ?? 0) < this.conversation.transcript.lastId;
+          (this.#posted().after ?? 0) <
+          (await this.conversation.transcript.lastId());
         // Cards that can't go now hold back nothing that follows the
         // answer: tried again after it.
         let held: { error: unknown } | undefined;
@@ -531,19 +536,25 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Posts what the conversation said after `posted` that is final now
-   * (`AgentConversation.said`): each question's answer once its turn has
-   * `ended`, else what its step said before it waits on its person, on as
-   * many cards as it takes; then the line for a question its ended turn
-   * gave no words. `posted` moves past each card the platform took.
+   * Posts what the conversation said after `posted`, up to message `upTo`,
+   * that is final now (`AgentConversation.said`): each question's answer
+   * once its turn has `ended`, else what its step said before it waits on
+   * its person, on as many cards as it takes; then the line for a question
+   * its ended turn gave no words. `posted` moves past each card the
+   * platform took.
    */
   async #postSaid(
     ended: boolean,
+    upTo: number,
     where: Row,
     thread: Conversation
   ): Promise<void> {
     let posted = this.#posted();
-    const said = this.conversation.said(posted.after, posted.part?.upTo, ended);
+    const said = await this.conversation.said(
+      posted.after,
+      posted.part?.upTo ?? upTo,
+      ended
+    );
     const last = said.answers.at(-1);
     const line = said.unanswered
       ? (this.#ends.get(last?.key ?? "")?.line ?? "failed")
@@ -609,7 +620,7 @@ export class ChannelConversation extends ConversationObject {
     if (turn === undefined) {
       return;
     }
-    const { asking } = this.conversation.said(
+    const { asking } = await this.conversation.said(
       this.#posted().after,
       undefined,
       false
@@ -776,7 +787,7 @@ export class ChannelConversation extends ConversationObject {
       channelConversation: this.ctx.id.name,
     });
     const where = await this.#place();
-    const unposted = this.#unposted();
+    const unposted = await this.#unposted();
     if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }
@@ -796,26 +807,32 @@ export class ChannelConversation extends ConversationObject {
   /**
    * All the conversation said after what is posted, past a failed question
    * too, where a pass stops (`answersAfter`): whether it said anything, the
-   * memories saved, its last message, and its first question's language.
+   * memories saved, its last message, its first question's language, and
+   * how far the transcript went as the read began.
    */
-  #unposted(): {
+  async #unposted(): Promise<{
     said: boolean;
     saved: Said["saved"];
     through: number;
     locale: ChannelLocale;
-  } {
+    upTo: number;
+  }> {
     const saved: Said["saved"] = [];
     let said = false;
     let locale: ChannelLocale | undefined;
     let { after } = this.#posted();
+    // How far the transcript went as the read began (`shownUpTo`).
+    const upTo = this.conversation.shownUpTo();
+    const last = await this.conversation.transcript.lastId();
     do {
-      const part = this.conversation.said(after, undefined, true);
+      // oxlint-disable-next-line no-await-in-loop -- a question after the other
+      const part = await this.conversation.said(after, last, true);
       locale ??= askedBy(part.asking?.key ?? null).locale;
       said ||= part.answers.length > 0 || part.unanswered;
       saved.push(...part.saved);
       after = part.through;
-    } while ((after ?? 0) < this.conversation.transcript.lastId);
-    return { said, saved, through: after, locale };
+    } while ((after ?? 0) < last);
+    return { said, saved, through: after, locale, upTo };
   }
 
   /** Posts Stephen's line that something went wrong, best effort. */
@@ -839,22 +856,39 @@ export class ChannelConversation extends ConversationObject {
     refusal: "agent.conversation_answering" | "agent.busy",
     also?: () => void
   ): Promise<void> {
-    const mark = (works: boolean) => {
+    const mark = (works: boolean, unseen: readonly string[]) => {
       if (works || this.conversation.live !== undefined) {
         throw agentErrors.create(refusal);
       }
       this.ctx.storage.transactionSync(() => {
         also?.();
+        this.ctx.storage.kv.put(unseenKey, unseen);
         this.conversation.markDeleting();
       });
     };
     if ((await this.conversation.factsOrNone()) === undefined) {
-      mark(false);
+      mark(false, []);
       return;
     }
-    await this.conversation.work((harness) => {
-      mark(harness.activeTurn() !== undefined && !harness.waitsOnPerson());
-    });
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- again only when pi showed more meanwhile
+      const { saved, upTo } = await this.#unposted();
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const marked = await this.conversation.work((harness) => {
+        // What a turn showed meanwhile may hold a memory the read missed.
+        if (this.conversation.shownUpTo() !== upTo) {
+          return false;
+        }
+        mark(
+          harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
+          saved.map(({ memory }) => memory.memory)
+        );
+        return true;
+      });
+      if (marked) {
+        return;
+      }
+    }
   }
 
   /**

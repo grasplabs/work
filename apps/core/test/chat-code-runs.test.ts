@@ -11,7 +11,13 @@ import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { codeLimits, cutMarker, utf8Bytes } from "../src/code-mode.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, personalChatsOf, says, testRunOpening } from "./agent-chat.ts";
+import {
+  chatOf,
+  personalChatsOf,
+  says,
+  testRunOpening,
+  transcriptIn,
+} from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -387,12 +393,7 @@ const recalled = async () => {
   const object = chatSession(env, ref);
   /** Whether the chat's transcript in its object holds `marker`. */
   const held = async () =>
-    await runInDurableObject(object, (_instance, state) =>
-      state.storage.sql
-        .exec<{ message: string }>("SELECT message FROM messages")
-        .toArray()
-        .some(({ message }) => message.includes(marker))
-    );
+    JSON.stringify(await transcriptIn(object)).includes(marker);
   return { object, marker, held, erase, userId: person.userId, ref };
 };
 

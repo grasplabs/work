@@ -2,24 +2,27 @@ import { chatHistoryPage } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
+  conversationIn,
   refusingCallsOf,
   says,
   setObjectEnv,
   storedInChat,
+  transcriptIn,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
-// A chat's transcript as its person reads it, kept in the chat's own
-// object (chat-transcript.ts): copied from pi's entries as they are
-// committed, and read a page at a time; and what the chat is, which that
-// object asks its person's object once (`Workspace.chatFacts`).
+// A chat's transcript as its person reads it, from pi's log in the chat's
+// own object (chat-transcript.ts), read a page at a time; and what the
+// chat is, which that object asks its person's object once
+// (`Workspace.chatFacts`).
 
 const idp = mockIdp();
 
@@ -29,20 +32,14 @@ type Chat = Awaited<ReturnType<typeof chatOf>>;
 const objectOf = ({ id, chat }: Chat): ReturnType<typeof chatSession> =>
   chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chat.id) });
 
-/** The IDs and roles of the messages the chat's object keeps, oldest first. */
-const rowsOf = async (chat: Chat) =>
-  await runInDurableObject(objectOf(chat), (_instance, state) =>
-    state.storage.sql
-      .exec<{ id: number; role: string }>(
-        "SELECT id, role FROM messages ORDER BY id"
-      )
-      .toArray()
-      // As the page shows a step's result.
-      .map((row) => ({
-        id: row.id,
-        role: row.role === "toolResult" ? "result" : row.role,
-      }))
-  );
+/** The roles of the messages the chat's object shows, oldest first. */
+const rowsOf = async (chat: Chat) => {
+  const shown = await transcriptIn(objectOf(chat));
+  return shown.map((message) => ({
+    // As the page shows a step's result.
+    role: message.role === "toolResult" ? "result" : message.role,
+  }));
+};
 
 describe("a chat's transcript in its own object", () => {
   it("holds every message its turns finished, once and in order", async () => {
@@ -135,6 +132,84 @@ describe("a chat's transcript in its own object", () => {
   });
 });
 
+describe("a chat's list row, told by its own object", () => {
+  it("names the chat's last message after one shown while the list was being told the one before", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Hello."));
+    await chat.ask("Hi?");
+    const object = objectOf(chat);
+    /** The last message its person's list names, and the chat's own. */
+    const listedNow = async () => ({
+      listed: await runInDurableObject(chat.stub, (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: number | null }>(
+            "SELECT last_message_id AS id FROM chats WHERE id = ?",
+            chat.chat.id
+          )
+          .one()
+      ).then(({ id }) => id),
+      last: await runInDurableObject(
+        object,
+        async (instance) => await conversationIn(instance).transcript.lastId()
+      ),
+    });
+    await vi.waitFor(async () => {
+      const { listed, last } = await listedNow();
+      expect(listed).toBe(last);
+    });
+    // The next telling of the list waits before it reads what was said,
+    // its row's summary read; told by flags, the object runs in its own
+    // context.
+    const hold = { armed: true, held: false, released: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+    const { saidAfter } = ChatTranscript.prototype;
+    const spy = vi
+      .spyOn(ChatTranscript.prototype, "saidAfter")
+      .mockImplementation(async function held(
+        this: ChatTranscript,
+        ...args: Parameters<ChatTranscript["saidAfter"]>
+      ) {
+        if (hold.armed) {
+          hold.armed = false;
+          hold.held = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+        }
+        return await saidAfter.apply(this, args);
+      });
+    onTestFinished(() => {
+      hold.released = true;
+      spy.mockRestore();
+    });
+    const built = { plan: "plan-1", app: { id: "app-1", name: "Notes" } };
+    await object.keepBuilt(userId, {
+      text: "Build it",
+      built,
+      stopped: "It couldn't go on.",
+    });
+    await vi.waitFor(() => {
+      expect(hold.held).toBeTruthy();
+    });
+    // Shown meanwhile, with nothing else of the chat changing.
+    await object.keepBuilt(userId, {
+      text: "Build it again",
+      built,
+      stopped: "It couldn't go on.",
+    });
+    hold.released = true;
+
+    await vi.waitFor(
+      async () => {
+        const { listed, last } = await listedNow();
+        expect(listed).toBe(last);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+  });
+});
+
 describe("what a chat is, in its own object", () => {
   it("learns what it is from its person's object, and keeps a private read for good once set", async () => {
     const { userId } = await signedInWithRole(idp, "user");
@@ -207,7 +282,7 @@ describe("what a chat is, in its own object", () => {
       facts: state.storage.kv.get("chat") ?? null,
       tables: state.storage.sql
         .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'answers'"
         )
         .toArray().length,
     }));
