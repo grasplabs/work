@@ -149,6 +149,29 @@ const useEdited = (loaded: WorkflowDraft) => {
   return { draft, setDraft, text, setText, edited };
 };
 
+/**
+ * Of a draft read again (`latest`), whether the editor goes by it and
+ * takes its text: theirs taken, or their revision under the person's own
+ * text kept. Checked again (`check`), a newer revision is taken, text and
+ * all, only while nothing typed would be lost; text typed stays on the
+ * revision it was typed over (`held`), so saving it meets theirs as a
+ * conflict.
+ */
+const takenOf = (
+  keep: "mine" | "theirs" | "check",
+  edited: boolean,
+  held: WorkflowDraft,
+  latest: WorkflowDraft
+): { draft: boolean; text: boolean } => {
+  if (keep !== "check") {
+    return { draft: true, text: keep === "theirs" };
+  }
+  return {
+    draft: !edited || latest.revision === held.revision,
+    text: !edited,
+  };
+};
+
 export const DefinitionEditor = ({
   workflow,
   loaded,
@@ -203,18 +226,29 @@ export const DefinitionEditor = ({
 
   // Someone else's edit landed first: theirs is read, and the person's own
   // text stays in the editor until they choose to take theirs. Read again
-  // too to check a draft core couldn't check when it was saved.
-  const reload = async (replace: boolean): Promise<void> => {
+  // too to check a draft core couldn't check when it was saved
+  // (`takenOf`).
+  const reload = async (keep: "mine" | "theirs" | "check"): Promise<void> => {
     setBusy(true);
-    setReplacing(replace);
+    setReplacing(keep === "theirs");
     try {
       const latest = await core.withSession(
         async (session) => await session.workflowResources.draft(workflow),
         undefined,
         { repeatable: true }
       );
-      took(latest);
-      if (replace) {
+      const { draft: taken, text: replaced } = takenOf(
+        keep,
+        edited,
+        draft,
+        latest
+      );
+      if (taken) {
+        took(latest);
+      } else {
+        onDraft(latest);
+      }
+      if (replaced) {
         setText(latest.source);
       }
       setOutcome(undefined);
@@ -258,7 +292,7 @@ export const DefinitionEditor = ({
               <Button
                 disabled={busy}
                 onClick={() => {
-                  void reload(false);
+                  void reload("check");
                 }}
                 variant="outline"
               >
@@ -282,7 +316,7 @@ export const DefinitionEditor = ({
                 <Button
                   disabled={busy}
                   onClick={() => {
-                    void reload(false);
+                    void reload("mine");
                   }}
                   size="sm"
                   variant="outline"
@@ -292,7 +326,7 @@ export const DefinitionEditor = ({
                 <Button
                   disabled={busy}
                   onClick={() => {
-                    void reload(true);
+                    void reload("theirs");
                   }}
                   size="sm"
                   variant="outline"

@@ -1,6 +1,5 @@
 import type { FunctionManifest } from "@grasp-os/runtime/host";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import type { Permissions } from "@grasp-os/workflow-schema/format";
 
@@ -113,15 +112,16 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * one of another shape, or past its limits (64 permissions and App
  * functions in all, one alias an App), reads none, and its save answers
  * its problems. Each App is read once, and what it read is answered
- * (`permitted`) for the save's check to read none again. An App that
- * can't be read now renames nothing: the text is saved as given, its
- * check answers it unchecked, and the next save names it afresh.
+ * (`permitted`) for the save's check to read none again. Apps that
+ * can't be read now rename nothing: the text is saved as given, with why
+ * as `permitted`, so its check answers it unchecked without reading them
+ * again, and the next save names them afresh.
  */
 export const withCurrentFunctionNames = async (
   env: Env,
   by: Acting,
   source: string
-): Promise<{ source: string; permitted?: PermittedFunctions }> => {
+): Promise<{ source: string; permitted?: PermittedFunctions | Error }> => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
@@ -144,8 +144,10 @@ export const withCurrentFunctionNames = async (
       checked.workflow.document.permissions?.apps
     );
   } catch (error) {
-    log.warn("workflow.app_functions_unread", errorFields(error));
-    return { source };
+    return {
+      source,
+      permitted: error instanceof Error ? error : new Error(String(error)),
+    };
   }
   let renamed = false;
   for (const [alias, permission] of Object.entries(apps)) {

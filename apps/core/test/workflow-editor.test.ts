@@ -684,6 +684,7 @@ describe("a draft whose check can't run", () => {
       },
     });
     // The database failing as the App is read: an outside fault.
+    let appReads = 0;
     const failing = {
       ...env,
       DB: new Proxy(env.DB, {
@@ -691,6 +692,7 @@ describe("a draft whose check can't run", () => {
           property === "prepare"
             ? (sql: string) => {
                 if (sql.includes('from "apps"')) {
+                  appReads += 1;
                   throw new Error("D1_ERROR: the database is unavailable");
                 }
                 return target.prepare(sql);
@@ -709,10 +711,13 @@ describe("a draft whose check can't run", () => {
         saved.source === source,
         saved.problems.map(({ code }) => code),
       ],
+      // Read once: its check answers what the save found, reading nothing again.
+      appReads,
       // No such App: checked now, it offers no function.
       read: [read.revision, read.problems.length > 0, read.problems[0]?.code],
     }).toStrictEqual({
       saved: [1, true, ["definition.unchecked"]],
+      appReads: 1,
       read: [1, true, expect.not.stringMatching("definition.unchecked")],
     });
   });

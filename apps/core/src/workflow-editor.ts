@@ -165,7 +165,8 @@ const uncheckedProblem: WorkflowDefinitionProblem = {
  * (`workflow.build_slow`: the type checker away, stopped at a bound or
  * past its wait) is expected to pass in a moment; anything else (the
  * platform's scope failing, `workflow.build_failed`; the catalog or an
- * App unread; a fault of ours) may not, so it is logged as an error.
+ * App unread, as the save read them already when `permitted` is why; a
+ * fault of ours) may not, so it is logged as an error.
  */
 const shown = async (
   env: Env,
@@ -173,10 +174,13 @@ const shown = async (
   id: string,
   revision: number,
   source: string,
-  permitted?: PermittedFunctions
+  permitted?: PermittedFunctions | Error
 ): Promise<WorkflowDraft> => {
   let problems: WorkflowDefinitionProblem[];
   try {
+    if (permitted instanceof Error) {
+      throw permitted;
+    }
     problems = boundedProblems(
       await definitionProblems(env, by, source, id, permitted)
     );
