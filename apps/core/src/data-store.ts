@@ -56,9 +56,6 @@ const watchSweepMs = 5 * 60 * 1000;
 /** The key a discarded fixture store keeps, alone (`discardFixture`). */
 const discardedKey = "grasp_fixture_discarded";
 
-/** When a throwaway store empties itself, unless held again (`holdThrowaway`). */
-const throwawayKey = "grasp_throwaway_until";
-
 export class DataStore extends DurableObject<Env> {
   readonly #host: StoreHost;
   readonly #watches = new StoreWatches();
@@ -581,63 +578,40 @@ export class DataStore extends DurableObject<Env> {
   }
 
   /**
-   * Keeps this object as a builder's throwaway preview store
-   * (draft-runs.ts) until `until`, when it empties itself unless held
-   * again: whatever someone typed into a preview goes once nobody uses it,
-   * with no record or sweep of core's to keep up. Only for a store the
-   * inventory doesn't list, whatever asks: a business store is never
-   * emptied this way. Never for one emptied for good (`emptyThrowaway`):
-   * a call that held it before then, still under way, can't bring it back.
+   * Admits this object as an App's preview's throwaway store
+   * (draft-runs.ts), before its preview first touches it: only a store the
+   * inventory doesn't list, whatever asks, so a business store is never
+   * one; never one emptied for good (`emptyThrowaway`), so a call that
+   * read its name before then, still under way, can't bring it back. It
+   * keeps what it holds until it is emptied so.
    */
-  async holdThrowaway(storeId: StoreId, until: number): Promise<void> {
+  async keepThrowaway(storeId: StoreId): Promise<void> {
     await this.#requireThrowaway(storeId);
     this.#live();
-    this.ctx.storage.kv.put(throwawayKey, until);
-    await this.#throwawayAlarm(until);
   }
 
   /**
    * Empties this throwaway store for good, at once: a builder reset its
-   * App's preview's test data, or the App was removed. It refuses every
-   * call after, one under way included, and is never held again; a
-   * preview that runs on afterwards gets a store of a new name.
+   * App's preview's test data or discarded its draft, or the App was
+   * removed. It refuses every call after, one under way included, and is
+   * never kept again; a preview that runs on afterwards gets a store of a
+   * new name.
    */
   async emptyThrowaway(storeId: StoreId): Promise<void> {
     await this.#requireThrowaway(storeId);
     await this.#discard();
   }
-  /** Brings the alarm forward to `until`, when the throwaway store empties. */
-  async #throwawayAlarm(until: number): Promise<void> {
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > until) {
-      await this.ctx.storage.setAlarm(until);
-    }
-  }
 
   /**
    * `StoreHost.runAlarm`, with the deployment's outbox consumers, and a
    * sweep of the live queries whose watchers are gone; nothing
-   * for a discarded fixture store, which arms no alarm again. A throwaway
-   * store past its hold empties itself and starts again from nothing at
-   * its next call, its live queries ended with it.
+   * for a discarded fixture store, which arms no alarm again.
    */
   override async alarm(): Promise<void> {
     if (this.#discarded()) {
       return;
     }
-    const throwaway = this.ctx.storage.kv.get<number>(throwawayKey);
-    if (throwaway !== undefined && throwaway <= Date.now()) {
-      await this.ctx.storage.deleteAll();
-      await this.ctx.storage.deleteAlarm();
-      // Its host's state in memory is gone with its rows: the next call
-      // wakes a new object, which makes its tables afresh.
-      this.ctx.abort("The throwaway store expired.");
-      return;
-    }
     await this.#live().runAlarm(storeOutboxConsumers(this.env));
-    if (throwaway !== undefined) {
-      await this.#throwawayAlarm(throwaway);
-    }
     if (this.#watches.size > 0) {
       await this.#watches.sweep();
       const next = await this.ctx.storage.getAlarm();

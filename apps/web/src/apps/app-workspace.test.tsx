@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 
-import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -16,7 +15,6 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
   pageFrameMounted,
@@ -43,7 +41,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcSession, RpcTarget } from "capnweb";
+import { RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -134,6 +132,7 @@ const fakeApps = ({
   sharedWith = [],
   points = [],
   restoreConflicts = 0,
+  emptied = null,
 }: {
   role?: ViewedApp["role"];
   archived?: boolean;
@@ -144,9 +143,12 @@ const fakeApps = ({
   points?: DraftCheckpoint[];
   /** How many restores someone else's write refuses first (`draft.conflict`). */
   restoreConflicts?: number;
+  /** That the test data was emptied as the data model changed, as core says. */
+  emptied?: { id: string; tables: string[] } | null;
 } = {}) => {
   const calls: string[] = [];
   let conflicts = restoreConflicts;
+  let emptiedNow = emptied;
   let members = sharedWith;
   let app: ViewedApp = {
     id: appIdSchema.parse("invoice-desk"),
@@ -166,6 +168,10 @@ const fakeApps = ({
   };
   return {
     calls,
+    /** Test data was added again: core forgets that it was emptied. */
+    refilled: (): void => {
+      emptiedNow = null;
+    },
     /** Someone shares the App meanwhile, as `member`, the page unaware. */
     sharedMeanwhile: (member: SubjectMember): void => {
       members = [...members, member];
@@ -177,6 +183,9 @@ const fakeApps = ({
     },
     apps: {
       get: async (): Promise<ViewedApp> => await Promise.resolve(app),
+      preview: {
+        testDataEmptied: async () => await Promise.resolve(emptiedNow),
+      },
       versions: {
         // A version as core answers it: labelled once it was live.
         get: async (
@@ -1652,55 +1661,28 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says above the App, in a band of its own, never over it, when a call was refused as the example data doesn't fit the change, with the way to Data", async () => {
-    // Core refuses the App's call: its test data lacks what the draft's
-    // data model now needs (core's store-host.ts).
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(
-        async () =>
-          await Promise.resolve(
-            Response.json({
-              result: {
-                ok: false,
-                error: { code: "migration.required", message: "Reset it." },
-              },
-            })
-          )
-      )
-    );
+  it("says above the App, in a band of its own, never over it, that a change of the data model emptied the test data, naming its tables", async () => {
     const core = new PreviewingCore(undefined, {
       ...deskOfVersion1,
       lease: "lease-1",
     });
     socketsTo(core);
     await opened(
-      fakeApps().apps,
+      fakeApps({ emptied: { id: "emptied-1", tables: ["invoices"] } }).apps,
       identityOf(false),
-      "chat-stale-data",
+      "chat-emptied-data",
       async () => await Promise.resolve(watching())
     );
     await act(async () => {
       await core.reached;
     });
     await settled();
-    const port = await startFrame();
-    if (port === undefined) {
-      throw new Error("The frame was handed no bridge");
-    }
-    // The App's page calls, as the runtime does over its bridge.
-    const page = new RpcSession<PageBridge>(
-      portTransport(port)
-    ).getRemoteMain();
-    await act(async () => {
-      await page.callFunction("{}");
-    });
+    // The App's page starts in the frame, as the runtime does.
+    await startFrame();
     await settled();
     const notice = [
       ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
-    ].find((each) =>
-      each.textContent.includes("The example data doesn't fit the change")
-    );
+    ].find((each) => each.textContent.includes("Test data emptied"));
     const region = document.querySelector(
       'section[aria-label="Invoices, your version"]'
     );
@@ -1714,14 +1696,64 @@ describe(AppWorkspace, () => {
 
     expect({
       band: notice?.dataset.appearance,
+      said: notice?.textContent.includes(
+        "The change to invoices couldn't keep the test data, so it is empty again. The live data isn't touched."
+      ),
       order,
       app: appRegion("Invoices, your version"),
-      data: notice?.querySelector("a")?.getAttribute("href"),
     }).toStrictEqual({
       band: "banner",
+      said: true,
       order: ["notice", "app"],
       app: { said: "", frame: "shown" },
-      data: "/apps/invoice-desk?view=data",
+    });
+  });
+
+  it("takes the notice that the test data was emptied away once Grasp's turn that refilled it ends", async () => {
+    const core = new PreviewingCore(undefined, {
+      ...deskOfVersion1,
+      lease: "lease-1",
+    });
+    socketsTo(core);
+    const fake = fakeApps({
+      emptied: { id: "emptied-1", tables: ["invoices"] },
+    });
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const turn = {
+      messages: [],
+      partial: null,
+      stopped: null,
+      cutOff: false,
+      held: 0,
+    };
+    await opened(
+      fake.apps,
+      identityOf(false),
+      "chat-refilling",
+      async (_chat, _after, received) => {
+        send = received;
+        received({ ...turn, running: true, worked: wrote(1) });
+        return await Promise.resolve(watching());
+      }
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    await startFrame();
+    await settled();
+    const before = says("Test data emptied");
+    // Grasp added test records in its turn: core forgets the notice.
+    fake.refilled();
+    await act(async () => {
+      send?.({ ...turn, running: false, worked: wrote(2) });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ before, after: says("Test data emptied") }).toStrictEqual({
+      before: true,
+      after: false,
     });
   });
 
@@ -2949,7 +2981,7 @@ describe(AppWorkspace, () => {
           each.closest("[inert]") === null
       ),
       fix: reachable("Fix with Grasp") !== undefined,
-      tip: says("This is your new App, with example data."),
+      tip: says("This is your new App."),
     }).toStrictEqual({
       building: true,
       calm: true,
@@ -3088,7 +3120,7 @@ describe(AppWorkspace, () => {
 
   it("says what to do next over a newly made App, once, until it is dismissed", async () => {
     markMade("invoice-desk");
-    const tip = "This is your new App, with example data.";
+    const tip = "This is your new App.";
     await opened(fakeApps().apps);
     await settled();
     const first = says(tip);
@@ -3107,7 +3139,7 @@ describe(AppWorkspace, () => {
 
   it("says what to do next over a newly made App as soon as it shows, while Grasp still works on it, so Grasp finishing moves nothing under the person", async () => {
     markMade("invoice-desk");
-    const tip = "This is your new App, with example data.";
+    const tip = "This is your new App.";
     const core = new PreviewingCore();
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;

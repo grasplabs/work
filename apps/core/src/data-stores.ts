@@ -684,7 +684,8 @@ export const openFixtureStore = (
 /**
  * A throwaway store (draft-runs.ts): an object of the stores' namespace
  * that core's inventory never lists, so `openStore` never opens it and no
- * release binds it. Held with `holdThrowawayStore`, or it empties itself.
+ * release binds it. Admitted with `keepThrowawayStore` before it is first
+ * touched; it keeps what it holds until `emptyThrowawayStore`.
  */
 export const throwawayStore = (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
@@ -692,23 +693,19 @@ export const throwawayStore = (
 ): OpenStore => storeClient(env, id);
 
 /**
- * Holds throwaway store `id` until `until`, when it empties itself unless
- * held again (`DataStore.holdThrowaway`, which refuses a listed store, and
- * one emptied for good).
+ * Admits throwaway store `id` (`DataStore.keepThrowaway`, which refuses a
+ * listed store, and one emptied for good).
  */
-export const holdThrowawayStore = async (
+export const keepThrowawayStore = async (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
-  id: StoreId,
-  until: number
+  id: StoreId
 ): Promise<void> => {
-  await inJurisdiction(env, env.DATA_STORES)
-    .getByName(id)
-    .holdThrowaway(id, until);
+  await inJurisdiction(env, env.DATA_STORES).getByName(id).keepThrowaway(id);
 };
 
 /**
  * Empties throwaway store `id` for good, at once: it refuses every call
- * after, one under way included, and is never held again
+ * after, one under way included, and is never kept again
  * (`DataStore.emptyThrowaway`).
  */
 export const emptyThrowawayStore = async (

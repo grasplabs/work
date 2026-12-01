@@ -1,29 +1,40 @@
 import { graphsOfModules } from "@grasp-os/compiler";
+import { manifestText } from "@grasp-os/runtime/host";
+import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
 import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
-import { dataErrors } from "@grasp-os/shared/stores";
+import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
 import { DurableObject } from "cloudflare:workers";
+import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { timedStage, withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
-import { emptyThrowawayStore } from "./data-stores.ts";
+import {
+  emptyThrowawayStore,
+  keepThrowawayStore,
+  throwawayStore,
+} from "./data-stores.ts";
+import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
-import { draftReferences } from "./draft-runs.ts";
+import { draftReferences, draftSchemaOf, testSchemaOf } from "./draft-runs.ts";
 import { DraftSeals, sealedBy } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
@@ -40,6 +51,7 @@ import type {
 } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
+import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import {
   deletePreviewBuilds,
@@ -57,6 +69,7 @@ import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
+import type { SchemaIds } from "./schema-changes.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
@@ -68,9 +81,12 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // (app-preview-rpc.ts, agent-builds.ts, draft-runs.ts); this object holds
 // what the preview shares:
 //
-// - the seed its test store is named by (draft-runs.ts, `draftStore`),
-//   and every store it named, so "Reset test data" empties each for good
-//   for everyone, at once, and names a new one (`resetData`);
+// - the seed its one test store is named by, and every store it named,
+//   kept however long nobody uses them, brought to each new schema of the
+//   draft as a publish brings the App's (`testStore`): "Reset test data"
+//   empties each for good for everyone, at once, and names a new one
+//   (`resetData`), as a change of the schema its records can't follow
+//   does;
 // - what its pages and calls ran into, for the next check of the draft by
 //   any builder's agent (preview-reports.ts), and what its server code
 //   logged (server-logs.ts);
@@ -93,9 +109,6 @@ import { watcherHandlers } from "./socket-watchers.ts";
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
 
-/** Where the seed of the preview's test store is kept. */
-const seedKey = "seed";
-
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
 
@@ -104,6 +117,108 @@ const storesKey = "stores";
  * the rest to the clock's next try (draft-erasures.ts).
  */
 const discardWaitMs = 5000;
+
+/**
+ * Where the seed of the preview's test store is kept, and the schema it
+ * holds (`testStore`).
+ */
+const testStoreKey = "testStore";
+
+/** Where it is kept that the test data was emptied, and of which tables. */
+const emptiedKey = "testDataEmptied";
+
+/** The seed the test store is named by, and the schema it holds, if any. */
+interface TestStoreState {
+  seed: string;
+  schema: string | null;
+  /**
+   * The seed a change the store couldn't take retired (`testStore`): a
+   * call that read it goes on, on the store of `seed`, as no builder asked
+   * for its test data to go. A builder's reset retires it too.
+   */
+  replaces?: string;
+  /**
+   * The schema a move of the store to it began (`#bringTestStore`), until
+   * it is known to be done: a move whose answer never came (the object
+   * evicted, the answer lost) is made again by the next call, which
+   * changes nothing when the store took it.
+   */
+  moving?: string;
+}
+
+/**
+ * Where the stores named before one store per seed are kept until each is
+ * emptied (`#testStoreNow`), and the key that named their seed.
+ */
+const oldStoresKey = "oldStores";
+const oldSeedKey = "seed";
+
+/** How a test store refuses a change its records can't follow (`testStore`). */
+const testStoreRefusals: ReadonlySet<string> = new Set([
+  "migration.required",
+  "migration.failed",
+  "migration.invalid",
+  "version.migration_fixtures_failed",
+]);
+
+/**
+ * Refuses, as the store refuses a change it can't carry
+ * (`migration.required`, naming the tables), bringing `store` to
+ * `release`'s schema while the draft declares a migration from a schema
+ * the store doesn't hold: written from the published schema, it doesn't
+ * run from one the test data moved to since, and the plain change would
+ * carry records the migration makes otherwise at publish.
+ */
+const requireMigrationsFrom = async (
+  store: OpenStore,
+  release: Release
+): Promise<void> => {
+  const declared = Object.values(release.app.migrations);
+  if (declared.length === 0) {
+    return;
+  }
+  const { schemaHash: held } = await store.beginMigration();
+  if (held === null || held === release.manifest.schemaHash) {
+    return;
+  }
+  const stranded = declared.filter(({ fromSchema }) => fromSchema !== held);
+  if (stranded.length > 0) {
+    throw migrationErrors.create("migration.required", {
+      refused: stranded.map(({ table }) => ({ table })),
+    });
+  }
+};
+
+/** The ID of the test store App `app`'s preview names by `seed`. */
+const testStoreIdOf = async (app: AppId, seed: string): Promise<string> =>
+  `throwaway-${await sha256Hex(canonicalJson([app, seed]))}`;
+
+/** What a refusal names of its tables, with something to say. */
+const refusalTablesSchema = z.object({
+  table: z.string().optional(),
+  refused: z.array(z.object({ table: z.string() })).optional(),
+  lacking: z.array(z.object({ table: z.string() })).optional(),
+});
+
+/**
+ * The tables whose change `error`, a test store's refusal, names; all of
+ * `tables` when it names none.
+ */
+const refusedTables = (error: unknown, tables: readonly string[]): string[] => {
+  const details = refusalTablesSchema.safeParse(
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "details")
+      : undefined
+  );
+  const named = details.success
+    ? [
+        ...(details.data.table === undefined ? [] : [details.data.table]),
+        ...(details.data.refused ?? []).map(({ table }) => table),
+        ...(details.data.lacking ?? []).map(({ table }) => table),
+      ]
+    : [];
+  return [...new Set(named.length === 0 ? tables : named)];
+};
 
 /**
  * A build that was waited for and isn't there, nor why: the App was
@@ -174,6 +289,10 @@ export class AppPreview extends DurableObject<Env> {
    * line (`#revised`): never another write's, a failed one's never kept.
    */
   readonly #written = new Map<number, WrittenStages>();
+  /** Whether the stores named before one store per seed are being emptied. */
+  #emptyingOld = false;
+  /** The change of the test store under way, which the next waits for. */
+  #testStoreTurn: Promise<null> = Promise.resolve(null);
   /** The App this object previews: the name it was made by. */
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
@@ -387,18 +506,46 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * The seed the preview's test store is named by (draft-runs.ts), made on
-   * first use: the same until its test data is reset (`resetData`), then
-   * a new one, so no call ever finds a store emptied for good again.
+   * The seed the preview's test store is named by (`testStore`), and what
+   * it holds; made on first use, and then the stores named before this
+   * one store per seed (by their schema, too) are emptied and forgotten,
+   * their test data not carried.
    */
-  #seed(): string {
-    const kept = this.ctx.storage.kv.get<string>(seedKey);
+  #testStoreNow(): TestStoreState {
+    const { kv } = this.ctx.storage;
+    const kept = kv.get<TestStoreState>(testStoreKey);
     if (kept !== undefined) {
       return kept;
     }
-    const seed = crypto.randomUUID();
-    this.ctx.storage.kv.put(seedKey, seed);
-    return seed;
+    const made = { seed: crypto.randomUUID(), schema: null };
+    kv.put(testStoreKey, made);
+    kv.delete(oldSeedKey);
+    kv.put(oldStoresKey, kv.get<string[]>(storesKey) ?? []);
+    this.#emptyOld();
+    return made;
+  }
+
+  /**
+   * Empties the stores named before one store per seed (`#testStoreNow`),
+   * in the background, one run at a time: what a failure leaves is
+   * emptied by the next call's run, and stays named meanwhile, so erasure
+   * reaches it.
+   */
+  #emptyOld(): void {
+    const old = this.ctx.storage.kv.get<string[]>(oldStoresKey) ?? [];
+    if (old.length === 0 || this.#emptyingOld) {
+      return;
+    }
+    this.#emptyingOld = true;
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#emptyAfter(old);
+        } finally {
+          this.#emptyingOld = false;
+        }
+      })()
+    );
   }
 
   /**
@@ -407,7 +554,9 @@ export class AppPreview extends DurableObject<Env> {
    */
   async run(): Promise<{ draft: DraftState; seed: string }> {
     const draft = await this.draft();
-    return { draft, seed: this.#seed() };
+    const { seed } = this.#testStoreNow();
+    this.#emptyOld();
+    return { draft, seed };
   }
 
   /**
@@ -440,44 +589,239 @@ export class AppPreview extends DurableObject<Env> {
     return { base, changes: {}, definition: null, revision: draft.revision };
   }
 
-  /**
-   * Keeps that `storeId` is the preview's test store (draft-runs.ts), so
-   * a reset of its test data or the App's removal empties it at once,
-   * rather than a day after its last use. Only a run of the preview as it
-   * is now: one that read its seed before a reset never makes that store
-   * again (`app.preview_outdated`).
-   */
-  keepStore({ storeId, seed }: { storeId: string; seed: string }): void {
-    if (this.ctx.storage.kv.get<string>(seedKey) !== seed) {
-      throw appErrors.create("app.preview_outdated");
-    }
-    const stores = this.ctx.storage.kv.get<string[]>(storesKey) ?? [];
-    if (!stores.includes(storeId)) {
-      this.ctx.storage.kv.put(storesKey, [...stores, storeId]);
+  /** Runs `work` after every test-store change asked before it. */
+  async #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const before = this.#testStoreTurn;
+    const { promise, resolve } = Promise.withResolvers<null>();
+    this.#testStoreTurn = promise;
+    try {
+      await before;
+      return await work();
+    } finally {
+      resolve(null);
     }
   }
 
   /**
-   * Clears the preview's test data for everyone: a new seed, so the next
-   * call names a new, empty store, and every store it named emptied for
-   * good (`DataStore.emptyThrowaway`), a call under way on one refused.
-   * Core checks the caller builds the App, and audits it, first
+   * The ID of the preview's test store for a call that read `seed` and
+   * runs the draft at `revision`, of schema `schema` (draft-runs.ts
+   * `testSchemaOf`): one store per seed, kept so a reset or the App's
+   * removal empties it. One change at a time, a reset among them, so:
+   *
+   * - a call that read a seed since a builder reset the test data is
+   *   refused (`app.preview_outdated`): it never writes into the store
+   *   after; one that read it before a change emptied it goes on, on the
+   *   new store;
+   * - only the draft as it is now moves the store to another schema, by
+   *   the path a publish takes (app-schema.ts): its migrations from the
+   *   schema the store holds, then the schema applied, the records
+   *   carried as the App's own would be. A call of an earlier revision on
+   *   another schema is refused (`app.preview_outdated`), so an older
+   *   schema never comes back over a newer one;
+   * - a change the store refuses (one that needs a migration the draft
+   *   lacks, or whose migration fails) does what a reset does: a new seed,
+   *   an empty store on the draft's schema, every store before emptied
+   *   (a failure logged, what is left emptied by the next reset or the
+   *   App's removal), and which tables' change it was kept for the
+   *   builders (`testDataEmptied`) and the agent's next check.
+   */
+  async testStore({
+    seed,
+    revision,
+    schema,
+  }: {
+    seed: string;
+    revision: number;
+    schema: string;
+  }): Promise<string> {
+    return await this.#inTurn(async () => {
+      const now = this.#testStoreNow();
+      if (seed !== now.seed && seed !== now.replaces) {
+        throw appErrors.create("app.preview_outdated");
+      }
+      const storeId = await testStoreIdOf(this.#app, now.seed);
+      if (now.schema === schema && now.moving === undefined) {
+        return storeId;
+      }
+      const draft = await this.#shownOf(this.#stored(), false);
+      const drafted =
+        draft.revision === revision
+          ? await draftSchemaOf(this.env, this.#app, draft, this.#sealer)
+          : null;
+      if (
+        drafted === null ||
+        (await testSchemaOf(drafted.release, drafted.ids)) !== schema
+      ) {
+        throw appErrors.create("app.preview_outdated");
+      }
+      return await this.#bringTestStore(storeId, drafted, {
+        seed: now.seed,
+        schema,
+        revision,
+      });
+    });
+  }
+
+  /**
+   * Brings test store `storeId`, of `seed`, to the schema of `drafted`
+   * (`testStore`): none made for a schema without tables while there is
+   * none yet.
+   */
+  async #bringTestStore(
+    storeId: string,
+    { release, ids }: { release: Release; ids: SchemaIds },
+    {
+      seed,
+      schema,
+      revision,
+    }: TestStoreState & { schema: string; revision: number }
+  ): Promise<string> {
+    const { kv } = this.ctx.storage;
+    const tables = Object.keys(release.app.schema.tables);
+    if (tables.length === 0 && this.#testStoreNow().schema === null) {
+      kv.put(testStoreKey, { ...this.#testStoreNow(), seed, schema });
+      return storeId;
+    }
+    const change = {
+      manifest: manifestText(release.app.schema),
+      ids,
+      answers: release.app.answers ?? [],
+      actor: {
+        type: "app" as const,
+        appId: this.#app,
+        part: "server" as const,
+      },
+    };
+    const store = await this.#madeTestStore(storeId);
+    const before = this.#testStoreNow();
+    // Marked before the store is asked, cleared once it answered.
+    kv.put(testStoreKey, { ...before, seed, moving: schema });
+    try {
+      await requireMigrationsFrom(store, release);
+      const migration = await runMigrations(this.env, store, release, ids);
+      await store.applySchema({
+        ...change,
+        ...(migration === undefined ? {} : { migration }),
+      });
+      const { moving: _done, ...moved } = this.#testStoreNow();
+      kv.put(testStoreKey, { ...moved, seed, schema });
+      return storeId;
+    } catch (error) {
+      const code = isExpectedError(error) ? error.code : "";
+      // A record written as it moved: the next call moves it again.
+      if (code === "migration.busy") {
+        throw appErrors.create("app.preview_outdated");
+      }
+      // One the store made empty for this seed holds nothing to keep: its
+      // refusal is the draft's own, and no new seed is named for it.
+      if (!testStoreRefusals.has(code) || before.schema === null) {
+        throw error;
+      }
+      const emptied = refusedTables(error, tables);
+      const next = crypto.randomUUID();
+      kv.put(testStoreKey, { seed: next, schema: null, replaces: seed });
+      this.ctx.waitUntil(this.#emptyAfter(kv.get<string[]>(storesKey) ?? []));
+      const fresh = await testStoreIdOf(this.#app, next);
+      const made = await this.#madeTestStore(fresh);
+      await made.applySchema(change);
+      kv.put(testStoreKey, { seed: next, schema, replaces: seed });
+      kv.put(emptiedKey, { id: crypto.randomUUID(), tables: emptied });
+      this.#reports.report(revision, {
+        source: "server",
+        at: emptied.join(", "),
+        kind: "warning",
+        message: `The test data was emptied: the change to ${emptied.join(", ")} couldn't keep its records.`,
+      });
+      return fresh;
+    }
+  }
+
+  /**
+   * Test store `storeId`, named by the preview before it is first touched
+   * (so a reset or the App's removal empties it) and admitted as one
+   * (`DataStore.keepThrowaway`, which refuses a listed store and one
+   * emptied for good).
+   */
+  async #madeTestStore(storeId: string): Promise<OpenStore> {
+    const id = storeIdSchema.parse(storeId);
+    const { kv } = this.ctx.storage;
+    const stores = kv.get<string[]>(storesKey) ?? [];
+    if (!stores.includes(id)) {
+      kv.put(storesKey, [...stores, id]);
+    }
+    await keepThrowawayStore(this.env, id);
+    return throwawayStore(this.env, id);
+  }
+
+  /**
+   * That the preview's test data was emptied as the draft's data model
+   * changed, and of which tables (`testStore`): null since its last reset.
+   */
+  async testDataEmptied(): Promise<TestDataEmptied | null> {
+    const { kv } = this.ctx.storage;
+    const emptied = kv.get<TestDataEmptied>(emptiedKey);
+    if (emptied === undefined) {
+      return null;
+    }
+    // Test data added again since: nothing is empty any more.
+    const { seed } = this.#testStoreNow();
+    const id = storeIdSchema.parse(await testStoreIdOf(this.#app, seed));
+    const facts = await throwawayStore(this.env, id).tableFacts();
+    if (Object.values(facts).some(({ records }) => records > 0)) {
+      kv.delete(emptiedKey);
+      return null;
+    }
+    return emptied;
+  }
+
+  /**
+   * Clears the preview's test data for everyone, in turn with every
+   * change of its test store (`testStore`): a new seed, so the next call
+   * names a new, empty store, and every store it named emptied for good
+   * (`DataStore.emptyThrowaway`), a call under way on one refused. Core
+   * checks the caller builds the App, and audits it, first
    * (app-preview-rpc.ts).
    */
   async resetData(): Promise<void> {
-    this.ctx.storage.kv.put(seedKey, crypto.randomUUID());
-    await this.#emptyStores();
+    await this.#inTurn(async () => {
+      const { kv } = this.ctx.storage;
+      kv.put(testStoreKey, { seed: crypto.randomUUID(), schema: null });
+      kv.delete(emptiedKey);
+      await this.#emptyStores(kv.get<string[]>(storesKey) ?? []);
+    });
   }
 
-  /** Empties every test store the preview named, forgetting each once it is. */
-  async #emptyStores(): Promise<void> {
-    for (const storeId of this.ctx.storage.kv.get<string[]>(storesKey) ?? []) {
+  /**
+   * Empties `storeIds`, test stores the preview named, forgetting each
+   * once it is.
+   */
+  async #emptyStores(storeIds: readonly string[]): Promise<void> {
+    const { kv } = this.ctx.storage;
+    for (const storeId of storeIds) {
       // oxlint-disable-next-line no-await-in-loop -- one store at a time
       await emptyThrowawayStore(this.env, storeIdSchema.parse(storeId));
-      const left = (this.ctx.storage.kv.get<string[]>(storesKey) ?? []).filter(
-        (kept) => kept !== storeId
-      );
-      this.ctx.storage.kv.put(storesKey, left);
+      for (const key of [storesKey, oldStoresKey]) {
+        const left = (kv.get<string[]>(key) ?? []).filter(
+          (kept) => kept !== storeId
+        );
+        kv.put(key, left);
+      }
+    }
+  }
+
+  /**
+   * `#emptyStores` once the preview moved on from them (`testStore`): a
+   * failure is logged, and what is left stays named, for the next reset
+   * or the App's removal to empty.
+   */
+  async #emptyAfter(storeIds: readonly string[]): Promise<void> {
+    try {
+      await this.#emptyStores(storeIds);
+    } catch (error) {
+      log.warn("preview.test_stores_left", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
     }
   }
 
@@ -528,7 +872,11 @@ export class AppPreview extends DurableObject<Env> {
     });
     await deletePreviewModules(this.env, this.#app);
     this.#gate.erase();
-    await this.#emptyStores();
+    await this.#inTurn(async () => {
+      await this.#emptyStores(
+        this.ctx.storage.kv.get<string[]>(storesKey) ?? []
+      );
+    });
     await this.#seals.forget(this.env, this.#app);
     this.#reports.drop();
     for (const [key] of this.ctx.storage.kv.list()) {

@@ -51,6 +51,7 @@ export const rpcParamNames: ParamNames = {
     "resetData": ["app"],
     "started": ["app","start"],
     "tables": ["app"],
+    "testDataEmptied": ["app"],
     "update": ["app","revision","shown"],
   },
   "AppReleasesRpc": {

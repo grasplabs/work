@@ -89,6 +89,11 @@ import type {
   PreviewWidth,
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
+import {
+  TestDataEmptied,
+  useAskForTestData,
+  useTurnsEnded,
+} from "./test-data.tsx";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
@@ -113,8 +118,8 @@ const AppCode = lazy(async () => {
 // What the main area shows follows what only its builders see, on its
 // own: while there are changes only they see (or the team has no version
 // yet), their working version, the App as its draft has it, the compiled
-// pages of core's draft, shared by all its builders, on example data they
-// share; Data shows that example data, and Code the draft's files. With
+// pages of core's draft, shared by all its builders, on test data they
+// share; Data shows that test data, and Code the draft's files. With
 // nothing only they see, exactly what the team sees: the App's current
 // page, as the person, on its real data, as /apps/$app runs it; Data its
 // real records, Code that version's files. The bar's state says which:
@@ -421,41 +426,6 @@ const PreviewState = ({
 );
 
 /**
- * Above the preview, once a call of it was refused as its test data
- * doesn't fit the draft's data model: core applies the change to the
- * test data only once it is reset (core's sealed-previews.ts), in Data.
- * A band of its own across the canvas's top, as the tip and the
- * read-only bar stand, never over the App: over it, it covered the App's
- * own content.
- */
-const StaleTestData = ({ app }: { app: string }) => {
-  const { t } = useLingui();
-  return (
-    <Alert appearance="banner" style={styles.strip} variant="warning">
-      <AlertTitle>{t`The example data doesn't fit the change`}</AlertTitle>
-      <AlertDescription>
-        <Trans>
-          Reset the example data in Data to try the change. Your team&apos;s
-          records aren&apos;t touched.
-        </Trans>
-      </AlertDescription>
-      <AlertAction>
-        <Button size="xs" variant="outline" asChild>
-          <Link
-            params={{ app }}
-            replace
-            search={(held) => ({ project: held.project, view: "data" })}
-            to="/apps/$app"
-          >
-            {t`Open Data`}
-          </Link>
-        </Button>
-      </AlertAction>
-    </Alert>
-  );
-};
-
-/**
  * Grasp building or fixing the App with no version of it to show: Grasp's
  * cursors assembling an App in the preview's place (app-building/), and
  * one calm line, `step`. Only for work under way: a preview that merely
@@ -666,7 +636,7 @@ const MadeTip = ({ app }: { app: string }) => {
         setShown(false);
       }}
     >
-      <AlertTitle>{t`This is your new App, with example data.`}</AlertTitle>
+      <AlertTitle>{t`This is your new App.`}</AlertTitle>
       <AlertDescription>
         <Trans>
           Only you see it. Tell Grasp in the chat what to change, then share it
@@ -746,8 +716,8 @@ const PreviewArea = ({
 }) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
-  // The revision at which a call was refused as the test data doesn't fit.
-  const [staleAt, setStaleAt] = useState<number>();
+  // Each ended turn of the chat's agent may have refilled the test data.
+  const turnsEnded = useTurnsEnded(running);
   // Whether its frame failed to start, until it starts again: at the
   // draft's next write, or a newer one than its start began at, which the
   // frame starts afresh at once (page-frame.tsx).
@@ -784,8 +754,13 @@ const PreviewArea = ({
         a tip put over it then would push the page down under their
         pointer, a click meant for the page landing on the tip. */}
       {shown === undefined && ready ? <MadeTip app={app.id} /> : null}
-      {staleAt === revision && shown === undefined && ready ? (
-        <StaleTestData app={app.id} />
+      {shown === undefined && ready ? (
+        <TestDataEmptied
+          app={app.id}
+          reads={turnsEnded}
+          revision={revision}
+          style={styles.strip}
+        />
       ) : null}
       {/* Running unseen while Grasp sets it up, so it is there to fade
         in once its first version runs; and broken mid-turn, never the
@@ -814,9 +789,6 @@ const PreviewArea = ({
             onFrame("running", revision);
           }}
           onStatus={onStatus}
-          onTestDataStale={() => {
-            setStaleAt(revision);
-          }}
           shown={shown}
         />
       </FrameCover>
@@ -941,6 +913,10 @@ interface ModelDraft {
   onChanged: () => void;
   /** Told once the Data view reset the test data. */
   onTestDataReset: () => void;
+  /** Asks the App's chat to add test data: true once it was sent. */
+  onFillTestData: () => Promise<boolean>;
+  /** Why the App's chat can't be asked now (no AI provider), if so. */
+  fillUnavailable: string | undefined;
 }
 
 /**
@@ -1199,6 +1175,7 @@ const Building = ({
   section: AppSettingsSection | undefined;
   identity: Identity;
 }) => {
+  const testData = useAskForTestData();
   const { chatId, running, busy, built, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name
@@ -1280,6 +1257,8 @@ const Building = ({
           onTestDataReset: () => {
             setResets((before) => before + 1);
           },
+          onFillTestData: testData.onAsk,
+          fillUnavailable: testData.unavailable,
         }}
         identity={identity}
         preview={

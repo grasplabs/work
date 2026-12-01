@@ -2550,6 +2550,10 @@ msgstr "Add people by email address, or share a staff list."
 msgid "Add people, teams or projects"
 msgstr "Add people, teams or projects"
 
+#: src/apps/test-data.tsx
+msgid "Add realistic test data to the App, a few records for each table, so I can try it."
+msgstr "Add realistic test data to the App, a few records for each table, so I can try it."
+
 #: src/apps/indexes-view.tsx
 msgid "Add search"
 msgstr "Add search"
@@ -2557,6 +2561,10 @@ msgstr "Add search"
 #: src/chat/draft-card.tsx
 msgid "Add task"
 msgstr "Add task"
+
+#: src/apps/test-data.tsx
+msgid "Add test data"
+msgstr "Add test data"
 
 #: src/settings/interview-links.tsx
 msgid "Add the address of {name}"
@@ -5203,6 +5211,7 @@ msgstr "Connect again"
 msgid "Connect an AI provider"
 msgstr "Connect an AI provider"
 
+#: src/apps/test-data.tsx
 #: src/chat/composer.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Connect an AI provider to start asking"
@@ -8441,6 +8450,10 @@ msgstr "Grasp asks"
 #: src/agents/new-agent-start.tsx
 msgid "Grasp asks what it should do, one question at a time."
 msgstr "Grasp asks what it should do, one question at a time."
+
+#: src/apps/app-data.tsx
+msgid "Grasp can add a few records so you can try the App."
+msgstr "Grasp can add a few records so you can try the App."
 
 #: src/frame/page-states.tsx
 msgid "Grasp can be reached"
@@ -11906,10 +11919,6 @@ msgstr "No events match in the latest stretch of the log."
 msgid "No events match."
 msgstr "No events match."
 
-#: src/apps/app-data.tsx
-msgid "No example records"
-msgstr "No example records"
-
 #: src/frame/ui-words.tsx
 msgid "No favourites yet"
 msgstr "No favourites yet"
@@ -12107,6 +12116,10 @@ msgstr "No teams"
 #: src/settings/teams.tsx
 msgid "No teams yet."
 msgstr "No teams yet."
+
+#: src/apps/app-data.tsx
+msgid "No test data yet"
+msgstr "No test data yet"
 
 #: src/settings/time-zone-field.tsx
 msgid "No time zone by that name"
@@ -13392,10 +13405,6 @@ msgstr "Open as a page"
 #: src/workflows/workflow-rows.tsx
 msgid "Open Chat"
 msgstr "Open Chat"
-
-#: src/apps/app-workspace.tsx
-msgid "Open Data"
-msgstr "Open Data"
 
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
@@ -15237,14 +15246,6 @@ msgstr "Reset test data"
 #: src/apps/reset-test-data.tsx
 msgid "Reset test data?"
 msgstr "Reset test data?"
-
-#: src/apps/app-workspace.tsx
-msgid "Reset the example data in Data to try the change. Your team's records aren't touched."
-msgstr "Reset the example data in Data to try the change. Your team's records aren't touched."
-
-#: src/apps/app-data.tsx
-msgid "Reset the example data to fill it."
-msgstr "Reset the example data to fill it."
 
 #: src/workflows/kept-state.tsx
 msgid "Reset what it keeps"
@@ -17970,6 +17971,10 @@ msgstr "Terms"
 msgid "Test"
 msgstr "Test"
 
+#: src/apps/test-data.tsx
+msgid "Test data emptied"
+msgstr "Test data emptied"
+
 #: src/settings/ai-providers.tsx
 msgid "Test failed: {testFailure}"
 msgstr "Test failed: {testFailure}"
@@ -18423,6 +18428,10 @@ msgstr "The catalog of connectors couldn't be read, so this page shows only what
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 
+#: src/apps/test-data.tsx
+msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
+msgstr "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
+
 #: src/error-words.ts
 msgid "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish."
 msgstr "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish."
@@ -18605,10 +18614,6 @@ msgstr "The draft has errors. Ask Grasp in the chat to fix them."
 #: src/workflows/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "The events its contract admits"
-
-#: src/apps/app-workspace.tsx
-msgid "The example data doesn't fit the change"
-msgstr "The example data doesn't fit the change"
 
 #: src/onboarding/setup-steps.tsx
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
@@ -19717,8 +19722,8 @@ msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "This is usually an outage on their side; Grasp keeps retrying."
 
 #: src/apps/app-workspace.tsx
-msgid "This is your new App, with example data."
-msgstr "This is your new App, with example data."
+msgid "This is your new App."
+msgstr "This is your new App."
 
 #: src/error-words.ts
 msgid "This isn't one of the places chosen for this connection."

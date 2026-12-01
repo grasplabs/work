@@ -725,7 +725,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     person: async () => await Promise.resolve("ada"),
   };
   let problems = 0;
-  let stale = 0;
   // The revision the frame's reports are of, as its updates say.
   const reporting = { at: 1 };
   // SAFETY: a preview's calls, reports and live queries reach only these
@@ -741,9 +740,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
       problem: () => {
         problems += 1;
       },
-      testDataStale: () => {
-        stale += 1;
-      },
       followUpdates: () => {
         // The frame's receiver isn't handed over here.
       },
@@ -756,7 +752,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     relays,
     reporting,
     problems: () => problems,
-    stale: () => stale,
   };
 };
 
@@ -866,31 +861,6 @@ describe("a preview's frame as its draft changes", () => {
     });
     await refused.target.callFunction("{}");
     expect([failed.problems(), refused.problems()]).toStrictEqual([1, 0]);
-  });
-
-  it("says the test data doesn't fit once a call or a live query is refused for it, and not for any other refusal", async () => {
-    const misfit = previewOver({
-      result: { ok: false, error: { code: "migration.required" } },
-    });
-    await misfit.target.callFunction("{}");
-    const other = previewOver({
-      result: { ok: false, error: { code: "contract.invalid_output" } },
-    });
-    await other.target.callFunction("{}");
-    const watched = previewOver({ result: { ok: true } });
-    await watched.target.watchQuery(
-      "{}",
-      new RpcStub(async () => {
-        await Promise.resolve();
-      })
-    );
-    await watched.relays[0]?.({
-      revision: 1,
-      result: { ok: false, error: { code: "migration.required" } },
-    });
-    expect([misfit.stale(), other.stale(), watched.stale()]).toStrictEqual([
-      1, 0, 1,
-    ]);
   });
 
   it("hands the frame every data change of a live query across page writes, each numbered past the last it was handed", async () => {
