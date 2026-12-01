@@ -166,6 +166,8 @@ export type { FileChannel } from "./file-channel.ts";
 
 // How a declared name becomes a member of a client (`ctx.connections.<alias>.<action>`).
 export { memberName } from "../common/member-names.ts";
+// An action no connection may list, as its client would run it unasked.
+export { isImplicitAction } from "./permission-checks.ts";
 
 // The runner an App's isolates run its functions, migrations and
 // inspection with (runner.ts), and the channel a function's host answers

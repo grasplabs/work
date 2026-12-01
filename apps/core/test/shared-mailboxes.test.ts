@@ -112,7 +112,7 @@ const chatSorting = async (
         const tried = async (action, input) => { try { const { pending } = await env.connections.call("MAIL", action, input); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox.toUpperCase())} }),
-          move: await tried("users.messages.move.create", { mailbox: ${JSON.stringify(mailbox)}, message: "m-1", destinationId: "archive" }),
+          move: await tried("users.messages.move", { mailbox: ${JSON.stringify(mailbox)}, message: "m-1", destinationId: "archive" }),
         };
       };`
     ),
@@ -121,7 +121,7 @@ const chatSorting = async (
   await requestGranted(idp, admin, {
     subject: chat.agent,
     object: { type: "connection", connectionId },
-    actions: ["users.messages.list", "users.messages.move.create"],
+    actions: ["users.messages.list", "users.messages.move"],
     binding: "MAIL",
   });
   return async () => {

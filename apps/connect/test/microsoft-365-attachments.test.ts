@@ -81,12 +81,12 @@ const send = async (
   connection: Connection,
   files: readonly Attached[],
   key: string,
-  action = "users.sendMail.create"
+  action = "users.sendMail"
 ) =>
   await call(
     connection,
     action,
-    action === "users.sendMail.create" ? mail(files) : draft(files),
+    action === "users.sendMail" ? mail(files) : draft(files),
     {
       resource: invoices,
       idempotencyKey: key,
@@ -175,41 +175,31 @@ describe("a Microsoft 365 write that attaches files", () => {
       Call["input"],
       AttachmentBytes | undefined,
     ][] = [
-      ["users.sendMail.create", "no bytes", mail([file]), undefined],
-      ["users.sendMail.create", "empty bytes", mail([file]), {}],
+      ["users.sendMail", "no bytes", mail([file]), undefined],
+      ["users.sendMail", "empty bytes", mail([file]), {}],
+      ["users.sendMail", "an extra part", mail([file]), bytesOf([file, other])],
+      ["users.sendMail", "another content", mail([file]), wrongContent],
       [
-        "users.sendMail.create",
-        "an extra part",
-        mail([file]),
-        bytesOf([file, other]),
-      ],
-      ["users.sendMail.create", "another content", mail([file]), wrongContent],
-      [
-        "users.sendMail.create",
+        "users.sendMail",
         "another length",
         { ...mail([file]), attachments: [{ ...file.entry, size: 4 }] },
         bytesOf([file]),
       ],
       [
-        "users.sendMail.create",
+        "users.sendMail",
         "a path in a name",
         { ...mail([file]), attachments: [{ ...file.entry, name: "../a.txt" }] },
         bytesOf([file]),
       ],
       [
-        "users.sendMail.create",
+        "users.sendMail",
         "a run file's reference where its digest goes",
         { ...mail([]), attachments: [{ file: crypto.randomUUID() }] },
         bytesOf([file]),
       ],
+      ["users.sendMail", "too many files", mail(tooMany), bytesOf(tooMany)],
       [
-        "users.sendMail.create",
-        "too many files",
-        mail(tooMany),
-        bytesOf(tooMany),
-      ],
-      [
-        "users.sendMail.create",
+        "users.sendMail",
         "a file past the largest",
         {
           ...mail([file]),
@@ -220,14 +210,14 @@ describe("a Microsoft 365 write that attaches files", () => {
         bytesOf([file]),
       ],
       [
-        "users.sendMail.create",
+        "users.sendMail",
         "bytes with no files named",
         mail([]),
         bytesOf([file]),
       ],
       // Files for an action that takes none.
       [
-        "users.messages.createReply.create",
+        "users.messages.createReply",
         "files for a tool that takes none",
         {
           mailbox: invoices,
@@ -323,7 +313,7 @@ const hold = async (
     inChat(connection.person.userId),
     {
       connectionId: connection.id,
-      action: "users.sendMail.create",
+      action: "users.sendMail",
       input: mail(files),
       resource: invoices,
       idempotencyKey: key,

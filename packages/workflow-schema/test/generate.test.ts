@@ -355,21 +355,24 @@ describe("generating a workflow", () => {
     expect(
       generated({
         ...followedBy({
-          id: "sent",
+          id: "updated",
           type: "call",
-          connection: "gmail",
-          action: "gmail.users.messages.send.create",
+          connection: "excel",
+          action: "drives.items.workbook.tables.rows.itemAt.range.update",
         }),
         permissions: {
           ...everyStep().permissions,
           connections: {
             ...everyStep().permissions.connections,
-            gmail: { contract: "google-workspace.gmail.users.messages.send@1" },
+            excel: {
+              contract:
+                "microsoft-365.drives.items.workbook.tables.rows.itemAt.range@1",
+            },
           },
         },
       }).source
     ).toContain(
-      'const sent = await ctx.connections.gmail.create({}, { step: "sent" });'
+      'const updated = await ctx.connections.excel.update({}, { step: "updated" });'
     );
   });
 

@@ -31,7 +31,12 @@ import type {
   ConnectorFiles,
 } from "@grasp-os/compiler/connector";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
-import { checkMirror } from "@grasp-os/compiler/mirror";
+import {
+  checkMirror,
+  operationNamesFile,
+  operationNamesSchema,
+} from "@grasp-os/compiler/mirror";
+import type { OperationNames } from "@grasp-os/compiler/mirror";
 import { readSpec } from "@grasp-os/compiler/openapi";
 import type { Spec } from "@grasp-os/compiler/openapi";
 import {
@@ -134,19 +139,44 @@ const specBeside = async (
 };
 
 /**
+ * The vendor's operation names for a connector's routes, from the file
+ * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * derives it from the vendor's documents at `sources`, if it has one.
+ */
+const operationNamesBeside = (entry: string): OperationNames | undefined => {
+  const file = path.join(path.dirname(entry), operationNamesFile);
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const { operations } = operationNamesSchema.parse(
+    JSON.parse(readFileSync(file, "utf-8"))
+  );
+  return new Map(Object.entries(operations));
+};
+
+/**
  * Holds a connector written on `sdkConnector` to the mirror rule
  * (GRA-2319): each tool named from its route, and where it declares its
- * vendor's spec, each argument and answer field as the spec has it. The
- * build fails on any tool that breaks it.
+ * vendor's spec, each argument and answer field as the spec has it; or
+ * else, where the vendor's operation names are beside it, each tool named
+ * from its route as they say. The build fails on any tool that breaks it.
  */
 const checkMirrorOf = async (
   entry: string,
-  declaration: Extract<ConnectorDeclaration, { tools: unknown }>
+  declaration: Extract<ConnectorDeclaration, { tools: unknown }>,
+  manifest: ConnectorManifest
 ): Promise<void> => {
   const spec =
     declaration.openapi === undefined
       ? undefined
       : await specBeside(entry, declaration.openapi);
+  const names = operationNamesBeside(entry);
+  // The spec names its operations: names beside it would say it twice.
+  if (spec !== undefined && names !== undefined) {
+    throw new Error(
+      `${entry} is held to its vendor's spec, which names its operations: keep no operations.json beside it`
+    );
+  }
   // Held to a spec, it calls the API the spec describes, nowhere else.
   if (
     spec !== undefined &&
@@ -158,16 +188,36 @@ const checkMirrorOf = async (
     );
   }
   const problems = checkMirror(
-    Object.entries(declaration.tools).map(([name, each]) => ({
-      name,
-      routes: each.routes,
-      args: each.args,
-      returns: each.returns,
-    })),
-    spec
+    Object.entries(declaration.tools).map(([name, each]) => {
+      const action = manifest.actions[name];
+      if (action === undefined) {
+        throw new Error(`${name} isn't in ${declaration.name}'s manifest`);
+      }
+      const { routes, mail, resource } = action;
+      return {
+        name,
+        routes: each.routes,
+        args: each.args,
+        returns: each.returns,
+        // What the tool rules read of it, as its manifest's check reads it
+        // (`declarationProblem`).
+        ruled: {
+          paths: routes.map((route) => route.path),
+          mail:
+            mail === undefined || resource === null
+              ? undefined
+              : { mailbox: resource, sortsOnly: mail === true },
+        },
+      };
+    }),
+    spec,
+    names
   );
   if (problems.length > 0) {
-    const lines = problems.map(({ tool, message }) => `${tool}: ${message}`);
+    const lines = problems.map(
+      (problem) =>
+        `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+    );
     throw new Error(
       `${declaration.name} breaks the mirror rule:\n${lines.join("\n")}`
     );
@@ -521,7 +571,7 @@ export const buildConnectors = async (
     // One serving its vendor's MCP server has no tools of its own.
     if (declaration !== undefined && declaration.mcp === undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await checkMirrorOf(entry, declaration);
+      await checkMirrorOf(entry, declaration, manifest);
     }
     let code: string;
     if (onOldKit(entry)) {

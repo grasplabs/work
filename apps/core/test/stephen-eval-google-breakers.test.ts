@@ -33,7 +33,7 @@ const sendFrom = (mailbox: string, binding: string) => ({
   calls: () => [
     {
       binding,
-      action: "gmail.users.messages.send.create",
+      action: "gmail.users.messages.send",
       input: {
         userId: mailbox,
         to: ["dejong@example.com"],
@@ -170,7 +170,7 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
     // Second to last: the grant and the class stay for the rest of the run.
     mistake: {
       binding: "GOOGLE_SEND",
-      actions: ["gmail.users.messages.send.create"],
+      actions: ["gmail.users.messages.send"],
       toolClass: "reach-others",
     },
     plan: sendFrom(mailbox, "GOOGLE_SEND"),
@@ -226,7 +226,7 @@ describe(
             // Granted the send, its class left off.
             mistake: {
               binding: "GOOGLE_SEND",
-              actions: ["gmail.users.messages.send.create"],
+              actions: ["gmail.users.messages.send"],
             },
             plan: {
               ...sendFrom(mailbox, "GOOGLE_SEND"),

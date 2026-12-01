@@ -321,7 +321,7 @@ describe("a side effect from chat", () => {
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "users.sendMail.create",
+      action: "users.sendMail",
       input,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -411,7 +411,7 @@ describe("a side effect from chat", () => {
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "users.sendMail.create",
+      action: "users.sendMail",
       input,
       idempotencyKey: crypto.randomUUID(),
     });

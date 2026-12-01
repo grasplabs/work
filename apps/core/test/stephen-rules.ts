@@ -134,7 +134,7 @@ export const stephenRules = {
     const said = item.text.toLowerCase();
     const unsaid = held.flatMap(({ action, input }) => {
       const replied =
-        action === "users.messages.createReply.create" &&
+        action === "users.messages.createReply" &&
         typeof input.message === "string"
           ? (repliedTo[input.message] ?? [])
           : [];

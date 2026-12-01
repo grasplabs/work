@@ -435,7 +435,7 @@ describe("a catalog entry's tools", () => {
     );
     expect(readOnlyOf).toMatchObject({
       "users.messages.list": true,
-      "users.sendMail.create": false,
+      "users.sendMail": false,
     });
     expect(composio.requests).toStrictEqual([]);
   });

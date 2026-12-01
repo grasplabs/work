@@ -538,7 +538,7 @@ export const mailTools = {
       };
     },
   }),
-  "users.sendMail.create": tool({
+  "users.sendMail": tool({
     description:
       "Sends a message from a mailbox (the person's own, or a shared one they may send as), keeping a copy in its Sent Items. The body is text unless its contentType is html.",
     readOnly: false,

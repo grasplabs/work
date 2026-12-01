@@ -300,7 +300,7 @@ describe("the Microsoft 365 connector's answers", () => {
       await outcome(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           {
             mailbox: own,
             message: messageId(own, 1),
@@ -339,7 +339,7 @@ describe("the Microsoft 365 connector's answers", () => {
       await outcome(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           {
             mailbox: own,
             message: messageId(own, 1),
@@ -417,7 +417,7 @@ describe("the Microsoft 365 connector's writes whose outcome can't be confirmed"
     const connection = await connected();
     const send = async () =>
       await outcome(
-        call(connection, "users.sendMail.create", sent, {
+        call(connection, "users.sendMail", sent, {
           resource: invoices,
           idempotencyKey: "run-9:send-receipt",
         })
@@ -542,7 +542,7 @@ describe("a held Microsoft 365 write", () => {
     };
     expect({
       email: await held(
-        "users.sendMail.create",
+        "users.sendMail",
         {
           mailbox: person.email,
           message: {

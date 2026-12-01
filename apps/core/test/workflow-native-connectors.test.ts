@@ -413,8 +413,8 @@ describe("a workflow binding a native connector's operation", () => {
     const { admin, read, connectionId } = await nativeContract();
     const send = await servedAction(
       connectionId,
-      "users.sendMail.create",
-      "microsoft-365.users.sendMail@1"
+      "users.sendMail",
+      "microsoft-365.users@1"
     );
     // A vendor's MCP server lists a reviewed read whose schema carries a
     // catastrophic pattern. Connect serves no vendor schema with a pattern,
@@ -488,7 +488,7 @@ describe("a workflow binding a native connector's operation", () => {
         },
       }),
       // A native action's schemas under another operation's name.
-      otherName: await publish({ "users.sendMail.create": exact }),
+      otherName: await publish({ "users.sendMail": exact }),
       // Half of an operation: its output a descriptor.
       half: await publish({
         "users.messages.attachments.get": {
@@ -505,7 +505,7 @@ describe("a workflow binding a native connector's operation", () => {
       // A write published as a read, which would leave it out of the
       // writes a version's review says a model may steer.
       writeAsRead: await publish({
-        "users.sendMail.create": {
+        "users.sendMail": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           readOnly: true,
@@ -515,14 +515,14 @@ describe("a workflow binding a native connector's operation", () => {
       // A write that attaches files says so, as its connector declares it
       // (GRA-887), and no other does.
       write: await publish({
-        "users.sendMail.create": {
+        "users.sendMail": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           takesFiles: true,
         },
       }),
       writeFilesUndeclared: await publish({
-        "users.sendMail.create": {
+        "users.sendMail": {
           input: enveloped(send.input),
           output: enveloped(send.output),
         },
@@ -531,7 +531,7 @@ describe("a workflow binding a native connector's operation", () => {
         "users.messages.attachments.get": { ...exact, takesFiles: true },
       }),
       descriptorTakesFiles: await publish({
-        "users.sendMail.create": {
+        "users.sendMail": {
           input: descriptor,
           output: descriptor,
           takesFiles: true,
@@ -542,7 +542,7 @@ describe("a workflow binding a native connector's operation", () => {
         "users.messages.attachments.get": { ...exact, answersFile: undefined },
       }),
       writeAnswersFile: await publish({
-        "users.sendMail.create": {
+        "users.sendMail": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           answersFile: true,

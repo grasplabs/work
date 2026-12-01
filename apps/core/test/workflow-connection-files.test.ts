@@ -189,7 +189,7 @@ const steps = [
     id: "sent",
     type: "call",
     connection: "mail",
-    action: "users.sendMail.create",
+    action: "users.sendMail",
     args: {
       mailbox: { $expr: "args.mailbox" },
       message: {
@@ -320,8 +320,8 @@ const mailContracts = async (
   mail: await nativeContract(
     admin,
     connectionId,
-    "microsoft-365.users.sendMail@1",
-    "users.sendMail.create",
+    "microsoft-365.users@1",
+    "users.sendMail",
     { takesFiles: true }
   ),
 });
@@ -413,7 +413,7 @@ const filingWorkflow = async () => {
     "users.messages.attachments.get",
     "microsoft-365.users.messages.attachments@1"
   );
-  await bind("mail", "users.sendMail.create", "microsoft-365.users.sendMail@1");
+  await bind("mail", "users.sendMail", "microsoft-365.users@1");
   await approveWorkflowBinding(env, admin, workflow.id, {
     alias: "runFiles",
     target: { kind: "files" },

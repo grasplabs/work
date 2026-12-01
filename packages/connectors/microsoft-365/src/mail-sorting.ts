@@ -253,7 +253,7 @@ const requireOwnMailbox = async (
 
 /** A mailbox's mail, sorted, by name, named from their routes. */
 export const mailSortingTools = {
-  "users.messages.move.create": tool({
+  "users.messages.move": tool({
     description:
       "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), only to one under the mailbox's mail folders that keeps it: never to Deleted Items, Junk Email or a folder in them, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
     readOnly: false,

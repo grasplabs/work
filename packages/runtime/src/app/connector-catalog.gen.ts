@@ -50,18 +50,6 @@ export interface ConnectorCatalog {
       readonly output: { content: string; contentType: string | null; encoding: "text" | "base64"; id: string; messageId: string; name: string; partId: string; size: number };
     };
   };
-  readonly "google-workspace.gmail.users.messages.modify@1": {
-    readonly create: {
-      readonly input: { addLabelIds?: Array<string>; id: string; removeLabelIds?: Array<string>; userId: string };
-      readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
-    };
-  };
-  readonly "google-workspace.gmail.users.messages.send@1": {
-    readonly create: {
-      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; replyTo?: Array<string>; subject: string; to: Array<string>; userId: string };
-      readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
-    };
-  };
   readonly "google-workspace.gmail.users.messages@1": {
     readonly get: {
       readonly input: { bodyType?: "text" | "html"; id: string; userId: string };
@@ -70,6 +58,14 @@ export interface ConnectorCatalog {
     readonly list: {
       readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string; userId: string };
       readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
+    };
+    readonly modify: {
+      readonly input: { addLabelIds?: Array<string>; id: string; removeLabelIds?: Array<string>; userId: string };
+      readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
+    };
+    readonly send: {
+      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; replyTo?: Array<string>; subject: string; to: Array<string>; userId: string };
+      readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
     };
   };
   readonly "google-workspace.spreadsheets@1": {
@@ -270,21 +266,13 @@ export interface ConnectorCatalog {
       readonly output: { content: string; contentType: string | null; encoding: "text" | "base64"; id: string; name: string | null; size: number };
     };
   };
-  readonly "microsoft-365.users.messages.createReply@1": {
-    readonly create: {
-      readonly input: { ccRecipients?: Array<{ emailAddress: { address: string } }>; comment: string; mailbox: string; message: string; replyAll?: boolean; subject: string; toRecipients: Array<{ emailAddress: { address: string } }> };
-      readonly output: { conversationId?: string | null; id: string; webLink?: string | null };
-    };
-  };
-  readonly "microsoft-365.users.messages.move@1": {
-    readonly create: {
-      readonly input: { destinationId: string; folderName?: string; from?: string; mailbox: string; message: string; subject?: string };
-      readonly output: { id: string; parentFolderId?: string | null };
-    };
-  };
   readonly "microsoft-365.users.messages@1": {
     readonly create: {
       readonly input: { attachments?: Array<{ file: string }>; bccRecipients?: Array<{ emailAddress: { address: string } }>; body: { content: string; contentType?: "text" | "html" }; ccRecipients?: Array<{ emailAddress: { address: string } }>; mailbox: string; replyTo?: Array<{ emailAddress: { address: string } }>; subject: string; toRecipients: Array<{ emailAddress: { address: string } }> };
+      readonly output: { conversationId?: string | null; id: string; webLink?: string | null };
+    };
+    readonly createReply: {
+      readonly input: { ccRecipients?: Array<{ emailAddress: { address: string } }>; comment: string; mailbox: string; message: string; replyAll?: boolean; subject: string; toRecipients: Array<{ emailAddress: { address: string } }> };
       readonly output: { conversationId?: string | null; id: string; webLink?: string | null };
     };
     readonly get: {
@@ -295,13 +283,17 @@ export interface ConnectorCatalog {
       readonly input: { conversationId?: string; flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; isRead?: boolean; mailbox: string; next?: string; receivedDateTime?: string; search?: string; top?: number };
       readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; uniqueBody?: { content: string; contentType: string } | null; webLink?: string | null }>; next: string | null };
     };
+    readonly move: {
+      readonly input: { destinationId: string; folderName?: string; from?: string; mailbox: string; message: string; subject?: string };
+      readonly output: { id: string; parentFolderId?: string | null };
+    };
     readonly update: {
       readonly input: { categories?: Array<string>; flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; from: string; mailbox: string; message: string; subject: string };
       readonly output: { categories?: Array<string> | null; flag?: { flagStatus?: string | null } | null; id: string };
     };
   };
-  readonly "microsoft-365.users.sendMail@1": {
-    readonly create: {
+  readonly "microsoft-365.users@1": {
+    readonly sendMail: {
       readonly input: { attachments?: Array<{ file: string }>; mailbox: string; message: { bccRecipients?: Array<{ emailAddress: { address: string } }>; body: { content: string; contentType?: "text" | "html" }; ccRecipients?: Array<{ emailAddress: { address: string } }>; replyTo?: Array<{ emailAddress: { address: string } }>; subject: string; toRecipients: Array<{ emailAddress: { address: string } }> } };
       readonly output: Record<never, never>;
     };

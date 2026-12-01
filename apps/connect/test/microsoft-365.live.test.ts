@@ -137,7 +137,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
         outcome(
           run(
             id,
-            "users.messages.move.create",
+            "users.messages.move",
             { mailbox, message: String(draft.id), destinationId: foreign },
             mailbox,
             `${key}:move-away`
@@ -180,7 +180,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
             await toolError(
               run(
                 id,
-                "users.messages.move.create",
+                "users.messages.move",
                 { mailbox, message: String(draft.id), destinationId },
                 mailbox,
                 `${key}:move-deleting-${at}`
@@ -201,7 +201,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
       await expect(
         run(
           id,
-          "users.messages.move.create",
+          "users.messages.move",
           { mailbox, message: String(draft.id), destinationId: "archive" },
           mailbox,
           `${key}:move`

@@ -1,4 +1,10 @@
-import { httpMethods } from "@grasp-os/runtime/connector";
+import {
+  httpMethods,
+  isNeverTool,
+  ruledDeclaration,
+} from "@grasp-os/runtime/connector";
+import type { DeclaredMail } from "@grasp-os/runtime/connector";
+import { isImplicitAction } from "@grasp-os/runtime/host";
 
 // How a connector's tool is named: from its route, never by choice (the
 // mirror rule, GRA-2319). A tool is one route of the vendor's API, and its
@@ -16,6 +22,22 @@ import { httpMethods } from "@grasp-os/runtime/connector";
 //   for GET on an item, `create` for POST on a collection, `update` for
 //   PATCH or PUT on an item. No route is a DELETE. A route ends on an item
 //   when its last segment is a parameter.
+// - Where the vendor's spec names the operation by the route's last
+//   literal, that literal is no collection but the operation: it is the
+//   action, and the literals before it are the family. Its operation name
+//   is the literal, or ends in it after a dot. Google names
+//   `/gmail/v1/users/{userId}/messages/send` `gmail.users.messages.send`
+//   and Graph names `/users/{id}/sendMail` `users.user.sendMail`, so they
+//   are `gmail.users.messages.send` and `users.sendMail`. Without a spec, a
+//   POST there can't be told from a create (`POST /deals/{id}/followers`),
+//   and is one. Only the literal names the tool, never the rest of the
+//   vendor's name, which no rule reads alike across vendors. It names only
+//   a route the rest of the rule gives a standard action (a POST, or a GET
+//   answering a page), never with a standard action's name or a member an
+//   App can't list (`then`), and only where the tool rules class the tool
+//   no lower by it than by its standard name: a vendor that names a
+//   create by its collection (`chat.channels.messages` for
+//   `POST /channels/{id}/messages`) leaves it `channels.messages.create`.
 // - Any other route takes the vendor's operation name as its action. So do
 //   two operations that would otherwise take the same name (PATCH and PUT
 //   on one item), which only a spec can say.
@@ -154,6 +176,70 @@ export const readRoute = (route: string): DeclaredRoute | undefined => {
   };
 };
 
+/**
+ * The route a tool is named from, of the `routes` it declares: its one
+ * write, if it has one, else the read it declares first. Undefined where
+ * it declares no route that can be read.
+ */
+export const primaryRoute = (routes: readonly string[]): string | undefined => {
+  const readable = routes.filter((route) => readRoute(route) !== undefined);
+  const write = readable.find((route) => {
+    const method = readRoute(route)?.method;
+    return method !== "GET" && method !== "HEAD";
+  });
+  return write ?? readable[0];
+};
+
+/**
+ * What the tool rules read of a tool besides its name and input
+ * (`ruledDeclaration`): its routes' paths as it sends them, and its mail.
+ */
+export interface RuledShape {
+  readonly paths: readonly string[];
+  readonly mail?: DeclaredMail;
+}
+
+/** The vendor's name for a route's operation, and its tool's `ruled` shape. */
+export interface VendorOperation {
+  readonly operation: string;
+  readonly ruled: RuledShape;
+}
+
+/** An input with no properties: the rules then read a name by itself. */
+const noInput = { type: "object" };
+
+/**
+ * Whether the tool rules class a tool sending `method` named `named` no
+ * lower than one named `plain` (`ruledDeclaration` from the least a tool
+ * may claim, as `ruled`): never run where that one is, and no stricter in
+ * what it changes or whom it reaches.
+ *
+ * They read no input, so a tool's name never depends on its fields, which
+ * a tool held to its vendor's spec may narrow. They read its mail, as a
+ * mail tool that only sorts its mailbox writes no conversation, whatever
+ * its name's words: `users.messages.move` is named so only as such a tool.
+ * So a change to a tool's mail can change its name, which the mirror
+ * check then refuses until the tool is renamed.
+ */
+const classedNoLower = (
+  named: string,
+  plain: string,
+  method: HttpMethod,
+  { paths, mail }: RuledShape
+): boolean => {
+  const least = {
+    readOnly: method === "GET" || method === "HEAD",
+    reach: "own" as const,
+  };
+  const byNamed = ruledDeclaration(named, noInput, least, paths, mail);
+  const byPlain = ruledDeclaration(plain, noInput, least, paths, mail);
+  return (
+    (!isNeverTool(plain) || isNeverTool(named)) &&
+    (byPlain.readOnly || !byNamed.readOnly) &&
+    (byPlain.reach !== "others" || byNamed.reach === "others")
+  );
+};
+
 /** What a route's name is made from, or why no name follows from it. */
 export type RouteName =
   | {
@@ -165,9 +251,16 @@ export type RouteName =
 
 /**
  * The family and the standard action of a route. `pages` says whether the
- * route answers a page, which makes GET on a collection `list`.
+ * route answers a page, which makes GET on a collection `list`. `vendor`
+ * is the vendor's name for its operation, where its spec gives one: the
+ * route's last literal is its action where that names it, as the rule
+ * above has it.
  */
-export const routeName = (route: Route, pages: boolean): RouteName => {
+export const routeName = (
+  route: Route,
+  pages: boolean,
+  vendor?: VendorOperation
+): RouteName => {
   const family = route.segments.flatMap((segment) =>
     segment.kind === "literal" && !isVersion(segment.text) ? [segment.text] : []
   );
@@ -181,17 +274,39 @@ export const routeName = (route: Route, pages: boolean): RouteName => {
       problem: `The segment ${JSON.stringify(unnamed)} of ${route.path} can't be part of a tool's name.`,
     };
   }
-  const item = rest.at(-1)?.kind === "parameter";
+  const last = rest.at(-1);
   const { method } = route;
   let action: string | undefined;
-  if (item) {
+  if (last?.kind === "parameter") {
     action = itemActions[method];
   } else if (method === "GET" && pages) {
     action = "list";
   } else if (method === "POST") {
     action = "create";
   }
-  return { family: family.join("."), action };
+  const plain = { family: family.join("."), action };
+  const literal = last?.kind === "literal" ? last.text : undefined;
+  if (
+    vendor === undefined ||
+    action === undefined ||
+    literal === undefined ||
+    isVersion(literal) ||
+    family.length < 2 ||
+    standardActions.has(literal) ||
+    isImplicitAction(literal) ||
+    (vendor.operation !== literal && !vendor.operation.endsWith(`.${literal}`))
+  ) {
+    return plain;
+  }
+  const named = { family: family.slice(0, -1).join("."), action: literal };
+  return classedNoLower(
+    `${named.family}.${literal}`,
+    `${plain.family}.${action}`,
+    method,
+    vendor.ruled
+  )
+    ? named
+    : plain;
 };
 
 /** A tool's name from its family and action, or undefined if too long. */

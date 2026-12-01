@@ -27,8 +27,8 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
       server: "microsoft-365",
     });
     const searched = await toolsOf(native);
-    const send = searched.find(({ name }) => name === "users.sendMail.create");
-    const [full] = await toolsOf(native, ["users.sendMail.create"]);
+    const send = searched.find(({ name }) => name === "users.sendMail");
+    const [full] = await toolsOf(native, ["users.sendMail"]);
 
     expect({
       searched: {
@@ -46,7 +46,7 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
     }).toStrictEqual({
       searched: { described: true, smaller: true, output: null },
       full: {
-        name: "users.sendMail.create",
+        name: "users.sendMail",
         description: true,
         output: "served",
       },

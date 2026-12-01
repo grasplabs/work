@@ -395,7 +395,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "gmail.users.labels.list": tool({
     description:
-      "Lists a mailbox's labels, system ones (INBOX, UNREAD) and its own, with the IDs gmail.users.messages.list and gmail.users.messages.modify.create take.",
+      "Lists a mailbox's labels, system ones (INBOX, UNREAD) and its own, with the IDs gmail.users.messages.list and gmail.users.messages.modify take.",
     args: { userId: userIdArg },
     returns: page(
       v.object({
@@ -430,7 +430,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       return { items: listed.labels ?? [], next: null };
     },
   }),
-  "gmail.users.messages.modify.create": tool({
+  "gmail.users.messages.modify": tool({
     description:
       "Adds labels to a message of a mailbox and removes others: to label it, mark it read (remove UNREAD) or move it (add a label, remove INBOX to archive). Adding SPAM or TRASH is refused.",
     args: {
@@ -486,7 +486,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       });
     },
   }),
-  "gmail.users.messages.send.create": tool({
+  "gmail.users.messages.send": tool({
     description:
       "Sends a message from a mailbox, keeping a copy in its Sent label.",
     args: outgoingArgs,

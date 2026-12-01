@@ -75,11 +75,11 @@ const schema = defineSchema({
 });
 
 const mail = permission.connection("mail", {
-  contract: "microsoft-365.users.sendMail@1",
-  actions: ["create"],
+  contract: "microsoft-365.users@1",
+  actions: ["sendMail"],
 });
 
-/** A mail to `to`, as the contract's `create` takes it. */
+/** A mail to `to`, as the contract's `sendMail` takes it. */
 const mailTo = (to: string) => ({
   mailbox: "team@acme.test",
   message: {
@@ -227,7 +227,7 @@ const sendMail = action({
   args: { to: v.string().email() },
   returns: v.object({}),
   handler: async (ctx, args) =>
-    await ctx.connections.mail.create(mailTo(args.to)),
+    await ctx.connections.mail.sendMail(mailTo(args.to)),
 });
 
 const summarize = action({
@@ -297,7 +297,7 @@ const sendMany = action({
   handler: async (ctx, args) => {
     for (let index = 0; index < args.count; index += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one request after the other
-      await ctx.connections.mail.create(mailTo("ada@acme.test"));
+      await ctx.connections.mail.sendMail(mailTo("ada@acme.test"));
     }
     return args.count;
   },
@@ -308,7 +308,7 @@ const sendMailToo = action({
   args: { to: v.string().email() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await ctx.connections.mail.create(mailTo(args.to));
+    await ctx.connections.mail.sendMail(mailTo(args.to));
     return null;
   },
 });
@@ -479,7 +479,7 @@ const sendsWhileStreaming = action({
   stream: v.object({ done: v.number() }),
   handler: async (ctx, args) => {
     await ctx.emit({ done: 0 });
-    await ctx.connections.mail.create(mailTo(args.to));
+    await ctx.connections.mail.sendMail(mailTo(args.to));
     return null;
   },
 });
@@ -491,7 +491,7 @@ const sendsAndLeaves = action({
   stream: v.object({ done: v.number() }),
   handler: async (ctx, args) => {
     await ctx.emit({ done: 0 });
-    void ctx.connections.mail.create(mailTo(args.to));
+    void ctx.connections.mail.sendMail(mailTo(args.to));
     return null;
   },
 });
@@ -528,7 +528,7 @@ const savesThenSends = action({
   returns: v.null(),
   handler: async (ctx, args) => {
     await ctx.runMutation(create, { title: args.title });
-    await ctx.connections.mail.create(mailTo(args.to));
+    await ctx.connections.mail.sendMail(mailTo(args.to));
     return null;
   },
 });
@@ -1058,7 +1058,7 @@ describe("an action's channel", () => {
       unbound: await attempt(
         async (channel) =>
           await channel.permission("mail", "call", [
-            "create",
+            "sendMail",
             mailTo("a@acme.test"),
           ])
       ),
@@ -1083,7 +1083,7 @@ describe("resources", () => {
     bindingsOf({
       mail: bound(
         "connections",
-        "microsoft-365.users.sendMail@1",
+        "microsoft-365.users@1",
         async (_method, args, context) => await answer(args, context)
       ),
     });
@@ -1117,7 +1117,7 @@ describe("resources", () => {
     }).toStrictEqual({
       results: Array.from({ length: 3 }, () => ({})),
       requests: Array.from({ length: 3 }, () => [
-        "create",
+        "sendMail",
         mailTo("ada@acme.test"),
       ]),
       sameKey: true,
@@ -1190,11 +1190,7 @@ describe("resources", () => {
       none: await send(),
       otherContract: await send(
         bindingsOf({
-          mail: bound(
-            "connections",
-            "microsoft-365.users.sendMail@2",
-            messageSent
-          ),
+          mail: bound("connections", "microsoft-365.users@2", messageSent),
         })
       ),
       otherKind: await send(
@@ -1417,7 +1413,7 @@ const cancellable = () => {
 describe("what an action's invocation keeps", () => {
   /** Mail refused for a busy model budget, before anything was sent. */
   const busy = bindingsOf({
-    mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+    mail: bound("connections", "microsoft-365.users@1", async () => {
       await Promise.resolve();
       throw functionErrors.create("permission.budget_busy");
     }),
@@ -1574,7 +1570,7 @@ describe("cancelling a streaming action", () => {
     let sent = 0;
     const mailBound = bound(
       "connections",
-      "microsoft-365.users.sendMail@1",
+      "microsoft-365.users@1",
       async () => {
         sent += 1;
         return await Promise.resolve({});
@@ -1603,7 +1599,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let sent = 0;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+      mail: bound("connections", "microsoft-365.users@1", async () => {
         sent += 1;
         cancel();
         await scheduler.wait(50);
@@ -1628,7 +1624,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let sent = 0;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+      mail: bound("connections", "microsoft-365.users@1", async () => {
         sent += 1;
         cancel();
         await scheduler.wait(100);
@@ -1654,7 +1650,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+      mail: bound("connections", "microsoft-365.users@1", async () => {
         cancel();
         await scheduler.wait(300);
         settled = true;
@@ -1709,7 +1705,7 @@ describe("cancelling a streaming action", () => {
     const fixture = await notes();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+      mail: bound("connections", "microsoft-365.users@1", async () => {
         await scheduler.wait(800);
         settled = true;
         return {};
@@ -1734,7 +1730,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", async () => {
+      mail: bound("connections", "microsoft-365.users@1", async () => {
         cancel();
         await scheduler.wait(5000);
         settled = true;
@@ -1804,7 +1800,7 @@ describe("one call's budget", () => {
   it("bounds the resource requests one call makes", async () => {
     const fixture = await notes();
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", messageSent),
+      mail: bound("connections", "microsoft-365.users@1", messageSent),
     });
     const send = async (requests: number) =>
       codeOf(
@@ -1837,7 +1833,7 @@ describe("derived keys", () => {
         resources: bindingsOf({
           mail: bound(
             "connections",
-            "microsoft-365.users.sendMail@1",
+            "microsoft-365.users@1",
             async (_method, _args, context) => {
               seen.push(context.idempotencyKey);
               return await Promise.resolve({});
@@ -2019,7 +2015,7 @@ describe("failures across the host's boundary", () => {
             resources: bindingsOf({
               mail: bound(
                 "connections",
-                "microsoft-365.users.sendMail@1",
+                "microsoft-365.users@1",
                 async () => await Promise.reject(failure)
               ),
             }),
@@ -2224,7 +2220,7 @@ describe("evidence of a refused use", () => {
   it("is kept once per call, for the first use refused, before App code hears of it, naming only what the manifest has", async () => {
     const fixture = await notes();
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users.sendMail@1", messageSent),
+      mail: bound("connections", "microsoft-365.users@1", messageSent),
     });
     /** What a call of sendMail kept, its code asking `asks` and swallowing each refusal. */
     const kept = async (
@@ -2358,7 +2354,7 @@ describe("evidence of a refused use", () => {
         run: misusing(
           "notes.create",
           async (channel) =>
-            await channel.permission("mail", "call", ["create", {}])
+            await channel.permission("mail", "call", ["sendMail", {}])
         ),
       }
     );
@@ -2392,11 +2388,7 @@ describe("evidence of a refused use", () => {
       {
         within: 20_000,
         resources: bindingsOf({
-          mail: bound(
-            "connections",
-            "microsoft-365.users.sendMail@1",
-            messageSent
-          ),
+          mail: bound("connections", "microsoft-365.users@1", messageSent),
         }),
         refusedUse: async () => {
           await Promise.withResolvers<null>().promise;
@@ -2426,7 +2418,7 @@ describe("evidence of a refused use", () => {
         run: misusing(
           "notes.create",
           async (channel) =>
-            await channel.permission("mail", "call", ["create", {}])
+            await channel.permission("mail", "call", ["sendMail", {}])
         ),
       }
     );

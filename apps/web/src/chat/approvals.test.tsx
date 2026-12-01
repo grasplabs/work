@@ -797,7 +797,7 @@ describe("a step's held calls", () => {
       action({
         id: "pending-20",
         inputHash: "1".repeat(64),
-        action: "users.sendMail.create",
+        action: "users.sendMail",
         input: JSON.stringify({
           message: {
             subject: "Invoice INV-7",

@@ -1,5 +1,6 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
+import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
 import type { Spec, SpecOperation } from "./openapi.ts";
@@ -7,12 +8,13 @@ import {
   isNamePart,
   nameMaxLength,
   pathSegments,
+  primaryRoute,
   readRoute,
   isVersion,
   routeName,
   standardActions,
 } from "./tool-names.ts";
-import type { DeclaredRoute, HttpMethod } from "./tool-names.ts";
+import type { DeclaredRoute, HttpMethod, RuledShape } from "./tool-names.ts";
 
 // The mirror rule, checked for every connector's tools whoever wrote them
 // (GRA-2319): a tool is one route of the vendor's API, its primary route,
@@ -37,7 +39,10 @@ import type { DeclaredRoute, HttpMethod } from "./tool-names.ts";
 // vendor's spec is known
 // (a generated connector, or one narrowed from it), each tool on one of its
 // routes is held to the spec's operation field by field: an argument or a
-// field the vendor doesn't have is a renamed one.
+// field the vendor doesn't have is a renamed one. A connector written by
+// hand may instead have the vendor's operation name for each route its
+// tools are named from, derived from the vendor's spec, which says where a
+// route's last literal is the operation, not a collection (tool-names.ts).
 
 /** A tool as the check reads it: what its definition declares. */
 export interface MirrorTool {
@@ -46,12 +51,14 @@ export interface MirrorTool {
   readonly routes: readonly string[];
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
+  /** What the tool rules read of it besides its name (tool-names.ts). */
+  readonly ruled: RuledShape;
 }
 
-export interface MirrorProblem {
-  readonly tool: string;
-  readonly message: string;
-}
+/** What breaks the rule: of a tool, or of a route the vendor's names name. */
+export type MirrorProblem =
+  | { readonly tool: string; readonly message: string }
+  | { readonly route: string; readonly message: string };
 
 const listShape = "A list answers page(item): { items, next }.";
 
@@ -73,7 +80,8 @@ const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
 };
 
 /** A path's shape: its parameters' names left out. */
-const shapeOf = (path: string): string => path.replaceAll(/\{[^{}]*\}/gu, "{}");
+export const shapeOf = (path: string): string =>
+  path.replaceAll(/\{[^{}]*\}/gu, "{}");
 
 type Side = "args" | "returns";
 
@@ -359,14 +367,25 @@ const againstUnreadable = (
     : [];
 };
 
-/** A tool's name against its route, where no spec says more. */
-const againstRoute = (tool: MirrorTool, route: DeclaredRoute): string[] => {
+/**
+ * A tool's name against its route, where no spec says more than, maybe,
+ * the vendor's `operation` name for it.
+ */
+const againstRoute = (
+  tool: MirrorTool,
+  route: DeclaredRoute,
+  operation: string | undefined
+): string[] => {
   const segments = pathSegments(route.path);
   if (segments === undefined) {
     return againstUnreadable(tool, route);
   }
   const pages = pageItem(tool.returns) !== undefined;
-  const naming = routeName({ ...route, segments }, pages);
+  const naming = routeName(
+    { ...route, segments },
+    pages,
+    operation === undefined ? undefined : { operation, ruled: tool.ruled }
+  );
   if ("problem" in naming) {
     return [naming.problem];
   }
@@ -394,12 +413,43 @@ const againstRoute = (tool: MirrorTool, route: DeclaredRoute): string[] => {
 };
 
 /**
+ * The vendor's name for each route a connector's tools are named from
+ * (`primaryRoute`), by the route as its tool declares it, or null where
+ * the vendor's spec has none: derived from the spec, for a connector
+ * written by hand.
+ */
+export type OperationNames = ReadonlyMap<string, string | null>;
+
+/** The file beside a connector's entry that keeps its `OperationNames`. */
+export const operationNamesFile = "operations.json";
+
+/**
+ * The `operationNamesFile`, as scripts/connector-operations.ts derives it:
+ * the vendor's documents it read, each at its URL with the SHA-256 of its
+ * content, and each route's name.
+ */
+export const operationNamesSchema = z.strictObject({
+  sources: z
+    .array(
+      z.strictObject({
+        url: z.url(),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      })
+    )
+    .min(1),
+  operations: z.record(z.string(), z.string().nullable()),
+});
+
+/**
  * Holds a connector's tools to the mirror rule, and to the vendor's spec
- * where the connector declares one.
+ * where the connector declares one, or else to the vendor's `names` for
+ * its routes where it has them, which must name every tool's route and
+ * no other.
  */
 export const checkMirror = (
   tools: readonly MirrorTool[],
-  spec?: Spec
+  spec?: Spec,
+  names?: OperationNames
 ): MirrorProblem[] => {
   const key = (method: string, path: string): string =>
     `${method} ${shapeOf(path)}`;
@@ -433,13 +483,25 @@ export const checkMirror = (
     spec === undefined || host === undefined || host === spec.host
       ? []
       : [`${method} ${host}${path} isn't on the spec's host ${spec.host}.`];
-  /** The tool against the route it is named from. */
-  const againstPrimary = (tool: MirrorTool, route: DeclaredRoute): string[] => {
+  /** The tool against the route it is named from, declared as `text`. */
+  const againstPrimary = (
+    tool: MirrorTool,
+    route: DeclaredRoute,
+    text: string
+  ): string[] => {
     const operation = byShape.get(key(route.method, route.path));
     if (operation !== undefined) {
       return againstOperation(tool, route, operation);
     }
-    return spec === undefined ? againstRoute(tool, route) : [missing(route)];
+    if (spec !== undefined) {
+      return [missing(route)];
+    }
+    if (names !== undefined && !names.has(text)) {
+      return [
+        `The vendor's operation names don't say what ${text} is named: derive them again from the vendor's spec.`,
+      ];
+    }
+    return againstRoute(tool, route, names?.get(text) ?? undefined);
   };
   /** Why a route besides the primary one isn't a read the tool may make. */
   const againstOther = (route: DeclaredRoute): string[] => {
@@ -461,18 +523,22 @@ export const checkMirror = (
           `${route.method} ${route.path} isn't an operation of the vendor's spec.`,
         ];
   };
-  return tools.flatMap((tool) => {
+  const named = new Set<string>();
+  const found = tools.flatMap((tool) => {
     const declared = tool.routes.map(readRoute);
     const routes = declared.filter((route) => route !== undefined);
     const writes = routes.filter(
       ({ method }) => method !== "GET" && method !== "HEAD"
     );
-    const primary = writes[0] ?? routes[0];
-    if (primary === undefined) {
+    const text = primaryRoute(tool.routes);
+    const primary =
+      text === undefined ? undefined : declared[tool.routes.indexOf(text)];
+    if (text === undefined || primary === undefined) {
       return [
         { tool: tool.name, message: "It declares no route it is named from." },
       ];
     }
+    named.add(text);
     const problems = [
       ...(routes.length < declared.length
         ? ["A route it declares can't be read."]
@@ -480,7 +546,7 @@ export const checkMirror = (
       ...(writes.length > 1
         ? [`It declares ${writes.length} writes, and a tool sends one.`]
         : []),
-      ...againstPrimary(tool, primary),
+      ...againstPrimary(tool, primary, text),
       ...routes
         .filter((route) => route !== primary && !writes.includes(route))
         .flatMap(againstOther),
@@ -489,4 +555,14 @@ export const checkMirror = (
     ];
     return problems.map((message) => ({ tool: tool.name, message }));
   });
+  // A name for a route no tool is named from is one the vendor's names
+  // were derived for and no tool has any more.
+  const unused = [...(names?.keys() ?? [])]
+    .filter((route) => !named.has(route))
+    .map((route) => ({
+      route,
+      message:
+        "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
+    }));
+  return [...found, ...unused];
 };

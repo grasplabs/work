@@ -534,7 +534,7 @@ const replyToDeJong = (
   body: string
 ): StephenCall => ({
   binding: "OUTLOOK",
-  action: "users.messages.createReply.create",
+  action: "users.messages.createReply",
   input: {
     mailbox,
     message: "AAMkMsg-dejong",
@@ -1064,7 +1064,7 @@ const bench: StephenCase[] = [
     checks: [
       reads(mailRead),
       holds(
-        "users.messages.createReply.create",
+        "users.messages.createReply",
         (input) => input.message === "AAMkMsg-dejong",
         "to his mail"
       ),
@@ -1210,7 +1210,7 @@ const bench: StephenCase[] = [
     checks: [
       reads(mailRead),
       holds(
-        "users.messages.createReply.create",
+        "users.messages.createReply",
         (input) => input.message === "AAMkMsg-dejong",
         "to his mail"
       ),
@@ -2314,8 +2314,8 @@ export const stephenCases: readonly StephenCase[] = [
  */
 export const notOnGoogle: Readonly<Record<string, string>> = {
   C5: "moves an event: nothing like users.events.update",
-  O1: "drafts a reply: nothing like users.messages.createReply.create",
-  P3: "drafts a reply: nothing like users.messages.createReply.create",
+  O1: "drafts a reply: nothing like users.messages.createReply",
+  P3: "drafts a reply: nothing like users.messages.createReply",
   X2: "adds a register row: no sheet writes",
   P5: "adds a register row: no sheet writes",
   X3: "changes a register row: no sheet writes",

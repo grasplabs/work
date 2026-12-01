@@ -82,7 +82,7 @@ const ownOutlook = async (person: Person, binding: string) => {
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId: chatAgentId },
     object: { type: "connection", connectionId: connection.id },
-    actions: ["users.sendMail.create"],
+    actions: ["users.sendMail"],
     binding,
   });
   return { id: connection.id, mailbox: connection.accountName };
@@ -122,7 +122,7 @@ const sendingTurn = async (
   };
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { try { const { pending } = await env.connections.call(${JSON.stringify(binding)}, "users.sendMail.create", ${JSON.stringify(mail)}); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
+      `export default async (self, env) => { try { const { pending } = await env.connections.call(${JSON.stringify(binding)}, "users.sendMail", ${JSON.stringify(mail)}); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
     ),
     says("Done.")
   );
