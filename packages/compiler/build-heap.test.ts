@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+import { packageLimits } from "@grasp-os/shared/packages";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -224,6 +225,35 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
 });
 
 describe("a release's package builder", { timeout: 120_000 }, () => {
+  it(`holds at most ${packageLimits.buildReadBytes / 1024 / 1024} MiB of reads waiting at once, reading ahead the modules of a barrel of 400 \`export *\``, () => {
+    const { assets, versionModule } = baseline();
+    const releaseFolder = path.join(
+      assets,
+      compilerAssets.directory(versionIn(versionModule))
+    );
+
+    const [read] = linesOf(
+      harnessRun(["barrel", releaseFolder]),
+      z.object({
+        ok: z.boolean(),
+        modules: z.array(z.string()),
+        blobBytes: z.number(),
+        mostWaiting: z.number(),
+      })
+    );
+
+    expect({
+      built: read?.modules,
+      // The barrel's modules together hold far more than the bound.
+      beyondBound: (read?.blobBytes ?? 0) > 2 * packageLimits.buildReadBytes,
+      withinBound: (read?.mostWaiting ?? 0) <= packageLimits.buildReadBytes,
+    }).toStrictEqual({
+      built: ["barrel"],
+      beyondBound: true,
+      withinBound: true,
+    });
+  });
+
   it(`builds two packages of 600 modules in at most ${esbuildMib} MiB of esbuild's WebAssembly memory`, () => {
     const { assets, versionModule } = baseline();
     const releaseFolder = path.join(

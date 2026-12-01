@@ -247,25 +247,58 @@ export const packageErrors = defineErrorFamily({
 export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * What one build holds, in the package builder's 128 MB isolate: past
- * these a build is refused with a reason rather than stopped by the
- * runtime.
+ * What one package version may store, and what one build loads, in the
+ * package builder's 128 MB isolate: past these a package is refused with
+ * a reason rather than stopped by the runtime. A version is stored once,
+ * for every App (the compiler's `packages/stored.ts`), and a build reads
+ * only the files it loads, so nothing bounds a graph as a whole.
  */
 export const packageLimits = {
-  /** A graph's tarballs together, as fetched: one call's values. */
+  /**
+   * The tarballs one request for packages fetches to check them, together:
+   * the versions not stored yet. Core holds one at a time, so this bounds
+   * the request's time and downloads, not its memory.
+   */
   archiveBytes: 24 * 1024 * 1024,
   /**
-   * Everything they decompress to, together: counted as gunzip makes it
-   * and never held, so an archive bomb ends here. Source maps, TypeScript
-   * sources, docs and other builds count only against this.
+   * Everything one version's tarball decompresses to: counted as gunzip
+   * makes it and never held, so an archive bomb ends here. Source maps,
+   * TypeScript sources, docs and other builds count only against this.
    */
   unpackedBytes: 256 * 1024 * 1024,
   /**
-   * What a build holds of them, together: every file's name and entry,
-   * and their JavaScript and JSON, each file deflated as it is unpacked
-   * (about a quarter of its size) and inflated as a build reads it.
+   * What one version stores: its JavaScript and JSON, each file deflated
+   * (about a quarter of its size), and its index. Bounds what the
+   * builder holds while it stores one, and core while it uploads it. The
+   * largest measured, @mui/icons-material (21,505 files of code, 16.3 MB),
+   * stores 8.9 MB.
    */
-  codeBytes: 40 * 1024 * 1024,
+  storedBytes: 24 * 1024 * 1024,
+  /**
+   * One version's index as a build reads it: its package.json and every
+   * file's path and place. What a build holds of a package it loads
+   * from; @mui/icons-material's is 2.3 MB.
+   */
+  indexBytes: 4 * 1024 * 1024,
+  /**
+   * The index text one build call reads together, of the packages it has
+   * reached, as each index inflates to: the largest graphs measured reach
+   * 3 to 4 MB. Parsed, an index takes about twice its text in heap
+   * (@mui/icons-material: 2.3 MB of text, 5.1 MB parsed). Past
+   * it, what the call hasn't built is refused as packages too large
+   * together (`tooLargeSentence`).
+   */
+  buildIndexBytes: 8 * 1024 * 1024,
+  /**
+   * The reads one build call has under way at once, of package files and
+   * indexes, and the bytes they hold together, deflated and inflated: a
+   * read waits for its place before it allocates. Many small reads under
+   * way let core merge them into few storage reads (`storedReader`); the
+   * bytes bound what a barrel's `export *` read ahead, or esbuild loading
+   * hundreds of modules at once, holds.
+   */
+  buildReads: 256,
+  buildReadBytes: 4 * 1024 * 1024,
   /**
    * What one build may load, in modules and in bytes of code, counted as
    * esbuild asks for each: esbuild parses every module a build reaches,
@@ -274,12 +307,8 @@ export const packageLimits = {
    * the code they share loaded once; a group past these is refused, never
    * built as copies, and an entry past them on its own refused alone.
    * Counted by Cloudflare in the builder's Dynamic Worker (PR #3026), a
-   * group at both limits beside a graph holding all `codeBytes` allows
-   * counts 140 to 148 MB, where the most the per-entry limits allowed
-   * (three entries at 1,000 modules and 3 MB each, built one after
-   * another, the same graph) counts 163 to 165: under the 192 MiB past
-   * which Cloudflare replaces an isolate, far under the 256 MiB past which
-   * a call fails. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
+   * group at both limits counts 90 to 92 MB alone, and 140 to 148 MB
+   * when the builder still held a graph's every package beside it. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
    * up to 1,500 and more past it. Within them, one copy each: ag-grid with
    * MUI and its icons, and MUI with recharts and date-fns (1,011 modules,
    * 2.9 MB). lucide-react taken whole (1,862 modules) is refused.
@@ -482,12 +511,6 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
-/** One tarball for the builder, by its `name@version`. */
-export interface PackageTarball {
-  key: string;
-  tarball: Uint8Array;
-}
-
 /**
  * What the file of a chunk the builder splits off starts with: code two
  * or more entries share, or that one loads only as it runs (`import()`),
@@ -500,10 +523,66 @@ export const packageChunkPrefix = "~";
 const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
 
 /**
+ * Where a stored package version's index is in its blob (`at`, `length`
+ * deflated, `size` inflated), its SHA-256 as stored, and what grouping
+ * entries reads of it before any build: the dependencies its code never
+ * names (`unnamed`) and whether it holds code at all (`holdsCode`).
+ */
+export const storedPackageSchema = z.strictObject({
+  at: z.number().int().min(0),
+  length: z.number().int().min(0),
+  size: z.number().int().min(0),
+  sha256: z.string().max(64),
+  unnamed: z.array(packageNameSchema).max(registryLimits.edges * 3),
+  holdsCode: z.boolean(),
+});
+export type StoredPackage = z.infer<typeof storedPackageSchema>;
+
+/**
+ * The layout of a stored blob: what the package builder writes and reads
+ * (the compiler's `packages/stored.ts`). Change it whenever either
+ * changes.
+ */
+const storedLayout = 1;
+
+/**
+ * The format of a stored version: its layout, and the `buildBytes` it was
+ * stored under, which decides what it holds (a file past it is listed,
+ * never stored; a nested package.json past it is never read). A row of
+ * another format is stored again before a build reads it, so changing
+ * either stores every version again as builds reach it.
+ */
+export const storedPackageFormat = `${storedLayout}:${packageLimits.buildBytes}`;
+
+/** A stored package version's blob: its size, its SHA-256 (hex), and its index. */
+export const storedBlobSchema = z.strictObject({
+  size: z.number().int().min(0),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  index: storedPackageSchema,
+});
+export type StoredBlob = z.infer<typeof storedBlobSchema>;
+
+/**
+ * What the builder answers storing one tarball with: its blob (the blob
+ * itself written piece by piece); or why it can't be stored, and the
+ * limit it is past, when that is why.
+ */
+export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
+  storedBlobSchema.extend({ ok: z.literal(true) }),
+  z.strictObject({
+    ok: z.literal(false),
+    refusals: z.array(z.string().max(500)).min(1).max(50),
+    limit: z.enum(["unpackedBytes", "storedBytes", "indexBytes"]).optional(),
+  }),
+]);
+export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
+
+/**
  * What the builder answers a build with: each entry's module and the
  * chunks they share, which import each other by file (`./<file>`, an
  * entry's its `packageFileName`), and why each entry that doesn't build
- * for its target doesn't; or why nothing could be read.
+ * for its target doesn't; or the stored packages it read back other than
+ * they were stored (`corrupt`), of which it used nothing.
  */
 export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
@@ -516,9 +595,7 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   }),
   z.strictObject({
     ok: z.literal(false),
-    refusals: z.array(z.string().max(500)).min(1).max(50),
-    /** The limit of `packageLimits` the packages are past, when that is why. */
-    limit: z.enum(["unpackedBytes", "codeBytes"]).optional(),
+    corrupt: z.array(z.string().max(512)).min(1),
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;

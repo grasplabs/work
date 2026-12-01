@@ -77,7 +77,8 @@ export const serveBuilderStandIn = async (socket: string): Promise<string> => {
     socket,
     { SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
     { PACKAGE_BUILDER: path.join(dir, "package-builder.js") },
-    { ESBUILD_WASM: path.join(dir, "esbuild.wasm") }
+    { ESBUILD_WASM: path.join(dir, "esbuild.wasm") },
+    ["FILES"]
   );
 };
 

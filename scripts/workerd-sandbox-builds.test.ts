@@ -65,6 +65,15 @@ describe("the package builder on the on-prem sandbox", () => {
     }).toStrictEqual({ status: "ok", built: ["plain-package"] });
   }, 60_000);
 
+  it("says a stored blob cut short in the on-prem R2 service is other than stored, so it is stored again, rather than failing as storage that didn't answer", async () => {
+    const outcome = await call("package=plain", "/cut-short");
+
+    expect({ status: outcome.status, value: outcome.value }).toStrictEqual({
+      status: "ok",
+      value: { ok: false, corrupt: ["plain-package@1.0.0"] },
+    });
+  }, 60_000);
+
   it("reads a tarball larger than one message to the sandbox carries, whole and in order", async () => {
     const outcome = await call("package=large");
 
@@ -81,7 +90,7 @@ describe("the package builder on the on-prem sandbox", () => {
       status: "ok",
       value: {
         ok: false,
-        refusals: [expect.stringContaining("unpack to more than")],
+        refusals: [expect.stringContaining("unpacks to more than")],
       },
     });
   }, 60_000);

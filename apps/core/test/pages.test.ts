@@ -766,6 +766,7 @@ export declare const more: readonly string[];
         LOADER: noBuilds,
         FILES: {
           get: env.FILES.get.bind(env.FILES),
+          head: env.FILES.head.bind(env.FILES),
           put: async (...args: Parameters<R2Bucket["put"]>) => {
             writes += 1;
             return await env.FILES.put(...args);

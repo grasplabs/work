@@ -302,11 +302,6 @@ export type PlatformEnv = Pick<
 /** The release's platform code, run where it is bounded. */
 export interface PlatformRunner {
   /**
-   * Whether it runs in core's own Loader (Cloudflare), not on the sandbox
-   * host: where a caller hands values rather than readers (builder.ts).
-   */
-  readonly inCore: boolean;
-  /**
    * What `method` of `program` answers for `args`: values, and functions
    * the program may call back. Throws as {@link runPlatformCode} does,
    * wherever it runs. With `once`, a stop at the call's own CPU time is
@@ -421,7 +416,6 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     }
   };
   return {
-    inCore: true,
     run: async (program, method, args, options) => {
       if (program !== "package-builder") {
         return await shared(
@@ -537,7 +531,6 @@ const onHost = (
   const wallMs = (program: PlatformProgram): number =>
     platformWallMs(env, programWallMs[program]);
   return {
-    inCore: false,
     run: async (program, method, args) => {
       const code = await programCode[program](env.ASSETS);
       const passed = sessionArgs(args);

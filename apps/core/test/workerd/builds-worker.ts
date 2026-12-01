@@ -4,20 +4,27 @@ import { sha512Integrity } from "@grasp-os/shared/encoding";
 import {
   packageBuildAnswerSchema,
   packageLimits,
+  packageStoreAnswerSchema,
   wholeEntry,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, PackageTarball } from "@grasp-os/shared/packages";
+import type { GraspLock } from "@grasp-os/shared/packages";
 
 import { runBuilder } from "../../src/packages/build.ts";
-import { PlatformBoundError } from "../../src/platform-sandbox.ts";
+import type { RangeReads, Stored } from "../../src/packages/stored.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "../../src/platform-sandbox.ts";
 import type { PlatformEnv } from "../../src/platform-sandbox.ts";
-import { runInSession } from "../../src/sandbox-session.ts";
+import { inOrderReader, runInSession } from "../../src/sandbox-session.ts";
 import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { artifactKey } from "../../src/sealed-artifacts.ts";
 
 // The package builder on plain workerd
-// (scripts/workerd-sandbox-builds*.test.ts): the same `runBuilder` a
-// build runs, with `SANDBOX_HOST` bound to the sandbox
-// supervisor as on-prem binds it. The builder's code is the one core's
+// (scripts/workerd-sandbox-builds*.test.ts): a package stored through the
+// builder as core stores one, then the same `runBuilder` a build runs,
+// reading the stored blob from memory, with `SANDBOX_HOST` bound to the
+// sandbox supervisor as on-prem binds it. The builder's code is the one core's
 // build makes, given as the static assets give it, or one a package that
 // took it over would run instead.
 
@@ -30,6 +37,8 @@ interface StandInEnv {
   /** The package builder and esbuild's WebAssembly, as core's build makes them. */
   PACKAGE_BUILDER: string;
   ESBUILD_WASM: ArrayBuffer;
+  /** A bucket of the on-prem R2 service, as on-prem binds core's. */
+  FILES: R2Bucket;
 }
 
 /** A package builder's module of these methods: what a package that took it over runs. */
@@ -37,15 +46,18 @@ const takenOver = (methods: string): string =>
   `import { WorkerEntrypoint } from "cloudflare:workers";
 export default class extends WorkerEntrypoint { ${methods} }`;
 
-/** What a package that took the builder over could run, by name. */
+/**
+ * What a package that took the builder over could run, by name: as it
+ * stores a tarball, and, for `overwrite`, as it builds.
+ */
 const hostile: Readonly<Record<string, string>> = {
   // Never returns, once it has its first chunk.
   busy: takenOver(
-    "async buildRead(lock, headers, read) { await read(headers[0].key, 0); for (;;) {} }"
+    "async store(key, size, read) { await read(key, 0); for (;;) {} }"
   ),
   // Allocates without end.
-  memory: takenOver(`async buildRead(lock, headers, read) {
-    await read(headers[0].key, 0);
+  memory: takenOver(`async store(key, size, read) {
+    await read(key, 0);
     const held = [];
     for (;;) {
       held.push(new Uint8Array(16 * 1024 * 1024).fill(1));
@@ -54,10 +66,10 @@ const hostile: Readonly<Record<string, string>> = {
     }
   }`),
   // Reads a tarball's start again.
-  reread: takenOver(`async buildRead(lock, headers, read) {
-    await read(headers[0].key, 0);
+  reread: takenOver(`async store(key, size, read) {
+    await read(key, 0);
     try {
-      await read(headers[0].key, 0);
+      await read(key, 0);
       return { ok: false, refusals: ["read twice"] };
     } catch {
       return { ok: false, refusals: ["refused"] };
@@ -65,8 +77,7 @@ const hostile: Readonly<Record<string, string>> = {
   }`),
   // Reads a tarball of several chunks: its second chunk, then its first
   // again, then past its third, each refused or not.
-  rereadLater: takenOver(`async buildRead(lock, headers, read) {
-    const { key } = headers[0];
+  rereadLater: takenOver(`async store(key, size, read) {
     const tried = async (offset) => {
       try {
         await read(key, offset);
@@ -82,7 +93,7 @@ const hostile: Readonly<Record<string, string>> = {
     return { ok: false, refusals: [[second, again, skipped].join(" ")] };
   }`),
   // Writes back more of a module than core takes.
-  overwrite: takenOver(`async buildRead(lock, headers, read, write) {
+  overwrite: takenOver(`async build(lock, stored, read, write) {
     const chunk = new Uint8Array(1024 * 1024).fill(7);
     let written = 0;
     try {
@@ -97,6 +108,29 @@ const hostile: Readonly<Record<string, string>> = {
 };
 
 const encoder = new TextEncoder();
+
+/** `pieces`, in order, as one. */
+const joined = (pieces: readonly Uint8Array[]): Uint8Array => {
+  const bytes = new Uint8Array(
+    pieces.reduce((total, piece) => total + piece.byteLength, 0)
+  );
+  let at = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, at);
+    at += piece.byteLength;
+  }
+  return bytes;
+};
+
+/** A bucket holding `blob` under any key: what a build's reads read, by range. */
+const holding = (blob: Uint8Array): RangeReads => ({
+  get: async (_key, { range: { offset, length } }) =>
+    await Promise.resolve({
+      arrayBuffer: async () =>
+        await Promise.resolve(blob.slice(offset, offset + length).buffer),
+    }),
+  head: async () => await Promise.resolve({ size: blob.byteLength }),
+});
 
 /**
  * What the built package exports: the numbers to 200,000, in order, some
@@ -171,7 +205,10 @@ const tarballOf = async (
 /** The package `kind` names, as the registry would serve it, and a lock approving it. */
 const packageOf = async (
   kind: string
-): Promise<{ tarball: PackageTarball; lock: GraspLock }> => {
+): Promise<{
+  tarball: { key: string; tarball: Uint8Array };
+  lock: GraspLock;
+}> => {
   const name = `${kind}-package`;
   // Two entries that share a module: a build of both makes a chunk.
   const chunked = kind === "chunked";
@@ -462,35 +499,79 @@ export default {
     );
     // Whose build it is: the builder's sub-owner on the sandbox host.
     const whose = searchParams.get("app") ?? "app-stand-in";
+    /**
+     * The package stored through the builder, as core stores one, then
+     * built from what was stored, its blob read from memory: what the
+     * builder answered. A builder that took over the build is handed
+     * nothing stored.
+     */
+    const built = async (cut = false): Promise<unknown> => {
+      let blob: Uint8Array = new Uint8Array(0);
+      const stored = new Map<string, Stored>();
+      if (builder !== "overwrite") {
+        const pieces: Uint8Array[] = [];
+        const answer = await platformRunner(builderEnv, whose).run(
+          "package-builder",
+          "store",
+          [
+            tarball.key,
+            tarball.tarball.byteLength,
+            inOrderReader([[tarball.key, tarball.tarball]]),
+            Object.keys(lock.packages[tarball.key]?.dependencies ?? {}),
+            () => null,
+            (piece: Uint8Array) => {
+              pieces.push(new Uint8Array(piece));
+            },
+          ]
+        );
+        const parsed = packageStoreAnswerSchema.safeParse(answer);
+        if (!parsed.success || !parsed.data.ok) {
+          return answer;
+        }
+        blob = joined(pieces);
+        stored.set(tarball.key, {
+          sha256: "stand-in",
+          generation: "0",
+          size: blob.byteLength,
+          index: parsed.data.index,
+        });
+      }
+      if (cut) {
+        // In the on-prem R2 service, cut to its first bytes, before its
+        // first file ends: the index, and every read past the end, R2
+        // refuses rather than answer short.
+        await env.FILES.put(artifactKey("stand-in", "0"), blob.slice(0, 8));
+      }
+      return await runBuilder(
+        {
+          ...builderEnv,
+          FILES: cut ? env.FILES : holding(blob),
+        },
+        whose,
+        lock,
+        stored,
+        "worker",
+        Object.fromEntries(lock.entries.map((entry) => [entry, [wholeEntry]]))
+      );
+    };
+    if (pathname === "/cut-short") {
+      // Stored, then cut short in storage, and built.
+      return Response.json(await outcomeOf(async () => await built(true)));
+    }
     if (pathname === "/build-twice") {
       // Two builds, each starting the builder afresh.
       return Response.json(
         await outcomeOf(async () => {
           for (const _ of [1, 2]) {
             // oxlint-disable-next-line no-await-in-loop -- one after the other
-            await runBuilder(builderEnv, whose, lock, [tarball], "worker", {
-              [lock.entries[0] ?? ""]: [wholeEntry],
-            });
+            await built();
           }
           return reads.builder;
         })
       );
     }
     return Response.json(
-      await outcomeOf(async () =>
-        builtModules(
-          await runBuilder(
-            builderEnv,
-            whose,
-            lock,
-            [tarball],
-            "worker",
-            Object.fromEntries(
-              lock.entries.map((entry) => [entry, [wholeEntry]])
-            )
-          )
-        )
-      )
+      await outcomeOf(async () => builtModules(await built()))
     );
   },
 } satisfies ExportedHandler<StandInEnv>;
