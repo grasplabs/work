@@ -196,8 +196,9 @@ export const OpportunityDeck = ({ clientId }: { clientId: string }) => {
             <AlertDescription>
               The last attempt was held back on {formatDate(ready.heldBack.at)}:
               <ul {...stylex.props(styles.reasons)}>
-                {ready.heldBack.reasons.map((reason) => (
-                  <li key={reason}>{reasonWords[reason] ?? reason}</li>
+                {/* Reasons may repeat: each by its place, which never moves. */}
+                {ready.heldBack.reasons.map((reason, at) => (
+                  <li key={at}>{reasonWords[reason] ?? reason}</li>
                 ))}
               </ul>
             </AlertDescription>
