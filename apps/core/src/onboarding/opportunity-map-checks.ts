@@ -13,7 +13,7 @@ import type {
   MapDraft,
 } from "@grasp-os/shared/opportunity-map";
 
-import { nameMarks, wordsPattern } from "./names.ts";
+import { marksPattern, nameMarks } from "./names.ts";
 import type { NameMark } from "./names.ts";
 
 // The opportunity map's checks in code (opportunity-map.ts): what no model
@@ -147,7 +147,7 @@ const markIn = (
   mark: NameMark,
   step = false
 ): string | undefined =>
-  [...text.matchAll(wordsPattern([mark.word], mark.caseless))].find(
+  [...text.matchAll(marksPattern([mark], mark.caseless))].find(
     ({ index }) =>
       !(mark.midSentence && step) || !sentenceStart.test(text.slice(0, index))
   )?.[0];

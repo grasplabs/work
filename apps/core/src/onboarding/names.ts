@@ -82,12 +82,15 @@ export interface NameMark {
   caseless: boolean;
   /** Not as the first word of a sentence in a drawn step (a first name alone). */
   midSentence: boolean;
+  /** How many of its first letters match any way of case though it is matched as written: a surname's small words. */
+  freeCase?: number;
 }
 
 /**
  * What of someone's name gives them away. A name of two parts or more:
  * whole, any way of case; its surname with the small words before it
- * ("De Smet", "van den Broeck"), any way of case; and each other part as
+ * ("De Smet", "van den Broeck"), those words any way of case and the
+ * surname as written, so "de boer" stays a farmer; and each other part as
  * the staff list writes it, with its capital, so "Bo" and not "bonus" or
  * "bo". A part the list writes in lower case ("bin"), or one of the small
  * words names are made with (`particles`) in the middle of a name, is part
@@ -121,8 +124,9 @@ export const nameMarks = (name: string): NameMark[] => {
         ? [
             {
               word: parts.slice(at).join(" "),
-              caseless: true,
+              caseless: false,
               midSentence: false,
+              freeCase: parts.slice(at, last).join(" ").length,
             },
           ]
         : []
@@ -137,6 +141,34 @@ export const nameMarks = (name: string): NameMark[] => {
 
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+
+/** `text` as a pattern any way of case, letter by letter. */
+const anyCaseOf = (text: string): string =>
+  Array.from(text, (letter) => letter)
+    .map((letter) => {
+      const [lower, upper] = [letter.toLowerCase(), letter.toUpperCase()];
+      return lower === upper || upper.length > 1
+        ? escaped(letter)
+        : `[${lower}${upper}]`;
+    })
+    .join("");
+
+/** Where `looked` are in a text, each as it is looked for (`NameMark`), all of them `caseless` or none. */
+export const marksPattern = (
+  looked: readonly NameMark[],
+  caseless: boolean
+): RegExp =>
+  looked.length === 0
+    ? /(?!)/gu
+    : new RegExp(
+        `(?<![\\p{L}\\p{N}])(?:${looked
+          .map(
+            ({ word, freeCase = 0 }) =>
+              anyCaseOf(word.slice(0, freeCase)) + escaped(word.slice(freeCase))
+          )
+          .join("|")})(?![\\p{L}\\p{N}])`,
+        caseless ? "giu" : "gu"
+      );
 
 /** Any of `words` as a whole word, as `caseless` says, every one of them; with none, nothing. */
 export const wordsPattern = (

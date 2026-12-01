@@ -416,6 +416,28 @@ describe("whose names the checks catch", () => {
     ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
+  it("catches a surname with its small words only with the surname's capital", () => {
+    expect(
+      [
+        "La señal de la cruz es antigua.",
+        "Het huis van den berg staat leeg.",
+        "Vraag het de boer.",
+        "Pregunta a De La Cruz.",
+        "Bel Van den Berg.",
+        "Vraag het de Boer.",
+      ].map(
+        (text) =>
+          privateProblems(
+            {
+              names: ["María de la Cruz", "Lotte van den Berg", "Piet de Boer"],
+              smallTeams: [],
+            },
+            [{ where: "a point", text }]
+          ).length
+      )
+    ).toStrictEqual([0, 0, 0, 1, 1, 1]);
+  });
+
   it("catches a one-word name only as the list writes it", () => {
     expect(
       ["We will ask bo later.", "Will asks Bo later."].map(

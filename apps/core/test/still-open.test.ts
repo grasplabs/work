@@ -271,6 +271,31 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ]);
   });
 
+  it("takes out a surname with its small words only with the surname's capital", () => {
+    const named = withoutNames([
+      "María de la Cruz",
+      "Lotte van den Berg",
+      "Piet de Boer",
+    ]);
+    expect(
+      [
+        "La señal de la cruz es antigua.",
+        "Het huis van den berg staat leeg.",
+        "Vraag het de boer.",
+        "Pregunta a De La Cruz.",
+        "Bel Van den Berg.",
+        "Vraag het de Boer.",
+      ].map(named)
+    ).toStrictEqual([
+      "La señal de la cruz es antigua.",
+      "Het huis van den berg staat leeg.",
+      "Vraag het de boer.",
+      "Pregunta a someone.",
+      "Bel someone.",
+      "Vraag het someone.",
+    ]);
+  });
+
   it("takes out a one-word name only as the list writes it", () => {
     expect(
       withoutNames(["Bo", "Will"])("bo and will stay, Bo and Will go.")

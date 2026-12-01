@@ -17,7 +17,8 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 
 import type { Support } from "./drawing-support.ts";
-import { nameMarks, wordsPattern } from "./names.ts";
+import { marksPattern, nameMarks } from "./names.ts";
+import type { NameMark } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
 import { inUnitOf } from "./work-drawing.ts";
@@ -167,21 +168,17 @@ export const withoutNames = (
   names: readonly string[]
 ): ((text: string) => string) => {
   const marks = names.flatMap(nameMarks);
-  // The longest first, so a whole name goes before any part of it.
-  const wordsOf = (caseless: boolean): string[] => [
-    ...new Set(
-      marks
-        .filter((mark) => mark.caseless === caseless)
-        .map(({ word }) => word)
-        .toSorted((one, other) => other.length - one.length)
-    ),
-  ];
   if (marks.length === 0) {
     return (text) => text;
   }
+  // The longest first, so a whole name goes before any part of it.
+  const ofCase = (caseless: boolean): NameMark[] =>
+    marks
+      .filter((mark) => mark.caseless === caseless)
+      .toSorted((one, other) => other.word.length - one.word.length);
   const patterns = [
-    wordsPattern(wordsOf(true), true),
-    wordsPattern(wordsOf(false), false),
+    marksPattern(ofCase(true), true),
+    marksPattern(ofCase(false), false),
   ];
   return (text) => {
     let said = text;
