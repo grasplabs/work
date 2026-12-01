@@ -1,5 +1,11 @@
-import { mcpServerKey } from "@grasp-os/runtime/connector";
-import type { McpManifest } from "@grasp-os/runtime/connector";
+import {
+  connectorManifestSchema,
+  mcpServerKey,
+} from "@grasp-os/runtime/connector";
+import type {
+  ConnectorManifest,
+  McpManifest,
+} from "@grasp-os/runtime/connector";
 import {
   connectionErrors,
   urlConnectorIdSchema,
@@ -17,6 +23,7 @@ import {
   connectionTools,
   connections,
   connectors,
+  connectorVersions,
   oauthFlows,
   pendingActions,
   tokenRevocations,
@@ -42,7 +49,8 @@ import type { Vault } from "./vault.ts";
 // row: one an admin made from a URL (mcp-connectors.ts `addConnector`),
 // and a built-in of the release whose manifest has `mcp`, whose row is
 // made on its first connection and moved when a release moves its server
-// (`prepareBuiltIn`).
+// (`prepareBuiltIn`). The row is only state: what either connector is
+// comes from its manifest (`manifestOf`).
 
 export type ConnectorRow = typeof connectors.$inferSelect;
 
@@ -75,6 +83,52 @@ export const builtInAt = (url: string): BuiltIn | undefined =>
 /** Whether `id` names a connector: a built-in, or one made from a URL. */
 export const isConnectorId = (id: string): boolean =>
   builtIn(id) !== undefined || urlConnectorIdSchema.safeParse(id).success;
+
+/**
+ * The manifest stored for URL-made connector `id`'s version, if this
+ * release reads it as one that serves an MCP server under that ID.
+ */
+export const storedManifest = (
+  id: string,
+  stored: unknown
+): ConnectorManifest | undefined => {
+  const parsed = connectorManifestSchema.safeParse(stored);
+  return parsed.success &&
+    parsed.data.name === id &&
+    parsed.data.mcp !== undefined
+    ? parsed.data
+    : undefined;
+};
+
+/**
+ * The manifest of the connector `id` names: a built-in's from the
+ * release, a URL-made one's from its version, as connect read it from the
+ * code when it added it. Every path reads what a connector is through
+ * this, so the two kinds are taken the same way. Only the manifest: a
+ * version's code is run for nothing else until GRA-1378 (db/schema.ts
+ * `connectorVersions`). Undefined for any other ID, and for a URL-made one
+ * whose manifest this release doesn't read. Every URL-made one has a
+ * version: those made before versions were removed (migration 0050), for
+ * an admin to add again.
+ */
+export const manifestOf = async (
+  db: D1Database,
+  id: string
+): Promise<ConnectorManifest | undefined> => {
+  if (builtIn(id) !== undefined) {
+    return nativeConnector(id)?.manifest;
+  }
+  if (!urlConnectorIdSchema.safeParse(id).success) {
+    return undefined;
+  }
+  const stored = await drizzle(db)
+    .select({ manifest: connectorVersions.manifest })
+    .from(connectors)
+    .innerJoin(connectorVersions, eq(connectors.version, connectorVersions.id))
+    .where(eq(connectors.id, id))
+    .get();
+  return stored === undefined ? undefined : storedManifest(id, stored.manifest);
+};
 
 /** The connector `id` names, if there is one, as its row holds it. */
 export const connectorRow = async (
@@ -121,7 +175,13 @@ export const stillServes = async (
 export const serverStands = (server: ConnectorServer): SQL =>
   sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header})`;
 
-/** A unique index refused the row: another connector has that URL. */
+/** A row's server at `url`, and the key its unique index takes (db/schema.ts). */
+export const serverColumns = (url: string) => ({
+  url,
+  server: mcpServerKey(url),
+});
+
+/** A unique index refused the row: another connector has that server. */
 export const isDuplicate = (error: unknown): boolean =>
   error instanceof Error &&
   [error.message, error.cause instanceof Error ? error.cause.message : ""].some(
@@ -171,7 +231,7 @@ export const signInRow = async (
 };
 
 /** A row's sign-in for a key in `header`: none of an OAuth server's. */
-const keyRow = (header: string) =>
+export const keyRow = (header: string) =>
   ({
     resource: null,
     auth: "header",
@@ -222,7 +282,7 @@ export const prepareBuiltIn = async (
   if (found === undefined) {
     return;
   }
-  const { title, mcp } = found;
+  const { mcp } = found;
   const { registration } = mcp;
   const header = typeof registration === "object" ? registration.header : null;
   const row = await connectorRow(env.DB, id);
@@ -232,13 +292,6 @@ export const prepareBuiltIn = async (
     row.auth === (header === null ? "oauth" : "header") &&
     row.header === header
   ) {
-    // Only its name changed: renamed in place, its sign-in as it is.
-    if (row.name !== title) {
-      await drizzle(env.DB)
-        .update(connectors)
-        .set({ name: title })
-        .where(eq(connectors.id, id));
-    }
     return;
   }
   let state: ReturnType<typeof keyRow> | Awaited<ReturnType<typeof signInRow>>;
@@ -269,8 +322,7 @@ export const prepareBuiltIn = async (
         .insert(connectors)
         .values({
           id,
-          name: title,
-          url: mcp.url,
+          ...serverColumns(mcp.url),
           ...state,
           createdBy: builtInCreator,
           createdAt: new Date(),
@@ -362,7 +414,7 @@ export const prepareBuiltIn = async (
           .where(and(active, unmoved)),
         db
           .update(connectors)
-          .set({ name: title, url: mcp.url, ...state })
+          .set({ ...serverColumns(mcp.url), ...state })
           .where(asFound),
       ]
     );
@@ -390,6 +442,14 @@ const ownAccount = (owner: string): ProviderAccount => ({
   name: null,
   email: null,
 });
+
+/**
+ * The one address the server `mcp` names is reached at through the
+ * company network (company-network.ts), its URL's origin, when its
+ * manifest says it is inside the company's network; none otherwise.
+ */
+export const networkAddressOf = (mcp: McpManifest): string | undefined =>
+  mcp.network === "company" ? new URL(mcp.url).origin : undefined;
 
 /** Most tools a server may list for connect to read the list at all. */
 export const maxListedTools = 500;
@@ -420,10 +480,14 @@ const keyWorks = async (
   }
 };
 
-/** `row` as a provider connect signs in to. */
+/**
+ * `row` as a provider connect signs in to, at the server its row holds
+ * the sign-in of, reached as its manifest's `mcp` says.
+ */
 const providerOf = async (
   env: Env,
-  row: ConnectorRow
+  row: ConnectorRow,
+  mcp: McpManifest
 ): Promise<ProviderConfig | undefined> => {
   if (row.auth === "header") {
     const { header } = row;
@@ -438,9 +502,7 @@ const providerOf = async (
       credential: (key) => ({ header, value: key }),
       account: async (key, owner, send) =>
         (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
-      ...(row.companyNetwork === true && {
-        companyNetwork: new URL(row.url).origin,
-      }),
+      companyNetwork: networkAddressOf(mcp),
     };
   }
   const {
@@ -511,8 +573,14 @@ export const providerConfigFor = async (
   if (known !== undefined) {
     return known;
   }
-  const row = await connectorRow(env.DB, id);
-  return row === undefined ? undefined : await providerOf(env, row);
+  const [row, manifest] = await Promise.all([
+    connectorRow(env.DB, id),
+    manifestOf(env.DB, id),
+  ]);
+  const mcp = manifest?.mcp;
+  return row === undefined || mcp === undefined
+    ? undefined
+    : await providerOf(env, row, mcp);
 };
 
 /**

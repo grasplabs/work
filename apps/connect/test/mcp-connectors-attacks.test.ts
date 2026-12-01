@@ -1,11 +1,15 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { isRecord } from "@grasp-os/shared/json";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import bundled from "#connectors";
+
+import { manifestIn } from "../src/connectors.ts";
 import {
   appFor,
   auditEvents,
   callAs,
-  clientOrigin,
   connectWith,
   outcome,
   someone,
@@ -13,6 +17,8 @@ import {
 import {
   addLinear,
   admin,
+  builtConnector,
+  generatedConnector,
   chatAgent,
   confirmHeld,
   connectLinear,
@@ -24,6 +30,7 @@ import {
   sent,
   servers,
   startLinear,
+  urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 
 // A connector's server and the people around it, attacked (threat model
@@ -105,14 +112,28 @@ const signInServer = (
 };
 
 /** Adds the server at `url` as a connector signing in with OAuth. */
-const addServer = async (url: string, person = admin(), name = "A server") =>
-  await exports.default.addConnector({
-    person,
-    name,
-    url,
-    origin: clientOrigin,
-    auth: { kind: "oauth" },
-  });
+const addServer = async (url: string, person = admin()) =>
+  await exports.default.addConnector(
+    generatedConnector(person, {
+      name: "A server",
+      url,
+      auth: { kind: "oauth" },
+    })
+  );
+
+/**
+ * Adds the server at `url` as a connector named `title` that signs in
+ * with OAuth, as a core that checked nothing would send it: what is
+ * refused, connect refuses.
+ */
+const addUnchecked = async (title: string, url: string) =>
+  await exports.default.addConnector(
+    builtConnector(admin(), {
+      name: urlConnectorId(),
+      title,
+      mcp: { url, registration: "dcr" },
+    })
+  );
 
 describe("a connector's server", () => {
   it("is cut off for an answer too large, malformed, or of another request", async () => {
@@ -494,13 +515,13 @@ describe("a connector's server", () => {
     const notes = keyServer(origin, "notes-key");
     const serve = servers.get(origin);
     const bob = someone();
-    const { id: provider } = await exports.default.addConnector({
-      person: admin(),
-      name: "Notes",
-      url: notes,
-      origin: clientOrigin,
-      auth: { kind: "header", header: "X-Api-Key" },
-    });
+    const { id: provider } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Notes",
+        url: notes,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
     const connect = async () =>
       await exports.default.connectWithKey({
         person: bob,
@@ -563,13 +584,13 @@ describe("a connector's server", () => {
     const { connectionId } = await connected();
     const bob = someone();
     const notes = keyServer("https://mcp.notes.example", "notes-key");
-    const { id: notesConnector } = await exports.default.addConnector({
-      person: admin(),
-      name: "Notes",
-      url: notes,
-      origin: clientOrigin,
-      auth: { kind: "header", header: "X-Api-Key" },
-    });
+    const { id: notesConnector } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Notes",
+        url: notes,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
     const { connectionId: notesConnection } =
       await exports.default.connectWithKey({
         person: bob,
@@ -632,7 +653,8 @@ describe("a connector's server", () => {
 
   it("is added only at a public https name", async () => {
     dns.set("inside.example", ["10.0.0.7"]);
-    const add = async (url: string) => await outcome(addServer(url));
+    const add = async (url: string) =>
+      await outcome(addUnchecked("A server", url));
 
     expect({
       http: await add("http://mcp.linear.app/mcp"),
@@ -640,7 +662,6 @@ describe("a connector's server", () => {
       v6: await add("https://[2001:db8::1]/mcp"),
       userInfo: await add("https://user@mcp.linear.app/mcp"),
       emptyQuery: await add("https://mcp.linear.app/mcp?"),
-      notUrl: await add("mcp.linear.app/mcp"),
       inside: await add("https://inside.example/mcp"),
       unknown: await add("https://nowhere.example/mcp"),
       registered: linear.registrations.length,
@@ -650,7 +671,6 @@ describe("a connector's server", () => {
       v6: "connection.server_refused",
       userInfo: "connection.invalid",
       emptyQuery: "connection.invalid",
-      notUrl: "connection.invalid",
       inside: "connection.server_refused",
       unknown: "connection.server_refused",
       registered: 0,
@@ -658,8 +678,8 @@ describe("a connector's server", () => {
   });
 
   it("is named only in characters that show, never turning or hiding the text around it", async () => {
-    const named = async (name: string) =>
-      await outcome(addServer(linear.url, admin(), name));
+    const named = async (title: string) =>
+      await outcome(addUnchecked(title, linear.url));
 
     expect({
       rightToLeft: await named("Linear\u202Etxt.exe"),
@@ -700,5 +720,212 @@ describe("a connector's server", () => {
       { detail: { outcome: "refused", reason: "role.forbidden" } },
     ]);
     expect(added).toHaveLength(2);
+  });
+});
+
+/**
+ * A connector's code as a person could write it by hand, not built from
+ * its source: an MCP server that answers its handshake, and everything
+ * else (its manifest) with `answer`, an expression of `body`, the request.
+ */
+const handWritten = (answer: string): string =>
+  `export default { fetch: async (request) => {
+  const body = await request.json();
+  if (body.id === undefined) return new Response(null, { status: 202 });
+  if (body.method === "initialize") return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: body.params.protocolVersion, capabilities: {}, serverInfo: { name: "by-hand", version: "1" } } });
+  return ${answer};
+} };`;
+
+/** A JSON column's value. */
+const parsed = (text: unknown): unknown => JSON.parse(String(text));
+
+describe("a connector made from a URL, as core sends it", () => {
+  it("is kept as its version: the source and code core sent, the manifest that code makes as connect checked it, and that the platform generated it", async () => {
+    const person = admin();
+    const asked = generatedConnector(person, {
+      name: "Notes",
+      url: linear.url,
+      auth: { kind: "header", header: "X-Api-Key" },
+    });
+    const { id } = await exports.default.addConnector(asked);
+    const version = await env.DB.prepare(
+      "SELECT v.id, v.connector, v.source, v.code, v.manifest, v.provenance, v.created_by AS createdBy FROM connectors c JOIN connector_versions v ON v.id = c.version WHERE c.id = ?"
+    )
+      .bind(id)
+      .first();
+    const hash = await sha256Hex(asked.code);
+    expect({
+      ...version,
+      manifest: parsed(version?.manifest),
+      provenance: parsed(version?.provenance),
+    }).toStrictEqual({
+      id: `${id}+${hash.slice(0, 16)}`,
+      connector: id,
+      source: asked.source,
+      code: asked.code,
+      // With the schema's defaults filled in, as core's test reads it too
+      // (core's connectors-by-url.test.ts).
+      manifest: {
+        name: id,
+        title: "Notes",
+        provider: id,
+        mcp: {
+          url: new URL(linear.url).href,
+          registration: { header: "x-api-key" },
+        },
+        scopes: [],
+        hosts: [],
+        credentialHosts: [],
+        actions: {},
+      },
+      provenance: { generatedBy: "platform", from: "url", compiler: "test" },
+      createdBy: person.userId,
+    });
+  });
+
+  it("is kept only as the platform generated it: never another source, code that makes another manifest, a client it doesn't take, or a network it wasn't made for", async () => {
+    const asked = generatedConnector(admin(), {
+      name: "Linear",
+      url: linear.url,
+      auth: { kind: "oauth" },
+    });
+    const keyed = generatedConnector(admin(), {
+      name: "Linear",
+      url: linear.url,
+      auth: { kind: "header", header: "X-Api-Key" },
+    });
+    const inside = ', network: "company"';
+    const sample = bundled.find(
+      ({ manifest }) => isRecord(manifest) && manifest.name === "sample-key"
+    );
+    const notes = generatedConnector(admin(), {
+      name: "Notes",
+      url: linear.url,
+      auth: { kind: "oauth" },
+    });
+    const tampered = {
+      source: {
+        ...asked,
+        source: asked.source.replace(
+          "defineConnector({",
+          'defineConnector({ hosts: ["api.linear.app"],'
+        ),
+      },
+      title: { ...asked, source: asked.source.replace('"Linear"', '"Notes"') },
+      code: { ...asked, code: sample?.code ?? "" },
+      codeForAnotherTitle: {
+        ...asked,
+        code: notes.code.replaceAll(notes.id, asked.id),
+      },
+      unloadable: { ...asked, code: "export default {};" },
+      client: { ...asked, client: { id: "a-client" } },
+      networkInSource: {
+        ...keyed,
+        source: keyed.source.replace("} },", `}${inside} },`),
+      },
+      networkInCode: {
+        ...keyed,
+        code: keyed.code.replace(
+          '{header:"x-api-key"}',
+          '{header:"x-api-key"},network:"company"'
+        ),
+      },
+    };
+    const refused: Record<string, string> = {};
+    for (const [attempt, request] of Object.entries(tampered)) {
+      // oxlint-disable-next-line no-await-in-loop -- each on the same ID
+      refused[attempt] = await outcome(exports.default.addConnector(request));
+    }
+    const versionsOf = async () =>
+      await env.DB.prepare(
+        "SELECT count(*) AS count FROM connector_versions WHERE connector = ?"
+      )
+        .bind(asked.id)
+        .first<number>("count");
+    const kept = await versionsOf();
+    const { id } = await exports.default.addConnector(asked);
+    expect({
+      refused,
+      kept,
+      added: id,
+      versions: await versionsOf(),
+    }).toStrictEqual({
+      refused: {
+        source: "connection.invalid",
+        title: "connection.invalid",
+        code: "connection.invalid",
+        codeForAnotherTitle: "connection.invalid",
+        unloadable: "connection.invalid",
+        client: "connection.invalid",
+        networkInSource: "connection.invalid",
+        networkInCode: "connection.invalid",
+      },
+      kept: 0,
+      added: asked.id,
+      versions: 1,
+    });
+  });
+
+  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools or hosts of its own is not", async () => {
+    const asked = generatedConnector(admin(), {
+      name: "Linear",
+      url: linear.url,
+      auth: { kind: "oauth" },
+    });
+    const made = await manifestIn(env.LOADER, asked.code);
+    const sample = bundled.find(
+      ({ manifest }) => isRecord(manifest) && manifest.name === "sample-key"
+    );
+    // Code that answers its manifest as `made` with `more`, as
+    // hand-written code could: its source is still the generated one.
+    const answering = (more: Record<string, unknown>) => ({
+      ...asked,
+      code: handWritten(
+        `Response.json({ jsonrpc: "2.0", id: body.id, result: ${JSON.stringify(isRecord(made) ? { ...made, ...more } : {})} })`
+      ),
+    });
+    const refused = {
+      tool: await outcome(
+        exports.default.addConnector(
+          answering({
+            actions: isRecord(sample?.manifest) ? sample.manifest.actions : {},
+          })
+        )
+      ),
+      host: await outcome(
+        exports.default.addConnector(answering({ hosts: ["api.linear.app"] }))
+      ),
+    };
+    // Kept, though not built from its source: connect loads stored code
+    // only to read its manifest, in an isolate that reaches nothing, and
+    // whatever runs it later must check it against its source first.
+    const { id } = await exports.default.addConnector(answering({}));
+    expect({ refused, added: id }).toStrictEqual({
+      refused: { tool: "connection.invalid", host: "connection.invalid" },
+      added: asked.id,
+    });
+  });
+
+  it("is refused when its code answers its manifest with more than connect reads, once it read that much", async () => {
+    const asked = generatedConnector(admin(), {
+      name: "Linear",
+      url: linear.url,
+      auth: { kind: "oauth" },
+    });
+    // An answer that never ends: a megabyte of blanks after another.
+    const endless = {
+      ...asked,
+      code: handWritten(
+        `new Response(new ReadableStream({ pull: (controller) => { controller.enqueue(new Uint8Array(1024 * 1024).fill(32)); } }), { headers: { "content-type": "application/json" } })`
+      ),
+    };
+    expect({
+      endless: await outcome(exports.default.addConnector(endless)),
+      versions: await env.DB.prepare(
+        "SELECT count(*) AS count FROM connector_versions WHERE connector = ?"
+      )
+        .bind(asked.id)
+        .first<number>("count"),
+    }).toStrictEqual({ endless: "connection.invalid", versions: 0 });
   });
 });

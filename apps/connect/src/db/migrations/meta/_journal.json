@@ -351,6 +351,13 @@
       "when": 1796096678114,
       "tag": "0049_pending_actions_unattended_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796113897950,
+      "tag": "0050_connector_versions",
+      "breakpoints": true
     }
   ]
 }
