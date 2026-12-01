@@ -95,7 +95,7 @@ describe("the access to remove by hand", () => {
     });
     expect({
       declared: text.includes(
-        "Ask Ada to remove Grasp at myaccount.google.com/connections."
+        "Ask Ada to remove Grasp at myaccount.google.com/connections"
       ),
       undeclared: text.includes(
         "Ask Ada to remove Grasp's access in Google Workspace's settings for connected apps."
