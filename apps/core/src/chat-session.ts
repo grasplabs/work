@@ -1156,7 +1156,7 @@ export class ChatSession extends ConversationObject {
       personId,
       shown.through,
       updates.next(
-        this.#watchState(),
+        this.#watchState(true),
         this.#render(shown.shown),
         this.#render(first.replaced ?? [])
       )
@@ -1244,13 +1244,17 @@ export class ChatSession extends ConversationObject {
       : { window: await window(), replacedThrough };
   }
 
-  /** The chat as its followers see it now, besides its messages. */
-  #watchState(): ChatState {
+  /**
+   * The chat as its followers see it now, besides its messages: what it
+   * worked on and its provenance as last read (`AgentConversation.workedNow`),
+   * or read from storage again for a follow that begins (`fresh`).
+   */
+  #watchState(fresh = false): ChatState {
     return {
       ...this.conversation.shown,
       output: outputOf(this.conversation.runs.output),
-      worked: this.conversation.workedNow(),
-      provenance: this.conversation.provenance(),
+      worked: this.conversation.workedNow(fresh),
+      provenance: this.conversation.provenance(fresh),
     };
   }
 

@@ -3112,15 +3112,26 @@ export class AgentConversation {
     this.#surface.ended();
   }
 
-  /** What the chat's answers may hold: sent when it changed. */
-  provenance(): ChatProvenance {
-    this.#shownProvenance ??= { sources: this.runs.sources() };
+  /**
+   * What the chat's answers may hold: sent when it changed. As last read,
+   * unless `fresh`: read from storage again, as a follow that begins reads
+   * it.
+   */
+  provenance(fresh = false): ChatProvenance {
+    if (fresh || this.#shownProvenance === undefined) {
+      this.#shownProvenance = { sources: this.runs.sources() };
+    }
     return this.#shownProvenance;
   }
 
-  /** What the chat worked on, the most recently first, as its followers are sent it. */
-  workedNow(): ChatWork[] {
-    this.#shownWorked ??= this.#worked.list();
+  /**
+   * What the chat worked on, the most recently first, as its followers
+   * are sent it: as last read, unless `fresh` (`provenance`).
+   */
+  workedNow(fresh = false): ChatWork[] {
+    if (fresh || this.#shownWorked === undefined) {
+      this.#shownWorked = this.#worked.list();
+    }
     return this.#shownWorked;
   }
 

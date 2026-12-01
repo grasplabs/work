@@ -458,6 +458,40 @@ describe("a chat followed on its own object", () => {
   );
 
   it(
+    "reads what the chat worked on from storage again for a follow that begins, as its object keeps it",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      // Kept in its storage by other than its own calls, as a test writing
+      // it straight into the object's SQLite does.
+      const app = crypto.randomUUID();
+      await runInDurableObject(object, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO work (subject_kind, subject_id, turn_id, call_id, at) VALUES ('app', ?, NULL, NULL, ?)",
+          app,
+          Date.now()
+        );
+      });
+      const again = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(again.frames.length).toBeGreaterThan(0);
+      }, carried);
+
+      expect({
+        before: workedIn(page.frames),
+        begun: workedIn(again.frames),
+      }).toStrictEqual({
+        before: [],
+        begun: [{ kind: "app", id: app, callId: null }],
+      });
+    }
+  );
+
+  it(
     "tells its followers each App write held for its person and each decided, to read what waits again",
     slow,
     async () => {
