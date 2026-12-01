@@ -170,6 +170,12 @@ export const dependencyErrors = defineErrorFamily({
     "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it.",
   "dependency.revoked":
     "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.",
+  // Said of one package (packages/build.ts): "{name} is too large to use
+  // in an App.", or "{name} can't be added: the App's packages are too
+  // large together.", then what to do; the limit and its fact in details.
+  "dependency.too_large": "A package is too large to use in an App.",
+  "dependency.unchecked":
+    "The packages couldn't be checked right now. Try again in a minute.",
 });
 
 /**

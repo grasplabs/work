@@ -22,8 +22,9 @@
  *   fetched when it runs.
  * - An archive bomb: unpacking counts gzip's output as it streams and
  *   stops past `packageLimits.unpackedBytes` for the whole graph; only
- *   the JavaScript and JSON a build reads are held, at most
- *   `packageLimits.codeBytes`, and the rest is read past.
+ *   the JavaScript and JSON are held, each file deflated as it streams
+ *   in, at most `packageLimits.codeBytes` with every file's name; the
+ *   rest is read past.
  * - Holding the builder's CPU or stack with its own metadata: a
  *   `sideEffects` pattern is matched as an automaton, in time linear in
  *   the path for each pattern, never by a backtracking regular
@@ -46,6 +47,7 @@
 import {
   entryLoads,
   entryPackage,
+  megabytes,
   packageLimits,
   wholeEntry,
 } from "@grasp-os/shared/packages";
@@ -63,8 +65,8 @@ import type {
   Plugin,
 } from "esbuild-wasm";
 import { build, initialize } from "esbuild-wasm/esm/browser.js";
-import { unpackTar } from "modern-tar";
-import type { TarHeader } from "modern-tar";
+import { deflateSync, inflateSync } from "fflate";
+import { createTarDecoder } from "modern-tar";
 import {
   exports as exportsOf,
   imports as importsOf,
@@ -194,12 +196,22 @@ const anything = /.*/;
 type BrowserMap = ReadonlyMap<string, string | false>;
 
 /**
- * One package's code, by path within it, the paths of its other files
- * (read past, never held), its package.json, its `browser` map, and which
- * of its files its `sideEffects` says have none.
+ * One file of a package's code as a build holds it: deflated, and its
+ * size; only its size for one past what one entry's build may load, which
+ * no build can read.
+ */
+interface Held {
+  size: number;
+  deflated?: Uint8Array;
+}
+
+/**
+ * One package's code, by path within it, held deflated; the paths of its
+ * other files (read past, never held); its package.json, its `browser`
+ * map, and which of its files its `sideEffects` says have none.
  */
 interface Unpacked {
-  files: Map<string, Uint8Array>;
+  files: Map<string, Held>;
   others: Set<string>;
   manifest: Record<string, unknown>;
   browser: BrowserMap;
@@ -451,16 +463,23 @@ const sideEffectsByFolder = (
 /** Why a build stops, in words the person who asked for it reads. */
 class RefusedError extends Error {
   override name = "RefusedError";
+  /** The limit of `packageLimits` the packages are past, when that is why. */
+  readonly limit: "unpackedBytes" | "codeBytes" | undefined;
+
+  constructor(message: string, limit?: "unpackedBytes" | "codeBytes") {
+    super(message);
+    this.limit = limit;
+  }
 }
 
-/** What a graph's unpacking may still spend: every byte gunzip makes, and the code it keeps. */
+/**
+ * What a graph's build may still spend: every byte gunzip makes as it is
+ * unpacked, and what it holds: every file's name and its code, deflated.
+ */
 interface Budget {
   unpacked: number;
   code: number;
 }
-
-/** `bytes` as a size a person reads. */
-const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
 /**
  * A gzipped tarball's bytes, decompressed as they are read, failing past
@@ -483,7 +502,8 @@ const gunzipped = (
           budget.unpacked -= chunk.byteLength;
           if (budget.unpacked < 0) {
             throw new RefusedError(
-              `The packages unpack to more than ${megabytes(packageLimits.unpackedBytes)}, more than a build reads.`
+              `The packages unpack to more than ${megabytes(packageLimits.unpackedBytes)}, more than a build reads.`,
+              "unpackedBytes"
             );
           }
           controller.enqueue(chunk);
@@ -492,59 +512,117 @@ const gunzipped = (
     );
 
 /**
+ * What holding one file costs besides its name and its bytes: its entry,
+ * object and buffer. Measured in workerd and Node at 280 to 340 bytes a
+ * file for tarballs of 100,000 to 450,000 empty modules, which otherwise
+ * held 127 MB within every limit; the largest graph measured (MUI with
+ * its icons, 49,344 files) counts 17 MB of it.
+ */
+const fileBytes = 340;
+
+/** Spends `bytes` of what a build holds, failing past it. */
+const hold = (budget: Budget, bytes: number): void => {
+  budget.code -= bytes;
+  if (budget.code < 0) {
+    throw new RefusedError(
+      `The packages' file names and code, deflated, take more than ${megabytes(packageLimits.codeBytes)} to hold.`,
+      "codeBytes"
+    );
+  }
+};
+
+/** A file of a package's code, inflated as a build reads it. */
+const inflated = (held: Held | undefined): Uint8Array | undefined =>
+  held?.deflated === undefined
+    ? undefined
+    : inflateSync(held.deflated, { out: new Uint8Array(held.size) });
+
+/**
+ * Reads `body` to its end, its bytes let go as they come: skipping an
+ * entry this way, never by cancelling it, keeps modern-tar's decoder
+ * going, and the bytes still count as unpacked.
+ */
+const drained = async (body: ReadableStream<Uint8Array>): Promise<void> => {
+  const reader = body.getReader();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one chunk after another
+    const { done } = await reader.read();
+    if (done) {
+      return;
+    }
+  }
+};
+
+/**
  * One tarball's code, its first directory (npm's `package/`) taken off:
- * plain files only, each inside the package. Only its JavaScript and
- * JSON are held, spending `budget.code`; every other file is read past.
+ * plain files only, each inside the package. Each file of its JavaScript
+ * and JSON is deflated as the tarball streams in (fflate, level 1: about
+ * a quarter of its size), so no more than one is ever held inflated, and
+ * a build inflates each as it reads it. A file past what one entry's
+ * build may load is read past, and only its size kept: no build can load
+ * it. Every file's name and entry (`fileBytes`) and every deflated byte
+ * spend `budget.code`; every other file is read past.
  */
 const unpack = async (
   key: string,
   tarball: Uint8Array,
   budget: Budget
 ): Promise<Unpacked> => {
+  const files = new Map<string, Held>();
   const others = new Set<string>();
-  const kept = (header: TarHeader): boolean => {
-    const path = withinPackage(header.name);
-    if (
-      (header.type ?? "file") !== "file" ||
-      path === undefined ||
-      path === ""
-    ) {
-      return false;
-    }
-    // Every name is held, the code's and the rest's: each counts too.
-    budget.code -= path.length;
-    if (isCode(path)) {
-      budget.code -= header.size;
-    } else {
-      others.add(path);
-    }
-    if (budget.code < 0) {
-      throw new RefusedError(
-        `The packages hold more than ${megabytes(packageLimits.codeBytes)} of JavaScript and JSON, more than a build holds.`
-      );
-    }
-    return isCode(path);
-  };
-  let entries: Awaited<ReturnType<typeof unpackTar>>;
+  const entries = gunzipped(tarball, budget)
+    .pipeThrough(createTarDecoder({ strict: true }))
+    .getReader();
   try {
-    entries = await unpackTar(gunzipped(tarball, budget), {
-      strict: true,
-      strip: 1,
-      filter: kept,
-    });
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- one entry after another, as the tarball streams
+      const next = await entries.read();
+      if (next.done) {
+        break;
+      }
+      const { header, body } = next.value;
+      // npm's `package/` taken off, as modern-tar's `strip: 1` does.
+      const path = withinPackage(
+        header.name.split("/").filter(Boolean).slice(1).join("/")
+      );
+      const file =
+        (header.type ?? "file") === "file" && path !== undefined && path !== "";
+      if (file) {
+        hold(budget, path.length + fileBytes);
+      }
+      if (!file || !isCode(path)) {
+        if (file) {
+          others.add(path);
+        }
+        // oxlint-disable-next-line no-await-in-loop -- read past, as above
+        await drained(body);
+        continue;
+      }
+      if (header.size > packageLimits.entryBytes) {
+        files.set(path, { size: header.size });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await drained(body);
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+      const deflated = deflateSync(bytes, { level: 1 });
+      hold(budget, deflated.byteLength);
+      files.set(path, { size: bytes.byteLength, deflated });
+    }
   } catch (error) {
     throw error instanceof RefusedError
       ? error
       : new RefusedError(`${key}: its tarball can't be read.`);
   }
-  const files = new Map<string, Uint8Array>();
-  for (const { header, data } of entries) {
-    const path = withinPackage(header.name);
-    if (path !== undefined) {
-      files.set(path, data ?? new Uint8Array());
-    }
-  }
-  const json = files.get("package.json");
+  const manifests = new Map(
+    [...files.keys()]
+      .filter(
+        (path) => path === "package.json" || path.endsWith("/package.json")
+      )
+      .map((path) => [path, inflated(files.get(path)) ?? new Uint8Array()])
+  );
+  const json = manifests.get("package.json");
   let manifest: unknown;
   try {
     manifest = json === undefined ? undefined : JSON.parse(utf8.decode(json));
@@ -558,13 +636,13 @@ const unpack = async (
   ) {
     throw new RefusedError(`${key}: its package.json can't be read.`);
   }
-  const read: Record<string, unknown> = { ...manifest };
+  const parsed: Record<string, unknown> = { ...manifest };
   return {
     files,
     others,
-    manifest: read,
-    browser: browserMapOf(read),
-    sideEffectFree: sideEffectsByFolder(files, read),
+    manifest: parsed,
+    browser: browserMapOf(parsed),
+    sideEffectFree: sideEffectsByFolder(manifests, parsed),
   };
 };
 
@@ -658,9 +736,6 @@ const isLocated = (value: unknown): value is Located =>
   typeof value.key === "string" &&
   typeof value.file === "string";
 
-/** What a file is once the last build loaded it: still there, no longer held. */
-const loaded = new Uint8Array();
-
 /**
  * What the plugin stops a build with once it has loaded more modules or
  * bytes than one entry's build may (`packageLimits`): the build is then
@@ -684,9 +759,7 @@ type Resolve = (
 const lockPlugin = (
   lock: GraspLock,
   packages: ReadonlyMap<string, Unpacked>,
-  target: PackageTarget,
-  /** Whether this build is the last to read the files: it lets each go once loaded. */
-  release: { readonly files: boolean }
+  target: PackageTarget
 ): {
   plugin: Plugin;
   resolve: Resolve;
@@ -962,7 +1035,7 @@ const lockPlugin = (
         const id = `${at.key}/${at.file}`;
         if (!counted.has(id)) {
           counted.add(id);
-          size += packages.get(at.key)?.files.get(at.file)?.byteLength ?? 0;
+          size += packages.get(at.key)?.files.get(at.file)?.size ?? 0;
         }
         return past() ? { errors: [{ text: pastLimits }] } : result;
       };
@@ -1012,9 +1085,8 @@ const lockPlugin = (
           };
         }
         // Only code was kept as it unpacked.
-        const files = packages.get(pluginData.key)?.files;
-        const bytes = files?.get(pluginData.file);
-        if (files === undefined || bytes === undefined) {
+        const pkg = packages.get(pluginData.key);
+        if (pkg?.files.has(pluginData.file) !== true) {
           return {
             errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
@@ -1023,13 +1095,9 @@ const lockPlugin = (
         if (past()) {
           return { errors: [{ text: pastLimits }] };
         }
-        // esbuild loads each file once a build, and holds what it loaded.
-        if (release.files) {
-          files.set(pluginData.file, loaded);
-        }
         // Its imports are resolved from where it is.
         return {
-          contents: bytes,
+          contents: inflated(pkg.files.get(pluginData.file)),
           loader: pluginData.file.endsWith(".json") ? "json" : "js",
           pluginData,
         };
@@ -1052,7 +1120,7 @@ const sourceOf = (
   ) {
     return undefined;
   }
-  const bytes = packages.get(where.key)?.files.get(where.file);
+  const bytes = inflated(packages.get(where.key)?.files.get(where.file));
   try {
     return bytes === undefined
       ? undefined
@@ -1439,7 +1507,8 @@ const messagesOf = (error: unknown): Message[] | undefined => {
  * self-contained ES module, down to what it takes of it (`imports`), from
  * the tarballs core checked against it, each taken as it is unpacked:
  * none is held once its code is, so give each only as it is asked for. An
- * entry it doesn't import is an empty module.
+ * entry it doesn't import is an empty module, so with no imports this
+ * only unpacks the graph, under the same limits.
  */
 export const buildLock = async (
   lock: GraspLock,
@@ -1462,15 +1531,16 @@ export const buildLock = async (
     }
   } catch (error) {
     if (error instanceof RefusedError) {
-      return { ok: false, refusals: [error.message] };
+      return {
+        ok: false,
+        refusals: [error.message],
+        ...(error.limit === undefined ? {} : { limit: error.limit }),
+      };
     }
     throw error;
   }
   const takenOf = (entry: string): readonly string[] | undefined =>
     Object.hasOwn(imports, entry) ? imports[entry] : undefined;
-  const lastBuilt = lock.entries.findLast(
-    (entry) => takenOf(entry) !== undefined
-  );
   const modules: Record<string, string> = {};
   // Each entry on its own: one that can't run here (a page's chart in an
   // isolate, say) leaves the others, and says why.
@@ -1484,13 +1554,7 @@ export const buildLock = async (
       modules[entry] = "";
       continue;
     }
-    const release = { files: false };
-    const { plugin, resolve, specifierOf } = lockPlugin(
-      lock,
-      packages,
-      target,
-      release
-    );
+    const { plugin, resolve, specifierOf } = lockPlugin(lock, packages, target);
     const bundled = async (from: Start) =>
       await build({
         ...from.options,
@@ -1510,9 +1574,6 @@ export const buildLock = async (
       });
     try {
       const start = startOf(entry, names, resolve, specifierOf, packages);
-      // A module standing in for an ES module entry may be built again
-      // whole (below): only a build that can't be lets the files go.
-      release.files = entry === lastBuilt && !start.narrowed;
       let result: Awaited<ReturnType<typeof bundled>>;
       try {
         // One entry at a time: esbuild's memory is the isolate's.
@@ -1531,7 +1592,6 @@ export const buildLock = async (
         ) {
           throw error;
         }
-        release.files = entry === lastBuilt;
         // oxlint-disable-next-line no-await-in-loop
         result = await bundled({
           options: { entryPoints: [entry] },
