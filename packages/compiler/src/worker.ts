@@ -246,15 +246,17 @@ const referenceErrors = (
   });
 
 /**
- * An import of an approved package `file` makes that its built module
- * refused (`PackageImportError`), where the source first imports it.
+ * An import of a package `file` makes that its module refused
+ * (`PackageImportError`), where the source first imports a value of it.
  */
 const packageImportProblem = (
   file: string,
   { message, specifier }: PackageImportError,
   imports: readonly ImportSite[]
 ): Diagnostic => {
-  const line = imports.find((site) => site.specifier === specifier)?.line;
+  const line = imports.find(
+    (site) => site.specifier === specifier && site.typeOnly !== true
+  )?.line;
   return problem(
     "imports",
     message,

@@ -7,6 +7,7 @@ import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { packageLimits } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -158,6 +159,21 @@ const icons = async (): Promise<string> => {
   return name;
 };
 
+/** An entry re-exporting the first `count` of its package's modules, `m0.js` on. */
+const barrel = (count: number): string =>
+  Array.from({ length: count }, (_, at) => `export * from "./m${at}.js";`).join(
+    "\n"
+  );
+
+/** A package's modules `m0.js` to `m<count - 1>.js`, each the code `code` gives. */
+const numbered = (
+  count: number,
+  code: (at: number) => string
+): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, at) => [`m${at}.js`, code(at)])
+  );
+
 /** The module a pages build holds for approved `entry` of graph `graphHash`. */
 const packageModuleOf = (
   built: Awaited<ReturnType<typeof buildPages>>,
@@ -297,6 +313,30 @@ const whileSourcesDown = async <T>(
 /** What a build said of its imports, as one text. */
 const saidOf = (built: { ok: boolean } & object): string =>
   "diagnostics" in built ? JSON.stringify(built.diagnostics) : "";
+
+/** An App whose page takes `entry` whole. */
+const takenWhole = (entry: string): TestApp =>
+  withPage(
+    showing(`import * as all from ${JSON.stringify(entry)};
+
+const shown = Object.keys(all).length;`)
+  );
+
+/** An App whose page takes `taken` of `entry` by name. */
+const taking = (entry: string, taken: string): TestApp =>
+  withPage(
+    showing(`import { ${taken} } from ${JSON.stringify(entry)};
+
+const shown = ${taken};`)
+  );
+
+/** What a build said, each as `line: message`. */
+const saidAt = (built: { ok: boolean } & object): string[] =>
+  "diagnostics" in built && Array.isArray(built.diagnostics)
+    ? built.diagnostics.map(
+        ({ line, message }: Diagnostic) => `${line ?? 0}: ${message}`
+      )
+    : [];
 
 /** Mistakes the type check finds: a kit component's, the SDK's, the language's. */
 const typeMistakes: Record<string, string> = {
@@ -880,6 +920,238 @@ const shown = deep();`)
       looped: ["looped drawn", "own drawn"],
       refused: false,
       said: true,
+    });
+  });
+
+  it("build a side-effect-free barrel past the limits down to the name taken, refuse it taken whole saying to take names, a misspelt name as one, and build one at the limits", async () => {
+    const name = named("barrel");
+    const limit = packageLimits.entryModules;
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js", "./limit": "./limit.js" },
+        sideEffects: false,
+      },
+      files: {
+        // Itself and `limit` modules: one past what a build may load.
+        "index.js": barrel(limit),
+        // Itself and one module fewer: as many as it may.
+        "limit.js": barrel(limit - 1),
+        ...numbered(limit, (at) => `export const v${at} = "module ${at}";`),
+      },
+    });
+    const fixture = await appWith(takenWhole(name), "Charts");
+    const request = await approved(fixture, [name], [name, `${name}/limit`]);
+
+    const byName = await buildPages(env, taking(name, "v7").files, fixture.app);
+    const misspelt = await buildPages(
+      env,
+      taking(name, "v99999").files,
+      fixture.app
+    );
+    const whole = await buildPages(env, takenWhole(name).files, fixture.app);
+    const atLimits = await buildPages(
+      env,
+      takenWhole(`${name}/limit`).files,
+      fixture.app
+    );
+    // A refusal is kept as a build is: the next build of the same imports
+    // is answered from it.
+    const key = await cacheKeyOf("package-modules", [
+      request.graphHash,
+      "browser",
+      { [name]: ["*"] },
+    ]);
+    await vi.waitFor(async () => {
+      await expect(env.FILES.head(key)).resolves.not.toBeNull();
+    });
+    const taken = packageModuleOf(byName, name, request.graphHash) ?? "";
+
+    expect({
+      byName: ["module 7", "module 8"].filter((text) => taken.includes(text)),
+      misspelt: saidAt(misspelt),
+      whole: saidAt(whole),
+      atLimits: packageModuleOf(
+        atLimits,
+        `${name}/limit`,
+        request.graphHash
+      )?.includes(`module ${limit - 2}`),
+    }).toStrictEqual({
+      byName: ["module 7"],
+      misspelt: [
+        `2: "${name}" doesn't export "v99999": import only what it exports, and check the name's spelling and case.`,
+      ],
+      whole: [
+        expect.stringContaining(
+          `${name}, taken whole, reaches more than ${limit} modules or 3 MB of code, more than a build holds: import the names you use from it rather than the whole package`
+        ),
+      ],
+      atLimits: true,
+    });
+  });
+
+  it("run what an entry does as it loads wherever the code imports it so, beside a name it lacks that only a type uses, alone, or beside a name it has", async () => {
+    const page = await chart();
+    const [lacking, alone, beside] = [
+      named("setup-lacking"),
+      named("setup-alone"),
+      named("setup-beside"),
+    ];
+    for (const name of [lacking, alone, beside]) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        // No `sideEffects`: its code runs as it loads.
+        manifest: { type: "module", main: "index.js", license: "MIT" },
+        files: {
+          "index.js": `globalThis[${JSON.stringify(name)}] = "set up";\nexport const used = () => "used";`,
+        },
+      });
+    }
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import ${JSON.stringify(lacking)};
+import { Missing } from ${JSON.stringify(lacking)};
+import ${JSON.stringify(alone)};
+import ${JSON.stringify(beside)};
+import { used } from ${JSON.stringify(beside)};
+
+export type Lacking = typeof Missing;
+
+export const setUp = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async () => [
+    ...[${[lacking, alone, beside].map((name) => JSON.stringify(name)).join(", ")}].map((name) =>
+      String(Reflect.get(globalThis, name))
+    ),
+    used(),
+  ],
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, lacking, alone, beside]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+
+    const called = await calledAs(fixture.owner, fixture.app, {
+      name: "points.setUp",
+      kind: "query",
+    });
+
+    expect(called).toMatchObject({
+      ok: true,
+      value: ["set up", "set up", "set up", "used"],
+    });
+  });
+
+  it("refuse by name what still reads the whole entry past the limits, a barrel with side effects and a CommonJS graph, saying the names can't be traced", async () => {
+    const [sided, cjs] = [named("sided"), named("required")];
+    const limit = packageLimits.entryModules;
+    await publish({
+      name: sided,
+      version: "1.0.0",
+      // No `sideEffects`: every module of it may have them.
+      manifest: { type: "module", license: "MIT", main: "index.js" },
+      files: {
+        "index.js": barrel(limit),
+        ...numbered(limit, (at) => `export const v${at} = "module ${at}";`),
+      },
+    });
+    await publish({
+      name: cjs,
+      version: "1.0.0",
+      manifest: { license: "MIT", main: "index.js" },
+      files: {
+        "index.js": `module.exports = Object.assign({}, ${Array.from(
+          { length: limit },
+          (_, at) => `require("./m${at}.js")`
+        ).join(", ")});`,
+        ...numbered(limit, (at) => `exports.v${at} = "module ${at}";`),
+      },
+    });
+    const fixture = await appWith(taking(sided, "v7"), "Charts");
+    await approved(fixture, [sided, cjs]);
+    const traced = (entry: string): string =>
+      `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: more than ${limit} modules or 3 MB of code, more than a build holds. Check that each name exists in it, or import from a subpath of the package.`;
+
+    const withEffects = await buildPages(
+      env,
+      taking(sided, "v7").files,
+      fixture.app
+    );
+    const required = await buildPages(
+      env,
+      taking(cjs, "v7").files,
+      fixture.app
+    );
+
+    expect({
+      withEffects: saidAt(withEffects).map((said) =>
+        said.includes(traced(sided))
+      ),
+      required: saidAt(required).map((said) => said.includes(traced(cjs))),
+    }).toStrictEqual({ withEffects: [true], required: [true] });
+  });
+
+  it("refuse an entry past the limit on bytes of code, under a name as long as an entry may be, and build one just under it", async () => {
+    const name = named("bulky");
+    const long = `${name}/${"x".repeat(256 - name.length - 1)}`;
+    const bytes = packageLimits.entryBytes;
+    /** A module of about `share` of the limit's bytes. */
+    const sized = (share: number, text: string) =>
+      `export const ${text} = "${text[0]?.repeat(Math.floor(bytes * share)) ?? ""}";`;
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: {
+          [`.${long.slice(name.length)}`]: "./over.js",
+          "./under": "./under.js",
+        },
+        sideEffects: false,
+      },
+      files: {
+        "over.js":
+          'export * from "./a.js";\nexport * from "./b.js";\nexport * from "./c.js";',
+        "under.js": 'export * from "./a.js";\nexport * from "./b.js";',
+        "a.js": sized(0.48, "a"),
+        "b.js": sized(0.48, "b"),
+        "c.js": sized(0.1, "c"),
+      },
+    });
+    const fixture = await appWith(takenWhole(`${name}/under`), "Charts");
+    const request = await approved(fixture, [name], [long, `${name}/under`]);
+
+    const under = await buildPages(
+      env,
+      takenWhole(`${name}/under`).files,
+      fixture.app
+    );
+    const over = await buildPages(env, takenWhole(long).files, fixture.app);
+
+    expect({
+      under: packageModuleOf(
+        under,
+        `${name}/under`,
+        request.graphHash
+      )?.includes("bbbb"),
+      over: saidAt(over),
+    }).toStrictEqual({
+      under: true,
+      over: [
+        expect.stringContaining(
+          `${long}, taken whole, reaches more than ${packageLimits.entryModules} modules or 3 MB of code, more than a build holds: import the names you use from it rather than the whole package`
+        ),
+      ],
     });
   });
 
