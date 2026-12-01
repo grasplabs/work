@@ -376,8 +376,9 @@ const sourceIdsOf = (input: MapInput): Set<string> =>
  * What rests on nothing it was shown: an id it made up, a point resting
  * on nothing, a quote from somewhere it wasn't given, or an opportunity
  * in no theme or in more than one (which would count its hours twice).
- * Problems say where, never the words, for they go to staff and a line
- * may hold what the checks keep out.
+ * Problems say where and what kind, never the words, an id or a source
+ * the model wrote, for they go to staff and a line may hold what the
+ * checks keep out.
  */
 const themeSourceProblems = (
   input: MapInput,
@@ -390,7 +391,7 @@ const themeSourceProblems = (
       themed.set(id, (themed.get(id) ?? 0) + 1);
       if (!input.opportunities.some((each) => each.id === id)) {
         problems.push(
-          `theme ${index + 1} names "${id}", which it wasn't given.`
+          `theme ${index + 1} names an opportunity it wasn't given.`
         );
       }
     }
@@ -416,9 +417,9 @@ const slideSourceProblems = (input: MapInput, draft: MapDraft): string[] => {
       if (point.sources.length === 0) {
         problems.push(`${where}, point ${at + 1}, rests on nothing.`);
       }
-      for (const id of point.sources.filter((one) => !known.has(one))) {
+      if (point.sources.some((one) => !known.has(one))) {
         problems.push(
-          `${where}, point ${at + 1}, rests on "${id}", which it wasn't given.`
+          `${where}, point ${at + 1}, rests on a source it wasn't given.`
         );
       }
     }
@@ -444,7 +445,7 @@ const quoteProblems = (input: MapInput, draft: MapDraft): string[] => {
           : ` ${opinions.get(from) ?? ""} `.includes(said));
       if (!holds) {
         problems.push(
-          `slide ${index + 1} (${slide.kind}) quotes words "${from}" doesn't say word for word.`
+          `slide ${index + 1} (${slide.kind}) quotes words its source doesn't say word for word.`
         );
       }
     }
@@ -468,7 +469,7 @@ const nameProblems = (input: MapInput, lines: readonly Line[]): string[] => {
     for (const team of input.smallTeams) {
       if (holdsWord(withoutIds(line.text), team, true)) {
         problems.push(
-          `${line.where} names the team "${team}", which has fewer than ${minTeamShown} people.`
+          `${line.where} names a team with fewer than ${minTeamShown} people.`
         );
       }
     }
@@ -487,9 +488,7 @@ const numberProblems = (
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
     for (const written of writtenIn(withoutIds(line.text))) {
       if (!mayBe(written, held)) {
-        problems.push(
-          `${line.where} says ${written.value}, which no input holds.`
-        );
+        problems.push(`${line.where} writes a figure no input holds.`);
       }
     }
   }

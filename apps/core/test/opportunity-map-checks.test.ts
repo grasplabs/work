@@ -124,9 +124,11 @@ describe("the opportunity map's checks", () => {
         slide({ points: [{ text: "Typing hurts.", sources: ["claim:c9"] }] })
       )
     );
-    expect(problems).toHaveLength(3);
-    expect(problems.join(" ")).toContain("opportunity:payroll");
-    expect(problems.join(" ")).toContain("claim:c9");
+    expect(problems).toStrictEqual([
+      "theme 1 names an opportunity it wasn't given.",
+      '"opportunity:invoices" has hours and is in no theme.',
+      "slide 1 (summary), point 1, rests on a source it wasn't given.",
+    ]);
   });
 
   it("refuses a quote that isn't word for word, and keeps one that is, whatever its case and quotation marks", () => {
@@ -264,8 +266,9 @@ describe("the opportunity map's checks", () => {
         })
       )
     );
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("Legal");
+    expect(problems).toStrictEqual([
+      "slide 1 (summary) names a team with fewer than 5 people.",
+    ]);
   });
 
   it("refuses a figure no input holds, and keeps rounded large figures, the range, how many people it rests on, small counts and years", () => {
@@ -313,6 +316,39 @@ describe("the opportunity map's checks", () => {
     ).toStrictEqual([
       57_000, 57_000, 4.5, 4.5, 57_000, 1_200_000, 3_000_000, 5,
     ]);
+  });
+});
+
+describe("what the checks say of a draft held back", () => {
+  it("says where and what kind of problem, never the words it holds back: no small team's name, no id or source the model made up", () => {
+    const problems = mapProblems(
+      input,
+      {
+        ...analysis,
+        themes: [
+          ...analysis.themes,
+          {
+            title: "Payroll",
+            claim: "Payroll.",
+            opportunities: ["opportunity:made-up-payroll"],
+          },
+        ],
+      },
+      draftOf(
+        slide({
+          points: [
+            { text: "Legal waits on approvals.", sources: ["opinion:o1"] },
+            { text: "Typing hurts.", sources: ["claim:made-up-c9"] },
+          ],
+          quotes: [{ text: "Approvals wait days", from: "opinion:made-up-o9" }],
+        })
+      )
+    );
+    const said = problems.join(" ");
+    expect({
+      found: problems.length,
+      withheld: ["Legal", "made-up"].filter((words) => said.includes(words)),
+    }).toStrictEqual({ found: 4, withheld: [] });
   });
 });
 
