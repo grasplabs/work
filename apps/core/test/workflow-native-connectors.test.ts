@@ -253,7 +253,8 @@ const definitionOf = (mail: string, guarded = false): string =>
 
 /**
  * An admin, a builder, a shared Microsoft 365 mailbox, and a catalog
- * contract of exactly `mail.readAttachment`'s schemas, as connect makes them.
+ * contract of exactly `users.messages.attachments.get`'s schemas, as connect
+ * makes them.
  */
 const nativeContract = async () => {
   const adminPerson = await signedInApi(idp, "admin");
@@ -695,7 +696,7 @@ describe("a workflow binding a native connector's operation", () => {
     });
   });
 
-  it("checks a test run's call and fixture against its schemas, patterns included", async () => {
+  it("checks a test run's call and fixture against its schemas, a path argument held to one segment", async () => {
     const { builder, key, mailbox, read } = await nativeContract();
     const workflow = await createWorkflowResource(
       env,
@@ -718,14 +719,17 @@ describe("a workflow binding a native connector's operation", () => {
         { mailbox, message: "m1", attachment },
         { mail: { result: output } }
       );
-    expect(JSON.stringify(read.input)).toContain('"pattern"');
+    // Its IDs are `v.string().segment()`, served as `format: "segment"`,
+    // which core checks (`isPathSegment`). No native read's schema holds a
+    // `pattern` any more: only a mail write's attachments' file IDs do.
+    expect(JSON.stringify(read.input)).toContain('"format":"segment"');
     expect({
       answered: await tested("a1", answer),
-      unpatterned: await tested("a1/..", answer),
+      traversing: await tested("a1/..", answer),
       misshapen: await tested("a1", { ...answer, size: "4" }),
     }).toStrictEqual({
       answered: { status: "completed", output: { status: "note" } },
-      unpatterned: { status: "failed", code: "workflow.call_invalid" },
+      traversing: { status: "failed", code: "workflow.call_invalid" },
       misshapen: { status: "failed", code: "workflow.call_invalid" },
     });
   });
