@@ -17,7 +17,8 @@ import { identifierMaxLength } from "./identifier.ts";
 //   company's own key for this purpose is taken (core's console-signed.ts),
 //   as for the kickoff (admin-kickoff.ts).
 // - Grasp acting where the company ended its access: core checks the
-//   staff window before it starts, and again before it keeps the deck.
+//   staff window as the deck is asked for, again as the alarm begins to
+//   put it together, and on every read of it.
 // - Anyone's interview leaving the company: the deck holds pieces of work
 //   as their team does them and the figures worked out from them, never
 //   who said what, and no team under five people by name.
