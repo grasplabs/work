@@ -4,6 +4,7 @@
   "date": "30 November 2026",
   "talked": 43,
   "asked": 50,
+  "drawnOf": 4,
   "total": { "hours": 579, "euros": 1065200 },
   "summary": [
     {

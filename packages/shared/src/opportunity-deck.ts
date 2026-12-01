@@ -130,6 +130,11 @@ export const opportunityDeckSchema = z.strictObject({
    * the rounded ones.
    */
   total: z.strictObject({ hours: z.number(), euros: z.number() }),
+  /**
+   * How many pieces of work were drawn in all: the deck draws the largest
+   * of them (`processes`), and says so when there are more.
+   */
+  drawnOf: z.int().min(1),
   summary: z.array(deckCardSchema).max(4),
   /** At least one: a deck with no work drawn is held back (core's `nothing_drawn`), never kept. */
   processes: z.array(deckProcessSchema).min(1).max(40),

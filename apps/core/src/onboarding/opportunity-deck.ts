@@ -444,6 +444,24 @@ const totalOf = (drawn: readonly Drawn[]): OpportunityDeck["total"] => {
   return { hours: mapHours(hours), euros: eurosPerYear(hours) };
 };
 
+/**
+ * What the deck draws of `all` the pieces of work drawn: the largest
+ * `processesMax`, by hours a week, and says it does (`of`, how many there
+ * are in all); its total is every one's, as the map's is.
+ */
+export const shownOf = (
+  all: readonly Drawn[]
+): { drawn: Drawn[]; of: number; total: OpportunityDeck["total"] } => ({
+  drawn: all
+    .toSorted(
+      (a, b) =>
+        (b.opportunity.hoursPerWeek ?? -1) - (a.opportunity.hoursPerWeek ?? -1)
+    )
+    .slice(0, processesMax),
+  of: all.length,
+  total: totalOf(all),
+});
+
 /** The day as the cover says it. */
 const dayOf = (at: Date, locale: InterviewLocale): string =>
   at.toLocaleDateString(locale, {
@@ -537,7 +555,7 @@ export const makeOpportunityDeck = async (
   ]);
   const teamOf = new Map(input.opportunities.map(({ id, team }) => [id, team]));
   const drawingOf = new Map(drawings.map((one) => [one.workflow, one]));
-  const drawn: Drawn[] = listed
+  const all: Drawn[] = listed
     .filter(({ dismissed }) => !dismissed)
     .flatMap((opportunity): Drawn[] => {
       const standing = drawingOf.get(opportunity.routine);
@@ -554,12 +572,9 @@ export const makeOpportunityDeck = async (
           drawing: standing.drawing,
         },
       ];
-    })
-    .toSorted(
-      (a, b) =>
-        (b.opportunity.hoursPerWeek ?? -1) - (a.opportunity.hoursPerWeek ?? -1)
-    )
-    .slice(0, processesMax);
+    });
+  const shown = shownOf(all);
+  const { drawn } = shown;
   // Nothing drawn (only work seen in activity, say): no deck to make, and
   // no model asked for one.
   if (drawn.length === 0) {
@@ -612,8 +627,9 @@ export const makeOpportunityDeck = async (
     date: dayOf(new Date(map.at), input.locale),
     talked: map.coverage.talked,
     asked: map.coverage.asked,
-    total: totalOf(drawn),
-    summary: cardsOf(map, drawn.length, listed.length),
+    total: shown.total,
+    drawnOf: shown.of,
+    summary: cardsOf(map, shown.of, listed.length),
     processes: drawn.map((each) =>
       processOf(each, labelsOf.get(each.id), runLabels)
     ),

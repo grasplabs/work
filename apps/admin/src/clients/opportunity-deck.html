@@ -2162,7 +2162,7 @@
       html: `${glass([0, -46, 28, -70, 12, -30])}
 <div class="brand" data-in style="--d:0">${MARK}Grasp</div>
 <div class="cv-body"><p class="kicker" data-in style="--d:0">Opportunity map · ${esc(D.company)} · ${esc(D.date)}</p>
-<h1 class="statement" data-in style="--d:1">${totalH > 0 ? `${esc(company)} spends at least ${num(totalH)} hours a week on ${P.length} processes.` : `${esc(company)} has ${P.length} processes drawn.`} <span class="q">${allAuto} of their ${allSteps} steps can run by themselves.</span></h1></div>
+<h1 class="statement" data-in style="--d:1">${totalH > 0 ? `${esc(company)} spends at least ${num(totalH)} hours a week on ${D.drawnOf} processes.` : `${esc(company)} has ${D.drawnOf} processes drawn.`} <span class="q">${P.length < D.drawnOf ? `In the ${P.length} largest, ${allAuto} of ${allSteps} steps can run by themselves.` : `${allAuto} of their ${allSteps} steps can run by themselves.`}</span></h1></div>
 <div class="stats" data-in style="--d:2">
 <div class="stat"><b>${D.talked} / ${D.asked}</b><span>people interviewed</span></div>
 <div class="stat"><b>${sized.length} of ${P.length}</b><span>processes sized so far</span></div>
@@ -2223,7 +2223,7 @@ ${k === timePages.length - 1 ? `<p class="note" data-in style="--d:2"><span clas
       slides.push({
         label: pageLabel("The map", k, D.mapPages),
         html: `<div class="pad">
-${eye("The processes")}
+${eye(P.length < D.drawnOf ? `The ${P.length} largest of ${D.drawnOf} processes` : "The processes")}
 <div class="head" data-in style="--d:0"><h2 class="title">Only ${allPerson} of the ${allSteps} steps have to stay with a person.</h2>
 <div class="legend"><span><i class="sq auto"></i>Runs by itself</span><span><i class="sq assist"></i>A person approves</span><span><i class="sq person"></i>Stays with a person</span></div></div>
 <div class="list" data-in style="--d:1">${page

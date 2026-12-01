@@ -1,9 +1,11 @@
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
+import { eurosPerYear, mapHours } from "@grasp-os/shared/opportunity-map";
 import { describe, expect, it } from "vite-plus/test";
 
-import { processOf } from "../src/onboarding/opportunity-deck.ts";
+import { processOf, shownOf } from "../src/onboarding/opportunity-deck.ts";
+import type { Drawn } from "../src/onboarding/opportunity-deck.ts";
 
 // A piece of work as the deck draws it (src/onboarding/opportunity-deck.ts
 // `processOf`), from a drawing at the most the Brain's own record holds
@@ -91,6 +93,7 @@ describe("a piece of work on the deck", () => {
       talked: 1,
       asked: 1,
       total: { hours: 0, euros: 0 },
+      drawnOf: 1,
       summary: [],
       processes: [process],
       roadmap: [],
@@ -107,4 +110,37 @@ describe("a piece of work on the deck", () => {
       exceptions: process.exceptions.length,
     }).toStrictEqual({ parsed: true, steps: 30, waits: 9, exceptions: 9 });
   });
+});
+
+/** `count` pieces of work drawn, the first taking `count` hours a week and each next one an hour less. */
+const drawnOf = (count: number): Drawn[] =>
+  Array.from({ length: count }, (_, at) => ({
+    id: `opportunity:workflow-${at}`,
+    title: `Work ${at + 1}`,
+    team: null,
+    opportunity: {
+      ...opportunity,
+      routine: `workflow-${at}`,
+      hoursPerWeek: count - at,
+    },
+    drawing,
+  }));
+
+describe("which pieces of work the deck draws", () => {
+  it.each([21, 40])(
+    "draws the twenty largest of %i, says how many there are, and totals every one",
+    (count) => {
+      const shown = shownOf(drawnOf(count));
+      const hours = (count * (count + 1)) / 2;
+      expect({
+        drawn: shown.drawn.map(({ title }) => title),
+        of: shown.of,
+        total: shown.total,
+      }).toStrictEqual({
+        drawn: Array.from({ length: 20 }, (_, at) => `Work ${at + 1}`),
+        of: count,
+        total: { hours: mapHours(hours), euros: eurosPerYear(hours) },
+      });
+    }
+  );
 });
