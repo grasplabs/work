@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useSyncExternalStore } from "react";
+import { act, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { useAnswersPause } from "../answer-pause.tsx";
 import { withSessionOn } from "../test-core.ts";
 import { ConnectionRequests } from "./connection-requests.tsx";
+import { WaitingForYou } from "./waiting-for-you.tsx";
 
 // The connections a chat's agent asked to use, as core sends them with
 // the chat (`ChatWaits.connections`), and its decisions as the page
@@ -62,9 +63,9 @@ const send = (requests: ChatWaits["connections"]): void => {
   }
 };
 
-/** The requests with the pause the chat's answers share. */
-const Requests = () => {
-  const requests = useSyncExternalStore(
+/** What core sent of the chat's requests last, as the page has it. */
+const useSent = () =>
+  useSyncExternalStore(
     (listener) => {
       sent.listeners.add(listener);
       return () => {
@@ -73,6 +74,83 @@ const Requests = () => {
     },
     () => sent.requests
   );
+
+/** The name a screen reader gives each button: its label, else its words. */
+const buttonNames = (): string[] =>
+  [...document.querySelectorAll("button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent.trim()
+  );
+
+/**
+ * Whether the button `label` is held, out of use, and what it is described
+ * by while it is, as a screen reader hears it.
+ */
+const holding = (label: string): { held: boolean; said: string } => {
+  const button = document.querySelector<HTMLButtonElement>(
+    `button[aria-label="${label}"]`
+  );
+  const said = (button?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) =>
+      id === "" ? "" : document.querySelector(`#${id}`)?.textContent
+    )
+    .join("");
+  return {
+    held:
+      button !== null &&
+      (button.disabled || button.getAttribute("aria-disabled") === "true"),
+    said,
+  };
+};
+
+/** Each button's name and whether it is held, at each commit to the page (`Probe`). */
+const commits: { label: string; held: boolean }[][] = [];
+
+/**
+ * Notes the buttons as each commit of `requests` leaves them, before the
+ * page is painted: drawn again with each, its prop changing.
+ */
+const Probe = ({ requests }: { requests: unknown }) => {
+  useLayoutEffect(() => {
+    if (requests !== undefined) {
+      commits.push(
+        buttonNames().map((label) => ({ label, held: holding(label).held }))
+      );
+    }
+  }, [requests]);
+  return null;
+};
+
+/** Everything that waits under the chat's answer, the requests among it, and the probe. */
+const Waiting = () => {
+  const requests = useSent();
+  return (
+    <>
+      <WaitingForYou
+        chatId="chat-1"
+        onApproved={() => {
+          // No packages here.
+        }}
+        onConfirmed={() => {
+          // No held writes here.
+        }}
+        running={false}
+        sourceNames={new Map()}
+        version={0}
+        waits={
+          requests === undefined
+            ? undefined
+            : { connections: requests, packages: { found: [] } }
+        }
+      />
+      <Probe requests={requests} />
+    </>
+  );
+};
+
+/** The requests with the pause the chat's answers share. */
+const Requests = () => {
+  const requests = useSent();
   return (
     <ConnectionRequests
       chatId="chat-1"
@@ -95,12 +173,15 @@ const settled = async (): Promise<void> => {
 /**
  * The chat's connection requests, `asked` (or core's refusal of them), as
  * core sends them, against a core that refuses decisions when `refuse`
- * says so and sends what waits again once one is taken. Every other call
- * the page makes of its chats is kept (`calls`): none should be.
+ * says so and sends what waits again once one is taken, unless `told` is
+ * false (its notice lost). Every other call the page makes of its chats
+ * is kept (`calls`): none should be. With `waiting`, everything that
+ * waits under the answer shows, probed at each commit (`commits`).
  */
 const shown = async (
   asked: ChatConnectionRequest[] | { code: string; message: string },
-  refuse = false
+  refuse = false,
+  { told = true, waiting = false }: { told?: boolean; waiting?: boolean } = {}
 ) => {
   const decided: string[] = [];
   const calls: string[] = [];
@@ -119,7 +200,9 @@ const shown = async (
       throw new Error("Someone decided meanwhile.");
     }
     decided.push(decision);
-    send(left());
+    if (told) {
+      send(left());
+    }
   };
   const session = {
     chats: new Proxy(
@@ -130,6 +213,9 @@ const shown = async (
         denyConnection: async (_chat: string, id: string): Promise<void> => {
           await decide(`deny ${id}`);
         },
+        // The held step and App writes beside them: none waits.
+        heldStep: async () => await Promise.resolve(null),
+        heldCalls: async () => await Promise.resolve([]),
       },
       {
         get: (target, method): unknown => {
@@ -144,7 +230,7 @@ const shown = async (
   const core = { withSession: withSessionOn(session) };
   const router = createRouter({
     routeTree: createRootRoute({
-      component: Requests,
+      component: waiting ? Waiting : Requests,
     }),
     history: createMemoryHistory(),
     context: { core },
@@ -163,12 +249,6 @@ const shown = async (
   await settled();
   return { decided, calls };
 };
-
-/** The name a screen reader gives each button: its label, else its words. */
-const buttonNames = (): string[] =>
-  [...document.querySelectorAll("button")].map(
-    (each) => each.getAttribute("aria-label") ?? each.textContent.trim()
-  );
 
 /** Presses the button named `label`. */
 const press = async (label: string): Promise<void> => {
@@ -198,28 +278,6 @@ const pastThePause = async (): Promise<void> => {
   });
 };
 
-/**
- * Whether the button `label` is held, out of use, and what it is described
- * by while it is, as a screen reader hears it.
- */
-const holding = (label: string): { held: boolean; said: string } => {
-  const button = document.querySelector<HTMLButtonElement>(
-    `button[aria-label="${label}"]`
-  );
-  const said = (button?.getAttribute("aria-describedby") ?? "")
-    .split(" ")
-    .map((id) =>
-      id === "" ? "" : document.querySelector(`#${id}`)?.textContent
-    )
-    .join("");
-  return {
-    held:
-      button !== null &&
-      (button.disabled || button.getAttribute("aria-disabled") === "true"),
-    said,
-  };
-};
-
 /** The pause, as it is said. */
 const pauseSaid = "You can answer this in a moment.";
 
@@ -230,6 +288,7 @@ describe("the chat's connection requests", () => {
     });
     root = undefined;
     sent.requests = undefined;
+    commits.length = 0;
     document.body.replaceChildren();
   });
 
@@ -250,7 +309,9 @@ describe("the chat's connection requests", () => {
 
     expect({
       // The page's own words for the code, not core's.
-      said: document.body.textContent.includes("no longer has access to Grasp"),
+      said: document.body.textContent.includes(
+        "You no longer have access to Grasp."
+      ),
       cards: document.querySelectorAll("button").length,
     }).toStrictEqual({ said: true, cards: 0 });
   });
@@ -310,6 +371,44 @@ describe("the chat's connection requests", () => {
       pressedInThePause: ["grant request-1"],
       decided: ["grant request-1", "grant request-3"],
     });
+  });
+
+  it("takes a card decided here away at once, though core sends nothing more of it", async () => {
+    const { decided } = await shown([own, other], false, { told: false });
+
+    await press("Grant Gmail, sanne@acme.test");
+
+    expect({
+      decided,
+      left: document.body.textContent.includes("Use Gmail"),
+      kept: document.body.textContent.includes("Use Outlook"),
+    }).toStrictEqual({
+      decided: ["grant request-1"],
+      left: false,
+      kept: true,
+    });
+  });
+
+  it("holds a request core sends anew from the commit that first draws it, and nothing for what it sends again unchanged", async () => {
+    await shown([own], false, { waiting: true });
+    await pastThePause();
+    await act(async () => {
+      send({ found: [own, other] });
+      await Promise.resolve();
+    });
+    const drawn = commits.find((commit) =>
+      commit.some(({ label }) => label === "Grant Outlook, sanne@acme.test")
+    );
+    await pastThePause();
+    // The same two again, in a list of its own.
+    await act(async () => {
+      send({ found: [own, other] });
+      await Promise.resolve();
+    });
+    expect({
+      drawn: drawn?.every(({ held }) => held),
+      again: holding("Grant Outlook, sanne@acme.test").held,
+    }).toStrictEqual({ drawn: true, again: false });
   });
 
   it("denies the person's own connection", async () => {

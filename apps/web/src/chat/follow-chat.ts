@@ -139,11 +139,7 @@ const mergedTools = (
     .slice(-chatToolEventsKept);
 };
 
-/**
- * `now`, unless it reads the same as `had` (or isn't sent): then `had`, the
- * same object, so a page that reads again on a change of it, never does
- * for a follow begun again.
- */
+/** `now`, unless unsent or the same as `had`: then `had` itself, so nothing reads again for it. */
 const sameOr = <T>(had: T, now: T | undefined): T =>
   now === undefined || JSON.stringify(now) === JSON.stringify(had) ? had : now;
 

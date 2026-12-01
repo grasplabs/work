@@ -11,10 +11,12 @@ import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { retryDisconnects } from "../src/members.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { sessionRecheckMs } from "../src/session-check.ts";
 import {
   askHolding,
   codeResults,
   codeStep,
+  pausedReply,
   personalChatsOf,
   readResult,
   says,
@@ -924,6 +926,29 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
   });
 });
 
+/**
+ * Core's binding of connect with each read of a person's connections
+ * (`listConnections`) going through `through`, which `read` does.
+ */
+const connectWith = (
+  through: (read: () => Promise<unknown>) => Promise<unknown>
+): object =>
+  new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "listConnections" && typeof value === "function") {
+        return async (...args: unknown[]): Promise<unknown> =>
+          await through(
+            async (): Promise<unknown> =>
+              await Reflect.apply(value, target, args)
+          );
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
 /** The ref of `userId`'s own chat `chatId`, which its own object is named for. */
 const chatRefOf = (userId: string, chatId: string) => ({
   workspaceId: personalWorkspaceId(userId),
@@ -1029,9 +1054,8 @@ describe(
       ).toStrictEqual([]);
     });
 
-    it("reaches no page of a person removed from the company while it follows", async () => {
+    it("reaches no page of a person no longer a member while it follows, its connection still open", async () => {
       const person = await signedInApi(idp, "user");
-      const admin = await signedInApi(idp, "admin");
       const mail = await personalMail(person.userId);
       const chats = await personalChatsOf(
         person.userId,
@@ -1048,25 +1072,195 @@ describe(
         expect(sent.frames.length).toBeGreaterThan(0);
       });
 
-      await admin.api.members.remove(person.userId);
-      const from = page.updates.length;
-      const sentFrom = sent.frames.length;
-      // Something waits for them anew: the chat sends what waits again.
-      await object.heldChanged(person.userId);
-      await vi.waitFor(
-        () => {
-          expect(sent.frames.length).toBeGreaterThan(sentFrom);
-        },
-        { timeout: 20_000, interval: 50 }
+      // No longer a member, the connection left open: only the session
+      // check each frame passes on its way to the page refuses it.
+      await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+        .bind(person.userId)
+        .run();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        // Past the few seconds one reading of the session holds.
+        vi.setSystemTime(Date.now() + sessionRecheckMs);
+        const from = page.updates.length;
+        const sentFrom = sent.frames.length;
+        // Something waits anew: the chat sends what waits again.
+        await object.heldChanged(person.userId);
+        await vi.waitFor(
+          () => {
+            expect(
+              sent.frames
+                .slice(sentFrom)
+                .some(({ waits }) => waits !== undefined)
+            ).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+
+        expect(page.updates.slice(from)).toStrictEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sends a part it couldn't read as refused, by a permission's code, the rest as found", async () => {
+      const person = await signedInApi(idp, "user");
+      const chats = await personalChatsOf(person.userId, says("Hello."));
+      const { chat } = await chats.newChat();
+      await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+        .bind(person.userId)
+        .run();
+      const page = await followedChat(
+        chatSession(env, chatRefOf(person.userId, chat.id)),
+        person.userId
       );
-      await vi.waitFor(
+      const waits = await vi.waitFor(
         () => {
-          expect(page.ended.now).toBeTruthy();
+          const sent = page.frames.findLast(
+            (frame) => frame.waits !== undefined
+          )?.waits;
+          expect(sent).toBeDefined();
+          return sent;
         },
         { timeout: 20_000, interval: 50 }
       );
 
-      expect(page.updates.slice(from)).toStrictEqual([]);
+      expect({
+        connections:
+          waits === undefined || "found" in waits.connections
+            ? undefined
+            : waits.connections.refused.code,
+        packages: waits?.packages,
+      }).toStrictEqual({
+        connections: "permission.person_inactive",
+        packages: { found: [] },
+      });
+    });
+
+    it("reads what waits again a moment after a read that failed, and sends it as found", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // Connect fails the first read of the person's connections.
+      const fails = { left: 1 };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          if (fails.left > 0) {
+            fails.left -= 1;
+            await Promise.resolve();
+            throw new Error("Connect is out of reach");
+          }
+          return await read();
+        }),
+      });
+      onTestFinished(restore);
+      const page = await followedChat(object, person.userId);
+      const parts = await vi.waitFor(
+        () => {
+          const sent = page.frames
+            .flatMap(({ waits }) => (waits === undefined ? [] : [waits]))
+            .map(({ connections }) =>
+              "refused" in connections ? "refused" : connections.found.length
+            );
+          expect(sent.at(-1)).toBe(1);
+          return sent;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect(parts).toStrictEqual(["refused", 1]);
+    });
+
+    it("sends a page that follows its first update at once, messages and the answer being written, while what waits is still being read", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const words = "All of it is in the depot now.";
+      const answer = pausedReply(says(words), 4);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you."),
+        answer.reply
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // Every read of the person's connections waits until let go of.
+      // Told by flags: the object runs in its own context.
+      const hold = { held: false, released: false };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          hold.held = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+          return await read();
+        }),
+      });
+      onTestFinished(async () => {
+        hold.released = true;
+        await restore();
+      });
+      const asking = ask("Where is it?");
+      await vi.waitFor(
+        async () => {
+          await expect(object.turnUnderWay()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const page = await followedChat(object, person.userId);
+      // Sent while what waits is still read.
+      const [first] = await vi.waitFor(
+        () => {
+          expect(hold.held).toBeTruthy();
+          expect(page.frames.length).toBeGreaterThan(0);
+          return page.frames;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // The answer ends; then what waits is read.
+      answer.release();
+      await asking;
+      hold.released = true;
+      await vi.waitFor(
+        () => {
+          expect(
+            page.frames.some(({ waits }) => waits !== undefined)
+          ).toBeTruthy();
+          expect(
+            page
+              .messages()
+              .some((message) => "text" in message && message.text === words)
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Each frame as the page takes it: once the answer is being written,
+      // either it is, or its message is there.
+      let writing = false;
+      let shown = false;
+      const flickers: number[] = [];
+      for (const [at, frame] of page.frames.entries()) {
+        shown ||= frame.messages.some(
+          (message) => "text" in message && message.text === words
+        );
+        writing ||= frame.partial !== null;
+        if (writing && frame.partial === null && !shown) {
+          flickers.push(at);
+        }
+      }
+
+      expect({ firstWaits: first?.waits, flickers }).toStrictEqual({
+        firstWaits: undefined,
+        flickers: [],
+      });
     });
 
     it("reads what waits once for a page that follows, and never again for updates that change nothing of it", async () => {
@@ -1083,17 +1277,9 @@ describe(
       // Each read of the person's connections that names a request, counted.
       const reads = { connections: 0 };
       const restore = await setObjectEnv(object, {
-        CONNECT: new Proxy(env.CONNECT, {
-          get: (target, name): unknown => {
-            const value: unknown = Reflect.get(target, name);
-            if (name === "listConnections" && typeof value === "function") {
-              return async (...args: unknown[]): Promise<unknown> => {
-                reads.connections += 1;
-                return await Reflect.apply(value, target, args);
-              };
-            }
-            return typeof value === "function" ? value.bind(target) : value;
-          },
+        CONNECT: connectWith(async (read) => {
+          reads.connections += 1;
+          return await read();
         }),
       });
       onTestFinished(restore);

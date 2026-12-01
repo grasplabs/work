@@ -19,9 +19,9 @@ import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useState } from "react";
 
-import { PauseNote, useHoldOnChange } from "../answer-pause.tsx";
+import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
@@ -111,7 +111,8 @@ const PackageRequest = ({
   request: DependencyRequest;
   /** Held a moment after an answer in the chat moved this card into place. */
   pause: AnswersPause;
-  onDecided: () => void;
+  /** Told once it was decided here: whether core took the decision. */
+  onDecided: (taken: boolean) => void;
   onApproved: () => void;
 }) => {
   const { t } = useLingui();
@@ -127,9 +128,7 @@ const PackageRequest = ({
       });
       return true;
     });
-    // Read again however it went: a failed decision may have changed
-    // something too (decided elsewhere, say).
-    onDecided();
+    onDecided(decided === true);
     if (decided === true && approved) {
       onApproved();
     }
@@ -230,24 +229,26 @@ export const PackageRequests = ({
   onApproved: () => void;
 }) => {
   const { t } = useLingui();
-  // A change may move the cards (one decided goes, often before its
-  // decision has answered: core says so as it takes it; another comes):
-  // every answer in the chat holds a moment.
-  useHoldOnChange(requests, pause);
+  // Decided here: gone at once, whether or not core sends so.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
     return <FailureLine>{failureText(requests.refused)}</FailureLine>;
   }
-  if (requests === undefined || requests.found.length === 0) {
+  const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section aria-label={t`Package requests`} {...stylex.props(styles.list)}>
-      {requests.found.map((request) => (
+      {shown.map((request) => (
         <PackageRequest
           key={request.id}
           onApproved={onApproved}
-          onDecided={() => {
+          onDecided={(taken) => {
             pause.hold();
+            if (taken) {
+              setGone(new Set([...gone, request.id]));
+            }
           }}
           pause={pause}
           request={request}

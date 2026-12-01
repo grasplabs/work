@@ -150,16 +150,19 @@ interface Watching {
 }
 
 /**
- * The first update a page that follows chat `chatId` on `chats` is sent;
- * refused as its follow is.
+ * The first update a page that follows chat `chatId` on `chats` is sent
+ * that `holds` (by default, any); refused as its follow is.
  */
 const firstUpdateOf = async (
   chats: Watching,
-  chatId: string
+  chatId: string,
+  holds: (update: ChatUpdate) => boolean = () => true
 ): Promise<ChatUpdate> => {
   const first = Promise.withResolvers<ChatUpdate>();
   const subscription = await chats.watch(chatId, null, (update) => {
-    first.resolve(update);
+    if (holds(update)) {
+      first.resolve(update);
+    }
   });
   try {
     return await first.promise;
@@ -180,7 +183,12 @@ const waitingOf = async <T>(
     waits: ChatWaits
   ) => { found: T } | { refused: { code: string; message: string } }
 ): Promise<T> => {
-  const { waits } = await firstUpdateOf(chats, chatId);
+  // Sent once read, which an update may go before.
+  const { waits } = await firstUpdateOf(
+    chats,
+    chatId,
+    (update) => update.waits !== undefined
+  );
   if (waits === undefined) {
     throw new Error("The follow sent nothing of what waits");
   }

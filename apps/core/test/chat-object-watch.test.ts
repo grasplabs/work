@@ -476,13 +476,14 @@ describe("a chat followed on its own object", () => {
           Date.now()
         );
       });
+      const before = workedIn(page.frames);
       const again = await followedChat(object, userId);
       await vi.waitFor(() => {
         expect(again.frames.length).toBeGreaterThan(0);
       }, carried);
 
       expect({
-        before: workedIn(page.frames),
+        before,
         begun: workedIn(again.frames),
       }).toStrictEqual({
         before: [],

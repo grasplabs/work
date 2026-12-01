@@ -420,7 +420,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "auth.principal_changed": msg`Someone else signed in on this browser. Reload the page to continue as them.`,
   "auth.unauthenticated": msg`Sign in to continue.`,
   "role.forbidden": msg`You don't have permission to do this.`,
-  "permission.person_inactive": msg`The person this runs for no longer has access to Grasp.`,
+  "permission.person_inactive": msg`You no longer have access to Grasp.`,
   "interview.link_invalid": msg`This link doesn't work. Ask whoever sent it for a new one.`,
   "interview.not_yet": msg`Your interview isn't open yet. You'll get an email when it is.`,
   "interview.paused": msg`The interviews are paused for now. Try again a little later.`,

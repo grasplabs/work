@@ -35,8 +35,8 @@ export interface ChatState {
   worked: ChatWork[];
   /** What the chat's answers may hold. */
   provenance: ChatProvenance;
-  /** The connections and packages its agent asked for that wait. */
-  waits: ChatWaits;
+  /** The connections and packages its agent asked for that wait; none before they are read. */
+  waits: ChatWaits | undefined;
   /** Whether its turn checks the drafts it wrote now. */
   checking: boolean;
   /** What its turn's model request waits on now, if anything. */
@@ -217,7 +217,7 @@ export class ChatUpdates {
     // Each whole, and only when it isn't what the follower has.
     const workedNow = json(worked);
     const provenanceNow = json(provenance);
-    const waitsNow = json(waits);
+    const waitsNow = waits === undefined ? this.#waitsSent : json(waits);
     const tools = this.#unsentTools.splice(0);
     const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
     this.#first = {};

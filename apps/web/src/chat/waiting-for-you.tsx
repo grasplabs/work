@@ -1,4 +1,5 @@
 import type { ChatWaits } from "@grasp-os/shared/chat";
+import { useState } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
 import { ChatApprovals } from "./approvals.tsx";
@@ -42,6 +43,18 @@ export const WaitingForYou = ({
   onApproved: () => void;
 }) => {
   const pause = useAnswersPause();
+  // A list that reads otherwise holds every answer from the render that draws it.
+  const listed =
+    waits === undefined
+      ? undefined
+      : JSON.stringify([waits.connections, waits.packages]);
+  const [drawn, setDrawn] = useState(listed);
+  if (listed !== drawn) {
+    setDrawn(listed);
+    if (drawn !== undefined) {
+      pause.hold();
+    }
+  }
   return (
     <>
       <ChatApprovals

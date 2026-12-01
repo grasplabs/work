@@ -11,9 +11,9 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useState } from "react";
 
-import { PauseNote, useHoldOnChange } from "../answer-pause.tsx";
+import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
@@ -89,7 +89,8 @@ const ConnectionRequest = ({
   request: ChatConnectionRequest;
   /** Held a moment after an answer in the chat moved this card into place. */
   pause: AnswersPause;
-  onDecided: () => void;
+  /** Told once it was decided here: whether core took the decision. */
+  onDecided: (taken: boolean) => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
@@ -97,13 +98,14 @@ const ConnectionRequest = ({
   const pauseId = useId();
   const pausedBy = pause.held ? pauseId : undefined;
   const note = pause.held ? <PauseNote id={pauseId} /> : null;
-  // Read again however it went: a failed decision may have changed
-  // something too (decided elsewhere, say).
   const decide = async (
     decision: (session: Session) => Promise<unknown>
   ): Promise<void> => {
-    await run(decision);
-    onDecided();
+    const taken = await run(async (session) => {
+      await decision(session);
+      return true;
+    });
+    onDecided(taken === true);
     // Core notes the decision in the chat, which moves it up the chat
     // list: the list is read again so it shows under its new time.
     await router.invalidate();
@@ -165,24 +167,26 @@ export const ConnectionRequests = ({
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();
-  // A change may move the cards (one decided goes, often before its
-  // decision has answered: core says so as it takes it; another comes):
-  // every answer in the chat holds a moment.
-  useHoldOnChange(requests, pause);
+  // Decided here: gone at once, whether or not core sends so.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   if (requests !== undefined && "refused" in requests) {
     return <FailureLine>{failureText(requests.refused)}</FailureLine>;
   }
-  if (requests === undefined || requests.found.length === 0) {
+  const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section aria-label={t`Connection requests`} {...stylex.props(styles.list)}>
-      {requests.found.map((request) => (
+      {shown.map((request) => (
         <ConnectionRequest
           chatId={chatId}
           key={request.id}
-          onDecided={() => {
+          onDecided={(taken) => {
             pause.hold();
+            if (taken) {
+              setGone(new Set([...gone, request.id]));
+            }
           }}
           pause={pause}
           request={request}

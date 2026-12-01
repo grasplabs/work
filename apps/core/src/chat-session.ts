@@ -109,6 +109,10 @@ const titledKey = "titled";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
+/** The first pause before what waits is read again after a failed read, doubling, and the longest. */
+const waitsRetryMs = 1000;
+const waitsRetryMostMs = 60 * 1000;
+
 /**
  * A message's position as a watch names it in its socket's address: a
  * message ID, or none (an empty or missing value).
@@ -285,8 +289,14 @@ export class ChatSession extends ConversationObject {
    * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
    * misses one another's flush sent; one message is in it once.
    */
-  /** What waits for its person as read last (`#waitsNow`), at the count of changes it was read at. */
-  #waits: { held: number; read: Promise<ChatWaits> } | undefined;
+  /** What waits as read last (`#waitsNow`), at which count of changes (`null`: stale), and failed reads in a row. */
+  readonly #waits: {
+    held: number | null;
+    value?: ChatWaits;
+    reading?: Promise<void>;
+    failed: number;
+    retry?: ReturnType<typeof setTimeout>;
+  } = { held: null, failed: 0 };
 
   readonly #replaced = new Map<number, number>();
 
@@ -1149,8 +1159,6 @@ export class ChatSession extends ConversationObject {
       }
       throw error;
     }
-    // What waits for its person, read afresh as a page's own reads read it.
-    const waits = await this.#waitsNow(true);
     // Erased meanwhile.
     if (this.conversation.erased()) {
       return new Response(null, { status: 404 });
@@ -1168,7 +1176,8 @@ export class ChatSession extends ConversationObject {
       personId,
       shown.through,
       updates.next(
-        this.#watchState(waits, true),
+        // What waits as last read, read afresh for it: sent once read.
+        this.#watchState(this.#waitsNow(true), true),
         this.#render(shown.shown),
         this.#render(first.replaced ?? [])
       )
@@ -1261,7 +1270,7 @@ export class ChatSession extends ConversationObject {
    * worked on and its provenance as last read (`AgentConversation.workedNow`),
    * or read from storage again for a follow that begins (`fresh`); `waits`.
    */
-  #watchState(waits: ChatWaits, fresh = false): ChatState {
+  #watchState(waits: ChatWaits | undefined, fresh = false): ChatState {
     return {
       ...this.conversation.shown,
       output: outputOf(this.conversation.runs.output),
@@ -1273,22 +1282,47 @@ export class ChatSession extends ConversationObject {
 
   /**
    * What waits for the chat's person besides its held step (`ChatWaits`),
-   * as read last: again once what waits changed (`ChatState.held`), or for
-   * a follow that begins (`fresh`), so an answer streaming in reads none.
+   * as read last, for an update to go with at once: never awaited, so no
+   * message or answer streaming in waits on core's database or connect.
+   * Read again in the background once what waits changed
+   * (`ChatState.held`), for a follow that begins (`fresh`: after it), or
+   * a while after a part failed but by a permission (later each time);
+   * once read, its followers are sent it.
    */
-  async #waitsNow(fresh = false): Promise<ChatWaits> {
-    const { held } = this.conversation.shown;
-    if (fresh || this.#waits?.held !== held) {
-      this.#waits = { held, read: this.#waitsRead() };
+  #waitsNow(fresh = false): ChatWaits | undefined {
+    const waits = this.#waits;
+    if (fresh) {
+      Object.assign(waits, { held: null, value: undefined });
     }
-    return await this.#waits.read;
+    const { held } = this.conversation.shown;
+    if (waits.held !== held && waits.reading === undefined) {
+      waits.held = held;
+      waits.reading = (async () => {
+        const read = await this.#waitsRead();
+        Object.assign(waits, { value: read, reading: undefined });
+        const failed = [read.connections, read.packages].some(
+          (part) =>
+            "refused" in part && !part.refused.code.startsWith("permission.")
+        );
+        waits.failed = failed ? waits.failed + 1 : 0;
+        clearTimeout(waits.retry);
+        if (failed) {
+          waits.retry = setTimeout(
+            () => {
+              waits.held = null;
+              this.#watchChanged();
+            },
+            doublingMs(waitsRetryMs, waits.failed, waitsRetryMostMs)
+          );
+        }
+        this.#watchChanged();
+      })();
+      this.ctx.waitUntil(waits.reading);
+    }
+    return waits.value;
   }
 
-  /**
-   * `ChatWaits` as the page's own reads read it, each part found or refused
-   * on its own: the connections asked for, named from the person's own as
-   * connect knows them while they are a member; the packages asked for.
-   */
+  /** `ChatWaits` as the page's reads read it, each part on its own: connections named while they are a member. */
   async #waitsRead(): Promise<ChatWaits> {
     const ref = this.conversation.ref();
     const part = async <T>(read: () => Promise<T>): Promise<ChatWaitsPart<T>> =>
@@ -1365,7 +1399,6 @@ export class ChatSession extends ConversationObject {
       this.conversation.checking = this.#checkForFollowers();
       this.ctx.waitUntil(this.conversation.checking);
     }
-    const waits = await this.#waitsNow();
     const followers = chatFollowersAt(this.ctx).map((follower) => ({
       ...follower,
       had: this.#follows.get(follower.socket),
@@ -1402,7 +1435,7 @@ export class ChatSession extends ConversationObject {
     // From here on no await: each rendered as the chat withholds now, and
     // sent with the turn as it is now, so no follower gets a result an
     // erasure counted meanwhile, nor an answer's end without its message.
-    const state = this.#watchState(waits);
+    const state = this.#watchState(this.#waitsNow());
     const updates = new Map<
       WebSocket,
       { update: ChatUpdate; through: number }
