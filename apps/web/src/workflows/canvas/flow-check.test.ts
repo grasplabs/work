@@ -3,7 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import { edgesFrom } from "./flow-graph.tsx";
 import { linesOf } from "./flow-lab.tsx";
-import { SLOT_H, SLOT_W, place, rowLimit } from "./flow-layouts.ts";
+import { SLOT_H, place, rowLimit } from "./flow-layouts.ts";
 import type { LayoutName, Placement, RouteBox } from "./flow-layouts.ts";
 import { labSamples } from "./sample-lab.ts";
 
@@ -54,7 +54,7 @@ const boxOf =
       : {
           left: slot.x,
           top: slot.y,
-          right: slot.x + SLOT_W,
+          right: slot.x + placement.slotW,
           bottom: slot.y + SLOT_H,
         };
   };

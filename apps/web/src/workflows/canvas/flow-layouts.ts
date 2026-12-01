@@ -84,9 +84,14 @@ export interface Placement {
   hints: Map<string, Hint>;
   width: number;
   height: number;
+  /** The width its cards were placed at. */
+  slotW: number;
   /** At 100%: each row's width and height, for what it leaves empty. */
   rows?: { w: number; h: number }[];
 }
+
+/** A placement before `place` says the card width it used. */
+type Laid = Omit<Placement, "slotW">;
 
 /** Where a line that turns back must run: along a gap, not through cards. */
 export interface Hint {
@@ -94,11 +99,25 @@ export interface Hint {
   viaY?: number;
 }
 
-/** A slot: a card's width and the tallest card's height. */
+/** A slot: a card's width and the tallest card's height, as the earlier layouts place them. */
 export const SLOT_W = 256;
 export const SLOT_H = 104;
 /** Between two steps along a line; more where a label and a + share it. */
 const GAP = 64;
+
+/**
+ * The card's width and the room between two steps that the placing in
+ * hand uses. The earlier layouts keep SLOT_W and GAP; Fill and Phase rows
+ * choose theirs for the room (`cardFor`), so a row of cards runs the
+ * width. Held here while `place` runs, synchronously, rather than passed
+ * through every function that places a part: a concept's shortcut, which
+ * a real canvas would pass as an argument.
+ */
+const card = { w: SLOT_W, gap: GAP };
+
+/** The card widths Fill and Phase rows choose from (14rem, 15rem, 16rem), and the least room between two steps (48px). */
+const CARD_WIDTHS = [256, 240, 224] as const;
+const GAP_LEAST = 48;
 const GAP_WIDE = 176;
 /** Under a step whose branches hang below it, and under its branches where they rejoin. */
 const DROP = 160;
@@ -145,7 +164,7 @@ export const partsOf = (tasks: readonly DiagramTask[]): Part[] => [
 
 /** A run of cards along a line: its length. */
 const runLength = (count: number): number =>
-  count === 0 ? 0 : count * SLOT_W + (count - 1) * GAP;
+  count === 0 ? 0 : count * card.w + (count - 1) * card.gap;
 
 /** A part's size laid across: its width and height. */
 const sizeAcross = (part: Part): { w: number; h: number } => {
@@ -156,17 +175,17 @@ const sizeAcross = (part: Part): { w: number; h: number } => {
     );
     const count = part.branches.length;
     return {
-      w: SLOT_W + GAP_WIDE + widest,
+      w: card.w + GAP_WIDE + widest,
       h: Math.max(SLOT_H, count * SLOT_H + (count - 1) * STACK_GAP),
     };
   }
   if (part.kind === "loop") {
     return {
-      w: PAD * 2 + SLOT_W + GAP_WIDE + runLength(part.body.length),
+      w: PAD * 2 + card.w + GAP_WIDE + runLength(part.body.length),
       h: PAD * 2 + SLOT_H + ARC_ROOM,
     };
   }
-  return { w: SLOT_W, h: SLOT_H };
+  return { w: card.w, h: SLOT_H };
 };
 
 /** The room before a part along a row: wider after a fork, for its rejoining lines. */
@@ -175,7 +194,7 @@ const gapBefore = (parts: readonly Part[], at: number): number => {
   if (before === undefined) {
     return 0;
   }
-  return before.kind === "fork" ? GAP_WIDE : GAP;
+  return before.kind === "fork" ? GAP_WIDE : card.gap;
 };
 
 interface Placed {
@@ -227,11 +246,11 @@ const placeRow = (
         const [first] = branch;
         if (first !== undefined) {
           // Each branch splits off just after the card: its own long way in.
-          hints.set(`${part.key}>${first}`, { viaX: at + SLOT_W + SPLIT });
+          hints.set(`${part.key}>${first}`, { viaX: at + card.w + SPLIT });
         }
         for (const [i, key] of branch.entries()) {
           into.slots.set(key, {
-            x: at + SLOT_W + GAP_WIDE + i * (SLOT_W + GAP),
+            x: at + card.w + GAP_WIDE + i * (card.w + card.gap),
             y: top + b * (SLOT_H + STACK_GAP),
             flow: "right",
           });
@@ -249,7 +268,7 @@ const placeRow = (
       into.branchOut.set(part.key, "right");
       for (const [i, key] of part.body.entries()) {
         into.slots.set(key, {
-          x: at + PAD + SLOT_W + GAP_WIDE + i * (SLOT_W + GAP),
+          x: at + PAD + card.w + GAP_WIDE + i * (card.w + card.gap),
           y: top + PAD,
           flow: "right",
         });
@@ -274,7 +293,7 @@ const mirrorRow = (
     const slot = into.slots.get(key);
     if (slot !== undefined) {
       into.slots.set(key, {
-        x: x + w - (slot.x - x) - SLOT_W,
+        x: x + w - (slot.x - x) - card.w,
         y: slot.y,
         flow: "left",
       });
@@ -371,14 +390,14 @@ const joinOf = (part: Part | undefined, placed: Placed): number | undefined => {
   if (lasts.some((slot) => slot.flow === "left")) {
     return Math.min(...lasts.map((slot) => slot.x)) - GAP_WIDE;
   }
-  return Math.max(...lasts.map((slot) => slot.x + SLOT_W)) + GAP_WIDE;
+  return Math.max(...lasts.map((slot) => slot.x + card.w)) + GAP_WIDE;
 };
 
 /** Rows of parts, each read left to right (or, `serpentine`, every other right to left). */
 const placeRows = (
   rows: readonly { phase: LabPhase | null; parts: Part[] }[],
   serpentine: boolean
-): Placement => {
+): Laid => {
   const placed = emptyPlaced();
   const hints = new Map<string, Hint>();
   const names: Placement["names"] = [];
@@ -419,7 +438,7 @@ const placeRows = (
       hints
     );
     joinX = joinOf(row.parts.at(-1), placed);
-    width = Math.max(width, x0 + w, (joinX ?? 0) + GAP);
+    width = Math.max(width, x0 + w, (joinX ?? 0) + card.gap);
     y += h + ROW_GAP;
   }
   return {
@@ -481,8 +500,8 @@ const placeWrap = (
   parts: readonly Part[],
   room: { width: number; height: number },
   serpentine: boolean
-): Placement => {
-  let best: Placement | undefined;
+): Laid => {
+  let best: Laid | undefined;
   let bestZoom = -1;
   for (const limit of wrapWidths(parts)) {
     const rows = wrapInto(parts, limit).map((each) => ({
@@ -510,17 +529,17 @@ const sizeDown = (part: Part): { w: number; h: number } => {
       ...part.branches.map((b) => columnLength(b.length))
     );
     return {
-      w: Math.max(SLOT_W, count * SLOT_W + (count - 1) * GAP),
+      w: Math.max(card.w, count * card.w + (count - 1) * card.gap),
       h: SLOT_H + DROP + tallest,
     };
   }
   if (part.kind === "loop") {
     return {
-      w: PAD * 2 + SLOT_W + ARC_ROOM,
+      w: PAD * 2 + card.w + ARC_ROOM,
       h: PAD * 2 + SLOT_H + DROP + columnLength(part.body.length),
     };
   }
-  return { w: SLOT_W, h: SLOT_H };
+  return { w: card.w, h: SLOT_H };
 };
 
 /** Places a part's nested steps down from its card at (x, y): branches side by side, a body under it. */
@@ -543,7 +562,7 @@ const placeHanging = (
       }
       for (const [i, key] of branch.entries()) {
         placed.slots.set(key, {
-          x: x + b * (SLOT_W + GAP),
+          x: x + b * (card.w + card.gap),
           y: y + SLOT_H + DROP + i * (SLOT_H + STACK_GAP),
           flow: "down",
         });
@@ -573,7 +592,7 @@ const placeHanging = (
 };
 
 /** The main path across, what is nested hanging down under its step. */
-const placeDown = (parts: readonly Part[]): Placement => {
+const placeDown = (parts: readonly Part[]): Laid => {
   const placed = emptyPlaced();
   const hints = new Map<string, Hint>();
   let x = 0;
@@ -603,14 +622,14 @@ const placeDown = (parts: readonly Part[]): Placement => {
     names: [],
     hints,
     width: x,
-    height: height + REJOIN + GAP,
+    height: height + REJOIN + card.gap,
   };
 };
 
 /** Columns of parts read top to bottom, the columns left to right, each under its phase's name. */
 const placeColumnsOf = (
   columns: readonly { phase: LabPhase | null; parts: Part[] }[]
-): Placement => {
+): Laid => {
   const placed = emptyPlaced();
   const hints = new Map<string, Hint>();
   const names: Placement["names"] = [];
@@ -635,7 +654,7 @@ const placeColumnsOf = (
           }
         }
       }
-      y += size.h + (part.kind === "fork" ? DROP : GAP);
+      y += size.h + (part.kind === "fork" ? DROP : card.gap);
     }
     wrapHint(
       columns[index - 1]?.parts.at(-1),
@@ -643,7 +662,7 @@ const placeColumnsOf = (
       { viaX: x - GAP_WIDE / 2 },
       hints
     );
-    height = Math.max(height, y - GAP);
+    height = Math.max(height, y - card.gap);
     x += width + GAP_WIDE;
   }
   return { ...placed, names, hints, width: x - GAP_WIDE, height };
@@ -651,7 +670,7 @@ const placeColumnsOf = (
 
 /** Splits parts into `count` columns of about even height, in order. */
 const balance = (parts: readonly Part[], count: number): Part[][] => {
-  const heights = parts.map((part) => sizeDown(part).h + GAP);
+  const heights = parts.map((part) => sizeDown(part).h + card.gap);
   const total = heights.reduce((sum, h) => sum + h, 0);
   const target = total / count;
   const columns: Part[][] = [[]];
@@ -675,11 +694,11 @@ const placeColumns = (
   parts: readonly Part[],
   phases: readonly LabPhase[],
   room: { width: number; height: number }
-): Placement => {
+): Laid => {
   if (phases.length > 0) {
     return placeColumnsOf(byPhase(parts, phases));
   }
-  let best: Placement | undefined;
+  let best: Laid | undefined;
   let bestZoom = -1;
   for (let count = 1; count <= Math.max(1, parts.length); count += 1) {
     const placement = placeColumnsOf(
@@ -885,7 +904,9 @@ const placeSeated = (
   limit: number,
   hung: Hung,
   into: Placed,
-  hints: Map<string, Hint>
+  hints: Map<string, Hint>,
+  /** Added to every gap between its parts, so the row runs the width. */
+  extra = 0
 ): number => {
   const seats = parts.map((part) => seatOf(part, limit, hung));
   const above = Math.max(0, ...seats.map((seat) => seat.above));
@@ -893,7 +914,8 @@ const placeSeated = (
   const spine = y + above;
   let at = x;
   for (const [index, part] of parts.entries()) {
-    const gap = seatedGap(parts, index, limit, hung);
+    const gap =
+      seatedGap(parts, index, limit, hung) + (index === 0 ? 0 : extra);
     at += gap;
     const seat = seats[index] ?? seatOf(part, limit, hung);
     const next = parts[index + 1];
@@ -909,7 +931,7 @@ const placeSeated = (
             if (last !== undefined) {
               hints.set(`${last}>${ends(next).first}`, {
                 viaY: spine + sizeDown(part).h + REJOIN,
-                viaX: at + seat.w + GAP_HUNG / 2,
+                viaX: at + seat.w + (GAP_HUNG + extra) / 2,
               });
             }
           }
@@ -923,20 +945,41 @@ const placeSeated = (
   return above + SLOT_H + below;
 };
 
+/**
+ * What each gap of a row gains so the row runs the width, as a justified
+ * line of text does: none for the last row, nor where the gaps would grow
+ * past twice the least, which would read as a break, not a row.
+ */
+const justified = (
+  row: readonly Part[],
+  limit: number,
+  hung: Hung,
+  last: boolean
+): number => {
+  const gaps = row.length - 1;
+  if (last || gaps === 0) {
+    return 0;
+  }
+  const each = (limit - seatedWidth(row, limit, hung)) / gaps;
+  return each > 0 && each <= card.gap ? each : 0;
+};
+
 /** Rows placed one under the other from the left, each a row of `rows`, the lines between them along the gaps. */
 const placeSeatedRows = (
   rows: readonly Part[][],
   limit: number,
   hung: Hung
-): Placement => {
+): Laid => {
   const placed = emptyPlaced();
   const hints = new Map<string, Hint>();
   const sizes: { w: number; h: number }[] = [];
   let y = 0;
   let width = 0;
   for (const [index, row] of rows.entries()) {
-    const h = placeSeated(row, 0, y, limit, hung, placed, hints);
-    const w = seatedWidth(row, limit, hung);
+    const extra = justified(row, limit, hung, index === rows.length - 1);
+    const h = placeSeated(row, 0, y, limit, hung, placed, hints, extra);
+    const w =
+      seatedWidth(row, limit, hung) + extra * Math.max(0, row.length - 1);
     sizes.push({ w, h });
     width = Math.max(width, w);
     const from = rows[index - 1]?.at(-1);
@@ -965,7 +1008,7 @@ const placeSeatedRows = (
 };
 
 /** Fill: rows as wide as the canvas at 100%. */
-const placeFill = (parts: readonly Part[], limit: number): Placement => {
+const placeFill = (parts: readonly Part[], limit: number): Laid => {
   const hung = new Set<string>();
   return placeSeatedRows(breakInto(parts, limit, hung), limit, hung);
 };
@@ -975,7 +1018,7 @@ const placePhaseRows = (
   parts: readonly Part[],
   phases: readonly LabPhase[],
   limit: number
-): Placement => {
+): Laid => {
   const hung = new Set<string>();
   return placeSeatedRows(
     byPhase(parts, phases).flatMap((group) =>
@@ -984,6 +1027,35 @@ const placePhaseRows = (
     limit,
     hung
   );
+};
+
+/**
+ * The card width and least gap for rows `limit` wide: the most cards a
+ * row holds, the widest card that holds as many. At 1440 that is four of
+ * 224 (14rem), at 1280 three of 256 (16rem).
+ */
+export const cardFor = (limit: number): { w: number; gap: number } => {
+  const many = (w: number): number =>
+    Math.floor((limit + GAP_LEAST) / (w + GAP_LEAST));
+  let best: number = SLOT_W;
+  for (const w of CARD_WIDTHS) {
+    if (many(w) > many(best)) {
+      best = w;
+    }
+  }
+  return { w: best, gap: GAP_LEAST };
+};
+
+/** Places the workflow one way, with `w` and `gap` held while it does. */
+const placeWith = (w: number, gap: number, laying: () => Laid): Placement => {
+  card.w = w;
+  card.gap = gap;
+  try {
+    return { ...laying(), slotW: w };
+  } finally {
+    card.w = SLOT_W;
+    card.gap = GAP;
+  }
 };
 
 /** Places the workflow one way, for a room of the given size. */
@@ -995,25 +1067,30 @@ export const place = (
   serpentine: boolean
 ): Placement => {
   const parts = partsOf(tasks);
-  if (name === "fill") {
-    return placeFill(parts, rowLimit(room.width));
+  const limit = rowLimit(room.width);
+  if (name === "fill" || name === "phases") {
+    const chosen = cardFor(limit);
+    return placeWith(chosen.w, chosen.gap, () =>
+      name === "fill"
+        ? placeFill(parts, limit)
+        : placePhaseRows(parts, phases, limit)
+    );
   }
-  if (name === "phases") {
-    return placePhaseRows(parts, phases, rowLimit(room.width));
-  }
-  if (name === "rows") {
-    return placeRows(byPhase(parts, phases), serpentine);
-  }
-  if (name === "wrap") {
-    return placeWrap(parts, room, serpentine);
-  }
-  if (name === "down") {
-    return placeDown(parts);
-  }
-  if (name === "columns") {
-    return placeColumns(parts, phases, room);
-  }
-  return placeRows([{ phase: null, parts }], false);
+  return placeWith(SLOT_W, GAP, () => {
+    if (name === "rows") {
+      return placeRows(byPhase(parts, phases), serpentine);
+    }
+    if (name === "wrap") {
+      return placeWrap(parts, room, serpentine);
+    }
+    if (name === "down") {
+      return placeDown(parts);
+    }
+    if (name === "columns") {
+      return placeColumns(parts, phases, room);
+    }
+    return placeRows([{ phase: null, parts }], false);
+  });
 };
 
 // ---- Lines -----------------------------------------------------------------
@@ -1353,7 +1430,7 @@ const extentOf = (part: Part, placement: Placement): LabBox | undefined => {
             {
               left: slot.x,
               top: slot.y,
-              right: slot.x + SLOT_W,
+              right: slot.x + placement.slotW,
               bottom: slot.y + SLOT_H,
             },
           ];

@@ -33,13 +33,12 @@ import {
 } from "../../connections/brand-logos.ts";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
-import { AddOn, EndCard, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
+import { AddOn, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
   EDGE_ROOM,
   LANE_HEAD,
   SLOT_H,
-  SLOT_W,
   betterAt100,
   lanesOf,
   loopRoute,
@@ -91,6 +90,8 @@ const TOP = EDGE + LANE_HEAD;
 
 const at2 = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
+  // A card's width, as its layout chose it for the room (flow-layouts.ts `cardFor`).
+  wide: (width: number) => ({ width }),
   box: (x: number, y: number, width: number, height: number) => ({
     left: x,
     top: y,
@@ -113,11 +114,10 @@ const styles = stylex.create({
     zIndex: 1,
     display: "flex",
     alignItems: "center",
-    // SLOT_W and SLOT_H (flow-layouts.ts), which StyleX cannot import.
-    width: "16rem",
+    // SLOT_H (flow-layouts.ts), which StyleX cannot import; the width is the layout's.
     height: "6.5rem",
   },
-  card: { display: "flex", width: "16rem" },
+  card: { display: "flex", width: "100%" },
   // A rich card's fact line: the app's mark or a warning, then the fact.
   fact: {
     display: "flex",
@@ -149,6 +149,21 @@ const styles = stylex.create({
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
     boxShadow: `0 0 0 ${size.hairline} ${colors.border}`,
+  },
+  // Lighter lanes, to compare (`?lane=`): a faint band of the card's
+  // ground with no edge, or only a hairline over the phase with its name.
+  laneTint: {
+    backgroundColor: `color-mix(in oklab, ${colors.card} 55%, transparent)`,
+    boxShadow: "none",
+  },
+  laneRule: {
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    borderRadius: 0,
+    paddingInline: 0,
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
   },
   nameMiddle: { transform: "translateY(-50%)" },
   lines: {
@@ -292,7 +307,7 @@ const slotBox = (placement: Placement, key: string): RouteBox | undefined => {
     : {
         left: slot.x,
         top: slot.y,
-        right: slot.x + SLOT_W,
+        right: slot.x + placement.slotW,
         bottom: slot.y + SLOT_H,
       };
 };
@@ -574,26 +589,33 @@ const LabEndCard = ({
   kind: string;
   far: number;
 }) => {
-  if (far === 0) {
-    return <EndCard icon={icon} kind={kind} node={node} title={title} />;
+  let words: ReactNode = (
+    <>
+      <ItemTitle>{title}</ItemTitle>
+      <ItemDescription>{kind}</ItemDescription>
+    </>
+  );
+  if (far === 2) {
+    words = (
+      <Heading level={3} size="sm">
+        {title}
+      </Heading>
+    );
+  } else if (far === 1) {
+    words = (
+      <Text size="lg" weight="medium">
+        {title}
+      </Text>
+    );
   }
+  // As wide as its slot, which the layout chose (flow-graph.tsx's EndCard keeps 16rem).
   return (
     <span data-node={node} {...stylex.props(styles.card)}>
       <Item size="sm" variant="outline">
         <ItemMedia variant="icon">
           <Icon icon={icon} />
         </ItemMedia>
-        <ItemContent>
-          {far === 2 ? (
-            <Heading level={3} size="sm">
-              {title}
-            </Heading>
-          ) : (
-            <Text size="lg" weight="medium">
-              {title}
-            </Text>
-          )}
-        </ItemContent>
+        <ItemContent>{words}</ItemContent>
       </Item>
     </span>
   );
@@ -636,6 +658,8 @@ const portsOf = (line: LabLine): Point[] => {
   ].filter((point): point is Point => point !== undefined);
 };
 
+export type LaneLook = "box" | "tint" | "rule";
+
 /** The workflow placed by a layout of the lab. */
 export const FlowLab = ({
   placement,
@@ -651,7 +675,10 @@ export const FlowLab = ({
   onCheck,
   layout,
   scale,
+  laneLook = "tint",
 }: {
+  /** How a phase's lane looks: a box, a faint band, or a hairline with its name. */
+  laneLook?: LaneLook;
   /** The layout placed: the lanes follow its rows or columns. */
   layout: LayoutName;
   /** The canvas's zoom, for what the cards say at it. */
@@ -697,6 +724,8 @@ export const FlowLab = ({
             key={`${lane.phase}:${String(at)}`}
             {...stylex.props(
               styles.lane,
+              laneLook === "tint" && styles.laneTint,
+              laneLook === "rule" && styles.laneRule,
               at2.box(
                 lane.box.left + EDGE,
                 lane.box.top + TOP,
@@ -835,7 +864,11 @@ export const FlowLab = ({
         return (
           <div
             key={key}
-            {...stylex.props(styles.slot, at2.at(slot.x + EDGE, slot.y + TOP))}
+            {...stylex.props(
+              styles.slot,
+              at2.at(slot.x + EDGE, slot.y + TOP),
+              at2.wide(placement.slotW)
+            )}
           >
             {body}
           </div>

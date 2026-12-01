@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { Input } from "@grasp-os/ui/components/input";
@@ -23,6 +24,7 @@ import {
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import { TrashIcon } from "@grasp-os/ui/lib/icons";
 import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -209,13 +211,24 @@ const StepBody = ({
     <>
       <SidePanelHeader
         actions={
-          <Button onClick={onRemove} size="sm" variant="ghost">
-            {t`Remove step`}
-          </Button>
+          // Removing is rare and cannot be undone here: in a quiet menu, not a loud word in the bar.
+          <DropdownMenuMore
+            aria-label={t`More for this step`}
+            items={[
+              {
+                label: t`Remove step`,
+                icon: TrashIcon,
+                variant: "destructive",
+                onSelect: onRemove,
+              },
+            ]}
+          />
         }
         description={fact}
         icon={<IconTile icon={kind.icon} />}
         onClose={onClose}
+        // Its name is said once, in the head, and renamed there.
+        rename={{ label: t`Step name`, onSubmit: onTitle }}
         title={name}
       />
       <SidePanelContent>
@@ -230,47 +243,40 @@ const StepBody = ({
             </AlertAction>
           </Alert>
         ) : null}
-        <SidePanelSection flat={flat} title={t`Settings`}>
-          <FieldGroup>
-            <Field name="name">
-              <FieldLabel>{t`Name`}</FieldLabel>
-              <Textarea
-                autoResize
-                onValueChange={onTitle}
-                rows={1}
-                value={task.label ?? ""}
-              />
-            </Field>
-            {shown.map(([key, value]) => {
-              const field = fields[key];
-              if (field === undefined) {
-                return null;
-              }
-              return (
-                <Field key={key} name={key}>
-                  <FieldLabel>{field.label}</FieldLabel>
-                  {field.long ? (
-                    <Textarea
-                      autoResize
-                      onValueChange={(next) => {
-                        onSetting(key, next);
-                      }}
-                      rows={2}
-                      value={value}
-                    />
-                  ) : (
-                    <Input
-                      onValueChange={(next) => {
-                        onSetting(key, next);
-                      }}
-                      value={value}
-                    />
-                  )}
-                </Field>
-              );
-            })}
-          </FieldGroup>
-        </SidePanelSection>
+        {shown.length === 0 ? null : (
+          <SidePanelSection flat={flat} title={t`Settings`}>
+            <FieldGroup>
+              {shown.map(([key, value]) => {
+                const field = fields[key];
+                if (field === undefined) {
+                  return null;
+                }
+                return (
+                  <Field key={key} name={key}>
+                    <FieldLabel>{field.label}</FieldLabel>
+                    {field.long ? (
+                      <Textarea
+                        autoResize
+                        onValueChange={(next) => {
+                          onSetting(key, next);
+                        }}
+                        rows={2}
+                        value={value}
+                      />
+                    ) : (
+                      <Input
+                        onValueChange={(next) => {
+                          onSetting(key, next);
+                        }}
+                        value={value}
+                      />
+                    )}
+                  </Field>
+                );
+              })}
+            </FieldGroup>
+          </SidePanelSection>
+        )}
         <SidePanelSection flat={flat} title={t`In the flow`}>
           <KeyValueList
             items={[

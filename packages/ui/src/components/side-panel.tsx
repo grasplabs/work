@@ -65,6 +65,7 @@ import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars, sidePanelCardMarker } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { ghostVars } from "./button.stylex";
+import { InlineEdit } from "./inline-edit";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "./item";
 import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
@@ -294,6 +295,11 @@ export interface SidePanelHeaderProps {
    * panel's top (a note's side panel), and the SidePanel's `aria-label` names the panel.
    */
   title?: string;
+  /**
+   * The title can be renamed where it stands: a press on it opens an InlineEdit popup (`label`
+   * names the field, "Step name"; `onSubmit` takes the new name). The title keeps its place.
+   */
+  rename?: { label: string; onSubmit: (next: string) => unknown };
   /** One line about it: what it does or holds. */
   description?: ReactNode;
   /** The thing's own icon, in an IconTile, above the title. */
@@ -766,7 +772,7 @@ const Meta = ({ meta }: { meta: ReactNode[] }) => (
 
 interface HeadProps extends Pick<
   SidePanelHeaderProps,
-  "title" | "description" | "icon" | "meta" | "level" | "loading"
+  "title" | "rename" | "description" | "icon" | "meta" | "level" | "loading"
 > {
   topmost: boolean;
   beside: boolean;
@@ -775,6 +781,7 @@ interface HeadProps extends Pick<
 /** The head: the cover behind it, the tile, the title, its line, and who and when. */
 const Head = ({
   title,
+  rename,
   description,
   icon,
   meta,
@@ -795,7 +802,20 @@ const Head = ({
     </div>
   ) : (
     title !== undefined && (
-      <Heading {...stylex.props(headerStyles.title)}>{title}</Heading>
+      <Heading {...stylex.props(headerStyles.title)}>
+        {rename === undefined ? (
+          title
+        ) : (
+          <InlineEdit
+            aria-label={rename.label}
+            onSubmit={(next) => rename.onSubmit(next)}
+            value={title}
+            variant="popup"
+          >
+            {title}
+          </InlineEdit>
+        )}
+      </Heading>
     )
   );
   const descriptionLine = loading
@@ -928,6 +948,7 @@ const hasHead = ({
  */
 export const SidePanelHeader = ({
   title,
+  rename,
   description,
   icon,
   meta,
@@ -971,6 +992,7 @@ export const SidePanelHeader = ({
       {headed && (
         <Head
           title={title}
+          rename={rename}
           description={description}
           icon={icon}
           meta={meta}

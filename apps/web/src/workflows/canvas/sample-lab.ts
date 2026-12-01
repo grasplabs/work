@@ -4,7 +4,7 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 
 import type { LabPhase } from "./flow-layouts.ts";
-import { samplePhases, sampleTasksInOrder } from "./sample.ts";
+import { samplePhases, sampleSettings, sampleTasksInOrder } from "./sample.ts";
 
 // The layout lab's samples (concept/workflow-canvas only): the same
 // layouts judged on three shapes. Client onboarding (concept E's own, in
@@ -50,6 +50,12 @@ export interface LabSample {
   tasks: DiagramTask[];
   phases: LabPhase[];
   details: Readonly<Record<string, StepDetail>>;
+  /**
+   * What each step is set to beyond its title, as its panel shows it: a
+   * condition in words, an AI step's instructions, who approves. A real
+   * workflow reads these from its definition.
+   */
+  settings: Readonly<Record<string, Record<string, string>>>;
 }
 
 const outlook = { name: "Outlook", brand: "microsoft" } as const;
@@ -73,6 +79,12 @@ const short: LabSample = {
     contact: { app: hubspot },
     confirm: { app: outlook },
     tell: { app: teams },
+  },
+  settings: {
+    read: { app: "Outlook", action: "Read an email" },
+    contact: { app: "HubSpot", action: "Create a contact" },
+    confirm: { app: "Outlook", action: "Send an email" },
+    tell: { app: "Teams", action: "Post a message" },
   },
 };
 
@@ -144,6 +156,57 @@ const long: LabSample = {
     forecast: { app: exact },
     post: { app: teams },
   },
+  settings: {
+    read: { app: "Outlook", action: "Read an email" },
+    fields: {
+      instructions:
+        "Read the invoice and pull out the supplier's name and VAT number, the invoice number, the amounts per line and the VAT.",
+    },
+    supplier: { app: "Exact", action: "Find a supplier" },
+    known: {
+      condition:
+        "Exact found a supplier with the invoice's VAT number, or else its name and address",
+    },
+    po: { app: "Exact", action: "Find a purchase order" },
+    compare: {
+      instructions:
+        "Check that each line matches the order in amount and price. Name every difference.",
+    },
+    ask: {
+      who: "Purchasing",
+      question: "Shall we add this supplier to Exact?",
+    },
+    create: { app: "Exact", action: "Create a supplier" },
+    vat: { app: "VIES", action: "Check a VAT number" },
+    lines: { items: "Each line on the invoice" },
+    code: {
+      instructions:
+        "Choose the ledger account for the line from what was bought and the supplier's usual accounts.",
+    },
+    budget: {
+      instructions:
+        "Flag the line when it takes its cost centre over this month's budget.",
+    },
+    total: {
+      instructions:
+        "Add up the lines and the VAT, and check the invoice's own total.",
+    },
+    large: {
+      condition: "The invoice's total, VAT included, is more than €10,000",
+    },
+    cfo: { who: "the CFO", question: "Do you approve this invoice?" },
+    owner: {
+      who: "the budget owner",
+      question: "Do you approve this invoice?",
+    },
+    wait: { event: "The invoice is approved", timeout: "3 days" },
+    book: { app: "Exact", action: "Book a purchase invoice" },
+    pay: { app: "Exact", action: "Schedule a payment" },
+    archive: { app: "SharePoint", action: "Save a file" },
+    thank: { app: "Outlook", action: "Send an email" },
+    forecast: { app: "Exact", action: "Update the cash forecast" },
+    post: { app: "Teams", action: "Post a message" },
+  },
 };
 
 const onboarding: LabSample = {
@@ -162,6 +225,7 @@ const onboarding: LabSample = {
     welcome: { app: outlook },
     kickoff: { app: outlook },
   },
+  settings: sampleSettings,
 };
 
 export const labSamples: readonly LabSample[] = [onboarding, short, long];

@@ -127,6 +127,26 @@ const typing = (target: EventTarget | null): boolean =>
   (target.isContentEditable ||
     target.closest("input, textarea, select, [role='menu']") !== null);
 
+/** The least shift along one axis that brings `lo`..`hi` between `from` and `to`; the first's (`own`) when they do not all fit. */
+const shift = (
+  lo: number,
+  hi: number,
+  own: [number, number],
+  from: number,
+  to: number
+): number => {
+  if (hi - lo > to - from) {
+    // They do not all fit: the first stands in, as near the middle of the rest as that allows.
+    const [a, b] = own;
+    const middle = (from + to - lo - hi) / 2;
+    return Math.min(Math.max(middle, from - a), to - b);
+  }
+  if (lo < from) {
+    return from - lo;
+  }
+  return Math.min(0, to - hi);
+};
+
 /** The view, the room and the drawing it moves, and the ways to move it. */
 export const useFlowView = () => {
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
@@ -182,9 +202,9 @@ export const useFlowView = () => {
       });
     }
   };
-  /** At 100%, the drawing's top left at the room's, `top` down: where a workflow opens. */
-  const start = (top: number): void => {
-    setView({ scale: 1, x: 0, y: top });
+  /** At 100%, the drawing `top` down from the room's top and `left` in from its left: where a workflow opens. */
+  const start = (top: number, left = 0): void => {
+    setView({ scale: 1, x: left, y: top });
   };
   /** Zooms by `factor` round a point of the room, its middle when none is given. */
   const zoomAt = (factor: number, at?: { x: number; y: number }): void => {
@@ -200,22 +220,39 @@ export const useFlowView = () => {
       };
     });
   };
-  /** Moves the view so the first element matching `selector` stands in the room. */
-  const reveal = (selector: string): void => {
-    const element = drawing?.querySelector(selector);
-    if (room === null || element === null || element === undefined) {
+  /**
+   * Moves the view the least it must so the elements `selectors` match all
+   * stand in the room, the first (a step) above all: when they cannot all
+   * stand in it at this zoom, the first does, and as many of the rest as
+   * the least move brings in. Nothing is zoomed.
+   */
+  const reveal = (...selectors: string[]): void => {
+    if (room === null || drawing === null) {
+      return;
+    }
+    const boxes = selectors.flatMap((selector) => {
+      const element = drawing.querySelector(selector);
+      return element === null ? [] : [element.getBoundingClientRect()];
+    });
+    const [first] = boxes;
+    if (first === undefined) {
       return;
     }
     const frame = room.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    const dx =
-      box.left < frame.left + MARGIN
-        ? frame.left + MARGIN - box.left
-        : Math.min(0, frame.right - MARGIN - box.right);
-    const dy =
-      box.top < frame.top + MARGIN
-        ? frame.top + MARGIN - box.top
-        : Math.min(0, frame.bottom - MARGIN - box.bottom);
+    const dx = shift(
+      Math.min(...boxes.map((box) => box.left)),
+      Math.max(...boxes.map((box) => box.right)),
+      [first.left, first.right],
+      frame.left + MARGIN,
+      frame.right - MARGIN
+    );
+    const dy = shift(
+      Math.min(...boxes.map((box) => box.top)),
+      Math.max(...boxes.map((box) => box.bottom)),
+      [first.top, first.bottom],
+      frame.top + MARGIN,
+      frame.bottom - MARGIN
+    );
     if (dx !== 0 || dy !== 0) {
       setView((now) => ({ ...now, x: now.x + dx, y: now.y + dy }));
     }

@@ -47,7 +47,7 @@ import {
   FlowLab,
   useCardLine,
 } from "../workflows/canvas/flow-lab.tsx";
-import type { Chosen } from "../workflows/canvas/flow-lab.tsx";
+import type { Chosen, LaneLook } from "../workflows/canvas/flow-lab.tsx";
 import { EDGE_ROOM } from "../workflows/canvas/flow-layouts.ts";
 import type { LayoutName } from "../workflows/canvas/flow-layouts.ts";
 import { FlowOverview } from "../workflows/canvas/flow-overview.tsx";
@@ -66,7 +66,6 @@ import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
 import {
   samplePhases,
   sampleRun,
-  sampleSettings,
   sampleTasks,
 } from "../workflows/canvas/sample.ts";
 import { isKindName, stepKinds } from "../workflows/canvas/step-kinds.ts";
@@ -124,8 +123,11 @@ const Bar = ({
   switcher,
   status,
   lean = false,
+  name = "Client onboarding",
 }: {
   switcher: ReactNode;
+  /** The workflow's name: the sample's. */
+  name?: string;
   status?: ReactNode;
   /** Concept E: Runs and Settings are on its Overview, not in the bar. */
   lean?: boolean;
@@ -151,7 +153,7 @@ const Bar = ({
         </>
       }
       back={back}
-      name="Client onboarding"
+      name={name}
       state={<Badge variant="success">{t`Live`}</Badge>}
       status={status}
     />
@@ -286,7 +288,11 @@ const inserted = (
         ),
       }));
 
-/** The settings a step shows: the sample's, or its kind's, filled from what its card says. */
+/**
+ * The settings a step shows: the sample's, or its kind's, filled from what
+ * its card says. A condition is never its title: the title names the
+ * step, the condition says in words what must hold for it to go on.
+ */
 const settingsOf = (
   task: DiagramTask,
   given: Readonly<Record<string, string>> | undefined,
@@ -301,7 +307,6 @@ const settingsOf = (
     who: detail?.who,
     timeout: detail?.waits,
     items: detail?.over,
-    condition: task.kind === "if" ? (task.label ?? undefined) : undefined,
   };
   return Object.fromEntries(
     Object.keys(empty).map((key) => [key, known[key] ?? empty[key] ?? ""])
@@ -456,6 +461,7 @@ interface LabSearch {
   w?: number;
   k?: number;
   panel?: string;
+  lane?: string;
 }
 
 /** The layouts the lab shows: the two made for 100%, and Auto choosing between them. */
@@ -481,6 +487,10 @@ const layoutOf = (
     "auto"
   );
 };
+
+/** How a phase's lane looks: a faint band by default; `box` as round 3 drew it, `rule` a hairline. */
+const laneOf = (value: string | undefined): LaneLook =>
+  value === "box" || value === "rule" ? value : "tint";
 
 /** Where an opened step shows: docked flat, floating beside its card, or in Damsko's cards. */
 const panelOf = (value: string | undefined): StepPanelSeat =>
@@ -619,12 +629,16 @@ const useLab = (
   // zoom, or the controls wrapping beside an opened step. Its lanes'
   // top stands under the controls, as far below them as their left edge
   // stands from the canvas's.
+  // Its rows stand in the middle of the room's width, the same room left
+  // and right of them.
+  const drawn = (chosen?.placement.width ?? 0) + EDGE_ROOM * 2;
+  const left = Math.max(0, (room.width - drawn) / 2);
   const startNow = useRef(() => {
-    flow.start(Math.max(flow.inset, START) - EDGE_ROOM);
+    flow.start(Math.max(flow.inset, START) - EDGE_ROOM, left);
   });
   useEffect(() => {
     startNow.current = () => {
-      flow.start(Math.max(flow.inset, START) - EDGE_ROOM);
+      flow.start(Math.max(flow.inset, START) - EDGE_ROOM, left);
     };
   });
   useEffect(() => {
@@ -665,8 +679,9 @@ const ConceptE = ({
   const sample = labSampleOf(lab.s);
   const [tasks, setTasks] = useState<DiagramTask[]>(sample.tasks);
   const [phases, setPhases] = useState<FlowPhase[]>(sample.phases);
-  const [settings, setSettings] =
-    useState<Record<string, Record<string, string>>>(sampleSettings);
+  const [settings, setSettings] = useState<
+    Record<string, Record<string, string>>
+  >(sample.settings);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [bands, setBands] = useState<readonly PhaseBand[]>([]);
@@ -694,10 +709,17 @@ const ConceptE = ({
     const next = task.id === selected ? null : task.id;
     setSelected(next);
     if (next !== null) {
-      // Once the panel has taken its room, the step stands in view.
+      // Once the panel has taken its room (the canvas narrows by its
+      // width; the layout keeps the room it had), the step and the steps
+      // just before and after it stand in view, moved the least they must.
+      const near = neighboursOf(next, edges, every, "", "");
+      const keys = [
+        next,
+        ...[...near.before, ...near.after].map((each) => each.id),
+      ];
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          flow.reveal(`[data-node="${CSS.escape(next)}"]`);
+          flow.reveal(...keys.map((key) => `[data-node="${CSS.escape(key)}"]`));
         });
       });
     }
@@ -827,6 +849,7 @@ const ConceptE = ({
       bar={
         <Bar
           lean
+          name={sample.name}
           status={<ConceptTabs look={look} tab={tab} />}
           switcher={switcher}
         />
@@ -862,6 +885,7 @@ const ConceptE = ({
           {chosen === undefined ? null : (
             <FlowLab
               card={lab.k ?? 2}
+              laneLook={laneOf(lab.lane)}
               layout={chosen.name}
               scale={flow.view.scale}
               details={sample.details}
@@ -899,7 +923,7 @@ const ConceptE = ({
 };
 
 const ConceptPage = () => {
-  const { c, tab, p, l, s, w, k, panel } = Route.useSearch();
+  const { c, tab, p, l, s, w, k, panel, lane } = Route.useSearch();
   const { t, i18n } = useLingui();
   const onAdd = (kind: keyof typeof stepKinds): void => {
     toast(i18n._(stepKinds[kind].add));
@@ -909,7 +933,7 @@ const ConceptPage = () => {
     return (
       <ConceptE
         key={s ?? "onboarding"}
-        lab={{ l, s, w, k, panel }}
+        lab={{ l, s, w, k, panel, lane }}
         look={String(p ?? 1)}
         switcher={switcher}
         tab={tab ?? "canvas"}
@@ -992,6 +1016,8 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.k === "number" ? { k: search.k } : {}),
     // Where an opened step shows: `float`, `cards`, or docked.
     ...(typeof search.panel === "string" ? { panel: search.panel } : {}),
+    // How a phase's lane looks: `box`, `rule`, or a faint band.
+    ...(typeof search.lane === "string" ? { lane: search.lane } : {}),
   }),
   component: ConceptPage,
 });
