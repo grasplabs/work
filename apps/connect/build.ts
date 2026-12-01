@@ -31,7 +31,11 @@ import type {
   ConnectorFiles,
 } from "@grasp-os/compiler/connector";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
-import { checkMirror } from "@grasp-os/compiler/mirror";
+import {
+  checkMirror,
+  operationNamesFile,
+  operationNamesSchema,
+} from "@grasp-os/compiler/mirror";
 import type { OperationNames } from "@grasp-os/compiler/mirror";
 import { readSpec } from "@grasp-os/compiler/openapi";
 import type { Spec } from "@grasp-os/compiler/openapi";
@@ -134,18 +138,13 @@ const specBeside = async (
   return spec;
 };
 
-const operationNamesSchema = z.strictObject({
-  sources: z.array(z.url()).min(1),
-  operations: z.record(z.string(), z.string().nullable()),
-});
-
 /**
  * The vendor's operation names for a connector's routes, from the file
  * beside its entry (`operations.json`), as scripts/connector-operations.ts
- * derives it from the vendor's spec at `sources`, if it has one.
+ * derives it from the vendor's documents at `sources`, if it has one.
  */
 const operationNamesBeside = (entry: string): OperationNames | undefined => {
-  const file = path.join(path.dirname(entry), "operations.json");
+  const file = path.join(path.dirname(entry), operationNamesFile);
   if (!existsSync(file)) {
     return undefined;
   }

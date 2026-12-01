@@ -1,6 +1,9 @@
 {
   "sources": [
-    "https://raw.githubusercontent.com/microsoftgraph/msgraph-metadata/master/openapi/v1.0/openapi.yaml"
+    {
+      "url": "https://raw.githubusercontent.com/microsoftgraph/msgraph-metadata/c51fcbffeffecb65af296068b3c015f053a00c0c/openapi/v1.0/openapi.yaml",
+      "sha256": "7f822a2f98fd5e705f59d8f247d654535bbc0a34c5f4c85c5b0e5e6f42fac629"
+    }
   ],
   "operations": {
     "GET /drives/{drive}/items/{folder}/children": "drives.items.ListChildren",

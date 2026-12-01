@@ -1,5 +1,6 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
+import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
 import type { Spec, SpecOperation } from "./openapi.ts";
@@ -79,7 +80,8 @@ const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
 };
 
 /** A path's shape: its parameters' names left out. */
-const shapeOf = (path: string): string => path.replaceAll(/\{[^{}]*\}/gu, "{}");
+export const shapeOf = (path: string): string =>
+  path.replaceAll(/\{[^{}]*\}/gu, "{}");
 
 type Side = "args" | "returns";
 
@@ -417,6 +419,26 @@ const againstRoute = (
  * written by hand.
  */
 export type OperationNames = ReadonlyMap<string, string | null>;
+
+/** The file beside a connector's entry that keeps its `OperationNames`. */
+export const operationNamesFile = "operations.json";
+
+/**
+ * The `operationNamesFile`, as scripts/connector-operations.ts derives it:
+ * the vendor's documents it read, each at its URL with the SHA-256 of its
+ * content, and each route's name.
+ */
+export const operationNamesSchema = z.strictObject({
+  sources: z
+    .array(
+      z.strictObject({
+        url: z.url(),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      })
+    )
+    .min(1),
+  operations: z.record(z.string(), z.string().nullable()),
+});
 
 /**
  * Holds a connector's tools to the mirror rule, and to the vendor's spec

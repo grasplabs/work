@@ -8,42 +8,67 @@
  * collection.
  *
  * The specs are the vendor's published documents, read as served: OpenAPI
- * (JSON or YAML) and Google's discovery documents. The file keeps their
- * URLs, so a run without any reads the same ones again. Run it again after
- * adding a tool or changing a route: the build refuses names that don't
- * cover every tool's route, or cover one no tool has.
+ * (JSON or YAML) and Google's discovery documents, each at a URL that
+ * names one version of it where the vendor has one (Graph's OpenAPI at a
+ * commit of microsoftgraph/msgraph-metadata, never a branch; Google's
+ * discovery documents have none). The file keeps each URL with the
+ * SHA-256 of the document read there, as JSON with its keys sorted (Google
+ * serves one document's keys in a different order each time), so a run
+ * without URLs reads the same ones again. Run it again after adding a tool or
+ * changing a route: the build refuses names that don't cover every tool's
+ * route, or cover one no tool has.
+ *
+ * With --check it derives the file again from the URLs it keeps and
+ * changes nothing, exiting non-zero where the result differs (a document
+ * served differently, or a route named otherwise). CI doesn't run it, as
+ * the documents are large and the vendor's to serve; a person does before
+ * a release, or a nightly job:
  *
  *   node scripts/connector-operations.ts <connector entry> [<spec URL>...]
+ *   node scripts/connector-operations.ts --check <connector entry>
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
+import { isRecord } from "@grasp-os/shared/json";
 import { parse } from "yaml";
 import { z } from "zod";
 
+import {
+  operationNamesFile,
+  operationNamesSchema,
+  shapeOf,
+} from "../packages/compiler/src/mirror.ts";
 import {
   primaryRoute,
   readRoute,
 } from "../packages/compiler/src/tool-names.ts";
 
-const [entry, ...given] = process.argv.slice(2);
-if (entry === undefined) {
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { check: { type: "boolean", default: false } },
+});
+const [entry, ...given] = positionals;
+if (entry === undefined || (values.check && given.length > 0)) {
   throw new Error(
-    "Usage: node scripts/connector-operations.ts <connector entry> [<spec URL>...]"
+    "Usage: node scripts/connector-operations.ts <connector entry> [<spec URL>...], or --check <connector entry>"
   );
 }
-const file = path.join(path.dirname(entry), "operations.json");
-
-const namesSchema = z.object({ sources: z.array(z.url()).min(1) });
+const file = path.join(path.dirname(entry), operationNamesFile);
 
 if (given.length === 0 && !existsSync(file)) {
   throw new Error(`${file} doesn't exist: name the vendor's spec URLs.`);
 }
-const sources =
-  given.length > 0
+const kept = given.length === 0 ? readFileSync(file, "utf-8") : undefined;
+const urls =
+  kept === undefined
     ? given
-    : namesSchema.parse(JSON.parse(readFileSync(file, "utf-8"))).sources;
+    : operationNamesSchema
+        .parse(JSON.parse(kept))
+        .sources.map(({ url }) => url);
 
 const connectorSchema = z.object({
   default: z.object({
@@ -67,10 +92,10 @@ interface Operation {
   readonly name: string;
 }
 
-/** A path's shape: its parameters' names left out, as the vendor's differ. */
-const shapeOf = (route: string): string =>
-  route.replaceAll(/\{[^{}]*\}/gu, "{}");
-
+// Only the operations' methods, paths and IDs are read here, of documents
+// far larger than the compiler's reader takes (Graph's is 45 MB, its limit
+// 16 MiB) and that it would validate and resolve whole: a small reader of
+// its own, for OpenAPI and Google's discovery documents alike.
 const openApiSchema = z.object({
   openapi: z.string(),
   servers: z.array(z.object({ url: z.url() })).min(1),
@@ -179,29 +204,50 @@ const discoveryOperations = (
   });
 };
 
-/** The operations of the spec at `url`, as the vendor serves it. */
-const operationsAt = async (url: string): Promise<Operation[]> => {
+/** `document` as JSON, each object's keys sorted: the same however served. */
+const canonicalOf = (document: unknown): string =>
+  JSON.stringify(document, (_key, value: unknown) =>
+    isRecord(value)
+      ? Object.fromEntries(
+          Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))
+        )
+      : value
+  );
+
+/**
+ * The spec at `url` as the vendor serves it: the SHA-256 of its content
+ * (`canonicalOf`), and its operations.
+ */
+const specAt = async (
+  url: string
+): Promise<{ sha256: string; operations: Operation[] }> => {
   const response = await fetch(url, { redirect: "error" });
   if (!response.ok) {
     throw new Error(`${url} answered ${response.status}.`);
   }
   const document: unknown = parse(await response.text());
+  const sha256 = createHash("sha256")
+    .update(canonicalOf(document))
+    .digest("hex");
   const discovery = discoverySchema.safeParse(document);
   if (discovery.success) {
-    return discoveryOperations(discovery.data);
+    return { sha256, operations: discoveryOperations(discovery.data) };
   }
   const openApi = openApiSchema.safeParse(document);
   if (openApi.success) {
-    return openApiOperations(openApi.data);
+    return { sha256, operations: openApiOperations(openApi.data) };
   }
   throw new Error(`${url} is neither OpenAPI nor a Google discovery document.`);
 };
 
 /** Each operation's names, by its method, host and path's shape. */
 const byRoute = new Map<string, Set<string>>();
-for (const url of sources) {
+const sources: { url: string; sha256: string }[] = [];
+for (const url of urls) {
   // oxlint-disable-next-line no-await-in-loop -- one large spec at a time
-  for (const { method, host, path: route, name } of await operationsAt(url)) {
+  const { sha256, operations } = await specAt(url);
+  sources.push({ url, sha256 });
+  for (const { method, host, path: route, name } of operations) {
     const key = `${method} ${host}${shapeOf(route)}`;
     byRoute.set(key, (byRoute.get(key) ?? new Set()).add(name));
   }
@@ -227,10 +273,17 @@ for (const [tool, { routes }] of Object.entries(declaration.tools)) {
 const sorted = Object.fromEntries(
   Object.entries(operations).toSorted(([a], [b]) => a.localeCompare(b, "en"))
 );
-writeFileSync(
-  file,
-  `${JSON.stringify({ sources, operations: sorted }, null, 2)}\n`
-);
-process.stdout.write(
-  `${Object.values(sorted).filter((name) => name !== null).length} of ${Object.keys(sorted).length} routes named by the vendor's specs.\n`
-);
+const derived = `${JSON.stringify(operationNamesSchema.parse({ sources, operations: sorted }), null, 2)}\n`;
+if (values.check) {
+  if (derived !== kept) {
+    process.stderr.write(
+      `${file} isn't what the vendor's documents give now: derive it again, and review the difference.\n`
+    );
+    process.exitCode = 1;
+  }
+} else {
+  writeFileSync(file, derived);
+  process.stdout.write(
+    `${Object.values(sorted).filter((name) => name !== null).length} of ${Object.keys(sorted).length} routes named by the vendor's specs.\n`
+  );
+}
