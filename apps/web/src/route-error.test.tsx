@@ -1,5 +1,5 @@
-import { requestErrors } from "@grasp-os/shared/errors";
 // @vitest-environment happy-dom
+import { requestErrors } from "@grasp-os/shared/errors";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -79,7 +79,7 @@ const opened = async (error: Error): Promise<void> => {
  * tab whose core takes the connection but fails to say whether it
  * answers, as a core in trouble does.
  */
-const setupOnFailingCore = async (): Promise<void> => {
+const setupOnFailingCore = async (): Promise<CoreConnection> => {
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -132,6 +132,7 @@ const setupOnFailingCore = async (): Promise<void> => {
     );
     await router.load();
   });
+  return core;
 };
 
 const closed = (): void => {
@@ -186,9 +187,11 @@ describe("a page that failed to load", () => {
   });
 
   it("says Grasp can't be reached, and reports nothing, when the onboarding can't tell who is signed in", async () => {
-    await setupOnFailingCore();
-
+    const core = await setupOnFailingCore();
     const shown = document.body.textContent;
+    // The tab's connection closes as the page would, signing out.
+    core.end("signed-out");
+
     expect({
       said: shown.includes(
         "Grasp can't be reached right now. Try again in a moment."

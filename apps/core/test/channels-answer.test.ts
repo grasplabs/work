@@ -231,6 +231,22 @@ describe("a turn that can't answer", setUpTime, () => {
     ]);
   });
 
+  it("ends in the line that the company's AI account reached its limit, never that the model is busy, when the AI provider's account has no credit left", async () => {
+    // OpenAI's refusal for an account out of credit: a 429, never a wait
+    // that passes.
+    const { teams } = await member(idp, {
+      status: 429,
+      errorType: "insufficient_quota",
+    });
+
+    await post(messageFrom(teams, { text: "What's on tomorrow?" }));
+
+    const { lines } = await reached(teams.conversation);
+    expect(lines.filter((line) => line !== undefined)).toStrictEqual([
+      say("accountLimit", "en"),
+    ]);
+  });
+
   it("asks for text when a message has none", async () => {
     const { teams, provider } = await member(idp);
 

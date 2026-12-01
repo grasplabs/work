@@ -1112,7 +1112,8 @@ const tabOverSockets = (outcomes: Outcome[]) => {
           return await Promise.resolve(`${call} answered on ${index}`);
         }
         if (outcome === "hangs") {
-          // As a socket the network died under: nothing comes back.
+          // Nothing comes back: core too slow to answer, or a socket the
+          // network died under, which look the same to the page.
           return await Promise.withResolvers<never>().promise;
         }
         if (outcome === "ends") {
@@ -1202,7 +1203,7 @@ describe("a call on its way when the tab's connection drops", () => {
     });
   });
 
-  it("says Grasp is taking longer than usual, not that it can't be reached, when core took the read and hasn't answered it in time", async () => {
+  it("says Grasp is taking longer than usual, not that it can't be reached, when the read went out on an open connection and no answer came in time", async () => {
     const { core, took } = tabOverSockets(["hangs"]);
 
     const reading = outcomeOf(

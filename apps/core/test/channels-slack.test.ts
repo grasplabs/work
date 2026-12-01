@@ -6,7 +6,7 @@ import {
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -454,6 +454,66 @@ describe("who gets in from Slack", () => {
       echoed: false,
       kept: [message.event.text, undefined],
     });
+  });
+
+  it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {
+    const slackUser = `U${unique()}`;
+    const channel = `D${unique().toUpperCase()}`;
+    const asked = messageFrom(slackUser, { channel });
+    await post(asked);
+    const { userId } = await signedInApi(idp, "user");
+    await drizzle(env.DB).insert(channelAccounts).values({
+      id: crypto.randomUUID(),
+      platform: "slack",
+      platformUserId: slackUser,
+      userId,
+      linkedAt: new Date(),
+      linkedHow: "sign_in_link",
+    });
+    // The first message is answered until the second has come in, which
+    // waits behind it and is answered by the same handler after it.
+    const handed: ChannelMessage[] = [];
+    const answering = Promise.withResolvers<null>();
+    const handoff = async (message: ChannelMessage) => {
+      handed.push(message);
+      if (handed.length === 1) {
+        await answering.promise;
+      }
+    };
+    const sent = async (payload: unknown) => {
+      const body = JSON.stringify(payload);
+      const timestamp = Math.floor(Date.now() / 1000);
+      const ctx = createExecutionContext();
+      await channelResponse(
+        new Request("https://acme.grasp.test/api/channels/slack", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-slack-request-timestamp": String(timestamp),
+            "x-slack-signature": await signature(body, timestamp),
+          },
+          body,
+        }),
+        env,
+        "slack",
+        "request-1",
+        ctx,
+        { handoff }
+      );
+      await waitOnExecutionContext(ctx);
+    };
+    const first = sent(messageFrom(slackUser, { channel }));
+    await vi.waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    await sent(messageFrom(slackUser, { channel }));
+    answering.resolve(null);
+    await first;
+
+    expect(handed.map(({ kept }) => kept)).toStrictEqual([
+      asked.event.text,
+      undefined,
+    ]);
   });
 
   it("answers a linked person writing anywhere but a direct message with one line, and hands nothing on", async () => {

@@ -616,7 +616,8 @@ const gate = async (
   line?: DoorLine;
   userId?: string;
   acts?: boolean;
-  kept?: string;
+  /** Where what they asked before Grasp knew them is kept (`keptIn`). */
+  keptAt?: string;
   place?: ChannelPlace;
 }> => {
   // A message without an id can't be told from its resends: dropped.
@@ -669,7 +670,7 @@ const gate = async (
       return {
         userId: writer.userId,
         acts: reach.acts,
-        kept: await keptIn(state, keptKey("teams", oid), place),
+        keptAt: keptKey("teams", oid),
         place,
       };
     }
@@ -700,7 +701,7 @@ const gate = async (
       return {
         userId,
         acts: reach.acts,
-        kept: await keptIn(state, keptKey("teams", oid), direct),
+        keptAt: keptKey("teams", oid),
         place: direct,
       };
     }
@@ -1034,8 +1035,6 @@ const slackResponse = async (
     ctx.waitUntil(sendSlackLine(env, origin, from, "notTurnedOn"));
     return new Response(null, { status: 200 });
   }
-  // What they asked before they linked their account, answered first.
-  const kept = await keptIn(state, keptKey("slack", from.user), direct);
   // As for Teams: one turn at a time per conversation, answered by the
   // same agent in the person's own chat for Slack (answer.ts).
   const chat = new Chat({
@@ -1054,7 +1053,10 @@ const slackResponse = async (
       thread,
       message,
       acts: reach.acts,
-      kept,
+      // What they asked before they linked their account, answered first:
+      // taken as the message is handled, so a message queued behind it,
+      // which this handler answers too, doesn't ask it again.
+      kept: await keptIn(state, keptKey("slack", from.user), direct),
       place: direct,
     });
   });
@@ -1143,7 +1145,7 @@ export const channelResponse = async (
       : JSON.stringify({ ...activityFieldsSchema.parse(sent), text });
   const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
   const adapter = await teamsAdapter(env, teamsKeys);
-  const { line, userId, acts, kept, place } = await gate(
+  const { line, userId, acts, keptAt, place } = await gate(
     env,
     state,
     adapter,
@@ -1185,7 +1187,10 @@ export const channelResponse = async (
       thread,
       message,
       acts: acts ?? false,
-      kept,
+      // Taken as the message is handled, so a message queued behind it,
+      // which this handler answers too, doesn't ask it again.
+      kept:
+        keptAt === undefined ? undefined : await keptIn(state, keptAt, place),
       place,
     });
   });
@@ -1217,13 +1222,13 @@ export const channelResponse = async (
     if (place === undefined || place.kind === "direct" || thread.isDM) {
       return;
     }
+    // What they asked before Grasp knew them waits for their direct message.
     await takeOn({
       platform,
       userId,
       thread,
       message,
       acts: acts ?? false,
-      kept,
       place,
     });
   });

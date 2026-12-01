@@ -21,6 +21,7 @@ import {
   channelPoster,
   heldCards,
   lineFor,
+  lineForFailure,
   refusalOf,
   typingIn,
 } from "./channels/answer.ts";
@@ -406,10 +407,7 @@ export class ChannelConversation extends ConversationObject {
       line = lineFor(end.stopped);
     } else if (end.end.outcome === "failed") {
       // Its error is the gateway's sentence, which names the code it failed with.
-      line =
-        modelFailureOf(end.end.error) === "model.rate_limited"
-          ? "busy"
-          : undefined;
+      line = lineForFailure(modelFailureOf(end.end.error));
     }
     this.#ends.set(key, {
       calls: "stopped" in end ? [] : end.end.calls,

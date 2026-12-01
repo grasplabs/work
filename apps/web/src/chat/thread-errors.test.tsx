@@ -37,6 +37,7 @@ const everyCode: Readonly<Record<ModelErrorCode, true>> = {
   "model.provider_unavailable": true,
   "model.not_allowed": true,
   "model.rate_limited": true,
+  "model.provider_out_of_credit": true,
   "model.answer_too_long": true,
   "model.failed": true,
   "model.request_refused": true,

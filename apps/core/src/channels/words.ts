@@ -154,13 +154,27 @@ const lines = {
     fr: "Vous m’avez envoyé beaucoup de messages en peu de temps. Attendez un instant, puis posez-moi à nouveau votre question.",
     es: "Me has enviado muchos mensajes en poco tiempo. Espera un momento y vuelve a preguntarme.",
   },
-  /** The model is busy or unavailable. */
+  /**
+   * The model is busy: the AI provider's rate limit, whose wait may be
+   * longer than a minute.
+   */
   busy: {
-    en: "The AI model is busy right now. Try again in a minute.",
-    nl: "Het AI-model is nu even druk. Probeer het over een minuut opnieuw.",
-    de: "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in einer Minute noch einmal.",
-    fr: "Le modèle d’IA est occupé pour le moment. Réessayez dans une minute.",
-    es: "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo en un minuto.",
+    en: "The AI model is busy right now. Try again in a few minutes.",
+    nl: "Het AI-model is nu even druk. Probeer het over een paar minuten opnieuw.",
+    de: "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal.",
+    fr: "Le modèle d’IA est occupé pour le moment. Réessayez dans quelques minutes.",
+    es: "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo dentro de unos minutos.",
+  },
+  /**
+   * The company's AI provider account has no credit left, or reached its
+   * spending limit: only its admin can change that.
+   */
+  accountLimit: {
+    en: "Your company's AI account has reached its limit. Ask your admin.",
+    nl: "Het AI-account van je bedrijf heeft zijn limiet bereikt. Vraag het aan je beheerder.",
+    de: "Das KI-Konto Ihres Unternehmens hat sein Limit erreicht. Wenden Sie sich an Ihren Admin.",
+    fr: "Le compte d’IA de votre entreprise a atteint sa limite. Contactez votre administrateur.",
+    es: "La cuenta de IA de tu empresa ha llegado a su límite. Pregunta a tu administrador.",
   },
   /** Any other turn that failed. */
   failed: {
@@ -175,11 +189,11 @@ const lines = {
    * answered after this line.
    */
   filesUnread: {
-    en: "I can't read files here yet. Paste the text, or use Grasp in your browser.",
-    nl: "Ik kan hier nog geen bestanden lezen. Plak de tekst, of gebruik Grasp in je browser.",
-    de: "Ich kann hier noch keine Dateien lesen. Fügen Sie den Text ein, oder nutzen Sie Grasp in Ihrem Browser.",
-    fr: "Je ne peux pas encore lire de fichiers ici. Collez le texte, ou utilisez Grasp dans votre navigateur.",
-    es: "Todavía no puedo leer archivos aquí. Pega el texto o usa Grasp en tu navegador.",
+    en: "I can't read files or pictures here yet. Type what you need, or use Grasp in your browser.",
+    nl: "Ik kan hier nog geen bestanden of afbeeldingen lezen. Typ wat je nodig hebt, of gebruik Grasp in je browser.",
+    de: "Ich kann hier noch keine Dateien oder Bilder lesen. Tippen Sie, was Sie brauchen, oder nutzen Sie Grasp in Ihrem Browser.",
+    fr: "Je ne peux pas encore lire de fichiers ni d’images ici. Écrivez ce dont vous avez besoin, ou utilisez Grasp dans votre navigateur.",
+    es: "Todavía no puedo leer archivos ni imágenes aquí. Escribe lo que necesitas o usa Grasp en tu navegador.",
   },
   /** A message with no text and no file in it: a sticker. */
   textOnly: {

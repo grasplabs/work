@@ -45,24 +45,26 @@ export const timeoutMs = 5000;
 const unreachable = (): string =>
   t`Grasp can't be reached right now. Try again in a moment.`;
 
-/** What the page says when core took a call and hasn't answered it in time. */
+/** What the page says when a call went out and no answer came in time. */
 const slow = (): string =>
   t`Grasp is taking longer than usual. Try again in a moment.`;
 
 /**
  * Core didn't answer in time: no connection to it came in time, out of
- * reach; or, `reached`, it took the call on a connection and hasn't
- * answered it, slow (core-connection.ts `readWithin` tells them apart).
- * Not a refusal either way. Its message is what the person reads.
+ * reach; or, `asked`, the call went out on a connection that looked open
+ * and no answer came (core-connection.ts `readWithin` tells them apart),
+ * which is said as core being slow: most likely, though a socket that died
+ * without saying so looks the same until the heartbeat lets it go. Not a
+ * refusal either way. Its message is what the person reads.
  */
 export class CoreTimeoutError extends Error {
   readonly ms: number;
-  readonly reached: boolean;
+  readonly asked: boolean;
 
-  constructor(ms: number, { reached = false }: { reached?: boolean } = {}) {
-    super(reached ? slow() : unreachable());
+  constructor(ms: number, { asked = false }: { asked?: boolean } = {}) {
+    super(asked ? slow() : unreachable());
     this.ms = ms;
-    this.reached = reached;
+    this.asked = asked;
     this.name = "CoreTimeoutError";
   }
 }

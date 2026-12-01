@@ -3,6 +3,7 @@ import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { PostableCard } from "chat";
 import { z } from "zod";
@@ -55,7 +56,23 @@ import { postOffers } from "./workflow-offers.ts";
 // and what follows an answer.
 
 /** Why a turn couldn't answer, as one of Stephen's lines. */
-export type RefusedLine = "busy" | "removed" | "failed";
+export type RefusedLine = "busy" | "accountLimit" | "removed" | "failed";
+
+/**
+ * The line for a turn that failed with the gateway's code `failure`
+ * (models.ts `modelFailureOf`), other than that something went wrong: the
+ * provider's rate limit, or its account out of credit.
+ */
+export const lineForFailure = (
+  failure: ModelErrorCode
+): RefusedLine | undefined => {
+  if (failure === "model.rate_limited") {
+    return "busy";
+  }
+  return failure === "model.provider_out_of_credit"
+    ? "accountLimit"
+    : undefined;
+};
 
 /** The line for an error a turn was refused or failed with. */
 export const lineFor = (error: unknown): RefusedLine => {
@@ -86,6 +103,7 @@ export const appLocale = (raw: unknown): ChannelLocale => {
 /** How a request whose turn was refused or failed ended (stephen-requests.ts). */
 export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   busy: "stopped",
+  accountLimit: "failed",
   removed: "stopped",
   failed: "failed",
 };
@@ -94,6 +112,8 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
 export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
   {
     busy: "busy",
+    // Something Grasp's admin watches for as a failed turn: no answer came.
+    accountLimit: "failed",
     failed: "failed",
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,

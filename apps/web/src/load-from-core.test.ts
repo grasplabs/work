@@ -2,9 +2,10 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { i18n } from "@lingui/core";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "./core-connection.ts";
+import { timeoutMs } from "./core.ts";
 import { loadFromCore, notLoadedText } from "./load-from-core.tsx";
 import { coreStandIn } from "./test-core.ts";
 
@@ -106,6 +107,25 @@ describe("a page's read from core", () => {
       text: "Grasp can't be reached right now. Try again in a moment.",
       data: undefined,
     });
+  });
+
+  it("says Grasp is taking longer than usual when a read went out and no answer came in time, and reads it again once back as for core out of reach", async () => {
+    vi.useFakeTimers();
+    const answer = Promise.withResolvers<string>();
+    try {
+      const reading = shown(async () => await answer.promise);
+      await vi.advanceTimersByTimeAsync(timeoutMs);
+
+      await expect(reading).resolves.toStrictEqual({
+        // Offline, so the page reads it again by itself.
+        state: "offline",
+        text: "Grasp is taking longer than usual. Try again in a moment.",
+        data: undefined,
+      });
+    } finally {
+      answer.resolve("late");
+      vi.useRealTimers();
+    }
   });
 
   it("still says why when core answers with a refusal, or fails", async () => {

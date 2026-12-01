@@ -23,6 +23,7 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import { decisionSource } from "../inbox/decision-source.ts";
+import { notLoadedText } from "../load-from-core.tsx";
 import { signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
 
@@ -66,7 +67,7 @@ const Failure = ({ children }: { children: string }) => (
 );
 
 type DecisionPage =
-  | { state: "offline" }
+  | { state: "offline"; slow?: true }
   | { state: "signed-out"; signInOptions: SignInOption[] }
   | { state: "missing"; identity: Identity }
   | { state: "refused"; identity: Identity; message: string }
@@ -92,9 +93,10 @@ const loadDecision = async (
     );
     return { state: "ready", identity, decision: found };
   } catch (error) {
-    // Core slow to answer says so, as any other refusal says its reason.
-    if (error instanceof CoreTimeoutError && !error.reached) {
-      return { state: "offline" };
+    if (error instanceof CoreTimeoutError) {
+      return error.asked
+        ? { state: "offline", slow: true }
+        : { state: "offline" };
     }
     const code = decisionErrors.codeOf(error);
     if (code === "decision.not_found") {
@@ -138,14 +140,12 @@ const Decision = () => {
   const page = Route.useLoaderData();
   const { error } = Route.useSearch();
   const { core } = Route.useRouteContext();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   if (page.state === "offline") {
     return (
       <OnItsOwn>
         <Heading level={1}>{t`Decision`}</Heading>
-        <Failure>
-          {t`Grasp can't be reached right now. Try again in a moment.`}
-        </Failure>
+        <Failure>{notLoadedText(page, i18n) ?? ""}</Failure>
       </OnItsOwn>
     );
   }

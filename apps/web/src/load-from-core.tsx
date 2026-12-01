@@ -15,7 +15,11 @@ import { ErrorText } from "./error-text.tsx";
 
 /** What a page read from core: its data, or why there is none. */
 export type Loaded<T> =
-  | { state: "offline" }
+  /**
+   * Core out of reach; `slow`, a read went out and no answer came in time
+   * (`CoreTimeoutError.asked`). Read again by itself either way.
+   */
+  | { state: "offline"; slow?: true }
   /** Core doesn't have it; `requestId` is the reference to quote, if any. */
   | { state: "missing"; requestId?: string }
   | { state: "refused"; message: string }
@@ -52,18 +56,17 @@ const isNotFound = (error: unknown): boolean =>
  * What a page that couldn't get its data from core shows, by why: the
  * connection dropped under it (twice, for a read), as much as one that
  * never came, is core out of reach, and the socket's own words are no
- * reason to show; a read core took and didn't answer in time says core is
- * slow, its own words (`CoreTimeoutError`); a thing core doesn't have is
- * missing; any other refusal carries core's reason.
+ * reason to show, and so is a read that went out and wasn't answered in
+ * time, said as core being slow; a thing core doesn't have is missing; any
+ * other refusal carries core's reason.
  */
 export const notLoaded = (
   error: unknown
 ): Exclude<Loaded<never>, { state: "ready" }> => {
-  if (
-    error instanceof CoreTimeoutError
-      ? !error.reached
-      : isConnectionFailure(error)
-  ) {
+  if (error instanceof CoreTimeoutError && error.asked) {
+    return { state: "offline", slow: true };
+  }
+  if (error instanceof CoreTimeoutError || isConnectionFailure(error)) {
     return { state: "offline" };
   }
   if (isNotFound(error)) {
@@ -118,6 +121,7 @@ export const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
 };
 
 const unreachable = msg`Grasp can't be reached right now. Try again in a moment.`;
+const slow = msg`Grasp is taking longer than usual. Try again in a moment.`;
 const missing = msg`Not found. It may have been renamed or removed.`;
 
 /** Why a read from core has no data, in words; nothing once it has. */
@@ -126,7 +130,7 @@ export const notLoadedText = (
   i18n: I18n
 ): string | undefined => {
   if (page.state === "offline") {
-    return i18n._(unreachable);
+    return i18n._(page.slow === true ? slow : unreachable);
   }
   if (page.state === "missing") {
     // In a section of a page, with its reference: what the page named was

@@ -1049,15 +1049,16 @@ export const shellStatus = async (
  * next and its answer there, as a read is safe twice (`repeatable`); a
  * page's loader is made again on every reload anyway. Given up on while it
  * waits for a connection, `read` isn't sent, once core is back, and core
- * counts as out of reach; sent already, only its answer is no longer
- * waited for, and core counts as reached but slow (`CoreTimeoutError`).
+ * counts as out of reach; sent already on a connection that looked open,
+ * only its answer is no longer waited for, and the timeout says it was
+ * asked (`CoreTimeoutError.asked`).
  */
 export const readWithin = async <T>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session) => Promise<T>,
   signal = deadline()
 ): Promise<T> => {
-  // How many tries of `read` core took and hasn't answered yet.
+  // How many tries of `read` went out and haven't been answered yet.
   let waitingOnCore = 0;
   const sent = async (session: Session): Promise<T> => {
     waitingOnCore += 1;
@@ -1074,7 +1075,7 @@ export const readWithin = async <T>(
     );
   } catch (error) {
     throw error instanceof CoreTimeoutError && waitingOnCore > 0
-      ? new CoreTimeoutError(error.ms, { reached: true })
+      ? new CoreTimeoutError(error.ms, { asked: true })
       : error;
   }
 };
