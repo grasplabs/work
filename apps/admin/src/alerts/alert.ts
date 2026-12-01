@@ -530,11 +530,8 @@ const settle = async (
     eq(alerts.key, row.key),
     eq(alerts.changedAt, row.changedAt)
   );
-  // A row it can't read (a format before this one) that told no channel
-  // yet is dropped, so the next failure is recorded, and told, again.
-  const untoldUnreadable = facts === null && row.told === "[]";
   // A notice is gone once every channel it was for took it.
-  await ((pending.length === 0 && (!row.failing || notice)) || untoldUnreadable
+  await (pending.length === 0 && (!row.failing || notice)
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)

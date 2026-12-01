@@ -159,13 +159,13 @@ describe("an organization's Setup", () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const beta = await publishRelease({ notes: "fix(core): on beta" });
     await importReleases(env.RELEASES, db);
-    await onChannel(beta.id, "beta");
+    const rolloutId = await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
     await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
     });
-    // Its deploy of Beta's release failed, as the reconciler records it.
+    // Its deploy of Beta's release failed, as Beta's rollout records it.
     const now = new Date();
     await db.insert(clientDeploys).values({
       clientId: acme.clientId,
@@ -175,6 +175,7 @@ describe("an organization's Setup", () => {
       error: "cloudflare_400_10000",
       startedAt: now,
       endedAt: now,
+      rolloutId,
     });
     const status = { html: (await setupPage(acme.clientId)) ?? "" };
     const history = { html: (await setupPage(acme.clientId, "history")) ?? "" };
@@ -246,7 +247,7 @@ describe("an organization's Setup", () => {
     // its next tick, with nobody on this page doing anything.
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
     await importReleases(env.RELEASES, db);
-    await onChannel(beta.id, "beta");
+    const rolloutId = await onChannel(beta.id, "beta");
     await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
@@ -258,6 +259,7 @@ describe("an organization's Setup", () => {
       runId: `deploy-${crypto.randomUUID().slice(0, 8)}`,
       status: "deploying",
       startedAt: readAt,
+      rolloutId,
     });
     const out = await paceOf();
     // Failed on the release it should run: it waits for staff to retry.

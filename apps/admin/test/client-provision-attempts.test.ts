@@ -27,8 +27,10 @@ import { graspAccount } from "./grasp-account.ts";
 import { db, destination, placedClient, staff } from "./hosting.ts";
 import {
   deliverAlarm,
+  ended,
   holdBatchOf,
   holdFirstBatchOf,
+  hurry,
   journalOf,
   startsOf,
   timeOutAttempt,
@@ -75,6 +77,71 @@ describe("provisioning a placed client", () => {
     await expect(provisioned(account, clientId)).resolves.toMatchObject(
       once(clientId)
     );
+  });
+
+  it("tries its step again only past Cloudflare's five-minute block when a 429 refused it, as applying does, then provisions", async () => {
+    const manifest = await importRelease();
+    const account = graspAccount(cloudflare);
+    const destinationId = await destination({ accountId: account.id });
+    const { clientId } = await placedClient(destinationId);
+    // Connect's upload is refused: the deployer token is blocked.
+    cloudflare.failNext(
+      (call) => call.method === "PUT" && call.path.endsWith("-connect"),
+      { retryAfter: "300" }
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await provisionPlacedClient(
+        env,
+        staff,
+        clientId,
+        manifest.releaseId
+      );
+      const waits = await vi.waitFor(
+        async () => {
+          const { attempts } = await journalOf(
+            adminWorkflows.provisionPlacedClient,
+            runId
+          );
+          const refused = attempts.filter(
+            ({ error }) => error?.includes("cloudflare_429") === true
+          );
+          if (refused.length === 0) {
+            throw new Error(`Run ${runId} hasn't met the block yet`);
+          }
+          return refused.map(({ retry_at: retryAt, ended_at: endedAt }) =>
+            retryAt === null || endedAt === null ? null : retryAt - endedAt
+          );
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const status = await vi.waitFor(
+        async () => {
+          await hurry(adminWorkflows.provisionPlacedClient, runId);
+          const run = await ended(
+            adminWorkflows.provisionPlacedClient,
+            runId,
+            200
+          );
+          return run.status;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const operation = await operationOf(clientId);
+
+      expect({
+        waits,
+        status,
+        operation: operation?.status,
+      }).toStrictEqual({
+        // Past the block, from when the attempt failed: not 1 minute.
+        waits: [300_000],
+        status: "complete",
+        operation: "done",
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("records why an attempt stopped before its operation could run, a secret missing from Secrets Store by name, for Setup to say, and resumes once it's back", async () => {

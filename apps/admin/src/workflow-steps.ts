@@ -20,6 +20,7 @@ import { errorCode, DeployError } from "./deploy/errors.ts";
 import type { DeployErrorCode } from "./deploy/errors.ts";
 import { InventoryError } from "./hosting/inventory.ts";
 import { ProvisionOperationError } from "./hosting/operation.ts";
+import { rateLimitedPrefix } from "./rollout/plan.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {
@@ -111,7 +112,7 @@ export const stopReason = (error: unknown): string =>
 
 /** Whether a step failed for a 429: its code, as `asStepError` leaves it. */
 const isRateLimitedStep = (error: Error): boolean =>
-  stopReason(error).startsWith("cloudflare_429");
+  stopReason(error).startsWith(rateLimitedPrefix);
 
 /**
  * The wait before a step's retry: past a 429's block, Cloudflare's five
@@ -127,13 +128,15 @@ export const retryDelay =
       : baseMs * 2 ** ctx.failedAttempts;
 
 /**
- * A deploy, or a phase of one: uploads, migrations and a smoke check of
- * up to about 80 s. A retry resumes the same deploy, so it's retried less
- * often, and later: 1 minute, then 2, or past a 429's block
- * (`retryDelay`). Its timeout is the longest a Workerflow attempt runs
- * (its 14-minute handler budget). An attempt that runs out goes on beside
- * its retry, so each attempt takes the client for itself first
- * (src/runners.ts, `takeAttempt`), and one that timed out acts no more.
+ * The step that runs a client's operation for applying its settings
+ * (src/clients/apply.ts) or provisioning it (src/hosting/workflow.ts):
+ * uploads, migrations and a smoke check of up to about 80 s. A retry
+ * resumes the same operation, so it's retried less often, and later:
+ * 1 minute, then 2, or past a 429's block (`retryDelay`). Its timeout is
+ * the longest a Workerflow attempt runs (its 14-minute handler budget).
+ * An attempt that runs out goes on beside its retry, so each attempt
+ * takes the client for itself first (src/runners.ts, `takeAttempt`), and
+ * one that timed out acts no more.
  */
 export const deployStepConfig = {
   retries: { limit: 2, delay: retryDelay(60_000), backoff: "constant" },
