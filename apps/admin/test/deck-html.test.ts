@@ -76,4 +76,38 @@ describe("the opportunity deck as one HTML file", () => {
       Teams: null,
     });
   });
+
+  it("keeps each process's phases and stop names apart, though two teams name their work alike", () => {
+    const [first, second] = deck.processes;
+    if (first === undefined || second === undefined) {
+      throw new Error("the fixture has fewer than two processes");
+    }
+    const html = deckHtml(
+      {
+        ...deck,
+        processes: [
+          {
+            ...first,
+            title: "Invoice matching",
+            phases: [{ name: "First team's", from: 1, to: first.steps.length }],
+          },
+          {
+            ...second,
+            title: "Invoice matching",
+            phases: [
+              { name: "Second team's", from: 1, to: second.steps.length },
+            ],
+          },
+        ],
+      },
+      {}
+    );
+    const phases = /<script[^>]*id="phases"[^>]*>(?<json>.*?)<\/script>/su.exec(
+      html
+    )?.groups?.json;
+    expect({
+      first: phases?.includes("First team's"),
+      second: phases?.includes("Second team's"),
+    }).toStrictEqual({ first: true, second: true });
+  });
 });

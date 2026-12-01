@@ -1998,7 +1998,7 @@
     const toolPill = (b, n) =>
       `<span class="tp" data-b="${esc(b)}">${logoOf(b)}<span>${esc(b)}</span>${n ? `<b>${n}</b>` : ""}</span>`;
     const phasesOf = (p) =>
-      PH[p.title] || [{ name: "", from: 1, to: p.steps.length }];
+      PH[p.key] || [{ name: "", from: 1, to: p.steps.length }];
     // A process as stops: every step (Today, With Grasp), or with each run of steps that run by themselves folded into one agent stop (New flow)
     const nodesOf = (p, agent) => {
       const phs = phasesOf(p);
@@ -2032,7 +2032,7 @@
             f: ok ? "agentok" : "agent",
             label:
               j > i
-                ? AL[`${p.title}|${i}-${j}`] || x.name
+                ? AL[`${p.key}|${i}-${j}`] || x.name
                 : p.steps[i].short || p.steps[i].label,
             b: "",
           });

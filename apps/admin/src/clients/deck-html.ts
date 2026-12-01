@@ -67,7 +67,8 @@ const scriptJson = (value: unknown): string =>
 /** The deck as the page reads it (`D`, `PH`, `AL` in opportunity-deck.html). */
 const pageData = (deck: OpportunityDeck) => {
   const used = new Map<string, number>();
-  const processes = deck.processes.map((process) => {
+  // Each process by its place in the deck (`key`): two teams may name their work alike.
+  const processes = deck.processes.map((process, index) => {
     const systems: Record<string, number> = {};
     for (const { tool } of process.steps) {
       const system = tool === null ? null : systemOf(tool);
@@ -80,19 +81,20 @@ const pageData = (deck: OpportunityDeck) => {
     }
     return {
       ...process,
+      key: String(index),
       systems,
       ownExcel: /excel|spreadsheet|sheet/iu.test(process.own ?? ""),
     };
   });
   const phases = Object.fromEntries(
-    deck.processes
-      .filter((process) => process.phases.length > 0)
-      .map((process) => [process.title, process.phases])
+    deck.processes.flatMap((process, index) =>
+      process.phases.length > 0 ? [[String(index), process.phases]] : []
+    )
   );
   const agentLabels = Object.fromEntries(
-    deck.processes.flatMap((process) =>
+    deck.processes.flatMap((process, index) =>
       Object.entries(process.agentLabels).map(([run, label]) => [
-        `${process.title}|${run}`,
+        `${index}|${run}`,
         label,
       ])
     )
