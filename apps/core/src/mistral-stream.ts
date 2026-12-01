@@ -91,31 +91,54 @@ export const openAiLine = (line: string): string => {
   return `data: ${JSON.stringify({ ...event, choices })}`;
 };
 
-/** A Mistral event stream, its lines put in OpenAI's words as they come. */
-const openAiStream = (body: ReadableStream): ReadableStream<Uint8Array> => {
+/**
+ * A Mistral event stream, its lines put in OpenAI's words as they come.
+ * Read by hand, not piped through a `TransformStream`: an answer cut off
+ * (its deadline, the caller cancelling) left the transform's abort
+ * unhandled in workerd. Cancelled, it cancels what it reads quietly, as
+ * model-transport-connect.ts `cutOffBy` does, which may have ended.
+ */
+const openAiStream = (
+  body: ReadableStream<Uint8Array>
+): ReadableStream<Uint8Array> => {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
+  const reader = body.getReader();
   let held = "";
-  return body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform: (bytes, controller) => {
-        held += decoder.decode(bytes, { stream: true });
+  return new ReadableStream<Uint8Array>({
+    // Reads on until it has whole lines to hand on, or the stream ends: a
+    // pull that hands on nothing isn't asked again.
+    pull: async (controller) => {
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- one chunk at a time, as they come
+        const { done, value } = await reader.read();
+        if (done) {
+          held += decoder.decode();
+          if (held !== "") {
+            controller.enqueue(encoder.encode(openAiLine(held)));
+          }
+          controller.close();
+          return;
+        }
+        held += decoder.decode(value, { stream: true });
         const lines = held.split("\n");
         held = lines.pop() ?? "";
         if (lines.length > 0) {
           controller.enqueue(
             encoder.encode(`${lines.map(openAiLine).join("\n")}\n`)
           );
+          return;
         }
-      },
-      flush: (controller) => {
-        held += decoder.decode();
-        if (held !== "") {
-          controller.enqueue(encoder.encode(openAiLine(held)));
-        }
-      },
-    })
-  );
+      }
+    },
+    cancel: async (reason) => {
+      try {
+        await reader.cancel(reason);
+      } catch {
+        // It ended or failed already: nothing to cancel.
+      }
+    },
+  });
 };
 
 /** `fetch` with Mistral's answers streamed in OpenAI's words. */
@@ -123,15 +146,16 @@ export const withOpenAiContent =
   (fetch: FetchFunction): FetchFunction =>
   async (input, init) => {
     const answered = await fetch(input, init);
+    const body: ReadableStream<Uint8Array> | null = answered.body;
     const streamed =
-      answered.body !== null &&
+      body !== null &&
       (answered.headers.get("content-type") ?? "").includes(
         "text/event-stream"
       );
-    if (!answered.ok || !streamed || answered.body === null) {
+    if (!answered.ok || !streamed || body === null) {
       return answered;
     }
-    return new Response(openAiStream(answered.body), {
+    return new Response(openAiStream(body), {
       status: answered.status,
       statusText: answered.statusText,
       headers: answered.headers,
