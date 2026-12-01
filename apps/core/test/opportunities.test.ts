@@ -349,7 +349,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       doing: true,
       // Each one's own week is the middle of their quiet and busy one: 40 to 44, 42 in the middle.
       casesPerWeek: 42 * doing,
-      casesRange: { low: 40 * doing, high: 44 * doing },
+      casesRange: { low: 40 * doing, high: 44 * doing, between: "people" },
       countFrom: 5,
     });
   });

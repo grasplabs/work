@@ -76,6 +76,12 @@ msgstr "{0} van {1} aan"
 #. placeholder {0}: figure(opportunity.casesRange.low)
 #. placeholder {1}: figure(opportunity.casesRange.high)
 #: src/brain/opportunities-page.tsx
+msgid "{0}–{1}, from the quietest person to the busiest"
+msgstr "{0}–{1}, van de minst drukke tot de drukste persoon"
+
+#. placeholder {0}: figure(opportunity.casesRange.low)
+#. placeholder {1}: figure(opportunity.casesRange.high)
+#: src/brain/opportunities-page.tsx
 msgid "{0}–{1}, quiet to busy week"
 msgstr "{0}–{1}, rustige tot drukke week"
 
@@ -4288,6 +4294,10 @@ msgstr "Gevallen per week"
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: {cases}."
 msgstr "Gevallen per week: {cases}."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Cases a week: about {cases} ({low} going by the quietest person to {high} going by the busiest)."
+msgstr "Gevallen per week: ongeveer {cases} ({low} uitgaande van de minst drukke persoon tot {high} uitgaande van de drukste)."
 
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."

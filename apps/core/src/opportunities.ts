@@ -48,7 +48,8 @@ import { teamsWithMembers } from "./organization-teams.ts";
 //   how long one takes (the middle of the quickest and the longest). Where
 //   nobody gave the team's count, the middle of people's own counts, from one
 //   person's up, times how many do the work by the team's map, with the range
-//   of a quiet and a busy week (Grasp's owner, 2026-11-29).
+//   from the quietest person's count to the busiest's (Grasp's owner,
+//   2026-11-29).
 // - Fit: the systems its steps name; one not connected for the company is
 //   a setup step, never a lower rank.
 // - Risk: a step that touches money, legal matters or customers keeps a
@@ -114,7 +115,7 @@ const medianOf = (values: readonly number[]): number => {
 /** How big a piece of work is for the whole team, and what that rests on. */
 interface Sized {
   cases: number;
-  range: { low: number; high: number } | null;
+  range: Opportunity["casesRange"];
   /** Hours a week, when it could be told from people's own counts and times. */
   hours: number | null;
   /** How many people's own counts it rests on: none when it is the team's own count. */
@@ -154,7 +155,8 @@ const sizedOf = (
   );
   const mine = volumes.find(({ of }) => of === "me");
   if (fits.length === 0) {
-    // Counts drawn before they were kept per person: the drawing's own middle of them.
+    // Counts drawn before they were kept per person: the drawing's own middle of them, its
+    // middle quiet and middle busy week.
     if (mine === undefined || doers === null) {
       return null;
     }
@@ -164,6 +166,7 @@ const sizedOf = (
       range: {
         low: roundedOf(weekly(mine.low * doers, mine.per)),
         high: roundedOf(weekly(mine.high * doers, mine.per)),
+        between: "weeks",
       },
       hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
       countFrom: null,
@@ -183,6 +186,7 @@ const sizedOf = (
         : {
             low: roundedOf(Math.min(...counts) * many),
             high: roundedOf(Math.max(...counts) * many),
+            between: "people",
           },
     hours: hours.length === 0 ? null : medianOf(hours) * many,
     countFrom: fits.length,

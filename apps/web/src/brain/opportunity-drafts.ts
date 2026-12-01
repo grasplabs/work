@@ -128,7 +128,9 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
       const high = formatDecimal(range.high);
       lines.push(
         i18n._(
-          msg`Cases a week: about ${cases} (${low} in a quiet week to ${high} in a busy one).`
+          range.between === "people"
+            ? msg`Cases a week: about ${cases} (${low} going by the quietest person to ${high} going by the busiest).`
+            : msg`Cases a week: about ${cases} (${low} in a quiet week to ${high} in a busy one).`
         )
       );
     }

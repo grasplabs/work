@@ -76,6 +76,12 @@ msgstr "{0} de {1} activadas"
 #. placeholder {0}: figure(opportunity.casesRange.low)
 #. placeholder {1}: figure(opportunity.casesRange.high)
 #: src/brain/opportunities-page.tsx
+msgid "{0}–{1}, from the quietest person to the busiest"
+msgstr "{0}–{1}, de la persona menos cargada a la más cargada"
+
+#. placeholder {0}: figure(opportunity.casesRange.low)
+#. placeholder {1}: figure(opportunity.casesRange.high)
+#: src/brain/opportunities-page.tsx
 msgid "{0}–{1}, quiet to busy week"
 msgstr "{0}–{1}, de semana tranquila a semana cargada"
 
@@ -4288,6 +4294,10 @@ msgstr "Casos por semana"
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: {cases}."
 msgstr "Casos por semana: {cases}."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Cases a week: about {cases} ({low} going by the quietest person to {high} going by the busiest)."
+msgstr "Casos por semana: unos {cases} ({low} según la persona menos cargada a {high} según la más cargada)."
 
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
