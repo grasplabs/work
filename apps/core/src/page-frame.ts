@@ -39,6 +39,7 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { pageFramePolicy } from "./security-headers.ts";
 
@@ -274,6 +275,13 @@ const frameAccessMs = 10 * minute;
  * open through a stretch of a working day.
  */
 const accessWindowsMs = { preview: 30 * minute, published: 3 * hour };
+
+/**
+ * The most a token for a preview's modules holds (`windowedAccessEnd`),
+ * longer than one for its frame: how long a frame may still load a build
+ * of the preview it was handed.
+ */
+export const previewAccessMs = 2 * accessWindowsMs.preview;
 
 const encoder = new TextEncoder();
 
@@ -603,7 +611,8 @@ const day = 24 * 60 * 60 * 1000;
 
 /**
  * How long a staged build is kept after it was last staged: the clock's
- * sweep deletes what is older (`sweepPageFrames`).
+ * sweep deletes what is older (`sweepPageFrames`), but what is marked
+ * held (`heldMark`).
  */
 export const frameKeepMs = 30 * day;
 
@@ -624,6 +633,18 @@ const frameVouchMs = frameRefreshMs / 2;
 
 const framesPrefix = "page-frames/";
 const modulesPrefix = "page-modules/";
+
+/**
+ * A staged object's `held` metadata for one in an App's preview's scope
+ * (`previewFrame`, `updates`): the App's object deletes it once no build
+ * it keeps names it (app-preview.ts), never the sweep, and no age makes
+ * its staging stale (`frameStaged`).
+ */
+const heldMark = "preview";
+
+/** Whether a staged object is marked held (`heldMark`). */
+const isHeld = (kept: { customMetadata?: Record<string, string> }): boolean =>
+  kept.customMetadata?.held === heldMark;
 
 /**
  * The format of a staged manifest (`frameManifestSchema`), in its key: a
@@ -708,34 +729,37 @@ interface StagedModule {
 /**
  * Puts `body` at `key` with `mac`, core's MAC over it, unless it is kept
  * there already: under that very MAC (one made with a key since rotated
- * is put anew, or it would be refused as corrupt on every serve), and
- * recently enough that the sweep won't take it soon. Two stagings at once
- * both write the same bytes.
+ * is put anew, or it would be refused as corrupt on every serve), and,
+ * `held`, marked so (`heldMark`), or else recently enough that the sweep
+ * won't take it soon. Two stagings at once both write the same bytes.
  */
 const keep = async (
   env: Env,
   key: string,
   body: Uint8Array | string,
-  mac: string,
-  now: Date
+  { mac, held, now }: { mac: string; held: boolean; now: Date }
 ): Promise<void> => {
   const kept = await env.FILES.head(key);
   if (
     kept !== null &&
     kept.customMetadata?.mac === mac &&
-    now.getTime() - kept.uploaded.getTime() < frameRefreshMs
+    (held
+      ? isHeld(kept)
+      : now.getTime() - kept.uploaded.getTime() < frameRefreshMs)
   ) {
     return;
   }
-  await env.FILES.put(key, body, { customMetadata: { mac } });
+  await env.FILES.put(key, body, {
+    customMetadata: held ? { mac, held: heldMark } : { mac },
+  });
 };
 
 /**
  * Deletes the modules staged for App `app`'s preview, as its removal does
- * (app-removal.ts): every write's, in its preview's scope. A frame's
- * manifest left naming them is refused as it is served (`servedIntegrity`),
- * and goes with the sweep, as does a version opened read-only, staged in
- * a scope of its own build.
+ * (app-preview.ts `discard`): every write's, in its preview's scope. The
+ * object deletes the manifests it names (`deletePreviewBuilds`); a version
+ * opened read-only, staged in a scope of its own build, goes with the
+ * sweep.
  */
 export const deletePreviewModules = async (
   env: Env,
@@ -756,23 +780,50 @@ export const deletePreviewModules = async (
   }
 };
 
-/** Keeps `modules` where frames load them, each with core's MAC (`keep`). */
+/**
+ * Deletes the manifests of the builds of App `app`'s preview of
+ * `artifacts`, and `modules`, by address, from its preview's scope: what
+ * its object let go of (app-preview.ts).
+ */
+export const deletePreviewBuilds = async (
+  env: Env,
+  app: string,
+  { artifacts, modules }: { artifacts: string[]; modules: string[] }
+): Promise<void> => {
+  const { scope } = await previewFrame(app, "", { updates: true });
+  // The frames first: one left never names a module gone.
+  for (const keys of [
+    artifacts.map((artifact) => frameKey(artifact)),
+    modules.map((address) => moduleKey(scope, address)),
+  ]) {
+    for (let at = 0; at < keys.length; at += 1000) {
+      // oxlint-disable-next-line no-await-in-loop -- one bulk delete after another, in order
+      await env.FILES.delete(keys.slice(at, at + 1000));
+    }
+  }
+};
+
+/**
+ * Keeps `modules` where frames load them, each with core's MAC (`keep`),
+ * `held` or not: every write settled before it answers or throws, so none
+ * lands after the staging ended (app-preview.ts deletes what one left).
+ */
 export const stageModules = async (
   env: Env,
   modules: readonly StagedModule[],
-  now = new Date()
+  { now = new Date(), held = false }: { now?: Date; held?: boolean } = {}
 ): Promise<void> => {
   if (modules.some(({ bytes }) => bytes.byteLength > frameObjectMaxBytes)) {
     throw oversizedBuild();
   }
-  await Promise.all(
+  await allInOrder(
     modules.map(async ({ scope, hash, bytes }) => {
       const mac = await stagedMac(
         env,
         modulePurpose,
         await moduleSubject(scope, hash, bytes)
       );
-      await keep(env, moduleKey(scope, hash), bytes, mac, now);
+      await keep(env, moduleKey(scope, hash), bytes, { mac, held, now });
     })
   );
 };
@@ -906,7 +957,7 @@ const unarchivedKitFiles = async (
  */
 const archiveKitFiles = async (env: Env, kit: KitSource): Promise<void> => {
   const unarchived = await unarchivedKitFiles(env, kit.files);
-  await Promise.all(
+  await allInOrder(
     unarchived.map(async ({ file, key, mac, released }) => {
       const bytes = await kit.bytesOf(file);
       if ((await sha256HexOfBytes(bytes)) !== file) {
@@ -1155,7 +1206,10 @@ export const kitFileResponse = async (
 const kitFileIntegrity = (file: string): string =>
   `sha256-${toBase64(fromHex(file) ?? new Uint8Array())}`;
 
-/** Stages all of a build's App modules and its manifest (`stageFrame`), the manifest last. */
+/**
+ * Stages all of a build's App modules and its manifest (`stageFrame`), the
+ * manifest last; each marked held in an App's preview's scope (`heldMark`).
+ */
 const stageAll = async (
   env: Env,
   artifact: string,
@@ -1167,8 +1221,9 @@ const stageAll = async (
     vouch,
   }: { preview?: boolean; scope?: string; now: Date; vouch: string }
 ): Promise<void> => {
+  const held = scope !== artifact;
   const app = appModules(code, scope);
-  await stageModules(env, app, now);
+  await stageModules(env, app, { now, held });
   const manifest: FrameManifest = {
     entry: code.entry,
     runtime: code.runtime,
@@ -1197,27 +1252,32 @@ const stageAll = async (
       // That it was staged in full under core's key now, read by the next
       // staging alone: what is served is checked by `mac`.
       staged: vouch,
+      ...(held ? { held: heldMark } : {}),
     },
   });
 };
 
 /**
- * Whether the build of `artifact` is staged, in full, under core's key now,
- * recently enough (`frameVouchMs`) that nothing of it is near the sweep's
- * limit: one `head` and one MAC, nothing hashed. What its frame's document
- * serves is checked as it serves it all the same (`pageFrameResponse`).
+ * Whether the build of `artifact` is staged, in full, under core's key now:
+ * `held` (one in an App's preview's scope), marked so whatever its age,
+ * as the sweep never takes it (`heldMark`); otherwise recently enough
+ * (`frameVouchMs`) that nothing of it is near the sweep's limit. One
+ * `head` and one MAC, nothing hashed. What its frame's document serves is
+ * checked as it serves it all the same (`pageFrameResponse`).
  */
 export const frameStaged = async (
   env: Env,
   artifact: string,
-  now = new Date()
+  { held = false, now = new Date() }: { held?: boolean; now?: Date } = {}
 ): Promise<boolean> => {
   const vouch = await stagedMac(env, stagedPurpose, artifact);
   const kept = await env.FILES.head(frameKey(artifact));
   return (
     kept !== null &&
     kept.customMetadata?.staged === vouch &&
-    now.getTime() - kept.uploaded.getTime() < frameVouchMs
+    (held
+      ? isHeld(kept)
+      : now.getTime() - kept.uploaded.getTime() < frameVouchMs)
   );
 };
 
@@ -1239,9 +1299,10 @@ const stageBuild = async (
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
+    const held = (options.scope ?? artifact) !== artifact;
     const { code, kit } = await load();
-    const [staged] = await Promise.all([
-      frameStaged(env, artifact, now),
+    const [staged] = await allInOrder([
+      frameStaged(env, artifact, { held, now }),
       archiveKitFiles(env, kit),
     ]);
     if (staged) {
@@ -1316,7 +1377,8 @@ const sweepStateSchema = z.object({
 /**
  * Deletes those of `objects` (a listing) last staged more than
  * `frameKeepMs` before `now`, each read again just before: one staged
- * again since the listing is kept. R2 deletes take no condition, so one
+ * again since the listing is kept, and none marked held (`heldMark`). R2
+ * deletes take no condition, so one
  * staged again between that read and the delete is still lost; the frame's
  * document and the next open notice and stage it again (`stageFrame`).
  */
@@ -1331,7 +1393,9 @@ export const deleteExpired = async (
   const stillOld = await Promise.all(
     listedOld.map(async ({ key }) => {
       const head = await env.FILES.head(key);
-      return head !== null && isOld(head.uploaded) ? [key] : [];
+      return head !== null && isOld(head.uploaded) && !isHeld(head)
+        ? [key]
+        : [];
     })
   );
   const keys = stillOld.flat();
@@ -2137,7 +2201,7 @@ const stagedKitFiles = async (
   artifact: string,
   now: Date
 ): Promise<string[] | undefined> => {
-  if (!(await frameStaged(env, artifact, now))) {
+  if (!(await frameStaged(env, artifact, { now }))) {
     return undefined;
   }
   const manifest = await storedManifest(env, frameKey(artifact), artifact);
