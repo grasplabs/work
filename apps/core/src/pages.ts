@@ -55,7 +55,7 @@ import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
 import { appPackageModules } from "./packages/build.ts";
 import type { PackageBuildEnv } from "./packages/build.ts";
-import type { FrameCode } from "./page-frame.ts";
+import type { FrameCode, SealedCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
@@ -1005,7 +1005,7 @@ const kitOfClosure = async (
  */
 export const pageArtifact = async (
   profile: BuildProfile,
-  { entry, runtime, modules, addresses, kit, lazyKit, css }: FrameCode
+  { entry, runtime, modules, addresses, kit, lazyKit, css }: SealedCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({

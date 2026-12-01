@@ -23,10 +23,10 @@ import type { SandboxedEnv } from "./sandboxed.ts";
 
 // Inspecting an App's code of spec 8's layout (spec 8, 16): building it
 // and reading its registration in an isolate of its own, never in core.
-// Sealing a release does it twice (app-releases.ts); a version's pages
-// and a draft's check read the manifest of what they build through it
-// (page-references.ts). It reaches nothing of an App's records, so it
-// can serve both without depending on either.
+// Sealing a release does it twice (app-releases.ts); an unsealed
+// version's manifest (`versionManifest`) and a draft's check read the
+// manifest of what they build through it. It reaches nothing of an App's
+// records, so it can serve both without depending on either.
 
 /**
  * The most characters an inspection may answer: an App manifest's bound

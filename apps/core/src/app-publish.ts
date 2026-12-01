@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { checkedDraft } from "./agent-builds.ts";
 import type { DraftCheck } from "./agent-builds.ts";
-import { sealedEvidence, sealedPage, sealRelease } from "./app-releases.ts";
+import { sealedEvidence, sealedPages, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";
 import {
   activateVersion,
@@ -271,7 +271,7 @@ export const appSteps: PublishSteps = {
   // nothing but a new version of the same source makes them open again.
   outdated: async (env, id, version) => {
     try {
-      await sealedPage(env, appIdSchema.parse(id), version);
+      await sealedPages(env, appIdSchema.parse(id), version);
       return false;
     } catch (error) {
       if (!isExpectedError(error)) {

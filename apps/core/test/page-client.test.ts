@@ -9,9 +9,9 @@ import { z } from "zod";
 
 import { actionInvocation, invocationName } from "../src/action-invocation.ts";
 import { readFunctionRequest } from "../src/app-functions.ts";
+import { versionManifest } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { withPageReferences } from "../src/page-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -28,6 +28,7 @@ import {
   titles,
   mockSessionIdp,
 } from "./page-client.ts";
+import { withReferencesFrom } from "./page-references.ts";
 import { withSandbox } from "./sandbox-holds.ts";
 import { person as sealedPerson } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
@@ -718,17 +719,14 @@ describe("a page's build", { timeout: 120_000 }, () => {
 
   it("loads the App's references and the React SDK into the page", async () => {
     const opened = await openedApp();
+    const app = appIdSchema.parse(opened.app);
+    const version = opened.release.manifest.resourceVersion;
+    const sources = await versionFiles(env, app, version);
     const build = await buildPages(
       env,
-      await withPageReferences(
-        env,
-        appIdSchema.parse(opened.app),
-        opened.release.manifest.resourceVersion,
-        await versionFiles(
-          env,
-          appIdSchema.parse(opened.app),
-          opened.release.manifest.resourceVersion
-        )
+      await withReferencesFrom(
+        sources,
+        async () => await versionManifest(env, app, version, sources)
       ),
       "app-test"
     );

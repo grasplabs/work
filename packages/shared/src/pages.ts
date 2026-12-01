@@ -616,8 +616,6 @@ export const pageErrors = defineErrorFamily({
     "This App's pages have errors. Ask Grasp in the chat to fix them.",
   "page.build_slow":
     "The App's pages are still being prepared. Try again in a moment.",
-  "page.not_sealed":
-    "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "page.invalid": "That isn't a valid request for a page.",
   "page.too_many_subscriptions":
     "Too many Apps are open in this tab. Close some, then try again.",
