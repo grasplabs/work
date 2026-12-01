@@ -56,6 +56,9 @@ const generated = [
   "apps/core/src/native-tool-classes.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
   "apps/core/src/rpc-param-names.gen.ts",
+  // What App pages can import from the kit, as the compiler's build
+  // writes it (packages/compiler/build.ts).
+  "packages/app-kit/kit.api.md",
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
   "packages/brain-next/src/snowball/**",
