@@ -40,8 +40,7 @@ catalog:
   # The SDK docs (apps/docs): the site, its API reference from the SDK's
   # types and doc comments (TypeDoc, on the typescript6 catalog's
   # TypeScript, as its JavaScript API needs), and the guides' code blocks,
-  # read with a Markdown parser to type-check them; the parser reads the
-  # App kit's changelog too (scripts/check-kit-changelog.ts).
+  # read with a Markdown parser to type-check them.
   blume: 2.2.6
   typedoc: 0.28.20
   typedoc-plugin-markdown: 4.14.1

@@ -66,7 +66,6 @@
     "capnweb": "catalog:",
     "fflate": "catalog:",
     "lightningcss": "catalog:",
-    "mdast-util-from-markdown": "catalog:",
     "oxc-parser": "catalog:oxc",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

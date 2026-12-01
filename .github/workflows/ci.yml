@@ -999,10 +999,11 @@ jobs:
       - if: github.event_name != 'push'
         run: git diff --exit-code -- '*routeTree.gen.ts'
       # And the App kit's surface report, which needs an entry in the kit's
-      # changelog when it changes (generated, above, checks that).
+      # changelog when it changes (generated, above, checks that): one the
+      # branch deleted, the build writes again, untracked.
       - if: github.event_name != 'push'
         run: |
-          git diff --exit-code -- packages/app-kit/kit.api.md || {
+          git diff --exit-code -- packages/app-kit/kit.api.md && test -z "$(git status --porcelain -- packages/app-kit/kit.api.md)" || {
             echo "::error::What App pages can import from the kit changed: commit packages/app-kit/kit.api.md as the build wrote it (node packages/compiler/build.ts), and add an entry to packages/app-kit/CHANGELOG.md (vp run check:kit-changelog names its hash)."
             exit 1
           }
