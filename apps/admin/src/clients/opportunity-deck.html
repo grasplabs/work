@@ -351,12 +351,18 @@
     margin-top: 6px;
   }
   /* audit */
+  /* a slide of cards: the cards take what its title leaves */
+  .pad:has(> .audit) {
+    display: flex;
+    flex-direction: column;
+  }
   .audit {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 20px;
     margin-top: 60px;
-    height: 540px;
+    flex: 1;
+    min-height: 0;
   }
   .ac {
     background: var(--panel);
@@ -1987,7 +1993,7 @@
     };
     const logoOf = (b) => {
       const ks = (b === "Carrier portals" ? ["Maersk", "MSC"] : [b]).filter(
-        (k) => LOGO[k]
+        (k) => Object.hasOwn(LOGO, k)
       );
       if (ks.length) {
         const im = ks.map((k) => `<img src="${LOGO[k]}" alt="">`).join("");
@@ -2225,12 +2231,27 @@ ${cardsHtml(page)}
     // so none is cut off (deck-html.ts `listPagesOf`), and none of where the
     // time goes while nothing is sized.
     const timePages = sized.length > 0 ? D.timePages : [];
+    // Whether process p is on system s: past the columns, under "Other systems"
+    const onSys = (p, s) =>
+      p.systems[s] ||
+      (s === "Other systems" && p.other) ||
+      (s === "Excel" && p.ownExcel);
+    const inSys = (s) => P.filter((p) => onSys(p, s)).length;
+    // "Other systems", when there is one, last and never in the title
+    const isOther = (s) => (s === "Other systems" ? 1 : 0);
+    const SYS = D.systems
+      .filter((s) => inSys(s) > 0)
+      .sort((a, b) => isOther(a) - isOther(b) || inSys(b) - inSys(a));
+    const top3 = SYS.filter((s) => !isOther(s)).slice(0, 3);
+    const reach = P.filter((p) => top3.some((s) => onSys(p, s))).length;
+    // No systems slides while no step names a system
+    const systemPages = SYS.length > 0 ? D.systemPages : [];
     const firstProc =
       2 +
       answer.length +
       timePages.length +
       D.mapPages.length +
-      D.systemPages.length;
+      systemPages.length;
 
     // 3. Where the time goes: each figure sits at the end of its bar
     const maxH = sized[0]?.hours ?? 0;
@@ -2273,22 +2294,9 @@ ${eye(P.length < D.drawnOf ? `The ${P.length} largest of ${D.drawnOf} processes`
     });
 
     // 5. Systems: where to connect first
-    // Whether process p is on system s: past the columns, under "Other systems"
-    const onSys = (p, s) =>
-      p.systems[s] ||
-      (s === "Other systems" && p.other) ||
-      (s === "Excel" && p.ownExcel);
-    const inSys = (s) => P.filter((p) => onSys(p, s)).length;
-    // "Other systems", when there is one, last and never in the title
-    const isOther = (s) => (s === "Other systems" ? 1 : 0);
-    const SYS = D.systems
-      .filter((s) => inSys(s) > 0)
-      .sort((a, b) => isOther(a) - isOther(b) || inSys(b) - inSys(a));
-    const top3 = SYS.filter((s) => !isOther(s)).slice(0, 3);
-    const reach = P.filter((p) => top3.some((s) => onSys(p, s))).length;
-    D.systemPages.forEach((page, k) => {
+    systemPages.forEach((page, k) => {
       slides.push({
-        label: pageLabel("Systems", k, D.systemPages),
+        label: pageLabel("Systems", k, systemPages),
         html: `<div class="pad">
 ${eye("Systems")}
 <h2 class="title" data-in style="--d:0">${reach === P.length ? `All ${P.length}` : `${reach} of ${P.length}`} processes run through ${esc(orList(top3))}.</h2>
@@ -2495,17 +2503,17 @@ ${ASKS.map((x) => `<li>${esc(x)}</li>`).join("")}
       if (pg) pg.textContent = `${i + 1} / ${N}`;
     });
 
-    // Systems: one lime band behind the three most used systems
-    {
-      const s = slides.findIndex((x) => x.hiCols !== undefined);
-      const mx = els[s].querySelector(".mx");
+    // Systems: one lime band behind the three most used systems, when there is a systems slide
+    const sysAt = slides.findIndex((x) => x.hiCols !== undefined);
+    if (sysAt >= 0) {
+      const mx = els[sysAt].querySelector(".mx");
       const col = document.createElement("span");
       col.className = "mx-col";
       mx.prepend(col);
       const place = () => {
         const hs = mx.querySelectorAll(".mx-h");
         const a = hs[0],
-          b = hs[slides[s].hiCols - 1];
+          b = hs[slides[sysAt].hiCols - 1];
         if (!a || !b) return;
         col.style.left = a.offsetLeft - 6 + "px";
         col.style.width =
