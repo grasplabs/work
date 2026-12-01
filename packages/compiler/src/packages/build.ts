@@ -412,6 +412,12 @@ const sideEffectFreeOf = (
   return (path) => !patterns.some((steps) => globMatches(steps, path));
 };
 
+/** A file of a package's code, inflated as a build reads it. */
+const inflated = (held: Held | undefined): Uint8Array | undefined =>
+  held?.deflated === undefined
+    ? undefined
+    : inflateSync(held.deflated, { out: new Uint8Array(held.size) });
+
 /**
  * Which files of a package have no side effects, by the `sideEffects` of
  * the package.json nearest each file, as esbuild reads it (the enclosing
@@ -422,17 +428,19 @@ const sideEffectFreeOf = (
  * package is unpacked, before a build loads any file.
  */
 const sideEffectsByFolder = (
-  files: ReadonlyMap<string, Uint8Array>,
+  files: ReadonlyMap<string, Held>,
   manifest: Record<string, unknown>
 ): ((file: string) => boolean) => {
   const folders = new Map<string, (path: string) => boolean>([
     ["", sideEffectFreeOf(manifest)],
   ]);
-  for (const [path, bytes] of files) {
+  for (const [path, held] of files) {
     if (path.endsWith("/package.json")) {
+      // One at a time, and only its rule kept: never every manifest
+      // inflated at once.
       let nested: unknown;
       try {
-        nested = JSON.parse(utf8.decode(bytes));
+        nested = JSON.parse(utf8.decode(inflated(held) ?? new Uint8Array()));
       } catch {
         nested = undefined;
       }
@@ -531,12 +539,6 @@ const hold = (budget: Budget, bytes: number): void => {
   }
 };
 
-/** A file of a package's code, inflated as a build reads it. */
-const inflated = (held: Held | undefined): Uint8Array | undefined =>
-  held?.deflated === undefined
-    ? undefined
-    : inflateSync(held.deflated, { out: new Uint8Array(held.size) });
-
 /**
  * Reads `body` to its end, its bytes let go as they come: skipping an
  * entry this way, never by cancelling it, keeps modern-tar's decoder
@@ -598,7 +600,13 @@ const unpack = async (
         await drained(body);
         continue;
       }
-      if (header.size > packageLimits.entryBytes) {
+      // A package.json is read as metadata, never loaded as a module:
+      // held whatever its size, within what a build holds.
+      if (
+        header.size > packageLimits.entryBytes &&
+        path !== "package.json" &&
+        !path.endsWith("/package.json")
+      ) {
         files.set(path, { size: header.size });
         // oxlint-disable-next-line no-await-in-loop -- as above
         await drained(body);
@@ -615,14 +623,7 @@ const unpack = async (
       ? error
       : new RefusedError(`${key}: its tarball can't be read.`);
   }
-  const manifests = new Map(
-    [...files.keys()]
-      .filter(
-        (path) => path === "package.json" || path.endsWith("/package.json")
-      )
-      .map((path) => [path, inflated(files.get(path)) ?? new Uint8Array()])
-  );
-  const json = manifests.get("package.json");
+  const json = inflated(files.get("package.json"));
   let manifest: unknown;
   try {
     manifest = json === undefined ? undefined : JSON.parse(utf8.decode(json));
@@ -642,7 +643,7 @@ const unpack = async (
     others,
     manifest: parsed,
     browser: browserMapOf(parsed),
-    sideEffectFree: sideEffectsByFolder(manifests, parsed),
+    sideEffectFree: sideEffectsByFolder(files, parsed),
   };
 };
 

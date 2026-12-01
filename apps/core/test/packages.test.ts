@@ -1431,6 +1431,34 @@ describe("building approved packages", () => {
     });
   });
 
+  it("builds a package whose package.json is larger than a module a build loads: it is read as metadata, never loaded", async () => {
+    const name = named("described");
+    await publish({
+      name,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(name, {
+          type: "module",
+          main: "index.js",
+          description: "x".repeat(packageLimits.entryBytes + 1024),
+        }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+      ],
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      whole
+    );
+
+    expect(modules[name]?.includes("42")).toBeTruthy();
+  });
+
   it("counts what holding each file costs, its name and bytes aside: room for 500 empty modules, not for 1,000", async () => {
     // Names that fill what a build holds but for 200,000 bytes, each file
     // also costing what holding it takes (340 bytes), then empty modules.
