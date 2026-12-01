@@ -1,7 +1,11 @@
+import { kitPeerVersions } from "@grasp-os/compiler";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
-import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import type {
+  DependencyRequest,
+  ResolvedDependencyRequest,
+} from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
 import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
@@ -70,7 +74,7 @@ const asked = async (
   app: string,
   dependencies: Record<string, string>,
   entries?: string[]
-): Promise<DependencyRequest> =>
+): Promise<ResolvedDependencyRequest> =>
   await resolveDependencies(env, by, {
     app,
     purpose: "Double the quarter's total.",
@@ -320,7 +324,7 @@ describe("asking for packages", () => {
     });
   });
 
-  it("links peers as npm does: an optional one only to the package the graph has for another reason, a required one installed when nothing brings it, and one outside its range to the package there is", async () => {
+  it("links peers flat-first: optional peers only when present and in range, required peers installed when absent, and conflicting required peers refused", async () => {
     const [styled, engine, theme, brings, absent] = [
       named("styled"),
       named("engine"),
@@ -361,13 +365,21 @@ describe("asking for packages", () => {
     const alone = await edgesOf({ [styled]: "^1.0.0" });
     const askedFor = await edgesOf({ [styled]: "^1.0.0", [engine]: "^1.0.0" });
     const brought = await edgesOf({ [styled]: "^1.0.0", [brings]: "^1.0.0" });
-    const outside = await edgesOf({
+    const optionalOutside = await edgesOf({
       [styled]: "^1.0.0",
       [engine]: "^2.0.0",
-      [theme]: "^2.0.0",
     });
+    const requiredConflict = await failure(
+      asked(builder, app, { [styled]: "^1.0.0", [theme]: "^2.0.0" }, [styled])
+    );
 
-    expect({ alone, askedFor, brought, outside }).toStrictEqual({
+    expect({
+      alone,
+      askedFor,
+      brought,
+      optionalOutside,
+      requiredConflict: requiredConflict.code,
+    }).toStrictEqual({
       alone: {
         styled: { [theme]: "1.0.0" },
         packages: [`${styled}@1.0.0`, `${theme}@1.0.0`].toSorted(),
@@ -389,19 +401,19 @@ describe("asking for packages", () => {
           `${theme}@1.0.0`,
         ].toSorted(),
       },
-      // One of each, as npm overrides a peer conflict deep in a graph.
-      outside: {
-        styled: { [engine]: "2.0.0", [theme]: "2.0.0" },
+      optionalOutside: {
+        styled: { [theme]: "1.0.0" },
         packages: [
           `${styled}@1.0.0`,
           `${engine}@2.0.0`,
-          `${theme}@2.0.0`,
+          `${theme}@1.0.0`,
         ].toSorted(),
       },
+      requiredConflict: "package.conflict",
     });
   });
 
-  it("links a peer only to a package of its range or the App's own, never another package's own dependency, and resolves the same set to the same graph in any order", async () => {
+  it("unifies overlapping dependencies into one version in any order, keeps disjoint regular dependencies separate from peers, and refuses conflicting peers", async () => {
     const [holder, plugin, shared, first, second, wide, narrow, both] = [
       named("holder"),
       named("plugin"),
@@ -439,25 +451,120 @@ describe("asking for packages", () => {
     };
 
     const held = await graphOf({ [holder]: "^1.0.0", [plugin]: "^1.0.0" });
-    const peers = await graphOf({ [first]: "^1.0.0", [second]: "^1.0.0" });
-    const peersAgain = await graphOf({ [second]: "^1.0.0", [first]: "^1.0.0" });
+    const conflictForward = await failure(
+      asked(builder, app, { [first]: "^1.0.0", [second]: "^1.0.0" })
+    );
+    const conflictReverse = await failure(
+      asked(builder, app, { [second]: "^1.0.0", [first]: "^1.0.0" })
+    );
     const deps = await graphOf({ [wide]: "^1.0.0", [narrow]: "^1.0.0" });
     const depsAgain = await graphOf({ [narrow]: "^1.0.0", [wide]: "^1.0.0" });
 
     expect({
       holder: held.packages[`${holder}@1.0.0`]?.dependencies,
       plugin: held.packages[`${plugin}@1.0.0`]?.dependencies,
-      first: peers.packages[`${first}@1.0.0`]?.dependencies,
-      second: peers.packages[`${second}@1.0.0`]?.dependencies,
-      peersInEitherOrder: peersAgain,
+      conflictForward: conflictForward.code,
+      conflictReverse: conflictReverse.code,
+      wide: deps.packages[`${wide}@1.0.0`]?.dependencies,
+      narrow: deps.packages[`${narrow}@1.0.0`]?.dependencies,
       depsInEitherOrder: depsAgain,
     }).toStrictEqual({
       holder: { [shared]: "1.0.0" },
       plugin: { [shared]: "2.0.0" },
-      first: { [both]: "1.0.0" },
-      second: { [both]: "2.0.0" },
-      peersInEitherOrder: peers,
+      conflictForward: "package.conflict",
+      conflictReverse: "package.conflict",
+      wide: { [both]: "1.0.0" },
+      narrow: { [both]: "1.0.0" },
       depsInEitherOrder: deps,
+    });
+  });
+
+  it("narrows a broad direct request to satisfy a peer, refuses a parent-child peer split, and emits peerNotes only for non-kit packages whose peer excludes the kit version", async () => {
+    const [engine, binding, store, alpha, beta, splitPlugin, legacyWidget] = [
+      named("engine"),
+      named("binding"),
+      named("store"),
+      named("alpha"),
+      named("beta"),
+      named("split-plugin"),
+      named("legacy-widget"),
+    ];
+    await publish(plain(engine, "1.0.0"));
+    await publish(plain(engine, "1.1.0"));
+    await publish(plain(engine, "2.0.0"));
+    await publish(
+      plain(binding, "1.0.0", { peerDependencies: { [engine]: "^1.0.0" } })
+    );
+    await publish(plain(store, "1.0.0"));
+    await publish(plain(store, "2.0.0"));
+    await publish(
+      plain(splitPlugin, "1.0.0", {
+        peerDependencies: { [store]: "^1.0.0 || ^2.0.0" },
+      })
+    );
+    await publish(
+      plain(alpha, "1.0.0", {
+        dependencies: { [store]: "^1.0.0", [splitPlugin]: "^1.0.0" },
+      })
+    );
+    await publish(
+      plain(beta, "1.0.0", {
+        dependencies: { [store]: "^2.0.0", [splitPlugin]: "^1.0.0" },
+      })
+    );
+    await publish(plain("react", "18.3.1"));
+    await publish(plain("react", "19.3.0"));
+    await publish(plain("react", "19.3.1"));
+    await publish(
+      plain("react-dom", "19.3.1", {
+        peerDependencies: { react: "^19.3.1" },
+      })
+    );
+    await publish(
+      plain(legacyWidget, "1.0.0", {
+        peerDependencies: { react: "^18.0.0" },
+      })
+    );
+    const { builder, app } = await appOfBuilder();
+
+    const narrowed = await asked(builder, app, {
+      [engine]: "*",
+      [binding]: "^1.0.0",
+    });
+    const split = await failure(
+      asked(builder, app, {
+        [alpha]: "^1.0.0",
+        [beta]: "^1.0.0",
+        [store]: "^2.0.0",
+      })
+    );
+    const withKit = await asked(
+      builder,
+      app,
+      { [legacyWidget]: "^1.0.0", "react-dom": "^19.0.0" },
+      [legacyWidget]
+    );
+    const status = await dependencyStatus(env, builder, { app });
+
+    expect({
+      narrowedDirect: narrowed.lock.direct,
+      narrowedBinding: narrowed.lock.packages[`${binding}@1.0.0`]?.dependencies,
+      split: split.code,
+      withKitNotes: withKit.peerNotes,
+      persistedHasNotes: "peerNotes" in (status.pending ?? {}),
+    }).toStrictEqual({
+      narrowedDirect: { [binding]: "1.0.0", [engine]: "1.1.0" },
+      narrowedBinding: { [engine]: "1.1.0" },
+      split: "package.conflict",
+      withKitNotes: [
+        {
+          package: `${legacyWidget}@1.0.0`,
+          peer: "react",
+          range: "^18.0.0",
+          provided: kitPeerVersions.react,
+        },
+      ],
+      persistedHasNotes: false,
     });
   });
 

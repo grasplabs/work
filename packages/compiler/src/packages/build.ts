@@ -47,6 +47,8 @@
 import {
   entryLoads,
   entryPackage,
+  kitPeerPackages,
+  kitPeers,
   megabytes,
   packageChunkPrefix,
   packageLimits,
@@ -74,7 +76,7 @@ import {
   legacy,
 } from "resolve.exports";
 
-import { kitPeers, packageFileName } from "../kit.ts";
+import { packageFileName } from "../kit.ts";
 import { startedEsbuild } from "./esbuild.ts";
 
 /**
@@ -93,9 +95,6 @@ const conditionsOf: Record<PackageTarget, string[]> = {
   browser: ["browser", "import", "module"],
   worker: ["workerd", "worker", "browser", "import", "module"],
 };
-
-/** React's own packages: in a page, only ever the kit's. */
-const reactPackages = new Set(["react", "react-dom"]);
 
 /** What a build reads of a package: its JavaScript and JSON, package.json among them. */
 const codeExtensions = [".js", ".mjs", ".cjs", ".json"];
@@ -934,7 +933,7 @@ const lockPlugin = (
     // past what the kit has, never bundled as a second copy. CommonJS
     // requires it through a module of the bundle that imports it, as
     // esbuild can't leave a `require()` to a page, which has none.
-    if (target === "browser" && reactPackages.has(name)) {
+    if (target === "browser" && kitPeerPackages.has(name)) {
       if (!kitPeers.includes(specifier)) {
         return refused(
           `${who} imports ${specifier}, which the kit's React doesn't have.`
@@ -1728,7 +1727,7 @@ const groupsOf = (
   packages: ReadonlyMap<string, Unpacked>
 ): string[][] => {
   const linked = (name: string, to: string): boolean =>
-    (target !== "browser" || !reactPackages.has(name)) &&
+    (target !== "browser" || !kitPeerPackages.has(name)) &&
     holdsCode(packages.get(to));
   const named = new Map<string, Set<string>>();
   const namedOf = (key: string): Set<string> => {

@@ -160,6 +160,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "package.too_large": msg`This code package is too large for Grasp.`,
   "package.malware_unchecked": msg`Grasp couldn't check these code packages for harmful code just now. Try again in a minute.`,
   "package.unresolvable": msg`No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.`,
+  "package.conflict": msg`Two of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do.`,
   "package.quota": msg`These code packages are too large together.`,
   "package.refused": msg`The code packages couldn't be set up. Ask Grasp in the chat to try another way.`,
   "package.scan_overdue": msg`Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later.`,

@@ -20653,6 +20653,10 @@ msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Dos respuestas"
 
+#: src/error-words.ts
+msgid "Two of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do."
+msgstr "Dos de estos paquetes de código necesitan versiones de otro paquete que no pueden funcionar juntas. Pide a Grasp en el chat que elija versiones que sí funcionen."
+
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
 #: src/workflows/files-and-apps.tsx

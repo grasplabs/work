@@ -13,6 +13,8 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { inTurn, sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun, Turns } from "@grasp-os/shared/shared-runs";
+import reactDomManifest from "react-dom/package.json" with { type: "json" };
+import reactManifest from "react/package.json" with { type: "json" };
 
 import { version } from "#version";
 
@@ -105,6 +107,12 @@ export { pageRefusals } from "./refusals.ts";
 export type { SurfaceManifest } from "./route-tree.ts";
 /** Part of every build's cache key: a new compiler or kit builds again. */
 export { version as compilerVersion } from "#version";
+
+/** The exact version of each package the kit provides to App pages (`kitPeerPackages`). */
+export const kitPeerVersions: Readonly<Record<string, string>> = {
+  react: reactManifest.version,
+  "react-dom": reactDomManifest.version,
+};
 
 /**
  * One of this release's compiler files, from core's static assets. The

@@ -11,6 +11,7 @@ import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
+import { packageErrors } from "@grasp-os/shared/packages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import {
@@ -253,6 +254,23 @@ const areaCodes: [string, string][] = [
     "interview.withdrawn": true,
     "interview.finished": true,
     "interview.no_address": true,
+  }),
+  ...personCodes(packageErrors, {
+    "package.invalid": false,
+    "package.not_found": true,
+    "package.registry_unavailable": true,
+    "package.registry_busy": false,
+    "package.redirect_refused": false,
+    "package.too_large": true,
+    "package.malware_unchecked": true,
+    "package.advisories_unchecked": false,
+    "package.integrity_mismatch": false,
+    "package.unsupported_source": false,
+    "package.unresolvable": true,
+    "package.conflict": true,
+    "package.quota": true,
+    "package.refused": true,
+    "package.scan_overdue": true,
   }),
 ];
 

@@ -140,6 +140,31 @@ export interface DependencyRequest {
   revoked?: { at: string; reason: string };
 }
 
+/**
+ * A note for the agent when a package's declared peer range on a
+ * kit-provided package (`kitPeers`) doesn't include the version App pages
+ * ship with. Never stored in the approval request or shown to people.
+ */
+export interface KitPeerNote {
+  /** The package declaring the peer range, as `name@version`. */
+  package: string;
+  /** The kit-provided peer package name. */
+  peer: string;
+  /** The peer range the package declared. */
+  range: string;
+  /** The exact version the platform's kit provides to App pages. */
+  provided: string;
+}
+
+/** What resolving dependencies returns to the caller (agent). */
+export interface ResolvedDependencyRequest extends DependencyRequest {
+  /**
+   * Present only when one or more packages declare a peer range on a
+   * kit-provided package that doesn't include the kit's version.
+   */
+  peerNotes?: KitPeerNote[];
+}
+
 /** How an App's packages stand, for its builders. */
 export interface DependencyStatus {
   /** The request waiting for a decision, if any. */
