@@ -256,11 +256,12 @@ export interface ResourceBindingsApi {
 /** Why a binding couldn't be approved, revoked or found. */
 export const resourceBindingErrors = defineErrorFamily({
   "permission.binding_invalid": "That isn't a valid binding of a permission.",
-  "permission.binding_not_found": "There's no such binding of a permission.",
+  "permission.binding_not_found":
+    "This setting no longer exists. Reload the page.",
   "permission.undeclared":
-    "The reviewed version doesn't declare that permission for its actions, or declares it of another kind.",
+    "The current version of this App no longer asks for this. Reload the page.",
   "permission.model_too_small":
-    "That model can't give an answer as long as this permission declares within its window. Choose a model with a larger window, or ask the App's builder for a smaller bound.",
+    "This AI model can't write answers as long as this App needs. Choose another model.",
   "permission.target_invalid":
-    "That can't serve this permission: it isn't the App's own active grant, a model this deployment allows, or an App that serves what it declares.",
+    "This can't be used for this App. Choose one of the options in the list.",
 });

@@ -6,7 +6,7 @@ import type {
   DecisionReview,
   DecisionView,
 } from "./decisions.ts";
-import { defineErrorFamily } from "./errors.ts";
+import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
 import {
@@ -228,6 +228,16 @@ const tokenedQuery = new RegExp(
 const withoutTokens = (text: string): string =>
   text.replaceAll(tokenedQuery, "$1");
 
+/** A code a report keeps: a family's shape, held to size. */
+const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
+
+/**
+ * A stack's header, `Name: message` (Chrome's, Safari's): the line a
+ * platform code's report says in English with its message. A stack that
+ * starts with a frame (Firefox's `fn@url:1:2`) has none.
+ */
+const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
+
 /**
  * A problem in a page, as the frame reports it: an uncaught error, an
  * unhandled rejection or a `console.error` call of the App's own code; or
@@ -235,18 +245,42 @@ const withoutTokens = (text: string): string =>
  * warnings in a preview), which shows but fails nothing. Written by App
  * code, so it is held to size and never counts as more than text; which
  * kind it is, the frame says, so it is never more than a diagnostic. No
- * address in it keeps its token (`withoutTokens`).
+ * address in it keeps its token (`withoutTokens`). The error's `code`,
+ * when it has one: a platform code's report says the platform's English
+ * for it, in its message and its stack's header, never the words the
+ * frame was handed in its viewer's language, so the same failure is one
+ * entry of the log whoever saw it.
  */
-export const pageProblemSchema = z.strictObject({
-  kind: z.enum(["error", "rejection", "console", "warning"]),
-  message: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
-  stack: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
-    .optional(),
-});
+export const pageProblemSchema = z
+  .strictObject({
+    kind: z.enum(["error", "rejection", "console", "warning"]),
+    message: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
+    stack: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
+      .optional(),
+    code: z.string().optional(),
+  })
+  .transform(({ code, ...problem }): typeof problem & { code?: string } => {
+    // An App's code may be anything: one not of a code's shape is left out.
+    if (code === undefined || !reportedCode.test(code)) {
+      return problem;
+    }
+    const english = expectedMessageOf(code);
+    return english === undefined
+      ? { ...problem, code }
+      : {
+          ...problem,
+          code,
+          message: english,
+          stack: problem.stack?.replace(
+            stackHeader,
+            (_header, name: string) => `${name}${english}`
+          ),
+        };
+  });
 export type PageProblem = z.output<typeof pageProblemSchema>;
 
 /** The longest a start's stage is said to have taken: past any limit of one. */
@@ -577,29 +611,30 @@ export interface PagesApi {
 
 /** Why a call to an App's pages was refused. */
 export const pageErrors = defineErrorFamily({
-  "page.not_found": "The App has no such page.",
-  "page.build_failed": "The App's pages don't build.",
+  "page.not_found": "This page doesn't exist in the App.",
+  "page.build_failed":
+    "This App's pages have errors. Ask Grasp in the chat to fix them.",
   "page.build_slow":
-    "The App's pages are still building. Try again in a moment.",
+    "The App's pages are still being prepared. Try again in a moment.",
   "page.not_sealed":
-    "This version's pages aren't sealed with its release, so they can't open.",
+    "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "page.invalid": "That isn't a valid request for a page.",
   "page.too_many_subscriptions":
-    "This page follows at most 20 workflows' runs at once. Close a page, then try again.",
+    "Too many Apps are open in this tab. Close some, then try again.",
   "page.too_many_queries":
-    "This page follows too many live queries at once. Close a page, then try again.",
+    "You have too many App pages open. Close some, then try again.",
   "page.rate_limited":
     "This page asks for too much at once. Try again in a moment.",
   "page.answer_too_large":
-    "The App answered with more data than a page takes in one call.",
+    "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed":
-    "An admin hasn't opened this App's data to code outside Grasp.",
-  "page.revoked": "This version of the App was revoked.",
+    "An admin hasn't approved this version of the App to use its data yet.",
+  "page.revoked": "An admin turned off this version of the App.",
   "page.review_outdated":
-    "What the App's data is changed since it was read. Read it again.",
+    "This App changed since you opened it. Reload the page.",
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
-    "Your access to this App changed. What it shows is being read again.",
+    "Your access to this App changed, so what it shows is being updated.",
 });
 
 /**

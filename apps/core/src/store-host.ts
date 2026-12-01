@@ -27,7 +27,11 @@ import { identifierSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { stableIdPattern, storeMaxTables } from "@grasp-os/shared/store-limits";
+import {
+  cascadeJobMaxRecords,
+  stableIdPattern,
+  storeMaxTables,
+} from "@grasp-os/shared/store-limits";
 import {
   readRequestSchema,
   readScopeSchema,
@@ -37,7 +41,6 @@ import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import {
   claimSchema,
   commitSchema,
-  cascadeJobMaxRecords,
   commitMaxCascade,
   committedSchema,
   dataErrors,
@@ -1246,6 +1249,8 @@ export class StoreHost {
     );
     if (plan.refused.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: plan.refused
           .slice(0, refusalsListed)
           .map((refusal) => ({ ...refusal })),
@@ -1296,6 +1301,8 @@ export class StoreHost {
     );
     if (lacking.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: [],
         lacking,
       });

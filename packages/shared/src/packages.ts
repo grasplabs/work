@@ -209,16 +209,17 @@ export interface PackageRegistryApi {
 /** Why fetching, resolving or building a package was refused. */
 export const packageErrors = defineErrorFamily({
   "package.invalid": "That isn't a package name, version or integrity hash.",
-  "package.not_found": "The registry has no such package or version.",
+  "package.not_found":
+    "This code package doesn't exist. Ask Grasp in the chat to use another.",
   "package.registry_unavailable":
-    "The package registry couldn't be reached. Try again in a minute.",
+    "The code package library can't be reached right now. Try again in a minute.",
   "package.registry_busy":
     "Too many packages are being read from the registry at once. Try again in a moment.",
   "package.redirect_refused":
     "The registry sent the request somewhere other than the registry.",
-  "package.too_large": "The package is larger than Grasp takes.",
+  "package.too_large": "This code package is too large for Grasp.",
   "package.malware_unchecked":
-    "Known malware couldn't be checked: OSV.dev couldn't be reached or answered unreadably. Try again in a minute.",
+    "Grasp couldn't check these code packages for harmful code just now. Try again in a minute.",
   "package.advisories_unchecked":
     "Advisories can't be checked for constructor: the npm registry refuses to answer for a package of that name.",
   "package.integrity_mismatch":
@@ -226,11 +227,12 @@ export const packageErrors = defineErrorFamily({
   "package.unsupported_source":
     "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
   "package.unresolvable":
-    "No version of a package meets what is asked of it and is at least three days old.",
-  "package.quota": "The dependencies are larger than Grasp takes.",
-  "package.refused": "The packages couldn't be built.",
+    "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.",
+  "package.quota": "These code packages are too large together.",
+  "package.refused":
+    "The code packages couldn't be set up. Ask Grasp in the chat to try another way.",
   "package.scan_overdue":
-    "The packages' security check couldn't be completed: no check for malware of theirs has succeeded in more than six hours. It is retried on its own; build again later.",
+    "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later.",
 });
 
 /**

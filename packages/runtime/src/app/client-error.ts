@@ -155,7 +155,7 @@ const clientErrors = {
   },
   "file.upload_active": {
     message:
-      "An upload is already running here: wait for it, or cancel it first.",
+      "Another upload is still running. Wait for it to finish, or cancel it.",
     category: "contract",
   },
   "file.channel_unavailable": {

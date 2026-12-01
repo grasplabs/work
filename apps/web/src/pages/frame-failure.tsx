@@ -60,33 +60,33 @@ const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
   left: msg`This page was stopped`,
   disconnected: msg`This page lost its connection`,
   unreviewed: msg`This page couldn't be checked`,
-  revoked: msg`This version was revoked`,
+  revoked: msg`This version was turned off`,
   "principal-changed": msg`Someone else signed in`,
   corrupt: msg`This page couldn't load`,
   "not-sealed": msg`This version can't open`,
-  "version-revoked": msg`This version was revoked`,
+  "version-revoked": msg`This version was turned off`,
   outdated: msg`This version can't open`,
   unsupported: msg`This browser is too old`,
   unknown: msg`This page couldn't load`,
 };
 
 const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
-  forbidden: msg`You can't open this App's pages: your role doesn't allow it, or the App has read data you can't read.`,
-  "not-found": msg`This App has no such page.`,
-  "not-running": msg`This App has no version to run yet.`,
-  broken: msg`This page doesn't build. Ask a builder to fix it.`,
-  "timed-out": msg`It took too long to start: the connection may be slow, or the page never finished drawing.`,
-  left: msg`This page left its frame and was stopped.`,
+  forbidden: msg`You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see.`,
+  "not-found": msg`This page doesn't exist in the App.`,
+  "not-running": msg`This App hasn't been published yet.`,
+  broken: msg`This page has errors. Ask someone who builds the App to fix them.`,
+  "timed-out": msg`It took too long to open, maybe because your connection is slow. Try again.`,
+  left: msg`This page tried to do something it isn't allowed to, so it was stopped. Try again to open it.`,
   disconnected: msg`This page lost its connection to Grasp and was stopped.`,
-  unreviewed: msg`Grasp couldn't confirm this page's code for you. Reload to try again.`,
-  revoked: msg`This version of the App was revoked, and the page was stopped. A builder can publish another version from History.`,
+  unreviewed: msg`Grasp couldn't check this page. Try again.`,
+  revoked: msg`An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History.`,
   "principal-changed": msg`Someone else signed in on this browser, so this page was stopped. Try again to open it as the person signed in now.`,
-  corrupt: msg`This page's stored code no longer matches the code that was published, so it wasn't opened. Tell an admin.`,
-  "not-sealed": msg`This version of the App hasn't been sealed, so it can't be opened. A builder can publish it again.`,
-  "version-revoked": msg`This version of the App was revoked and no longer runs. A builder can publish another version from History.`,
-  outdated: msg`This version of the App was published before a Grasp update and no longer runs. A builder can publish the App again.`,
+  corrupt: msg`This version of the App is damaged and can't be opened. Contact Grasp support.`,
+  "not-sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
+  "version-revoked": msg`An admin turned off this version of the App. Someone who builds it can publish another version from History.`,
+  outdated: msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
   unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
-  unknown: msg`Something went wrong while it opened.`,
+  unknown: msg`This page couldn't open. Try again.`,
 };
 
 /** What a preview's draft broke, rather than the browser or someone's access. */
@@ -192,7 +192,7 @@ export const FrameFailure = ({
       onRetry={onRetry}
       reason={
         preview && reason === "broken"
-          ? t`The draft's code doesn't build.`
+          ? t`The draft has errors. Ask Grasp in the chat to fix them.`
           : i18n._(reasons[reason])
       }
       title={

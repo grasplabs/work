@@ -28,7 +28,7 @@ import { waitKeyOf, waitStepPrefix } from "./host.ts";
 // App), checked again on every page, so a person whose role is taken
 // away reads no further. Someone with no role in the run's App finds it
 // as the App isn't there (`app.not_found`), whatever they may do in
-// other Apps; a run that isn't there is `workflow.run_not_found`.
+// other Apps; a run the engine has no record of has no history.
 //
 // What it holds: metadata only. The engine hands core no params, output,
 // step result or event payload for it, so none can reach a page: no

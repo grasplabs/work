@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type {
   Erasure,
   ErasureArea,
@@ -51,6 +50,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
+import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 

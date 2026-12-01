@@ -68,7 +68,7 @@ const resourceOn = async (page: Page, app: string, alias: string) => {
     .getByRole("region", { name: alias });
 };
 
-const unbound = "The App's actions can't use it until an admin binds it.";
+const unbound = "The App can't use this until an admin connects it.";
 
 test("an admin binds an App's AI to a model, with no budget of its own, and revokes it; its builder only sees", async ({
   pageOf,

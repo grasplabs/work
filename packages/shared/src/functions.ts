@@ -43,21 +43,21 @@ export const functionErrors = defineErrorFamily({
     "Only an action uses permissions; queries and mutations never reach outside the App.",
   "function.ended": "This function's call has ended.",
   "function.deadline_exceeded":
-    "The function ran past its deadline, and was stopped before it changed anything more.",
+    "This took too long and was stopped. Some changes may already be saved.",
   "function.unfinished_call":
     "The function left a call it started running past its deadline.",
   "function.mode_mismatch":
     "That action streams its progress, or doesn't, unlike what the call expects: a streaming action is called through useStream or client.stream, any other through useAction or client.action.",
   "function.cancelled":
-    "The action was cancelled before it finished. What it changed before then stays changed.",
+    "This was cancelled before it finished. Changes made before then are kept.",
   "function.outcome_unknown":
-    "The action stopped without an answer, so whether it finished is unknown. It wasn't run again.",
+    "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again.",
   "function.stream_limit":
-    "You're running as many streaming actions in this App as one person may at once. Wait for one to finish, or cancel one.",
+    "You have too many tasks running in this App. Wait for one to finish, or cancel one.",
   "function.action_limit":
-    "You're running as many actions in this App as one person may at once. Wait for one to finish.",
+    "You have too many tasks running in this App. Wait for one to finish.",
   "function.access_changed":
-    "Your access to this App changed since this action started, so its outcome isn't shown. Run it again to see it under your access now.",
+    "Your access to this App changed while this was running. Try again.",
   "function.no_stream": "Only an action that declares `stream` emits progress.",
   "function.emit_limit":
     "The action emitted more progress snapshots than one call may.",
@@ -66,17 +66,16 @@ export const functionErrors = defineErrorFamily({
   "function.depth_exceeded":
     "Functions called each other deeper than one call may go.",
   "function.cpu_exceeded":
-    "The function used more CPU time than one call may, so it was stopped.",
+    "This App needed too much computing power and was stopped. Tell the person who built it.",
   "function.memory_exceeded":
-    "The function used more memory than one call may, so it was stopped.",
+    "This App needed too much computing power and was stopped. Tell the person who built it.",
   "function.sandbox_refused":
     "The function's code sent the host more than one call may.",
-  "function.sandbox_busy":
-    "This App runs as many calls at once as it may. Try again shortly.",
+  "function.sandbox_busy": "This App is busy. Try again in a moment.",
   "function.sandbox_unavailable":
-    "The sandbox that runs the App's code isn't available. Try again shortly.",
+    "This App can't run right now. Try again in a few minutes.",
   "function.sandbox_lost":
-    "The sandbox stopped answering after the call started, so whether it changed anything is unknown.",
+    "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again.",
   "permission.not_allowed":
     "The App didn't declare that use of this permission for this function.",
   "permission.unavailable":
@@ -139,7 +138,7 @@ export const functionErrors = defineErrorFamily({
   "function.read_limit":
     "This call read the store more often, or with more staged changes, than one call may.",
   "mutation.concurrent_change":
-    "The records changed while this change was made. Try again.",
+    "Someone changed this data at the same time. Try again.",
 });
 
 /**

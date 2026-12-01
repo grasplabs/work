@@ -9,7 +9,7 @@ import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
-import { isEventType, sealedBuildLimits } from "./sealed-builds.ts";
+import { isEventType } from "./sealed-builds.ts";
 import type { MemberRole, SubjectMembersApi } from "./subject-members.ts";
 import type {
   WorkflowCandidateTrace,
@@ -71,46 +71,48 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.resource_unavailable":
     "This workflow doesn't exist or was deleted.",
   "workflow.name_taken":
-    "A workflow already has this name, or had it and an admin hasn't released it.",
+    "Another workflow has this name, or a deleted workflow still holds it. Choose another name.",
   "workflow.name_unreleasable":
-    "Only the name of a deleted workflow can be released.",
+    "Only a deleted workflow's name can be freed up.",
   "workflow.name_pinned":
-    "Something still names a version of the deleted workflow: another workflow, a trigger, an App binding or a run that hasn't ended. Its name can be released once nothing does.",
+    "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.",
   "workflow.name_busy":
-    "What names the deleted workflow kept changing while its name was released. Try again in a moment.",
+    "Something kept changing while the name was being freed up. Try again in a moment.",
   "workflow.definition_invalid":
-    "The workflow definition isn't a valid grasp-workflow/2 document.",
-  "workflow.version_not_found": "This workflow has no such version.",
+    "This workflow has errors. Ask Grasp in the chat to fix them, then publish.",
+  "workflow.version_not_found":
+    "This version of the workflow no longer exists.",
   "workflow.version_not_live":
-    "Only the workflow's live version starts: this one isn't live.",
+    "Only the published version of a workflow can be started.",
   "workflow.resource_bound":
-    "The current version of another workflow calls this one, or a trigger starts it, so it can't be deleted.",
+    "This workflow can't be deleted: another workflow or a trigger still uses it.",
   "workflow.resource_busy":
     "Something changed this workflow while it was being deleted. Try again.",
   "workflow.resource_limit":
-    "You have created as many workflows as one person may, deleted ones included.",
+    "You've created the most workflows one person can, deleted ones included.",
   "workflow.version_corrupt":
-    "This version's stored record doesn't match what was published, so it isn't used. Report it to Grasp.",
+    "This version of the workflow is damaged and can't be used. Contact Grasp support.",
   "workflow.build_failed":
-    "The code generated from this definition didn't build, so it wasn't published. Report it to Grasp.",
+    "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support.",
   "workflow.build_slow":
-    "Building the code generated from this definition took longer than a publication waits, so nothing was published. Publish it again in a moment.",
+    "Publishing took too long and didn't finish. Publish again in a moment.",
   "workflow.output_invalid":
-    "The workflow's result doesn't match what it returns (`returns`), so the run failed.",
+    "This run failed because the workflow gave a result in the wrong form. Ask Grasp in the chat to fix the workflow.",
   "workflow.task_data_invalid":
-    "A task's input, output or exported context doesn't match the task's schema, so the run failed.",
-  "workflow.arguments_too_deep": `This step's arguments are nested deeper than ${sealedBuildLimits.callDepth} levels, so its call wasn't made.`,
+    "This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow.",
+  "workflow.arguments_too_deep":
+    "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.",
   "workflow.branch_cancelled":
-    "Another branch settled this branch's scope (a race's winner, or an end), so this branch's next step didn't run.",
+    "Skipped: another path of the workflow finished first.",
   "workflow.collection_invalid":
-    "A for task's collection isn't a list of at most 1,000 items, so the run failed.",
-  "workflow.run_unavailable": "This workflow has no such run.",
+    "This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.",
+  "workflow.run_unavailable": "This run no longer exists.",
   "workflow.run_details_removed":
-    "This run ended long enough ago that what it returned is no longer kept.",
+    "This run ended too long ago, so its details are no longer kept.",
   "workflow.decision_unavailable":
-    "This workflow has no such decision for you to see.",
+    "This decision no longer exists, or you can't see it.",
   "workflow.run_limit":
-    "The person this start acts for already has as many runs of this workflow under way as one person may. Wait for one to end, or stop one.",
+    "Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one.",
   "workflow.run_ended": "This run has already ended.",
   "workflow.event_invalid":
     "That event isn't one this run takes: its binding doesn't admit its type, or its data doesn't match the type's contract.",
@@ -121,45 +123,44 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.event_conflict":
     "That delivery key was used for another event to this run. Send a new event under a new key.",
   "workflow.event_timeout":
-    "A listen task's events didn't all arrive before its timeout.",
-  "workflow.run_paused":
-    "This run is paused. Resume it, then confirm what it holds.",
+    "This run stopped because what it was waiting for didn't arrive in time.",
+  "workflow.run_paused": "This run is paused. Resume it to continue.",
   "workflow.format_unsupported":
-    "This version was published by an earlier release of the platform that this one doesn't read. Publish it again as a new version.",
+    "This workflow has to be published again after a Grasp update. Someone who builds it can do that.",
   "workflow.run_format_unsupported":
-    "This run recorded a step in a format this release of the platform doesn't run, so the run failed. Start the workflow again.",
+    "This run was stopped by a Grasp update. Start the workflow again.",
   "workflow.start_unconfirmed":
-    "The run never started: the workflow engine didn't confirm its start in time, so nothing of it ran. Start the workflow again.",
+    "The workflow didn't start, so nothing was done. Start it again.",
   "workflow.start_invalid":
-    "That isn't a valid start: give it input the workflow accepts.",
+    "The workflow can't start with this input. Check what you entered and try again.",
   "workflow.start_held_gone":
-    "That start no longer waits for you: it was confirmed, declined or let lapse, or isn't yours.",
+    "This start is no longer waiting for you: it was confirmed, declined or expired.",
   "workflow.start_held_changed":
-    "What that start would send changed since you saw it. Look at it again, then confirm.",
+    "What this would send has changed since you saw it. Look at it again, then confirm.",
   "workflow.start_offer_only":
     "In a chat app, offer the start on a card instead: the person presses Start there.",
   "workflow.start_denied":
-    "You, or what starts it for you, may not start this workflow, or that changed as it started. Check again, then retry.",
+    "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.",
   "workflow.start_conflict":
     "This idempotency key already started this workflow with another version or input.",
   "workflow.trigger_unavailable":
-    "This trigger doesn't exist, was disabled or was deleted.",
+    "This trigger no longer exists or is turned off.",
   "workflow.trigger_limit":
-    "You have as many live triggers as one person may: delete one first.",
+    "You've reached the most active triggers you can have. Delete one first.",
   "workflow.contract_invalid":
     "That isn't a contract the host catalog can hold.",
   "workflow.contract_exists":
     "The catalog already has this contract key: a contract never changes, so publish another key.",
   "workflow.binding_invalid":
-    "That target can't serve this binding: check its kind, its contract and that the workflow holds the permission it needs.",
+    "This can't be used here. Choose another option, and check that the workflow has the access it needs.",
   "workflow.binding_unapproved":
-    "An admin hasn't approved what this version reaches yet, so it can't start. Ask an admin to approve it on the workflow's Files and apps tab.",
+    "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.",
   "workflow.binding_conflict":
-    "Someone changed this binding as you did. Read it again, then retry.",
+    "Someone else changed this at the same time. Reload the page, then try again.",
   "workflow.params_invalid":
-    "Those parameter values aren't ones the workflow's current version accepts.",
+    "The workflow doesn't accept these settings. Check them and try again.",
   "workflow.params_conflict":
-    "Someone changed the parameters since you read them. Read them again, then retry.",
+    "Someone else changed these settings since you opened them. Reload the page, then try again.",
   "workflow.state_invalid":
     "That isn't state a step may keep: name each value with letters, digits and underscores, starting with a letter, and keep each value JSON.",
   // A run's recall evidence (core's workflows/run-evidence.ts): the codes
@@ -169,55 +170,53 @@ export const workflowResourceErrors = defineErrorFamily({
     "Evidence this run recalled can no longer be read. Recall again before using it.",
   "brain.budget_exceeded": "This request is over the Brain's limits for it.",
   "workflow.state_too_large":
-    "The workflow's state would pass 64 KB, so the step that set it failed. Keep less in it, or reset it from the workflow's page.",
+    "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it.",
   "workflow.state_unchecked":
-    "What this workflow keeps between its runs can't be checked right now, so the run didn't start. Try again in a moment.",
+    "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment.",
   "workflow.app_binding_invalid":
     "That isn't a workflow version this App can bind.",
   "workflow.app_binding_unavailable": "This App has no such workflow binding.",
   "workflow.app_binding_contract_changed":
-    "An App relies on events, decisions or listen tasks the workflow's live version wouldn't have.",
+    "This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs.",
   "workflow.app_version_binding_unavailable":
-    "This App version binds a workflow version that can't be bound now: the workflow was deleted, or whoever bound it in the draft, or whoever makes the App version current, has no role in it. Bind one in the App's draft again, then publish.",
+    "This App uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the App to a workflow again, then publish.",
   "workflow.call_denied":
-    "This run may no longer make that call: the person it acts for, the approval or permission behind the binding, or the trigger, App or agent that started it lost what it needed since the run started.",
+    "This run stopped because it no longer has access to something it uses.",
   "workflow.call_invalid":
-    "A task's call, or what it answered, doesn't match the binding's contract, so the run failed.",
+    "This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow.",
   "workflow.app_function_unavailable":
-    "The App function this run calls can't be reached: the App has no current version, that version gives no function this ID, or the person the run acts for has no role in the App.",
+    "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it.",
   "workflow.app_call_failed":
-    "The App function this run called failed, so the run failed. These details name the App's error code.",
-  "workflow.decision_timed_out":
-    "Nobody answered the run's decision before its deadline, so the run failed.",
-  "workflow.model_call_limit": `The run made ${platformLimits.lineageModelRequests} model requests, the most one run may make, so it stopped.`,
+    "This run failed because the App it uses ran into a problem.",
+  "workflow.decision_timed_out": "Nobody answered in time, so the run stopped.",
+  "workflow.model_call_limit": `This run stopped because it reached the limit of ${platformLimits.lineageModelRequests} AI requests per run.`,
   "workflow.paused":
-    "This workflow is paused, so it starts no runs. Someone who builds it can resume it.",
+    "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.",
   "workflow.step_not_found":
-    "There's no step there in this draft: read the draft again and pick the step, or the list to insert into, from its diagram.",
+    "This step no longer exists. Reload the page, then try again.",
   "workflow.draft_not_json":
-    "This draft isn't JSON, so a step can't be edited on the canvas. Fix its text first.",
+    "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.",
   "workflow.candidate_unfixtured":
-    "This test run made a call its start gave no answer for. A test run never calls anything: give each binding it calls an answer, then start it again.",
+    "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.",
   "workflow.test_unfixtured":
-    "This test's run made a model call its fixture gives nothing for. A test's run never calls a real model: in the fixture's workflows, give each model binding it calls an answer.",
+    "This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them.",
   "workflow.candidate_unavailable":
-    "This test run doesn't exist, or isn't one you can see.",
+    "This test run no longer exists, or you can't see it.",
   "workflow.candidate_limit":
-    "You already have as many test runs of this workflow going as one person may. Wait for one to end, or stop one.",
+    "You have too many test runs of this workflow going. Wait for one to finish, or stop one.",
   "workflow.candidate_kept_limit":
     "You have as many test runs of this workflow kept as one person may. Older ones are removed after a week.",
   "workflow.candidate_time_limit":
-    "This test run went on longer than a test run may, so it failed. Shorten what it waits for to test it.",
+    "This test run took too long, so it stopped. Shorten what it waits for, then test again.",
   "workflow.candidate_wait_limit":
-    "This test run would wait longer than a test run may, so it failed. Shorten the wait to test it.",
+    "This test run would wait too long, so it stopped. Shorten the wait, then test again.",
   "workflow.item_test_empty":
-    "None of your recent runs of this workflow can be tested again: a test takes runs you can see the details of, whose input is still kept.",
+    "None of your recent runs of this workflow can be tested again: their details or input are no longer kept.",
   "workflow.item_test_unavailable":
-    "This test doesn't exist, or isn't one you can see.",
+    "This test no longer exists, or you can't see it.",
   "workflow.failed_after_effect":
-    "The task's call took effect, then the task failed. What the call did stands.",
-  "workflow.raised":
-    "The workflow raised an error of its own, and nothing in it caught that error.",
+    "The step did its work, then failed. What it already did stays done.",
+  "workflow.raised": "The workflow stopped with an error of its own.",
 });
 
 /**

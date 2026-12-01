@@ -733,7 +733,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       return {
         build,
         saved: pages.status,
-        said: pages.error?.includes("security check couldn't be completed"),
+        said: pages.error?.includes("safety check for code packages is behind"),
       };
     });
 

@@ -131,8 +131,9 @@ export const webhookErrors = defineErrorFamily({
     "A webhook needs an https address and at least one event to send it.",
   "webhook.invalid_url":
     "Grasp sends webhooks only to https addresses on the public internet, with no user name, password or IP address in them.",
-  "webhook.not_found": "There's no such webhook.",
-  "webhook.full": "The App has as many webhooks as it may.",
+  "webhook.not_found": "This webhook no longer exists.",
+  "webhook.full":
+    "This App already has the most webhooks it can have. Remove one to add another.",
 });
 
 /**

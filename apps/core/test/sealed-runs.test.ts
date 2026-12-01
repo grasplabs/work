@@ -915,7 +915,7 @@ return { before, after: await late };
       listed: listed.map(({ version, refused, build }) => ({
         version,
         refused: refused?.code,
-        told: refused?.message.includes("Publish it again"),
+        told: refused?.message.includes("published again"),
         built: build !== null,
       })),
     }).toStrictEqual({

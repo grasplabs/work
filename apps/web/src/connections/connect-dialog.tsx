@@ -11,7 +11,6 @@ import type {
   OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
@@ -54,6 +53,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";

@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { runFileContentPath } from "@grasp-os/shared/run-files";
 import type { RunFileListing } from "@grasp-os/shared/run-files";
 import { Button } from "@grasp-os/ui/components/button";
@@ -14,6 +13,7 @@ import { DownloadIcon, FileIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useEffectEvent } from "react";
 
+import { failureText } from "../error-words.ts";
 import { formatBytes } from "../format.ts";
 import { useCore } from "../use-core.ts";
 

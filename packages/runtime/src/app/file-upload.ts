@@ -52,7 +52,7 @@ const uploadable = (blob: Blob): FileType => {
   if (blob.size > fileLimits.bytes) {
     throw refusal(
       "file.too_large",
-      `A file is at most ${fileLimits.bytes / 1024 / 1024} MB.`
+      `This file is larger than ${fileLimits.bytes / 1024 / 1024} MB. Choose a smaller file.`
     );
   }
   return type;

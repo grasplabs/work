@@ -862,6 +862,7 @@ export const requireMigrationsTarget = (
   for (const declared of Object.values(migrations)) {
     if (declared.toSchema !== schema) {
       throw versionErrors.create("version.invalid_migration", {
+        remedy: "Set the migration's toSchema to the hash in details.toSchema.",
         migration: declared.name,
         toSchema: schema,
       });

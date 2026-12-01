@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
@@ -14,6 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { isTransient } from "../core.ts";
+import { codeText, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
@@ -71,9 +71,9 @@ export const StartedWithout = ({ run }: { run: WorkflowResourceRun }) => {
     <div {...stylex.props(styles.card)}>
       <Text color="muted" size="sm">
         {t`${plural(count, {
-          one: "It started without # kept value: the run that kept it read something that is no longer there to read.",
+          one: "This run started without # kept value: it came from something that has since been removed.",
           other:
-            "It started without # kept values: the runs that kept them read something that is no longer there to read.",
+            "This run started without # kept values: they came from something that has since been removed.",
         })}`}
       </Text>
     </div>
@@ -102,7 +102,7 @@ export const RunResultView = ({
   if (run.error !== undefined) {
     return (
       <div {...stylex.props(styles.card)}>
-        <Text size="sm">{run.error.message}</Text>
+        <Text size="sm">{codeText(run.error.code, run.error.message)}</Text>
         {builder && run.error.code !== null ? (
           <Collapsible>
             <CollapsibleTrigger>

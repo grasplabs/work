@@ -140,3 +140,12 @@ export const searchMaxTerms = 8;
  * sends is a few words, so this bounds that work whatever the words.
  */
 export const searchTextMaxLength = 256;
+
+/**
+ * The most records one deletion's cascade may reach in all, the deleted
+ * records included: past it, the deletion is refused.
+ */
+export const cascadeJobMaxRecords = 10_000;
+
+/** Most records one CSV export of an App's table holds. */
+export const appDataExportMaxRecords = 50_000;

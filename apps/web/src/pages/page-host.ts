@@ -23,6 +23,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
+import { answerInWords, codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -509,7 +510,8 @@ export const callFunction = async (
     throw callFailed();
   }
   if (response.ok) {
-    return answer;
+    // An App function's own failure comes back in a 200 answer.
+    return answerInWords(answer);
   }
   const payload = errorPayloadSchema.safeParse(answer);
   if (!payload.success) {
@@ -518,10 +520,15 @@ export const callFunction = async (
   // Of the details, only how long to wait before asking again: what the
   // page's client needs to wait for its budget.
   const retryAfterMs = payload.data.details?.retryAfterMs;
-  throw Object.assign(new Error(payload.data.message), {
-    code: payload.data.code,
-    ...(typeof retryAfterMs === "number" ? { details: { retryAfterMs } } : {}),
-  });
+  throw Object.assign(
+    new Error(codeText(payload.data.code, payload.data.message)),
+    {
+      code: payload.data.code,
+      ...(typeof retryAfterMs === "number"
+        ? { details: { retryAfterMs } }
+        : {}),
+    }
+  );
 };
 
 /** What core pushes a query's subscriber: a refusal ends it. */
@@ -565,7 +572,7 @@ const seeingRefusals = (
       if (refusal !== undefined) {
         sawRefusal(refusal);
       }
-      return await toFrame(push);
+      return await toFrame(answerInWords(push));
     },
     {
       [Symbol.dispose]: () => {
@@ -673,7 +680,7 @@ const appTarget = (
       // capability is bound to its connection's session, whose person
       // never changes; someone else's cookie shows on a connection made
       // again (core-connection.ts) or a plain request (`plain`).
-      throw error;
+      throw inWords(error);
     }
   };
   /**
@@ -692,7 +699,7 @@ const appTarget = (
       if (authErrors.codeOf(error) === "auth.principal_changed") {
         refused("principal-changed");
       }
-      throw error;
+      throw inWords(error);
     }
   };
   return {
@@ -746,7 +753,7 @@ const appTarget = (
         return review.decision;
       }
       if (!(await confirm(review))) {
-        throw decisionErrors.create("decision.cancelled");
+        throw inWords(decisionErrors.create("decision.cancelled"));
       }
       const { confirmation } = await framed(
         async (frame) =>
@@ -792,7 +799,7 @@ const appTarget = (
  */
 const refusedInPreview = async (): Promise<never> => {
   await Promise.resolve();
-  throw appErrors.create("app.preview_side_effect");
+  throw inWords(appErrors.create("app.preview_side_effect"));
 };
 
 /**
@@ -828,10 +835,7 @@ const failedByDraft = (answer: unknown): boolean => {
  * How the preview's store refuses a change of the draft's data model its
  * test data doesn't fit: until a builder resets the test data.
  */
-const testDataRefusals: ReadonlySet<string> = new Set([
-  "migration.required",
-  "migration.backfill_failed",
-]);
+const testDataRefusals: ReadonlySet<string> = new Set(["migration.required"]);
 
 /** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */
 const refusedForTestData = (answer: unknown): boolean => {
@@ -916,7 +920,7 @@ export const previewTarget = (
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
-      throw appErrors.create("app.preview_outdated");
+      throw inWords(appErrors.create("app.preview_outdated"));
     }
     return hold;
   };
@@ -971,7 +975,7 @@ export const previewTarget = (
         if (typeof at === "number") {
           watch.handed = Math.max(watch.handed, at);
         }
-        return await watch.toFrame(numbered);
+        return await watch.toFrame(answerInWords(numbered));
       },
       {
         [Symbol.dispose]: () => {

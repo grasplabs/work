@@ -31,7 +31,8 @@ import type { Person } from "./people.ts";
 // page-frame.ts).
 
 const timedOut = "This page didn't start";
-const left = "This page left its frame and was stopped.";
+const left =
+  "This page tried to do something it isn't allowed to, so it was stopped. Try again to open it.";
 const disconnected = "This page lost its connection to Grasp and was stopped.";
 
 /**

@@ -1,9 +1,10 @@
-import { failureText, withReference } from "@grasp-os/shared/errors";
+import { withReference } from "@grasp-os/shared/errors";
 import { useLingui } from "@lingui/react/macro";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { isFileGone, isPageFault, reportError } from "./error-reports.ts";
+import { failureText } from "./error-words.ts";
 import { PageError } from "./frame/page-states.tsx";
 
 /**
