@@ -54,6 +54,18 @@ const answerSchema = z.object({
   ),
 });
 
+/**
+ * The words of `spoken` as the fake voice times them: each character
+ * 30 ms (`secondsPerCharacter`), a word from its first character's start
+ * to its last's end, as core reads ElevenLabs's alignment.
+ */
+const timed = (spoken: string) =>
+  [...spoken.matchAll(/\S+/gu)].map(({ 0: word, index }) => ({
+    text: word,
+    startMs: Math.round(index * secondsPerCharacter * 1000),
+    endMs: Math.round((index + word.length) * secondsPerCharacter * 1000),
+  }));
+
 /** What ElevenLabs was asked, as far as these tests read it. */
 const askedSchema = z.object({ text: z.string(), model_id: z.string() });
 
@@ -291,7 +303,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     }
   );
 
-  it("says a line with no tone whatever its tone, a Dutch one led by its accent, and times only the line's words", async () => {
+  it("says a line with no tone whatever its tone, a Dutch one led by its accent, and shows only the line's words, each timed as the voice said it", async () => {
     const { link } = await opened();
     const text = newLine();
 
@@ -319,10 +331,14 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
       text,
       `[Netherlands Dutch accent] ${text}`,
     ]);
-    expect(
-      said.map((words) => words.map(({ text: word }) => word))
-    ).toStrictEqual([text.split(" "), text.split(" ")]);
-    expect(said.map((words) => words[0]?.startMs)).toStrictEqual([0, 0]);
+    // The tag's words aren't shown; every word shown keeps the times the
+    // voice gave its own characters, which the fake says 30 ms each, the
+    // tag's too: the Dutch line's first word is heard after the tag.
+    expect(said).toStrictEqual([
+      timed(text),
+      timed(`[Netherlands Dutch accent] ${text}`).slice(3),
+    ]);
+    expect(said[1]?.[0]?.startMs).toBe(810);
   });
 
   it("says a line as long as one may be, with no tone in front", async () => {
