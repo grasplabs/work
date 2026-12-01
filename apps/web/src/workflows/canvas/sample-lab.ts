@@ -56,7 +56,8 @@ export interface AgentSpec {
   uses: { app: string; what: string }[];
   model: string;
   runs: {
-    when: string;
+    /** How many minutes ago it began. */
+    ago: number;
     state: "reached" | "failed" | "waiting";
     what: string;
   }[];
@@ -376,13 +377,13 @@ const bigEmailAgent: LabSample = {
       model: "Mistral Large",
       runs: [
         {
-          when: "Today, 09:41",
+          ago: 46,
           state: "reached",
           what: "Question, not urgent",
         },
-        { when: "Today, 09:12", state: "reached", what: "Complaint, urgent" },
+        { ago: 75, state: "reached", what: "Complaint, urgent" },
         {
-          when: "Yesterday, 16:55",
+          ago: 1010,
           state: "failed",
           what: "The email was empty",
         },
@@ -406,17 +407,17 @@ const bigEmailAgent: LabSample = {
       model: "Mistral Large",
       runs: [
         {
-          when: "Today, 09:42",
+          ago: 46,
           state: "reached",
           what: "Answered from 2 articles",
         },
         {
-          when: "Today, 09:13",
+          ago: 12,
           state: "waiting",
           what: "Waiting for Support's review",
         },
         {
-          when: "Yesterday, 16:20",
+          ago: 1045,
           state: "reached",
           what: "Answered from 1 article",
         },

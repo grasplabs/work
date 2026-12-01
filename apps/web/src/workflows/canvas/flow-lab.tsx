@@ -57,8 +57,10 @@ import type {
   Score,
 } from "./flow-layouts.ts";
 import type { StepDetail } from "./sample-lab.ts";
+import type { SampleRun } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
+import { useStepRunWord } from "./step-panel.tsx";
 
 // The layout lab's drawing (concept/workflow-canvas only): concept E's
 // cards placed by one of the layouts in flow-layouts.ts. Each card
@@ -167,6 +169,9 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   nameMiddle: { transform: "translateY(-50%)" },
+  // A run looked at: a step it did not reach, or a branch it did not take, and their lines, quiet.
+  quiet: { opacity: 0.4 },
+  quietLine: { opacity: 0.25 },
   lines: {
     position: "absolute",
     inset: 0,
@@ -502,7 +507,10 @@ const RichCard = ({
   selected,
   onSelect,
   far,
+  ran,
 }: {
+  /** How it went in the run looked at: its badge after the fact line. */
+  ran?: ReactNode;
   task: DiagramTask;
   detail: StepDetail | undefined;
   selected: boolean;
@@ -567,13 +575,13 @@ const RichCard = ({
             </Text>
           ) : null}
           {/* A step that cannot run says so at every zoom. */}
-          {far > 0 ? missing : null}
+          {far > 0 ? (ran ?? missing) : null}
           {far === 0 ? <ItemTitle>{task.label ?? task.id}</ItemTitle> : null}
           {far === 0 ? (
             <span {...stylex.props(styles.fact)}>
               {lead}
               <ItemDescription>{lineOf(task, detail)}</ItemDescription>
-              {missing}
+              {ran ?? missing}
             </span>
           ) : null}
         </ItemContent>
@@ -683,7 +691,10 @@ export const FlowLab = ({
   layout,
   scale,
   laneLook = "tint",
+  run,
 }: {
+  /** A run looked at: each step's state on its card, the way it took lit, the rest quiet. */
+  run?: SampleRun | undefined;
   /** How a phase's lane looks: a box, a faint band, or a hairline with its name. */
   laneLook?: LaneLook;
   /** The layout placed: the lanes follow its rows or columns. */
@@ -712,10 +723,43 @@ export const FlowLab = ({
     x: point.x + EDGE,
     y: point.y + TOP,
   });
+  const stepWord = useStepRunWord();
+  const itemsOf = (done: number, total: number) => t`${done} of ${total}`;
+  // In a run: whether it reached a card, so whether a line between two was taken.
+  const reached = (key: string): boolean => {
+    if (run === undefined) {
+      return true;
+    }
+    if (key === "start") {
+      return true;
+    }
+    if (key === "end") {
+      return run.state === "reached";
+    }
+    const step = run.steps[key.replace(/^group:/u, "")];
+    return step !== undefined && step.state !== "skipped";
+  };
+  const taken = (line: LabLine): boolean =>
+    reached(line.from) && reached(line.to);
   const lit = lines.filter(
     (line) =>
       selected !== null && (line.from === selected || line.to === selected)
   );
+  /** A step's badge in the run looked at: its state, or how far a repeat came. */
+  const ranOf = (key: string): ReactNode => {
+    const step = run?.steps[key];
+    if (step === undefined) {
+      return undefined;
+    }
+    const word = stepWord(step.state);
+    return (
+      <Badge size="sm" variant={word.variant}>
+        {step.total === undefined
+          ? word.word
+          : itemsOf(step.done ?? 0, step.total)}
+      </Badge>
+    );
+  };
   return (
     <div
       ref={setDrawing}
@@ -786,8 +830,13 @@ export const FlowLab = ({
         </defs>
         {lines.map((line) => {
           const d = rounded(line.points.map(shift));
+          const on = taken(line);
           return (
-            <g key={line.key}>
+            <g
+              // A run looked at lights the way it took once, as it is chosen.
+              key={`${run?.id ?? ""}:${line.key}`}
+              {...stylex.props(!on && styles.quietLine)}
+            >
               <path d={d} {...stylex.props(styles.glow)} />
               <path d={d} {...stylex.props(styles.body)} />
               <path
@@ -795,7 +844,9 @@ export const FlowLab = ({
                 markerEnd={line.back ? "url(#flow-lab-end)" : undefined}
                 {...stylex.props(styles.core)}
               />
-              <path d={d} pathLength={1} {...stylex.props(styles.light)} />
+              {on ? (
+                <path d={d} pathLength={1} {...stylex.props(styles.light)} />
+              ) : null}
             </g>
           );
         })}
@@ -853,6 +904,7 @@ export const FlowLab = ({
             <RichCard
               detail={details[key]}
               far={farOf(scale)}
+              ran={ranOf(key)}
               onSelect={onSelect}
               selected={selected === key}
               task={task}
@@ -874,7 +926,8 @@ export const FlowLab = ({
             {...stylex.props(
               styles.slot,
               at2.at(slot.x + EDGE, slot.y + TOP),
-              at2.wide(placement.slotW)
+              at2.wide(placement.slotW),
+              !reached(key) && styles.quiet
             )}
           >
             {body}
@@ -889,7 +942,11 @@ export const FlowLab = ({
           return (
             <span
               key={`${mark.line}:label`}
-              {...stylex.props(styles.mark, at2.at(x, y))}
+              {...stylex.props(
+                styles.mark,
+                at2.at(x, y),
+                line !== undefined && !taken(line) && styles.quietLine
+              )}
             >
               <Badge size="sm" variant="secondary">
                 {line?.label}
@@ -897,7 +954,10 @@ export const FlowLab = ({
             </span>
           );
         }
-        return onAdd === undefined || line?.where === undefined ? null : (
+        // Nothing is added while a run is looked at.
+        return onAdd === undefined ||
+          run !== undefined ||
+          line?.where === undefined ? null : (
           <AddOn
             at={{ x, y }}
             key={`${mark.line}:add`}

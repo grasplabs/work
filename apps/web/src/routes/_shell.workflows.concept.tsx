@@ -73,6 +73,8 @@ import type { FlowView, View } from "../workflows/canvas/flow-viewport.tsx";
 import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
 import { labSampleOf, labSamples } from "../workflows/canvas/sample-lab.ts";
 import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
+import { sampleRuns } from "../workflows/canvas/sample-runs.ts";
+import type { SampleRun } from "../workflows/canvas/sample-runs.ts";
 import {
   samplePhases,
   sampleRun,
@@ -83,6 +85,8 @@ import type { StepKindName } from "../workflows/canvas/step-kinds.ts";
 import {
   FloatingStepPanel,
   StepPanel,
+  useStepRunWord,
+  whenOf,
 } from "../workflows/canvas/step-panel.tsx";
 import type {
   StepNeighbour,
@@ -357,6 +361,66 @@ const neighboursOf = (
   };
 };
 
+/** A sample's runs, and the one the address asks to show, if any. */
+const runsOf = (sample: string, asked: string | undefined) => {
+  const runs = sampleRuns[sample] ?? [];
+  const shownRun = runs.find((each) => each.id === asked);
+  return {
+    runs,
+    shownRun,
+    /** How a step went in the run shown, if one is and it reached it. */
+    stepIn: (id: string) => shownRun?.steps[id],
+  };
+};
+
+/**
+ * Which run the canvas shows, from the sample's runs, newest first: none
+ * shows the workflow as it is drawn, to change.
+ */
+const RunPicker = ({
+  runs,
+  value,
+}: {
+  runs: readonly SampleRun[];
+  value: string | undefined;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const stepWord = useStepRunWord();
+  if (runs.length === 0) {
+    return null;
+  }
+  const items = [
+    { value: "none", label: t`No run` },
+    ...runs.map((each) => {
+      const { word } = stepWord(each.state);
+      const when = whenOf(each.startedAgo);
+      return { value: each.id, label: t`${word} · ${when}` };
+    }),
+  ];
+  return (
+    <Select
+      items={items}
+      onValueChange={(next) => {
+        void navigate({
+          to: "/workflows/concept",
+          search: (held) => ({
+            ...held,
+            c: "e",
+            run: next === null || next === "none" ? undefined : next,
+          }),
+        });
+      }}
+      value={value ?? "none"}
+    >
+      <SelectTrigger aria-label={t`Run`} size="sm" variant="ghost">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent />
+    </Select>
+  );
+};
+
 /** The tabs of concept E's page, each its own address. */
 const ConceptTabs = ({ tab, look }: { tab: string; look: string }) => {
   const { t } = useLingui();
@@ -479,6 +543,7 @@ interface LabSearch {
   k?: number;
   panel?: string;
   lane?: string;
+  run?: string;
 }
 
 /** The layouts the lab shows: the two made for 100%, and Auto choosing between them. */
@@ -689,6 +754,48 @@ const useLab = (
 };
 
 /**
+ * What stands over concept E's canvas: the run looked at, and the lab's
+ * switches, which give way to a docked step; the run stays, to change
+ * while a step's run is read. Nothing where neither shows.
+ */
+const CanvasTop = ({
+  runs,
+  docked,
+  switcher,
+  chosen,
+  collisions,
+  lab,
+  look,
+  filter,
+}: {
+  runs: readonly SampleRun[];
+  docked: boolean;
+  switcher: ReactNode;
+  chosen: Chosen | undefined;
+  collisions: number | null;
+  lab: LabSearch;
+  look: string;
+  filter: ReactNode;
+}) => {
+  const line = collisions === null;
+  return (
+    <span {...stylex.props(styles.controls)}>
+      <RunPicker runs={runs} value={lab.run} />
+      {docked ? null : (
+        <LabControls
+          chosen={chosen}
+          collisions={collisions}
+          lab={lab}
+          switcher={switcher}
+        />
+      )}
+      {docked || !line ? null : <PhaseLookSwitch look={look} />}
+      {docked || !line ? null : filter}
+    </span>
+  );
+};
+
+/**
  * Concept E: concept A's line, drawn with Damsko's parts, its lines
  * joined card to card, on a ground that pans and zooms freely; its
  * phases in one of four looks (`?p=`); a step opening beside it to
@@ -709,6 +816,7 @@ const ConceptE = ({
   const { t, i18n } = useLingui();
   const flow = useFlowView();
   const sample = labSampleOf(lab.s);
+  const { runs, shownRun, stepIn } = runsOf(sample.id, lab.run);
   const [tasks, setTasks] = useState<DiagramTask[]>(sample.tasks);
   const [phases, setPhases] = useState<FlowPhase[]>(sample.phases);
   const [settings, setSettings] = useState<
@@ -823,6 +931,8 @@ const ConceptE = ({
       detail,
       fact: lineOf(step, detail),
       agent: sample.agents?.[step.id],
+      run: stepIn(step.id),
+      inRun: shownRun !== undefined,
       before,
       after,
       settings: settingsOf(step, settings[step.id], detail),
@@ -897,7 +1007,8 @@ const ConceptE = ({
           lean
           name={sample.name}
           status={<ConceptTabs look={look} tab={tab} />}
-          // The lab's A to E stand over the canvas, so the bar keeps room for the workflow's name.
+          // The lab's A to E and the run looked at stand over the canvas,
+          // so the bar keeps room for the workflow's name.
           switcher={null}
         />
       }
@@ -915,24 +1026,25 @@ const ConceptE = ({
             )
           }
           top={
-            // The lab's switches give the canvas's room to a docked step.
-            docked === undefined ? (
-              <span {...stylex.props(styles.controls)}>
-                <LabControls
-                  switcher={switcher}
-                  chosen={chosen}
-                  collisions={layout === undefined ? null : collisions.length}
-                  lab={lab}
-                />
-                {layout === undefined ? <PhaseLookSwitch look={look} /> : null}
-                {layout === undefined ? filter : null}
-              </span>
-            ) : undefined
+            // A docked step takes the lab's switches' room; the run looked at stays.
+            docked !== undefined && runs.length === 0 ? undefined : (
+              <CanvasTop
+                chosen={chosen}
+                collisions={layout === undefined ? null : collisions.length}
+                docked={docked !== undefined}
+                filter={filter}
+                lab={lab}
+                look={look}
+                runs={runs}
+                switcher={switcher}
+              />
+            )
           }
         >
           {chosen === undefined ? null : (
             <FlowLab
               card={lab.k ?? 2}
+              run={shownRun}
               laneLook={laneOf(lab.lane)}
               layout={chosen.name}
               scale={flow.view.scale}
@@ -971,7 +1083,7 @@ const ConceptE = ({
 };
 
 const ConceptPage = () => {
-  const { c, tab, p, l, s, w, k, panel, lane } = Route.useSearch();
+  const { c, tab, p, l, s, w, k, panel, lane, run } = Route.useSearch();
   const { t, i18n } = useLingui();
   const onAdd = (kind: keyof typeof stepKinds): void => {
     toast(i18n._(stepKinds[kind].add));
@@ -981,7 +1093,7 @@ const ConceptPage = () => {
     return (
       <ConceptE
         key={s ?? "onboarding"}
-        lab={{ l, s, w, k, panel, lane }}
+        lab={{ l, s, w, k, panel, lane, run }}
         look={String(p ?? 1)}
         switcher={switcher}
         tab={tab ?? "canvas"}
@@ -1067,6 +1179,8 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.panel === "string" ? { panel: search.panel } : {}),
     // How a phase's lane looks: `box`, `rule`, or a faint band.
     ...(typeof search.lane === "string" ? { lane: search.lane } : {}),
+    // A run laid over the canvas, by its id.
+    ...(typeof search.run === "string" ? { run: search.run } : {}),
   }),
   component: ConceptPage,
 });

@@ -1,7 +1,7 @@
 [
   {
     "path": "src/components/side-panel.tsx",
-    "reason": "SidePanelSection `flat`: an editor's section on the panel's ground, no card, title on the fields' edge, a hairline between sections (the workflow step panel; the Inspector's card per section reads as stacked white blocks there); and the head never shrinks (`flexShrink: 0`): seated beside a page its min-height let a long panel squeeze the head under its title; SidePanelHeader `rename`: the title renamed where it stands, in an InlineEdit popup (the workflow step panel named its step twice, in the head and again in a Name field)",
+    "reason": "SidePanelSection `flat`: an editor's section on the panel's ground, no card, title on the fields' edge, a hairline between sections (the workflow step panel; the Inspector's card per section reads as stacked white blocks there); and the head never shrinks (`flexShrink: 0`): seated beside a page its min-height let a long panel squeeze the head under its title; SidePanelHeader `rename`: the title renamed where it stands, in an InlineEdit popup (the workflow step panel named its step twice, in the head and again in a Name field); the head's bar keeps room at its end for a button a shell lays over the panel's corner (`--damsko-side-panel-bar-end-room`, as the app shell's `barEndRoom`): Grasp's chat toggle stood over a step panel's close",
     "since": "2026-12-01"
   }
 ]

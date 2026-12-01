@@ -10,6 +10,15 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  CodeBlock,
+  CodeBlockContent,
+} from "@grasp-os/ui/components/code-block";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
@@ -24,14 +33,19 @@ import {
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, TrashIcon, WandSparklesIcon } from "@grasp-os/ui/lib/icons";
 import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { formatDuration, formatSince, formatTime } from "../../format.ts";
 import { PagePanel } from "../../frame/page-panel.tsx";
 import type { FlowView } from "./flow-viewport.tsx";
 import type { AgentSpec, StepDetail } from "./sample-lab.ts";
+import { rawOf } from "./sample-runs.ts";
+import type { StepRun, StepRunState } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 
 // Concept E's step panel (concept/workflow-canvas only). Pressing a step
@@ -153,6 +167,10 @@ interface StepPanelProps {
   state: TraceState | undefined;
   /** An agent step's own settings: what it reads, its answer, its apps, its model, its last runs. */
   agent?: AgentSpec | undefined;
+  /** How it went in the run looked at, when a run is looked at: none for a step the run did not reach. */
+  run?: StepRun | undefined;
+  /** A run is looked at. */
+  inRun?: boolean;
   onTitle: (title: string) => void;
   onSetting: (key: string, value: string) => void;
   onOpen: (id: string) => void;
@@ -190,6 +208,172 @@ const Neighbours = ({
       </Text>
     );
   });
+
+/**
+ * When something began, `ago` minutes before now, as the page's language
+ * says it: its day in words where it has one ("Vandaag", "Yesterday"),
+ * else its date, then its time.
+ */
+export const whenOf = (ago: number): string => {
+  const began = new Date(Date.now() - ago * 60_000);
+  const days = Math.round(
+    (new Date(began.toDateString()).getTime() -
+      new Date(new Date().toDateString()).getTime()) /
+      86_400_000
+  );
+  const time = formatTime(began);
+  if (days < -1) {
+    return formatSince(began);
+  }
+  const day = new Intl.RelativeTimeFormat(i18n.locale, {
+    numeric: "auto",
+  }).format(days, "day");
+  return `${day.charAt(0).toLocaleUpperCase(i18n.locale)}${day.slice(1)}, ${time}`;
+};
+
+/** How long a step took: under a second in milliseconds, else in its largest unit. */
+const formatTook = (ms: number): string =>
+  ms < 1000
+    ? new Intl.NumberFormat(i18n.locale, {
+        style: "unit",
+        unit: "millisecond",
+        unitDisplay: "short",
+      }).format(ms)
+    : formatDuration(ms);
+
+/** What a step's run state is called, and its status. */
+export const useStepRunWord = () => {
+  const { t } = useLingui();
+  const runWord = useRunWord();
+  return (state: StepRunState) =>
+    state === "skipped"
+      ? ({ word: t`Skipped`, variant: "default" } as const)
+      : runWord(state);
+};
+
+/**
+ * How the step went in the run looked at, at the panel's top: in plain
+ * words what it was given and gave back, how long it took, an agent's
+ * calls to apps in order, and why it failed with the way to go on; what
+ * a developer reads, everything as the run keeps it, under Technical.
+ */
+const ThisRun = ({
+  id,
+  step,
+  agent,
+  flat,
+}: {
+  id: string;
+  step: StepRun;
+  agent: boolean;
+  flat: boolean;
+}) => {
+  const { t } = useLingui();
+  const stepWord = useStepRunWord();
+  const ran = stepWord(step.state);
+  const itemsOf = (done: number, total: number) => t`${done} of ${total}`;
+  const callLabel = (number: number, app: string) => t`${number}. ${app}`;
+  const facts = [
+    {
+      id: "state",
+      label: t`State`,
+      value: (
+        <Badge size="sm" variant={ran.variant}>
+          {ran.word}
+        </Badge>
+      ),
+    },
+    ...(step.ms === undefined
+      ? []
+      : [{ id: "took", label: t`Took`, value: formatTook(step.ms) }]),
+    ...(step.total === undefined
+      ? []
+      : [
+          {
+            id: "items",
+            label: t`Items`,
+            value: itemsOf(step.done ?? 0, step.total),
+          },
+        ]),
+  ];
+  return (
+    <SidePanelSection flat={flat} title={t`This run`}>
+      <FieldGroup>
+        {step.state === "failed" ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t`This step failed`}</AlertTitle>
+            <AlertDescription>{step.error}</AlertDescription>
+            <AlertAction>
+              <Button
+                onClick={() => {
+                  toast(t`Retrying from this step`);
+                }}
+                size="xs"
+                variant="outline"
+              >
+                {t`Retry`}
+              </Button>
+            </AlertAction>
+          </Alert>
+        ) : null}
+        <KeyValueList items={facts} orientation="horizontal" />
+        {step.input === undefined ? null : (
+          <>
+            <Text size="sm" weight="medium">
+              {t`It was given`}
+            </Text>
+            <KeyValueList
+              items={step.input.map((fact) => ({
+                id: `in:${fact.label}`,
+                label: fact.label,
+                value: fact.value,
+              }))}
+              orientation="horizontal"
+            />
+          </>
+        )}
+        {step.output === undefined ? null : (
+          <>
+            <Text size="sm" weight="medium">
+              {t`It gave back`}
+            </Text>
+            <KeyValueList
+              items={step.output.map((fact) => ({
+                id: `out:${fact.label}`,
+                label: fact.label,
+                value: fact.value,
+              }))}
+              orientation="horizontal"
+            />
+          </>
+        )}
+        {agent && step.tools !== undefined ? (
+          <>
+            <Text size="sm" weight="medium">
+              {t`What it did, in order`}
+            </Text>
+            <KeyValueList
+              items={step.tools.map((call, index) => ({
+                id: `tool:${String(index)}`,
+                label: callLabel(index + 1, call.app),
+                value: call.what,
+              }))}
+              orientation="horizontal"
+            />
+          </>
+        ) : null}
+        <Collapsible>
+          <CollapsibleTrigger>{t`Technical`}</CollapsibleTrigger>
+          <CollapsibleContent>
+            <CodeBlock language="json">
+              <CodeBlockContent>{rawOf(id, step)}</CodeBlockContent>
+            </CodeBlock>
+          </CollapsibleContent>
+        </Collapsible>
+      </FieldGroup>
+    </SidePanelSection>
+  );
+};
 
 /** What is not built yet, said where it stands. */
 const NotYet = () => {
@@ -292,8 +476,8 @@ const AgentSections = ({
           items={agent.runs.map((run) => {
             const ran = runWord(run.state);
             return {
-              id: run.when,
-              label: run.when,
+              id: String(run.ago),
+              label: whenOf(run.ago),
               value: (
                 <span {...stylex.props(styles.row)}>
                   <Badge size="sm" variant={ran.variant}>
@@ -322,6 +506,8 @@ const StepBody = ({
   after,
   state,
   agent,
+  run,
+  inRun = false,
   onTitle,
   onSetting,
   onOpen,
@@ -362,6 +548,21 @@ const StepBody = ({
         title={name}
       />
       <SidePanelContent>
+        {run === undefined ? null : (
+          <ThisRun
+            agent={agent !== undefined}
+            flat={flat}
+            id={task.id}
+            step={run}
+          />
+        )}
+        {inRun && run === undefined ? (
+          <SidePanelSection flat={flat} title={t`This run`}>
+            <Text color="muted" size="sm">
+              {t`The run has not reached this step.`}
+            </Text>
+          </SidePanelSection>
+        ) : null}
         {detail?.missing === true && detail.app !== undefined ? (
           <Alert variant="warning">
             <AlertTitle>{t`${detail.app.name} is not connected`}</AlertTitle>

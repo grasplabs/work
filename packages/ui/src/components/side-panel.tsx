@@ -346,6 +346,9 @@ const headerStyles = stylex.create({
     boxSizing: "border-box",
     height: sizes.sidePanelBar,
     paddingInline: space["2"],
+    // Room at its end for a button the shell lays over the panel's corner
+    // (a chat's toggle), as the app shell's page bar keeps it (`barEndRoom`).
+    paddingInlineEnd: `calc(${space["2"]} + var(--damsko-side-panel-bar-end-room, 0px))`,
     backgroundColor: colors.card,
     // The hairline is there from the start, unseen; it shows once something scrolls under the bar.
     borderBlockEndWidth: sizes.hairline,

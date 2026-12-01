@@ -626,6 +626,8 @@ msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} gedaan · {failed} mislukt · 30 dagen"
 
 #: src/settings/erasures.tsx
+#: src/workflows/canvas/flow-lab.tsx
+#: src/workflows/canvas/step-panel.tsx
 msgid "{done} of {total}"
 msgstr "{done} van {total}"
 
@@ -1230,6 +1232,10 @@ msgstr "{needs, plural, one {# wacht op jou} other {# wachten op jou}}"
 msgid "{number}. {0}"
 msgstr "{number}. {0}"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "{number}. {app}"
+msgstr "{number}. {app}"
+
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
 msgstr "{number}. {step} (een persoon keurt deze stap goed)"
@@ -1833,6 +1839,10 @@ msgstr "{who} leest terug."
 #: src/interview/talk.tsx
 msgid "{who}, thinking."
 msgstr "{who} denkt na."
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "{word} · {when}"
+msgstr "{word} · {when}"
 
 #. placeholder {0}: detail.who
 #: src/workflows/canvas/flow-lab.tsx
@@ -9436,6 +9446,10 @@ msgstr "Het doorstaat de controle nog niet: wat je moet oplossen, staat hieronde
 msgid "It doesn't work now. An admin can revoke it and add it again with a new credential."
 msgstr "Hij werkt nu niet. Een beheerder kan hem intrekken en opnieuw toevoegen met nieuwe inloggegevens."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "It gave back"
+msgstr "Wat de stap teruggaf"
+
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "Het is gebeurd"
@@ -9630,6 +9644,10 @@ msgstr "Het wacht sinds {since} op je team, {team}."
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "Het was het account van een oud-lid: verwijder de toegang van Grasp in de beheerinstellingen van {app}."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "It was given"
+msgstr "Wat de stap kreeg"
+
 #: src/settings/ai-providers.tsx
 msgid "It was too busy and asked to wait."
 msgstr "Hij had het te druk en vroeg om te wachten."
@@ -9661,6 +9679,10 @@ msgstr "Item {item}"
 #: src/frame/ui-words.tsx
 msgid "items"
 msgstr "items"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Items"
+msgstr "Items"
 
 #: src/connections/connection-list.tsx
 msgid "Its access ran out, and it can't be reconnected here."
@@ -11850,6 +11872,10 @@ msgstr "Geen resultaten"
 #: src/frame/ui-words.tsx
 msgid "No room left"
 msgstr "Geen ruimte meer"
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "No run"
+msgstr "Geen run"
 
 #: src/settings/event-sources.tsx
 msgid "No run started from it lately."
@@ -15144,6 +15170,14 @@ msgstr "{name} buiten gebruik stellen?"
 msgid "Retried"
 msgstr "Opnieuw geprobeerd"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Retry"
+msgstr "Opnieuw proberen"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Retrying from this step"
+msgstr "Opnieuw vanaf deze stap"
+
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
 #: src/onboarding/setup-frame.tsx
@@ -16733,6 +16767,10 @@ msgstr "Nu overslaan"
 msgid "Skip leads marked lost or not interested."
 msgstr "Sla leads over die als verloren of niet geïnteresseerd zijn gemarkeerd."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Skipped"
+msgstr "Overgeslagen"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "{name} overgeslagen"
@@ -17109,6 +17147,10 @@ msgstr "Start versie {version} namens jou, met de invoer die je opgeeft."
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Starts when"
 msgstr "Start als"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "State"
+msgstr "Status"
 
 #: src/brain/brain.ts
 msgid "Statement"
@@ -17653,6 +17695,10 @@ msgstr "Teams voor {label}"
 #: src/onboarding/interviews-progress.tsx
 msgid "Teams under five people show only whether their lead talked, so nobody can be singled out."
 msgstr "Teams van minder dan vijf mensen laten alleen zien of hun teamleider heeft gepraat, zodat niemand eruit te pikken is."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Technical"
+msgstr "Technisch"
 
 #: src/pages/frame-failure.tsx
 msgid "Technical details"
@@ -18458,6 +18504,10 @@ msgstr "Het verzoek is mislukt."
 msgid "The rest is correct"
 msgstr "De rest klopt"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "The run has not reached this step."
+msgstr "De run heeft deze stap niet bereikt."
+
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "De run is gestart. Hij staat bij de runs van de workflow."
@@ -19017,12 +19067,20 @@ msgid "This payload is no longer kept."
 msgstr "Deze payload wordt niet meer bewaard."
 
 #: src/workflows/canvas/step-panel.tsx
+msgid "This run"
+msgstr "Deze run"
+
+#: src/workflows/canvas/step-panel.tsx
 msgid "This step"
 msgstr "Deze stap"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "This step can't run until someone connects an account."
 msgstr "Deze stap kan pas draaien als iemand een account koppelt."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "This step failed"
+msgstr "Deze stap is mislukt"
 
 #: src/settings/use-team-change.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
@@ -19246,6 +19304,10 @@ msgstr "Er worden te veel bestanden tegelijk overgedragen. Probeer het zo opnieu
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
 msgstr "Te veel pogingen. Wacht een minuut en probeer het dan opnieuw."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Took"
+msgstr "Duurde"
 
 #: src/workflows/run-page.tsx
 msgctxt "how long a workflow run took"
@@ -20444,6 +20506,10 @@ msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden g
 #: src/agents/new-agent.tsx
 msgid "What it always knows"
 msgstr "Wat hij altijd weet"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "What it did, in order"
+msgstr "Wat de stap deed, op volgorde"
 
 #: src/agents/new-agent.tsx
 msgid "What it does"

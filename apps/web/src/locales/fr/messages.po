@@ -626,6 +626,8 @@ msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} réussies · {failed} échouées · 30 jours"
 
 #: src/settings/erasures.tsx
+#: src/workflows/canvas/flow-lab.tsx
+#: src/workflows/canvas/step-panel.tsx
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
 
@@ -1230,6 +1232,10 @@ msgstr "{needs, plural, one {# vous attend} other {# vous attendent}}"
 msgid "{number}. {0}"
 msgstr "{number}. {0}"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "{number}. {app}"
+msgstr "{number}. {app}"
+
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
 msgstr "{number}. {step} (une personne valide cette étape)"
@@ -1833,6 +1839,10 @@ msgstr "{who}, qui relit."
 #: src/interview/talk.tsx
 msgid "{who}, thinking."
 msgstr "{who}, qui réfléchit."
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "{word} · {when}"
+msgstr "{word} · {when}"
 
 #. placeholder {0}: detail.who
 #: src/workflows/canvas/flow-lab.tsx
@@ -9436,6 +9446,10 @@ msgstr "Il ne passe pas encore la vérification : ce qu’il faut corriger est c
 msgid "It doesn't work now. An admin can revoke it and add it again with a new credential."
 msgstr "Elle ne fonctionne pas pour l'instant. Un administrateur peut la révoquer et l'ajouter de nouveau avec un nouvel identifiant."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "It gave back"
+msgstr "Ce qu’elle a rendu"
+
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "C'est arrivé"
@@ -9630,6 +9644,10 @@ msgstr "Il attend votre équipe, {team}, depuis {since}."
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "C’était le compte d’un ancien membre : retirez l’accès de Grasp dans les réglages d’administration de {app}."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "It was given"
+msgstr "Ce qu’elle a reçu"
+
 #: src/settings/ai-providers.tsx
 msgid "It was too busy and asked to wait."
 msgstr "Il était trop occupé et a demandé d’attendre."
@@ -9661,6 +9679,10 @@ msgstr "Élément {item}"
 #: src/frame/ui-words.tsx
 msgid "items"
 msgstr "éléments"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Items"
+msgstr "Éléments"
 
 #: src/connections/connection-list.tsx
 msgid "Its access ran out, and it can't be reconnected here."
@@ -11850,6 +11872,10 @@ msgstr "Aucun résultat"
 #: src/frame/ui-words.tsx
 msgid "No room left"
 msgstr "Plus de place"
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "No run"
+msgstr "Aucune exécution"
 
 #: src/settings/event-sources.tsx
 msgid "No run started from it lately."
@@ -15144,6 +15170,14 @@ msgstr "Retirer {name} ?"
 msgid "Retried"
 msgstr "Réessayé"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Retry"
+msgstr "Réessayer"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Retrying from this step"
+msgstr "Nouvel essai à partir de cette étape"
+
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
 #: src/onboarding/setup-frame.tsx
@@ -16733,6 +16767,10 @@ msgstr "Passer pour l’instant"
 msgid "Skip leads marked lost or not interested."
 msgstr "Ignore les prospects marqués comme perdus ou pas intéressés."
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "Skipped"
+msgstr "Ignorée"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "{name} ignoré"
@@ -17109,6 +17147,10 @@ msgstr "Démarre la version {version} en votre nom, avec l’entrée que vous lu
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Starts when"
 msgstr "Démarre quand"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "State"
+msgstr "État"
 
 #: src/brain/brain.ts
 msgid "Statement"
@@ -17653,6 +17695,10 @@ msgstr "Équipes pour {label}"
 #: src/onboarding/interviews-progress.tsx
 msgid "Teams under five people show only whether their lead talked, so nobody can be singled out."
 msgstr "Les équipes de moins de cinq personnes indiquent seulement si leur responsable a parlé, pour que personne ne puisse être identifié."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Technical"
+msgstr "Technique"
 
 #: src/pages/frame-failure.tsx
 msgid "Technical details"
@@ -18458,6 +18504,10 @@ msgstr "La requête a échoué."
 msgid "The rest is correct"
 msgstr "Le reste est exact"
 
+#: src/workflows/canvas/step-panel.tsx
+msgid "The run has not reached this step."
+msgstr "L’exécution n’a pas atteint cette étape."
+
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "L’exécution a démarré. Elle figure parmi les exécutions du workflow."
@@ -19017,12 +19067,20 @@ msgid "This payload is no longer kept."
 msgstr "Ce contenu n’est plus conservé."
 
 #: src/workflows/canvas/step-panel.tsx
+msgid "This run"
+msgstr "Cette exécution"
+
+#: src/workflows/canvas/step-panel.tsx
 msgid "This step"
 msgstr "Cette étape"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "This step can't run until someone connects an account."
 msgstr "Cette étape ne peut pas s’exécuter tant que personne n’a connecté de compte."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "This step failed"
+msgstr "Cette étape a échoué"
 
 #: src/settings/use-team-change.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
@@ -19246,6 +19304,10 @@ msgstr "Trop de fichiers sont transférés en même temps. Réessayez dans un in
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
 msgstr "Trop d’essais. Attendez une minute, puis réessayez."
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "Took"
+msgstr "Durée"
 
 #: src/workflows/run-page.tsx
 msgctxt "how long a workflow run took"
@@ -20444,6 +20506,10 @@ msgstr "Ce qui est partagé avec cette équipe cesse de l’être avec ses membr
 #: src/agents/new-agent.tsx
 msgid "What it always knows"
 msgstr "Ce qu'il sait toujours"
+
+#: src/workflows/canvas/step-panel.tsx
+msgid "What it did, in order"
+msgstr "Ce qu’elle a fait, dans l’ordre"
 
 #: src/agents/new-agent.tsx
 msgid "What it does"
