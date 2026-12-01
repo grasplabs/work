@@ -10,6 +10,7 @@ import type { Outbound } from "./company-network.ts";
 import {
   expirySkewMs,
   idTokenClaims,
+  OAuthResponseError,
   readCapped,
   valueAt,
 } from "./oauth-client.ts";
@@ -83,7 +84,8 @@ export type LoginAnswer =
    * when the vendor answered the login without one, with any status but
    * a 5xx or a 408 (a 2xx, a 3xx, a 404, a 422, a 429), as some answer a
    * wrong password or lock an account out; not when it judged nothing (a
-   * 5xx, a 408, no answer) or the login wasn't sent.
+   * 5xx, a 408, no answer, a 2xx whose body broke off) or the login
+   * wasn't sent.
    */
   | { refused: false; judged: boolean; retryAfterSeconds?: number };
 
@@ -149,12 +151,39 @@ const cookieOf = (response: Response, name: string): string | undefined => {
   return value;
 };
 
-/** The JSON the answer holds, if it is JSON. */
-const answerJson = async (response: Response): Promise<unknown> => {
+/**
+ * The JSON the answer holds, if it is JSON: one that isn't, or is longer
+ * than `readCapped` takes (a sign-in page), holds none, but the vendor
+ * answered. `undefined` when its body broke off (a dropped connection,
+ * the login's time ran out): no answer.
+ */
+const answerJson = async (
+  response: Response
+): Promise<{ json: unknown } | undefined> => {
+  let text: string;
   try {
-    return JSON.parse(await readCapped(response));
+    text = await readCapped(response);
+  } catch (error) {
+    return error instanceof OAuthResponseError
+      ? { json: undefined }
+      : undefined;
+  }
+  try {
+    return { json: JSON.parse(text) };
   } catch {
-    return undefined;
+    return { json: undefined };
+  }
+};
+
+/**
+ * Drops the answer's body unread: its status is the answer, however its
+ * body ends, so one that broke off already doesn't count.
+ */
+const drop = async (response: Response): Promise<void> => {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Broken off before it was dropped: nothing more to read.
   }
 };
 
@@ -196,21 +225,23 @@ const sessionFrom = async (
 ): Promise<LoginAnswer> => {
   const cookie =
     "cookie" in token ? cookieOf(response, token.cookie) : undefined;
-  let json: unknown = undefined;
+  let read: { json: unknown } | undefined = { json: undefined };
   if ("from" in token || expiresIn !== undefined) {
-    json = await answerJson(response);
+    read = await answerJson(response);
   } else {
-    await response.body?.cancel();
+    await drop(response);
   }
+  const json = read?.json;
   const found = "cookie" in token ? cookie : valueAt(json, token.from);
   const session = typeof found === "string" ? found : "";
   const fits =
     session !== "" &&
     session.length <= maxSessionLength &&
     ("cookie" in token ? cookieSafe.test(session) : headerSafe.test(session));
+  // A body that broke off judged nothing: it may have held a session.
   return fits
     ? { session, expiresAt: expiryOf(json, expiresIn, session, now) }
-    : { refused: false, judged: true };
+    : { refused: false, judged: read !== undefined };
 };
 
 /**
@@ -251,19 +282,26 @@ export const logIn = async (
     return { refused: false, judged: false };
   }
   log.info("login.answered", { provider, status: response.status });
+  let answer: LoginAnswer;
   if (response.ok) {
-    return await sessionFrom(response, signIn, now);
+    answer = await sessionFrom(response, signIn, now);
+  } else {
+    await drop(response);
+    // Only a server that failed (a 5xx) or gave up waiting (a 408) judged
+    // nothing: any other answer may be how this vendor turns a wrong
+    // password away.
+    answer = refusedStatuses.has(response.status)
+      ? { refused: true }
+      : {
+          refused: false,
+          judged: response.status < 500 && response.status !== 408,
+        };
   }
-  await response.body?.cancel();
-  if (refusedStatuses.has(response.status)) {
-    return { refused: true };
-  }
-  // Only a server that failed (a 5xx) or gave up waiting (a 408) judged
-  // nothing: any other answer may be how this vendor turns a wrong
-  // password away.
-  const judged = response.status < 500 && response.status !== 408;
+  // Any answer without a session waits as long as the vendor asked.
   const retryAfterSeconds = retryAfterOf(response);
-  return retryAfterSeconds === undefined
-    ? { refused: false, judged }
-    : { refused: false, judged, retryAfterSeconds };
+  return "refused" in answer &&
+    !answer.refused &&
+    retryAfterSeconds !== undefined
+    ? { ...answer, retryAfterSeconds }
+    : answer;
 };

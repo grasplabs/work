@@ -389,6 +389,34 @@ const timedOut = (): Response => {
   throw new DOMException("The operation timed out", "TimeoutError");
 };
 
+/**
+ * A login answered with `status` whose body breaks off after its first
+ * bytes, as one whose connection drops, or that runs out of time, does;
+ * or (`atOnce`) before connect reads or drops it.
+ */
+const brokenOff =
+  (status: number, { atOnce = false } = {}) =>
+  (): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          if (atOnce) {
+            controller.error(
+              new DOMException("The operation timed out", "TimeoutError")
+            );
+            return;
+          }
+          controller.enqueue(new TextEncoder().encode('{"token":"sess'));
+        },
+        pull: (controller) => {
+          controller.error(
+            new DOMException("The operation timed out", "TimeoutError")
+          );
+        },
+      }),
+      { status, headers: { "content-type": "application/json" } }
+    );
+
 /** A vendor that can't answer for now, maybe saying for how long. */
 const unavailable = (retryAfter?: string) => (): Response =>
   new Response(null, {
@@ -894,6 +922,38 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
+  it("SL6: needs a person to give the fields again when the vendor refuses the login, however its answer's body ends", async () => {
+    const person = someone("admin");
+    const refusedWith = async (status: number, atOnce: boolean) => {
+      vendor.login = undefined;
+      const id = await connect(person);
+      vendor.login = brokenOff(status, { atOnce });
+      await expire(id);
+      return {
+        result: await outcome(call(id, person, "orders.list")),
+        status: await statusOf(id),
+        kept: (await tokenRow(id)) !== undefined,
+      };
+    };
+    const refused = {
+      result: "connect.connection_inactive",
+      status: "needs_reauth",
+      kept: false,
+    };
+
+    expect({
+      badRequest: await refusedWith(400, true),
+      unauthorized: await refusedWith(401, false),
+      unauthorizedAtOnce: await refusedWith(401, true),
+      forbidden: await refusedWith(403, true),
+    }).toStrictEqual({
+      badRequest: refused,
+      unauthorized: refused,
+      unauthorizedAtOnce: refused,
+      forbidden: refused,
+    });
+  });
+
   it("SL6: backs off when the vendor can't answer the login, for as long as it asks, without another login", async () => {
     const person = someone("admin");
     const id = await connect(person);
@@ -985,13 +1045,38 @@ describe("a connector's sign-in with a call", () => {
     const unprocessable = await pauses(answered(422));
     const notFound = await pauses(answered(404));
     const locked = await pauses(answered(429));
+    const lockedBrokenOff = await pauses(brokenOff(429, { atOnce: true }));
     const noSession = await pauses(() => json({ message: "Welcome" }));
+    const page = await pauses(() => new Response("<html>Sign in</html>"));
+    const longPage = await pauses(() => new Response("x".repeat(65 * 1024)));
+    // A vendor's wait only ever makes the pause longer.
+    const asked = await pauses(() =>
+      Response.json({ message: "Later" }, { headers: { "retry-after": "600" } })
+    );
+    const askedLess = await pauses(() =>
+      Response.json({ message: "Later" }, { headers: { "retry-after": "30" } })
+    );
 
-    expect({ unprocessable, notFound, locked, noSession }).toStrictEqual({
+    expect({
+      unprocessable,
+      notFound,
+      locked,
+      lockedBrokenOff,
+      noSession,
+      page,
+      longPage,
+      asked,
+      askedLess,
+    }).toStrictEqual({
       unprocessable: [1, 1, 2, 4],
       notFound: [1, 1, 2, 4],
       locked: [1, 1, 2, 4],
+      lockedBrokenOff: [1, 1, 2, 4],
       noSession: [1, 1, 2, 4],
+      page: [1, 1, 2, 4],
+      longPage: [1, 1, 2, 4],
+      asked: [10, 10, 20, 40],
+      askedLess: [1, 1, 2, 4],
     });
   });
 
@@ -1042,6 +1127,7 @@ describe("a connector's sign-in with a call", () => {
     const expired = await pausedFor(unavailable(), false);
     const afterRefusal = await pausedFor(unavailable(), true);
     const late = await pausedFor(timedOut, false);
+    const brokeOff = await pausedFor(brokenOff(200), false);
     const gaveUp = await pausedFor(answered(408), false);
     const asked = await pausedFor(unavailable("600"), false);
     const askedTooLong = await pausedFor(unavailable("7200"), false);
@@ -1050,7 +1136,15 @@ describe("a connector's sign-in with a call", () => {
     const listed = await outcome(call(id, person, "orders.list"));
 
     expect({
-      minutes: { expired, afterRefusal, late, gaveUp, asked, askedTooLong },
+      minutes: {
+        expired,
+        afterRefusal,
+        late,
+        brokeOff,
+        gaveUp,
+        asked,
+        askedTooLong,
+      },
       listed,
       logins: vendor.logins.length,
     }).toStrictEqual({
@@ -1058,12 +1152,13 @@ describe("a connector's sign-in with a call", () => {
         expired: 1,
         afterRefusal: 1,
         late: 1,
+        brokeOff: 1,
         gaveUp: 1,
         asked: 10,
         askedTooLong: 60,
       },
       listed: "ok",
-      logins: 8,
+      logins: 9,
     });
   });
 
