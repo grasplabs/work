@@ -260,7 +260,6 @@ export const rpcParamNames: ParamNames = {
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],
-    "resolve": ["intent"],
     "status": ["subject"],
   },
   "DirectoryGroupsRpc": {

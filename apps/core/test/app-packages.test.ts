@@ -518,19 +518,27 @@ export const doubled = query({
 
   it("say on a save that a package's tarball isn't the one approved, logged for staff", async () => {
     const name = named("swapped");
-    await publish({
+    const version = {
       name,
       version: "1.0.0",
       manifest: { type: "module", main: "index.js", license: "MIT" },
       files: { "index.js": "export const Bars = () => null;" },
-      integrity: `sha512-${"C".repeat(86)}==`,
-    });
-    const files = pageOnlyFiles(name);
-    const fixture = await appWith(files, "Charts");
+    };
+    await publish(version);
+    // Approved as the registry served it; it serves other bytes after,
+    // before the App's pages first import it.
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
     await approved(fixture, [name]);
+    await publish({
+      ...version,
+      files: { "index.js": "export const Bars = () => 'swapped';" },
+    });
     const logged = vi.spyOn(console, "error");
 
-    const pages = await pagesSaved(fixture.app, files.files);
+    const pages = await pagesSaved(fixture.app, pageOnlyFiles(name).files);
 
     expect({
       status: pages.status,

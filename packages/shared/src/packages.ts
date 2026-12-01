@@ -260,7 +260,11 @@ export const packageLimits = {
    * sources, docs and other builds count only against this.
    */
   unpackedBytes: 256 * 1024 * 1024,
-  /** What a build holds of them, together: their JavaScript and JSON. */
+  /**
+   * What a build holds of them, together: every file's name and entry,
+   * and their JavaScript and JSON, each file deflated as it is unpacked
+   * (about a quarter of its size) and inflated as a build reads it.
+   */
   codeBytes: 40 * 1024 * 1024,
   /**
    * What one entry's build may load, in modules and in bytes of code,
@@ -280,6 +284,9 @@ export const packageLimits = {
   entryModules: 1000,
   entryBytes: 3 * 1024 * 1024,
 } as const;
+
+/** `bytes` as a size a person reads, as the limits are written. */
+export const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
 /**
  * What code imports of its packages: a direct dependency's name, or a
@@ -476,6 +483,8 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(false),
     refusals: z.array(z.string().max(500)).min(1).max(50),
+    /** The limit of `packageLimits` the packages are past, when that is why. */
+    limit: z.enum(["unpackedBytes", "codeBytes"]).optional(),
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;

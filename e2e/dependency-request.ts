@@ -15,18 +15,21 @@ const turnMs = 30_000;
 const pollMs = 250;
 
 /**
- * A chat named `title` whose agent asked for packages
- * (`modelScripts.asksPackages`), once its turn ended: where the request
- * it left waits, as a request is only ever asked for in a turn.
+ * A chat named `title`, App `app`'s own, whose agent asked for the App's
+ * packages (`modelScripts.asksPackages`) as its code does
+ * (`env.build.resolveDependencies`), once its turn ended: where the
+ * request it left waits, as a request is only ever asked for in a turn.
  */
 export const chatAskingForPackages = async (
   api: ReturnType<typeof apiOf>["api"],
-  title: string
+  title: string,
+  app: string
 ): Promise<{ id: string }> => {
   const chat = {
     id: await askInNewChat(api, title, {
       text: modelScripts.asksPackages.opener,
       model: e2eModel,
+      subject: { kind: "app", id: app },
     }),
   };
   const until = Date.now() + turnMs;

@@ -2,13 +2,16 @@ import { appCodeKind, sourceCode } from "@grasp-os/compiler";
 import type { PackageTarget } from "@grasp-os/compiler";
 import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {
+  megabytes,
   packageBuildAnswerSchema,
   packageErrors,
   packageLimits,
+  registryLimits,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -159,22 +162,74 @@ interface Bundled {
  * Each entry of `lock` built into one ES module for `target`, down to
  * what the App's code takes of it (`imports`), from tarballs checked
  * against the lock's integrity, in the package builder's isolate for
- * `subject`.
+ * `subject`. Past a limit of the graph's size, `dependency.too_large`
+ * names one of `asked` (the App's own packages unless said): the one that
+ * brings the package past it, or the largest. With no imports it only
+ * fetches and unpacks the graph, under the same limits.
  */
 const bundle = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   lock: GraspLock,
   target: PackageTarget,
-  imports: PackageImports
+  imports: PackageImports,
+  asked: readonly string[] = Object.keys(lock.direct)
 ): Promise<Bundled> => {
   const locked = Object.values(lock.packages);
   const tarballs: PackageTarball[] = [];
   let archived = 0;
+  // What each package asked for brings, and the bytes of its tarballs so far.
+  const brings = asked.toSorted().map((asking) => {
+    const keys = new Set<string>();
+    const visit = (name: string, version: string | undefined) => {
+      const key = `${name}@${version}`;
+      if (version !== undefined && !keys.has(key)) {
+        keys.add(key);
+        for (const [next, at] of Object.entries(
+          lock.packages[key]?.dependencies ?? {}
+        )) {
+          visit(next, at);
+        }
+      }
+    };
+    visit(asking, lock.direct[asking]);
+    return { name: asking, keys, bytes: 0 };
+  });
+  // One plain sentence about one package: the one that is too large, or,
+  // past a limit of the whole set, the one that tips it over.
+  const tooLarge = (limit: string, fact: string, key?: string) => {
+    const one = brings.find(({ keys }) => key !== undefined && keys.has(key));
+    const [largest] = brings.toSorted((a, b) => b.bytes - a.bytes);
+    // Never empty: what is checked or built asks for a package.
+    const name = (one ?? largest)?.name ?? "";
+    const alone = one !== undefined || Object.keys(lock.direct).length === 1;
+    return Object.assign(
+      dependencyErrors.create("dependency.too_large", {
+        package: name,
+        limit,
+        fact,
+      }),
+      {
+        message: `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} Choose a smaller package, or one that does less.`,
+      }
+    );
+  };
   for (const { name, version, integrity } of locked) {
-    // One at a time: connect reads each whole.
-    // oxlint-disable-next-line no-await-in-loop
-    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    const key = `${name}@${version}`;
+    let tarball: Uint8Array;
+    try {
+      // One at a time: connect reads each whole.
+      // oxlint-disable-next-line no-await-in-loop
+      tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    } catch (error) {
+      throw packageErrors.codeOf(error) === "package.too_large"
+        ? tooLarge(
+            "tarball",
+            `The download of ${key} is more than ${megabytes(registryLimits.archiveBytes)}, the limit for one package.`,
+            key
+          )
+        : error;
+    }
     // oxlint-disable-next-line no-await-in-loop
     if ((await sha512Integrity(tarball)) !== integrity) {
       throw packageErrors.create("package.integrity_mismatch", {
@@ -182,10 +237,14 @@ const bundle = async (
       });
     }
     archived += tarball.byteLength;
+    for (const each of brings) {
+      each.bytes += each.keys.has(key) ? tarball.byteLength : 0;
+    }
     if (archived > packageLimits.archiveBytes) {
-      throw packageErrors.create("package.quota", {
-        limit: packageLimits.archiveBytes,
-      });
+      throw tooLarge(
+        "tarballs",
+        `Together the packages are more than ${megabytes(packageLimits.archiveBytes)} to download, the limit.`
+      );
     }
     tarballs.push({ key: `${name}@${version}`, tarball });
   }
@@ -206,11 +265,10 @@ const bundle = async (
     // A stop the packages reach whatever the load is theirs; one the load
     // can cause is the sandbox's, to try again.
     if (error.own) {
-      throw packageErrors.create("package.refused", {
-        refusals: [
-          "Building these packages took more memory or time than a build has: they are too large to build.",
-        ],
-      });
+      throw tooLarge(
+        "build",
+        "The package builder stopped on them: they took more memory or time than it has."
+      );
     }
     throw new SandboxUnavailableError(
       `The package builder was stopped before it finished: ${error.message}`,
@@ -222,9 +280,10 @@ const bundle = async (
     throw new Error("The package builder answered in another shape.");
   }
   if (!built.data.ok) {
-    throw packageErrors.create("package.refused", {
-      refusals: built.data.refusals,
-    });
+    const { refusals, limit } = built.data;
+    throw limit === undefined
+      ? packageErrors.create("package.refused", { refusals })
+      : tooLarge(limit, refusals.join(" "));
   }
   const { modules, refused, commonJs } = built.data;
   if (
@@ -236,6 +295,49 @@ const bundle = async (
     throw new Error("The package builder left out an entry.");
   }
   return { modules, refused, commonJs };
+};
+
+/** Most checks one isolate runs at once (`checkPackages`). */
+const maxChecks = 2;
+
+/** Checks running in this isolate now. */
+let checking = 0;
+
+/**
+ * Checks, as `subject`'s packages are asked for (`asked`, by name), that
+ * `lock` can be built at all, by its build's own check: every tarball
+ * fetched against its integrity and within the size limits, then unpacked
+ * by the package builder within the size of what it unpacks and holds
+ * (`bundle`, with no imports). Past a limit it is `dependency.too_large`,
+ * naming the asked package to change; a builder that couldn't be reached
+ * is `dependency.unchecked`, to try again. What it can't know is decided
+ * at build, and refused there the same way: what each entry the App
+ * imports loads, and the bundler's memory.
+ */
+export const checkPackages = async (
+  env: PackageBuildEnv,
+  subject: DependencySubject,
+  lock: GraspLock,
+  asked: readonly string[]
+): Promise<void> => {
+  // Each check holds a graph's tarballs, up to `archiveBytes`, here and on
+  // their way to the builder: a few at once in one isolate would pass its
+  // memory, so one past `maxChecks` is told to try again.
+  if (checking >= maxChecks) {
+    throw dependencyErrors.create("dependency.unchecked");
+  }
+  checking += 1;
+  try {
+    // Without a sandbox to build in, as a build would be: unavailable.
+    sessionHost(env);
+    await bundle(env, subject, lock, "browser", {}, asked);
+  } catch (error) {
+    throw error instanceof SandboxUnavailableError
+      ? dependencyErrors.create("dependency.unchecked")
+      : error;
+  } finally {
+    checking -= 1;
+  }
 };
 
 /** A cached build's text, read back as it was written. */

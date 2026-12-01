@@ -1,18 +1,20 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
 import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { addMember, removeMember } from "../src/app-members.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { buildPackages } from "../src/packages/build.ts";
+import { buildPackages, checkPackages } from "../src/packages/build.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -33,14 +35,15 @@ import {
   failure,
   manifestEntry,
   named,
+  noise,
   osvAnswers,
   plain,
   publish,
-  refusalsOf,
   reportToOsv,
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import type { Entries } from "./npm.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
@@ -130,6 +133,10 @@ const approvedOf = async (by: Acting, app: string) => {
   const { approved } = await dependencyStatus(env, by, { app });
   return approved?.id ?? null;
 };
+
+/** Text that gzips to about `megabytes`: random base64, which gzip takes to three quarters. */
+const gzipped = (megabytes: number): string =>
+  noise(Math.ceil((megabytes * 1024 * 1024) / 0.75));
 
 /** A package `name` that was published three days ago and more. */
 const published = async (base = "dates"): Promise<string> => {
@@ -916,25 +923,16 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses a tarball that isn't the one the lock's integrity names", async () => {
+  it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
     const name = named("swapped");
     await publish({
       ...plain(name, "1.0.0"),
       integrity: `sha512-${"C".repeat(86)}==`,
     });
-    const { builder, app, request } = await approvedPackage(name);
+    const { builder, app } = await appOfBuilder();
 
     await expect(
-      outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      )
+      outcome(asked(builder, app, { [name]: "^1.0.0" }))
     ).resolves.toBe("package.integrity_mismatch");
   });
 
@@ -1228,13 +1226,93 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses an archive bomb, unpacking it only as far as a graph may", async () => {
-    const name = named("bomb");
+  it("names the package asked for when the App's packages together are too large, though another approved before brings the larger part, as a third check at once is told to try again", async () => {
+    const [holder, left, right] = [
+      named("holder"),
+      named("left"),
+      named("right"),
+    ];
+    // Each within one package's limit, the two past the graph's: the
+    // larger one brought by a package approved before.
     await publish({
-      name,
+      ...plain(left),
+      files: { "index.js": "export {};", "data.txt": gzipped(14) },
+    });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [left]: "^1.0.0" } })
+    );
+    await publish({
+      ...plain(right),
+      files: { "index.js": "export {};", "data.txt": gzipped(11) },
+    });
+    const { builder, app } = await appOfBuilder();
+    const approved = await asked(builder, app, { [holder]: "^1.0.0" });
+    await decided(builder, approved);
+    let refused: unknown;
+    try {
+      await asked(builder, app, { [right]: "^1.0.0" });
+    } catch (error) {
+      refused = error;
+    }
+    // Each check counts itself before it awaits anything: two run, a
+    // third at once is turned away.
+    const checks = await Promise.allSettled(
+      [1, 2, 3].map(async () => {
+        await checkPackages(env, { type: "app", id: app }, approved.lock, [
+          holder,
+        ]);
+      })
+    );
+
+    expect({
+      code: dependencyErrors.codeOf(refused),
+      details: z
+        .object({ details: z.object({ package: z.string() }) })
+        .safeParse(refused).data?.details.package,
+      said: refused instanceof Error ? refused.message : "",
+      checks: checks.map((check) =>
+        check.status === "fulfilled"
+          ? "checked"
+          : dependencyErrors.codeOf(check.reason)
+      ),
+    }).toStrictEqual({
+      code: "dependency.too_large",
+      details: right,
+      said: `${right} can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.`,
+      checks: ["checked", "checked", "dependency.unchecked"],
+    });
+  });
+
+  it("refuses packages too large to build as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past the graph's, an archive bomb, and code past what a build holds", async () => {
+    const [bringer, huge, left, right, bomb, copies] = [
+      named("bringer"),
+      named("huge"),
+      named("left"),
+      named("right"),
+      named("bomb"),
+      named("copies"),
+    ];
+    await publish({
+      ...plain(huge),
+      files: { "index.js": "export {};", "data.txt": gzipped(16.5) },
+    });
+    await publish(
+      plain(bringer, "1.0.0", { dependencies: { [huge]: "^1.0.0" } })
+    );
+    // Each within one package's limit, the two past the graph's.
+    await publish({
+      ...plain(left),
+      files: { "index.js": "export {};", "data.txt": gzipped(14) },
+    });
+    await publish({
+      ...plain(right),
+      files: { "index.js": "export {};", "data.txt": gzipped(11) },
+    });
+    await publish({
+      name: bomb,
       version: "1.0.0",
       entries: [
-        manifestEntry(name, { type: "module", main: "index.js" }),
+        manifestEntry(bomb, { type: "module", main: "index.js" }),
         { path: "package/index.js", content: "export const answer = 42;" },
         // Zeros gzip shrinks a thousandfold, in a file no build reads.
         {
@@ -1243,68 +1321,187 @@ describe("building approved packages", () => {
         },
       ],
     });
-    const { builder, app, request } = await approvedPackage(name);
+    // One module of random text, four thousand times: gzip finds each
+    // copy in the one before, deflating each on its own can't.
+    const module = `export default ${JSON.stringify(noise(14_900))};`;
+    await publish({
+      ...plain(copies),
+      files: Object.fromEntries(
+        Array.from({ length: 4000 }, (_, at) => [`m${at}.js`, module])
+      ),
+    });
+    const { builder, app } = await appOfBuilder();
+    /** Why asking for `dependencies` is refused, and whether its details say `fact`. */
+    const refused = async (
+      dependencies: Record<string, string>,
+      fact: string
+    ) => {
+      const { code, details } = await failure(
+        asked(builder, app, dependencies)
+      );
+      const { fact: said, ...rest } = details;
+      return { code, ...rest, fact: String(said).includes(fact) };
+    };
 
-    await expect(
-      refusalsOf(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      )
-    ).resolves.toStrictEqual([expect.stringContaining("unpack to more than")]);
+    expect({
+      tarball: await refused(
+        { [bringer]: "^1.0.0" },
+        `The download of ${huge}@1.0.0 is more than 16 MB`
+      ),
+      tarballs: await refused(
+        { [left]: "^1.0.0", [right]: "^1.0.0" },
+        "more than 24 MB"
+      ),
+      unpacked: await refused({ [bomb]: "^1.0.0" }, "more than 256 MB"),
+      held: await refused({ [copies]: "^1.0.0" }, "more than 40 MB to hold"),
+      said: await asked(builder, app, { [bomb]: "^1.0.0" }).then(
+        () => "asked",
+        (error: unknown) => (error instanceof Error ? error.message : "")
+      ),
+      pending: await pendingOf(builder, app),
+    }).toStrictEqual({
+      tarball: {
+        code: "dependency.too_large",
+        package: bringer,
+        limit: "tarball",
+        fact: true,
+      },
+      tarballs: {
+        code: "dependency.too_large",
+        package: left,
+        limit: "tarballs",
+        fact: true,
+      },
+      unpacked: {
+        code: "dependency.too_large",
+        package: bomb,
+        limit: "unpackedBytes",
+        fact: true,
+      },
+      held: {
+        code: "dependency.too_large",
+        package: copies,
+        limit: "codeBytes",
+        fact: true,
+      },
+      said: `${bomb} is too large to use in an App. Choose a smaller package, or one that does less.`,
+      pending: null,
+    });
   });
 
-  it("builds a package large only for its source maps, TypeScript and docs, and refuses one with more code than a build holds", async () => {
+  it("builds a package large only for its source maps, TypeScript, docs and a code file past what a build loads, which it never holds, and refuses an entry that imports that file", async () => {
     const megabyte = 1024 * 1024;
-    const [mapped, coded] = [named("mapped"), named("coded")];
+    const name = named("mapped");
     await publish({
-      name: mapped,
+      name,
       version: "1.0.0",
       entries: [
-        manifestEntry(mapped, { type: "module", main: "index.js" }),
+        manifestEntry(name, {
+          type: "module",
+          exports: { ".": "./index.js", "./all": "./dist/everything.js" },
+        }),
         { path: "package/index.js", content: "export const answer = 42;" },
         { path: "package/index.js.map", zeros: 30 * megabyte },
         { path: "package/src/index.ts", zeros: 8 * megabyte },
         { path: "package/README.md", zeros: 4 * megabyte },
+        // Read past and never held: no build can load a file this large.
+        { path: "package/dist/everything.js", zeros: 200 * megabyte },
       ],
     });
-    await publish({
-      name: coded,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(coded, { type: "module", main: "index.js" }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        {
-          path: "package/dist/everything.js",
-          zeros: packageLimits.codeBytes + megabyte,
-        },
-      ],
-    });
-    const built = async (name: string) => {
-      const { builder, app, request } = await approvedPackage(name);
-      return await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "worker",
-        whole
-      );
-    };
+    const { builder, app, request } = await approvedPackage(name, [
+      name,
+      `${name}/all`,
+    ]);
 
-    const { modules } = await built(mapped);
+    const { modules, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      whole
+    );
 
     expect({
-      built: modules[mapped]?.includes("42"),
-      refused: await refusalsOf(built(coded)),
+      built: modules[name]?.includes("42"),
+      refused: refused[`${name}/all`],
     }).toStrictEqual({
       built: true,
-      refused: [expect.stringContaining("of JavaScript and JSON")],
+      refused: [expect.stringContaining("more than 1000 modules or 3 MB")],
+    });
+  });
+
+  it("builds a package whose package.json is larger than a module a build loads: it is read as metadata, never loaded", async () => {
+    const name = named("described");
+    await publish({
+      name,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(name, {
+          type: "module",
+          main: "index.js",
+          description: "x".repeat(packageLimits.entryBytes + 1024),
+        }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+      ],
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      whole
+    );
+
+    expect(modules[name]?.includes("42")).toBeTruthy();
+  });
+
+  it("counts what holding each file costs, its name and bytes aside: room for 500 empty modules, not for 1,000", async () => {
+    // Names that fill what a build holds but for 200,000 bytes, each file
+    // also costing what holding it takes (340 bytes), then empty modules.
+    const fileBytes = 340;
+    const filled = (name: string, modules: number) => {
+      const entries: Entries = [
+        manifestEntry(name, { type: "module", main: "m0.js" }),
+      ];
+      let left =
+        packageLimits.codeBytes - 200_000 - ("package.json".length + fileBytes);
+      for (let at = 0; left > 0; at += 1) {
+        const length = Math.min(left - fileBytes, 8_000_000);
+        entries.push(
+          {
+            path: "package/PaxHeader",
+            type: "x",
+            pax: { path: `package/${String(at).padEnd(length - 3, "n")}.md` },
+          },
+          { path: "package/name.md", content: "" }
+        );
+        left -= length + fileBytes;
+      }
+      for (let at = 0; at < modules; at += 1) {
+        entries.push({ path: `package/m${at}.js`, content: "" });
+      }
+      return { name, version: "1.0.0", entries };
+    };
+    const [room, past] = [named("room"), named("past")];
+    await publish(filled(room, 500));
+    await publish(filled(past, 1000));
+    const { builder, app } = await appOfBuilder();
+
+    const fits = await asked(builder, app, { [room]: "^1.0.0" });
+    const { code, details } = await failure(
+      asked(builder, app, { [past]: "^1.0.0" })
+    );
+
+    expect({
+      fits: fits.status,
+      past: { code, limit: details.limit },
+    }).toStrictEqual({
+      fits: "pending",
+      past: { code: "dependency.too_large", limit: "codeBytes" },
     });
   });
 
@@ -1366,43 +1563,6 @@ describe("building approved packages", () => {
     expect(modules[name]?.includes("found itself")).toBeTruthy();
   });
 
-  it("counts the names of a package's files against what a build holds", async () => {
-    const name = named("named");
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, { type: "module", main: "index.js" }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        // Code just under the limit, and names past it.
-        {
-          path: "package/dist/everything.js",
-          zeros: packageLimits.codeBytes - 100 * 1024,
-        },
-        ...Array.from({ length: 2000 }, (_, at) => ({
-          path: `package/docs/${"x".repeat(70)}-${at}.md`,
-          content: "",
-        })),
-      ],
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    await expect(
-      refusalsOf(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      )
-    ).resolves.toStrictEqual([
-      expect.stringContaining("of JavaScript and JSON"),
-    ]);
-  });
-
   it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
     const name = named("modes");
     await publish({
@@ -1426,7 +1586,7 @@ describe("building approved packages", () => {
     expect(modules[name]?.includes("process")).toBeFalsy();
   });
 
-  it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off", async () => {
+  it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off, or that the packages couldn't be checked when it cut off their check", async () => {
     const name = await published();
     const { builder, app, request } = await approvedPackage(name);
     const build = async (stop: Parameters<typeof sandboxStopping>[0]) =>
@@ -1439,13 +1599,30 @@ describe("building approved packages", () => {
         whole
       );
 
+    const checkCrashed = await outcome(
+      resolveDependencies(
+        { ...env, SANDBOX_HOST: sandboxStopping({ verdict: "crashed" }).host },
+        builder,
+        {
+          app,
+          purpose: "Double the quarter's total.",
+          dependencies: [{ name: await published(), range: "^1.0.0" }],
+        }
+      )
+    );
+
     expect({
       memory: await outcome(build({ verdict: "memory" })),
       crashed: await build({ verdict: "crashed" }).then(
         () => "built",
         (error: unknown) => error instanceof SandboxUnavailableError
       ),
-    }).toStrictEqual({ memory: "package.refused", crashed: true });
+      checkCrashed,
+    }).toStrictEqual({
+      memory: "dependency.too_large",
+      crashed: true,
+      checkCrashed: "dependency.unchecked",
+    });
   });
 });
 

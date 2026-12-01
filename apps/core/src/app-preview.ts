@@ -580,9 +580,10 @@ export class AppPreview extends DurableObject<Env> {
    * build. Its verdict is kept unless it couldn't reach one; its frame,
    * once it passed (or shows the App's version, which is live whatever
    * it finds). A refused change leaves the last good build standing,
-   * "fixing"; with none of this toolchain, the version the draft is over
-   * stands in (`fallback`), as it does for a draft whose changes leave it
-   * no page.
+   * "fixing", whichever release built it: the verdict is this release's
+   * alone, and a build of another is never handed out as the draft's now
+   * (`#builtFor`). With none staged, the version the draft is over stands
+   * in (`fallback`), as it does for a draft whose changes leave it no page.
    */
   async #prepareNow(): Promise<Prepared | undefined> {
     if (this.#results.discarded) {
@@ -598,7 +599,9 @@ export class AppPreview extends DurableObject<Env> {
     // Read as the pass begins: a change of what decides the build while
     // it looks at its frame below makes the pass answer nobody (`drop`).
     const verdict = this.#gate.verdict(revision, approval, base);
-    // The last build that passed, still staged: what stands in for the draft.
+    // The build kept, still staged, of whichever release: the draft's last
+    // that passed, or the App's version built for it (its own pages, or in
+    // place of the draft's, `fallback`). What stands in for the draft.
     const kept = await this.#kept();
     if (
       verdict !== undefined &&
@@ -612,13 +615,11 @@ export class AppPreview extends DurableObject<Env> {
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
     const generation = this.#results.begin();
-    // A refused change whose last good build still stands, as a restart
-    // found it: "fixing" again, built nothing.
-    if (
-      verdict?.outcome === "refused" &&
-      changesAnything(draft) &&
-      kept?.toolchain === sealedBy
-    ) {
+    // A refused draft whose last good build still stands, as a restart
+    // found it: "fixing" again, built nothing. A draft that changes
+    // nothing too: a refused version whose pages compiled kept its own
+    // frame (`#gateNow`), found built above.
+    if (verdict?.outcome === "refused" && kept !== undefined) {
       this.#results.fail(revision, refusalOf(verdict.builds), true, generation);
       return undefined;
     }
@@ -633,7 +634,7 @@ export class AppPreview extends DurableObject<Env> {
       answer = await withStages(
         line,
         async () =>
-          await this.#gateNow(draft, base, kept?.toolchain === sealedBy, {
+          await this.#gateNow(draft, base, kept !== undefined, {
             approval,
             generation,
             line,
@@ -680,8 +681,8 @@ export class AppPreview extends DurableObject<Env> {
    * (preview-results.ts) against the approvals `approval`: what it
    * answers of the draft's revision. Its verdict is kept only when every
    * build in it reached a conclusion (app-gate.ts `concluded`).
-   * `keepsLast`: a build of the draft that passed, by this toolchain,
-   * stands in while it is refused.
+   * `keepsLast`: a build of the draft that passed, still staged, stands
+   * in while it is refused.
    */
   async #gateNow(
     draft: DraftState,
@@ -742,8 +743,8 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * What stands for `draft`, over `base`, whose changes leave it no page
-   * or whose gate refused it (`run`): its last good build, when one of
-   * this toolchain stands (`keepsLast`), or else the version it is over,
+   * or whose gate refused it (`run`): its last good build, when one
+   * stands (`keepsLast`), or else the version it is over,
    * built in its place (`fallback`); the refusal noted for its frames.
    * The version is built for its frame alone, as a version opened
    * read-only is (`previewBuild`): it is no verdict, so it is never gated,

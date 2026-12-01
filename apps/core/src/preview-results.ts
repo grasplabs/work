@@ -20,11 +20,15 @@ import { sealedBy } from "./draft-seals.ts";
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that passed
-// the gate: it stands in while a newer change builds, or is refused (the
-// gate's verdict is kept beside it, app-gate.ts). It names the
-// package graphs it bundles, which are checked still approved every time
-// it is handed out (app-preview.ts), as its frame's document checks them:
-// a revocation the object never heard of hands out nothing of it either.
+// the gate, or the App's version built for its frames: it stands in while a newer change builds, or is refused (the
+// gate's verdict is kept beside it, app-gate.ts), whichever release built
+// it, while its frame is staged. So a release whose gate refuses the draft
+// as it was leaves its last good build running, as a change of the
+// draft's that is refused does; only the verdict is the release's own.
+// It names the package graphs it bundles, which are checked still approved
+// every time it is handed out (app-preview.ts), as its frame's document
+// checks them: a revocation the object never heard of hands out nothing of
+// it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
 export const previewResultFormat = 3;
@@ -134,10 +138,8 @@ export class PreviewResults<Said> {
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
-   * `generation` (`keep`). Its own failure, by the toolchain now, leaves a
-   * build of another toolchain standing for nothing: that one is shown
-   * only while the draft builds again for this one, never in place of a
-   * draft that doesn't, so it goes.
+   * `generation` (`keep`). The build kept, of whichever toolchain, stands
+   * in for it.
    */
   fail(
     revision: number,
@@ -147,9 +149,6 @@ export class PreviewResults<Said> {
   ): void {
     if (generation !== this.#generation) {
       return;
-    }
-    if (own && this.kept()?.toolchain !== sealedBy) {
-      this.#storage.delete(resultKey);
     }
     this.#failed = {
       revision,
