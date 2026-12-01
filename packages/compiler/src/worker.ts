@@ -605,16 +605,16 @@ const buildCss = async (
  * else of the kit, however a file names it (type-check.ts); a page's own
  * import of the server module is refused at its compile (imports.ts).
  */
-const pagesTarget = pageTarget(
-  new Set([
-    ...kit.imports,
-    "lucide-react",
-    "react/jsx-runtime",
-    // The server code the references' types read imports these: types
-    // alone in a page, whose own imports of them its compile refuses.
-    ...serverSdkImports,
-  ])
-);
+const pagesAllowed: ReadonlySet<string> = new Set([
+  ...kit.imports,
+  "lucide-react",
+  "react/jsx-runtime",
+  // The server code the references' types read imports these: types
+  // alone in a page, whose own imports of them its compile refuses.
+  ...serverSdkImports,
+]);
+
+const pagesTarget = pageTarget(pagesAllowed);
 
 /** `record`'s own entry for `key`, never one it inherits. */
 const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
@@ -786,6 +786,7 @@ const pagesCheck = (
     {
       paths: pagesTarget.options.paths,
       unreported: Object.keys(app).filter((path) => isTypeOnlyFile(path)),
+      allowed: pagesAllowed,
     },
     partCharacters
   ).map(({ files, unreported, part }) =>

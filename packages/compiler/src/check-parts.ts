@@ -1,62 +1,45 @@
 /**
- * An App's pages check, in parts: every App's check goes through here,
- * and an App whose check reads at most `partCharacters` is one part, its
- * whole check. A larger one is checked a group of pages at a time, each in a check of its own (core runs each, and keeps
- * each by its own files, so an edit checks again only the parts whose
- * files it changed), so what one check reads follows its part, not the
- * App's size.
+ * Every App's pages check, in parts: a part is a group of pages, what they
+ * import (types too, as TypeScript resolves them) and the App's globals,
+ * so what one check reads follows its part, not the App's size. An App
+ * whose check reads at most `partCharacters` is one part.
  *
- * A part is what TypeScript would read for its pages, as a project
- * reference bounds what one compilation reads: its pages, everything they
- * import (types too, by TypeScript's resolution), and the App's globals
- * (its scripts and every file that declares a module or a global, the
- * route tree among them), which every part needs to type its files as
- * the whole check does. The one file every part shares that would pull
- * in the rest of the App is the route tree: it imports every page for its
- * `Route`, the type `Register` gives every link, `useSearch` and loader.
- * So in a part, a page of another part is its route's declaration alone
- * (`routeStub`): the page's own text without its components and what
- * only they use, so its `Route` is the same type, read from the same
- * code, and its own diagnostics are left to its own part (`unreported`).
- * The files no part's pages reach are checked in parts of their own, by
- * folder, and the App's own declaration files in one of theirs, the one
+ * The route tree, a global, imports every page for its `Route`, which
+ * types every link, `useSearch` and loader: in a part, another part's page
+ * is its route alone (`routeStub`), the same type from the same code, its
+ * diagnostics left to its own part. Files no page reaches are checked by
+ * folder, and the App's declaration files in a part of their own, the one
  * check that checks declaration files (type-check.ts `isAppDeclaration`).
- *
- * Every file of the whole check is checked in a part that reads what
- * the whole check reads for it, so the parts find what the whole check
- * finds, once each where they overlap (checked-build.ts `withTypeCheck`).
+ * Every file is checked where it reads what the whole App's check would,
+ * so the parts find what that check finds (checked-build.ts
+ * `withTypeCheck` keeps each finding once).
  */
-import { isRelative, resolveTypeFile } from "./imports.ts";
+import { isRelative } from "./app-code.ts";
+import { resolveTypeFile } from "./imports.ts";
 import { pagesFolder, routeTreePath } from "./inputs.ts";
-import { oxc } from "./oxc.ts";
 import { child, children, parsed, walk } from "./syntax.ts";
 import type { Node } from "./syntax.ts";
 import { isAppDeclaration } from "./type-check.ts";
 
 /**
- * The most a part reads of the App's files, in characters, its pages'
- * imports, the globals and the route tree included: an App whose whole
- * check reads no more is one part. Measured in December 2026 in local
- * workerd with tsrs-wasm/'s module, whose ceiling is 94.4 MB
- * (`checkMemoryCeiling`), on synthetic Apps of 2,000 files and 3 M
- * characters, with the generated data model and functions at the
- * platform's maximum: at this bound the largest part took 72.9 MB of
- * WebAssembly memory, 76.0 MB with a type-heavy data model (whose
- * generated declarations alone are 550,000 characters that every page
- * reads); at 1.4 M, 77.7 and 81.3 MB. An App at today's limits (200
- * files, 1,000,000 characters of its own, 1,040,000 with what the host
- * generates) stays one check (52.6 MB, 0.3 s): at 1,000,000 it was two,
- * the larger 52.4 MB, in twice the time, as each part reads the kit's
- * types again.
+ * The most a part reads of the App's files, in characters. Measured in
+ * December 2026 in local workerd (ceiling 94.4 MB, `checkMemoryCeiling`)
+ * on Apps of 2,000 files and 3 M characters: the largest part took
+ * 72.9 MB, 76.0 MB with a type-heavy data model; at 1.4 M, 77.7 and
+ * 81.3 MB. An App at today's limits (1.04 M with what the host generates)
+ * stays one part: at 1 M it split in two, for no less memory, in twice
+ * the time, as each part reads the kit's types again.
  */
 export const partCharacters = 1_200_000;
 
-/** One check of an App's pages: its files, those read for their types alone, and the files it is the part for. */
+/** The host's file in every part that imports every kit module the App imports (`checkParts`). */
+const kitImportsPath = ".grasp/kit-imports.ts";
+
+/** One check of an App's pages: its files, those read for their types alone, and the files it is the check of. */
 export interface CheckPart {
   readonly files: Readonly<Record<string, string>>;
   readonly unreported: readonly string[];
-  /** The pages (or other files) it is the check of; absent for the App's whole check. */
-  readonly part?: readonly string[];
+  readonly part: readonly string[];
 }
 
 /** What a file names that TypeScript reads, and whether it is a global (`scanned`). */
@@ -70,6 +53,13 @@ interface Scan {
 /** A triple-slash directive naming a file. */
 const referencePath =
   /^[ \t]*\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*["'](?<path>[^"']+)["']/gmu;
+
+/**
+ * A triple-slash directive that adds to every file's types, wherever it is
+ * written: a lib, a package's types, or no default lib.
+ */
+const referenceGlobal =
+  /^[ \t]*\/\/\/[ \t]*<reference[ \t]+(?:lib|types|no-default-lib)[ \t]*=/mu;
 
 /** Where a file may hold an `import()` or an `import("…")` type. */
 const importCall = /\bimport\s*\(/u;
@@ -101,9 +91,9 @@ const isAmbient = (statement: Node): boolean => {
 
 /**
  * What `source` names that TypeScript reads, and whether it is a global.
- * Read from its syntax; a file that doesn't parse is a global, with the
- * modules oxc found before the break (its compile says why, and its own
- * diagnostics are dropped, diagnostic.ts `together`).
+ * A file that doesn't parse is a global naming nothing but its
+ * triple-slash paths: its compile fails the build, and diagnostic.ts
+ * `together` drops its own diagnostics.
  */
 const scanned = (path: string, source: string): Scan => {
   const references = [...source.matchAll(referencePath)].flatMap(
@@ -117,26 +107,15 @@ const scanned = (path: string, source: string): Scan => {
   );
   const tree = parsed(path, source);
   if (tree === undefined) {
-    const { sites } = oxc().transform(path, source, {
-      react: false,
-      optOuts: false,
-      refresh: null,
-      minify: true,
-      sourceMap: false,
-    });
-    return {
-      global: true,
-      specifiers: [
-        ...references,
-        ...sites.flatMap(({ specifier }) => specifier ?? []),
-      ],
-    };
+    return { global: true, specifiers: references };
   }
   const specifiers = [...references];
   let module = false;
-  let ambient = false;
+  let ambient = referenceGlobal.test(source);
   for (const statement of children(tree.program, "body")) {
     module ||= moduleStatements.has(statement.type);
+    // `export as namespace X`: the module is the global `X` too.
+    ambient ||= statement.type === "TSNamespaceExportDeclaration";
     const named = literalText(child(statement, "source"));
     if (named !== undefined) {
       specifiers.push(named);
@@ -181,28 +160,36 @@ const componentOptions = new Set([
   "notFoundComponent",
 ]);
 
-/** The names a binding pattern declares. */
-const bindingNames = (pattern: Node | undefined): string[] => {
+/** Every name of `names`, or undefined when one of them isn't known. */
+const allNames = (names: (string[] | undefined)[]): string[] | undefined =>
+  names.some((each) => each === undefined)
+    ? undefined
+    : names.flatMap((each) => each ?? []);
+
+/** The names a binding pattern declares; undefined for a pattern not known here. */
+const bindingNames = (pattern: Node | undefined): string[] | undefined => {
   if (pattern === undefined) {
-    return [];
+    return undefined;
   }
   switch (pattern.type) {
     case "Identifier": {
-      return typeof pattern.name === "string" ? [pattern.name] : [];
+      return typeof pattern.name === "string" ? [pattern.name] : undefined;
     }
     case "ObjectPattern": {
-      return children(pattern, "properties").flatMap((property) =>
-        bindingNames(
-          child(
-            property,
-            property.type === "RestElement" ? "argument" : "value"
+      return allNames(
+        children(pattern, "properties").map((property) =>
+          bindingNames(
+            child(
+              property,
+              property.type === "RestElement" ? "argument" : "value"
+            )
           )
         )
       );
     }
     case "ArrayPattern": {
-      return children(pattern, "elements").flatMap((element) =>
-        bindingNames(element)
+      return allNames(
+        children(pattern, "elements").map((element) => bindingNames(element))
       );
     }
     case "RestElement": {
@@ -212,32 +199,85 @@ const bindingNames = (pattern: Node | undefined): string[] => {
       return bindingNames(child(pattern, "left"));
     }
     default: {
-      return [];
+      return undefined;
     }
   }
 };
 
-/** The names a top-level statement declares, exported or not. */
-const declaredNames = (statement: Node): string[] => {
-  const inner =
-    statement.type === "ExportNamedDeclaration" ||
-    statement.type === "ExportDefaultDeclaration"
-      ? child(statement, "declaration")
-      : statement;
-  if (inner === undefined) {
+/** A namespace's own name: `A` of `namespace A.B`. */
+const namespaceName = (id: Node | undefined): string[] | undefined => {
+  let named = id;
+  while (named?.type === "TSQualifiedName") {
+    named = child(named, "left");
+  }
+  return bindingNames(named);
+};
+
+/** The declarations that declare a name by their `id`. */
+const namedByTheirId = new Set([
+  "FunctionDeclaration",
+  "TSDeclareFunction",
+  "ClassDeclaration",
+  "TSTypeAliasDeclaration",
+  "TSInterfaceDeclaration",
+  "TSEnumDeclaration",
+  "TSImportEqualsDeclaration",
+]);
+
+/**
+ * The names a top-level statement of a page declares, when a route stub
+ * may leave it out should none of them be read (`routeStub`): an import's,
+ * a declaration's (a namespace's by its first name), none for an export
+ * of what is declared elsewhere, which the route tree never reads.
+ * Undefined for any other statement, which a stub always keeps: an import
+ * for its effect, `declare module` or `declare global`, an `if` or a block
+ * whose `var` declares a name for the whole file, anything not known here.
+ */
+const droppableNames = (statement: Node): string[] | undefined => {
+  const { type } = statement;
+  if (type === "ImportDeclaration") {
+    const specifiers = children(statement, "specifiers");
+    return specifiers.length === 0
+      ? undefined
+      : allNames(
+          specifiers.map((specifier) => bindingNames(child(specifier, "local")))
+        );
+  }
+  const declaration = child(statement, "declaration");
+  if (
+    type === "ExportNamedDeclaration" ||
+    type === "ExportDefaultDeclaration"
+  ) {
+    if (declaration === undefined) {
+      return [];
+    }
+    if (
+      type === "ExportDefaultDeclaration" &&
+      !namedByTheirId.has(declaration.type)
+    ) {
+      // `export default` of an expression: it declares nothing.
+      return child(declaration, "id") === undefined ? [] : undefined;
+    }
+    return droppableNames(declaration);
+  }
+  if (type === "ExportAllDeclaration") {
     return [];
   }
-  if (inner.type === "ImportDeclaration") {
-    return children(inner, "specifiers").flatMap((specifier) =>
-      bindingNames(child(specifier, "local"))
+  if (type === "VariableDeclaration") {
+    return allNames(
+      children(statement, "declarations").map((declarator) =>
+        bindingNames(child(declarator, "id"))
+      )
     );
   }
-  if (inner.type === "VariableDeclaration") {
-    return children(inner, "declarations").flatMap((declarator) =>
-      bindingNames(child(declarator, "id"))
-    );
+  if (type === "TSModuleDeclaration") {
+    return isAmbient(statement)
+      ? undefined
+      : namespaceName(child(statement, "id"));
   }
-  return isAmbient(inner) ? [] : bindingNames(child(inner, "id"));
+  return namedByTheirId.has(type)
+    ? bindingNames(child(statement, "id"))
+    : undefined;
 };
 
 /** The `Route` a page exports: its statement, and the options object its last call is given, if written so. */
@@ -284,17 +324,18 @@ const keyOf = (property: Node): string | undefined => {
 };
 
 /**
- * A page's route as another part reads it: its `Route` statement without
- * its components (`componentOptions`), and the statements of the page
- * that declare what that reads, transitively, in their order, as written.
- * Its `Route` is the same type as the page's: a route's type is its
- * path's and its options' but its components (TanStack Router's
- * `createFileRoute`), and every name the options read is declared as the
- * page declares it. Its other exports are left out: a file that imports
- * the page reads the page itself (`closureOf`). Undefined when the page
- * doesn't parse or exports no `Route`: then it is read as it is.
+ * A page's route as another part reads it: the page as written, but its
+ * `Route` without its components (`componentOptions`), and without each
+ * import and declaration whose names nothing it keeps reads
+ * (`droppableNames`); every other statement stays. Its `Route` is the same
+ * type as the page's: a route's type is its path's and its options' but
+ * its components (TanStack Router's `createFileRoute`), and every name the
+ * options read is declared as the page declares it. Its other exports are
+ * left out: a file that imports the page reads the page itself
+ * (`closureOf`). Undefined when the page doesn't parse or exports no
+ * `Route`: then it is read as it is.
  */
-export const routeStub = (path: string, source: string): string | undefined => {
+const routeStub = (path: string, source: string): string | undefined => {
   const tree = parsed(path, source);
   const body = children(tree?.program, "body");
   const route = routeOf(body);
@@ -320,10 +361,10 @@ export const routeStub = (path: string, source: string): string | undefined => {
     });
   };
   read(statement, dropped);
-  // What declares a module or the globals stays, whatever reads it.
+  // What may not be left out stays, whatever reads it.
   const kept = new Set<Node>([
     statement,
-    ...body.filter((each) => isAmbient(each)),
+    ...body.filter((each) => droppableNames(each) === undefined),
   ]);
   for (const each of kept) {
     if (each !== statement) {
@@ -335,7 +376,7 @@ export const routeStub = (path: string, source: string): string | undefined => {
     for (const each of body) {
       if (
         !kept.has(each) &&
-        declaredNames(each).some((name) => referenced.has(name))
+        (droppableNames(each) ?? []).some((name) => referenced.has(name))
       ) {
         kept.add(each);
         read(each);
@@ -364,6 +405,8 @@ export const routeStub = (path: string, source: string): string | undefined => {
 /** An App's files as the parts read them: what each names, resolved, and each page's route stub. */
 interface Graph {
   readonly sizes: ReadonlyMap<string, number>;
+  /** Each file's modules of the kit it names by name. */
+  readonly kit: ReadonlyMap<string, readonly string[]>;
   /** Each file's App files it names, resolved as TypeScript resolves them. */
   readonly names: ReadonlyMap<string, readonly string[]>;
   readonly globals: ReadonlySet<string>;
@@ -409,7 +452,8 @@ const mappedFiles = (paths: unknown): Record<string, string> =>
 
 const graphOf = (
   app: Readonly<Record<string, string>>,
-  paths: Readonly<Record<string, string>>
+  paths: Readonly<Record<string, string>>,
+  allowed: ReadonlySet<string>
 ): Graph => {
   const files = new Set(Object.keys(app));
   const resolved = (
@@ -423,11 +467,16 @@ const graphOf = (
     ),
   ];
   const sizes = new Map<string, number>();
+  const kit = new Map<string, readonly string[]>();
   const names = new Map<string, readonly string[]>();
   const globals = new Set<string>();
   for (const [path, source] of Object.entries(app)) {
     const { global, specifiers } = scanned(path, source);
     sizes.set(path, source.length);
+    kit.set(
+      path,
+      specifiers.filter((specifier) => allowed.has(specifier))
+    );
     names.set(path, resolved(path, specifiers));
     if (global) {
       globals.add(path);
@@ -445,7 +494,7 @@ const graphOf = (
       });
     }
   }
-  return { sizes, names, globals, stubs };
+  return { sizes, kit, names, globals, stubs };
 };
 
 /** What one part reads: its files as they are, its other parts' pages as their stubs, and the characters in all. */
@@ -579,18 +628,23 @@ const grouped = (
 };
 
 /**
- * The checks of an App's pages (`app`, every file a pages check reads,
- * the route tree among them; `unreported`, those read for their types
- * alone; `paths`, the names its options map to App files): its whole
- * check when that reads at most `bound` characters, else its parts
- * (see above), each reading at most `bound` where its pages allow. The
- * App's own declaration files are checked in a part of their own, the
- * one check that checks declaration files (type-check.ts
- * `isAppDeclaration`), with what they import and the globals.
+ * The checks of an App's pages (`app`, the route tree among them;
+ * `unreported`, the files read for their types alone; `paths` and
+ * `allowed`, what its options resolve by name): one when all of it reads
+ * at most `bound` characters, else its pages grouped (`grouped`), then the
+ * files they don't reach; and its declaration files' own.
  */
 export const checkParts = (
   app: Readonly<Record<string, string>>,
-  { paths, unreported }: { paths: unknown; unreported: readonly string[] },
+  {
+    paths,
+    unreported,
+    allowed,
+  }: {
+    paths: unknown;
+    unreported: readonly string[];
+    allowed: ReadonlySet<string>;
+  },
   bound: number
 ): CheckPart[] => {
   const typesOnly = new Set(unreported);
@@ -599,59 +653,65 @@ export const checkParts = (
     .toSorted();
   const declarations = roots.filter((path) => isAppDeclaration(path));
   const checked = roots.filter((path) => !isAppDeclaration(path));
-  const whole: CheckPart = {
-    files: app,
-    unreported,
-    ...(declarations.length === 0 ? {} : { part: checked }),
-  };
-  if (
-    declarations.length === 0 &&
-    roots.reduce((sum, path) => sum + (app[path]?.length ?? 0), 0) <= bound
-  ) {
-    return [whole];
-  }
-  const graph = graphOf(app, mappedFiles(paths));
+  const graph = graphOf(app, mappedFiles(paths), allowed);
+  const all = closureOf(graph, roots);
+  // In every part: a package's declarations can declare globals (redux's
+  // `Symbol.observable`) that the App's whole check gives every file.
+  const kit = [
+    ...new Set([...all.real].flatMap((path) => graph.kit.get(path) ?? [])),
+  ].toSorted();
+  const kitImports = `${kit
+    .map(
+      (name, at) =>
+        `import type * as kit${String(at)} from ${JSON.stringify(name)};`
+    )
+    .join("\n")}\nexport {};\n`;
   // The server code read for its types is never a root, a script or not.
   const globals = [...graph.globals]
     .filter((path) => !typesOnly.has(path))
     .toSorted();
   const closure = (files: readonly string[]): Closure =>
     closureOf(graph, [...files, ...globals]);
-  const partOf = (files: readonly string[]): CheckPart => {
-    const { real, stubbed } = closure(files);
-    const read = [...real, ...stubbed].toSorted();
-    return {
-      files: Object.fromEntries(
-        read.map((path) => [
-          path,
-          stubbed.has(path)
-            ? (graph.stubs.get(path)?.text ?? "")
-            : (app[path] ?? ""),
-        ])
-      ),
-      unreported: read.filter(
-        (path) => typesOnly.has(path) || stubbed.has(path)
-      ),
-      part: files,
-    };
-  };
-  const ofDeclarations =
-    declarations.length === 0 ? [] : [partOf(declarations)];
-  if (closureOf(graph, roots).size <= bound) {
-    return [whole, ...ofDeclarations];
-  }
   const size = (files: readonly string[]): number => closure(files).size;
-  const pageParts = grouped([...graph.stubs.keys()].toSorted(), size, bound);
+  const pageParts =
+    all.size <= bound
+      ? [checked]
+      : grouped([...graph.stubs.keys()].toSorted(), size, bound);
   const reached = new Set(
     pageParts.flatMap((files) => [...closure(files).real])
   );
   const rest = checked.filter(
     (path) => !reached.has(path) && !globals.includes(path)
   );
+  const checkOf = (files: readonly string[], kitRead: string): CheckPart => {
+    const { real, stubbed } = closure(files);
+    const read = [...real, ...stubbed].toSorted();
+    return {
+      files: {
+        ...Object.fromEntries(
+          read.map((path) => [
+            path,
+            stubbed.has(path)
+              ? (graph.stubs.get(path)?.text ?? "")
+              : (app[path] ?? ""),
+          ])
+        ),
+        [kitImportsPath]: kitRead,
+      },
+      unreported: read.filter(
+        (path) => typesOnly.has(path) || stubbed.has(path)
+      ),
+      part: files.toSorted(),
+    };
+  };
   return [
     ...[...pageParts, ...grouped(rest, size, bound)].map((files) =>
-      partOf(files.toSorted())
+      checkOf(files, kitImports)
     ),
-    ...ofDeclarations,
+    // Only the kit its files import: it checks every declaration file it
+    // reads, and every kit module the App imports took it from 57 to 88 MB.
+    ...(declarations.length === 0
+      ? []
+      : [checkOf(declarations, "export {};\n")]),
   ];
 };

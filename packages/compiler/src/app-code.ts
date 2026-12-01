@@ -414,8 +414,12 @@ const resolveRelative = (
     .find((candidate) => files.has(candidate));
 };
 
-const isRelative = (specifier: string): boolean =>
-  specifier.startsWith("./") || specifier.startsWith("../");
+/**
+ * Whether `specifier` names a path relative to its file, as TypeScript and
+ * bundlers read one: `./x`, `../x`, or a folder alone, `.` or `..`.
+ */
+export const isRelative = (specifier: string): boolean =>
+  /^\.\.?(?:\/|$)/u.test(specifier);
 
 /**
  * The SDK's entries (`@grasp-os/sdk`): of the platform's own packages,

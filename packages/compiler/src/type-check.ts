@@ -222,10 +222,10 @@ export interface TypeCheckRequest {
    */
   readonly unreported?: readonly string[];
   /**
-   * The files this check is the part of the App for (check-parts.ts):
-   * what a refusal at the ceiling names, and whose declaration files,
-   * if any, it checks (`isAppDeclaration`). Absent for the App's whole
-   * check: every file it reports.
+   * The files a pages check is the check of (check-parts.ts): what a
+   * refusal at the ceiling names, and whose declaration files, if any, it
+   * checks (`isAppDeclaration`). Absent for any other check, which checks
+   * every file it reports.
    */
   readonly part?: readonly string[];
 }
@@ -566,6 +566,11 @@ export interface TscRun {
  * tsc ends, or failed without one error to say why is a refused check,
  * never a pass. So is a check of only the host's code (a generated
  * workflow's) that ran into the ceiling: no verdict on the App's.
+ *
+ * A check of the App's declaration files alone (`part`, check-parts.ts)
+ * reports those files alone: it reads the rest of the App only as far as
+ * they and the globals reach, and the checks that read each other file
+ * whole report it.
  */
 export const diagnosticsOfRun = (
   { exitCode, reply, stderr, memoryBytes }: TscRun,
@@ -584,15 +589,24 @@ export const diagnosticsOfRun = (
   const said = stderr.trim().split("\n")[0] ?? "";
   const because = said === "" ? "" : `: ${said}`;
   const others = new Set(unreported.map((path) => `/${path}`));
+  const reported = Object.keys(files).filter((path) => !others.has(`/${path}`));
+  // One part of several: other App files are reported beside its own.
+  const ofSeveral =
+    part !== undefined &&
+    reported.some(
+      (path) =>
+        !part.includes(path) &&
+        !isAppDeclaration(path) &&
+        !isGeneratedPath(path)
+    );
   if (exitCode === EXIT_CRASHED) {
     const checked =
-      part ??
-      Object.keys(files).filter(
-        (path) => !others.has(`/${path}`) && !isGeneratedPath(path)
-      );
+      part !== undefined && ofSeveral
+        ? part
+        : reported.filter((path) => !isGeneratedPath(path));
     const kind = checkedPart(checked);
     if (kind !== undefined && atTheCeiling(stderr, memoryBytes)) {
-      return tooHeavy(checked, kind, part !== undefined);
+      return tooHeavy(checked, kind, ofSeveral);
     }
     return stopped(
       `The type check stopped before it finished${because}. Simplify the App's types (a type that recurses without end overflows the type checker).`
@@ -616,13 +630,20 @@ export const diagnosticsOfRun = (
     );
   }
   const own = new Set(Object.keys(files).map((path) => `/${path}`));
+  const declarationsOnly =
+    part !== undefined && part.every((path) => isAppDeclaration(path))
+      ? new Set(part.map((path) => `/${path}`))
+      : undefined;
   return all.flatMap((diagnostic): Diagnostic[] => {
     const severity = severities[diagnostic.category];
     const { fileName } = diagnostic;
     if (
       severity === undefined ||
       fileName?.startsWith(root) === true ||
-      (fileName !== undefined && others.has(fileName))
+      (fileName !== undefined && others.has(fileName)) ||
+      (fileName !== undefined &&
+        declarationsOnly !== undefined &&
+        !declarationsOnly.has(fileName))
     ) {
       return [];
     }
@@ -721,14 +742,11 @@ export const typeCheck = (
       // diagnostics count), and skipping them is most of a check's time
       // and lets tsrs parse them lazily: only a check of the App's own
       // declaration files (`isAppDeclaration`), which must be checked, has
-      // the library checked with them. In parts, that is the part of
-      // those files alone (check-parts.ts): every other part reads them
-      // for their types and checks none, so one line of them doesn't
-      // check the kit in every part. The host's under `.grasp/` are not
-      // the App's: with them, a check took 32 to 51 MB more memory and
-      // twice to four times the time (November 2026); with one App
-      // declaration file, the 200-file App's whole check took 54 MB
-      // without it and passed the ceiling with it (December 2026).
+      // the library checked with them, and of an App's pages that is the
+      // part of those files alone (check-parts.ts). Checked with the rest,
+      // one line of `src/types.d.ts` took the 200-file App from 54 MB past
+      // the ceiling (December 2026). The host's under `.grasp/` are never
+      // the App's.
       skipLibCheck: !(part ?? app).some((path) => isAppDeclaration(path)),
     },
     files: app

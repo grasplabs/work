@@ -110,7 +110,7 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
     return built;
   });
 
-/** Which parts of the type check ran while `build` ran (pages.ts `checkerRun`), by what each was the check of. */
+/** How many checks of its type check's parts ran while `build` ran (pages.ts `checkerRun`). */
 const checksOf = async (build: () => Promise<unknown>) => {
   const info = vi.spyOn(console, "info");
   try {
@@ -123,8 +123,7 @@ const checksOf = async (build: () => Promise<unknown>) => {
           logged !== null &&
           "event" in logged &&
           logged.event === "build.type_check"
-      )
-      .map(({ part }) => part);
+      ).length;
   } finally {
     info.mockRestore();
   }
@@ -652,11 +651,11 @@ export const Route = createFileRoute("/")({ component: Desk });
     const scratch = await fromNothing(changed);
 
     expect({ first, second, third, same: built }).toStrictEqual({
-      first: ["part", "part"],
+      first: 2,
       // The pages again: the declarations' part reads no file of theirs
       // but the route's own, which the badge isn't.
-      second: ["part"],
-      third: [],
+      second: 1,
+      third: 0,
       same: scratch,
     });
   });

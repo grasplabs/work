@@ -39,7 +39,8 @@ startOxc(await oxcWasmModule());
 
 let kit: KitTypes = kitTypesOf({}, {});
 /** A page's target, every module of the kit's allowed. */
-let target: TypeTarget = pageTarget(new Set());
+let allowed: ReadonlySet<string> = new Set();
+let target: TypeTarget = pageTarget(allowed);
 
 /** The files a pages build checks of `files`: theirs, with the route tree the generator makes of them. */
 const checkedFiles = async (
@@ -64,20 +65,60 @@ const foundIn = (parts: readonly CheckPart[]): Diagnostic[][] =>
         .diagnostics
   );
 
-/** What the whole check of `files` finds, and what its parts at `bound` find together, each once. */
+/** What parts are made with: the target's names and modules, and the files read for their types alone. */
+const optionsOf = (unreported: readonly string[] = []) => ({
+  paths: target.options.paths,
+  unreported,
+  allowed,
+});
+
+/** A diagnostic by its file and words, wherever in the file. */
+const words = ({ file, rule, message }: Diagnostic): string =>
+  `${file ?? "(App)"} ${rule} ${message}`;
+
+/**
+ * What the whole check of `files` finds, and what its parts at `bound`
+ * find together, each once; and what a route stub says that its page
+ * doesn't (`stubbed`), with each part checked again with its stubs'
+ * diagnostics reported: a stub that leaves out what its `Route` reads
+ * makes the route's types errors, which no part would otherwise say.
+ */
 const wholeAndParts = (
   files: Readonly<Record<string, string>>,
-  bound: number
-): { whole: string[]; parts: string[]; checks: CheckPart[] } => {
+  bound: number,
+  unreported: readonly string[] = []
+): {
+  whole: string[];
+  parts: string[];
+  stubbed: string[];
+  checks: CheckPart[];
+} => {
   const whole = typeCheck(
     tsrs,
     kit,
-    typeCheckRequest(files, target)
+    typeCheckRequest(files, target, unreported)
   ).diagnostics;
-  const checks = checkParts(
-    files,
-    { paths: target.options.paths, unreported: [] },
-    bound
+  const checks = checkParts(files, optionsOf(unreported), bound);
+  const pages = new Set(whole.map((each) => words(each)));
+  const stubbed = checks.flatMap(
+    ({ files: read, unreported: hidden, part }) => {
+      const stubs = new Set(
+        hidden.filter((file) => !unreported.includes(file))
+      );
+      return typeCheck(
+        tsrs,
+        kit,
+        typeCheckRequest(
+          read,
+          target,
+          hidden.filter((file) => !stubs.has(file)),
+          part
+        )
+      )
+        .diagnostics.filter(({ file }) => file !== undefined && stubs.has(file))
+        .map((each) => words(each))
+        .filter((each) => !pages.has(each));
+    }
   );
   return {
     whole: [...new Set(whole.map((each) => said(each)))].toSorted(),
@@ -88,6 +129,7 @@ const wholeAndParts = (
           .map((each) => said(each))
       ),
     ].toSorted(),
+    stubbed: [...new Set(stubbed)],
     checks,
   };
 };
@@ -225,6 +267,103 @@ export const Route = createFileRoute("/people/$id")({
   "src/lib/unused.ts": 'export const unused: number = "nobody imports this";\n',
 };
 
+/**
+ * Routes whose search types a stub must keep whole, linked to from
+ * another part, and globals declared beside the App's own files: by a
+ * package the kit holds (recharts' redux types declare
+ * `Symbol.observable`), by a UMD declaration (`export as namespace`), by a
+ * page's triple-slash lib. With a declaration file of the App's.
+ */
+const reached: Record<string, string> = {
+  "src/routes/__root.tsx":
+    'import { createRootRoute } from "@tanstack/react-router";\n\nexport const Route = createRootRoute();\n',
+  "src/routes/shapes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+namespace Shapes.Search {
+  export type T = { q: string };
+}
+
+const ShapesPage = () => <p>Shapes</p>;
+
+export const Route = createFileRoute("/shapes/")({
+  validateSearch: (search: Record<string, unknown>): Shapes.Search.T => ({
+    q: String(search.q),
+  }),
+  component: ShapesPage,
+});
+`,
+  "src/routes/declared/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+declare namespace Declared.Search {
+  export type T = { q: string };
+}
+
+const DeclaredPage = () => <p>Declared</p>;
+
+export const Route = createFileRoute("/declared/")({
+  validateSearch: (search: Record<string, unknown>): Declared.Search.T => ({
+    q: String(search.q),
+  }),
+  component: DeclaredPage,
+});
+`,
+  "src/routes/hoisted/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+if (typeof window !== "undefined") {
+  var parse = (search: Record<string, unknown>): { q: string } => ({
+    q: String(search.q),
+  });
+}
+
+const HoistedPage = () => <p>Hoisted</p>;
+
+export const Route = createFileRoute("/hoisted/")({
+  validateSearch: (search: Record<string, unknown>) => parse(search),
+  component: HoistedPage,
+});
+`,
+  "src/routes/chart/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { LineChart } from "recharts";
+
+const Chart = () => <LineChart data={[]} height={1} width={1} />;
+
+export const Route = createFileRoute("/chart/")({ component: Chart });
+`,
+  "src/routes/lib/index.tsx": `/// <reference lib="es2025" />
+import { createFileRoute } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/lib/")({});
+`,
+  "src/routes/links/index.tsx": `import { createFileRoute, Link } from "@tanstack/react-router";
+
+import { thing } from "../../lib/sub/use";
+
+const observed: symbol = Symbol.observable;
+const both = new Set([1]).union(new Set([2]));
+const version: string = Umd.version;
+
+const Links = () => (
+  <nav>
+    <Link search={{ q: 1 }} to="/shapes">Shapes</Link>
+    <Link search={{ q: 1 }} to="/declared">Declared</Link>
+    <Link search={{ q: 1 }} to="/hoisted">Hoisted</Link>
+    <p>{String(observed)}{both.size}{version}{thing.name}</p>
+  </nav>
+);
+
+export const Route = createFileRoute("/links/")({ component: Links });
+`,
+  // A folder's index by "..".
+  "src/lib/index.ts": "export interface Thing {\n  name: string;\n}\n",
+  "src/lib/sub/use.ts":
+    'import type { Thing } from "..";\n\nexport const thing: Thing = { name: 1 };\n',
+  "src/types/umd.d.ts":
+    "export as namespace Umd;\n\nexport declare const version: string;\n",
+  // A global script reading a package's global and the UMD global.
+  "src/env.ts":
+    "const observable: symbol = Symbol.observable;\nconst umdVersion: string = Umd.version;\n",
+};
+
 describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
   beforeAll(() => {
     const { assets, versionModule } = baseline();
@@ -241,7 +380,8 @@ describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
       ...(index as KitTypesIndex),
       blob: readFileSync(path.join(release, compilerAssets.types)),
     };
-    target = pageTarget(new Set(Object.keys(kit.resolved)));
+    allowed = new Set(Object.keys(kit.resolved));
+    target = pageTarget(allowed);
   }, 300_000);
 
   it("find what the whole check finds, where every crossing is between parts and at the bound builds use", async () => {
@@ -249,10 +389,11 @@ describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
     const apart = wholeAndParts(files, 1);
     const together = wholeAndParts(files, partCharacters);
     const partOf = (file: string): number =>
-      apart.checks.findIndex(({ part }) => part?.includes(file) === true);
+      apart.checks.findIndex(({ part }) => part?.includes(file));
     expect({
       apart: apart.parts,
       together: together.parts,
+      stubbed: [...apart.stubbed, ...together.stubbed],
       // Each page its own part; the files no page reaches, and the
       // declaration files, parts of their own.
       pagesApart: new Set(
@@ -275,6 +416,7 @@ describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
     }).toStrictEqual({
       apart: apart.whole,
       together: apart.whole,
+      stubbed: [],
       pagesApart: 3,
       unusedApart: true,
       declarations: ["src/types/shared.d.ts", "src/window.d.ts"],
@@ -294,13 +436,9 @@ describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
 
   it("read another part's page as its route alone: its components and what only they read left out", async () => {
     const files = await checkedFiles(crossing);
-    const checks = checkParts(
-      files,
-      { paths: target.options.paths, unreported: [] },
-      1
-    );
-    const orders = checks.find(
-      ({ part }) => part?.includes("src/routes/orders/index.tsx") === true
+    const checks = checkParts(files, optionsOf(), 1);
+    const orders = checks.find(({ part }) =>
+      part?.includes("src/routes/orders/index.tsx")
     );
     expect({
       // The route's loader reads its module, which the part reads too.
@@ -320,7 +458,7 @@ export const Route = createFileRoute("/people/$id")({ loader: ({ params }) => lo
   it("are the same parts whatever order the files come in, and an edit no other part reads changes one part", async () => {
     const files = await checkedFiles(crossing);
     const reversed = Object.fromEntries(Object.entries(files).toReversed());
-    const options = { paths: target.options.paths, unreported: [] };
+    const options = optionsOf();
     const checks = checkParts(files, options, 1);
     const edited = checkParts(
       {
@@ -342,6 +480,73 @@ export const Route = createFileRoute("/people/$id")({ loader: ({ params }) => lo
     }).toStrictEqual({
       same: checks,
       changed: [["src/routes/people/index.tsx"]],
+    });
+  });
+
+  it("find what the whole check finds where a route's search reads a dotted namespace or a hoisted var, and through globals the kit, a UMD declaration or a lib reference declares", async () => {
+    const files = await checkedFiles(reached);
+    const apart = wholeAndParts(files, 1);
+    const together = wholeAndParts(files, partCharacters);
+    expect({
+      apart: apart.parts,
+      together: together.parts,
+      stubbed: [...apart.stubbed, ...together.stubbed],
+      parts: apart.checks.length > 6,
+      wrongIn: [
+        ...new Set(apart.whole.map((each) => each.slice(0, each.indexOf(":")))),
+      ],
+    }).toStrictEqual({
+      apart: apart.whole,
+      together: apart.whole,
+      stubbed: [],
+      parts: true,
+      wrongIn: ["src/lib/sub/use.ts", "src/routes/links/index.tsx"],
+    });
+  });
+
+  it("read the server code read for its types alone only where a part's files import it, never reporting it", async () => {
+    const root =
+      'import { createRootRoute } from "@tanstack/react-router";\n\nexport const Route = createRootRoute();\n';
+    const files = await checkedFiles({
+      "src/routes/__root.tsx": root,
+      "src/routes/a/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import type { Count } from "@server/_generated/api";
+
+const wrong: string = 0 as Count;
+const Counted = () => <p>{wrong}</p>;
+
+export const Route = createFileRoute("/a/")({ component: Counted });
+`,
+      "src/routes/b/index.tsx":
+        'import { createFileRoute } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/b/")({});\n',
+      "server/_generated/api.ts":
+        'export type Count = ReturnType<typeof import("../counts.ts").count>;\n',
+      "server/counts.ts":
+        'export const count = (): number => 1;\nexport const broken: number = "its own check reports this";\n',
+      "server/alone.ts": 'export const alone: number = "nothing reads this";\n',
+    });
+    const unreported = ["server/counts.ts", "server/alone.ts"];
+    const { whole, parts, checks } = wholeAndParts(files, 1, unreported);
+    const pageA = checks.find(({ part }) =>
+      part?.includes("src/routes/a/index.tsx")
+    );
+    expect({
+      parts,
+      whole: whole.map((each) => each.slice(0, each.indexOf(" "))),
+      read: [
+        pageA?.files["server/counts.ts"] !== undefined,
+        pageA?.unreported.includes("server/counts.ts"),
+      ],
+      alone: checks.some(
+        ({ files: read, part }) =>
+          read["server/alone.ts"] !== undefined ||
+          part?.includes("server/alone.ts")
+      ),
+    }).toStrictEqual({
+      parts: whole,
+      whole: ["src/routes/a/index.tsx:4:7"],
+      read: [true, true],
+      alone: false,
     });
   });
 
@@ -384,11 +589,7 @@ export const Route = createFileRoute("/light")({ component: Light });
 `,
       ...keys,
     });
-    const checks = checkParts(
-      files,
-      { paths: target.options.paths, unreported: [] },
-      1
-    );
+    const checks = checkParts(files, optionsOf(), 1);
     const found = foundIn(checks);
     const built = withTypeCheck(
       {
@@ -423,7 +624,7 @@ export const Route = createFileRoute("/light")({ component: Light });
     });
   });
 
-  it("check an App within the bound whole, as one check, with its declaration files on their own", async () => {
+  it("check an App within the bound as one part, its declaration files in one of their own, and read a file that doesn't parse in every part", async () => {
     const files = await checkedFiles({
       "src/routes/__root.tsx": crossing["src/routes/__root.tsx"] ?? "",
       "src/lib/nav.tsx": crossing["src/lib/nav.tsx"] ?? "",
@@ -432,22 +633,35 @@ export const Route = createFileRoute("/light")({ component: Light });
       "src/routes/people/index.tsx":
         'import { createFileRoute } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/people/")({});\n',
     });
-    const options = { paths: target.options.paths, unreported: ["src/x.ts"] };
-    const declared = {
-      ...files,
-      "src/types.d.ts": "export interface Extra {\n  a: string;\n}\n",
-    };
-    const [whole, ...more] = checkParts(declared, options, partCharacters);
+    const own = Object.keys(files).toSorted();
+    const broken = checkParts(
+      {
+        ...files,
+        "src/lib/broken.ts":
+          'import { Nav } from "./nav";\nexport const = Nav;\n',
+      },
+      optionsOf(),
+      1
+    );
     expect({
-      plain: checkParts(files, options, partCharacters),
-      declared: [
-        whole?.files === declared,
-        whole?.part?.includes("src/types.d.ts"),
-        more.map(({ part }) => part),
-      ],
+      plain: checkParts(files, optionsOf(), partCharacters).map(
+        ({ part, unreported }) => [part, unreported]
+      ),
+      declared: checkParts(
+        {
+          ...files,
+          "src/types.d.ts": "export interface Extra {\n  a: string;\n}\n",
+        },
+        optionsOf(),
+        partCharacters
+      ).map(({ part }) => part),
+      broken: broken.every(
+        ({ files: read }) => read["src/lib/broken.ts"] !== undefined
+      ),
     }).toStrictEqual({
-      plain: [{ files, unreported: ["src/x.ts"] }],
-      declared: [true, false, [["src/types.d.ts"]]],
+      plain: [[own, []]],
+      declared: [own, ["src/types.d.ts"]],
+      broken: true,
     });
   });
 });

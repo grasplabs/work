@@ -368,7 +368,6 @@ const checkerRun = async (
   runs.cold ||= cold;
   log.info("build.type_check", {
     stage,
-    part: request.part === undefined ? "whole" : "part",
     files,
     mb,
     checker: cold ? "cold" : "warm",

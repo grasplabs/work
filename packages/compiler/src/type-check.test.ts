@@ -252,6 +252,16 @@ const allocationFailed = (memoryBytes: number): TscRun => ({
 /** As a check stopped at the ceiling grew (measured on the pinned module, November 2026). */
 const atTheCeiling = allocationFailed(97_255_424);
 
+/** An error of tsc's in `fileName`. */
+const errorIn = (fileName: string) => ({
+  fileName,
+  pos: 0,
+  end: 1,
+  code: 2322,
+  category: 1,
+  text: "Type 'string' is not assignable to type 'number'.",
+});
+
 describe("a run of tsc", () => {
   const kitError = {
     fileName: "/.kit/node_modules/hidden/index.d.ts",
@@ -283,6 +293,30 @@ describe("a run of tsc", () => {
       crashed: ["check error"],
       invalidProject: ["check error"],
       unreadable: ["check error"],
+    });
+  });
+
+  it("reports of a check of the App's declaration files alone only those files, and of any other check every App file", () => {
+    const files = ["src/types.d.ts", "src/env.ts", "src/routes/a.tsx"];
+    const tsc = run(2, [errorIn("/src/types.d.ts"), errorIn("/src/env.ts")]);
+    const said = (part?: string[]) =>
+      diagnosticsOfRun(tsc, {
+        files: Object.fromEntries(
+          files.map((path) => [path, new Uint8Array()])
+        ),
+        root: "/.kit/node_modules/",
+        ...(part === undefined ? {} : { part }),
+      }).map(({ file }) => file);
+    expect({
+      declarations: said(["src/types.d.ts"]),
+      pages: said(["src/routes/a.tsx"]),
+      whole: said(),
+    }).toStrictEqual({
+      // The script is read only as far as the declaration reaches: its
+      // whole check reports it.
+      declarations: ["src/types.d.ts"],
+      pages: ["src/types.d.ts", "src/env.ts"],
+      whole: ["src/types.d.ts", "src/env.ts"],
     });
   });
 
@@ -366,6 +400,13 @@ describe("a run of tsc", () => {
       ),
       onePage: said(["src/routes/index.tsx"]),
       serverCode: said(["server/orders.ts", "tests/orders.test.ts"]),
+      // The App's whole check, its declaration files checked on their own:
+      // by its folder, as any whole check.
+      wholeWithDeclarations: said(
+        ["src/routes/a.tsx", "src/routes/b.tsx", "src/types.d.ts"],
+        [],
+        ["src/routes/a.tsx", "src/routes/b.tsx"]
+      ),
       // One part of the App's check (check-parts.ts): its own pages, by
       // name, as the other parts' pages share their folder.
       part: said(
@@ -387,6 +428,9 @@ describe("a run of tsc", () => {
       ],
       serverCode: [
         `The type check of the App's server code (2 files and what they import) ${cause} Simplify the types the server code and its tests share.`,
+      ],
+      wholeWithDeclarations: [
+        `The type check of src/ (3 files and what they import) ${cause} Split the pages, or simplify the types they share.`,
       ],
       part: [
         `The type check of src/routes/orders.$id.tsx and src/routes/orders.index.tsx (2 files and what they import) ${cause} Split the pages, or simplify the types they share.`,
