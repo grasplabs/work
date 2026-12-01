@@ -25,6 +25,9 @@ import type {
   NpmMetadata,
   NpmVersion,
 } from "@grasp-os/shared/packages";
+import lte from "semver/functions/lte";
+import major from "semver/functions/major";
+import prerelease from "semver/functions/prerelease";
 import rcompare from "semver/functions/rcompare";
 import satisfies from "semver/functions/satisfies";
 import validRange from "semver/ranges/valid";
@@ -67,7 +70,8 @@ interface Edge {
   from: LockedPackage | undefined;
   /**
    * A peer: shared with what the package is used beside, so it resolves
-   * to the package of that name the graph has, inside its range or not.
+   * to a package of that name the graph has inside its range, else to
+   * the App's own, whatever its version, never to another package's.
    */
   peer: boolean;
   /**
@@ -120,15 +124,65 @@ const edgesOf = (version: NpmVersion, from: LockedPackage): Edge[] => {
 /** A range that takes whatever `latest` names, as npm reads `*` and an empty range. */
 const anyVersion = (range: string): boolean => range === "*" || range === "";
 
+/** `edges` by name, in a fixed order: the same set gives the same graph, however it was asked. */
+const byName = (edges: Edge[]): Edge[] =>
+  // By code unit, never a locale's collation: the same order everywhere.
+  edges.toSorted((a, b) => Number(a.name > b.name) - Number(a.name < b.name));
+
 /**
- * The exact graph `requested` resolves to, as npm 7 and later install
- * one: level by level, each dependency to a version already in the graph
- * that meets it, else to the version npm would pick (`picked`). Peers
- * wait until no dependency is left, so they find a package something
- * else brings; one the graph lacks is installed, unless it is optional.
- * Optional dependencies and peers come last, linked only to what the
- * graph has: an App that asks for a package an optional peer names gets
- * it linked, and one that doesn't gets nothing installed for it.
+ * The version `latest` names among `usable` (mature, with an integrity),
+ * moved, when it names one too new, as pnpm moves a tag past its minimum
+ * release age (`filter_pkg_metadata_by_publish_date`): to the highest
+ * usable version no newer than it, not deprecated before deprecated, of
+ * its own major and stable or not as it is, else a prerelease of its
+ * major below it, else a lower major. Null when none is left.
+ */
+const latestOf = (
+  usable: readonly NpmVersion[],
+  latest: string | null
+): string | null => {
+  if (latest === null || usable.some(({ version }) => version === latest)) {
+    return latest;
+  }
+  const stable = prerelease(latest) === null;
+  const tier = (version: string): number => {
+    if (!lte(version, latest)) {
+      return -1;
+    }
+    if ((prerelease(version) === null) === stable) {
+      return major(version) === major(latest) ? 2 : 0;
+    }
+    return stable && major(version) === major(latest) ? 1 : -1;
+  };
+  const [moved] = usable
+    .filter(({ version }) => tier(version) >= 0)
+    .toSorted(
+      (a, b) =>
+        Number(a.deprecated) - Number(b.deprecated) ||
+        tier(b.version) - tier(a.version) ||
+        rcompare(a.version, b.version)
+    );
+  return moved?.version ?? null;
+};
+
+/**
+ * The exact graph `requested` resolves to: level by level, each
+ * dependency to a version already in the graph that meets it, else to the
+ * version npm would pick (`picked`). Peers wait until no dependency is
+ * left, so they find a package something else brings; one the graph lacks
+ * is installed, as npm 7 and later install peers. Each level goes by
+ * name, so the same set always gives the same graph.
+ *
+ * Where it differs from npm, on purpose:
+ * - An optional dependency or peer is never fetched: both come last, and
+ *   are linked only to a package the graph has for another reason (the
+ *   App asked for it, or another package brought it), as npm's
+ *   `--omit=optional` leaves them out. npm installs an optional
+ *   dependency and goes on without it if it fails.
+ * - A peer outside its range resolves to the App's own package with a
+ *   warning in the log, as pnpm does; npm refuses a conflict with the
+ *   root's own dependency (`ERESOLVE`) and warns only deep in a graph.
+ * - A tag as what is asked for (`next`) is refused (`registryRange`).
  */
 const resolveGraph = async (
   env: Env,
@@ -164,7 +218,9 @@ const resolveGraph = async (
         candidate.publishedAt !== null &&
         Date.parse(candidate.publishedAt) <= mature
     );
-    const tagged = usable.find((candidate) => candidate.version === latest);
+    const tagged = usable.find(
+      (candidate) => candidate.version === latestOf(usable, latest)
+    );
     const [chosen] =
       tagged !== undefined &&
       !tagged.deprecated &&
@@ -199,9 +255,10 @@ const resolveGraph = async (
   };
   /**
    * The package of the graph `edge` resolves to without installing one:
-   * the highest that meets its range; for a peer, else the one the graph
-   * has (the App's own first), as npm resolves a peer conflict deep in a
-   * graph: it uses that package and warns.
+   * the highest that meets its range; for a peer, else the App's own
+   * package of that name, outside its range, with a warning, as pnpm
+   * resolves an unmet peer. Never another package's own dependency: a
+   * peer is shared with what the package is used beside.
    */
   const inGraph = (edge: Edge): LockedPackage | undefined => {
     const named = Object.values(packages)
@@ -211,8 +268,7 @@ const resolveGraph = async (
     if (meeting !== undefined || !edge.peer) {
       return meeting;
     }
-    const present =
-      named.find((entry) => entry.version === direct[edge.name]) ?? named[0];
+    const present = named.find((entry) => entry.version === direct[edge.name]);
     if (present !== undefined && edge.from !== undefined) {
       log.warn("dependencies.peer_unmet", {
         package: packageKey(edge.from),
@@ -230,20 +286,22 @@ const resolveGraph = async (
       from.dependencies[name] = version;
     }
   };
-  let level = Object.entries(requested).map(([name, range]) =>
-    registryRange({
-      name,
-      range,
-      from: undefined,
-      peer: false,
-      optional: false,
-    })
+  let level = byName(
+    Object.entries(requested).map(([name, range]) =>
+      registryRange({
+        name,
+        range,
+        from: undefined,
+        peer: false,
+        optional: false,
+      })
+    )
   );
   const peers: Edge[] = [];
   const optional: Edge[] = [];
   for (;;) {
     if (level.length === 0) {
-      level = peers.splice(0);
+      level = byName(peers.splice(0));
     }
     if (level.length === 0) {
       break;
@@ -285,7 +343,7 @@ const resolveGraph = async (
       }
       link(edge, resolved.version);
     }
-    level = next;
+    level = byName(next);
   }
   for (const edge of optional) {
     const present = inGraph(edge);

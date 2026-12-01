@@ -754,7 +754,7 @@ const lockPlugin = (
     }
     return kind === "import-statement"
       ? refused(
-          `${who} imports ${name}, an optional dependency of its, which the App doesn't have. Ask for ${name} as one of the App's packages too.`
+          `${who} needs ${name}, which the App's approved packages don't give it. Ask for ${name} as one of the App's packages.`
         )
       : { path: name, namespace: "missing" };
   };
