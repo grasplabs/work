@@ -1185,6 +1185,24 @@ const keptFromTheReleaseBefore = async (app: AppId): Promise<void> => {
   });
 };
 
+/**
+ * The draft of `app` at `revision` as the release before left it: passed
+ * by that release's gate and built, the build kept the last good one, and
+ * the object restarted by the deploy. This release has judged nothing of
+ * it: a verdict of the release before is none for this one.
+ */
+const passedByTheReleaseBefore = async (
+  app: AppId,
+  revision: number
+): Promise<void> => {
+  await runInDurableObject(previewOf(app), (_instance, state) => {
+    const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+    state.storage.kv.put("built", { ...kept, revision, toolchain: "another" });
+    state.storage.sql.exec("DELETE FROM gate_results");
+  });
+  await evictDurableObject(previewOf(app));
+};
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1643,26 +1661,38 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("shows a build of another toolchain only while the draft builds again: once that build failed, opens as on a draft that doesn't build, for one gate", async () => {
+  it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens as on a draft that doesn't build", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
     await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Good"),
     });
-    // A release of another compiler or kit kept the last build.
-    await runInDurableObject(previewOf(app), (_instance, state) => {
-      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
-      state.storage.kv.put("built", { ...kept, toolchain: "another" });
+    const good = await apps.preview.open(app);
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
     });
+    // The release before passed the draft as it is and built it; this
+    // release's gate refuses the same code (a kit it no longer fits).
+    await passedByTheReleaseBefore(app, refused);
+    // The first open after the release: the last good build at once,
+    // while the draft is built again for this release.
+    const released = await apps.preview.open(app);
+    await previewOf(app).prepare();
+    const fixing = await apps.preview.open(app);
+    const frame = await loadFrame(fixing);
+    const shown = await servedAll(frame, fixing.refresh ?? { modules: {} });
+    const asked = await answer(apps.preview.update(app, refused, {}));
+    const checked = await previewOf(app).checked(refused);
+    // That build's frame goes (the sweep, or a module not as core staged
+    // it): the version stands in, built as the next open asks.
+    await env.FILES.delete(frameKey(good.artifact));
     const logged = vi.spyOn(console, "info");
     onTestFinished(() => {
       logged.mockRestore();
     });
-    const broken = await writeDraft(builder, app, {
-      "src/routes/index.tsx": "export default function Desk( {",
-    });
-    // Each type check of pages the write ran, as the checker's line says.
+    const lost = await apps.preview.open(app);
+    // Each type check of pages the open ran, as the checker's line says.
     const pageChecks = logged.mock.calls.filter(
       ([fields]: unknown[]) =>
         z
@@ -1672,27 +1702,57 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           })
           .safeParse(fields).success
     ).length;
-    const opened = await apps.preview.open(app);
-    const asked = await answer(apps.preview.update(app, broken, {}));
+    const fixedAt = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Fixed"),
+    });
+    const fixed = refreshed(await apps.preview.update(app, fixedAt, {}));
+    const reopened = await apps.preview.open(app);
 
     expect({
-      pageChecks,
-      revision: opened.revision,
-      fallback: opened.fallback,
-      behind: opened.behind,
-      appVersion: opened.refresh?.appVersion,
+      released: {
+        frame: released.artifact === good.artifact,
+        behind: released.behind,
+        waited: released.cold,
+      },
+      fixing: {
+        frame: fixing.artifact === good.artifact,
+        fallback: fixing.fallback,
+        behind: fixing.behind,
+        loaded: frame?.status,
+        says: /["`]Good ["`]/u.test(shown.code),
+      },
       asked,
+      checked: checked.outcome,
+      lost: {
+        waited: lost.cold,
+        fallback: lost.fallback,
+        appVersion: lost.refresh?.appVersion,
+      },
+      pageChecks,
+      fixed: fixed.revision,
+      reopened: {
+        revision: reopened.revision,
+        fallback: reopened.fallback,
+        behind: reopened.behind,
+      },
     }).toStrictEqual({
-      // The draft's gate alone: the version standing in is built for its
-      // frame, never gated.
-      pageChecks: 1,
-      // The App's version, as for a draft that doesn't build with no build
-      // of it kept: never the other toolchain's.
-      revision: broken,
-      fallback: true,
-      behind: undefined,
-      appVersion: 1,
+      released: { frame: true, behind: true, waited: undefined },
+      // The draft's last good build, of the release before, never the
+      // App's version: the refusal is the draft's to fix.
+      fixing: {
+        frame: true,
+        fallback: true,
+        behind: undefined,
+        loaded: 200,
+        says: true,
+      },
       asked: "page.build_failed",
+      checked: "refused",
+      lost: { waited: true, fallback: true, appVersion: 1 },
+      // The version standing in is built for its frame, never gated.
+      pageChecks: 0,
+      fixed: fixedAt,
+      reopened: { revision: fixedAt, fallback: undefined, behind: undefined },
     });
   });
 
