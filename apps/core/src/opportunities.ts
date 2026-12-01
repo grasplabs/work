@@ -875,8 +875,6 @@ export const dismissOpportunity = async (
       detail: { evidence },
     }),
   ]);
-  // The opportunity deck may show it: staff put it together again.
-  await onboardingStore(env).forgetDeck();
 };
 
 /**

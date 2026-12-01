@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
+import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
@@ -220,8 +221,11 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
   });
 
   it("hands the deck over only when it is read, on record each time; a make and a look at where it stands hold none", async () => {
+    // Made from what a deck would be made from now.
+    const sources = await deckSourcesFor(env, staffEmail);
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       state.storage.kv.put("opportunity_deck", deckFixture);
+      state.storage.kv.put("opportunity_deck_sources", sources);
       // One owed already: a make changes nothing.
       state.storage.kv.put("opportunity_deck_owed", {
         email: staffEmail,

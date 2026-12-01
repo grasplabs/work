@@ -373,6 +373,7 @@ const kickoffChangesKey = "kickoff_changes";
 const deckKey = "opportunity_deck";
 const deckOwedKey = "opportunity_deck_owed";
 const deckHeldKey = "opportunity_deck_held";
+const deckSourcesKey = "opportunity_deck_sources";
 const deckAsksKey = "opportunity_deck_asks";
 
 /** The deck's ask, as the alarm owes it (`deckOwedKey`). */
@@ -410,7 +411,9 @@ const deckHeldSchema = z.strictObject({
 /** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
 export type DeckMaker = (
   email: string
-) => Promise<{ deck: OpportunityDeck } | { heldBack: string[] }>;
+) => Promise<
+  { deck: OpportunityDeck; sources: string } | { heldBack: string[] }
+>;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -1005,24 +1008,6 @@ const devPerson = {
 const standingClaim = eq(brainClaims.erase, false);
 
 /** A falling source's key among those an object saw taken out (`#takenOut`). */
-/**
- * What of the list the opportunity deck may rest on (`#forgetDeck`): who is
- * in which team under which name, and each team's name, leads and whether
- * it takes part. A save that changes any of it may shrink a team below
- * five, move someone, or bring a name the deck now holds.
- */
-const deckRosterKey = (roster: Roster | null): string =>
-  JSON.stringify([
-    roster?.people.map(({ id, name, team }) => [id, name, team]) ?? [],
-    roster?.teams.map(({ id, name, lead, coLeads, off }) => [
-      id,
-      name,
-      lead,
-      coLeads ?? [],
-      off,
-    ]) ?? [],
-  ]);
-
 const fallenKey = ({ producer, id }: FallingSource): string =>
   `${producer}:${id}`;
 
@@ -1808,9 +1793,6 @@ export class Onboarding extends DurableObject<Env> {
         minted,
         hashes,
       });
-      if (deckRosterKey(before) !== deckRosterKey(roster)) {
-        this.#forgetDeck();
-      }
       this.#dueAgain(teamsBack(before, roster, { confirmed }));
       if (confirmed) {
         this.#confirmed(before, roster);
@@ -6415,27 +6397,17 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * Forgets the opportunity deck, the ask owed and why the last was held
-   * back: what it was put together from was erased, taken back or narrowed
-   * (the kickoff, replaced or deleted; someone's interview, a fact of it
-   * taken back or left only counted anonymously; a claim, drawing or
-   * opinion out of use in the Brain; a list saved with other people, names
-   * or teams; an opportunity dismissed; the Brain's teams or a shared
-   * document). A deck being put
+   * back: what it was put together from was erased (the kickoff, someone's
+   * interview, the Brain's teams or a shared document), and must not stay
+   * kept though nobody reads it again. Any other change to what it rests
+   * on takes it out of use as it is read (`deckView`). A deck being put
    * together now is kept by nobody (`deckNext`). Staff ask again.
    */
   #forgetDeck(): void {
     this.ctx.storage.kv.delete(deckKey);
+    this.ctx.storage.kv.delete(deckSourcesKey);
     this.ctx.storage.kv.delete(deckOwedKey);
     this.ctx.storage.kv.delete(deckHeldKey);
-  }
-
-  /**
-   * Forgets the opportunity deck (`#forgetDeck`) for what changed outside
-   * this object: an opportunity the company's admin dismissed, which the
-   * deck may show.
-   */
-  forgetDeck(): void {
-    this.#forgetDeck();
   }
 
   /** Keeps why the deck asked for was held back (`deckHeldKey`). */
@@ -6446,8 +6418,24 @@ export class Onboarding extends DurableObject<Env> {
     });
   }
 
-  /** Where the opportunity deck stands, as the admin shows it. */
-  deckView(): AdminDeckView {
+  /**
+   * Where the opportunity deck stands, as the admin shows it. Given what a
+   * deck would be made from now (`sources`, core's opportunity-deck.ts
+   * `deckSourcesFor`), the deck kept is shown only when it was made from
+   * that: otherwise it is forgotten here, held back as `changed`.
+   */
+  deckView(sources?: string): AdminDeckView {
+    if (
+      sources !== undefined &&
+      this.ctx.storage.kv.get(deckKey) !== undefined &&
+      this.ctx.storage.kv.get(deckSourcesKey) !== sources
+    ) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.delete(deckKey);
+        this.ctx.storage.kv.delete(deckSourcesKey);
+        this.#deckHeld(["changed"]);
+      });
+    }
     const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
     const kept = opportunityDeckSchema.safeParse(
       this.ctx.storage.kv.get(deckKey)
@@ -6525,7 +6513,7 @@ export class Onboarding extends DurableObject<Env> {
     const started = new Date().toISOString();
     this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
     await this.#alarmBy(Date.parse(started) + deckAttemptMs);
-    let outcome: { deck: OpportunityDeck } | { heldBack: string[] };
+    let outcome: Awaited<ReturnType<DeckMaker>>;
     try {
       outcome = await this.#makeDeck(owed.data.email);
     } catch (error) {
@@ -6548,6 +6536,7 @@ export class Onboarding extends DurableObject<Env> {
       this.ctx.storage.kv.delete(deckOwedKey);
       if ("deck" in outcome) {
         this.ctx.storage.kv.put(deckKey, outcome.deck);
+        this.ctx.storage.kv.put(deckSourcesKey, outcome.sources);
         this.ctx.storage.kv.delete(deckHeldKey);
       } else {
         this.#deckHeld(outcome.heldBack);
@@ -6605,8 +6594,6 @@ export class Onboarding extends DurableObject<Env> {
         said: Object.keys(kept.reading.fields).length,
       });
       this.#kickoffChanged();
-      // The deck read the kickoff this one replaces.
-      this.#forgetDeck();
     });
     this.#deliverAudit();
     return this.kickoff();
@@ -10800,8 +10787,6 @@ export class Onboarding extends DurableObject<Env> {
           .where(inList(checkedDifferences.work, fallenWorks))
           .run();
         this.#opinionsFell(ofProducer("opinion"));
-        // The deck may hold any of what falls: it goes with it.
-        this.#forgetDeck();
       });
       if (this.#removeFallen === undefined) {
         throw new Error("Nothing takes sources out of the Brain here.", {
@@ -11890,11 +11875,9 @@ export class Onboarding extends DurableObject<Env> {
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
-      // again fails. So does what their map says a team does, and the
-      // deck, which may hold any of it.
+      // again fails. So does what their map says a team does.
       this.#forgetMapOf(person.id);
       this.#forgetDrawings(person.id);
-      this.#forgetDeck();
       this.#db
         .update(interviewStates)
         .set({
@@ -12161,6 +12144,8 @@ export class Onboarding extends DurableObject<Env> {
           )
         )
         .run();
+      // A deck may hold what was drawn from them while they counted.
+      this.#forgetDeck();
     }
     if (erasing.lines > 0 || erasing.dropped.length > 0) {
       this.#queueSpokenOf(person);

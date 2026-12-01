@@ -59,6 +59,8 @@ const reasonWords: Readonly<Record<string, string>> = {
     "The company stopped letting Grasp’s staff in while it was being made.",
   failed: "Something went wrong while it was being made. Make it again.",
   cut_off: "It stopped before it was done, so it was given up. Make it again.",
+  changed:
+    "What the map rests on changed since it was made, so it was put away. Make it again.",
   daily_limit:
     "The map was already made as often as it may be in one day. Make it again tomorrow.",
 };

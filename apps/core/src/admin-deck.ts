@@ -14,6 +14,7 @@ import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { consoleSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
+import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store.ts";
 
 // The opportunity deck asked for from Grasp's admin
@@ -26,6 +27,11 @@ import { onboardingStore } from "./onboarding/store.ts";
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
 //   (`staffLetIn`), checked again by the alarm before it begins.
+// - A deck shown though what it was made from changed (a take-back, a
+//   redraw, a list saved, a dismissal): whenever one is kept and read or
+//   described, what it would be made from now is read and the store
+//   forgets one made from anything else (`deckView`). A look while one is
+//   being made reads none of it, so the page's polling stays cheap.
 // - A read is on the audit record before the deck leaves.
 
 /**
@@ -78,10 +84,15 @@ export const adminDeckResponse = async (
     via: "console",
   };
   const store = onboardingStore(env);
-  const view =
+  const first =
     asked.ask.kind === "make"
       ? await store.askDeck(asked.staff.email, by)
       : await store.deckView();
+  const view =
+    first.madeAt !== null &&
+    (asked.ask.kind === "read" || first.making === null)
+      ? await store.deckView(await deckSourcesFor(env, asked.staff.email))
+      : first;
   // Only a read hands the deck over: a make, and the page looking where it
   // stands while one is made, get where it stands and none of it.
   if (asked.ask.kind !== "read") {

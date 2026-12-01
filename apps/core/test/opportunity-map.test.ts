@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import type { Roster } from "@grasp-os/shared/onboarding";
 import { eurosPerYear, mapHours } from "@grasp-os/shared/opportunity-map";
 import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -7,7 +8,10 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
-import { makeOpportunityDeck } from "../src/onboarding/opportunity-deck.ts";
+import {
+  deckSourcesFor,
+  makeOpportunityDeck,
+} from "../src/onboarding/opportunity-deck.ts";
 import type { DeckOutcome } from "../src/onboarding/opportunity-deck.ts";
 import {
   mapInputOf,
@@ -259,16 +263,16 @@ const mapWith = async (
   reply: (
     caller: ReturnType<typeof callerOf>,
     requests: readonly SentRequest[]
-  ) => ProviderReply | undefined,
+  ) => ProviderReply | undefined | Promise<ProviderReply | undefined>,
   ask: () => Promise<OpportunityMapResult>
 ) => {
   let done = false;
   const fake = await answeringProvider(
-    (requests) => {
+    async (requests) => {
       const last = requests.at(-1);
       return done || last === undefined
         ? undefined
-        : reply(callerOf(last), requests);
+        : await reply(callerOf(last), requests);
     },
     { platformKeys: [platformMistralKey, platformOpenAiKey] }
   );
@@ -566,18 +570,244 @@ const ofTheDeck = (request: SentRequest): boolean =>
   callerOf(request) !== "other" ||
   /You label|short label/u.test(JSON.stringify(request.body) ?? "");
 
-/** Whether the onboarding still keeps an opportunity deck. */
-const deckLeft = async (): Promise<boolean> => {
-  const { deck } = await onboardingStore(env).deckView();
-  return deck !== null;
-};
-
 /** Puts `value` under the onboarding's KV `key`, as a stored ask or count is. */
 const keptAs = async (key: string, value: unknown): Promise<void> => {
   await runInDurableObject(onboardingStore(env), (_instance, state) => {
     state.storage.kv.put(key, value);
   });
 };
+
+/** Keeps a deck as made from what a deck would be made from now. */
+const keptCurrent = async (): Promise<void> => {
+  await keptAs("opportunity_deck", deckFixture);
+  await keptAs(
+    "opportunity_deck_sources",
+    await deckSourcesFor(env, staff.email)
+  );
+};
+
+/** Whether the deck kept is shown, read as the admin reads it (src/admin-deck.ts). */
+const shown = async (): Promise<boolean> => {
+  const { deck } = await onboardingStore(env).deckView(
+    await deckSourcesFor(env, staff.email)
+  );
+  return deck !== null;
+};
+
+/** Whether the onboarding's storage holds a deck, read or not. */
+const deckStored = async (): Promise<boolean> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    (_instance, state) =>
+      state.storage.kv.get("opportunity_deck") !== undefined ||
+      state.storage.kv.get("opportunity_deck_sources") !== undefined
+  );
+
+/** The kickoff replaced with another conversation. */
+const kickoffReplaced = async (): Promise<void> => {
+  const store = onboardingStore(env);
+  await store.saveKickoff(
+    {
+      transcript: "Anna (COO): We start over with finance first.",
+      fileName: null,
+      reading: { fields: {}, ask: {}, teams: [] },
+    },
+    { type: "system" },
+    await store.purgeMark()
+  );
+};
+
+/** The list saved with `people` changed as `change` says, and `teams` added. */
+const listSaved = async (
+  change: (people: Roster["people"]) => Roster["people"],
+  teams: Roster["teams"] = []
+): Promise<void> => {
+  const store = onboardingStore(env);
+  const { roster } = await store.view();
+  if (roster === null) {
+    throw new Error("The team has no list.");
+  }
+  await store.saveRoster(
+    { teams: [...roster.teams, ...teams], people: change(roster.people) },
+    { type: "system" }
+  );
+};
+
+/** A Billing team, for `ids`'s team's people to move to. */
+const billingOf = (ids: Ids): Roster["teams"][number] => ({
+  id: `${ids.team}-billing`,
+  name: "Billing",
+  lead: null,
+  does: "",
+  off: false,
+});
+
+/** Everything a deck rests on that may change after it was made, each as it changes. */
+const deckChanges: { what: string; change: (ids: Ids) => Promise<void> }[] = [
+  {
+    what: "someone takes back a fact",
+    change: async (ids) => {
+      await agree(
+        ids.max,
+        [
+          fact("m1", "step", "Opens the ticket in Zendesk."),
+          fact("m2", "system", "Tickets arrive in Zendesk."),
+          fact("m3", "handoff", "Max hands billing questions to Noor."),
+        ],
+        1
+      );
+    },
+  },
+  {
+    what: "someone leaves a fact only counted anonymously",
+    change: async (ids) => {
+      await agree(
+        ids.mia,
+        [
+          fact("i1", "system", "Tickets arrive in Zendesk."),
+          fact("i2", "wish", "Would like it filled in for them."),
+          anonymous(fact("i3", "system", invoicesSaid)),
+        ],
+        1
+      );
+    },
+  },
+  {
+    what: "a piece of work is drawn again",
+    change: async (ids) => {
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "system", invoicesSaid),
+          fact("r3", "step", "Closes the ticket once answered."),
+        ],
+        1
+      );
+      await answering(
+        [fiveToldReply(ids, "Close the ticket.")],
+        async () => await onboardingStore(env).drawNext()
+      );
+    },
+  },
+  {
+    what: "a claim is no longer made",
+    change: async (ids) => {
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "system", invoicesSaid),
+          fact("r3", "step", "Closes the ticket once answered."),
+        ],
+        1
+      );
+      await answering(
+        [fiveToldReply(ids)],
+        async () => await onboardingStore(env).drawNext()
+      );
+      await intake(ids, [zendeskClaim]);
+    },
+  },
+  {
+    what: "a team falls under five",
+    change: async (ids) => {
+      const moving = new Set([ids.noor, ids.pim, ids.rik, ids.sam, ids.ada]);
+      await listSaved(
+        (people) =>
+          people.map((person) =>
+            moving.has(person.id)
+              ? { ...person, team: billingOf(ids).id }
+              : person
+          ),
+        [billingOf(ids)]
+      );
+    },
+  },
+  {
+    what: "someone moves to another team",
+    change: async (ids) => {
+      await listSaved(
+        (people) =>
+          people.map((person) =>
+            person.id === ids.ada
+              ? { ...person, team: billingOf(ids).id }
+              : person
+          ),
+        [billingOf(ids)]
+      );
+    },
+  },
+  {
+    what: "a name is added to the list",
+    change: async (ids) => {
+      await listSaved((people) => [
+        ...people,
+        {
+          id: `joris-${ids.team}`,
+          name: "Joris Janssens",
+          email: "",
+          team: ids.team,
+          title: "",
+          away: false,
+        },
+      ]);
+    },
+  },
+  {
+    what: "someone's name changes",
+    change: async (ids) => {
+      await listSaved((people) =>
+        people.map((person) =>
+          person.id === ids.ada ? { ...person, name: "Ada Lovelace" } : person
+        )
+      );
+    },
+  },
+  { what: "the kickoff is replaced", change: kickoffReplaced },
+  {
+    what: "the company's admin dismisses an opportunity",
+    change: async () => {
+      const { api, listed } = await opportunitiesOf();
+      const [first] = listed;
+      if (first === undefined) {
+        throw new Error("The team has no opportunity.");
+      }
+      await api.opportunities.dismiss({
+        routine: first.routine,
+        evidence: first.evidence,
+      });
+    },
+  },
+];
+
+/** What erases what a deck may hold: each takes the deck from storage at once, read or not. */
+const deckErasures: { what: string; erase: (ids: Ids) => Promise<void> }[] = [
+  {
+    what: "someone withdraws",
+    erase: async (ids) => {
+      await onLink({ action: "withdraw", ...(await openLink(ids.rik)) });
+    },
+  },
+  {
+    what: "someone deletes their interview",
+    erase: async (ids) => {
+      await onLink({ action: "delete", ...(await openLink(ids.rik)) });
+    },
+  },
+  {
+    what: "the kickoff is deleted",
+    erase: async () => {
+      await onboardingStore(env).deleteKickoff({ type: "system" });
+    },
+  },
+  {
+    what: "the teams are erased from the Brain",
+    erase: async () => {
+      await onboardingStore(env).eraseTeamsFromBrain({ type: "system" });
+    },
+  },
+];
 
 describe(
   "the opportunity deck in the onboarding's alarm",
@@ -783,175 +1013,84 @@ describe(
       }).toStrictEqual({ making: null, heldBack: ["daily_limit"] });
     });
 
-    it("forgets the deck once someone takes back a fact it may rest on, or leaves it only counted anonymously", async () => {
-      const ids = await auditedTeam(uniqueWord());
-      const store = onboardingStore(env);
-      const keptDeck = async (): Promise<void> => {
-        await keptAs("opportunity_deck", deckFixture);
-        await keptAs("opportunity_deck_held", {
-          at: "2026-01-05T09:00:00.000Z",
-          reasons: ["failed"],
+    it.each(deckChanges)(
+      "takes the deck out of use at its next read once $what",
+      async ({ change }) => {
+        const ids = await auditedTeam(uniqueWord());
+        await keptCurrent();
+        const before = await shown();
+        await change(ids);
+        const after = await onboardingStore(env).deckView(
+          await deckSourcesFor(env, staff.email)
+        );
+        expect({
+          before,
+          after: { deck: after.deck, heldBack: after.heldBack?.reasons },
+          stored: await deckStored(),
+        }).toStrictEqual({
+          before: true,
+          after: { deck: null, heldBack: ["changed"] },
+          stored: false,
         });
-      };
-      const left = async () => {
-        const { deck, heldBack } = await store.deckView();
-        return { deck: deck !== null, heldBack: heldBack !== null };
-      };
-      await keptDeck();
-      const before = await left();
-      // Max takes his invoices back.
-      await agree(
-        ids.max,
-        [
-          fact("m1", "step", "Opens the ticket in Zendesk."),
-          fact("m2", "system", "Tickets arrive in Zendesk."),
-          fact("m3", "handoff", "Max hands billing questions to Noor."),
-        ],
-        1
-      );
-      const takenBack = await left();
-      await keptDeck();
-      // Mia leaves hers only counted anonymously.
-      await agree(
-        ids.mia,
-        [
-          fact("i1", "system", "Tickets arrive in Zendesk."),
-          fact("i2", "wish", "Would like it filled in for them."),
-          anonymous(fact("i3", "system", invoicesSaid)),
-        ],
-        1
-      );
-      expect({ before, takenBack, anonymous: await left() }).toStrictEqual({
-        before: { deck: true, heldBack: true },
-        takenBack: { deck: false, heldBack: false },
-        anonymous: { deck: false, heldBack: false },
-      });
-    });
+      }
+    );
 
-    it("forgets the deck once a claim it may rest on is no longer made", async () => {
-      const ids = await auditedTeam(uniqueWord());
+    it("keeps the deck through a save of the list that changes nothing, and a look at where it stands", async () => {
+      await auditedTeam(uniqueWord());
       const store = onboardingStore(env);
-      await keptAs("opportunity_deck", deckFixture);
-      // Rik takes nothing back: he adds a line, and the claims are put
-      // together anew without the invoices'.
-      await agree(
-        ids.rik,
-        [
-          fact("r1", "step", "Checks the queue at noon."),
-          fact("r2", "system", invoicesSaid),
-          fact("r3", "step", "Closes the ticket once answered."),
-        ],
-        1
-      );
-      await answering([fiveToldReply(ids)], async () => await store.drawNext());
-      await intake(ids, [zendeskClaim]);
-      const claims = await store.standingClaims();
-      expect({
-        claims: claims.map(({ text }) => text),
-        deck: await deckLeft(),
-      }).toStrictEqual({ claims: [zendeskClaim.text], deck: false });
-    });
-
-    it("forgets the deck once the list is saved with a new name or a smaller team, and keeps it through a save that changes neither", async () => {
-      const ids = await auditedTeam(uniqueWord());
-      const store = onboardingStore(env);
-      const by = { type: "system" } as const;
+      await keptCurrent();
       const { roster } = await store.view();
       if (roster === null) {
         throw new Error("The team has no list.");
       }
-      await keptAs("opportunity_deck", deckFixture);
-      await store.saveRoster(roster, by);
-      const unchanged = await deckLeft();
-      await store.saveRoster(
-        {
-          ...roster,
-          people: [
-            ...roster.people,
-            {
-              id: `joris-${ids.team}`,
-              name: "Joris Janssens",
-              email: "",
-              team: ids.team,
-              title: "",
-              away: false,
-            },
-          ],
-        },
-        by
-      );
-      const named = await deckLeft();
-      await keptAs("opportunity_deck", deckFixture);
-      const billing = `${ids.team}-billing`;
-      await store.saveRoster(
-        {
-          teams: [
-            ...roster.teams,
-            { id: billing, name: "Billing", lead: null, does: "", off: false },
-          ],
-          people: roster.people.map((person) =>
-            person.id === ids.ada ? { ...person, team: billing } : person
-          ),
-        },
-        by
-      );
-      expect({ unchanged, named, smaller: await deckLeft() }).toStrictEqual({
-        unchanged: true,
-        named: false,
-        smaller: false,
+      await store.saveRoster(roster, { type: "system" });
+      expect({ status: await shown(), read: await shown() }).toStrictEqual({
+        status: true,
+        read: true,
       });
     });
 
-    it("forgets the deck once the kickoff it read is replaced", async () => {
-      await auditedTeam(uniqueWord());
-      const store = onboardingStore(env);
-      await keptAs("opportunity_deck", deckFixture);
-      await store.saveKickoff(
-        {
-          transcript: "Anna (COO): We start over with finance first.",
-          fileName: null,
-          reading: { fields: {}, ask: {}, teams: [] },
-        },
-        { type: "system" },
-        await store.purgeMark()
-      );
-      await expect(deckLeft()).resolves.toBeFalsy();
-    });
-
-    it("forgets the deck once the company's admin dismisses an opportunity", async () => {
-      await auditedTeam(uniqueWord());
-      const { api, listed } = await opportunitiesOf();
-      const [first] = listed;
-      if (first === undefined) {
-        throw new Error("The team has no opportunity.");
+    it.each(deckErasures)(
+      "forgets the deck from storage, unread, once $what",
+      async ({ erase }) => {
+        const ids = await auditedTeam(uniqueWord());
+        await keptCurrent();
+        await keptAs("opportunity_deck_held", {
+          at: new Date().toISOString(),
+          reasons: ["failed"],
+        });
+        await erase(ids);
+        await expect(deckStored()).resolves.toBeFalsy();
       }
-      await keptAs("opportunity_deck", deckFixture);
-      await api.opportunities.dismiss({
-        routine: first.routine,
-        evidence: first.evidence,
-      });
-      await expect(deckLeft()).resolves.toBeFalsy();
-    });
+    );
 
-    it("forgets the deck, the ask and why it was held back once someone it may rest on withdraws", async () => {
-      const ids = await auditedTeam(uniqueWord());
+    it("keeps no deck whose sources changed while it was being made", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
       const store = onboardingStore(env);
-      await keptAs("opportunity_deck_owed", {
-        email: staff.email,
-        since: new Date().toISOString(),
-        mark: await store.purgeMark(),
-        started: new Date().toISOString(),
-      });
-      await keptAs("opportunity_deck_held", {
-        at: new Date().toISOString(),
-        reasons: ["failed"],
-      });
-      await onLink({ action: "withdraw", ...(await openLink(ids.rik)) });
+      const replies = deckReplies(listed.map(({ id }) => id));
+      let changed = false;
+      await mapWith(
+        async (caller, requests) => {
+          // The kickoff is replaced while the drawings are labelled.
+          if (caller === "other" && !changed) {
+            changed = true;
+            await kickoffReplaced();
+          }
+          return replies(caller, requests);
+        },
+        async () => {
+          await store.askDeck(staff.email, actorOf(staff));
+          await store.deckNext();
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
       const view = await store.deckView();
-      expect({ making: view.making, heldBack: view.heldBack }).toStrictEqual({
-        making: null,
-        heldBack: null,
-      });
+      expect({
+        changed,
+        deck: view.deck,
+        heldBack: view.heldBack?.reasons,
+      }).toStrictEqual({ changed: true, deck: null, heldBack: ["changed"] });
     });
   }
 );

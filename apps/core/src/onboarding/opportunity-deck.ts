@@ -1,4 +1,5 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import {
@@ -529,8 +530,77 @@ const deckLinesOf = (
   ...deck.roadmap.map((text, i) => ({ where: `roadmap point ${i + 1}`, text })),
 ];
 
-/** What putting the deck together came to: the deck, or why it was held back. */
-export type DeckOutcome = { deck: OpportunityDeck } | { heldBack: string[] };
+/** What putting the deck together came to: the deck with what it was made from (`DeckSources`), or why it was held back. */
+export type DeckOutcome =
+  | { deck: OpportunityDeck; sources: string }
+  | { heldBack: string[] };
+
+/**
+ * Everything a deck is put together from, read once: what the map is
+ * written from (`mapInputOf`, the names and small teams its checks use
+ * among it), every opportunity and standing drawing, and the company's
+ * name; or why there is nothing to make one from. `sources` is all of it
+ * as one fingerprint: a deck is shown only while the fingerprint it was
+ * made from is the one read now (the store's `deckView`), so whatever
+ * changes what it rests on (a take-back, a redraw, a claim that falls, a
+ * list saved, a dismissal) takes it out of use, with no rule of its own.
+ */
+interface DeckSources {
+  read:
+    | {
+        input: MapInput;
+        listed: Opportunity[];
+        drawings: StandingDrawing[];
+      }
+    | string;
+  sources: string;
+}
+
+/** `value` as JSON with every object's keys in order: the same sources read the same. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, held: unknown) =>
+    typeof held === "object" && held !== null && !Array.isArray(held)
+      ? Object.fromEntries(
+          Object.entries(held).toSorted(([a], [b]) => a.localeCompare(b))
+        )
+      : held
+  );
+
+/** A list whose order the reads don't fix, the same whatever order it came in. */
+const unordered = (list: readonly unknown[]): string[] =>
+  list.map(canonical).toSorted();
+
+/** Reads what a deck is made from (`DeckSources`), as `staff` would. */
+const deckSourcesOf = async (
+  env: Env,
+  staff: Identity,
+  company: string
+): Promise<DeckSources> => {
+  const input = await mapInputOf(env, staff);
+  if (typeof input === "string") {
+    return { read: input, sources: input };
+  }
+  const [listed, drawings] = await Promise.all([
+    listOpportunities(env, staff),
+    onboardingStore(env).standingDrawings(),
+  ]);
+  const { opportunities, claims, opinions, teams, names, smallTeams } = input;
+  const sources = await sha256Hex(
+    canonical({
+      ...input,
+      opportunities: unordered(opportunities),
+      claims: unordered(claims),
+      opinions: unordered(opinions),
+      teams: unordered(teams),
+      names: unordered(names),
+      smallTeams: unordered(smallTeams),
+      listed: unordered(listed),
+      drawings: unordered(drawings),
+      company,
+    })
+  );
+  return { read: { input, listed, drawings }, sources };
+};
 
 /**
  * Puts the opportunity deck together, as the staff member `staff` asked:
@@ -545,14 +615,11 @@ export const makeOpportunityDeck = async (
   by: AuditActor,
   company: string
 ): Promise<DeckOutcome> => {
-  const input = await mapInputOf(env, staff);
-  if (typeof input === "string") {
-    return { heldBack: [input] };
+  const { read, sources } = await deckSourcesOf(env, staff, company);
+  if (typeof read === "string") {
+    return { heldBack: [read] };
   }
-  const [listed, drawings] = await Promise.all([
-    listOpportunities(env, staff),
-    onboardingStore(env).standingDrawings(),
-  ]);
+  const { input, listed, drawings } = read;
   const teamOf = new Map(input.opportunities.map(({ id, team }) => [id, team]));
   const drawingOf = new Map(drawings.map((one) => [one.workflow, one]));
   const all: Drawn[] = listed
@@ -644,7 +711,58 @@ export const makeOpportunityDeck = async (
       privateProblems(input, deckLinesOf(deck, input)).map((one) => one.staff)
     ),
   ];
-  return naming.length > 0 ? { heldBack: naming } : { deck };
+  if (naming.length > 0) {
+    return { heldBack: naming };
+  }
+  // What it rests on changed while it was made: kept by nobody.
+  const now = await deckSourcesOf(env, staff, company);
+  return now.sources === sources
+    ? { deck, sources }
+    : { heldBack: ["changed"] };
+};
+
+/**
+ * The staff member `email` as Grasp's staff are in a staff session here
+ * (auth/identity.ts), reaching the onboarding alone, in the role the
+ * company's sign-in config gives them; none while the company keeps
+ * Grasp's staff out.
+ */
+const staffOf = async (env: Env, email: string): Promise<Identity | null> => {
+  const config = signInConfig(env);
+  if (!(config?.staff && (await staffLetIn(env)))) {
+    return null;
+  }
+  return {
+    userId: `console:${email}`,
+    email,
+    name: email,
+    role: config.staff.role,
+    teams: [],
+    staff: true,
+    onboardingOnly: true,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  };
+};
+
+/**
+ * What a deck would be made from now for the staff member `email`
+ * (`DeckSources`), as one fingerprint: what the store holds a deck to
+ * when it is read (`deckView`). Reads, never a model.
+ */
+export const deckSourcesFor = async (
+  env: Env,
+  email: string
+): Promise<string> => {
+  const staff = await staffOf(env, email);
+  if (staff === null) {
+    return "staff_not_let_in";
+  }
+  const { sources } = await deckSourcesOf(
+    env,
+    staff,
+    await organizationName(env)
+  );
+  return sources;
 };
 
 /**
@@ -657,21 +775,10 @@ export const makeOpportunityDeck = async (
 export const deckMakerOf =
   (env: Env) =>
   async (email: string): Promise<DeckOutcome> => {
-    const config = signInConfig(env);
-    if (!(config?.staff && (await staffLetIn(env)))) {
+    const staff = await staffOf(env, email);
+    if (staff === null) {
       return { heldBack: ["staff_not_let_in"] };
     }
-    const now = new Date();
-    const staff: Identity = {
-      userId: `console:${email}`,
-      email,
-      name: email,
-      role: config.staff.role,
-      teams: [],
-      staff: true,
-      onboardingOnly: true,
-      expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
-    };
     const by: AuditActor = { type: "staff", userId: email, via: "console" };
     return await makeOpportunityDeck(
       env,
