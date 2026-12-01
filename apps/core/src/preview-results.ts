@@ -23,13 +23,12 @@ import { previewAccessMs } from "./page-frame.ts";
 // the gate, or the App's version a draft that changes nothing shows: it
 // stands in while a newer change builds, or is refused (the gate's verdict
 // is kept beside it, app-gate.ts), whichever release built it, until a
-// newer one replaces
-// it; no age takes it (page-frame.ts `heldMark`). The builds it replaced,
-// and those staged that it never was, are noted to delete (`letGo`): what
-// of them no other build names, once no frame handed one can still load
-// it (app-preview.ts). So a release whose gate refuses the draft
-// as it was leaves its last good build running, as a change of the
-// draft's that is refused does; only the verdict is the release's own.
+// newer one replaces it; no age takes it (page-frame.ts `heldMark`). The
+// builds it replaced, and those staged that it never was, are noted to
+// delete (`letGo`): what of them no other build names, once no frame handed
+// one can still load it (app-preview.ts). So a release whose gate refuses
+// the draft as it was leaves its last good build running, as a change of
+// the draft's that is refused does; only the verdict is the release's own.
 // It names the package graphs it bundles, which are checked still approved
 // every time it is handed out (app-preview.ts), as its frame's document
 // checks them: a revocation the object never heard of hands out nothing of

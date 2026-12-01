@@ -1024,12 +1024,10 @@ export class AppPreview extends DurableObject<Env> {
       verdict?.outcome === "refused" &&
       (kept !== undefined || changesAnything(draft))
     ) {
-      if (kept === undefined && base !== null) {
-        await this.#keepVersion(draft, generation, {
-          appId: this.#app,
-          revision,
-        });
-      }
+      await this.#keepVersion(draft, base, generation, {
+        appId: this.#app,
+        revision,
+      });
       this.#results.fail(revision, refusalOf(verdict.builds), true, generation);
       return undefined;
     }
@@ -1115,9 +1113,7 @@ export class AppPreview extends DurableObject<Env> {
       // Its last good build stands, "fixing", or, with none, the App's
       // version (`#keepVersion`); with no version either, its frames are
       // told why: no page left, or what the gate found.
-      if (base !== null && (await this.#kept()) === undefined) {
-        await this.#keepVersion(draft, generation, line);
-      }
+      await this.#keepVersion(draft, base, generation, line);
       this.#results.fail(
         revision,
         outcome === "passed"
@@ -1131,21 +1127,33 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * Keeps the App's version that `draft` is over, built as a draft that
+   * With no build kept, keeps the App's version that `draft` is over
+   * (`base`, none for an App with no version), built as a draft that
    * changes nothing is (`#gateNow`), whatever its gate finds: what stands
-   * for a refused change with no build kept. Never the draft's own code,
-   * and no verdict of it: the gate's answer stays the draft's.
+   * for a refused change. Never the draft's own code, and no verdict of
+   * it: the gate's answer stays the draft's. Its time is on `line`
+   * (`versionMs`), its stages on a line of their own.
    */
   async #keepVersion(
     draft: DraftState,
+    base: number | null,
     generation: number,
     line: StageFields
   ): Promise<void> {
+    if (
+      base === null ||
+      !changesAnything(draft) ||
+      (await this.#kept()) !== undefined
+    ) {
+      return;
+    }
+    const started = Date.now();
     const version = await this.#shownOf({ ...draft, changes: {} });
     const { frame } = await withStages(
       { appId: this.#app, revision: draft.revision },
       async () => await this.#gateOf(version)
     );
+    line.versionMs = Date.now() - started;
     if (frame !== undefined) {
       this.#keepFrame(frame, version, draft.revision, generation, line);
     }
@@ -1276,14 +1284,18 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * Whether `kept` is the build of the draft at `revision` as it is now:
    * of that revision or later, whichever release built it (the next change
-   * builds with this one's), and, when it shows the App's version, of the
-   * version live now, which a roll back may change without a write.
+   * builds with this one's), and, when it shows the App's version, of a
+   * draft that changes nothing, over the version live now, which a roll
+   * back may change without a write: a version kept for a refused change
+   * stands in for it, never is it (`#keepVersion`).
    */
   async #builtFor(kept: PreviewResult, revision: number): Promise<boolean> {
     const shows = kept.refresh.appVersion;
+    const draft = this.#stored();
     return (
       kept.revision >= revision &&
-      (shows === undefined || shows === (await this.#base(this.#stored())))
+      (shows === undefined ||
+        (!changesAnything(draft) && shows === (await this.#base(draft))))
     );
   }
 
@@ -1328,8 +1340,9 @@ export class AppPreview extends DurableObject<Env> {
     this.#reports.opened();
     const draft = this.#stored();
     const { revision } = draft;
-    // A refusal of this release's a restart forgot: noted again by a pass,
-    // which builds nothing for it (`#prepareNow`).
+    // A refusal of this release's a restart forgot, of a draft whose build
+    // a release before kept: noted again by a pass, which builds nothing
+    // for it (`#prepareNow`).
     if (
       changesAnything(draft) &&
       this.#results.failure(revision) === undefined &&

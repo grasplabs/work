@@ -1944,6 +1944,103 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
+  it("opens the App's version kept for a refused change as behind, never current, once restarted with its refusal not kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    // Nothing kept (a deploy), so the refused change keeps the version.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // A refusal not kept (one that couldn't conclude), and a restart.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM gate_results");
+    });
+    await evictDurableObject(previewOf(app));
+    const opened = await apps.preview.open(app);
+    // The pass the open started, waited for.
+    await previewOf(app).prepare();
+    const reopened = await apps.preview.open(app);
+
+    expect({
+      opened: {
+        behind: opened.behind,
+        fallback: opened.fallback,
+        appVersion: opened.refresh?.appVersion,
+      },
+      reopened: {
+        fallback: reopened.fallback,
+        appVersion: reopened.refresh?.appVersion,
+      },
+    }).toStrictEqual({
+      opened: { behind: true, fallback: undefined, appVersion: 1 },
+      reopened: { fallback: true, appVersion: 1 },
+    });
+  });
+
+  it("hands a frame asking for a refused change why, never the App's version kept for it, once restarted with its refusal not kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    // Nothing kept (a deploy), so the refused change keeps the version.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM gate_results");
+    });
+    await evictDurableObject(previewOf(app));
+
+    await expect(
+      answer(builder.api.apps.preview.update(app, refused, {}))
+    ).resolves.toBe("page.build_failed");
+  });
+
+  it("says a refused change doesn't build when the App's version doesn't compile either, at each open", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // Gone live as a release before let it, whose gate took that page.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    await writeDraft(
+      builder,
+      app,
+      { "src/routes/index.tsx": "export default function Desk( {\n" },
+      version
+    );
+    const first = await answer(apps.preview.open(app));
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const again = await answer(apps.preview.open(app));
+    // What a later open does: the version's gate, once, the draft's not.
+    const compiles = linesOf(logged, { event: "build.compile" });
+
+    expect({ first, again, compiles }).toStrictEqual({
+      first: "page.build_failed",
+      again: "page.build_failed",
+      compiles: 1,
+    });
+  });
+
   it("opens nothing of a build kept in an older format: built again once", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
