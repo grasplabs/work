@@ -112,7 +112,10 @@ export class PreviewResults<Said> {
     return kept?.format === previewResultFormat ? kept : undefined;
   }
 
-  /** The build kept, in whichever format: what is let go of (`#replace`, `named`). */
+  /**
+   * The build kept, in whichever format: what frames may still load, so
+   * what is let go of and spared (`#replace`, `named`, `letGo`, `due`).
+   */
   #stored(): PreviewResult | undefined {
     return this.#storage.get<PreviewResult>(resultKey);
   }
@@ -182,7 +185,7 @@ export class PreviewResults<Said> {
    * staged is then never staged (app-preview.ts `#staging`).
    */
   letGo(artifact: string, modules: readonly string[], until: number): void {
-    const kept = this.kept();
+    const kept = this.#stored();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
     this.#storage.put(letGoKey, [
       ...this.#letGone(),
@@ -200,7 +203,8 @@ export class PreviewResults<Said> {
 
   /**
    * The builds let go of that may go at `now`, and what of them no other
-   * build names: the kept one, or one let go of that may not go yet.
+   * build names: the kept one, in whichever format, or one let go of that
+   * may not go yet.
    */
   due(
     now: number
@@ -210,7 +214,7 @@ export class PreviewResults<Said> {
     if (gone.length === 0) {
       return undefined;
     }
-    const kept = this.kept();
+    const kept = this.#stored();
     const staying = [
       ...(kept === undefined
         ? []

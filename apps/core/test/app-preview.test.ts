@@ -1304,7 +1304,7 @@ const sweptAllAt = async (at: Date): Promise<void> => {
 };
 
 /**
- * R2 as `hooks` answer its puts, gets and deletes, each given the call R2 would
+ * R2 as `hooks` answer its puts, gets, heads and deletes, each given the call R2 would
  * make (`done`), in every isolate of the test's runtime, the preview
  * object's included; put back however `run` ends.
  */
@@ -1312,6 +1312,7 @@ const withR2 = async <T>(
   hooks: {
     put?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
     get?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
+    head?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
     delete?: (done: () => Promise<unknown>) => Promise<unknown>;
   },
   run: () => Promise<T>
@@ -1334,6 +1335,11 @@ const withR2 = async <T>(
         const { get } = hooks;
         return async (...args: unknown[]): Promise<unknown> =>
           await get(String(args[0]), done(args));
+      }
+      if (property === "head" && hooks.head !== undefined) {
+        const { head } = hooks;
+        return async (...args: unknown[]): Promise<unknown> =>
+          await head(String(args[0]), done(args));
       }
       if (property === "delete" && hooks.delete !== undefined) {
         const { delete: deleted } = hooks;
@@ -2155,6 +2161,82 @@ export const Route = createFileRoute("/")({ component: Desk });
       opened: "page.build_failed",
       checked: "refused",
     });
+  });
+
+  it("records a refused change's refusal when looking up the build kept throws as the App's version would be built", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await passedByTheReleaseBefore(app, refused);
+    await previewOf(app).checked(refused);
+    await evictDurableObject(previewOf(app));
+    // The second look at the build kept in the pass the open starts: the
+    // one before the App's version would be built in its place.
+    let looks = 0;
+    const opened = await withR2(
+      {
+        head: async (key, done) => {
+          if (key.startsWith("page-frames/")) {
+            looks += 1;
+            if (looks === 2) {
+              throw new Error("R2 is out of reach.");
+            }
+          }
+          return await done();
+        },
+      },
+      async () => await apps.preview.open(app)
+    );
+
+    expect({ looks: looks >= 2, fallback: opened.fallback }).toStrictEqual({
+      looks: true,
+      fallback: true,
+    });
+  });
+
+  it("deletes nothing an older format's build kept uses as a refused change staged beside it goes", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    // An App with no version: nothing stands in for a refused change.
+    const { id } = await apps.create({ name: "First" });
+    const app = appIdSchema.parse(id);
+    await writeDraft(
+      builder,
+      app,
+      withFiles(notesFiles("drafted"), {
+        "src/routes/index.tsx": deskSaying("Good"),
+      }),
+      null
+    );
+    const old = await keptOf(app);
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, format: 3 });
+    });
+    // Its page compiles, so it is staged; its type check refuses it.
+    await writeDraft(
+      builder,
+      app,
+      {
+        "src/routes/index.tsx": deskSaying("Typed").replace(
+          'titles].join(", ")',
+          "titles].join(1)"
+        ),
+      },
+      null
+    );
+    await passed(app);
+    const staged = await stagedModules(app);
+
+    expect(
+      old.modules.filter((address) => !staged.includes(address))
+    ).toStrictEqual([]);
   });
 
   it("opens nothing of a build kept in an older format: built again once", async () => {

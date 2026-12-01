@@ -1141,15 +1141,14 @@ export class AppPreview extends DurableObject<Env> {
     generation: number,
     line: StageFields
   ): Promise<void> {
-    if (
-      base === null ||
-      !changesAnything(draft) ||
-      (await this.#kept()) !== undefined
-    ) {
+    if (base === null || !changesAnything(draft)) {
       return;
     }
     const started = Date.now();
     try {
+      if ((await this.#kept()) !== undefined) {
+        return;
+      }
       const version = await this.#shownOf({
         ...draft,
         changes: {},
@@ -1168,8 +1167,9 @@ export class AppPreview extends DurableObject<Env> {
         appId: this.#app,
         ...errorFields(error),
       });
+    } finally {
+      line.versionMs = Date.now() - started;
     }
-    line.versionMs = Date.now() - started;
   }
 
   /** The gate of `shown`, what the preview shows (app-gate.ts). */
@@ -1368,8 +1368,8 @@ export class AppPreview extends DurableObject<Env> {
    */
   async opened(): Promise<PreviewOpened> {
     this.#reports.opened();
-    const { revision } = this.#stored();
     await this.#refusalRestored();
+    const { revision } = this.#stored();
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
       const kept = await this.#kept();
@@ -1410,6 +1410,9 @@ export class AppPreview extends DurableObject<Env> {
   async prepared(revision: number): Promise<PreviewResult> {
     // A frame asking for its update: someone has the preview open.
     this.#reports.opened();
+    if (this.#stored().revision !== revision) {
+      throw appErrors.create("app.preview_outdated");
+    }
     await this.#refusalRestored();
     for (let waited = false; ; waited = true) {
       const draft = this.#stored();
