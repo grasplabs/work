@@ -1240,14 +1240,25 @@ export interface ChatWaits {
    * shows its decisions.
    */
   at: number;
-  /** What waits, each kind's oldest first. */
+  /** What waits, each kind's oldest first: at most {@link chatWaitingSent} of each. */
   waiting: ChatWaiting[];
+  /** How many more of a kind wait than `waiting` carries, for each kind with more. */
+  more: { kind: ChatWaitingKind; count: number }[];
   /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
   refused: { kind: ChatWaitingKind; stop: ChatStop }[];
 }
 
+/** The most items of one kind a read of what waits sends (`ChatWaits`). */
+export const chatWaitingSent = 50;
+
 /** One kind of what waits: as found, or why it couldn't be read. */
 export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+
+/** How many more of `kind` wait than `waits` carries (`ChatWaits.more`). */
+export const moreOf = (
+  waits: ChatWaits | undefined,
+  kind: ChatWaitingKind
+): number => waits?.more.find((each) => each.kind === kind)?.count ?? 0;
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(

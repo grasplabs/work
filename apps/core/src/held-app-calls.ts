@@ -179,11 +179,18 @@ const shownOf = async (env: Env, row: HeldAppCallRow): Promise<HeldAppCall> => {
   };
 };
 
+/** `rows`, as their person's page or card shows them, with each App's name now. */
+export const shownAppCalls = async (
+  env: Env,
+  rows: readonly HeldAppCallRow[]
+): Promise<HeldAppCall[]> =>
+  await Promise.all(rows.map(async (row) => await shownOf(env, row)));
+
 /**
  * Every App write held for `personId` in `chat` that still waits, oldest
- * first, page after page, as their page or card shows it: only where the
- * chat came through `via` (Grasp's own app, or a chat app's card,
- * held.ts), where they are shown and decided.
+ * first, page after page, as their card shows it: only where the chat came
+ * through `via` (a chat app's card, held.ts), where they are shown and
+ * decided.
  */
 export const waitingAppCalls = async (
   env: Env,
@@ -198,7 +205,7 @@ export const waitingAppCalls = async (
     page = await chat.heldAppCalls(personId, via, Date.now(), rows.at(-1)?.id);
     rows.push(...page);
   } while (page.length === heldAppCallsPage);
-  return await Promise.all(rows.map(async (row) => await shownOf(env, row)));
+  return await shownAppCalls(env, rows);
 };
 
 /** The member `identity` is now, or refused as no longer one. */

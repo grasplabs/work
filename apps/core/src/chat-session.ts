@@ -1,6 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
+import {
+  chatWaitingSent,
+  isChatPictureType,
+  seedTitleOf,
+} from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatMade,
@@ -64,7 +68,7 @@ import type { ChatState } from "./chat-updates.ts";
 import { memberOf } from "./connections.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
-import { waitingAppCalls } from "./held-app-calls.ts";
+import { shownAppCalls } from "./held-app-calls.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
@@ -112,14 +116,17 @@ const titledKey = "titled";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
+/** Where what waits is read again from after a read that failed (`DeliveryMarks`). */
+const waitsDestination = "waits";
+
 /**
- * The first pause before what waits is read again after a failed read,
- * doubling, and the longest: short, as it is read only while someone
- * follows the chat, and what failed (connect out of reach) tells core
- * nothing once it is back. What core sees clear marks a change instead.
+ * The pause before what waits is read again after reads that failed,
+ * `failing`: quick at first, as what failed (connect out of reach) tells
+ * core nothing once it is back (1 s, doubling, at most 5 s), for a minute,
+ * then a minute each time. What core sees clear marks a change instead.
  */
-const waitsRetryMs = 1000;
-const waitsRetryMostMs = 5000;
+const waitsPause = ({ since, tries }: { since: number; tries: number }) =>
+  Date.now() - since < 60_000 ? doublingMs(1000, tries, 5000) : 60_000;
 
 /**
  * A message's position as a watch names it in its socket's address: a
@@ -253,6 +260,9 @@ export class ChatSession extends ConversationObject {
       await this.#nameChat(text, listed.title, scope);
     },
     chores: async () => {
+      if (this.conversation.marks.dueNow(waitsDestination) !== undefined) {
+        this.#waitsDue();
+      }
       // In the list's one chain, never beside a tell under way.
       if (this.conversation.marks.dueNow(listDestination) !== undefined) {
         this.#tellList();
@@ -302,9 +312,9 @@ export class ChatSession extends ConversationObject {
     held: number | null;
     value?: ChatWaits;
     reading?: Promise<void>;
-    failed: number;
-    retry?: ReturnType<typeof setTimeout>;
-  } = { held: null, failed: 0 };
+    /** The request ID an unplanned failure of the reads failing now was logged with. */
+    logged?: string;
+  } = { held: null };
 
   readonly #replaced = new Map<number, number>();
 
@@ -1312,16 +1322,15 @@ export class ChatSession extends ConversationObject {
           const failed = read.refused.some(
             ({ stop }) => !stop.code.startsWith("permission.")
           );
-          waits.failed = failed ? waits.failed + 1 : 0;
-          clearTimeout(waits.retry);
-          if (failed) {
-            waits.retry = setTimeout(
-              () => {
-                waits.held = null;
-                this.#watchChanged();
-              },
-              doublingMs(waitsRetryMs, waits.failed, waitsRetryMostMs)
-            );
+          const { marks } = this.conversation;
+          const due = marks.of(waitsDestination);
+          if (!failed) {
+            marks.done(waitsDestination, due);
+            waits.logged = undefined;
+          } else if (due === undefined) {
+            // Read again from the alarm (`#waitsDue`), later each time.
+            marks.failed(waitsDestination, waitsPause);
+            await this.conversation.armChores();
           }
           this.#watchChanged();
         } finally {
@@ -1332,6 +1341,22 @@ export class ChatSession extends ConversationObject {
       this.ctx.waitUntil(waits.reading);
     }
     return waits.value;
+  }
+
+  /**
+   * What waits is due to be read again after reads that failed: for its
+   * followers, the next try marked already (`waitsPause`) unless this one
+   * goes through; with none, no more, as a follow reads it afresh.
+   */
+  #waitsDue(): void {
+    const { marks } = this.conversation;
+    if (chatFollowers(this.ctx).length === 0) {
+      marks.done(waitsDestination, marks.of(waitsDestination));
+      return;
+    }
+    marks.failed(waitsDestination, waitsPause);
+    this.#waits.held = null;
+    this.#watchChanged();
   }
 
   /**
@@ -1351,33 +1376,50 @@ export class ChatSession extends ConversationObject {
       return member.identity;
     };
     const held = conversation.heldStep(userId);
-    const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
+    // Each kind's items, and how many wait in all when it read only some.
+    const readers: Record<
+      ChatWaitingKind,
+      () => Promise<{ items: ChatWaiting[]; total?: number }>
+    > = {
       step: async () => {
         const step = await held;
-        return step === null ? [] : [{ kind: "step", item: step }];
+        return { items: step === null ? [] : [{ kind: "step", item: step }] };
       },
       action: async () => {
         const step = await held;
         const ids = new Set(step?.calls.map(({ id }) => id));
         if (ids.size === 0) {
-          return [];
+          return { items: [] };
         }
         const actions = await heldInGrasp(env, await identity());
-        return actions.flatMap((action) =>
-          ids.has(action.id) ? [{ kind: "action", item: action }] : []
-        );
+        return {
+          items: actions.flatMap((action) =>
+            ids.has(action.id) ? [{ kind: "action", item: action }] : []
+          ),
+        };
       },
       appWrite: async () => {
-        const calls = await waitingAppCalls(env, conversation, userId, "web");
-        return calls.map((item) => ({ kind: "appWrite", item }));
+        const { rows, total } = await conversation.heldAppCallsFirst(
+          userId,
+          Date.now()
+        );
+        const calls = await shownAppCalls(env, rows);
+        return {
+          items: calls.map((item) => ({ kind: "appWrite", item })),
+          total,
+        };
       },
       connection: async () => {
         const requests = await chatRequests(env, await identity(), ref);
-        return requests.map((item) => ({ kind: "connection", item }));
+        return {
+          items: requests.map((item) => ({ kind: "connection", item })),
+        };
       },
       packages: async () => {
         const requests = await chatPackageRequests(env, ref);
-        return requests.map((item) => ({ kind: "packages", item }));
+        return {
+          items: requests.map((item) => ({ kind: "packages", item })),
+        };
       },
     };
     const kinds: readonly ChatWaitingKind[] = [
@@ -1387,20 +1429,31 @@ export class ChatSession extends ConversationObject {
       "connection",
       "packages",
     ];
+    const waits = this.#waits;
     const read = await Promise.all(
       kinds.map(
-        async (kind) =>
+        async (kind): Promise<Omit<ChatWaits, "at">> =>
           await readers[kind]().then(
-            (waiting) => ({ waiting, refused: [] }),
-            (error: unknown) => ({
-              waiting: [],
-              refused: [{ kind, stop: stopReason(ref.chatId, error) }],
-            })
+            ({ items, total = items.length }) => ({
+              waiting: items.slice(0, chatWaitingSent),
+              more:
+                total > chatWaitingSent
+                  ? [{ kind, count: total - chatWaitingSent }]
+                  : [],
+              refused: [],
+            }),
+            (error: unknown) => {
+              // An unplanned failure logged once while reads go on failing.
+              const stop = stopReason(ref.chatId, error, waits.logged);
+              waits.logged ??= stop.details?.requestId;
+              return { waiting: [], more: [], refused: [{ kind, stop }] };
+            }
           )
       )
     );
     return {
       waiting: read.flatMap(({ waiting }) => waiting),
+      more: read.flatMap(({ more }) => more),
       refused: read.flatMap(({ refused }) => refused),
     };
   }

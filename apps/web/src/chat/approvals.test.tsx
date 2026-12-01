@@ -260,7 +260,8 @@ type Answer = (
  * core's read of connect's calls, or of its App writes, refused with
  * `why` until it is called with none; `end` ends the step, `hold` with
  * `later` set holds it only from `begin` on; `appDecline` answers a
- * decline of an App write; `run` starts or ends the chat's turn;
+ * decline of an App write; `moreApps` how many more App writes wait than
+ * core sends; `run` starts or ends the chat's turn;
  * `changed` sends what waits now, as core does once it changed and once
  * it read again what it couldn't. Each decision changes what waits: core
  * sends it before its answer. Shown, it waits out the pause its arrival
@@ -277,6 +278,7 @@ const shown = async (
     appDecline,
     later: holdsLater = false,
     tabs = 1,
+    moreApps = 0,
   }: {
     answer?: Answer;
     running?: boolean;
@@ -286,6 +288,8 @@ const shown = async (
     appDecline?: () => Promise<void>;
     later?: boolean;
     tabs?: number;
+    /** How many more App writes wait than core sends. */
+    moreApps?: number;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -329,6 +333,7 @@ const shown = async (
           ? []
           : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
       ],
+      more: moreApps === 0 ? [] : [{ kind: "appWrite", count: moreApps }],
       refused,
     };
   };
@@ -1094,6 +1099,12 @@ describe("a step's held calls", () => {
         { answers: [], status: "Create issue: Decided" },
       ],
     });
+  });
+
+  it("say in one plain line how many more App writes wait than core sent", async () => {
+    await shown([], { apps: [note], moreApps: 3 });
+
+    expect(pageText()).toContain("and 3 more");
   });
 
   it("read nothing of its own: it shows what core sends, never asks connect, and never reads again on a timer", async () => {

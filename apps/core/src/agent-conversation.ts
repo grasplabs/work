@@ -729,6 +729,18 @@ export class AgentConversation {
   }
 
   /**
+   * The first page of the App writes held for `personId` in their chat in
+   * Grasp (`heldAppCalls`), and how many wait in all.
+   */
+  async heldAppCallsFirst(
+    personId: string,
+    now: number
+  ): Promise<{ rows: HeldAppCallRow[]; total: number }> {
+    const rows = await this.heldAppCalls(personId, "web", now);
+    return { rows, total: this.#held.waitingCount(personId) };
+  }
+
+  /**
    * Decides held App call `id` once (`ChatHeldCalls.decide`), recorded as
    * `personId`'s: anything else answers `agent.held_call_not_found`.
    */

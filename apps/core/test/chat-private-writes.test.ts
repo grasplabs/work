@@ -1,5 +1,5 @@
 import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
-import { waitingOf } from "@grasp-os/shared/chat";
+import { chatWaitingSent, moreOf, waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
@@ -41,7 +41,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { followedChat, heldCallsOf } from "./chat-follow.ts";
+import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -1206,7 +1206,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "lists every waiting hold of a chat, oldest first, page after page",
+    "sends the first of a chat's waiting holds, oldest first, and how many more wait",
     slow,
     async () => {
       const notes = await heldNote();
@@ -1235,19 +1235,23 @@ describe("what a chat writes for others once it used something only its person m
           now + at + 1
         );
       }
-      const listed = await heldCallsOf(person.api.chats, chat.id);
+      const waits = await waitsOf(person.api.chats, chat.id);
+      const read = waitingOf(waits, "appWrite");
+      const listed = "found" in read ? read.found : [];
       const ids = listed.map(({ id }) => id);
 
       expect({
         listed: listed.length,
         once: new Set(ids).size,
         oldestFirst: ids[0] === held.id,
-        lastHeld: listed.at(-1)?.request,
+        lastSent: listed.at(-1)?.request,
+        more: moreOf(waits, "appWrite"),
       }).toStrictEqual({
-        listed: heldAppCallsPage + 1,
-        once: heldAppCallsPage + 1,
+        listed: chatWaitingSent,
+        once: chatWaitingSent,
         oldestFirst: true,
-        lastHeld: `{"at":${heldAppCallsPage}}`,
+        lastSent: `{"at":${chatWaitingSent - 1}}`,
+        more: heldAppCallsPage + 1 - chatWaitingSent,
       });
     }
   );

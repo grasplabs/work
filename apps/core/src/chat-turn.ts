@@ -256,14 +256,18 @@ const stopOf = ({ code, message }: { code: string; message: string }) => ({
 /**
  * Why a turn under way stopped short of an answer, as its person reads
  * it: an unplanned error is logged, and shown as one, with the log line's
- * request ID for them to quote.
+ * request ID for them to quote; with `logged`, that line's, logged before.
  */
-export const stopReason = (chatId: ChatId, error: unknown): ChatStop =>
+export const stopReason = (
+  chatId: ChatId,
+  error: unknown,
+  logged?: string
+): ChatStop =>
   isExpectedError(error)
     ? stopOf(error)
     : {
         ...stopOf(internalErrors.create("internal.unexpected")),
-        details: { requestId: loggedFailure(chatId, error) },
+        details: { requestId: logged ?? loggedFailure(chatId, error) },
       };
 
 /**

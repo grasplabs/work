@@ -5,7 +5,7 @@ import type {
   ChatWaits,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import { shownVisibly, waitingOf } from "@grasp-os/shared/chat";
+import { moreOf, shownVisibly, waitingOf } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
@@ -39,6 +39,7 @@ import { FailureLine } from "./failure-line.tsx";
 import { draftOf } from "./held-drafts.ts";
 import { summaryOf } from "./held-summary.ts";
 import type { SourceName } from "./sources.tsx";
+import { WaitingMore } from "./waiting-more.tsx";
 
 // What of the chat waits for its person's OK, on one card each, as core
 // sends it with the chat (`ChatWaits`): the calls the turn's code step
@@ -1035,6 +1036,7 @@ const Approvals = ({
           pausedBy={pausedBy}
         />
       ) : null}
+      {showsApps ? <WaitingMore more={moreOf(taken, "appWrite")} /> : null}
       {/* Core's own reason says it, when it couldn't be read at all. */}
       {appsRefused === undefined || appsRefused === stepRefused ? null : (
         <CallsRefused reason={appsRefused} />
