@@ -65,7 +65,6 @@ import type {
   SetupPlace,
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
-import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import { isMemberAdmin, requireAdmin } from "@grasp-os/shared/roles";
 import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
@@ -106,21 +105,16 @@ import {
   eraseOwedKickoffs,
   eraseOwedRosters,
 } from "./new-brain.ts";
-import { mapInputOf, writeOpportunityMap } from "./opportunity-map.ts";
 import { mondayOf } from "./rules.ts";
 import { onboardingStore } from "./store.ts";
 import { summaryOf } from "./summary.ts";
 
 // The onboarding over `/rpc`. The company's admin (and Grasp's staff,
 // whose access is the admin role) gives the store who works where and the
-// plan, and reads back numbers per team, never anyone's interview. Grasp's
-// staff alone also receive the opportunity map's text (opportunity-map.ts),
-// written from what the company already reads of its interviews; its
-// quotes from the kickoff may name people (Nick's decision, 30 November).
-// The admin takes everyone's own link, to send themselves as well (the
-// threat model's L3: a link opens only for the account whose address it
-// was sent to, signed in with the company's sign-in, whoever holds it;
-// GRA-1790). At the end it
+// plan, and reads back numbers per team, never anyone's words; and takes
+// everyone's own link, to send themselves as well (the threat model's L3:
+// a link opens only for the account whose address it was sent to, signed
+// in with the company's sign-in, whoever holds it; GRA-1790). At the end it
 // settles the steps people told two ways and nobody could explain, never
 // told who said which. What only Grasp's staff do is a command from
 // Grasp's admin (admin-command.ts). The admin also shares documents,
@@ -537,19 +531,6 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       if (!(await eraseOwedKickoffs(this.#env))) {
         throw onboardingErrors.create("onboarding.kickoff_unfinished");
       }
-    });
-  }
-
-  async opportunityMap(): Promise<OpportunityMapResult> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      if (!person.staff) {
-        throw onboardingErrors.create("onboarding.staff_only");
-      }
-      const input = await mapInputOf(this.#env, person);
-      return typeof input === "string"
-        ? { status: "too_early", reason: input }
-        : await writeOpportunityMap(this.#env, input, actorOf(person));
     });
   }
 

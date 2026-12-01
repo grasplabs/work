@@ -14,7 +14,6 @@ import type {
   SetupStepId,
 } from "./onboarding-flow.ts";
 import type { onboardingStages } from "./onboarding-summary.ts";
-import type { OpportunityMapResult } from "./opportunity-map.ts";
 
 // The onboarding's interviews: Stephen talks with every team lead and
 // then with everyone else, in the language they choose. Shared by core,
@@ -56,9 +55,7 @@ export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 // Its admin gives it the people and the plan, and reads back numbers per
 // team, never anyone's words. Who took part may be seen (Nick, 30 Nov
 // 2026); what they said stays behind the rules below. Grasp's staff pause
-// the interviews, mark the agreements in place, and receive the
-// opportunity map's text (@grasp-os/shared/opportunity-map), whose quotes
-// from the kickoff may name people (Nick's decision, 30 November).
+// the interviews and mark the agreements in place.
 
 /** The most people and teams one onboarding takes. */
 export const onboardingPeopleMax = 2000;
@@ -585,12 +582,6 @@ export interface OnboardingApi
    * Asked again, it finishes what a failed erase left.
    */
   eraseTeamsFromBrain: () => Promise<void>;
-  /**
-   * Writes the opportunity map: the audit's report, from what the company
-   * reads of its interviews and the kickoff, for Grasp's staff to present
-   * to its leadership. Grasp's staff alone; it takes minutes.
-   */
-  opportunityMap: () => Promise<OpportunityMapResult>;
 }
 
 /** Why the onboarding refused something. */

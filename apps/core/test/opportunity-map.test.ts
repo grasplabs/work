@@ -1,8 +1,14 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import {
+  mapInputOf,
+  writeOpportunityMap,
+} from "../src/onboarding/opportunity-map.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -23,24 +29,15 @@ import {
   zendeskClaim,
 } from "./onboarding-team.ts";
 import type { FakeClaim, Ids } from "./onboarding-team.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  uniqueWord,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, uniqueWord } from "./sign-in.ts";
 
 // The opportunity map (src/onboarding/opportunity-map.ts): the audit's
 // report Grasp's staff ask for, written on Grasp's key from what the
 // company already reads of its interviews. The model provider behind
 // connect is the outside system (test/model-provider.ts). The ways it can
-// fail, tried here:
+// fail, tried here (who may ask for it is the admin deck route's,
+// test/admin-deck.test.ts):
 //
-// - Someone but Grasp's staff asking for it: a member, or the company's
-//   own admin, who reads numbers per team and not the map's text.
 // - It running on the company's own key or models, or unaudited.
 // - The model shown what the company doesn't read: a name from the staff
 //   list, anyone's interview, an opportunity an admin dismissed, or a
@@ -174,11 +171,24 @@ const opportunitiesOf = async () => {
   };
 };
 
-/** Grasp's staff member, as their RPC session has them. */
-const asStaff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
+/** Grasp's staff member, as the deck's maker has them (src/onboarding/opportunity-deck.ts). */
+const staff: Identity = {
+  userId: "console:staff@grasp.test",
+  email: "staff@grasp.test",
+  name: "staff@grasp.test",
+  role: "admin",
+  teams: [],
+  staff: true,
+  onboardingOnly: true,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+
+/** The map written for Grasp's staff, as the deck's maker writes it. */
+const mapForStaff = async (): Promise<OpportunityMapResult> => {
+  const input = await mapInputOf(env, staff);
+  return typeof input === "string"
+    ? { status: "too_early", reason: input }
+    : await writeOpportunityMap(env, input, actorOf(staff));
 };
 
 /** Which of the map's three callers a request is, by the instructions it was sent with. */
@@ -273,39 +283,11 @@ const mapWith = async (
 describe("the opportunity map", { timeout: 180_000 }, () => {
   beforeEach(aloneInTheStore);
 
-  it("is Grasp's staff's alone: a member and the company's admin are refused before any model is asked", async () => {
-    await auditedTeam(uniqueWord());
-    const member = await signedInApi(idp, "user");
-    const admin = await signedInApi(idp, "admin");
-    const asMember = await mapWith(
-      () => {},
-      async () => await member.api.onboarding.opportunityMap()
-    );
-    const asAdmin = await mapWith(
-      () => {},
-      async () => await admin.api.onboarding.opportunityMap()
-    );
-    expect({
-      member: asMember.result,
-      admin: asAdmin.result,
-      asked: asMember.requests.length + asAdmin.requests.length,
-      audited: [...asMember.events, ...asAdmin.events].filter(
-        ({ action }) => action === "model.call"
-      ).length,
-    }).toStrictEqual({
-      member: "role.forbidden",
-      admin: "onboarding.staff_only",
-      asked: 0,
-      audited: 0,
-    });
-  });
-
   it("is written for staff on Grasp's key and audited as theirs, shown no one's name, no interview and no dismissed opportunity", async () => {
     const heard = uniqueWord();
     const ids = await auditedTeam(heard);
     const { api, listed } = await opportunitiesOf();
     const shown = listed.map(({ id }) => id);
-    const staff = await asStaff();
     const writes = (caller: ReturnType<typeof callerOf>) => {
       if (caller === "analyst") {
         return analysisOf(shown);
@@ -315,20 +297,14 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
       }
       return caller === "reviewer" ? passes : undefined;
     };
-    const { result, requests, events } = await mapWith(
-      writes,
-      async () => await staff.onboarding.opportunityMap()
-    );
+    const { result, requests, events } = await mapWith(writes, mapForStaff);
     // The company's admin dismisses every opportunity: none of them is
     // the model's to read any more.
     for (const { routine, evidence } of listed) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time, as an admin dismisses them
       await api.opportunities.dismiss({ routine, evidence });
     }
-    const dismissed = await mapWith(
-      writes,
-      async () => await staff.onboarding.opportunityMap()
-    );
+    const dismissed = await mapWith(writes, mapForStaff);
     const prompt = JSON.stringify(requests.map(({ body }) => body));
     const calls = events.filter(({ action }) => action === "model.call");
     expect({
@@ -392,10 +368,9 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
 
   it("gives staff the model's failure, never a map, and asks nothing more", async () => {
     await auditedTeam(uniqueWord());
-    const staff = await asStaff();
     const { result, requests, events } = await mapWith(
       () => ({ status: 400, errorType: "invalid_request_error" }),
-      async () => await staff.onboarding.opportunityMap()
+      mapForStaff
     );
     expect({
       result,
@@ -414,20 +389,16 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
     await auditedTeam(uniqueWord());
     const { listed } = await opportunitiesOf();
     const shown = listed.map(({ id }) => id);
-    const staff = await asStaff();
-    const { result, requests } = await mapWith(
-      (caller) => {
-        if (caller === "analyst") {
-          return analysisOf(shown);
-        }
-        if (caller === "writer") {
-          return draftOf(shown[0] ?? "", "Max Mol handles the most tickets.");
-        }
-        // A reviewer who would pass it: the checks in code hold it back.
-        return caller === "reviewer" ? passes : undefined;
-      },
-      async () => await staff.onboarding.opportunityMap()
-    );
+    const { result, requests } = await mapWith((caller) => {
+      if (caller === "analyst") {
+        return analysisOf(shown);
+      }
+      if (caller === "writer") {
+        return draftOf(shown[0] ?? "", "Max Mol handles the most tickets.");
+      }
+      // A reviewer who would pass it: the checks in code hold it back.
+      return caller === "reviewer" ? passes : undefined;
+    }, mapForStaff);
     expect({
       result,
       named: JSON.stringify(result).includes("Max"),
@@ -489,19 +460,15 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
     );
     const { listed } = await opportunitiesOf();
     const shown = listed.map(({ id }) => id);
-    const staff = await asStaff();
-    const { result, requests } = await mapWith(
-      (caller) => {
-        if (caller === "analyst") {
-          return analysisOf(shown);
-        }
-        if (caller === "writer") {
-          return draftOf(shown[0] ?? "", "Handling tickets takes the most.");
-        }
-        return caller === "reviewer" ? passes : undefined;
-      },
-      async () => await staff.onboarding.opportunityMap()
-    );
+    const { result, requests } = await mapWith((caller) => {
+      if (caller === "analyst") {
+        return analysisOf(shown);
+      }
+      if (caller === "writer") {
+        return draftOf(shown[0] ?? "", "Handling tickets takes the most.");
+      }
+      return caller === "reviewer" ? passes : undefined;
+    }, mapForStaff);
     const prompt = JSON.stringify(requests.map(({ body }) => body));
     expect({
       fell,
