@@ -22,6 +22,7 @@ import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import { platformAi } from "../platform-ai.ts";
 import {
+  hoursRangeOf,
   languageNames,
   mapInputOf,
   writeOpportunityMap,
@@ -209,27 +210,14 @@ export const runsOf = (
 };
 
 /**
- * The hours' range, from the count's range, sized the same way: only one
- * between people's own counts, as the deck says it ("people's counts
- * run"), never an older drawing's quiet and busy week.
+ * The hours' range as the deck says it ("people's counts run"), whole hours: the map's own
+ * (`hoursRangeOf`), only between people's own counts.
  */
 const rangeOf = (each: Opportunity): [number, number] | null => {
-  const { hoursPerWeek, casesPerWeek, casesRange } = each;
-  if (
-    hoursPerWeek === null ||
-    casesPerWeek === null ||
-    casesPerWeek <= 0 ||
-    casesRange === undefined ||
-    casesRange === null ||
-    casesRange.between !== "people" ||
-    casesRange.low === casesRange.high
-  ) {
-    return null;
-  }
-  return [
-    Math.round((hoursPerWeek * casesRange.low) / casesPerWeek),
-    Math.round((hoursPerWeek * casesRange.high) / casesPerWeek),
-  ];
+  const range = hoursRangeOf(each);
+  return range === null
+    ? null
+    : [Math.round(range.low), Math.round(range.high)];
 };
 
 /** The model's words where it gave any, else `own`. */
@@ -314,7 +302,11 @@ const processOf = (
     range: rangeOf(opportunity),
     basis: basisOf(hours, countFrom),
     basedOn: countFrom,
-    euros: hours === null ? null : eurosPerYear(hours),
+    // From the hours as they are, as the map says them, never the rounded ones.
+    euros:
+      opportunity.hoursPerWeek === null
+        ? null
+        : eurosPerYear(opportunity.hoursPerWeek),
     timesOnly: false,
     dropped: false,
     trigger:

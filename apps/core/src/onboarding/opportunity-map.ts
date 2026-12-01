@@ -1,6 +1,7 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
+import type { Opportunity } from "@grasp-os/shared/opportunities";
 import {
   eurosPerYear,
   mapAnalysisSchema,
@@ -210,6 +211,32 @@ const totalsOf = (input: MapInput) => {
 const asJson = (value: unknown): string => JSON.stringify(value, null, 1);
 
 /**
+ * The hours a week of `each`, from its cases' range, sized the same way: only a range between
+ * people's own counts (`casesRange.between`), never an older drawing's quiet and busy week, and
+ * none where it spans nothing. The map and the deck both say it (opportunity-deck.ts).
+ */
+export const hoursRangeOf = (
+  each: Pick<Opportunity, "hoursPerWeek" | "casesPerWeek" | "casesRange">
+): { low: number; high: number } | null => {
+  const { hoursPerWeek, casesPerWeek, casesRange } = each;
+  if (
+    hoursPerWeek === null ||
+    casesPerWeek === null ||
+    casesPerWeek <= 0 ||
+    casesRange === undefined ||
+    casesRange === null ||
+    casesRange.between !== "people" ||
+    casesRange.low === casesRange.high
+  ) {
+    return null;
+  }
+  return {
+    low: (hoursPerWeek * casesRange.low) / casesPerWeek,
+    high: (hoursPerWeek * casesRange.high) / casesPerWeek,
+  };
+};
+
+/**
  * How many people's own counts an opportunity's hours rest on, as
  * `listOpportunities` gives it; null for a team lead's count of the whole
  * team, and while the list doesn't give it yet.
@@ -341,7 +368,7 @@ export const mapInputOf = async (
       steps: each.steps,
       casesPerWeek: each.casesPerWeek,
       hoursPerWeek: each.hoursPerWeek,
-      hoursRange: null,
+      hoursRange: hoursRangeOf(each),
       countFrom: countFromOf(each),
       form: each.form,
       setup: each.setup,

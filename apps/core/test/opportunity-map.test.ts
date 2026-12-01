@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { eurosPerYear } from "@grasp-os/shared/opportunity-map";
 import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -6,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { makeOpportunityDeck } from "../src/onboarding/opportunity-deck.ts";
+import type { DeckOutcome } from "../src/onboarding/opportunity-deck.ts";
 import {
   mapInputOf,
   writeOpportunityMap,
@@ -599,6 +601,47 @@ describe(
         making: null,
         heldBack: null,
         asked: true,
+      });
+    });
+
+    it("sizes each piece of work on the deck and the map alike: its euros from its hours as they are, and its range between people's counts", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const { api } = await signedInApi(idp, "admin");
+      const all = await api.opportunities.list();
+      const opportunity = all.find(({ hoursPerWeek }) => hoursPerWeek !== null);
+      const input = await mapInputOf(env, staff);
+      const outcomes: DeckOutcome[] = [];
+      await mapWith(deckReplies(listed.map(({ id }) => id)), async () => {
+        outcomes.push(
+          await makeOpportunityDeck(env, staff, actorOf(staff), "Acme")
+        );
+        return { status: "too_early", reason: "no_kickoff" };
+      });
+      const [made] = outcomes;
+      const hours = opportunity?.hoursPerWeek ?? 0;
+      const range = opportunity?.casesRange;
+      const cases = opportunity?.casesPerWeek ?? 1;
+      expect({
+        euros:
+          made === undefined || !("deck" in made)
+            ? made
+            : made.deck.processes[0]?.euros,
+        range:
+          typeof input === "string"
+            ? input
+            : input.opportunities.find(
+                ({ id }) => id === `opportunity:${opportunity?.routine}`
+              )?.hoursRange,
+      }).toStrictEqual({
+        euros: eurosPerYear(hours),
+        range:
+          range === null || range === undefined || range.between !== "people"
+            ? null
+            : {
+                low: (hours * range.low) / cases,
+                high: (hours * range.high) / cases,
+              },
       });
     });
 
