@@ -1,13 +1,17 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 import { oxcParseTestConfig } from "./oxc-parse-test-config.ts";
 
 // The runtime runs inside workerd (workflow runs, and `describeWorkflow` when core
 // saves a workflow), so its tests run there too, without Node compatibility.
+// Those that need a page's layout run in a browser (vite.browser.config.ts).
 export default defineProject({
   // Fails the suite when it isn't running in workerd.
-  test: { setupFiles: ["../../scripts/assert-workerd.ts"] },
+  test: {
+    setupFiles: ["../../scripts/assert-workerd.ts"],
+    exclude: [...defaultExclude, "test/**/*.browser.test.ts"],
+  },
   resolve: { alias: oxcParseTestConfig.alias },
   plugins: [
     cloudflareTest({
