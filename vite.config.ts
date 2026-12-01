@@ -332,9 +332,9 @@ export default defineConfig({
         // connectors written with the old kit keep it, Zod and the runtime
         // (GRA-2329), as do Google Workspace's and Microsoft 365's native
         // syncs and the entries that serve them, until they are declared
-        // syncs (GRA-2311). Its values are typed with v, or say why they are free-form
-        // (grasp/no-unexplained-json, GRA-2330); what the OpenAPI generator
-        // writes is ignored above (`generated`).
+        // syncs (GRA-2311). Its values are typed with v, or say why they
+        // are free-form (grasp/no-unexplained-json, GRA-2330); what the
+        // OpenAPI generator writes is ignored above (`generated`).
         files: [
           "packages/connectors/**",
           "apps/connect/test/fixtures/*-connector.ts",
