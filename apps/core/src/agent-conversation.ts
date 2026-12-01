@@ -1625,11 +1625,12 @@ export class AgentConversation {
       this.unchecked = new Set([...this.maskedRuns(), ...unchecked]);
     }
     // Results its followers were shown withheld, readable again: sent as
-    // they read.
+    // they read. The check cleared: what waits, which a failed check keeps
+    // from being listed (`#erasureChecked`), is read again at once.
     const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
     if (freed.length > 0) {
       this.#surface.replaced?.(await this.transcript.resultsOf(freed));
-      this.#surface.changed();
+      this.#bump("held");
     }
     return unchecked;
   }

@@ -1,4 +1,6 @@
 import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
+import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -29,15 +31,17 @@ import {
   codeStep,
   model,
   personalChatsOf,
+  refusingCallsOf,
   returnedOf,
   returnedText,
   says,
+  setObjectEnv,
   toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { heldCallsOf } from "./chat-follow.ts";
+import { followedChat, heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -232,6 +236,12 @@ const heldNote = async ({
     throw new Error("Nothing was held");
   }
   return { ...notes, held, title };
+};
+
+/** The App writes `waits` lists, by ID, or the code that refused their read. */
+const writes = (waits: ChatWaits): string[] | string => {
+  const read = waitingOf(waits, "appWrite");
+  return "found" in read ? read.found.map(({ id }) => id) : read.refused.code;
 };
 
 /** `notes`' person confirming `held`, exactly as it was shown to them: how it went. */
@@ -1154,6 +1164,46 @@ describe("what a chat writes for others once it used something only its person m
       written: [title],
     });
   });
+
+  it(
+    "sends a chat's held writes again as soon as their erasure check clears, without waiting for the read to be tried again",
+    slow,
+    async () => {
+      const { person, chats, chat, held } = await heldNote();
+      const object = chatObjectOf(chats.stub, chat.id);
+      // The Brain away: what the chat read can't be checked against an
+      // erasure, so its held writes aren't listed.
+      const restore = await setObjectEnv(object, {
+        BRAIN_STORE: refusingCallsOf(env.BRAIN_STORE, "erasedOf"),
+      });
+      const page = await followedChat(object, person.userId);
+      const refusedAt = await vi.waitFor(
+        () => {
+          const last = page.frames.findLast(({ waits }) => waits)?.waits;
+          expect(last && writes(last)).toBe("agent.erasure_unchecked");
+          return last?.at ?? 0;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await restore();
+      // Back, as the page's next read of its history finds.
+      await object.history(person.userId, Number.MAX_SAFE_INTEGER);
+      // A change of what waits after the one refused: read again for it,
+      // not by the retry, which reads at the same change.
+      const listed = await vi.waitFor(
+        () => {
+          const later = page.frames.findLast(
+            ({ waits }) => waits !== undefined && waits.at > refusedAt
+          )?.waits;
+          expect(later).toBeDefined();
+          return later && writes(later);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect(listed).toStrictEqual([held.id]);
+    }
+  );
 
   it(
     "lists every waiting hold of a chat, oldest first, page after page",

@@ -112,9 +112,14 @@ const titledKey = "titled";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
-/** The first pause before what waits is read again after a failed read, doubling, and the longest. */
+/**
+ * The first pause before what waits is read again after a failed read,
+ * doubling, and the longest: short, as it is read only while someone
+ * follows the chat, and what failed (connect out of reach) tells core
+ * nothing once it is back. What core sees clear marks a change instead.
+ */
 const waitsRetryMs = 1000;
-const waitsRetryMostMs = 60 * 1000;
+const waitsRetryMostMs = 5000;
 
 /**
  * A message's position as a watch names it in its socket's address: a
@@ -1375,9 +1380,13 @@ export class ChatSession extends ConversationObject {
         return requests.map((item) => ({ kind: "packages", item }));
       },
     };
-    const kinds = Object.keys(readers).filter(
-      (kind): kind is ChatWaitingKind => kind in readers
-    );
+    const kinds: readonly ChatWaitingKind[] = [
+      "step",
+      "action",
+      "appWrite",
+      "connection",
+      "packages",
+    ];
     const read = await Promise.all(
       kinds.map(
         async (kind) =>
