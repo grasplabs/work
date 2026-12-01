@@ -120,6 +120,17 @@ const teams = { name: "Teams", brand: "microsoft" } as const;
 const hubspot = { name: "HubSpot", brand: "hubspot" } as const;
 const exact = { name: "Exact", brand: null } as const;
 
+/** Nothing yet: a workflow just made, to show the canvas's empty state. */
+const empty: LabSample = {
+  id: "empty",
+  name: "New workflow",
+  starts: "",
+  tasks: [],
+  phases: [],
+  details: {},
+  settings: {},
+};
+
 /** The least a workflow is: what starts it and one step. */
 const tiny: LabSample = {
   id: "tiny",
@@ -597,6 +608,7 @@ const onboarding: LabSample = {
 
 /** The lab's samples, smallest first: `?s=tiny`, `onboarding`, `big-email-agent`, `long`. */
 export const labSamples: readonly LabSample[] = [
+  empty,
   tiny,
   onboarding,
   bigEmailAgent,

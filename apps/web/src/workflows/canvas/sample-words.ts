@@ -10,6 +10,7 @@ import { msg } from "@lingui/core/macro";
 // built for a page, never at module load.
 
 const phrases: ReadonlyMap<string, MessageDescriptor> = new Map([
+  ["New workflow", msg`New workflow`],
   ["2 days", msg`2 days`],
   ["3 days", msg`3 days`],
   ["5 days", msg`5 days`],

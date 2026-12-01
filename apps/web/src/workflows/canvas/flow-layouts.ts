@@ -142,7 +142,7 @@ const ROWS: Geometry = {
  * tag over it, along the column; the room between steps holds a + .
  */
 const COLUMNS: Geometry = {
-  along: 152,
+  along: 116,
   across: 280,
   gap: 48,
   gapWide: 104,
@@ -157,6 +157,9 @@ const COLUMNS: Geometry = {
 };
 
 const g: Geometry = { ...ROWS };
+
+/** A card's foot's height, when every card shows it. */
+const FOOT = 36;
 
 /** A card's width and height as the rows place them (the column's are COLUMNS'). */
 export const SLOT_W = ROWS.along;
@@ -946,9 +949,16 @@ export const place = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   room: { width: number; height: number },
-  layout: LayoutName = "columns"
+  layout: LayoutName = "columns",
+  /** Every card shows its foot (the Technical view): taller slots down the flow. */
+  technical = false
 ): Placement => {
-  Object.assign(g, layout === "rows" ? ROWS : COLUMNS);
+  Object.assign(
+    g,
+    layout === "rows"
+      ? ROWS
+      : { ...COLUMNS, along: COLUMNS.along + (technical ? FOOT : 0) }
+  );
   try {
     if (layout === "rows") {
       return placeInRows(tasks, phases, room);

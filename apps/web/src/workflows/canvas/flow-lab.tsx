@@ -22,6 +22,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -378,9 +379,10 @@ export const chooseLayout = (
   phases: readonly LabPhase[],
   edges: readonly EdgeSpec[],
   room: { width: number; height: number },
-  layout: LayoutName
+  layout: LayoutName,
+  technical: boolean
 ): Chosen => {
-  const placement = place(tasks, phases, room, layout);
+  const placement = place(tasks, phases, room, layout, technical);
   const { lines, collisions } = drawnWith(placement, edges, (key) =>
     slotBox(placement, key)
   );
@@ -869,7 +871,10 @@ export const FlowLab = ({
   /** What a step's card says beyond its own: its settings, an agent's model, a rule, its ways, its last run. */
   factsOf: (
     task: DiagramTask
-  ) => Pick<FlowCardProps, "settings" | "agent" | "rule" | "ways" | "lastMs">;
+  ) => Pick<
+    FlowCardProps,
+    "settings" | "agent" | "rule" | "ways" | "lastMs" | "technical"
+  >;
   /** How far each card was dragged from where the layout put it. */
   moved: Readonly<Record<string, { dx: number; dy: number }>>;
   /** A card dragged by (dx, dy) more, in the drawing's own pixels. */
@@ -885,8 +890,19 @@ export const FlowLab = ({
   const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
   // Where each card stands: where the layout put it, and as far as it was dragged.
   const placement = withMoves(laid, moved);
+  const rounds = (count: number): string =>
+    t`${plural(count, { one: "# time round", other: "# times round" })}`;
+  // In a run, a repeat's way back says how often it went round.
+  const shownEdges = edges.map((edge) => {
+    const total = run?.steps[edge.to]?.total;
+    return edge.kind === "loop" &&
+      total !== undefined &&
+      edge.label !== undefined
+      ? { ...edge, label: rounds(total) }
+      : edge;
+  });
   const drag = useCardDrag(scale, onMove);
-  const { lines, marks } = useDrawn(drawing, placement, edges, onCheck);
+  const { lines, marks } = useDrawn(drawing, placement, shownEdges, onCheck);
   const steps = byId(tasks);
   const shift = (point: Point): Point => ({
     x: point.x + EDGE,
@@ -1006,7 +1022,7 @@ export const FlowLab = ({
           return (
             <g
               // A run looked at lights the way it took once, as it is chosen.
-              key={`${run?.id ?? ""}:${line.key}`}
+              key={`${run?.id ?? ""}:${on ? "on" : "off"}:${line.key}`}
               {...stylex.props(!on && styles.quietLine)}
             >
               <path d={d} {...stylex.props(styles.glow)} />

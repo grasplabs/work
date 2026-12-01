@@ -54,6 +54,7 @@ const styles = stylex.create({
   ringFailed: {
     boxShadow: `0 0 0 ${size.ringWidth} ${colors.destructiveBorder}`,
   },
+  ringRunning: { boxShadow: `0 0 0 ${size.ringWidth} ${colors.ring}` },
   ringWaiting: {
     boxShadow: `0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.warning} 60%, transparent)`,
   },
@@ -73,8 +74,14 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   // The quiet foot: a hairline over it, what it works through, and its last run at the end.
+  // Calm by default: the foot shows on a card pointed at, focused or
+  // open, and on every card in the Technical view.
   footBand: {
-    display: "flex",
+    display: {
+      default: "none",
+      [stylex.when.ancestor(":hover")]: "flex",
+      [stylex.when.ancestor(":focus-within")]: "flex",
+    },
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["2"],
@@ -85,6 +92,7 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
     minWidth: 0,
   },
+  footShown: { display: "flex" },
   // The foot's words where they are a value rather than a sentence.
   mono: {
     fontFamily: font.mono,
@@ -149,6 +157,8 @@ export interface FlowCardProps {
   run: StepRun | undefined;
   /** How long it took the last time it ran, for edit mode's foot. */
   lastMs: number | undefined;
+  /** The Technical view: every card's foot shown, not only the one pointed at or open. */
+  technical: boolean;
   selected: boolean;
   onSelect: (task: DiagramTask) => void;
 }
@@ -179,6 +189,9 @@ const useStatus = () => {
       if (run.state === "reached") {
         const time = run.ms === undefined ? "" : took(run.ms, i18n.locale);
         return { word: t`✓ ${time}`, variant: "success" };
+      }
+      if (run.state === "running") {
+        return { word: t`Running`, variant: "info" };
       }
       if (run.state === "waiting") {
         return { word: t`Waiting`, variant: "warning" };
@@ -230,7 +243,7 @@ const lineOf = (props: FlowCardProps): string | undefined => {
 /** The quiet foot: what it works through, and how long it took last. */
 const Foot = (props: FlowCardProps) => {
   const { t, i18n } = useLingui();
-  const { task, detail, agent, ways, lastMs } = props;
+  const { task, detail, agent, ways, lastMs, technical, selected } = props;
   let left: ReactNode = null;
   if (task.kind === "agent") {
     left = (
@@ -285,7 +298,12 @@ const Foot = (props: FlowCardProps) => {
     return null;
   }
   return (
-    <span {...stylex.props(styles.footBand)}>
+    <span
+      {...stylex.props(
+        styles.footBand,
+        (technical || selected) && styles.footShown
+      )}
+    >
       <span {...stylex.props(styles.foot)}>{left}</span>
       {last}
     </span>
@@ -304,10 +322,12 @@ export const FlowCard = (props: FlowCardProps) => {
     <span
       data-node={task.id}
       {...stylex.props(
+        stylex.defaultMarker(),
         styles.card,
         styles.ring,
         props.run?.state === "failed" && styles.ringFailed,
-        props.run?.state === "waiting" && styles.ringWaiting
+        props.run?.state === "waiting" && styles.ringWaiting,
+        props.run?.state === "running" && styles.ringRunning
       )}
     >
       <Item

@@ -9,7 +9,13 @@ import {
   MinusIcon,
   PlusIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, size as sizes, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  size as sizes,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -95,6 +101,12 @@ const styles = stylex.create({
     backgroundImage: `radial-gradient(circle at center, ${colors.border} 1px, transparent 1.4px)`,
   },
   dragging: { cursor: "grabbing" },
+  // The view gliding to a running step; under reduced motion it moves at once.
+  glide: {
+    transitionProperty: { default: "transform", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
   drawing: {
     position: "absolute",
     insetBlockStart: 0,
@@ -292,6 +304,8 @@ export const useFlowView = () => {
    * across, so a step already in view across moves only up or down.
    * Nothing is zoomed.
    */
+  /** Whether the view glides to where it goes next, rather than jumping: while a run plays. */
+  const [gliding, setGliding] = useState(false);
   const reveal = (...selectors: string[]): void => {
     if (room === null || drawing === null) {
       return;
@@ -363,6 +377,15 @@ export const useFlowView = () => {
     start,
     zoomAt,
     reveal,
+    /** Moves the view as `reveal` does, gliding there within the interface's 300ms. */
+    glideTo: (selector: string): void => {
+      setGliding(true);
+      reveal(selector);
+      setTimeout(() => {
+        setGliding(false);
+      }, 320);
+    },
+    gliding,
   };
 };
 
@@ -550,7 +573,8 @@ export const FlowViewport = ({
             ref={attach}
             {...stylex.props(
               styles.drawing,
-              place.view(view.x, view.y, view.scale)
+              place.view(view.x, view.y, view.scale),
+              flow.gliding && styles.glide
             )}
           >
             {children}

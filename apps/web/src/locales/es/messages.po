@@ -439,6 +439,10 @@ msgstr "{count, plural, one {# prueba} other {# pruebas}}"
 msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
 msgstr "{count, plural, one {# cosa te espera} other {# cosas te esperan}}"
 
+#: src/workflows/canvas/flow-lab.tsx
+msgid "{count, plural, one {# time round} other {# times round}}"
+msgstr "{count, plural, one {# vuelta} other {# vueltas}}"
+
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
 msgstr "{count, plural, one {# pérdida de tiempo} other {# pérdidas de tiempo}}"
@@ -574,8 +578,8 @@ msgid "{count} read"
 msgstr "{count} leen"
 
 #: src/workflows/canvas/run-drawer.tsx
-msgid "{count} steps · {duration}"
-msgstr "{count} pasos · {duration}"
+msgid "{count} steps · {length}"
+msgstr "{count} pasos · {length}"
 
 #: src/chat/approval-card.tsx
 msgid "{count} things wait for your OK"
@@ -2516,6 +2520,7 @@ msgstr "Añadir un paso aquí"
 msgid "Add a time"
 msgstr "Añadir una hora"
 
+#: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
 msgstr "Añadir un disparador"
@@ -12056,6 +12061,10 @@ msgstr "Nuevo equipo"
 msgid "New version"
 msgstr "Nueva versión"
 
+#: src/workflows/canvas/sample-words.ts
+msgid "New workflow"
+msgstr "Nuevo flujo"
+
 #: src/activity/audit-log.tsx
 msgid "Newer"
 msgstr "Más recientes"
@@ -16164,6 +16173,7 @@ msgid "running"
 msgstr "en curso"
 
 #: src/routes/_shell.workflows.runs.tsx
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Running"
 msgstr "En marcha"
@@ -16530,6 +16540,10 @@ msgstr "Decir que este es el correcto: {statement}"
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Di qué debe cambiar"
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
+msgstr "Di abajo qué debe iniciarlo y qué debe hacer, y Grasp lo construye. O elige un paso a la izquierda."
 
 #: src/apps/apps-overview.tsx
 msgid "Say what you want to build, and Grasp builds it."
@@ -18541,6 +18555,7 @@ msgstr "Equipos para {label}"
 msgid "Teams under five people show only whether their lead talked, so nobody can be singled out."
 msgstr "Los equipos de menos de cinco personas solo muestran si su responsable habló, para que nadie pueda ser señalado."
 
+#: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Technical"
 msgstr "Técnico"
@@ -20055,6 +20070,10 @@ msgstr "Esta versión, solo lectura"
 #: src/brain/activity-page.tsx
 msgid "This week"
 msgstr "Esta semana"
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "This workflow has no run to play yet."
+msgstr "Este flujo aún no tiene ninguna ejecución que reproducir."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"

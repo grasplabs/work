@@ -23,7 +23,14 @@ import {
   TabsTrigger,
 } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -40,8 +47,17 @@ import { useStepRunWord, whenOf } from "./step-panel.tsx";
 // long each took; what failed, in plain words; and what started it, as
 // it came in. Opened by choosing a run; it goes with the run.
 
+const rise = stylex.keyframes({
+  from: { transform: "translateY(1.5rem)", opacity: 0 },
+  to: { transform: "translateY(0)", opacity: 1 },
+});
+
 const styles = stylex.create({
+  // It comes up from the foot as it opens; under reduced motion it is there at once.
   drawer: {
+    animationName: { default: rise, [media.reducedMotion]: "none" },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
     flexShrink: 0,
     boxSizing: "border-box",
     height: "16rem",
@@ -207,7 +223,7 @@ export const RunDrawer = ({
                 const count = steps.filter(
                   (step) => step.state !== "skipped"
                 ).length;
-                const duration = took(sum);
+                const length = took(sum);
                 return (
                   <Item
                     active={each.id === run.id}
@@ -220,7 +236,7 @@ export const RunDrawer = ({
                     <ItemContent>
                       <ItemTitle>{whenOf(each.startedAgo)}</ItemTitle>
                       <ItemDescription>
-                        {t`${count} steps · ${duration}`}
+                        {t`${count} steps · ${length}`}
                       </ItemDescription>
                     </ItemContent>
                     <Badge size="sm" variant={word.variant}>

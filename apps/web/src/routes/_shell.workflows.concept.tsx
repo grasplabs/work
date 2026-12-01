@@ -5,6 +5,13 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import {
   Message,
   MessageContent,
   MessageResponse,
@@ -118,6 +125,14 @@ import type {
 // a letter (`?c=a`), to choose from.
 
 const styles = stylex.create({
+  // A workflow with nothing in it yet: what to do first, in the middle of the canvas.
+  empty: {
+    position: "absolute",
+    inset: 0,
+    display: "grid",
+    placeItems: "center",
+    pointerEvents: "none",
+  },
   // Concept E's views in the bar: room for the fold's button at least.
   views: { minWidth: "8.5rem", flexShrink: 0 },
   // The lab's switches over its readout.
@@ -164,7 +179,10 @@ const Bar = ({
   status,
   lean = false,
   name = "Client onboarding",
+  onRun,
 }: {
+  /** Runs the workflow: on the concept, plays its newest run over the canvas. */
+  onRun?: () => void;
   switcher: ReactNode;
   /** The workflow's name: the sample's. */
   name?: string;
@@ -185,7 +203,7 @@ const Bar = ({
               <Button size="sm" variant="ghost">{t`Settings`}</Button>
             </>
           )}
-          <Button size="sm" variant="outline">
+          <Button onClick={onRun} size="sm" variant="outline">
             <Icon icon={PlayIcon} />
             {t`Run`}
           </Button>
@@ -436,10 +454,157 @@ const useWayWord = () => {
       : i18n._(scopeWordOf(scope.kind)));
 };
 
+/**
+ * Plays a run over the canvas, step by step, as a live run would come in:
+ * each step running for a beat, then done with its time, the view gliding
+ * to the one running; at the end the run stands as any run looked at.
+ * The concept's way of showing what Run does; nothing runs.
+ */
+const usePlayback = (
+  every: readonly DiagramTask[],
+  glideTo: (selector: string) => void,
+  onDone: (id: string) => void
+) => {
+  const [playing, setPlaying] = useState<{ run: SampleRun; at: number } | null>(
+    null
+  );
+  const order =
+    playing === null
+      ? []
+      : every
+          .map((task) => task.id)
+          .filter((id) => {
+            const step = playing.run.steps[id];
+            return step !== undefined && step.state !== "skipped";
+          });
+  const current = playing === null ? undefined : order[playing.at];
+  const step = current === undefined ? undefined : playing?.run.steps[current];
+  // A beat a step: its own time, held between a quarter and nine tenths of a second.
+  const beat = Math.min(900, Math.max(250, (step?.ms ?? 400) / 4));
+  const latest = useRef({ glideTo, onDone });
+  useEffect(() => {
+    latest.current = { glideTo, onDone };
+  });
+  const id = playing?.run.id;
+  useEffect(() => {
+    if (id === undefined) {
+      return () => {
+        // Nothing plays.
+      };
+    }
+    if (current !== undefined) {
+      latest.current.glideTo(`[data-node="${CSS.escape(current)}"]`);
+    }
+    const timer = setTimeout(() => {
+      if (current === undefined) {
+        // Past its last step: the run stands as any run looked at.
+        setPlaying(null);
+        latest.current.onDone(id);
+        return;
+      }
+      setPlaying((now) => (now === null ? null : { ...now, at: now.at + 1 }));
+    }, beat);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [id, current, beat]);
+  /** The run so far: the steps passed as they went, the current one running. */
+  const sofar: SampleRun | undefined =
+    playing === null
+      ? undefined
+      : {
+          ...playing.run,
+          state: "waiting",
+          steps: Object.fromEntries(
+            order.slice(0, playing.at + 1).flatMap((key, index) => {
+              const own = playing.run.steps[key];
+              if (own === undefined) {
+                return [];
+              }
+              return [
+                [
+                  key,
+                  index === playing.at
+                    ? { ...own, state: "running" as const }
+                    : own,
+                ],
+              ];
+            })
+          ),
+        };
+  return {
+    sofar,
+    play: (run: SampleRun) => {
+      setPlaying({ run, at: 0 });
+    },
+  };
+};
+
+/** Whether a key press belongs to a field or a menu, not to the canvas. */
+const typing = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    target.closest(
+      "input, textarea, select, [role='menu'], [role='dialog']"
+    ) !== null);
+
+/**
+ * The canvas's keys: the arrows follow the lines from the open step (down
+ * or right to the next, up or left to the one before), A adds a step after
+ * it, Delete removes it and ⌘Z or Ctrl+Z puts it back, ⇧1 shows the whole
+ * workflow (+, − and 0 are the viewport's).
+ */
+const useCanvasKeys = (keys: {
+  onNext: (forward: boolean) => void;
+  onAdd: () => void;
+  onRemove: () => void;
+  onUndo: () => void;
+  onFit: () => void;
+}) => {
+  const latest = useRef(keys);
+  useEffect(() => {
+    latest.current = keys;
+  });
+  useEffect(() => {
+    const onDown = (event: KeyboardEvent): void => {
+      if (typing(event.target) || event.altKey) {
+        return;
+      }
+      const now = latest.current;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        now.onUndo();
+      } else if (event.metaKey || event.ctrlKey) {
+        // Other shortcuts are the app's and the browser's.
+      } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+        event.preventDefault();
+        now.onNext(true);
+      } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        now.onNext(false);
+      } else if (event.key.toLowerCase() === "a") {
+        now.onAdd();
+      } else if (event.key === "Delete" || event.key === "Backspace") {
+        now.onRemove();
+      } else if (event.key === "!") {
+        now.onFit();
+      }
+    };
+    window.addEventListener("keydown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+    };
+  }, []);
+};
+
 /** A sample's runs, and the one the address asks to show, if any. */
-const runsOf = (sample: string, asked: string | undefined) => {
+const runsOf = (
+  sample: string,
+  asked: string | undefined,
+  playing: SampleRun | undefined
+) => {
   const runs = sampleRuns[sample] ?? [];
-  const shownRun = runs.find((each) => each.id === asked);
+  const shownRun = playing ?? runs.find((each) => each.id === asked);
   return {
     runs,
     shownRun,
@@ -524,6 +689,8 @@ interface LabSearch {
   s?: string;
   /** Which way the flow reads: `down`, or phases side by side to the right (default), or `rows`. */
   l?: string;
+  /** The Technical view: every card's foot shown (`?t=1`). */
+  t?: number;
   panel?: string;
   lane?: string;
   run?: string;
@@ -612,6 +779,15 @@ const LabControls = ({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      <Toggle
+        onPressedChange={(pressed) => {
+          go({ t: pressed ? 1 : undefined });
+        }}
+        pressed={lab.t === 1}
+        size="sm"
+      >
+        {t`Technical`}
+      </Toggle>
       <Select
         items={[
           { value: "dock", label: t`Docked` },
@@ -670,13 +846,14 @@ const useLab = (
   }
   const edges = edgesOf(tasks);
   const layout = directionOf(lab.l);
-  const chosen = chooseLayout(tasks, phases, edges, room, layout);
+  const technical = lab.t === 1;
+  const chosen = chooseLayout(tasks, phases, edges, room, layout, technical);
   // A new sample or room: back to the start, at 100%. A drawing narrower
   // than the room stands in its middle; a wider one starts at its left,
   // the rest to the right, to pan to.
   const drawn = chosen.placement.width + EDGE_ROOM * 2;
   const left = Math.max(0, (room.width - drawn) / 2);
-  const fitKey = `${lab.s ?? ""}|${layout}|${String(chosen.placement.width)}|${String(room.width)}|${String(room.height)}`;
+  const fitKey = `${lab.s ?? ""}|${layout}|${String(technical)}|${String(chosen.placement.width)}|${String(room.width)}|${String(room.height)}`;
   // How many times the canvas has started: what waits for the drawing to
   // stand where it opens (a run's step brought into view) follows it.
   const [started, setStarted] = useState(0);
@@ -814,6 +991,24 @@ const CanvasTop = ({
   </span>
 );
 
+/** A workflow with nothing in it yet: what to do first, in the middle of the canvas. */
+const EmptyCanvas = () => {
+  const { t } = useLingui();
+  return (
+    <span {...stylex.props(styles.empty)}>
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia illustration="nothing" />
+          <EmptyTitle>{t`Add a trigger`}</EmptyTitle>
+          <EmptyDescription>
+            {t`Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left.`}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </span>
+  );
+};
+
 /**
  * Concept E: the workflow drawn with Damsko's parts, its phases side by
  * side to the right, its lines joined card to card, on a ground that pans
@@ -834,7 +1029,13 @@ const ConceptE = ({
   const navigate = useNavigate();
   const flow = useFlowView();
   const sample = labSampleOf(lab.s);
-  const { runs, shownRun, stepIn } = runsOf(sample.id, lab.run);
+  const playback = usePlayback(allOf(sample.tasks), flow.glideTo, (id) => {
+    void navigate({
+      to: "/workflows/concept",
+      search: (held) => ({ ...held, c: "e", run: id }),
+    });
+  });
+  const { runs, shownRun, stepIn } = runsOf(sample.id, lab.run, playback.sofar);
   const [tasks, setTasks] = useState<DiagramTask[]>(sample.tasks);
   const [phases, setPhases] = useState<FlowPhase[]>(sample.phases);
   const [settings, setSettings] = useState<
@@ -1041,8 +1242,65 @@ const ConceptE = ({
       })),
       // A run looked at says its own time in the status; edit mode says the last.
       lastMs: shownRun === undefined ? lastRun?.steps[task.id]?.ms : undefined,
+      technical: lab.t === 1,
     };
   };
+  // What a removal can be undone to: the steps and phases as they stood.
+  const [undo, setUndo] = useState<
+    { tasks: DiagramTask[]; phases: FlowPhase[] }[]
+  >([]);
+  const remove = (id: string): void => {
+    setUndo([...undo, { tasks, phases }]);
+    setTasks(without(tasks, id));
+    setPhases(
+      phases.map((phase) => ({
+        ...phase,
+        steps: phase.steps.filter((each) => each !== id),
+      }))
+    );
+    setSelected(null);
+  };
+  useCanvasKeys({
+    onNext: (forward) => {
+      if (open === undefined) {
+        const [first] = tasks;
+        if (first !== undefined) {
+          onSelectStep(first);
+        }
+        return;
+      }
+      const near = neighboursOf(open.id, edges, every, "", "");
+      const to = (forward ? near.after : near.before).find(
+        (each) => each.id !== "start" && each.id !== "end"
+      );
+      const step = every.find((each) => each.id === to?.id);
+      if (step !== undefined) {
+        onSelectStep(step);
+      }
+    },
+    onAdd: () => {
+      const index = tasks.findIndex((each) => each.id === selected);
+      onAdd("call", {
+        parent: null,
+        scope: 0,
+        index: index === -1 ? tasks.length : index + 1,
+      });
+    },
+    onRemove: () => {
+      if (selected !== null) {
+        remove(selected);
+      }
+    },
+    onUndo: () => {
+      const last = undo.at(-1);
+      if (last !== undefined) {
+        setTasks(last.tasks);
+        setPhases(last.phases);
+        setUndo(undo.slice(0, -1));
+      }
+    },
+    onFit: flow.fit,
+  });
   /** What the open step's panel shows and does, in any seat. */
   const panelProps = (step: DiagramTask) => {
     const detail = sample.details[step.id];
@@ -1066,14 +1324,7 @@ const ConceptE = ({
       },
       onClose: close,
       onRemove: () => {
-        setTasks(without(tasks, step.id));
-        setPhases(
-          phases.map((phase) => ({
-            ...phase,
-            steps: phase.steps.filter((id) => id !== step.id),
-          }))
-        );
-        setSelected(null);
+        remove(step.id);
       },
       onSetting: (key: string, value: string) => {
         setSettings({
@@ -1097,6 +1348,14 @@ const ConceptE = ({
         <Bar
           lean
           name={sample.name}
+          onRun={() => {
+            const [newest] = runs;
+            if (newest === undefined) {
+              toast(t`This workflow has no run to play yet.`);
+              return;
+            }
+            playback.play(newest);
+          }}
           status={<ConceptTabs tab={tab} />}
           // The lab's A to E and the run looked at stand over the canvas,
           // so the bar keeps room for the workflow's name.
@@ -1156,9 +1415,12 @@ const ConceptE = ({
             />
           }
           over={
-            floating === undefined ? null : (
-              <FloatingStepPanel flow={flow} {...panelProps(floating)} />
-            )
+            <>
+              {tasks.length === 0 ? <EmptyCanvas /> : null}
+              {floating === undefined ? null : (
+                <FloatingStepPanel flow={flow} {...panelProps(floating)} />
+              )}
+            </>
           }
           top={
             // A docked step takes the lab's switches' room; the run looked at stays.
@@ -1174,30 +1436,32 @@ const ConceptE = ({
             )
           }
         >
-          <FlowLab
-            factsOf={factsOf}
-            moved={moved}
-            onMove={(key, dx, dy) => {
-              const was = moved[key] ?? { dx: 0, dy: 0 };
-              setMoved({
-                ...moved,
-                [key]: { dx: was.dx + dx, dy: was.dy + dy },
-              });
-            }}
-            run={shownRun}
-            laneLook={laneOf(lab.lane)}
-            scale={flow.view.scale}
-            details={sample.details}
-            edges={edges}
-            onCheck={setCollisions}
-            onAdd={onAdd}
-            onSelect={onSelectStep}
-            phases={phases}
-            placement={chosen.placement}
-            selected={selected}
-            starts={sample.starts}
-            tasks={tasks}
-          />
+          {tasks.length === 0 ? null : (
+            <FlowLab
+              factsOf={factsOf}
+              moved={moved}
+              onMove={(key, dx, dy) => {
+                const was = moved[key] ?? { dx: 0, dy: 0 };
+                setMoved({
+                  ...moved,
+                  [key]: { dx: was.dx + dx, dy: was.dy + dy },
+                });
+              }}
+              run={shownRun}
+              laneLook={laneOf(lab.lane)}
+              scale={flow.view.scale}
+              details={sample.details}
+              edges={edges}
+              onCheck={setCollisions}
+              onAdd={onAdd}
+              onSelect={onSelectStep}
+              phases={phases}
+              placement={chosen.placement}
+              selected={selected}
+              starts={sample.starts}
+              tasks={tasks}
+            />
+          )}
         </FlowViewport>
       )}
       {tab === "overview" || docked === undefined ? null : (
@@ -1208,7 +1472,7 @@ const ConceptE = ({
 };
 
 const ConceptPage = () => {
-  const { c, tab, s, l, panel, lane, run } = Route.useSearch();
+  const { c, tab, s, l, panel, lane, run, t: technical } = Route.useSearch();
   const { t, i18n } = useLingui();
   const onAdd = (kind: keyof typeof stepKinds): void => {
     toast(i18n._(stepKinds[kind].add));
@@ -1218,7 +1482,7 @@ const ConceptPage = () => {
     return (
       <ConceptE
         key={s ?? "onboarding"}
-        lab={{ s, l, panel, lane, run }}
+        lab={{ s, l, t: technical, panel, lane, run }}
         switcher={switcher}
         tab={tab ?? "canvas"}
       />
@@ -1295,6 +1559,8 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.s === "string" ? { s: search.s } : {}),
     // Which way the flow reads: `down`, `rows`, or phases to the right.
     ...(typeof search.l === "string" ? { l: search.l } : {}),
+    // The Technical view: every card's foot shown.
+    ...(typeof search.t === "number" ? { t: search.t } : {}),
     // Where an opened step shows: `float`, `cards`, or docked.
     ...(typeof search.panel === "string" ? { panel: search.panel } : {}),
     // How a phase's lane looks: `box`, `rule`, or a faint band.

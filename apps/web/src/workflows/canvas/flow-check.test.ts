@@ -57,10 +57,19 @@ describe("the canvas's layout", () => {
     const found: string[] = [];
     for (const sample of labSamples) {
       const edges = edgesFrom(sample.tasks, words);
-      for (const [layout, room] of layouts.flatMap((each) =>
-        rooms.map((size) => [each, size] as const)
+      for (const [layout, room, technical] of layouts.flatMap((each) =>
+        rooms.flatMap((size) => [
+          [each, size, false] as const,
+          [each, size, true] as const,
+        ])
       )) {
-        const placement = place(sample.tasks, sample.phases, room, layout);
+        const placement = place(
+          sample.tasks,
+          sample.phases,
+          room,
+          layout,
+          technical
+        );
         const box = boxOf(placement);
         const lines = linesOf(placement, edges, box);
         const cards = new Map(
@@ -70,7 +79,7 @@ describe("the canvas's layout", () => {
           })
         );
         const marks = placeMarks(lines, [...cards.values()]);
-        const at = `${sample.id} ${layout} ${String(room.width)}`;
+        const at = `${sample.id} ${layout}${technical ? " technical" : ""} ${String(room.width)}`;
         for (const edge of edges) {
           for (const key of [edge.from, edge.to]) {
             if (box(key) === undefined) {
