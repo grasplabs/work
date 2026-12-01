@@ -51,10 +51,13 @@ export const recordEvents = async (
   await db.batch([stored, ...alsoStored, ...alongside]);
 };
 
-/** One change, recorded only if a row of `from` matches `where`. */
+/**
+ * One change, recorded only if a row of `from` matches `where`: a table,
+ * or `oneRow` for a condition about no table's row in particular.
+ */
 export interface GuardedChange {
   entry: AuditEntry;
-  from: SQLiteTable;
+  from: SQLiteTable | SQL;
   where: SQL;
   /** The change: statements the same condition guards. */
   writes: readonly BatchItem<"sqlite">[];
@@ -65,6 +68,9 @@ export interface GuardedChange {
    */
   counted?: Record<string, SQL>;
 }
+
+/** A source of one row, for a `GuardedChange` whose `where` names no table's. */
+export const oneRow: SQL = sql`(SELECT 1)`;
 
 /** `event` as JSON text, with `counted` set into its detail in SQL. */
 const eventText = (

@@ -411,11 +411,43 @@ export const setToolChoiceSchema = z.strictObject({
 });
 export type SetToolChoice = z.input<typeof setToolChoiceSchema>;
 
+/**
+ * An admin blocking a native suite's tool (Google Workspace, Microsoft
+ * 365) by its name, or letting it through again (`ConnectApi.blockSuiteTool`):
+ * what `blockConnectorTool` is for a connector.
+ */
+export const blockSuiteToolSchema = z.strictObject({
+  person: connectionPersonSchema,
+  provider: oauthProviderSchema,
+  tool: permissionActionSchema,
+  blocked: z.boolean(),
+});
+export type BlockSuiteTool = z.input<typeof blockSuiteToolSchema>;
+
+/** An admin reading a native suite's tools (`ConnectApi.suiteTools`). */
+export const suiteToolsRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  provider: oauthProviderSchema,
+});
+export type SuiteToolsRequest = z.input<typeof suiteToolsRequestSchema>;
+
 /** The connection whose tools and choices a person reads. */
 export const connectionToolChoicesRequestSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
 });
+
+/**
+ * The connection whose read-only tools nobody chose for yet a person
+ * allows as Read in one go (`ConnectApi.allowReadTools`), of `tools`
+ * alone: core leaves out a suite's tools whose class is off for everyone.
+ */
+export const allowReadToolsSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+  tools: z.array(permissionActionSchema).max(1000),
+});
+export type AllowReadTools = z.input<typeof allowReadToolsSchema>;
 export type ConnectionToolChoicesRequest = z.input<
   typeof connectionToolChoicesRequestSchema
 >;
@@ -1118,6 +1150,28 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     connectionId: string;
     tool: string;
     choice: ToolChoice;
+  }) => Promise<void>;
+  /**
+   * Allows as Read, in one go, every tool of such a connection that only
+   * reads and nobody chose for yet: what its admin (or, for a personal
+   * one, its owner) does first, as nothing is allowed until someone
+   * chooses. A choice made, Never included, stays. Audited once.
+   */
+  allowReadTools: (connectionId: string) => Promise<{ allowed: number }>;
+  /**
+   * Google Workspace's or Microsoft 365's tools (`provider`), with their
+   * classes and whether an admin blocked them. Admins only.
+   */
+  suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
+  /**
+   * Blocks a suite's tool by its name for every connection to it, or lets
+   * it through again: no choice on any connection, an owner's included,
+   * allows it. Admins only, never Grasp staff; audited.
+   */
+  blockSuiteTool: (request: {
+    provider: string;
+    tool: string;
+    blocked: boolean;
   }) => Promise<void>;
   list: () => Promise<ListedConnection[]>;
   disconnect: (connectionId: string) => Promise<{ revoked: boolean }>;
@@ -2838,6 +2892,25 @@ export interface ConnectApi
    * before it asks (`connection.tool_class_off`).
    */
   setToolChoice: (request: SetToolChoice) => Promise<void>;
+  /**
+   * Allows as Read each of `tools` of a connection to a connector or a
+   * native suite that only reads, nobody chose for yet and no admin
+   * blocked, for whoever sets its choices; one audited change. How many it
+   * allowed.
+   */
+  allowReadTools: (request: AllowReadTools) => Promise<{ allowed: number }>;
+  /**
+   * A native suite's tools for an admin (`ConnectorToolView`), as this
+   * release declares them, each with its class and whether it is blocked.
+   */
+  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
+  /**
+   * Blocks a native suite's tool by name for every connection to it, or
+   * lets it through again, for an admin who isn't staff: no choice allows
+   * it, and every call of it is refused before anything goes out. Audited
+   * once for a change, never for one that changes nothing.
+   */
+  blockSuiteTool: (request: BlockSuiteTool) => Promise<void>;
   /**
    * The suite accounts the person `userId` connected as their own,
    * disconnected ones too, as connect verified them (`PersonalAccount`):

@@ -30,8 +30,10 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
+  blockSuiteToolSchema,
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  suiteToolsRequestSchema,
   connectVersionSchema,
   oauthProviderSchema,
   releaseNameSchema,
@@ -164,6 +166,7 @@ import {
   anyMailboxPointed,
   classesOn,
   readToolClasses,
+  allowReadToolsAs,
   setToolChoiceAs,
   setToolClass,
 } from "./tool-classes.ts";
@@ -1121,6 +1124,47 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async setToolChoice(request: unknown): Promise<void> {
     const person = await this.#person();
     await setToolChoiceAs(this.#env, person, request);
+  }
+
+  /**
+   * Allows as Read every read-only tool of a connection nobody chose for
+   * yet, as the signed-in person: connect checks who may, and audits it.
+   * A suite's tool whose class is off for everyone stays unchosen: Grasp
+   * asks the suite for none of its rights (`setToolChoiceAs`).
+   */
+  async allowReadTools(connectionId: unknown): Promise<{ allowed: number }> {
+    const person = await this.#person();
+    return await allowReadToolsAs(this.#env, person, connectionId);
+  }
+
+  /**
+   * A suite's tools for an admin, with their classes and the names
+   * blocked, as the signed-in person: connect checks the role.
+   */
+  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+    const person = await this.#person();
+    const parsed = suiteToolsRequestSchema
+      .omit({ person: true })
+      .safeParse({ provider });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.suiteTools({ ...parsed.data, person });
+  }
+
+  /**
+   * Blocks a suite's tool by its name, or lets it through again, as the
+   * signed-in person: connect checks the role and staff, and audits it.
+   */
+  async blockSuiteTool(request: unknown): Promise<void> {
+    const person = await this.#person();
+    const parsed = blockSuiteToolSchema
+      .omit({ person: true })
+      .safeParse(request);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await this.#env.CONNECT.blockSuiteTool({ ...parsed.data, person });
   }
 
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {

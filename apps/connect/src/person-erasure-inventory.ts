@@ -51,6 +51,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company:
       "the tools an admin blocked on a connector; `blocked_by` names the admin who blocked one",
   },
+  suite_blocked_tools: {
+    company:
+      "the tools an admin blocked on a native suite; `blocked_by` names the admin who blocked one",
+  },
   event_sources: { erased: "connect" },
   idempotent_calls: { erased: "connect" },
   pending_actions: { erased: "connect" },
@@ -112,4 +116,5 @@ export const reviewedPersonColumns: Readonly<
   idempotent_calls: ["on_behalf_of", "subject_id", "subject_type"],
   oauth_flows: ["user_id"],
   pending_actions: ["on_behalf_of", "subject_id", "subject_type"],
+  suite_blocked_tools: ["blocked_by"],
 };

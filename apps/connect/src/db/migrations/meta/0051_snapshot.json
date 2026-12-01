@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "32ed3344-cd80-411e-94ea-82059b7ba6f7",
+  "id": "1943406a-606e-4a58-92af-3d5b3c2f61a1",
   "prevId": "e216fc03-3870-45e0-afce-6bee6af59fed",
   "tables": {
     "ai_provider_keys": {
@@ -2120,6 +2120,52 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "suite_blocked_tools": {
+      "name": "suite_blocked_tools",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blocked_by": {
+          "name": "blocked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blocked_at": {
+          "name": "blocked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "suite_blocked_tools_provider_name_pk": {
+          "columns": [
+            "provider",
+            "name"
+          ],
+          "name": "suite_blocked_tools_provider_name_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

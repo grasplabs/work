@@ -6,6 +6,7 @@ import {
   connectionErrors,
   connectionOwnersMax,
   defaultToolClassAudiences,
+  allowReadToolsSchema,
   setToolChoiceSchema,
   toolClassAudienceSchema,
   toolClasses,
@@ -576,6 +577,44 @@ const toolChoicesOf = async (
     pages.map(async (page) => await env.CONNECT.toolChoices(page))
   );
   return Object.fromEntries(read.flatMap((each) => Object.entries(each)));
+};
+
+/**
+ * Allows as Read, for `person`, every tool of the connection
+ * `connectionId` that only reads and nobody chose for yet
+ * (`ConnectApi.allowReadTools`, which checks who may, what is blocked and
+ * what only reads, and audits it once), but a suite's tool whose class is
+ * off for everyone, which can't be allowed (`setToolChoiceAs`).
+ */
+export const allowReadToolsAs = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: unknown
+): Promise<{ allowed: number }> => {
+  const parsed = allowReadToolsSchema
+    .pick({ connectionId: true })
+    .safeParse({ connectionId });
+  if (!parsed.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const request = { person, connectionId: parsed.data.connectionId };
+  const [tools, [owner], on] = await Promise.all([
+    env.CONNECT.connectionToolChoices(request),
+    env.CONNECT.connectionOwners([parsed.data.connectionId]),
+    classesOn(env),
+  ]);
+  const native = owner?.source === "native" ? owner.provider : undefined;
+  const reads = tools.flatMap(({ name, readOnly, blocked, choice }) => {
+    const toolClass =
+      native === undefined ? undefined : checkedClassOf(native, name);
+    const rightAsked =
+      native === undefined ||
+      (toolClass !== undefined &&
+        toolClass !== "never" &&
+        on.includes(toolClass));
+    return readOnly && !blocked && choice === null && rightAsked ? [name] : [];
+  });
+  return await env.CONNECT.allowReadTools({ ...request, tools: reads });
 };
 
 /**

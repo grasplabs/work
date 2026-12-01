@@ -3,7 +3,13 @@ import {
   defaultToolClassAudiences,
 } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
@@ -512,6 +518,83 @@ describe("the classes a company turned on", setUpTime, () => {
         { name: "users.messages.list", readOnly: true, choice: null },
         { name: "users.sendMail.create", readOnly: false, choice: null },
       ],
+    });
+  });
+
+  it("let an admin block a suite's tool over a person's own connection, which its owner then can't allow, and only an admin", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await ownGmail(person);
+    const tool = "gmail.users.messages.list";
+    const blockList = async (who: Admin, blocked: boolean) =>
+      await outcome(
+        who.api.connections.blockSuiteTool({ provider: "google", tool, blocked })
+      );
+    onTestFinished(async () => {
+      await blockList(admin, false);
+    });
+    const chosen = await choose(person, id, tool, "read");
+    const byMember = await blockList(member, true);
+    const byAdmin = await blockList(admin, true);
+    const allowAgain = await choose(person, id, tool, "write");
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => { try { await env.connections.call(${JSON.stringify(id)}, ${JSON.stringify(tool)}, { userId: ${JSON.stringify(mailbox)} }); return "read"; } catch (error) { return error.message; } };`
+      ),
+      says("Done.")
+    );
+    await chat.ask("What's in my inbox?");
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const listed = await admin.api.connections.suiteTools("google");
+
+    expect({
+      chosen,
+      byMember,
+      byAdmin,
+      allowAgain,
+      // Its choice is no longer offered: refused before connect sees it.
+      called: result?.text,
+      listed: listed.find(({ name }) => name === tool)?.blocked,
+    }).toStrictEqual({
+      chosen: "ok",
+      byMember: "role.forbidden",
+      byAdmin: "ok",
+      allowAgain: "connect.tool_blocked",
+      called: returnedText(notChosen),
+      listed: true,
+    });
+    const calls = await connectCalls(id);
+    expect(
+      calls.filter(({ detail }) => detail.action === tool)
+    ).toStrictEqual([]);
+  });
+
+  it("allow a suite connection's reads in one go, but those whose class is off for everyone", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id } = await connectShared(admin, everyRightGrant);
+
+    const { allowed } = await admin.api.connections.allowReadTools(id);
+    const tools = await admin.api.connections.connectionToolChoices(id);
+    const choiceOf = (name: string) =>
+      tools.find((tool) => tool.name === name)?.choice;
+
+    expect({
+      some: allowed > 0,
+      // Its own mailbox's list is Read own's, on by default.
+      list: choiceOf("users.messages.list"),
+      // Read the company's and Read others' words are off: never asked.
+      drive: choiceOf("drives.items.children.list"),
+      teams: choiceOf("me.chats.list"),
+      // A change is never allowed this way.
+      send: choiceOf("users.sendMail.create"),
+    }).toStrictEqual({
+      some: true,
+      list: "read",
+      drive: null,
+      teams: null,
+      send: null,
     });
   });
 

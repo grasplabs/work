@@ -372,6 +372,25 @@ export const connectorBlockedTools = sqliteTable(
 );
 
 /**
+ * The tools an admin blocked on a native suite (Google Workspace, Microsoft
+ * 365), by its provider (`google`, `microsoft`) and the name its release
+ * declares them under (GRA-2383): what `connector_blocked_tools` is for a
+ * connector, which a suite has no `connectors` row for. No choice on any
+ * of its connections allows such a tool, and a call of it is refused
+ * before anything goes out (src/tool-choices.ts).
+ */
+export const suiteBlockedTools = sqliteTable(
+  "suite_blocked_tools",
+  {
+    provider: text().notNull(),
+    name: text().notNull(),
+    blockedBy: text("blocked_by").notNull(),
+    blockedAt: timestamp("blocked_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.name] })]
+);
+
+/**
  * What each tool of a connection to a connector (one made from a URL or a
  * vendor's MCP built-in) or to a native suite (Google Workspace, Microsoft
  * 365) may do when the chat's agent calls it (GRA-2383): `never`, `read`

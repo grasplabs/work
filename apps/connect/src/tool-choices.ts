@@ -4,25 +4,30 @@ import {
   connectErrors,
   connectionErrors,
   connectionOwnersSchema,
+  allowReadToolsSchema,
+  blockSuiteToolSchema,
   connectionToolChoicesRequestSchema,
   setToolChoiceSchema,
+  suiteToolsRequestSchema,
   toolChoiceSchema,
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
   ConnectionToolChoice,
+  ConnectorToolView,
   ToolChoice,
 } from "@grasp-os/shared/connect";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { recordEventIf } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
+import { oneRow, recordEventIf } from "./audit.ts";
+import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import {
   auditRefusal,
   connectionEvent,
+  packedNames,
   refuseStaff,
 } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
@@ -30,6 +35,7 @@ import {
   connections,
   connectionToolChoices,
   connectorBlockedTools,
+  suiteBlockedTools,
 } from "./db/schema.ts";
 import { blockedToolsOf, keptTools } from "./mcp-connectors.ts";
 import type { McpTool } from "./mcp.ts";
@@ -116,9 +122,57 @@ const choiceOf = async (
   return toolChoiceSchema.safeParse(row?.choice).data;
 };
 
+/** The names of the tools an admin blocked on the suite `provider`. */
+const suiteBlockedOf = async (
+  db: D1Database,
+  provider: string
+): Promise<Set<string>> => {
+  const rows = await drizzle(db)
+    .select({ name: suiteBlockedTools.name })
+    .from(suiteBlockedTools)
+    .where(eq(suiteBlockedTools.provider, provider));
+  return new Set(rows.map(({ name }) => name));
+};
+
+/**
+ * The tools an admin blocked over `connection`: on its connector, or on
+ * its suite (by its provider). None for any other connection.
+ */
+const blockedOver = async (
+  db: D1Database,
+  connection: Pick<Connection, "serverKind" | "server" | "provider">
+): Promise<Set<string>> => {
+  if (connection.serverKind === "connector") {
+    return await blockedToolsOf(db, connection.server);
+  }
+  return connection.serverKind === "native"
+    ? await suiteBlockedOf(db, connection.provider)
+    : new Set();
+};
+
+/**
+ * Refuses a call of a suite's tool an admin blocked on the suite
+ * (`connect.tool_blocked`), whoever makes it, before anything goes out:
+ * the admin's last word, as a connector's block is (mcp-connectors.ts
+ * `connectorAction`).
+ */
+export const requireSuiteUnblocked = async (
+  db: D1Database,
+  connection: Pick<Connection, "serverKind" | "server" | "provider">,
+  action: string
+): Promise<void> => {
+  if (
+    connection.serverKind === "native" &&
+    (await suiteBlockedOf(db, connection.provider)).has(action)
+  ) {
+    throw connectErrors.create("connect.tool_blocked");
+  }
+};
+
 /**
  * The stored choices of the connections to connectors and native suites
- * `request` names (`ConnectApi.toolChoices`), by connection, then tool.
+ * `request` names (`ConnectApi.toolChoices`), by connection, then tool:
+ * none for a tool an admin blocked over it, which no choice allows.
  */
 export const toolChoicesFor = async (
   env: Env,
@@ -133,15 +187,33 @@ export const toolChoicesFor = async (
     return {};
   }
   const rows = await drizzle(env.DB)
-    .select({ id: connections.id, serverKind: connections.serverKind })
+    .select({
+      id: connections.id,
+      serverKind: connections.serverKind,
+      server: connections.server,
+      provider: connections.provider,
+    })
     .from(connections)
     .where(inArray(connections.id, ids));
-  const chosen = await choicesOf(
-    env.DB,
-    rows.filter(choosesTools).map(({ id }) => id)
-  );
+  const chosenRows = rows.filter(choosesTools);
+  const [chosen, blocked] = await Promise.all([
+    choicesOf(
+      env.DB,
+      chosenRows.map(({ id }) => id)
+    ),
+    Promise.all(
+      chosenRows.map(async (row) => await blockedOver(env.DB, row))
+    ),
+  ]);
   return Object.fromEntries(
-    rows.filter(choosesTools).map(({ id }) => [id, chosen.get(id) ?? {}])
+    chosenRows.map(({ id }, index) => [
+      id,
+      Object.fromEntries(
+        Object.entries(chosen.get(id) ?? {}).filter(
+          ([tool]) => blocked[index]?.has(tool) !== true
+        )
+      ),
+    ])
   );
 };
 
@@ -209,6 +281,7 @@ const choosableTools = async (
     if (connector?.manifest.provider !== connection.provider) {
       throw connectErrors.create("connect.server_unavailable");
     }
+    const blocked = await suiteBlockedOf(env.DB, connection.provider);
     return Object.entries(connector.manifest.actions)
       .filter(([name]) => !isNeverTool(name))
       .map(([name, declared]) => ({
@@ -216,7 +289,7 @@ const choosableTools = async (
         description: declared.description,
         readOnly: declared.readOnly,
         class: toolClassOf(declared),
-        blocked: false,
+        blocked: blocked.has(name),
       }));
   }
   const [tools, blocked] = await Promise.all([
@@ -346,6 +419,233 @@ const choiceWrite = (
 };
 
 /**
+ * That `connection` is still as it was read: not disconnected, of the same
+ * scope, owner and server. Guards a write of its choices.
+ */
+const connectionAsRead = (
+  connection: Pick<Connection, "id" | "scope" | "ownerUserId" | "server">
+) =>
+  sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} <> 'disconnected' AND ${connections.scope} = ${connection.scope} AND ${connections.ownerUserId} IS ${connection.ownerUserId} AND ${connections.server} = ${connection.server})`;
+
+/**
+ * That no admin blocked `tool` over `connection` (`blockedOver`), as SQL:
+ * guards a write that allows it, against a block at the same moment.
+ */
+const unblocked = (
+  connection: Pick<Connection, "serverKind" | "server" | "provider">,
+  tool: string
+) =>
+  connection.serverKind === "connector"
+    ? sql`NOT EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connection.server} AND ${connectorBlockedTools.name} = ${tool})`
+    : sql`NOT EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${suiteBlockedTools.provider} = ${connection.provider} AND ${suiteBlockedTools.name} = ${tool})`;
+
+/**
+ * The connection `connectionId`, for `person` to choose its tools'
+ * choices: staff and anyone but its admin or owner refused, and recorded
+ * as a refused `connection.tool.chosen` with `detail`.
+ */
+const connectionToChoose = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: string,
+  detail: Record<string, string>
+): Promise<Connection> => {
+  await refuseStaff(env, person, detail, "connection.tool.chosen");
+  const connection = await choosableConnection(env.DB, connectionId);
+  if (!choosesFor(person, connection)) {
+    await auditRefusal(
+      env,
+      person,
+      "connection.tool.chosen",
+      { ...detail, outcome: "refused", reason: "role.forbidden" },
+      connection.id
+    );
+    throw roleErrors.create("role.forbidden");
+  }
+  return connection;
+};
+
+/**
+ * Allows in chats, as Read, each of the tools asked for of a connection
+ * that only reads, that nobody chose for yet and no admin blocked
+ * (`ConnectApi.allowReadTools`): what its admin or owner does in one go
+ * after connecting, as every tool starts with no choice. A choice someone
+ * made, Never included, stays. One event records the tools it allowed,
+ * by name, and how many; none when there were none. How many it allowed.
+ */
+export const allowReadTools = async (
+  env: Env,
+  request: unknown
+): Promise<{ allowed: number }> => {
+  const {
+    person,
+    connectionId,
+    tools: asked,
+  } = connectionErrors.parse("connection.invalid", allowReadToolsSchema, request);
+  const askedFor = new Set(asked);
+  const connection = await connectionToChoose(env, person, connectionId, {
+    choice: "read",
+    bulk: "reads",
+  });
+  const [tools, chosen] = await Promise.all([
+    choosableTools(env, connection),
+    choicesOf(env.DB, [connection.id]),
+  ]);
+  const choices = chosen.get(connection.id) ?? {};
+  const names = tools
+    .filter(
+      ({ name, readOnly, blocked }) =>
+        askedFor.has(name) &&
+        readOnly &&
+        !blocked &&
+        !Object.hasOwn(choices, name)
+    )
+    .map(({ name }) => name)
+    .toSorted();
+  if (names.length === 0) {
+    return { allowed: 0 };
+  }
+  const db = drizzle(env.DB);
+  const chosenAt = Date.now();
+  const { details, rest } = packedNames(names, 1);
+  const recorded = await recordEventIf(
+    env,
+    connectionEvent(person, "connection.tool.chosen", connection.id, {
+      choice: "read",
+      bulk: "reads",
+      tools: names.length,
+      provider: connection.provider,
+      ...details[0],
+      ...(rest.length === 0 ? {} : { unnamed: rest.length }),
+      outcome: "ok",
+    }),
+    { from: connections, where: connectionAsRead(connection) },
+    names.map((tool) =>
+      db
+        .insert(connectionToolChoices)
+        .select(
+          sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${chosenAt} WHERE ${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`
+        )
+        .onConflictDoNothing()
+    )
+  );
+  if (!recorded) {
+    throw connectionErrors.create("connection.tools_changed");
+  }
+  return { allowed: names.length };
+};
+
+/**
+ * Each tool of the suite `provider` as this release declares it, but what
+ * Grasp never runs: its description and class.
+ */
+const suiteToolsOf = (
+  provider: string
+): { name: string; description: string; class: ConnectorToolView["class"] }[] =>
+  nativeConnectors()
+    .filter(
+      ({ manifest }) =>
+        manifest.provider === provider && manifest.mcp === undefined
+    )
+    .flatMap(({ manifest }) =>
+      Object.entries(manifest.actions).flatMap(([name, declared]) =>
+        isNeverTool(name)
+          ? []
+          : [
+              {
+                name,
+                description: declared.description,
+                class: toolClassOf(declared),
+              },
+            ]
+      )
+    );
+
+/**
+ * A suite's tools for an admin (`ConnectApi.suiteTools`): each its
+ * release declares, with its class and whether it is blocked, by name.
+ */
+export const suiteTools = async (
+  env: Env,
+  request: unknown
+): Promise<ConnectorToolView[]> => {
+  const { person, provider } = connectionErrors.parse(
+    "connection.invalid",
+    suiteToolsRequestSchema,
+    request
+  );
+  if (!isAdmin(person.role)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  const blocked = await suiteBlockedOf(env.DB, provider);
+  return suiteToolsOf(provider)
+    .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
+    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+};
+
+/**
+ * Blocks one of a suite's tools by name over every connection to it, or
+ * lets it through again (`ConnectApi.blockSuiteTool`), for an admin who
+ * isn't staff: a personal connection's owner can't allow it then. Only a
+ * tool the suite declares. Its event is recorded exactly when it changes
+ * something.
+ */
+export const blockSuiteTool = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { person, provider, tool, blocked } = connectionErrors.parse(
+    "connection.invalid",
+    blockSuiteToolSchema,
+    request
+  );
+  const action = blocked ? "connector.tool.blocked" : "connector.tool.unblocked";
+  const detail = { provider, tool };
+  await refuseStaff(env, person, detail, action);
+  if (!isAdmin(person.role)) {
+    await auditRefusal(env, person, action, {
+      ...detail,
+      outcome: "refused",
+      reason: "role.forbidden",
+    });
+    throw roleErrors.create("role.forbidden");
+  }
+  if (!suiteToolsOf(provider).some(({ name }) => name === tool)) {
+    throw connectErrors.create("connect.action_not_found");
+  }
+  const db = drizzle(env.DB);
+  const isBlocked = sql`EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} = ${tool})`;
+  await recordEventIf(
+    env,
+    connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
+    {
+      from: oneRow,
+      where: blocked ? sql`NOT ${isBlocked}` : isBlocked,
+    },
+    [
+      blocked
+        ? db
+            .insert(suiteBlockedTools)
+            .values({
+              provider,
+              name: tool,
+              blockedBy: person.userId,
+              blockedAt: new Date(),
+            })
+            .onConflictDoNothing()
+        : db
+            .delete(suiteBlockedTools)
+            .where(
+              and(
+                eq(suiteBlockedTools.provider, provider),
+                eq(suiteBlockedTools.name, tool)
+              )
+            ),
+    ]
+  );
+};
+
+/**
  * Sets what one tool of a connection may do in chats
  * (`ConnectApi.setToolChoice`), for its admin or owner (`choosesFor`),
  * never Grasp staff. Read only for a tool that only reads now; Read or
@@ -365,18 +665,12 @@ export const setToolChoice = async (
     request
   );
   const detail = { tool, choice };
-  await refuseStaff(env, person, detail, "connection.tool.chosen");
-  const connection = await choosableConnection(env.DB, connectionId);
-  if (!choosesFor(person, connection)) {
-    await auditRefusal(
-      env,
-      person,
-      "connection.tool.chosen",
-      { ...detail, outcome: "refused", reason: "role.forbidden" },
-      connection.id
-    );
-    throw roleErrors.create("role.forbidden");
-  }
+  const connection = await connectionToChoose(
+    env,
+    person,
+    connectionId,
+    detail
+  );
   const tools = await choosableTools(env, connection);
   const listed = tools.find(({ name }) => name === tool);
   if (choice !== "never") {
@@ -394,11 +688,10 @@ export const setToolChoice = async (
     throw connectionErrors.create("connection.tool_not_read_only");
   }
   const db = drizzle(env.DB);
-  const asRead = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} <> 'disconnected' AND ${connections.scope} = ${connection.scope} AND ${connections.ownerUserId} IS ${connection.ownerUserId} AND ${connections.server} = ${connection.server})`;
   const guard =
-    choice === "never" || connection.serverKind !== "connector"
-      ? asRead
-      : sql`${asRead} AND NOT EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connection.server} AND ${connectorBlockedTools.name} = ${tool})`;
+    choice === "never"
+      ? connectionAsRead(connection)
+      : sql`${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`;
   const recorded = await recordEventIf(
     env,
     connectionEvent(person, "connection.tool.chosen", connection.id, {

@@ -78,7 +78,11 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor } from "./tokens.ts";
-import { asChosen, requireChosen } from "./tool-choices.ts";
+import {
+  asChosen,
+  requireChosen,
+  requireSuiteUnblocked,
+} from "./tool-choices.ts";
 
 /** What a call's server is used for: calling its tool. */
 type CallServer = Pick<McpServer, "call">;
@@ -340,6 +344,8 @@ const actionFor = async (
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = nativeAction(connection, action);
+    // An admin's block on the suite is the last word, whoever calls.
+    await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
     return {
       tool: asChosen(native.tool, chosen),
