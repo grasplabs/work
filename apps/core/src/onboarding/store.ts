@@ -366,9 +366,10 @@ const kickoffChangesKey = "kickoff_changes";
  * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
  * the last one put together, the staff member's ask the alarm owes (by
  * email, since when, the purge mark it began at, and when the alarm began
- * putting it together), why the last attempt was held back, and how many
- * were asked today. A purge, and any erasure it may rest on, drops the
- * first three (`#forgetDeck`).
+ * putting it together), why the last attempt was held back, the
+ * fingerprint of what the last one was made from (`deckView`), and how
+ * many were asked today. A purge, and any erasure it may rest on, drops
+ * all but the count (`#forgetDeck`).
  */
 const deckKey = "opportunity_deck";
 const deckOwedKey = "opportunity_deck_owed";
@@ -6397,8 +6398,9 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * Forgets the opportunity deck, the ask owed and why the last was held
-   * back: what it was put together from was erased (the kickoff, someone's
-   * interview, the Brain's teams or a shared document), and must not stay
+   * back: what it was put together from was erased or taken back (the
+   * kickoff, someone's interview or a fact of it, the Brain's teams or a
+   * shared document), and must not stay
    * kept though nobody reads it again. Any other change to what it rests
    * on takes it out of use as it is read (`deckView`). A deck being put
    * together now is kept by nobody (`deckNext`). Staff ask again.
@@ -11875,9 +11877,11 @@ export class Onboarding extends DurableObject<Env> {
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
-      // again fails. So does what their map says a team does.
+      // again fails. So does what their map says a team does, and the
+      // deck, which may hold any of it.
       this.#forgetMapOf(person.id);
       this.#forgetDrawings(person.id);
+      this.#forgetDeck();
       this.#db
         .update(interviewStates)
         .set({

@@ -577,6 +577,19 @@ const keptAs = async (key: string, value: unknown): Promise<void> => {
   });
 };
 
+/** The day the tests ask for decks on, with none asked yet that day: never today, which may turn over mid-test. */
+const askDay = "2026-01-06";
+
+/** Asks for the deck as the staff member, on `askDay` with none asked before that day. */
+const deckAsked = async (): Promise<void> => {
+  await keptAs("opportunity_deck_asks", { day: askDay, count: 0 });
+  await onboardingStore(env).askDeck(
+    staff.email,
+    actorOf(staff),
+    `${askDay}T09:00:00.000Z`
+  );
+};
+
 /** Keeps a deck as made from what a deck would be made from now. */
 const keptCurrent = async (): Promise<void> => {
   await keptAs("opportunity_deck", deckFixture);
@@ -642,36 +655,38 @@ const billingOf = (ids: Ids): Roster["teams"][number] => ({
   off: false,
 });
 
-/** Everything a deck rests on that may change after it was made, each as it changes. */
+/** Max takes back the fact behind the invoices' claim. */
+const factTakenBack = async (ids: Ids): Promise<void> => {
+  await agree(
+    ids.max,
+    [
+      fact("m1", "step", "Opens the ticket in Zendesk."),
+      fact("m2", "system", "Tickets arrive in Zendesk."),
+      fact("m3", "handoff", "Max hands billing questions to Noor."),
+    ],
+    1
+  );
+};
+
+/** Mia leaves the fact behind the invoices' claim only counted anonymously. */
+const factLeftAnonymous = async (ids: Ids): Promise<void> => {
+  await agree(
+    ids.mia,
+    [
+      fact("i1", "system", "Tickets arrive in Zendesk."),
+      fact("i2", "wish", "Would like it filled in for them."),
+      anonymous(fact("i3", "system", invoicesSaid)),
+    ],
+    1
+  );
+};
+
+/**
+ * Everything a deck rests on that may change after it was made, each as it
+ * changes. A fact taken back or left anonymous takes the deck from storage
+ * at once (`deckErasures`).
+ */
 const deckChanges: { what: string; change: (ids: Ids) => Promise<void> }[] = [
-  {
-    what: "someone takes back a fact",
-    change: async (ids) => {
-      await agree(
-        ids.max,
-        [
-          fact("m1", "step", "Opens the ticket in Zendesk."),
-          fact("m2", "system", "Tickets arrive in Zendesk."),
-          fact("m3", "handoff", "Max hands billing questions to Noor."),
-        ],
-        1
-      );
-    },
-  },
-  {
-    what: "someone leaves a fact only counted anonymously",
-    change: async (ids) => {
-      await agree(
-        ids.mia,
-        [
-          fact("i1", "system", "Tickets arrive in Zendesk."),
-          fact("i2", "wish", "Would like it filled in for them."),
-          anonymous(fact("i3", "system", invoicesSaid)),
-        ],
-        1
-      );
-    },
-  },
   {
     what: "a piece of work is drawn again",
     change: async (ids) => {
@@ -783,6 +798,11 @@ const deckChanges: { what: string; change: (ids: Ids) => Promise<void> }[] = [
 
 /** What erases what a deck may hold: each takes the deck from storage at once, read or not. */
 const deckErasures: { what: string; erase: (ids: Ids) => Promise<void> }[] = [
+  { what: "someone takes back a fact", erase: factTakenBack },
+  {
+    what: "someone leaves a fact only counted anonymously",
+    erase: factLeftAnonymous,
+  },
   {
     what: "someone withdraws",
     erase: async (ids) => {
@@ -822,7 +842,7 @@ describe(
       const { requests } = await mapWith(
         deckReplies(listed.map(({ id }) => id)),
         async () => {
-          await store.askDeck(staff.email, actorOf(staff));
+          await deckAsked();
           // As the alarm puts it together (held in these tests: `aloneInTheStore`).
           await store.deckNext();
           return { status: "too_early", reason: "no_kickoff" };
@@ -1080,7 +1100,7 @@ describe(
           return replies(caller, requests);
         },
         async () => {
-          await store.askDeck(staff.email, actorOf(staff));
+          await deckAsked();
           await store.deckNext();
           return { status: "too_early", reason: "no_kickoff" };
         }
