@@ -22,6 +22,7 @@ import {
   sharedMcpServers,
 } from "../../src/connector/manifest.ts";
 import {
+  accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
@@ -1660,6 +1661,109 @@ describe("a call of a tool", () => {
         },
       })
     );
+  });
+});
+
+describe("a sign-in's reader of the account's addresses", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
+  /** A connector on `hosts` whose sign-in, its token for `credential`, reads the account's addresses at `route`. */
+  const reading = (
+    route: `GET ${string}`,
+    hosts = [host],
+    credential = [host]
+  ) =>
+    defineConnector({
+      name: "stock",
+      title: "Stock",
+      hosts,
+      auth: auth.oauth2({
+        hosts: credential,
+        authorizeUrl: "https://auth.stock.test/authorize",
+        tokenUrl: "https://auth.stock.test/token",
+        scopes: { "stock:read": "Read stock" },
+        account: { url: `https://${host}/v1/account`, id: "/id" },
+        addresses: {
+          routes: [route],
+          handler: async (api) => {
+            const { primary, aliases } = await api.get("/v1/account/mail", {
+              returns: v.object({
+                primary: v.string(),
+                aliases: v.array(v.string()),
+              }),
+            });
+            return { receives: [primary], sends: [primary, ...aliases] };
+          },
+        },
+      }),
+      tools: {},
+    });
+
+  /** What `connector` answers when asked for the addresses. */
+  const addressesFrom = async (connector: Connector): Promise<unknown> => {
+    const response = await connector.fetch(
+      new Request("https://connector.internal/mcp", {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: accountAddressesMethod,
+          params: {},
+        }),
+      })
+    );
+    return await response.json();
+  };
+
+  it("reads the addresses with the reads it declares, which its manifest names", async () => {
+    const connector = reading("GET /v1/account/mail");
+    vendorAnswers(
+      Response.json({ primary: "ada@stock.test", aliases: ["sales@stock.test"] })
+    );
+    expect({
+      manifest: connector.manifest.addresses,
+      answer: await addressesFrom(connector),
+      asked: asked.map(({ method, url }) => `${method} ${url}`),
+    }).toStrictEqual({
+      manifest: {
+        routes: [{ method: "GET", host, path: "/v1/account/mail" }],
+      },
+      answer: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          receives: ["ada@stock.test"],
+          sends: ["ada@stock.test", "sales@stock.test"],
+        },
+      },
+      asked: [`GET https://${host}/v1/account/mail`],
+    });
+  });
+
+  it("says a read that failed failed, and never what the vendor answered", async () => {
+    vendorAnswers(
+      Response.json({ error: { code: "ada@stock.test" } }, { status: 403 })
+    );
+    const answer = JSON.stringify(
+      await addressesFrom(reading("GET /v1/account/mail"))
+    );
+    expect({
+      failed: answer.includes("couldn't be read"),
+      told: answer.includes("ada@stock.test"),
+    }).toStrictEqual({ failed: true, told: false });
+  });
+
+  it("reads only on the hosts the credential goes to, and nowhere for a connector without a reader", async () => {
+    const other = "files.stock.test";
+    expect(() =>
+      reading(`GET ${other}/v1/account/mail`, [host, other], [host])
+    ).toThrow("on hosts the credential goes to");
+    await expect(addressesFrom(stock)).resolves.toMatchObject({
+      error: { message: "No reader of addresses" },
+    });
   });
 });
 

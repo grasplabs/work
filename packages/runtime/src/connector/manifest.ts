@@ -454,7 +454,32 @@ export const connectorManifestSchema = z
      * none for a connector that syncs nothing.
      */
     syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
+    /**
+     * How its OAuth sign-in reads the account's own mail addresses with
+     * the token it just got (`accountAddressesMethod`): the only requests
+     * it may send, reads on the hosts the credential goes to.
+     */
+    addresses: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .min(1)
+          .max(maxRoutes)
+          .refine(
+            (routes) => routes.every(({ method }) => method === "GET"),
+            "Reading the account's addresses only reads: its routes are GETs"
+          ),
+      })
+      .optional(),
   })
+  .refine(
+    ({ signIn, credentialHosts, addresses }) =>
+      addresses === undefined ||
+      (signIn?.kind === "oauth2" &&
+        addresses.routes.every(({ host }) => credentialHosts.includes(host))),
+    // It reads with the token: only an OAuth sign-in's, where it goes.
+    "An OAuth sign-in reads the account's addresses, on hosts the credential goes to"
+  )
   .refine(
     ({ mcp, hosts }) => mcp !== undefined || hosts.length > 0,
     "A connector reaches at least one host, or serves an MCP server"

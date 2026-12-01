@@ -9,8 +9,10 @@ import type {
   ConnectorManifest,
   McpManifestInput,
   RecoveryMode,
+  Route,
 } from "./manifest.ts";
 import {
+  accountAddressesMethod,
   attachmentsMetaKey,
   confirmedMetaKey,
   effectAbsentMetaKey,
@@ -445,6 +447,16 @@ export interface ConnectorBase {
   credentialHosts: readonly string[];
 }
 
+/**
+ * How a connector's sign-in reads the account's own addresses
+ * (`accountAddressesMethod`): the requests it sends, and the read, which
+ * answers `{ receives, sends }`.
+ */
+export interface AddressesReader {
+  routes: readonly Route[];
+  read: () => Promise<{ receives: string[]; sends: string[] }>;
+}
+
 /** Whether `value` is absent or an object, as an optional JSON-RPC member is. */
 const isOptionalRecord = (value: unknown): value is JsonObject | undefined =>
   value === undefined || isRecord(value);
@@ -476,6 +488,7 @@ const parseError = -32_700;
 const invalidRequest = -32_600;
 const methodNotFound = -32_601;
 const invalidParams = -32_602;
+const internalError = -32_603;
 
 type Id = string | number | null;
 
@@ -486,7 +499,8 @@ const refusal = (id: Id, code: number, message: string): Response =>
   Response.json({ jsonrpc: "2.0", id, error: { code, message } });
 
 /**
- * A connector's MCP server, from its tools and syncs. Throws if two tools
+ * A connector's MCP server, from its tools and syncs, and its sign-in's
+ * reader of the account's addresses where it has one. Throws if two tools
  * or two syncs share a name, or, outside a connector's isolate, if the
  * manifest they make isn't valid (a route to a host it doesn't list). In
  * the isolate the manifest is built only when read (manifest-check.isolate.ts).
@@ -494,7 +508,8 @@ const refusal = (id: Id, code: number, message: string): Response =>
 export const serveConnector = (
   base: ConnectorBase,
   toolList: readonly Tool[],
-  syncList: readonly Sync[] = []
+  syncList: readonly Sync[] = [],
+  addresses?: AddressesReader
 ): Connector => {
   const tools = new Map<string, Tool>();
   for (const tool of toolList) {
@@ -525,6 +540,9 @@ export const serveConnector = (
             ])
           ),
         }),
+    ...(addresses === undefined
+      ? {}
+      : { addresses: { routes: [...addresses.routes] } }),
   }));
 
   const syncOf = ({ name }: JsonObject): Sync | undefined =>
@@ -576,6 +594,17 @@ export const serveConnector = (
       }
       case manifestMethod: {
         return answer(id, manifest());
+      }
+      case accountAddressesMethod: {
+        if (addresses === undefined) {
+          return refusal(id, methodNotFound, "No reader of addresses");
+        }
+        try {
+          return answer(id, await addresses.read());
+        } catch {
+          // Never what the vendor said: its answer may name addresses.
+          return refusal(id, internalError, "The addresses couldn't be read");
+        }
       }
       case syncPlacesMethod: {
         const found = syncOf(params);

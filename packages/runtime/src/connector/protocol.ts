@@ -205,6 +205,12 @@ export const syncMethod = "grasp-os/sync";
 export const syncPlacesMethod = "grasp-os/sync-places";
 
 /**
+ * The JSON-RPC method connect asks a connector by for the addresses of
+ * the account its sign-in just signed in (define.ts `AddressesDeclaration`).
+ */
+export const accountAddressesMethod = "grasp-os/account-addresses";
+
+/**
  * The JSON-RPC method connect asks a connector's server for its manifest
  * by, unchecked: connect checks it (`connectorManifestSchema`) and decides
  * by nothing else of what the code says of itself.
