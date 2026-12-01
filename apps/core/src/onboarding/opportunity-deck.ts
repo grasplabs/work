@@ -204,7 +204,11 @@ export const runsOf = (
   return runs;
 };
 
-/** The hours' range, from the count's range, sized the same way. */
+/**
+ * The hours' range, from the count's range, sized the same way: only one
+ * between people's own counts, as the deck says it ("people's counts
+ * run"), never an older drawing's quiet and busy week.
+ */
 const rangeOf = (each: Opportunity): [number, number] | null => {
   const { hoursPerWeek, casesPerWeek, casesRange } = each;
   if (
@@ -213,6 +217,7 @@ const rangeOf = (each: Opportunity): [number, number] | null => {
     casesPerWeek <= 0 ||
     casesRange === undefined ||
     casesRange === null ||
+    casesRange.between !== "people" ||
     casesRange.low === casesRange.high
   ) {
     return null;
