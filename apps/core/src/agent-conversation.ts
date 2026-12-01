@@ -728,16 +728,9 @@ export class AgentConversation {
     return this.#held.waiting(personId, after);
   }
 
-  /**
-   * The first page of the App writes held for `personId` in their chat in
-   * Grasp (`heldAppCalls`), and how many wait in all.
-   */
-  async heldAppCallsFirst(
-    personId: string,
-    now: number
-  ): Promise<{ rows: HeldAppCallRow[]; total: number }> {
-    const rows = await this.heldAppCalls(personId, "web", now);
-    return { rows, total: this.#held.waitingCount(personId) };
+  /** How many App writes held for `personId` wait (`heldAppCalls`, every page). */
+  heldAppCallsCount(personId: string): number {
+    return this.#held.waitingCount(personId);
   }
 
   /**

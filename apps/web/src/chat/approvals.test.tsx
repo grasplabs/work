@@ -333,7 +333,7 @@ const shown = async (
           ? []
           : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
       ],
-      more: moreApps === 0 ? [] : [{ kind: "appWrite", count: moreApps }],
+      appWritesMore: moreApps,
       refused,
     };
   };

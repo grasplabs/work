@@ -1,10 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import {
-  chatWaitingSent,
-  isChatPictureType,
-  seedTitleOf,
-} from "@grasp-os/shared/chat";
+import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatMade,
@@ -1343,11 +1339,7 @@ export class ChatSession extends ConversationObject {
     return waits.value;
   }
 
-  /**
-   * What waits is due to be read again after reads that failed: for its
-   * followers, the next try marked already (`waitsPause`) unless this one
-   * goes through; with none, no more, as a follow reads it afresh.
-   */
+  /** What waits is due again after failed reads (`waitsPause`): read for followers; with none, no more. */
   #waitsDue(): void {
     const { marks } = this.conversation;
     if (chatFollowers(this.ctx).length === 0) {
@@ -1359,11 +1351,7 @@ export class ChatSession extends ConversationObject {
     this.#watchChanged();
   }
 
-  /**
-   * What waits (`ChatWaits`), each kind read on its own: connections, and
-   * what connect holds of the step's calls, only while its person is a
-   * member.
-   */
+  /** What waits (`ChatWaits`), each kind on its own; what is connect's only for a member. */
   async #waitsRead(): Promise<Omit<ChatWaits, "at">> {
     const { ownEnv: env, conversation } = this;
     const ref = conversation.ref();
@@ -1376,8 +1364,8 @@ export class ChatSession extends ConversationObject {
       return member.identity;
     };
     const held = conversation.heldStep(userId);
-    // How many wait in all, of a kind read only in part.
-    const totals: Partial<Record<ChatWaitingKind, number>> = {};
+    // Held App writes have no bound: only their first page is sent.
+    let appWritesMore = 0;
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
       step: async () => {
         const step = await held;
@@ -1395,9 +1383,9 @@ export class ChatSession extends ConversationObject {
         );
       },
       appWrite: async () => {
-        const first = await conversation.heldAppCallsFirst(userId, Date.now());
-        totals.appWrite = first.total;
-        const calls = await shownAppCalls(env, first.rows);
+        const rows = await conversation.heldAppCalls(userId, "web", Date.now());
+        appWritesMore = conversation.heldAppCallsCount(userId) - rows.length;
+        const calls = await shownAppCalls(env, rows);
         return calls.map((item) => ({ kind: "appWrite", item }));
       },
       connection: async () => {
@@ -1419,28 +1407,21 @@ export class ChatSession extends ConversationObject {
     const waits = this.#waits;
     const read = await Promise.all(
       kinds.map(
-        async (kind): Promise<Omit<ChatWaits, "at">> =>
+        async (kind) =>
           await readers[kind]().then(
-            (items) => {
-              const more = (totals[kind] ?? items.length) - chatWaitingSent;
-              return {
-                waiting: items.slice(0, chatWaitingSent),
-                more: more > 0 ? [{ kind, count: more }] : [],
-                refused: [],
-              };
-            },
+            (waiting) => ({ waiting, refused: [] }),
             (error: unknown) => {
               // An unplanned failure logged once while reads go on failing.
               const stop = stopReason(ref.chatId, error, waits.logged);
               waits.logged ??= stop.details?.requestId;
-              return { waiting: [], more: [], refused: [{ kind, stop }] };
+              return { waiting: [], refused: [{ kind, stop }] };
             }
           )
       )
     );
     return {
       waiting: read.flatMap(({ waiting }) => waiting),
-      more: read.flatMap(({ more }) => more),
+      appWritesMore,
       refused: read.flatMap(({ refused }) => refused),
     };
   }

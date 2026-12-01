@@ -5,7 +5,7 @@ import type {
   ChatWaits,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import { moreOf, shownVisibly, waitingOf } from "@grasp-os/shared/chat";
+import { shownVisibly, waitingOf } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
@@ -14,8 +14,9 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Text } from "@grasp-os/ui/components/text";
 import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Plural, useLingui } from "@lingui/react/macro";
 import {
   useEffectEvent,
   useId,
@@ -39,7 +40,6 @@ import { FailureLine } from "./failure-line.tsx";
 import { draftOf } from "./held-drafts.ts";
 import { summaryOf } from "./held-summary.ts";
 import type { SourceName } from "./sources.tsx";
-import { WaitingMore } from "./waiting-more.tsx";
 
 // What of the chat waits for its person's OK, on one card each, as core
 // sends it with the chat (`ChatWaits`): the calls the turn's code step
@@ -839,6 +839,19 @@ const nothingWaits = (
   !apps.some(({ call }) => call !== undefined) &&
   carrying.size === 0;
 
+/**
+ * How many more App writes wait than core sent (`ChatWaits.appWritesMore`),
+ * as one plain line under those shown; nothing for none.
+ */
+const AppWritesMore = ({ waits }: { waits: ChatWaits | undefined }) => {
+  const more = waits?.appWritesMore ?? 0;
+  return more > 0 ? (
+    <Text as="p" color="muted" size="xs">
+      <Plural one="and # more" other="and # more" value={more} />
+    </Text>
+  ) : null;
+};
+
 /** The card's data for one chat (`ChatApprovals`). */
 const Approvals = ({
   chatId,
@@ -1036,7 +1049,7 @@ const Approvals = ({
           pausedBy={pausedBy}
         />
       ) : null}
-      {showsApps ? <WaitingMore more={moreOf(taken, "appWrite")} /> : null}
+      {showsApps ? <AppWritesMore waits={taken} /> : null}
       {/* Core's own reason says it, when it couldn't be read at all. */}
       {appsRefused === undefined || appsRefused === stepRefused ? null : (
         <CallsRefused reason={appsRefused} />

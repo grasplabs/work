@@ -1,5 +1,5 @@
 import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
-import { chatWaitingSent, moreOf, waitingOf } from "@grasp-os/shared/chat";
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
@@ -1206,7 +1206,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "sends the first of a chat's waiting holds, oldest first, and how many more wait",
+    "sends the first page of a chat's waiting holds, oldest first, and how many more wait",
     slow,
     async () => {
       const notes = await heldNote();
@@ -1245,13 +1245,13 @@ describe("what a chat writes for others once it used something only its person m
         once: new Set(ids).size,
         oldestFirst: ids[0] === held.id,
         lastSent: listed.at(-1)?.request,
-        more: moreOf(waits, "appWrite"),
+        more: waits.appWritesMore,
       }).toStrictEqual({
-        listed: chatWaitingSent,
-        once: chatWaitingSent,
+        listed: heldAppCallsPage,
+        once: heldAppCallsPage,
         oldestFirst: true,
-        lastSent: `{"at":${chatWaitingSent - 1}}`,
-        more: heldAppCallsPage + 1 - chatWaitingSent,
+        lastSent: `{"at":${heldAppCallsPage - 1}}`,
+        more: 1,
       });
     }
   );

@@ -1201,12 +1201,9 @@ export interface ChatStop {
 }
 
 /**
- * What of a chat waits for its person, by kind: a connection or npm
- * packages its agent asked for, the code step that waits on their
- * decision on the calls it held, what connect holds of one of those calls,
- * a write to an App held for them. A new kind is one more here, one reader
- * in core (chat-session.ts `#waitsRead`) and one card on the page
- * (waiting-for-you.tsx).
+ * What of a chat waits for its person, by kind. A new kind is one more
+ * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
+ * page (waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
   connection: ChatConnectionRequest;
@@ -1224,41 +1221,24 @@ export interface ChatWaitingOf<K extends ChatWaitingKind> {
   item: ChatWaitingKinds[K];
 }
 
-/** One thing that waits for a chat's person, of whichever kind. */
 export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/**
- * What waits for a chat's person (`ChatUpdate.waits`), each kind read on
- * its own.
- */
+/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
 export interface ChatWaits {
-  /**
-   * The change of what waits that this read began after: never less for a
-   * later one, over the chat's life. `decide` answers with the first that
-   * shows its decisions.
-   */
+  /** The change of what waits this read began after, never going back: as `decide` answers. */
   at: number;
-  /** What waits, each kind's oldest first: at most {@link chatWaitingSent} of each. */
+  /** What waits, each kind oldest first: whole, but held App writes' first page (unbounded). */
   waiting: ChatWaiting[];
-  /** How many more of a kind wait than `waiting` carries, for each kind with more. */
-  more: { kind: ChatWaitingKind; count: number }[];
+  /** How many more held App writes wait than `waiting` carries. */
+  appWritesMore: number;
   /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
   refused: { kind: ChatWaitingKind; stop: ChatStop }[];
 }
 
-/** The most items of one kind a read of what waits sends (`ChatWaits`). */
-export const chatWaitingSent = 50;
-
 /** One kind of what waits: as found, or why it couldn't be read. */
 export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
-
-/** How many more of `kind` wait than `waits` carries (`ChatWaits.more`). */
-export const moreOf = (
-  waits: ChatWaits | undefined,
-  kind: ChatWaitingKind
-): number => waits?.more.find((each) => each.kind === kind)?.count ?? 0;
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(

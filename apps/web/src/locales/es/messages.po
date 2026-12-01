@@ -968,7 +968,7 @@ msgstr "{more, plural, one {{words} y # más} other {{words} y # más}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# archivo más} other {# archivos más}}"
 
-#: src/chat/waiting-more.tsx
+#: src/chat/approvals.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {y # más} other {y # más}}"

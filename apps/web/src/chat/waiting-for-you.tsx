@@ -1,4 +1,4 @@
-import { moreOf, waitingOf } from "@grasp-os/shared/chat";
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { useState } from "react";
 
@@ -7,7 +7,6 @@ import { ChatApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 import type { SourceName } from "./sources.tsx";
-import { WaitingMore } from "./waiting-more.tsx";
 
 // What waits on the person under the chat's last answer: the calls held
 // for their OK, on one card each (approvals.tsx), then the connections and
@@ -69,13 +68,11 @@ export const WaitingForYou = ({
         pause={pause}
         requests={connections}
       />
-      <WaitingMore more={moreOf(waits, "connection")} />
       <PackageRequests
         onApproved={onApproved}
         pause={pause}
         requests={packages}
       />
-      <WaitingMore more={moreOf(waits, "packages")} />
     </>
   );
 };
