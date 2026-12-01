@@ -603,6 +603,18 @@ describe("a refusal's text", () => {
     expect(untranslated).toStrictEqual([]);
   });
 
+  it('says a person no longer a member to them as "you", and to anyone else as the person it runs for', () => {
+    const gone = refusal(
+      "permission.person_inactive",
+      "The person this runs for no longer has access to Grasp."
+    );
+
+    expect([failureText(gone, "own"), failureText(gone)]).toStrictEqual([
+      "You no longer have access to Grasp. Reference: r-1",
+      "The person this runs for no longer has access to Grasp. Reference: r-1",
+    ]);
+  });
+
   it("says in English exactly what core says, for every code of these areas a person reads", () => {
     i18n.loadAndActivate({ locale: "en", messages: englishCatalog });
     const models = Object.keys(modelCodes).flatMap(

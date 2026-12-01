@@ -424,7 +424,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "auth.principal_changed": msg`Someone else signed in on this browser. Reload the page to continue as them.`,
   "auth.unauthenticated": msg`Sign in to continue.`,
   "role.forbidden": msg`You don't have permission to do this.`,
-  "permission.person_inactive": msg`You no longer have access to Grasp.`,
+  "permission.person_inactive": msg`The person this runs for no longer has access to Grasp.`,
   "interview.link_invalid": msg`This link doesn't work. Ask whoever sent it for a new one.`,
   "interview.not_yet": msg`Your interview isn't open yet. You'll get an email when it is.`,
   "interview.paused": msg`The interviews are paused for now. Try again a little later.`,
@@ -533,6 +533,21 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "internal.unexpected": msg`Something went wrong. Try again, and contact Grasp support if it keeps happening.`,
 };
 
+/**
+ * Who reads a refusal: anyone it reaches (`any`: a run's page, an App, an
+ * admin's screen), or the person it speaks of (`own`: their own chat,
+ * which nobody else reads), for whom a code's words may say "you".
+ */
+export type Reader = "any" | "own";
+
+/**
+ * The words for a code where the reader is the person it speaks of
+ * (`own`); any other code, and any other reader, read `words`.
+ */
+const ownWords: Readonly<Record<string, MessageDescriptor>> = {
+  "permission.person_inactive": msg`You no longer have access to Grasp.`,
+};
+
 /** What `error` holds under `key`, if it is an object that holds it. */
 const fieldOf = (error: unknown, key: string): unknown =>
   typeof error === "object" && error !== null
@@ -551,12 +566,20 @@ export const codeOf = (error: unknown): string | undefined => {
  */
 export const codeText = (
   code: string | null | undefined,
-  fallback: string
+  fallback: string,
+  reader: Reader = "any"
 ): string => {
-  const known =
-    typeof code === "string" && Object.hasOwn(words, code)
-      ? words[code]
-      : undefined;
+  const table = reader === "own" ? ownWords : undefined;
+  let known: MessageDescriptor | undefined;
+  if (
+    typeof code === "string" &&
+    table !== undefined &&
+    Object.hasOwn(table, code)
+  ) {
+    known = table[code];
+  } else if (typeof code === "string" && Object.hasOwn(words, code)) {
+    known = words[code];
+  }
   return known === undefined ? fallback : i18n._(known);
 };
 
@@ -592,11 +615,15 @@ const serviceWordsIn = (error: unknown): string | undefined => {
  * (`{ code, message }`): the page's words for its code, or its message;
  * for a tool that failed, then what its service said.
  */
-export const errorMessage = (error: unknown): string => {
+export const errorMessage = (
+  error: unknown,
+  reader: Reader = "any"
+): string => {
   const message = fieldOf(error, "message");
   const text = codeText(
     codeOf(error),
-    typeof message === "string" ? message : String(error)
+    typeof message === "string" ? message : String(error),
+    reader
   );
   const said = serviceWordsIn(error);
   return said === undefined
@@ -605,11 +632,11 @@ export const errorMessage = (error: unknown): string => {
 };
 
 /**
- * What a person reads of a failure: `errorMessage`, and the request ID
- * core gave it, if any, to quote.
+ * What a person reads of a failure: `errorMessage`, as `reader` reads it,
+ * and the request ID core gave it, if any, to quote.
  */
-export const failureText = (error: unknown): string =>
-  withReference(errorMessage(error), requestIdOf(error));
+export const failureText = (error: unknown, reader: Reader = "any"): string =>
+  withReference(errorMessage(error, reader), requestIdOf(error));
 
 /**
  * `refusal` as a frame is handed it, its message in the page's words for

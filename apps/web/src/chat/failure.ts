@@ -1,11 +1,9 @@
-import { requestIdOf, withReference } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
-import { i18n as active } from "@lingui/core";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { codeOf, codeText, failureText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 
 // Why an answer failed, in people's words (grasplabs/prototype
 // `components/chat/chat-thread.tsx`): core sends the model gateway's error
@@ -15,19 +13,6 @@ import { codeOf, codeText, failureText } from "../error-words.ts";
 // one ended reads as cut off (`endsCutOff`).
 
 const cutOff = msg`The answer was cut off.`;
-
-/** Said in a person's own chat when they are no longer a member. */
-const noLongerMember = msg`You no longer have access to Grasp.`;
-
-/**
- * What a person reads in their own chat of a refusal: `failureText`,
- * except that the person no longer a member (`permission.person_inactive`)
- * is the reader, as a chat is only ever its own person's.
- */
-export const ownChatFailureText = (error: unknown): string =>
-  codeOf(error) === "permission.person_inactive"
-    ? withReference(active._(noLongerMember), requestIdOf(error))
-    : failureText(error);
 
 /**
  * The failures after which the person can only try again: an answer they
