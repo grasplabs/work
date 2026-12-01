@@ -952,12 +952,12 @@ const kitOfClosure = async (
  */
 export const pageArtifact = async (
   profile: BuildProfile,
-  { entry, runtime, modules, addresses, kit, lazyKit, css }: FrameCode
+  { entry, runtime, modules, addresses, lazy, kit, lazyKit, css }: FrameCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({
       profile,
-      code: { entry, runtime, modules, addresses, kit, lazyKit, css },
+      code: { entry, runtime, modules, addresses, lazy, kit, lazyKit, css },
     })
   );
 
@@ -985,6 +985,8 @@ export const framedPages = async (
     ),
     modules: pick(build.modules, closure.modules),
     addresses: pick(build.addresses, closure.modules),
+    // Every module preloaded: the seal splits a version's routes out.
+    lazy: [],
     ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules, profile)),
     css: build.css,
   };

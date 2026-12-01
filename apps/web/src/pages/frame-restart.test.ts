@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { afterStart } from "./frame-restart.ts";
+import { afterStart, takeState } from "./frame-restart.ts";
+import type { StateAnswer } from "./frame-restart.ts";
 import type { PageState } from "./page-host.ts";
 
 // When a preview's frame starts afresh by itself: each step is the
@@ -73,5 +74,69 @@ describe("a preview's frame starting afresh by itself", () => {
         [failed, undefined],
       ])
     ).toStrictEqual([false, false]);
+  });
+});
+
+// How a frame takes what its page says next, from its threat model: a
+// page that keeps saying `lost` (any of its code can, a forged error
+// included) keeps its frame starting again; a frame that never ran
+// starts again rather than fail its start; a page holding unsaved edits
+// starts again without asking.
+
+const lost: PageState = { status: "updated", lost: true };
+const updated: PageState = { status: "updated" };
+
+/** How a frame takes each step (the state its page is in, what it says next, whether it holds unsaved edits), from no `lost` taken. */
+const takes = (
+  steps: readonly [PageState, PageState, boolean][]
+): StateAnswer[] => {
+  let lostTaken = false;
+  return steps.map(([now, next, guarded]) => {
+    const taken = takeState(now, next, { guarded, lostTaken });
+    ({ lostTaken } = taken);
+    return taken.answer;
+  });
+};
+
+describe("a frame told a route's code didn't load", () => {
+  it("ignores it before its page ran, and starts afresh once it runs", () => {
+    expect(
+      takes([
+        [loading, lost, false],
+        [running, running, false],
+        [running, lost, false],
+      ])
+    ).toStrictEqual(["ignore", "show", "afresh"]);
+  });
+
+  it("starts afresh once, and ignores it from the start after, however often its page says it", () => {
+    expect(
+      takes([
+        [running, lost, false],
+        [loading, running, false],
+        [running, lost, false],
+        [running, lost, false],
+      ])
+    ).toStrictEqual(["afresh", "show", "ignore", "ignore"]);
+  });
+
+  it("takes it once more after another version went live", () => {
+    expect(
+      takes([
+        [running, lost, false],
+        [running, updated, false],
+        [running, lost, false],
+        [running, lost, false],
+      ])
+    ).toStrictEqual(["afresh", "afresh", "afresh", "ignore"]);
+  });
+
+  it("asks first while the page holds unsaved edits, once", () => {
+    expect(
+      takes([
+        [running, lost, true],
+        [lost, lost, true],
+      ])
+    ).toStrictEqual(["ask", "ignore"]);
   });
 });

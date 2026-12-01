@@ -394,13 +394,12 @@ describe("the page's bridge to a page", () => {
     expect(frame.guards).toStrictEqual([true, false]);
   });
 
-  it("tells the page once that a module the frame's router needs didn't load, however often the frame says so", async () => {
+  it("tells the page each time the frame says a route's code didn't load, for the page to decide once", async () => {
     const frame = framed();
     await frame.page.lost();
     await frame.page.lost();
-    await frame.page.location();
     frame.close();
-    expect(frame.lost.times).toBe(1);
+    expect(frame.lost.times).toBe(2);
   });
 
   it("gathers leave guards past their budget and passes on the newest, so the page ends with what the page said last", async () => {

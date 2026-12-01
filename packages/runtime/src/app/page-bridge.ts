@@ -79,9 +79,10 @@ export interface PageBridge {
    */
   leaveGuard: (guarded: boolean) => void;
   /**
-   * A module of the App's the router needs didn't load (page-runtime.ts):
-   * the page starts the frame again, on the version current now, at its
-   * location, as it does when another version goes live.
+   * A route's code the router needs didn't load (lost-modules.ts): the
+   * page starts the frame again, on the version current now, at its
+   * location, as it does when another version goes live, once for the
+   * frame's life.
    */
   lost: () => void;
   /**

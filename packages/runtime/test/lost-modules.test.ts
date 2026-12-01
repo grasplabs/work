@@ -1,20 +1,18 @@
 import { pageModuleFailed } from "@grasp-os/shared/page-limits";
-import { describe, expect, it } from "vite-plus/test";
-
-// @vitest-environment happy-dom
-import { restartOnLostModules } from "../../../../packages/runtime/src/app/lost-modules.ts";
-
-const {
+import {
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   lazyRouteComponent,
-} = await import("@tanstack/react-router");
+} from "@tanstack/react-router";
+import { describe, expect, it } from "vite-plus/test";
 
-// A frame's App module that only an `import()` reaches, as TanStack
-// Router loads a route's split page, failing to load (the runtime's
-// lost-modules.ts): its token expired, or the network failed. The ways it
+import { restartOnLostModules } from "../src/app/lost-modules.ts";
+
+// A route's code the seal split out, as TanStack Router loads a route's
+// split page, failing to load (lost-modules.ts): its token expired, or
+// the network failed. The ways it
 // can go wrong, from its threat model: the router renders the page's
 // error, or a blank page, in place of the one the person was on; the page
 // restarts the frame while the person merely points at a link (a
@@ -30,7 +28,7 @@ const unloaded = (): TypeError =>
     `Failed to fetch dynamically imported module: ${directory}${"b".repeat(64)}.js?token=t`
   );
 
-/** The catch the runtime keeps for every `import()` of an App module, which core serves them with (core's page-frame.ts). */
+/** The catch the runtime keeps for every `import()` of a route's split code. */
 const servedCatch = (): ((error: unknown) => Promise<never>) => {
   const found: unknown = Reflect.get(globalThis, Symbol.for(pageModuleFailed));
   if (typeof found !== "function") {
@@ -44,8 +42,8 @@ const servedCatch = (): ((error: unknown) => Promise<never>) => {
 
 /**
  * A router of `/` and `/other`, and of `/far` and `/farther`, whose pages
- * only an `import()` reaches, which rejects with `failure`, caught as core
- * serves it; how
+ * only an `import()` reaches, which rejects with `failure`, caught as the
+ * seal writes it; how
  * often the frame asked to start again, and how many failures the catch
  * was handed.
  */
@@ -115,7 +113,7 @@ describe("an App module the frame loads only when imported", () => {
     expect({
       restarts: seen.restarts,
       caught: seen.caught,
-      shown: router.state.matches.map(({ routeId }) => routeId),
+      shown: router.state.matches.map(({ routeId }) => String(routeId)),
       failed: router.state.matches.some(({ status }) => status === "error"),
     }).toStrictEqual({
       restarts: 1,
@@ -125,18 +123,25 @@ describe("an App module the frame loads only when imported", () => {
     });
   });
 
-  it("asks nothing when a link's preload doesn't load, and asks at the next navigation", async () => {
+  it("asks nothing when a link's preload doesn't load, nor as the router loads the same page again, and asks at the next navigation to another page", async () => {
     const { far, seen, router } = await frame(unloaded);
     // What a link's preload on intent loads of its route: its split page.
     void router.loadRouteChunk(far);
     await until(() => seen.caught > 0);
     const afterPreload = seen.restarts;
+    // As the runtime does with each update of a preview, and as a page
+    // that changes only its search does.
+    await router.invalidate();
+    router.history.push("/?tab=2");
+    await until(() => router.state.resolvedLocation?.searchStr === "?tab=2");
+    const samePage = seen.restarts;
     router.history.push("/other");
     await until(() => seen.restarts > 0);
-    expect({ afterPreload, afterNavigation: seen.restarts }).toStrictEqual({
-      afterPreload: 0,
-      afterNavigation: 1,
-    });
+    expect({
+      afterPreload,
+      samePage,
+      afterNavigation: seen.restarts,
+    }).toStrictEqual({ afterPreload: 0, samePage: 0, afterNavigation: 1 });
   });
 
   it("lets what a module that loaded threw through as it was, and asks nothing", async () => {

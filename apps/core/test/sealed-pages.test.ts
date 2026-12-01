@@ -192,31 +192,14 @@ export const hello = query({
 );
 
 /**
- * Seals the pages of `app`'s version 1 again as a release before the kit
- * was files sealed them (app-releases.ts, `sealedBeforeKitFiles`): its
- * kit's modules' code by name, and no kit files.
+ * Seals the pages of `app`'s version 1 again as a release before their
+ * routes were split out sealed them (app-releases.ts,
+ * `sealedInOlderFormat`): no `lazy`.
  */
-const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
+const sealInOlderFormat = async (app: AppId): Promise<void> => {
   const { code, artifact } = await sealedPage(env, app, 1);
-  await rewritePages(
-    app,
-    JSON.stringify({
-      code: {
-        entry: code.entry,
-        runtime: code.runtime,
-        modules: code.modules,
-        addresses: code.addresses,
-        kit: Object.fromEntries(
-          Object.entries(code.kit).map(([name, file]) => [
-            name,
-            code.kitCode[file] ?? "",
-          ])
-        ),
-        css: code.css,
-      },
-      artifact,
-    })
-  );
+  const { lazy: _lazy, ...older } = code;
+  await rewritePages(app, JSON.stringify({ code: older, artifact }));
 };
 
 /** A page that draws an icon. */
@@ -491,6 +474,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         runtime: "app~huge",
         modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
         addresses: { "app~huge": "d".repeat(64) },
+        lazy: [],
         ...noKit,
         css: "",
       });
@@ -519,6 +503,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
+      lazy: [],
       ...noKit,
       css: "",
     };
@@ -662,9 +647,9 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
-  it("refuses a page sealed before the kit was files as outdated, not corrupt, and still runs its server functions", async () => {
+  it("refuses a page sealed in an older format as outdated, not corrupt, and still runs its server functions", async () => {
     const { builder, app, id } = await published(withHello);
-    await sealBeforeKitFiles(id);
+    await sealInOlderFormat(id);
 
     expect({
       open: await failure(async () => await builder.api.pages.open(app)),
@@ -683,7 +668,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       return await builder.api.drafts.publish(subject, revision);
     };
     const current = await failure(publishUnchanged);
-    await sealBeforeKitFiles(id);
+    await sealInOlderFormat(id);
 
     const republished = await publishUnchanged();
     const frame = await loadFrame(await builder.api.pages.open(app));

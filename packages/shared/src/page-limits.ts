@@ -66,10 +66,10 @@ export const pageModuleTokenParameter = "token";
 
 /**
  * The key, in the global symbol registry, of what a frame's runtime
- * hands every `import()` of an App module as its catch (core's
- * page-frame.ts `withQuery`, @grasp-os/runtime's page-runtime.ts): a
- * module that can't be loaded starts the frame again rather than fail
- * the page.
+ * keeps as the catch of every `import()` of a route's code the seal
+ * split out (core's page-frame.ts `FrameCode.lazy`, @grasp-os/runtime's
+ * lost-modules.ts): a module that can't be loaded starts the frame again
+ * rather than fail the page.
  */
 export const pageModuleFailed = "grasp.page.module-failed";
 

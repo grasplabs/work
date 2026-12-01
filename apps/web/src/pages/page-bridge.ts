@@ -196,7 +196,6 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   #themed = false;
   #followed = false;
   #refreshed = false;
-  #lost = false;
 
   constructor(
     target: FrameTarget,
@@ -442,15 +441,12 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   }
 
   /**
-   * Once per frame: a module of the App's its router needs didn't load
-   * (the runtime's page-runtime.ts), so the page starts the frame again
-   * (`openBridge`'s `onLost`). Whatever else the frame passes, ignored.
+   * A route's code the frame's router needs didn't load (the runtime's
+   * lost-modules.ts): the page starts the frame again, once for the
+   * frame's life (`openBridge`'s `onLost`). Whatever the frame passes,
+   * ignored.
    */
   lost(): void {
-    if (this.#lost) {
-      return;
-    }
-    this.#lost = true;
     this.#onLost();
   }
 
@@ -543,9 +539,9 @@ const frameBridge = (
  * its end. Every call of the page's fails from then on, so the page has
  * to say so; the bridge is closed already.
  *
- * `onLost` is called once, the first time the frame says a module of the
- * App's its router needs didn't load (`PageBridge.lost`): the page starts
- * it again.
+ * `onLost` is called each time the frame says a route's code its router
+ * needs didn't load (`PageBridge.lost`): the page starts it again, once
+ * for the frame's life (web's frame-restart.ts `takeState`).
  */
 export const openBridge = (
   port: MessagePort,

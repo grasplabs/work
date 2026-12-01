@@ -35,7 +35,7 @@ import { FrameCover, FrameLoading } from "./frame-cover.tsx";
 import { FrameFailure } from "./frame-failure.tsx";
 import { frameQuestions } from "./frame-questions.ts";
 import type { Asked } from "./frame-questions.ts";
-import { afterStart } from "./frame-restart.ts";
+import { afterStart, runs, takeState } from "./frame-restart.ts";
 import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
@@ -195,12 +195,6 @@ const useStatusWords = (
   }
   return undefined;
 };
-
-/** Whether the page runs: as it is, or while its preview works on it. */
-const runs = (state: PageState): boolean =>
-  state.status === "running" ||
-  state.status === "fixing" ||
-  state.status === "behind";
 
 /**
  * What a frame is doing (`status`), in a bar beside the page, never over
@@ -610,6 +604,15 @@ const FramedPage = ({
   onPublish?: () => Promise<boolean>;
 }) => {
   const [state, setState] = useState<PageState>({ status: "loading" });
+  // The same, as the frame's callbacks read it when they come, between
+  // renders, and whether the frame started afresh once since a route's
+  // code didn't load (frame-restart.ts `takeState`).
+  const stateNow = useRef<PageState>(state);
+  const lostTaken = useRef(false);
+  const show = (next: PageState) => {
+    stateNow.current = next;
+    setState(next);
+  };
   // That the preview started afresh by itself, having taken what one
   // frame takes: said until the page does anything else.
   const [startedAgain, setStartedAgain] = useState(false);
@@ -706,7 +709,7 @@ const FramedPage = ({
   const reload = () => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
-    setState({ status: "loading" });
+    show({ status: "loading" });
     setAttempt((last) => last + 1);
     reloadTo.current?.();
   };
@@ -720,20 +723,35 @@ const FramedPage = ({
     startedAt.current = next.startedAt;
     if (next.afresh) {
       // As `reload`, from here: nothing was offered to a failed start.
-      setState({ status: "loading" });
+      stateNow.current = { status: "loading" };
+      setState(stateNow.current);
       setAttempt((last) => last + 1);
       reloadTo.current?.();
     }
   }, [state, revision]);
+  // The person tries again: a route's code that didn't load may ask
+  // once more.
+  const retry = () => {
+    lostTaken.current = false;
+    reload();
+  };
   // Another version went live: a page with nothing unsaved switches
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
+    const taken = takeState(stateNow.current, next, {
+      guarded: guardedNow.current,
+      lostTaken: lostTaken.current,
+    });
+    lostTaken.current = taken.lostTaken;
+    if (taken.answer === "ignore") {
+      return;
+    }
     setStartedAgain((said) => saysStartedAgain(said, next));
-    if (next.status === "updated" && !guardedNow.current) {
+    if (taken.answer === "afresh") {
       reload();
       return;
     }
-    if (next.status === "updated") {
+    if (taken.answer === "ask") {
       showUpdate("asking");
     }
     // Stopped (its person lost the App, its release was revoked, or the
@@ -741,7 +759,7 @@ const FramedPage = ({
     if (next.status === "failed" || next.status === "signed-out") {
       showUpdate("none");
     }
-    setState(next);
+    show(next);
   };
   // Nothing left unsaved while a new version waits: it switches now.
   const changeGuard = (next: boolean) => {
@@ -814,7 +832,7 @@ const FramedPage = ({
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
               onPublish={onPublish}
-              onRetry={reload}
+              onRetry={retry}
               preview={source.preview === true}
               state={ended}
             />

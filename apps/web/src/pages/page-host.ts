@@ -131,9 +131,11 @@ export type PageState =
   | { status: "behind" }
   /**
    * Another version to show, or the App's preview starting afresh: `full`
-   * once its frame took what one frame takes (preview-updates.ts).
+   * once its frame took what one frame takes (preview-updates.ts); `lost`
+   * when its page said a route's code didn't load (`PageBridge.lost`),
+   * which the frame takes once (frame-restart.ts `takeState`).
    */
-  | { status: "updated"; full?: true }
+  | { status: "updated"; full?: true; lost?: true }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -1184,8 +1186,6 @@ const runFrame = <Bundle extends FrameCode>(
   const took: Omit<FrameStart, "outcome"> = {};
   let opened: Bundle | undefined;
   let told = false;
-  // Whether the page has rendered in the frame (`running`).
-  let runs = false;
   const tell = (outcome: FrameStart["outcome"]): void => {
     if (!told) {
       told = true;
@@ -1347,12 +1347,12 @@ const runFrame = <Bundle extends FrameCode>(
           fail({ status: "failed", reason: "disconnected" });
         },
         () => {
-          // A module the frame's router needs didn't load: it starts
-          // again on the version current now, at its location, as when
-          // another version goes live (page-frame.tsx). A start that
-          // never ran fails as any start that doesn't mount (`timed-out`).
-          if (runs && !stopped.signal.aborted) {
-            onState({ status: "updated" });
+          // A route's code the frame's router needs didn't load: it
+          // starts again on the version current now, at its location, as
+          // when another version goes live, once for the frame's life
+          // and only once its page ran (frame-restart.ts `takeState`).
+          if (!stopped.signal.aborted) {
+            onState({ status: "updated", lost: true });
           }
         }
       )
@@ -1402,7 +1402,6 @@ const runFrame = <Bundle extends FrameCode>(
     }
     took.mountedMs = since();
     tell("running");
-    runs = true;
     onState({ status: "running" });
     // A check that ends the page stops its frame too, as any failure
     // does: no code of the page runs on behind the message.

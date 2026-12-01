@@ -83,6 +83,7 @@ const staged = async (code: string): Promise<string> => {
     runtime: "kit~gone",
     modules: { "app~desk": 'import "kit~gone";\nexport default 1;\n' },
     addresses: { "app~desk": await sha256Hex(`desk:${code}`) },
+    lazy: [],
     ...(await kitOf({ "kit~gone": code })),
     css: "",
   });
@@ -513,6 +514,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       runtime: "kit~loaded",
       modules: { "app~desk": 'import "kit~loaded";\nexport default 1;\n' },
       addresses: { "app~desk": await sha256Hex(`desk:${besides}`) },
+      lazy: [],
       ...kit,
       kitCode: { ...kit.kitCode, [extra]: besides },
       css: "",

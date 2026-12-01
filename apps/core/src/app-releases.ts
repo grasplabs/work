@@ -349,6 +349,7 @@ const sealedPageSchema = z.strictObject({
     runtime: z.string(),
     modules: z.record(z.string(), z.string()),
     addresses: z.record(z.string(), z.string()),
+    lazy: z.array(z.string()),
     kit: z.record(z.string(), kitFileSchema),
     kitCode: z.record(kitFileSchema, z.string()),
     lazyKit: z.array(kitFileSchema),
@@ -358,16 +359,16 @@ const sealedPageSchema = z.strictObject({
 });
 
 /**
- * Whether `sealed` is pages sealed before the kit was files: their kit's
- * modules' code by name, with no `kitCode`. Refused as a format this
- * release doesn't read, to publish a new version.
+ * Whether `sealed` is pages sealed before their routes were split out
+ * (`FrameCode.lazy`), the kit's files before that (`kitCode`). Refused as
+ * a format this release doesn't read, to publish a new version.
  */
-const sealedBeforeKitFiles = (sealed: unknown): boolean => {
+const sealedInOlderFormat = (sealed: unknown): boolean => {
   const code: unknown =
     typeof sealed === "object" && sealed !== null
       ? Reflect.get(sealed, "code")
       : undefined;
-  return typeof code === "object" && code !== null && !("kitCode" in code);
+  return typeof code === "object" && code !== null && !("lazy" in code);
 };
 
 /** Sealed surfaces, as their artifact holds them. */
@@ -693,8 +694,8 @@ export const readBackRelease = async (
  * of them and the build's own (`artifact`, what an admin approves),
  * never built. `page.not_sealed` when the release seals no pages,
  * `version.artifact_corrupt` when their bytes are missing or changed,
- * `version.format_unsupported` for pages sealed before the kit was files
- * (`sealedBeforeKitFiles`), and the refusals of a release that can't load
+ * `version.format_unsupported` for pages sealed in an older format
+ * (`sealedInOlderFormat`), and the refusals of a release that can't load
  * (`checkedManifest`).
  */
 export const sealedPage = async (
@@ -715,7 +716,7 @@ export const sealedPage = async (
   } catch {
     // Read as corrupt below.
   }
-  if (sealedBeforeKitFiles(parsed)) {
+  if (sealedInOlderFormat(parsed)) {
     throw versionErrors.create("version.format_unsupported");
   }
   try {

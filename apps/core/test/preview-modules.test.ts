@@ -508,6 +508,7 @@ describe(
         runtime: "kit~runtime",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "b".repeat(64) },
+        lazy: [],
         ...(await kitOf({
           "kit~runtime": `export const run = "${artifact}";\n`,
         })),
@@ -630,6 +631,7 @@ describe(
         runtime: "app~desk",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "f".repeat(64) },
+        lazy: [],
         ...noKit,
         css: "",
       };

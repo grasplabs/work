@@ -24,7 +24,6 @@ import {
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,
-  pageModuleFailed,
   pageModulePath,
   pageModuleTokenParameter,
   pageAccessTokenPattern,
@@ -121,8 +120,14 @@ import { pageFramePolicy } from "./security-headers.ts";
 // it listens, with the `load` its address carries; the runtime says the
 // page has mounted. The page waits ten seconds for each and stops the
 // frame otherwise (page-host.ts). Only the first message from the page
-// that names this load and this build counts, so nothing can restart it
-// later; the page in turn talks to the first frame document only.
+// that names this load and this build counts, so nothing replayed or
+// forged starts it again; the page in turn talks to the first frame
+// document only. The one fresh start a running frame can ask for is
+// `lost` (a route's code it loads only once the person goes there didn't
+// load, @grasp-os/runtime's lost-modules.ts), and any of its code can
+// ask it: the page honours it once for the frame's life, until another
+// version goes live or the person tries again (web's page-frame.tsx), so
+// a page can't keep its frame starting again.
 
 /** What a frame runs of one page, as core built it. */
 export interface FrameCode {
@@ -137,6 +142,15 @@ export interface FrameCode {
   modules: Record<string, string>;
   /** Each of `modules`' address, by flat name. */
   addresses: Record<string, string>;
+  /**
+   * Of `modules`, those the seal split out of a published version's
+   * route tree, which a route's page alone imports: never preloaded, so
+   * a page loads only what it needs, and each imported once the router
+   * goes to its route, with the runtime's catch should it no longer load
+   * (@grasp-os/runtime's lost-modules.ts). A module an App's own
+   * `import()` names is preloaded as any other. None in a preview.
+   */
+  lazy: string[];
   /**
    * The kit's files the App's modules need (@grasp-os/compiler's
    * `KitFiles`): each kit module's flat name its frame's import map names,
@@ -188,9 +202,10 @@ export interface FrameCode {
 // bridge, never in a path, to import that update under: a frame open past
 // one token's life takes the update in place. A frame no update reaches
 // keeps the token it opened with, and once that expires its modules are
-// refused, as before: a module it imports only then doesn't load, and its
-// runtime starts it again on the version current now (`servedModule`). A
-// hash alone, from an audit entry say, reads nothing. Only a person's call
+// refused, as before: a route's code it loads only once the person goes
+// there (`FrameCode.lazy`) then doesn't load, and its runtime asks the
+// page to start it again on the version current now. A hash
+// alone, from an audit entry say, reads nothing. Only a person's call
 // mints one, and Grasp staff's calls are refused and audited
 // (staff-audit.ts). Every answer on these paths sends no referrer, so no
 // token leaves as a Referer; the content hash stays in the path, an
@@ -226,7 +241,7 @@ export interface FrameCode {
 // (@grasp-os/compiler's module-addresses.ts), and a relative import keeps
 // the path but drops the query. So core serves each App module with its
 // imports of the App's others carrying the query it was asked with
-// (`servedModule`), as Vite's dev server adds its `?v=` to the imports of
+// (`withQuery`), as Vite's dev server adds its `?v=` to the imports of
 // what it serves, with the same lexer. The kit's files import each other
 // by name, which the import map resolves.
 
@@ -481,16 +496,20 @@ const frameManifestSchema = z
     kit: z.record(z.string(), z.string().regex(hashPattern)),
     lazyKit: z.array(z.string().regex(hashPattern)),
     app: z.record(z.string(), z.string().regex(hashPattern)),
+    /** Of `app`, by name, those never preloaded (`FrameCode.lazy`). */
+    lazy: z.array(z.string()),
     /** Each App module's Subresource Integrity, by its address. */
     integrity: z.record(z.string(), z.string().startsWith("sha384-")),
     /** A frame of the App's preview, whose policy takes its updates (`previewScripts`). */
     preview: z.boolean(),
   })
   .refine(
-    ({ entry, kit, lazyKit, app, integrity }) =>
+    ({ entry, kit, lazyKit, app, lazy, integrity }) =>
       Object.hasOwn(app, entry) &&
+      !lazy.includes(entry) &&
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
-      lazyKit.every((file) => Object.values(kit).includes(file))
+      lazyKit.every((file) => Object.values(kit).includes(file)) &&
+      lazy.every((name) => Object.hasOwn(app, name))
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -608,10 +627,11 @@ const modulesPrefix = "page-modules/";
  * as a manifest it isn't. Raised with each change of the format, or of
  * where its modules are kept: `3` keeps modules by scope, `4` the kit's
  * by the set a build loads, `5` names the kit's files
- * (`kitFileResponse`). What is left under an older key goes with the
- * sweep (`sweepPageFrames`), which reads the whole prefix.
+ * (`kitFileResponse`), `6` the App's modules it never preloads
+ * (`lazy`). What is left under an older key goes with the sweep
+ * (`sweepPageFrames`), which reads the whole prefix.
  */
-const frameManifestFormat = 5;
+const frameManifestFormat = 6;
 
 export const frameKey = (artifact: string): string =>
   `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
@@ -643,71 +663,35 @@ const moduleDecoder = new TextDecoder("utf-8", {
 });
 
 /**
- * What follows each `import()` of another App module as core serves it
- * (`servedModule`): the catch the frame's runtime keeps under
- * `pageModuleFailed`, read as the import starts. None is kept before the
- * runtime runs, and a catch of nothing lets the failure through as it is.
+ * `bytes`, an App module, with each import of the App's other modules
+ * (`./<address>.js`, static, re-exported or `import()`) carrying `query`:
+ * resolved relative to the module, an import keeps its path but drops
+ * the query, and the token in it is what lets the import in. Found with
+ * the lexer that wrote them (@grasp-os/compiler's module-addresses.ts),
+ * so a string that merely spells an address is left as it is. A module
+ * that imports none of them is its bytes exactly.
  */
-const failedCatch = `.catch(globalThis[Symbol.for(${JSON.stringify(pageModuleFailed)})])`;
-
-/** An App module as core serves it, and the App modules it imports statically, by address. */
-interface ServedModule {
-  bytes: Uint8Array;
-  imports: string[];
-}
-
-/**
- * `bytes`, an App module, as core serves it under `query`, with each
- * import of the App's other modules (`./<address>.js`, static,
- * re-exported or `import()`) carrying `query`: resolved relative to the
- * module, an import keeps its path but drops the query, and the token in
- * it is what lets the import in. Found with the lexer that wrote them
- * (@grasp-os/compiler's module-addresses.ts), so a string that merely
- * spells an address is left as it is. A module that imports none of them
- * is its bytes exactly.
- *
- * Each `import()` of one is also handed the runtime's catch
- * (`failedCatch`), as Vite's build hands each of its own to its preload
- * helper: the frame asks for such a module only once it is imported
- * (`pageFrameResponse` preloads what the page's module imports
- * statically), and by then it may not load any more (the token expired,
- * the network failed). The runtime then starts the frame again on the
- * version current now, rather than show a page that failed
- * (@grasp-os/runtime's page-runtime.ts); a failure of the module's own
- * code goes on as it was.
- */
-const servedModule = (bytes: Uint8Array, query: string): ServedModule => {
+const withQuery = (bytes: Uint8Array, query: string): Uint8Array => {
   const code = moduleDecoder.decode(bytes);
   const [imports] = parse(code);
-  const sites = imports.flatMap(({ specifier, start, end, importEnd, type }) =>
+  const sites = imports.flatMap(({ specifier, start, end, type }) =>
     typeof specifier === "string" && appModuleSpecifier.test(specifier)
-      ? [{ specifier, start, end, importEnd, dynamic: type === "dynamic" }]
+      ? [{ specifier, start, end, type }]
       : []
   );
   if (sites.length === 0) {
-    return { bytes, imports: [] };
+    return bytes;
   }
   let text = "";
   let at = 0;
-  for (const { specifier, start, end, importEnd, dynamic } of sites) {
+  for (const { specifier, start, end, type } of sites) {
     const addressed = `${specifier}${query}`;
     text += code.slice(at, start);
-    if (dynamic) {
-      // An `import()`'s span is its argument, quotes and all; what
-      // follows it to its closing parenthesis (its options) stays.
-      text += `${JSON.stringify(addressed)}${code.slice(end, importEnd)}${failedCatch}`;
-      at = importEnd;
-    } else {
-      text += addressed;
-      at = end;
-    }
+    // An `import()`'s span is its argument, quotes and all.
+    text += type === "dynamic" ? JSON.stringify(addressed) : addressed;
+    at = end;
   }
-  return {
-    bytes: encoder.encode(text + code.slice(at)),
-    imports: sites.flatMap(({ specifier, dynamic }) =>
-      dynamic ? [] : [specifier.slice("./".length, -".js".length)]
-    ),
-  };
+  return encoder.encode(text + code.slice(at));
 };
 
 /** One module to stage: where it is kept, and its bytes. */
@@ -745,7 +729,7 @@ const keep = async (
 /**
  * Deletes the modules staged for App `app`'s preview, as its removal does
  * (app-removal.ts): every write's, in its preview's scope. A frame's
- * manifest left naming them is refused as it is served (`servedEntries`),
+ * manifest left naming them is refused as it is served (`servedIntegrity`),
  * and goes with the sweep, as does a version opened read-only, staged in
  * a scope of its own build.
  */
@@ -800,25 +784,19 @@ export const appModules = (
     bytes: encoder.encode(code),
   }));
 
-/** An App module as its frame's document names it: its integrity as served, and what it imports statically. */
-interface ServedEntry {
-  integrity: string;
-  imports: string[];
-}
-
 /**
- * Each App module of `manifest`, by its address, as core serves it under
- * `query` (`servedModule`): its Subresource Integrity and the App modules
- * it imports statically. Null when one isn't kept as core staged it: the
- * bytes in R2 are checked against the sha384 the manifest names (under
- * core's MAC), so the import map never vouches for bytes core didn't
- * stage. One that differs goes, so the next open stages it again.
+ * The Subresource Integrity of each App module of `manifest`, by its
+ * address, as core serves it under `query` (`withQuery`), or null when
+ * one isn't kept as core staged it: the bytes in R2 are checked against
+ * the sha384 the manifest names (under core's MAC), so the import map
+ * never vouches for bytes core didn't stage. One that differs goes,
+ * so the next open stages it again.
  */
-const servedEntries = async (
+const servedIntegrity = async (
   env: Env,
   { scope, app, integrity }: Pick<FrameManifest, "scope" | "app" | "integrity">,
   query: string
-): Promise<Map<string, ServedEntry> | null> => {
+): Promise<Record<string, string> | null> => {
   const found = await Promise.all(
     [...new Set(Object.values(app))].map(async (hash) => {
       const key = moduleKey(scope, hash);
@@ -831,13 +809,9 @@ const servedEntries = async (
       } else {
         const bytes = new Uint8Array(await module.arrayBuffer());
         if ((await moduleIntegrity(bytes)) === integrity[hash]) {
-          const served = servedModule(bytes, query);
           return [
             hash,
-            {
-              integrity: await moduleIntegrity(served.bytes),
-              imports: served.imports,
-            },
+            await moduleIntegrity(withQuery(bytes, query)),
           ] as const;
         }
       }
@@ -848,28 +822,7 @@ const servedEntries = async (
   );
   return found.includes(null)
     ? null
-    : new Map(found.filter((entry) => entry !== null));
-};
-
-/**
- * `entry` and every App module it imports statically, through what each
- * imports (`served`): what the page needs as it starts. A module only an
- * `import()` reaches, a route's page that isn't open, say, is loaded once
- * it is imported.
- */
-const startingModules = (
-  entry: string,
-  served: ReadonlyMap<string, ServedEntry>
-): string[] => {
-  const needed = new Set<string>();
-  const queue = [entry];
-  for (const hash of queue) {
-    if (!needed.has(hash)) {
-      needed.add(hash);
-      queue.push(...(served.get(hash)?.imports ?? []));
-    }
-  }
-  return [...needed];
+    : Object.fromEntries(found.filter((entry) => entry !== null));
 };
 
 /** Where core serves each of the kit's files: `/_kit/<hash>.js`. */
@@ -1204,6 +1157,7 @@ const stageAll = async (
     kit: code.kit,
     lazyKit: code.lazyKit,
     app: code.addresses,
+    lazy: code.lazy,
     integrity: Object.fromEntries(
       await Promise.all(
         app.map(
@@ -1390,7 +1344,7 @@ const refused = (
  * so the next open of that build stages it in full again rather than
  * take its manifest for its modules (`stageFrame`). A build staged in a
  * scope of another's (a preview's) is staged again once its frame's
- * document finds the module missing (`servedEntries`).
+ * document finds the module missing (`servedIntegrity`).
  */
 const dropCorrupt = async (
   env: Env,
@@ -1450,7 +1404,7 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, scope, key);
     return refused(404, [], "no-store");
   }
-  return new Response(servedModule(bytes, accessQuery(token ?? "")).bytes, {
+  return new Response(withQuery(bytes, accessQuery(token ?? "")), {
     headers: {
       "content-type": "text/javascript; charset=utf-8",
       // The frame's origin is opaque, so its module requests are
@@ -1851,13 +1805,12 @@ const htmlAttribute = (value: string): string =>
     .replaceAll("<", "&lt;");
 
 /**
- * The document's links that ask for every module the page starts with at
- * once (`startingModules`, and the kit's files but those only an
- * `import()` asks for), as the document is read, rather than each only
- * once the module importing it has loaded: a page's tree of imports is
- * many levels deep, each level a round trip. What only an `import()`
- * reaches is asked for once imported, as a bundler's split code is. Each
- * is asked for as its import asks for it,
+ * The document's links that ask for every module the build starts with
+ * at once (all but the routes' code split out, `FrameCode.lazy`, and the
+ * kit's files only that code or an `import()` asks for), as the document
+ * is read, rather than each only once the module importing it has
+ * loaded: a page's tree of imports is many levels deep, each level a
+ * round trip. Each is asked for as its import asks for it,
  * by the same address, so the import finds it loaded, under the same
  * policy (`script-src`), checked against the same integrity. The
  * bootstrap removes them before any of the page's code runs.
@@ -2065,8 +2018,8 @@ export const pageFrameResponse = async (
   const origin = signInConfig(env)?.origin ?? url.origin;
   const access = { now: Date.now(), preview: manifest.preview };
   const appQuery = accessQuery(await moduleAccess(env, manifest.scope, access));
-  const served = await servedEntries(env, manifest, appQuery);
-  if (served === null) {
+  const appIntegrity = await servedIntegrity(env, manifest, appQuery);
+  if (appIntegrity === null) {
     // A module the sweep took from under it, or one not as core staged
     // it: the manifest goes too, so the page's next open stages the whole
     // build again.
@@ -2076,31 +2029,30 @@ export const pageFrameResponse = async (
   const kit = kitOf(origin, manifest);
   const appDirectory = `${origin}${pageModulePath}/${manifest.scope}/`;
   // Each address with its token in the query, as the browser asks for it.
-  const appModule = (hash: string): { address: string; integrity: string } => ({
+  const lazy = new Set(manifest.lazy.map((name) => manifest.app[name]));
+  const app = Object.values(manifest.app).map((hash) => ({
     address: `${appDirectory}${hash}.js${appQuery}`,
-    integrity: served.get(hash)?.integrity ?? "",
-  });
+    integrity: appIntegrity[hash] ?? "",
+    preload: !lazy.has(hash),
+  }));
   // Keyed by the address a module resolves to, as the browser matches it:
   // the App's modules import each other relative to their own, under the
   // query core serves them with. Every module of the build, those it
   // imports later too: the map can't change once a module loaded.
   const integrity: Record<string, string> = Object.fromEntries(
-    [...kit.files, ...[...served.keys()].map(appModule)].map(
-      ({ address, integrity: hash }) => [address, hash]
-    )
+    [...kit.files, ...app].map(({ address, integrity: hash }) => [
+      address,
+      hash,
+    ])
   );
   const importMap = scriptJson({ imports: kit.imports, integrity });
-  const entryHash = manifest.app[manifest.entry] ?? "";
-  // What the document asks for as it is read: the files the page loads as
-  // it starts.
-  const opening = [
-    ...kit.files.filter(({ preload }) => preload),
-    ...startingModules(entryHash, served).map(appModule),
-  ];
+  // What the document asks for as it is read: the files the page loads
+  // as it starts.
+  const opening = [...kit.files, ...app].filter(({ preload }) => preload);
   const preloads = preloadLinks(opening);
   const page = scriptJson({
     artifact: artifact.data,
-    entry: `${appDirectory}${entryHash}.js${appQuery}`,
+    entry: `${appDirectory}${manifest.app[manifest.entry] ?? ""}.js${appQuery}`,
     runtime: manifest.runtime,
     css: manifest.css,
   });
@@ -2141,7 +2093,7 @@ export const pageFrameResponse = async (
       "referrer-policy": "no-referrer",
       // Never kept, not even to revalidate: its import map carries App
       // module tokens minted for this open, and each open checks the build
-      // and its bytes again (`servedEntries`). A frame is framed once, with
+      // and its bytes again (`servedIntegrity`). A frame is framed once, with
       // a token that holds minutes, so nothing would be saved by keeping it.
       "cache-control": "no-store",
       // No name a page writes is looked up ahead of time: a lookup is a

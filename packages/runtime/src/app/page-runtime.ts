@@ -228,8 +228,8 @@ export const runPage = async (
         }),
     });
     clients.set(router, client);
-    // A module only an `import()` reaches that no longer loads starts
-    // the frame again (lost-modules.ts).
+    // A route's code the seal split out that no longer loads starts the
+    // frame again (lost-modules.ts).
     restartOnLostModules(router, new URL("./", entry).href, () => {
       void page.lost();
     });
