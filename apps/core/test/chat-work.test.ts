@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { chatWorkKept } from "../src/chat-work.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
+import { workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
@@ -209,7 +210,7 @@ describe("what a chat worked on, in its own object", () => {
       turn: await outcome(object.turnWorked(other.userId, "turn-1")),
       write: await outcome(object.codeRunOf(other.userId, run, app("ledger"))),
       made: await outcome(object.keepMade(other.userId, app("ledger"), "plan")),
-      page: await outcome(other.api.chats.worked(chat.made.chat.id)),
+      page: await outcome(workedOf(other.api.chats, chat.made.chat.id)),
     };
     const before = await chat.worked();
 
@@ -219,7 +220,7 @@ describe("what a chat worked on, in its own object", () => {
       refused,
       before,
       worked: await outcome(chat.object().worked(chat.person.userId)),
-      page: await outcome(chat.person.api.chats.worked(chat.made.chat.id)),
+      page: await outcome(workedOf(chat.person.api.chats, chat.made.chat.id)),
       rows: await runInDurableObject(chat.object(), (_instance, state) =>
         state.storage.sql
           .exec("SELECT name FROM sqlite_master WHERE name = 'work'")

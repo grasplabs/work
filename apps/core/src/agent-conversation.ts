@@ -420,7 +420,7 @@ export class AgentConversation {
    * when the object last woke (chat-updates.ts `ChatState`); whether a turn
    * runs from before that too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "output">;
+  readonly shown: Omit<ChatState, "output" | "worked" | "provenance">;
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -482,8 +482,6 @@ export class AgentConversation {
       stopped: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: 0,
-      worked: 0,
-      provenanceVersion: 0,
       checking: false,
     };
     this.#host = {
@@ -1229,7 +1227,8 @@ export class AgentConversation {
     const { call } = this.runs.admit(runId);
     if (call === "open") {
       const used = this.runs.recordSources(runId, ids, runReads);
-      this.#bump("provenanceVersion");
+      // What its answers may hold changed: its followers are sent it.
+      this.#surface.changed();
       await this.#memoriesUsed(used);
     }
     return call;
@@ -1367,7 +1366,7 @@ export class AgentConversation {
     this.#worked.keep(subject, { turnId: null, callId });
   }
 
-  /** What the chat worked on, the latest first (`ChatsApi.worked`). */
+  /** What the chat worked on, the latest first (chat-turn.ts `lastAppOf`). */
   async worked(personId: string): Promise<ChatWork[]> {
     await this.ownedBy(personId);
     return this.#worked.list();
@@ -1712,7 +1711,7 @@ export class AgentConversation {
       // the one it had (`ChatUpdate.replaced`).
       if (withheldNow.length > 0) {
         this.#surface.replaced?.(withheldNow);
-        this.#bump("provenanceVersion");
+        this.#surface.changed();
       }
     }
     return new Set();
@@ -3101,8 +3100,13 @@ export class AgentConversation {
     return { sources: this.runs.sources() };
   }
 
-  /** Bumps one of the counts a page reads something again on, and tells the followers. */
-  #bump(count: "held" | "worked" | "provenanceVersion"): void {
+  /** What the chat worked on, the most recently first, as its followers are sent it. */
+  workedNow(): ChatWork[] {
+    return this.#worked.list();
+  }
+
+  /** Bumps the count a page reads what waits again on, and tells the followers. */
+  #bump(count: "held"): void {
     this.shown[count] += 1;
     this.#surface.changed();
   }
@@ -3117,10 +3121,15 @@ export class AgentConversation {
     this.#bump("held");
   }
 
-  /** The chat's agent wrote an App's draft: its followers read what it worked on again. */
-  async draftWritten(personId: string): Promise<void> {
+  /**
+   * The chat's agent wrote `subject`'s draft, and the write landed: it is
+   * the latest the chat worked on from now (`ChatWorkRecord.wrote`), and
+   * its followers are sent what it worked on, which reads its draft again.
+   */
+  async draftWritten(personId: string, subject: Subject): Promise<void> {
     await this.ownedBy(personId);
-    this.#bump("worked");
+    this.#worked.wrote(subject);
+    this.#surface.changed();
   }
 
   /** Whether the chat's turn checks the drafts it wrote now, past its answer. */

@@ -7,7 +7,7 @@ import { work } from "./db/chat/schema.ts";
 
 // What a chat worked on, kept in the chat's own object (db/chat/schema.ts
 // `work`): each App or workflow its agent set out to write, or its Build
-// it made, as it last did. The chat's page lists it (`ChatsApi.worked`),
+// it made, as it last did. The chat's page lists it (`ChatUpdate.worked`),
 // its turn's instruction file names the App it worked on last
 // (chat-turn.ts `lastAppOf`), and its turn's check checks the Apps the
 // turn wrote (agent-builds.ts `turnCheck`).
@@ -73,6 +73,22 @@ export class ChatWorkRecord {
         )
         .run();
     });
+  }
+
+  /**
+   * `subject`, kept already, was written now (its write landed): the
+   * latest again, in the turn and step it was kept in. Nothing for one not
+   * kept.
+   */
+  wrote({ kind, id }: Subject): void {
+    const kept = this.#db
+      .select({ turnId: work.turnId, callId: work.callId })
+      .from(work)
+      .where(and(eq(work.subjectKind, kind), eq(work.subjectId, id)))
+      .get();
+    if (kept !== undefined) {
+      this.keep({ kind, id }, kept);
+    }
   }
 
   /** What the chat worked on, the latest first. */

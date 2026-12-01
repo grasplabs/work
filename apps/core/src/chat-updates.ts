@@ -9,6 +9,7 @@ import type {
   ChatQueued,
   ChatStop,
   ChatToolEvent,
+  ChatWork,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
@@ -29,10 +30,10 @@ export interface ChatState {
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   held: number;
-  /** Changes whenever the chat's agent writes an App's draft. */
-  worked: number;
-  /** Changes whenever the chat's provenance does. */
-  provenanceVersion: number;
+  /** What the chat's agent worked on, the most recently first. */
+  worked: ChatWork[];
+  /** What the chat's answers may hold. */
+  provenance: ChatProvenance;
   /** Whether its turn checks the drafts it wrote now. */
   checking: boolean;
   /** What its turn's model request waits on now, if anything. */
@@ -143,8 +144,10 @@ export class ChatUpdates {
   #shown: ChatPartial | null = null;
   /** The running step's output, as this follower has it; `undefined` before its first update. */
   #shownOutput: ChatOutput | null | undefined = undefined;
-  /** The provenance version this follower has; none at first. */
-  #provenanceSent: number | undefined;
+  /** What the chat worked on, as this follower has it, as JSON; none at first. */
+  #workedSent: string | undefined;
+  /** The chat's provenance, as this follower has it, as JSON; none at first. */
+  #provenanceSent: string | undefined;
   /** Sent once, in the next update. */
   #first: FirstUpdate;
 
@@ -173,7 +176,6 @@ export class ChatUpdates {
    */
   next(
     state: ChatState,
-    provenance: () => ChatProvenance,
     messages: ChatMessage[],
     replaced: ChatMessage[]
   ): ChatUpdate {
@@ -186,10 +188,13 @@ export class ChatUpdates {
       cutOff,
       held,
       worked,
-      provenanceVersion,
+      provenance,
       checking,
       waiting,
     } = state;
+    // Each whole, and only when it isn't what the follower has.
+    const workedNow = JSON.stringify(worked);
+    const provenanceNow = JSON.stringify(provenance);
     const tools = this.#unsentTools.splice(0);
     const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
     this.#first = {};
@@ -208,16 +213,15 @@ export class ChatUpdates {
       stopped,
       cutOff,
       held,
-      worked,
+      ...(workedNow === this.#workedSent ? {} : { worked }),
       checking,
       waiting,
-      ...(provenanceVersion === this.#provenanceSent
-        ? {}
-        : { provenance: provenance() }),
+      ...(provenanceNow === this.#provenanceSent ? {} : { provenance }),
     };
     this.#shown = partial;
     this.#shownOutput = output;
-    this.#provenanceSent = provenanceVersion;
+    this.#workedSent = workedNow;
+    this.#provenanceSent = provenanceNow;
     return update;
   }
 }

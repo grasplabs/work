@@ -1,3 +1,4 @@
+import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useEffect, useRef, useState } from "react";
@@ -140,6 +141,9 @@ const draftReader = (
   };
 };
 
+/** What a page with no chat beside it passes as what the chat worked on: nothing, ever. */
+export const noChatWork: readonly ChatWork[] = [];
+
 /** A revision of one subject's draft. */
 interface Revision {
   kind: string;
@@ -155,8 +159,8 @@ interface Revision {
  */
 export const useDraft = (
   subject: Subject | undefined,
-  /** The count of the chat's writes (`ChatState.worked`): a change reads again. */
-  worked: number
+  /** What the chat beside it worked on (`ChatUpdate.worked`): a change reads again. */
+  worked: readonly ChatWork[]
 ): {
   draft: Draft | undefined;
   revision: number | undefined;

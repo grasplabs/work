@@ -16,10 +16,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { useChatBuilds, workOf } from "./builds.tsx";
 
-// What a chat worked on as its page reads it (`useChatBuilds`, `workOf`),
-// against core's chats, Apps and workflows as the page reaches them over
-// RPC, faked: core makes an App the moment the chat's work names it, as
-// Build it makes one and then keeps it as the chat's.
+// What a chat worked on as its page reads it (`useChatBuilds`, `workOf`):
+// the work its follow sent (`ChatUpdate.worked`), named from the person's
+// Apps and workflows as the page reaches them over RPC, faked. The list
+// names an App Build it made a moment ago, which the person's Apps hold
+// by the time the page reads them.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,26 +49,32 @@ const workOn = (id: string): ChatWork => ({
   callId: "plan",
 });
 
+/** What the chat's follow sent it worked on: Desk, made a moment ago, and an App no list holds. */
+const worked: readonly ChatWork[] = [workOn("app-desk"), workOn("app-removed")];
+
 /**
- * Core whose person's Apps are `apps` until the chat's work is read,
- * which makes `made` first: an App Build it made a moment ago, which the
- * chat's work names, and `gone`, which it names though no list holds it.
+ * Core whose person's Apps are `apps`; every call the page makes of its
+ * chats is kept in `chatCalls`, as none should be.
  */
-const fakeCore = (apps: App[], made: App, gone: string) => {
-  let now = apps;
+const fakeCore = (apps: App[]) => {
+  const chatCalls: string[] = [];
   const session = {
-    apps: { list: async () => await Promise.resolve(now) },
+    apps: { list: async () => await Promise.resolve(apps) },
     workflowResources: {
       list: async (): Promise<WorkflowResource[]> => await Promise.resolve([]),
     },
-    chats: {
-      worked: async (): Promise<ChatWork[]> => {
-        now = [...now, made];
-        return await Promise.resolve([workOn(made.id), workOn(gone)]);
-      },
-    },
+    chats: new Proxy(
+      {},
+      {
+        get: (_target, method): unknown => {
+          chatCalls.push(String(method));
+          return Reflect.get({}, method);
+        },
+      }
+    ),
   };
   return {
+    chatCalls,
     withSession: async <T,>(
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
@@ -88,7 +95,7 @@ const settled = async (): Promise<void> => {
 
 /** What the chat worked on, by name, as its page lists it. */
 const Page = () => {
-  const read = useChatBuilds("chat-1", false, 0);
+  const read = useChatBuilds("chat-1", false, worked);
   return (
     <ul>
       {workOf(read).map(({ work, name }) => (
@@ -127,13 +134,15 @@ describe(useChatBuilds, () => {
     document.body.replaceChildren();
   });
 
-  it("names an App the chat worked on that was made a moment ago, and leaves out one no list holds", async () => {
-    const core = fakeCore(
-      [appNamed("app-ledger", "Ledger")],
+  it("names an App the chat worked on that was made a moment ago, and leaves out one no list holds, reading nothing of the chat itself", async () => {
+    const core = fakeCore([
+      appNamed("app-ledger", "Ledger"),
       appNamed("app-desk", "Desk"),
-      "app-removed"
-    );
+    ]);
 
-    await expect(namesOn(core)).resolves.toStrictEqual(["Desk"]);
+    expect({
+      names: await namesOn(core),
+      chatCalls: core.chatCalls,
+    }).toStrictEqual({ names: ["Desk"], chatCalls: [] });
   });
 });

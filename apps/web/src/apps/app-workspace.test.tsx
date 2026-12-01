@@ -6,6 +6,7 @@ import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   ChatQuestion,
   ChatUpdate,
+  ChatWork,
   PreviewBundle,
 } from "@grasp-os/shared/chat";
 import type {
@@ -63,6 +64,20 @@ import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
 import type { PreviewWidth } from "./preview-controls.tsx";
+
+/**
+ * What the chat beside the App worked on after its agent's `times`th
+ * write, as its follow sends it (`ChatUpdate.worked`): another list for
+ * each write.
+ */
+const wrote = (times: number): ChatWork[] => [
+  {
+    kind: "app",
+    id: "app-written",
+    updatedAt: new Date(times * 1000).toISOString(),
+    callId: null,
+  },
+];
 
 // An App's workspace against core's `apps` as the page reaches it over
 // RPC (the boundary from the web app), faked: only its builders get it,
@@ -1305,7 +1320,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -1786,7 +1801,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -1844,7 +1859,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 0,
+        worked: [],
       });
       await Promise.resolve();
     });
@@ -2133,7 +2148,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -2607,7 +2622,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -2854,7 +2869,7 @@ describe(AppWorkspace, () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
         });
         return await Promise.resolve(watching());
       },
@@ -2942,7 +2957,7 @@ describe(AppWorkspace, () => {
                   stopped: null,
                   cutOff: false,
                   held: 0,
-                  worked: 1,
+                  worked: wrote(1),
                 }
               : {
                   messages: [
@@ -2971,7 +2986,7 @@ describe(AppWorkspace, () => {
                   stopped: null,
                   cutOff: false,
                   held: 0,
-                  worked: 1,
+                  worked: wrote(1),
                 }
           );
           return await Promise.resolve(watching());
@@ -3061,7 +3076,7 @@ describe(AppWorkspace, () => {
       // use it then.
       async (_chat, _after, received) => {
         send = received;
-        received({ ...turn, running: true, worked: 1 });
+        received({ ...turn, running: true, worked: wrote(1) });
         return await Promise.resolve(watching());
       }
     );
@@ -3088,7 +3103,7 @@ describe(AppWorkspace, () => {
         .filter((text) => text !== "");
     const whileWorking = { tip: says(tip), over: over() };
     await act(async () => {
-      send?.({ ...turn, running: false, worked: 2 });
+      send?.({ ...turn, running: false, worked: wrote(2) });
       await Promise.resolve();
     });
     await settled();

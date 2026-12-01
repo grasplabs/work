@@ -1157,7 +1157,6 @@ export class ChatSession extends ConversationObject {
       shown.through,
       updates.next(
         this.#watchState(),
-        () => this.conversation.provenance(),
         this.#render(shown.shown),
         this.#render(first.replaced ?? [])
       )
@@ -1250,6 +1249,8 @@ export class ChatSession extends ConversationObject {
     return {
       ...this.conversation.shown,
       output: outputOf(this.conversation.runs.output),
+      worked: this.conversation.workedNow(),
+      provenance: this.conversation.provenance(),
     };
   }
 
@@ -1345,7 +1346,6 @@ export class ChatSession extends ConversationObject {
     // sent with the turn as it is now, so no follower gets a result an
     // erasure counted meanwhile, nor an answer's end without its message.
     const state = this.#watchState();
-    const provenance = () => this.conversation.provenance();
     const updates = new Map<
       WebSocket,
       { update: ChatUpdate; through: number }
@@ -1366,7 +1366,6 @@ export class ChatSession extends ConversationObject {
       const shown = "window" in read ? read.window : read.frame;
       const update = follow.next(
         state,
-        provenance,
         this.#render(shown.shown),
         this.#render(read.replaced ?? [])
       );

@@ -22,6 +22,7 @@ import {
   testRunOpening,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
+import type { Frame } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
@@ -77,6 +78,12 @@ const resultOf = (run: number, text: string) => ({
     timestamp: Date.now(),
   },
 });
+
+/** What a page's frames last said the chat worked on, without when. */
+const workedIn = (frames: readonly Frame[]) =>
+  frames
+    .findLast(({ worked }) => worked !== undefined)
+    ?.worked?.map(({ kind, id, callId }) => ({ kind, id, callId }));
 
 /** A chat of a person's of its own, asked in once, with its object. */
 const askedChat = async () => {
@@ -299,40 +306,48 @@ describe("a chat followed on its own object", () => {
   );
 
   it(
-    "sends with the messages what the chat shows besides: whether it runs, its provenance once, and the counts a page reads again on",
+    "sends with the messages what the chat shows besides: whether it runs, its provenance and what it worked on whole once and again only as they change, to every page and to one that follows after",
     slow,
     async () => {
       const { userId, object, ask } = await askedChat();
-      const watch = await follow(object, userId);
-      if ("refused" in watch) {
-        throw new Error(`Refused: ${watch.refused}`);
-      }
+      const watch = await followedChat(object, userId);
+      const other = await followedChat(object, userId);
       await vi.waitFor(() => {
         expect(watch.frames.length).toBeGreaterThan(0);
+        expect(other.frames.length).toBeGreaterThan(0);
       }, carried);
       const [first] = watch.frames;
       await ask("And the depot?");
+      // Build it made an App, and the agent's write to it landed.
+      const app = { kind: "app" as const, id: crypto.randomUUID() };
+      await object.keepMade(userId, app, "plan-1");
+      await object.draftWritten(userId, app);
       await object.heldChanged(userId);
-      await object.draftWritten(userId);
       await object.turnChecking(userId, true);
       await vi.waitFor(() => {
-        expect(watch.frames.at(-1)).toMatchObject({
-          running: false,
-          held: 1,
-          worked: 1,
-          checking: true,
-        });
+        expect(watch.frames.at(-1)).toMatchObject({ held: 1, checking: true });
+        expect(other.frames.at(-1)).toMatchObject({ held: 1, checking: true });
       }, carried);
+      const after = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(after.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const made = [{ ...app, callId: "plan-1" }];
 
       expect({
         first: {
           running: first?.running,
           provenance: first?.provenance,
+          worked: first?.worked,
           answeredBuilds: first?.answeredBuilds,
         },
         // A turn over within one flush shows as its end alone.
         answered: watch.messages().at(-1)?.role,
-        // Sent again only when it changed: never after the first here.
+        worked: [workedIn(watch.frames), workedIn(other.frames)],
+        afterwards: workedIn(after.frames),
+        // Sent again only when it changed: never in the last frame here,
+        // nor the provenance after the first.
+        workedLast: watch.frames.at(-1)?.worked,
         provenanceAgain: watch.frames
           .slice(1)
           .some(({ provenance }) => provenance !== undefined),
@@ -341,9 +356,13 @@ describe("a chat followed on its own object", () => {
         first: {
           running: false,
           provenance: { sources: [] },
+          worked: [],
           answeredBuilds: [],
         },
         answered: "assistant",
+        worked: [made, made],
+        afterwards: made,
+        workedLast: undefined,
         provenanceAgain: false,
         stranger: "agent.chat_not_found",
       });

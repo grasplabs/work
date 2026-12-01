@@ -23,6 +23,7 @@ import {
 } from "./agent-chat.ts";
 import { release, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -192,7 +193,7 @@ describe("the agent building an independent workflow", () => {
     });
     const written = checkpoints.filter(({ chatId }) => chatId === chat.chat.id);
     // The chat lists it as its work, in that same code step.
-    const listed = await person.api.chats.worked(chat.chat.id);
+    const listed = await workedOf(person.api.chats, chat.chat.id);
     expect({
       worked: worked?.id,
       changed: draft.changed,
@@ -514,7 +515,7 @@ describe("the agent building an independent workflow", () => {
     expect({
       results: returned(result?.text),
       // Refused before its turn and step are asked: not the chat's work.
-      worked: await builder.api.chats.worked(chat.chat.id),
+      worked: await workedOf(builder.api.chats, chat.chat.id),
     }).toStrictEqual({
       results: {
         draft: unavailable,

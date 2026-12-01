@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -13,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useDraft } from "./use-draft.ts";
+import { noChatWork, useDraft } from "./use-draft.ts";
 
 // An App's draft as a page follows it (`useDraft`), against core's drafts
 // API as the page reaches it over RPC, faked: core keeps the draft, tells
@@ -124,14 +125,23 @@ const number = (value: string | undefined): number | undefined =>
  */
 const followed = async (fake: ReturnType<typeof fakeDrafts>) => {
   const Page = () => {
-    const [worked, setWorked] = useState(0);
+    const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
     const { draft, revision } = useDraft(subject, worked);
     return (
       <>
         <output data-read={draft?.revision} data-revision={revision} />
         <button
           onClick={() => {
-            setWorked((before) => before + 1);
+            // Another list: the chat's agent wrote again.
+            setWorked((before) => [
+              {
+                kind: "app",
+                id: "app-written",
+                updatedAt: new Date(before.length + 1).toISOString(),
+                callId: null,
+              },
+              ...before,
+            ]);
           }}
           type="button"
         >

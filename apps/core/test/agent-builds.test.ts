@@ -29,6 +29,7 @@ import {
 } from "./agent-chat.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { workedOf } from "./chat-follow.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
@@ -103,7 +104,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     // The chat's page lists what its agent worked on (drafts.test.ts
     // has who reads it).
-    const listed = await person.api.chats.worked(chat.chat.id);
+    const listed = await workedOf(person.api.chats, chat.chat.id);
     // The draft names the code step that wrote it, where the thread shows
     // its preview: the first, not the later one that only read it.
     const messages = await transcript(chat.stub, chat.chat.id);
@@ -280,7 +281,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const stopped = await person.api.chats.cancel(chat.chat.id);
     const asked = await stopping;
     const next = await chat.ask("Hi.");
-    const worked = await person.api.chats.worked(chat.chat.id);
+    const worked = await workedOf(person.api.chats, chat.chat.id);
     const draft = await draftOf(env, existing);
 
     expect({

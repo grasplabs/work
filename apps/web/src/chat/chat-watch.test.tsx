@@ -149,7 +149,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 0,
         });
         return await Promise.withResolvers<never>().promise;
@@ -216,7 +216,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 2,
           unreadBefore: true,
           older: true,
@@ -274,7 +274,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: readUpTo,
         });
         return await Promise.withResolvers<never>().promise;
@@ -321,7 +321,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 2,
         });
         return await Promise.withResolvers<never>().promise;
@@ -375,7 +375,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 2,
         });
         return await Promise.withResolvers<never>().promise;
@@ -445,7 +445,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 2,
           unreadBefore: true,
           older: true,
@@ -524,7 +524,7 @@ describe("a chat shown twice from one watch", () => {
       stopped: null,
       cutOff: false,
       held: 0,
-      worked: 0,
+      worked: [],
       seenUpTo: 4,
       ...(older === undefined ? {} : { older }),
     });
@@ -613,7 +613,7 @@ describe("a chat shown twice from one watch", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
           seenUpTo: 4,
         });
         return await Promise.withResolvers<never>().promise;
