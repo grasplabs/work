@@ -457,11 +457,11 @@ const financeRead = (
   suite === "google"
     ? {
         binding: connection,
-        action: "sheets.read",
+        action: "spreadsheets.get",
         input: {
-          drive: spreadsheet.drive,
-          spreadsheet: spreadsheet.spreadsheet,
-          sheet: spreadsheet.sheet,
+          driveId: spreadsheet.drive,
+          spreadsheetId: spreadsheet.spreadsheet,
+          ranges: [`'${spreadsheet.sheet}'!A1:F200`],
         },
       }
     : {
