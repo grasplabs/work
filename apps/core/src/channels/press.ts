@@ -295,6 +295,8 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.class_off": "stoppedNotAllowed",
   "connect.class_unknown": "stoppedNotAllowed",
   "connect.tool_blocked": "stoppedNotAllowed",
+  "connect.tool_off": "stoppedNotAllowed",
+  "connect.tool_not_read_only": "stoppedNotAllowed",
   "connect.never": "stoppedNotAllowed",
   "connect.app_not_pointed": "stoppedNotAllowed",
   "connect.app_reads_limited": "stoppedNotAllowed",

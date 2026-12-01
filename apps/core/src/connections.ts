@@ -30,6 +30,7 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
+  connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
   connectVersionSchema,
   oauthProviderSchema,
@@ -49,6 +50,7 @@ import type {
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
+  ConnectionToolChoice,
   ConnectorToolView,
   ListedConnection,
   RevocationToDo,
@@ -162,6 +164,7 @@ import {
   anyMailboxPointed,
   classesOn,
   readToolClasses,
+  setToolChoiceAs,
   setToolClass,
 } from "./tool-classes.ts";
 
@@ -1088,6 +1091,36 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     await this.#env.CONNECT.blockConnectorTool({ ...parsed.data, person });
+  }
+
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (GRA-2383), as the signed-in person: connect
+   * answers its admin for a shared one, its owner for a personal one.
+   */
+  async connectionToolChoices(
+    connectionId: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    const person = await this.#person();
+    const parsed = connectionToolChoicesRequestSchema
+      .omit({ person: true })
+      .safeParse({ connectionId });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.connectionToolChoices({
+      ...parsed.data,
+      person,
+    });
+  }
+
+  /**
+   * Sets what one tool of a connection may do in chats, as the signed-in
+   * person (`setToolChoiceAs`).
+   */
+  async setToolChoice(request: unknown): Promise<void> {
+    const person = await this.#person();
+    await setToolChoiceAs(this.#env, person, request);
   }
 
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {

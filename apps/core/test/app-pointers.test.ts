@@ -219,7 +219,7 @@ describe("a company app", setUpTime, () => {
     );
   });
 
-  it("is pointed at as a whole app when it is a connector made from a URL", async () => {
+  it("is never a connector made from a URL, whose tools' choices are its gate", async () => {
     const admin = await signedInApi(idp, "admin");
     const shared = await connectorConnection(null);
     const personal = await connectorConnection(admin.userId);
@@ -237,7 +237,7 @@ describe("a company app", setUpTime, () => {
       someonesOwn: await outcome(pointer(personal, [])),
     }).toStrictEqual({
       withinResources: "connection.invalid",
-      wholeApp: "ok",
+      wholeApp: "connection.invalid",
       someonesOwn: "connection.invalid",
     });
   });

@@ -23,6 +23,7 @@ import {
 import type { Chats, Person, Tab } from "./chat-scenarios.ts";
 import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -484,6 +485,8 @@ const ownGmail = async (person: Person, messages: unknown[]) => {
     method: "POST",
     body: JSON.stringify({ mailbox, events: [], messages }),
   });
+  // Each tool allowed in chats as what it is (GRA-2383).
+  await suiteToolsChosen(connection.id, "google");
   return { connectionId: connection.id, mailbox };
 };
 
@@ -570,6 +573,8 @@ const ownMicrosoft = async (person: Person) => {
   if (connection === undefined) {
     throw new Error(`Expected ${subject}'s connection`);
   }
+  // Each tool allowed in chats as what it is (GRA-2383).
+  await suiteToolsChosen(connection.id, "microsoft");
   return { connectionId: connection.id, mailbox };
 };
 

@@ -105,6 +105,7 @@ import type {
 } from "./fixtures/stephen-world.ts";
 import type { Idp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
@@ -564,6 +565,12 @@ export const setUpStephenCompany = async (
   // an admin connects to keep a slice of the company's from a team.
   const financeSubject = `noordkade-finance-${crypto.randomUUID()}`;
   const finance = await connectSuite(suite, admin, "shared", financeSubject);
+  // Each tool of the three allowed in chats as what it is, as their owner
+  // and admin would on their pages (GRA-2383).
+  for (const connectionId of [own, company, finance]) {
+    // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+    await suiteToolsChosen(connectionId, suite);
+  }
   await (suite === "google"
     ? setGoogleFiles(clock, financeSubject)
     : setMicrosoftFiles(clock, financeSubject));

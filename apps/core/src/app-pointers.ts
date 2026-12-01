@@ -81,14 +81,10 @@ export const pointApp = async (
   }
   const { connectionId, audience } = parsed.data;
   const [owner] = await env.CONNECT.connectionOwners([connectionId]);
-  // A connector's server names no resource of a tool, so a pointer at a
-  // connection to one covers the whole app.
-  const pointable =
-    owner?.source === "composio" ||
-    (owner?.source === "connector" &&
-      owner.ownerUserId === null &&
-      parsed.data.resources.length === 0);
-  if (!pointable) {
+  // Only a Composio app's: a connection to a connector or a native suite
+  // goes by its audience and each tool's choice (tool-classes.ts
+  // `toolChoiceGate`, GRA-2383), which no pointer narrows.
+  if (owner?.source !== "composio") {
     throw connectionErrors.create("connection.invalid");
   }
   const stored = storedOf(audience);

@@ -21,6 +21,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
@@ -119,6 +120,22 @@ const connect = async (
   const back = await backFromLinear(person, await consentAt(url));
   const location = new URL(back.headers.get("location") ?? "");
   return location.searchParams.get("connection") ?? "";
+};
+
+/**
+ * `person` allows reading issues through their own connection
+ * `connectionId` in chats, on its page (GRA-2383): nothing is, until they
+ * do.
+ */
+const readsAllowed = async (
+  person: Person,
+  connectionId: string
+): Promise<void> => {
+  await person.api.connections.setToolChoice({
+    connectionId,
+    tool: "list_issues",
+    choice: "read",
+  });
 };
 
 describe("a connector made from a URL", slow, () => {
@@ -465,6 +482,7 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
+    await readsAllowed(person, connectionId);
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -498,6 +516,52 @@ describe("a connector made from a URL", slow, () => {
         .filter(({ id: source }) => provenance.sources.includes(source))
         .map(({ id: source, name }) => ({ source, name }))
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
+  });
+
+  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    const listing = `export default async (self, env) => { try { const { output } = await env.connections.call(${JSON.stringify(connectionId)}, "list_issues", { limit: 1 }); return output; } catch (error) { return error.message; } };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(listing),
+      says("Nobody allowed it yet."),
+      codeStep(listing),
+      says("Found them.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+    const choices = {
+      member: await outcome(
+        person.api.connections.setToolChoice({
+          connectionId,
+          tool: "list_issues",
+          choice: "read",
+        })
+      ),
+      admin: await outcome(
+        admin.api.connections.setToolChoice({
+          connectionId,
+          tool: "list_issues",
+          choice: "read",
+        })
+      ),
+    };
+    await chat.ask("Now look.");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }) => text);
+    expect({ choices, before }).toStrictEqual({
+      choices: { member: "role.forbidden", admin: "ok" },
+      before: returnedText(
+        "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
+      ),
+    });
+    expect(after).toContain("ENG-");
   });
 
   it("whose list can't be read leaves its person's other connections askable, and says why when asked for", async () => {
@@ -657,6 +721,7 @@ describe("the built-in Linear", slow, () => {
     ).toStrictEqual([
       { source: "connector", provider: "linear", status: "active" },
     ]);
+    await readsAllowed(person, connectionId);
 
     const chats = await personalChatsOf(
       person.userId,
@@ -702,6 +767,7 @@ const failedListing = async (
 ) => {
   const person = await signedInApi(idp, "user");
   const connectionId = await connect(person, "linear");
+  await readsAllowed(person, connectionId);
   const chats = await personalChatsOf(
     person.userId,
     codeStep(

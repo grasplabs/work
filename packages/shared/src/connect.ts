@@ -998,9 +998,9 @@ export interface ConnectionOwner {
    * offers to be (its review's, and the admin's rule: connect's
    * `allowedTool`), by the tool's name. For a connection to a connector
    * made from a URL: each tool's class by the rules, from its server's
-   * tool list as connect last read it. Core holds the chat's agent's calls
-   * of them to the classes the company turned on. Absent for a native
-   * connection, whose classes core reads from the release.
+   * tool list as connect last read it. Core's gate reads them beside each
+   * tool's choice (tool-classes.ts). Absent for a native connection, whose
+   * classes core reads from the release.
    */
   toolClasses?: Record<string, Exclude<ToolClass, "never">>;
 }
@@ -3534,14 +3534,14 @@ export const connectErrors = defineErrorFamily({
   "connect.catalog_unavailable":
     "Some connectors can't be loaded right now. Try again in a few minutes.",
   /**
-   * The class of action is off for the person it acts for. An admin turns
-   * it on under Agents, on the company's first agent's Access, under What
-   * he may do: for Microsoft 365, Google Workspace, shared mailboxes and
-   * apps added by their URL, a change of the company's things is Change
-   * the company's, a message to other people is Reach others, and reading
-   * the company's mailboxes, calendars and files is Read the company's; a
-   * turn nobody was there for never sends a message to other people
-   * through them.
+   * The class of action is off: for a Microsoft 365 or Google Workspace
+   * tool, off for everyone, so Grasp asks the suite for none of its
+   * rights. An admin turns it on under Agents, on the company's first
+   * agent's Access, under What he may do: a change of the company's
+   * things is Change the company's, a message to other people is Reach
+   * others, and reading the company's mailboxes, calendars and files is
+   * Read the company's; a turn nobody was there for never sends a message
+   * to other people through them.
    */
   "connect.class_off":
     "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access.",

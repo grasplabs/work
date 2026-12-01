@@ -1,4 +1,7 @@
-import { defaultToolClassAudiences } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  defaultToolClassAudiences,
+} from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -31,12 +34,15 @@ import {
 } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
-// The classes a company turned on, as core keeps them and checks the chat's
-// agent's calls against before it signs anything for connect. These start
-// from the ways it can fail: a call of a class that is off reaches connect
-// (and so Microsoft) anyway; a class on for one team lets everyone in; a
-// change leaves no trace, or is made by someone who isn't the company's own
-// admin, Grasp staff included; a change to nothing is recorded as one.
+// The classes a company turned on, as core keeps them, and the gate core
+// checks the chat's agent's calls of a suite's tools against before it
+// signs anything for connect: each tool's choice on its connection
+// (GRA-2383), and its class on for anyone, as Grasp asks the suite only
+// for the rights of those. These start from the ways it can fail: a tool
+// nobody allowed, or whose class is off, reaches connect (and so
+// Microsoft) anyway; a tool is allowed while Grasp asks no right for it; a
+// change leaves no trace, or is made by someone who isn't the company's
+// own admin, Grasp staff included; a change to nothing is recorded as one.
 
 const idp = mockIdp();
 
@@ -181,6 +187,23 @@ const answer = (answers: { list: string; send: string }) =>
 /** What the chat's agent reads of a class that is off. */
 const off = classOff().message;
 
+/** What it reads of a tool nobody allowed on its connection, or Never. */
+const notChosen = connectErrors.create("connect.tool_off").message;
+
+/**
+ * What `person` chooses for `tool` of `connectionId` on its page
+ * (GRA-2383): "ok", or the code it was refused with.
+ */
+const choose = async (
+  person: Admin,
+  connectionId: string,
+  tool: string,
+  choice: "never" | "read" | "write"
+): Promise<string> =>
+  await outcome(
+    person.api.connections.setToolChoice({ connectionId, tool, choice })
+  );
+
 /** The calls connect saw of `connectionId`: none, when core refused them. */
 const connectCalls = async (connectionId: string) => {
   const events = await allEvents();
@@ -265,13 +288,14 @@ const onByDefault = new Set(
   )
 );
 
-// Whatever a native tool's class lets through by default, the chat's agent
-// may call before any admin chooses: reading and changing what is the
-// person's own, and nothing that reaches anyone else. A tool moving into
-// one of these classes, by what its manifest says it reaches, needs a
+// Whatever a native tool's class is on for by default, Grasp asks the
+// suite's rights for before any admin chooses, and the tool may be allowed
+// on a connection without turning a class on: reading and changing what is
+// the person's own, and nothing that reaches anyone else. A tool moving
+// into one of these classes, by what its manifest says it reaches, needs a
 // review here: for some, such as Google's
 // gmail.users.messages.send (a token that may change mail may send
-// it too), the class is the only guard.
+// it too), the class is the only guard of the right.
 describe("the native tools on by default", () => {
   it("are exactly the reviewed ones, each checked as a class on for everyone until an admin changes it", () => {
     const tools = Object.entries(nativeToolClasses).flatMap(
@@ -331,18 +355,28 @@ describe("the classes a company turned on", setUpTime, () => {
     ]);
   });
 
-  it("refuse, by default, the chat's agent's send in core, so connect never sees it", async () => {
+  it("refuse a suite's tool nobody allowed on its connection in core, so connect never sees it", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
-    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
+    const { id, mailbox } = await connectShared(admin, everyRightGrant);
     await pointedAt(admin, mailbox);
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "everyone",
+    });
     const chat = await chatCalling(admin, person.userId, mailbox, id);
-
+    // The list as Read; the send nobody chose, then Never.
+    await expect(
+      choose(admin, id, "users.messages.list", "read")
+    ).resolves.toBe("ok");
     await expect(chat.answered()).resolves.toBe(
-      // Reading the mailbox it is pointed at is on; Reach others is off
-      // until an admin turns it on.
-      answer({ list: "done", send: off })
+      answer({ list: "done", send: notChosen })
     );
+    await choose(admin, id, "users.sendMail.create", "never");
+    const never = await chatCalling(admin, person.userId, mailbox, id);
+    await expect(never.answered()).resolves.toBe(
+      answer({ list: "done", send: notChosen })
+    );
+
     const calls = await connectCalls(id);
     expect({
       sends: calls.filter(({ detail }) => detail.action === "users.sendMail"),
@@ -350,13 +384,37 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({ sends: [], sent: [] });
   });
 
-  it("refuse, by default, the chat's agent's send from a person's own Gmail in core, so connect never sees it", async () => {
+  it("keep a suite's send from being allowed while Reach others is off for everyone, so connect never sees it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
+    await pointedAt(admin, mailbox);
+    const chat = await chatCalling(admin, person.userId, mailbox, id);
+
+    expect({
+      list: await choose(admin, id, "users.messages.list", "read"),
+      // Grasp asks Microsoft for no right to send while the class is off.
+      send: await choose(admin, id, "users.sendMail.create", "write"),
+    }).toStrictEqual({ list: "ok", send: "connection.tool_class_off" });
+    await expect(chat.answered()).resolves.toBe(
+      answer({ list: "done", send: notChosen })
+    );
+    const calls = await connectCalls(id);
+    expect(
+      calls.filter(({ detail }) => detail.action === "users.sendMail.create")
+    ).toStrictEqual([]);
+  });
+
+  it("keep the send from a person's own Gmail from being allowed, by its owner too, while Reach others is off", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const { id, mailbox } = await ownGmail(person);
 
+    await expect(
+      choose(person, id, "gmail.users.messages.send.create", "write")
+    ).resolves.toBe("connection.tool_class_off");
     await expect(chatSending(admin, person.userId, mailbox, id)).resolves.toBe(
-      returnedText(off)
+      returnedText(notChosen)
     );
     const calls = await connectCalls(id);
     expect(
@@ -366,28 +424,104 @@ describe("the classes a company turned on", setUpTime, () => {
     ).toStrictEqual([]);
   });
 
-  it("let a class through once an admin turns it on for everyone", async () => {
+  it("refuse a suite's tool chosen while its class was on once the class is off for everyone", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await connectShared(admin, everyRightGrant);
+    await pointedAt(admin, mailbox);
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "everyone",
+    });
+    await choose(admin, id, "users.messages.list", "read");
+    await choose(admin, id, "users.sendMail.create", "write");
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "nobody",
+    });
+    const chat = await chatCalling(admin, person.userId, mailbox, id);
+
+    await expect(chat.answered()).resolves.toBe(
+      answer({ list: "done", send: off })
+    );
+  });
+
+  it("let a suite's tool chosen as Write through for everyone its connection is open to, once its class is on for anyone, and the send waits for its person", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const inTeam = await signedInApi(idp, "user");
+    const outside = await signedInApi(idp, "user");
     // Granted every right already, so turning it on asks no one to connect
     // again.
     const { id, mailbox } = await connectShared(admin, everyRightGrant);
     await pointedAt(admin, mailbox);
-    const chat = await chatCalling(admin, person.userId, mailbox, id);
+    // On for one team only: which rights Grasp asks for, not who may.
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "teams",
+      teams: [await teamOf(inTeam.userId)],
+    });
+    expect({
+      list: await choose(admin, id, "users.messages.list", "read"),
+      send: await choose(admin, id, "users.sendMail.create", "write"),
+    }).toStrictEqual({ list: "ok", send: "ok" });
 
+    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
+    await expect(theirs.answered()).resolves.toBe(
+      answer({ list: "done", send: "held" })
+    );
+    const others = await chatCalling(admin, outside.userId, mailbox, id);
+    await expect(others.answered()).resolves.toBe(
+      answer({ list: "done", send: "held" })
+    );
+    // Held for the person to confirm: nothing has gone out yet.
+    await expect(sentWith(theirs.subject)).resolves.toStrictEqual([]);
+  });
+
+  it("let a suite's tool be Read only when it only reads, and be chosen on a shared connection by its admins alone, never Grasp staff", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
+    const staffRpc = await openRpc(staffSession);
+    const staff = staffRpc.core.authenticate();
+    const { id } = await connectShared(admin, everyRightGrant);
     await admin.api.connections.setToolClass("reach-others", {
       who: "everyone",
     });
-
-    await expect(chat.answered()).resolves.toBe(
-      answer({ list: "done", send: "held" })
+    const readOfSend = await choose(admin, id, "users.sendMail.create", "read");
+    const byMember = await choose(member, id, "users.messages.list", "read");
+    const byStaff = await outcome(
+      staff.connections.setToolChoice({
+        connectionId: id,
+        tool: "users.messages.list",
+        choice: "read",
+      })
     );
+    const tools = await admin.api.connections.connectionToolChoices(id);
+
+    expect({
+      readOfSend,
+      member: byMember,
+      staff: byStaff,
+      shown: tools
+        .filter(({ name }) =>
+          ["users.messages.list", "users.sendMail.create"].includes(name)
+        )
+        .map(({ name, readOnly, choice }) => ({ name, readOnly, choice })),
+    }).toStrictEqual({
+      readOfSend: "connection.tool_not_read_only",
+      member: "role.forbidden",
+      staff: "connection.staff_not_allowed",
+      shown: [
+        { name: "users.messages.list", readOnly: true, choice: null },
+        { name: "users.sendMail.create", readOnly: false, choice: null },
+      ],
+    });
   });
 
-  it("keep Read others' words off by default, refusing the agent's read of Teams chats in core until an admin turns it on", async () => {
+  it("keep Read others' words off by default, so the agent's read of Teams chats can't be allowed and is refused in core", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const { id } = await connectShared(admin, everyRightGrant);
+    await expect(choose(admin, id, "me.chats.list", "read")).resolves.toBe(
+      "connection.tool_class_off"
+    );
     const chat = await chatOf(
       person.userId,
       codeStep(
@@ -409,77 +543,11 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     await chat.ask("What did Lisa ask me in Teams?");
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(result?.text).toBe(returnedText(off));
+    expect(result?.text).toBe(returnedText(notChosen));
     const calls = await connectCalls(id);
     expect(
       calls.filter(({ detail }) => detail.action === "me.chats.list")
     ).toStrictEqual([]);
-  });
-
-  it("let a class on for one team through for its people only, and the send still waits for the person", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const inTeam = await signedInApi(idp, "user");
-    const outside = await signedInApi(idp, "user");
-    const { id, mailbox } = await connectShared(admin, everyRightGrant);
-    await pointedAt(admin, mailbox);
-    const team = await teamOf(inTeam.userId);
-    await admin.api.connections.setToolClass("reach-others", {
-      who: "teams",
-      teams: [team],
-    });
-    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
-    await expect(theirs.answered()).resolves.toBe(
-      answer({ list: "done", send: "held" })
-    );
-
-    // One chat at a time: each answers before the next is set up.
-    const others = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(others.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
-    // Held for the person to confirm: nothing has gone out yet.
-    await expect(sentWith(theirs.subject)).resolves.toStrictEqual([]);
-  });
-
-  it("let an app narrow a class to some teams, from the next call on, but never widen it", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const inTeam = await signedInApi(idp, "user");
-    const outside = await signedInApi(idp, "user");
-    // Granted Read company's rights already: the class is turned on below.
-    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
-    await pointedAt(admin, mailbox);
-    const team = await teamOf(inTeam.userId);
-    await admin.api.connections.setToolClass("read-company", {
-      who: "everyone",
-    });
-    // Microsoft 365 reads the company's for one team only; Reach others,
-    // off for the company, stays off however the app has it.
-    await admin.api.connections.setAppToolClass("microsoft", "read-company", {
-      who: "teams",
-      teams: [team],
-    });
-    await admin.api.connections.setAppToolClass("microsoft", "reach-others", {
-      who: "everyone",
-    });
-
-    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
-    await expect(theirs.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
-    const others = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(others.answered()).resolves.toBe(
-      answer({ list: off, send: off })
-    );
-
-    // As the class again: the person outside the team reads from the next
-    // call on.
-    await admin.api.connections.setAppToolClass("microsoft", "read-company", {
-      who: "asClass",
-    });
-    const again = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(again.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
   });
 
   it("are changed by the company's admins only, never by Grasp staff, and only to teams it has", async () => {

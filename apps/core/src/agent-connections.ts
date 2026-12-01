@@ -358,9 +358,10 @@ interface ReachableTool {
  * of its person's own connections it may ask for (`askableConnections`)
  * that it can't call yet and that could be granted here (`grantableIn`),
  * marked `ask`: never a shared one, which its audience alone opens.
- * Of the connection named `only` alone, when given. Each only with its
- * class on for the person, as the gate every call goes through decides it
- * (`toolsClassedOn`): what `list` counts and tool search ranks, never a
+ * Of the connection named `only` alone, when given. Each only as the gate
+ * every call goes through lets it (`toolsClassedOn`: its choice on its
+ * connection, or a Composio app's admin's list): what `list` counts and
+ * tool search ranks, never a
  * tool the person can't use. A connection that isn't active (one that
  * needs someone to sign in again) has none to call.
  */
@@ -1424,10 +1425,11 @@ connections: {
    * by, its account, the one resource it covers (\`null\` for all), and how
    * many of its tools you may call, by class. Those used with no request
    * are named by ID: the shared ones whose audience holds your person, with
-   * every tool whose class is on for them, over everything their account
-   * reaches (each change
-   * waits for them to confirm), and, in their own chat, their own, with
-   * their reads alone.
+   * every tool their admin allowed, over everything their account reaches
+   * (each change waits for them to confirm), and, in their own chat, their
+   * own, with the reads they allowed alone. A tool nobody allowed is in no
+   * count: its admin (or, for their own, your person) allows it on the
+   * connection's page.
    */
   list(): Promise<{
     name: string;
