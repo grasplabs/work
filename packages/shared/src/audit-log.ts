@@ -241,10 +241,12 @@ const typeRules: readonly {
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
   // (core's admin-command.ts), and Grasp staff reading the deployment's
-  // snapshot and its kickoff (admin-snapshot.ts, admin-kickoff.ts).
+  // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
+  // admin-kickoff.ts, admin-deck.ts).
   { action: "admin.command", type: "action" },
   { action: "admin.snapshot.read", type: "read" },
   { action: "admin.kickoff.read", type: "read" },
+  { action: "admin.opportunity_deck.read", type: "read" },
   { action: "knowledge.search", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
   // skill's name, never its text. A person asking; an admin's decision

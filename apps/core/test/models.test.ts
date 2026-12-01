@@ -14,6 +14,7 @@ import { aiModelsKind } from "../src/ai-model-choice.ts";
 import { usageRecorded } from "../src/model-usage.ts";
 import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
+import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
@@ -372,6 +373,29 @@ describe("model gateway", { timeout: 30_000 }, () => {
     // The feedback names what didn't fit.
     expect(JSON.stringify(provider.requests[1]?.body)).toContain("total");
     await expect(auditedFor(trigger.userId, 2)).resolves.toHaveLength(2);
+  });
+
+  it("lets only the opportunity map's own call through its route on Grasp's key: never another model, nor a call from outside the onboarding", async () => {
+    const { provider, providerEnv } = await withProvider([answer("Hi.")]);
+    const mapCall = async (model: string, from: ModelCall<undefined>["work"]) =>
+      await outcome(
+        models(providerEnv).opportunityMap({
+          model,
+          input: "Write the map.",
+          purpose: "onboarding.opportunity_map",
+          trigger: newPerson(),
+          work: from,
+        })
+      );
+    expect({
+      otherModel: await mapCall(opus, { onboarding: true }),
+      fromAnApp: await mapCall(platformAi.opportunityMap.model, work()),
+      sent: provider.requests.length,
+    }).toStrictEqual({
+      otherModel: "model.not_allowed",
+      fromAnApp: "model.not_allowed",
+      sent: 0,
+    });
   });
 
   it("refuses a model the organization didn't choose, before anything is sent", async () => {
