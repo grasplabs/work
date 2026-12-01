@@ -312,8 +312,18 @@ describe("the campaign the admin watches", () => {
     const { api } = await signedInApi(idp, "admin");
     await api.onboarding.nudge(ids.ops);
     const campaign = await api.onboarding.campaign();
+    // Finance, a team of two, is quiet too, and wasn't nudged.
     expect(campaign?.asks.filter(({ kind }) => kind === "quiet")).toStrictEqual(
-      [{ kind: "quiet", team: ids.ops, name: "Ops", waiting: 5, nudged: true }]
+      [
+        { kind: "quiet", team: ids.ops, name: "Ops", waiting: 5, nudged: true },
+        {
+          kind: "quiet",
+          team: ids.finance,
+          name: "Finance",
+          waiting: 2,
+          nudged: false,
+        },
+      ]
     );
   });
 
