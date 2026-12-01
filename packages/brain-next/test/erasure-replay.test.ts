@@ -1,9 +1,16 @@
 // The erasure ledger's replay after a restore (erasure.ts `replayStep`):
 // an older copy of the shared store comes back without the erasures made
-// since, more of them than one page of the ledger's listing (R2's 1,000
-// keys), and the store applies them all, a page a step, before it answers
-// anything. Each entry is a real one, written as an erasure writes it
-// (`confirm`).
+// since, more of them than one page of the ledger's listing, and the store
+// applies them all, a page a step, before it answers anything. Each entry
+// is a real one, written as an erasure writes it (`confirm`).
+//
+// R2 answers the ledger's listing here in pages of `pageSize` keys, fewer
+// than the store asks for, as R2 may: what the store does with a page
+// doesn't depend on its length, and three pages then take 21 erasures. At
+// R2's own page of 1,000 keys they took 2,001, whose writes were nearly all
+// of the test's time: about 1.5 s on a laptop, 9 to 14 s on a CI shard,
+// and over a minute on one beside the Brain's heaviest files, where it
+// timed out (merge queue, December 2026).
 import type { PersonReader } from "@grasp-os/brain-next/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -15,11 +22,11 @@ import { copyOf, kill, restore } from "./store-copy.ts";
 const shared = (): DurableObjectStub<BrainStore> =>
   env.BRAIN_STORE.getByName("brain");
 
-/** Erasures made after the copy: two pages of the ledger's listing, and one. */
-const backlog = 2001;
+/** The most keys a page of the ledger's listing holds here. */
+const pageSize = 10;
 
-/** Erasures asked at once, each through the store's own call. */
-const erasingAtOnce = 50;
+/** Erasures made after the copy: two pages of the ledger's listing, and one. */
+const backlog = 2 * pageSize + 1;
 
 /** The store's erasures whose keys sort after `mark`, in the ledger's order. */
 const erasuresAfter = async (mark: string) =>
@@ -75,21 +82,18 @@ describe("a replay of the erasure ledger after a restore", () => {
         () => `test:${crypto.randomUUID()}`
       ),
     ];
-    for (let at = 0; at < sources.length; at += erasingAtOnce) {
-      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
-      await Promise.all(
-        sources
-          .slice(at, at + erasingAtOnce)
-          .map(
-            async (source) =>
-              await shared().eraseSource({ source, reason: "deleted" })
-          )
-      );
-    }
+    // Each through the store's own call.
+    await Promise.all(
+      sources.map(
+        async (source) =>
+          await shared().eraseSource({ source, reason: "deleted" })
+      )
+    );
     const written = await erasuresAfter(mark);
 
     await restore(shared(), copy);
-    // The keys each listing of the ledger hands the store, as R2 answers.
+    // The keys each listing of the ledger hands the store, as R2 answers
+    // it, in pages of `pageSize`.
     const bucket = env.BRAIN_OBJECTS;
     const pages: string[][] = [];
     Reflect.set(env, "BRAIN_OBJECTS", {
@@ -100,10 +104,14 @@ describe("a replay of the erasure ledger after a restore", () => {
         await bucket.delete(keys);
       },
       list: async (options: R2ListOptions) => {
-        const page = await bucket.list(options);
-        if (options.prefix === "erasures/") {
-          pages.push(page.objects.map(({ key }) => key));
+        if (options.prefix !== "erasures/") {
+          return await bucket.list(options);
         }
+        const page = await bucket.list({
+          ...options,
+          limit: Math.min(options.limit ?? pageSize, pageSize),
+        });
+        pages.push(page.objects.map(({ key }) => key));
         return page;
       },
     });
@@ -134,7 +142,7 @@ describe("a replay of the erasure ledger after a restore", () => {
           },
           { answered: null },
         ],
-        pages: [1000, 1000, 1],
+        pages: [pageSize, pageSize, 1],
         // Each entry handed to the store once, in the ledger's order...
         listed: written.map(({ key }) => key),
         // ...and each applied, recorded as in the ledger.

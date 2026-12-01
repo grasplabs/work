@@ -54,32 +54,49 @@ const emailForm = (url: URL): Response => {
   );
 };
 
+/** What the IdP answers `request`. */
+const answerOf = async (request: Request): Promise<Response> => {
+  const url = new URL(request.url);
+  const idp = idpAt(url.origin);
+  const tenant = authorizePath.exec(url.pathname)?.groups?.tenant;
+  if (tenant !== undefined && request.method === "GET") {
+    const email = url.searchParams.get("login_hint")?.toLowerCase();
+    if (email === undefined || email === "") {
+      return emailForm(url);
+    }
+    const callback = idp.authorize(url, {
+      sub: `sub-${email}`,
+      // Grasp's staff member by the object id the staff window lists.
+      oid: email === localStaff ? staffOid : `oid-${email}`,
+      tid: tenant,
+      // A member of the tenant, not a B2B guest.
+      acct: 0,
+      email,
+      name: nameOf(email),
+    });
+    return Response.redirect(callback.href, 302);
+  }
+  try {
+    return await idp.fetch(request);
+  } catch {
+    return new Response("Not found", { status: 404 });
+  }
+};
+
 export default {
   fetch: async (request: Request): Promise<Response> => {
-    const url = new URL(request.url);
-    const idp = idpAt(url.origin);
-    const tenant = authorizePath.exec(url.pathname)?.groups?.tenant;
-    if (tenant !== undefined && request.method === "GET") {
-      const email = url.searchParams.get("login_hint")?.toLowerCase();
-      if (email === undefined || email === "") {
-        return emailForm(url);
-      }
-      const callback = idp.authorize(url, {
-        sub: `sub-${email}`,
-        // Grasp's staff member by the object id the staff window lists.
-        oid: email === localStaff ? staffOid : `oid-${email}`,
-        tid: tenant,
-        // A member of the tenant, not a B2B guest.
-        acct: 0,
-        email,
-        name: nameOf(email),
-      });
-      return Response.redirect(callback.href, 302);
-    }
-    try {
-      return await idp.fetch(request);
-    } catch {
-      return new Response("Not found", { status: 404 });
-    }
+    const answer = await answerOf(request);
+    // One line per request as it is answered, which wrangler's log keeps
+    // with its time (the end-to-end tests keep that log with the traces,
+    // playwright.config.ts): beside core's log, it shows whether a
+    // sign-in's call here was answered, and when. Never the query or the
+    // body, which carry codes and tokens.
+    console.log({
+      event: "idp.request",
+      method: request.method,
+      path: new URL(request.url).pathname,
+      status: answer.status,
+    });
+    return answer;
   },
 };

@@ -123,6 +123,33 @@ const wakeStorage = async (): Promise<void> => {
 };
 
 /**
+ * Deletes the alarm of every object reached since the last reset, as a
+ * file's tests end. A change to many of core's objects sets their alarm
+ * for later, a person's own Brain store's a minute on (packages/brain-next
+ * store.ts `#armAlarm`), and nothing in a file's tests runs or clears it.
+ * Left set, it fired after the file's last test, and its call into the
+ * object imported core's main module over the file's channel to Vitest,
+ * which Vitest was closing: the run failed on "Closing rpc while
+ * "resolve" was pending" though every test passed (background-calls.ts;
+ * merge queue, December 2026). An alarm a test means to see it sets and
+ * runs inside that test. An alarm already running is left to finish: the
+ * quiet wait that follows waits for it (`backgroundCallsQuiet`). Bounded
+ * as the reset's wakes are: an object still busy with a request a test
+ * left going is reset with the rest by the next file.
+ */
+export const clearAlarms = async (): Promise<void> => {
+  const cleared = Promise.allSettled(
+    [...reached.values()].map(async ({ namespace, id }) => {
+      await runInDurableObject(namespace.get(id), async (_object, state) => {
+        await state.storage.deleteAlarm();
+      });
+    })
+  );
+  // `scheduler.wait`, which a test's fake timers leave alone.
+  await Promise.race([cleared, scheduler.wait(wakeTimeoutMs)]);
+};
+
+/**
  * Forgets what the reset cut off: the module lookups and the requests
  * and D1 statements of the objects it aborted, which never get an answer.
  *

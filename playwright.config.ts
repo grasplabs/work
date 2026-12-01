@@ -120,6 +120,15 @@ const binaries = [
  */
 const coreLog = path.join(import.meta.dirname, "test-results/core-dev.log");
 
+/**
+ * Wrangler's own log of the fake IdP's dev server, beside core's: its
+ * start, any reload, and a line for each request it answered, with the
+ * time (apps/core/test/idp-worker.ts). A sign-in whose fetch of the IdP's
+ * keys timed out in a run's global setup (December 2026) left no trace of
+ * the IdP's side.
+ */
+const idpLog = path.join(import.meta.dirname, "test-results/idp-dev.log");
+
 /** A `--var` for wrangler dev, quoted once for the shell. */
 const devVar = (name: string, value: string): string =>
   `--var '${name}:${value}'`;
@@ -383,6 +392,7 @@ export default defineConfig({
     // Stands in for the client's Entra tenant.
     {
       command: `node_modules/.bin/wrangler dev -c apps/core/test/idp.wrangler.jsonc --port ${idpPort} --inspector-port ${idpInspectorPort}`,
+      env: { WRANGLER_LOG_PATH: idpLog },
       port: idpPort,
       reuseExistingServer: false,
       timeout: 60_000,
