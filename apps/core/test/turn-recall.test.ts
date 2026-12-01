@@ -68,7 +68,7 @@ import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 

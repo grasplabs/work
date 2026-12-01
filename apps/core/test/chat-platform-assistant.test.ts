@@ -1,10 +1,7 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { docsSection } from "../src/agent-docs.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";

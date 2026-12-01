@@ -8,8 +8,8 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { chatAgentId } from "./agent-scope.ts";
 import { outboxed } from "./audit-outbox.ts";
+import type { ChatFacts } from "./chat-transcript.ts";
 import { channelThreads } from "./db/core/schema.ts";
 import { channelConversation } from "./durable-objects.ts";
 import { channelWorkspaceId, personOfChannel } from "./personal-workspace.ts";
@@ -74,15 +74,7 @@ export const channelThreadAt = async (
   env: Env,
   ref: ChatRef
 ): Promise<
-  | (ChannelThread & {
-      facts: {
-        personId: string;
-        via: ChatChannel;
-        agentId: string;
-        thread: string | null;
-      };
-    })
-  | undefined
+  (ChannelThread & { facts: Omit<ChatFacts, "privateRead"> }) | undefined
 > => {
   const userId = personOfChannel(ref.workspaceId);
   if (userId === undefined) {
@@ -110,7 +102,6 @@ export const channelThreadAt = async (
     facts: {
       personId: userId,
       via: platform.data,
-      agentId: chatAgentId,
       // A direct message answers its person alone (chat-turn.ts
       // `answersAlone`); any other thread is read by all in it.
       thread: row.direct ? null : row.threadId,
