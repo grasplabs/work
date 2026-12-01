@@ -91,7 +91,7 @@ describe("Workspace schema", () => {
       await state.storage.deleteAll();
       migrateOnWake(state, previousRelease);
       for (const statement of [
-        `INSERT INTO chats (id, title, created_at, person_id, agent_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'agent-1', 'web', NULL), ('direct', 'Microsoft Teams', 2, '${person}', 'agent-1', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'agent-1', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'agent-1', 'teams', NULL)`,
+        `INSERT INTO chats (id, title, created_at, person_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'web', NULL), ('direct', 'Microsoft Teams', 2, '${person}', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'teams', NULL)`,
         "INSERT INTO chat_request_keys (kind, key, chat_id, at) VALUES ('send', 'key-grasp', 'grasp', 1), ('send', 'key-direct', 'direct', 1)",
         `INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES ('forgetting', '{}', '{}', 0, 1)`,
       ]) {
