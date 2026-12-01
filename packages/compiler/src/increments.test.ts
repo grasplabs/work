@@ -1,18 +1,21 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  incrementSchema,
+  entryDigests,
+  lookupsOf,
   moduleRecordOf,
   pageIncrementKeys,
   pageSources,
   recordText,
+  resolutionsOf,
 } from "./increments.ts";
+import type { Lookup } from "./increments.ts";
 import { buildFiles } from "./inputs.ts";
 import {
   bundledPackagesOf,
   packageModulesByName,
   packageModulesFile,
+  pageDataModel,
 } from "./kit.ts";
 
 // What a pages build may reuse of earlier ones (increments.ts): pure
@@ -28,7 +31,9 @@ describe("records handed to a build", () => {
       kit: [],
       icons: [],
       candidates: [],
+      calls: [],
       classes: [],
+      resolved: [["import", "../lib/format", "src/lib/format.ts", null, null]],
     };
     expect({
       module: moduleRecordOf(module, "src/components/card.tsx")?.path,
@@ -37,10 +42,20 @@ describe("records handed to a build", () => {
         { ...module, code: 1 },
         "src/components/card.tsx"
       ),
+      unresolved: moduleRecordOf(
+        { ...module, resolved: undefined },
+        "src/components/card.tsx"
+      ),
+      badResolution: moduleRecordOf(
+        { ...module, resolved: [["import", "./x", 1]] },
+        "src/components/card.tsx"
+      ),
     }).toStrictEqual({
       module: "src/components/card.tsx",
       otherFile: undefined,
       badCode: undefined,
+      unresolved: undefined,
+      badResolution: undefined,
     });
   });
 });
@@ -70,6 +85,7 @@ describe("a record as core keeps it", () => {
         })),
         { name: "flex", line: 4, column: 1 },
       ],
+      resolved: [],
     };
     const text = recordText(record);
 
@@ -98,195 +114,223 @@ const base: Readonly<Record<string, string>> = {
   "src/components/badge.tsx": badge,
 };
 
-/** `files` with an approved package set of `graphHash`, as core hands it over. */
+/**
+ * `files` with an approved package set of `graphHash`, as core hands it
+ * over, each entry's module `code`.
+ */
 const withPackages = (
   files: Readonly<Record<string, string>>,
   graphHash: string,
-  entries: readonly string[]
+  entries: readonly string[],
+  code = "export default 1;"
 ): Record<string, string> => ({
   ...files,
   [packageModulesFile]: JSON.stringify({
     graphHash,
-    modules: Object.fromEntries(
-      entries.map((entry) => [entry, "export default 1;"])
-    ),
+    modules: Object.fromEntries(entries.map((entry) => [entry, code])),
+    commonJs: [],
   }),
 });
 
-/** Each kind of change to a build's inputs, and the build it makes. */
-const builds: Readonly<
-  Record<string, { files: Record<string, string>; preview: boolean }>
-> = {
-  base: { files: { ...base }, preview: false },
-  // The same files in another order: the same build.
-  reordered: {
-    files: Object.fromEntries(Object.entries(base).toReversed()),
-    preview: false,
-  },
-  edited: {
-    files: {
-      ...base,
-      "src/components/card.tsx": card.replace("h2", "h3"),
-    },
-    preview: false,
-  },
-  added: {
-    files: { ...base, "src/components/note.tsx": "export const Note = 1;\n" },
-    preview: false,
-  },
-  removed: { files: { ...withoutBadge }, preview: false },
-  renamed: {
-    files: { ...withoutBadge, "src/components/label.tsx": badge },
-    preview: false,
-  },
-  declarationAdded: {
-    files: { ...base, "src/dates.d.ts": "type Day = string;\n" },
-    preview: false,
-  },
-  declarationEdited: {
-    files: { ...base, "src/money.d.ts": "type Cents = bigint;\n" },
-    preview: false,
-  },
-  packages: {
-    files: withPackages(base, "a".repeat(64), ["dayjs", "zod"]),
-    preview: false,
-  },
-  // The same packages in another order: the same build.
-  packagesReordered: {
-    files: withPackages(base, "a".repeat(64), ["zod", "dayjs"]),
-    preview: false,
-  },
-  packageRemoved: {
-    files: withPackages(base, "a".repeat(64), ["dayjs"]),
-    preview: false,
-  },
-  otherApproval: {
-    files: withPackages(base, "b".repeat(64), ["dayjs", "zod"]),
-    preview: false,
-  },
-  preview: { files: { ...base }, preview: true },
-};
-
-/** Each build's module keys, by path. */
-const keysOf = async (): Promise<Record<string, Record<string, string>>> =>
-  Object.fromEntries(
-    await Promise.all(
-      Object.entries(builds).map(async ([name, { files, preview }]) => {
-        const { modules } = await pageIncrementKeys(files, preview);
-        return [name, modules] as const;
-      })
-    )
-  );
-
-/**
- * The keys as they were formed before each path list was hashed once:
- * the lists themselves, sorted, in every module's key. What the keys must
- * tell apart is just what these did.
- */
-const listedKeysOf = async ({
-  files,
-  preview,
-}: {
-  files: Record<string, string>;
-  preview: boolean;
-}): Promise<Record<string, string>> => {
-  const { [packageModulesFile]: bundled, ...given } = files;
-  const { sources, known, typeFiles } = pageSources(
-    buildFiles(given),
-    packageModulesByName(bundledPackagesOf(bundled)).keys()
-  );
-  return Object.fromEntries(
-    await Promise.all(
-      sources.map(
-        async ([path, source]) =>
-          [
-            path,
-            await sha256Hex(
-              JSON.stringify([
-                incrementSchema,
-                "module",
-                preview,
-                path,
-                source,
-                known.toSorted(),
-                typeFiles.toSorted(),
-              ])
-            ),
-          ] as const
-      )
-    )
-  );
+/** Each build's module keys, by path, for `files` as a preview's or not. */
+const keysOf = async (
+  files: Readonly<Record<string, string>>,
+  preview = false
+): Promise<Record<string, string>> => {
+  const { modules } = await pageIncrementKeys(files, preview);
+  return modules;
 };
 
 describe("a module's key", () => {
-  it("is the same for the same inputs, and another for every change to them", async () => {
-    const keys = await keysOf();
-    const changed = (name: string): string[] =>
-      Object.entries(keys[name] ?? {})
-        .filter(([path, key]) => keys.base?.[path] !== key)
+  it("is its own path and source, and whether it is a preview's: nothing else in the build", async () => {
+    const before = await keysOf(base);
+    const changed = async (
+      files: Readonly<Record<string, string>>,
+      preview = false
+    ): Promise<string[]> =>
+      Object.entries(await keysOf(files, preview))
+        .filter(([path, key]) => before[path] !== key)
         .map(([path]) => path)
         .toSorted();
-    const every = (name: string): string[] =>
-      Object.keys(keys[name] ?? {}).toSorted();
-    expect(
-      Object.fromEntries(
-        Object.keys(builds).map((name) => [name, changed(name)])
-      )
-    ).toStrictEqual({
-      base: [],
-      reordered: [],
-      // Only the file itself: the others' paths are as they were.
-      edited: ["src/components/card.tsx"],
-      // Every module may import, or name a type of, what is added,
-      // removed or renamed.
-      added: every("added"),
-      removed: every("removed"),
-      renamed: every("renamed"),
-      // Declarations are only types, never compiled: what a type may name.
-      declarationAdded: every("declarationAdded"),
-      declarationEdited: [],
-      packages: every("packages"),
-      packagesReordered: every("packagesReordered"),
-      packageRemoved: every("packageRemoved"),
-      otherApproval: every("otherApproval"),
-      preview: every("preview"),
-    });
-    // Against the build with packages, too: each key changes with them.
-    const againstPackages = (name: string): string[] =>
-      Object.entries(keys[name] ?? {})
-        .filter(([path, key]) => keys.packages?.[path] === key)
-        .map(([path]) => path);
+
     expect({
-      packagesReordered: keys.packagesReordered,
-      packageRemoved: againstPackages("packageRemoved"),
-      otherApproval: againstPackages("otherApproval"),
+      reordered: await changed(
+        Object.fromEntries(Object.entries(base).toReversed())
+      ),
+      edited: await changed({
+        ...base,
+        "src/components/card.tsx": card.replace("h2", "h3"),
+      }),
+      added: await changed({
+        ...base,
+        "src/components/note.tsx": "export const Note = 1;\n",
+      }),
+      removed: await changed(withoutBadge),
+      renamed: await changed({
+        ...withoutBadge,
+        "src/components/label.tsx": badge,
+      }),
+      declarationAdded: await changed({
+        ...base,
+        "src/dates.d.ts": "type Day = string;\n",
+      }),
+      packages: await changed(withPackages(base, "a".repeat(64), ["dayjs"])),
+      preview: await changed(base, true),
     }).toStrictEqual({
-      packagesReordered: keys.packages,
-      packageRemoved: [],
-      otherApproval: [],
+      reordered: [],
+      edited: ["src/components/card.tsx"],
+      // What it names now resolves otherwise, each module's record says
+      // (`resolutionsOf`): its key is the same.
+      added: ["src/components/note.tsx"],
+      removed: [],
+      renamed: ["src/components/label.tsx"],
+      declarationAdded: [],
+      packages: [],
+      preview: Object.keys(before).toSorted(),
+    });
+  });
+});
+
+/** The lookups of a pages build of `files`, as the compiler works them out. */
+const lookupsFor = async (files: Readonly<Record<string, string>>) => {
+  const { [packageModulesFile]: bundled, ...given } = files;
+  const approved = bundledPackagesOf(bundled);
+  const { known, typeFiles } = pageSources(
+    buildFiles(given),
+    packageModulesByName(approved).keys()
+  );
+  return lookupsOf(
+    new Set(known),
+    new Set(typeFiles),
+    approved,
+    await entryDigests(approved)
+  );
+};
+
+/** What each of `looked` resolves to from `path` in a build of `files`, each as its text. */
+const answersOf = async (
+  files: Readonly<Record<string, string>>,
+  path: string,
+  looked: readonly Lookup[]
+): Promise<string[]> =>
+  resolutionsOf(path, looked, await lookupsFor(files)).map((each) =>
+    JSON.stringify(each)
+  );
+
+/** What each of `looked` resolves to from `path` in a build of `files`, as one text. */
+const resolved = async (
+  files: Readonly<Record<string, string>>,
+  path: string,
+  looked: readonly Lookup[]
+): Promise<string> =>
+  JSON.stringify(resolutionsOf(path, looked, await lookupsFor(files)));
+
+describe("what a module's lookups resolve to", () => {
+  const page = "src/routes/index.tsx";
+
+  it("changes with the file a relative import resolves to, and only then", async () => {
+    const util = [["import", "../lib/util"]] as const;
+    const withIndex = { ...base, "src/lib/util/index.ts": "export {};\n" };
+    const before = await resolved(withIndex, page, util);
+
+    expect({
+      unrelated: await resolved(
+        { ...withIndex, "src/lib/other.ts": "export {};\n" },
+        page,
+        util
+      ),
+      // `util.ts` before `util/index.ts`, as the compile resolves it.
+      shadowed: await resolved(
+        { ...withIndex, "src/lib/util.ts": "export {};\n" },
+        page,
+        util
+      ),
+      removed: await resolved(base, page, util),
+      // A declaration: what a type import, or a value import refused as
+      // one, resolves to.
+      declared: await resolved(
+        { ...base, "src/lib/util.d.ts": "export {};\n" },
+        page,
+        util
+      ),
+    }).toStrictEqual({
+      unrelated: before,
+      // Each answer as its suffix after the path the name joins to, and
+      // one for all three, said once.
+      shadowed: JSON.stringify([["import", "../lib/util", ".ts"]]),
+      removed: JSON.stringify([["import", "../lib/util", null]]),
+      declared: JSON.stringify([
+        ["import", "../lib/util", null, ".d.ts", ".d.ts"],
+      ]),
+    });
+    expect(before).toBe(
+      JSON.stringify([["import", "../lib/util", "/index.ts"]])
+    );
+  });
+
+  it("changes with an approved package's module, and only for its own entry", async () => {
+    const looked = [
+      ["import", "dayjs"],
+      ["import", "zod"],
+    ] as const;
+    const approved = withPackages(base, "a".repeat(64), ["dayjs", "zod"]);
+    const before = await answersOf(approved, page, looked);
+    const changedOf = async (files: Readonly<Record<string, string>>) => {
+      const answers = await answersOf(files, page, looked);
+      return answers.map((each, at) => each !== before[at]);
+    };
+
+    expect({
+      same: await changedOf(
+        withPackages(base, "a".repeat(64), ["zod", "dayjs"])
+      ),
+      revoked: await changedOf(withPackages(base, "a".repeat(64), ["zod"])),
+      otherApproval: await changedOf(
+        withPackages(base, "b".repeat(64), ["dayjs", "zod"])
+      ),
+      rebuilt: await changedOf(
+        withPackages(
+          base,
+          "a".repeat(64),
+          ["dayjs", "zod"],
+          "export const a = 1;"
+        )
+      ),
+    }).toStrictEqual({
+      same: [false, false],
+      revoked: [true, false],
+      otherApproval: [true, true],
+      rebuilt: [true, true],
     });
   });
 
-  it("tells apart exactly what a key holding the path lists themselves did", async () => {
-    const keys = await keysOf();
-    const listed = Object.fromEntries(
-      await Promise.all(
-        Object.entries(builds).map(
-          async ([name, build]) => [name, await listedKeysOf(build)] as const
-        )
-      )
-    );
-    // Every module of every build, as one list in the same order for both.
-    const modules = Object.keys(builds).flatMap((name) =>
-      Object.keys(keys[name] ?? {}).map((path) => [name, path] as const)
-    );
-    const sameAs = (of: Record<string, Record<string, string>>): boolean[] =>
-      modules.flatMap(([name, path]) =>
-        modules.map(
-          ([otherName, otherPath]) =>
-            of[name]?.[path] === of[otherName]?.[otherPath]
-        )
-      );
-    expect(sameAs(keys)).toStrictEqual(sameAs(listed));
+  it("changes with whether the build has the data model a type names, and the file a reference names", async () => {
+    const looked = [
+      ["import", pageDataModel.specifier],
+      ["reference", "src/money.d.ts"],
+    ] as const;
+    // A front end that names the data model, so a build reads it.
+    const typed: Record<string, string> = {
+      ...base,
+      "src/lib/rows.ts": `import type { Doc } from "${pageDataModel.specifier}";\nexport type Row = Doc<"rows">;\n`,
+    };
+    const before = await resolved(typed, page, looked);
+    const { "src/money.d.ts": _money, ...withoutMoney } = typed;
+
+    expect({
+      dataModel:
+        (await resolved(
+          { ...typed, [pageDataModel.path]: "export type Doc<T> = T;\n" },
+          page,
+          looked
+        )) === before,
+      reference: (await resolved(withoutMoney, page, looked)) === before,
+      unrelated:
+        (await resolved(
+          { ...typed, "src/components/note.tsx": "export {};\n" },
+          page,
+          looked
+        )) === before,
+    }).toStrictEqual({ dataModel: false, reference: false, unrelated: true });
   });
 });

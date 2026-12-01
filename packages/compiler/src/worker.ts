@@ -17,6 +17,7 @@
  */
 import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { parse as parseImports } from "es-module-lexer/js";
 import { compile } from "tailwindcss";
 
 import kit from "#kit";
@@ -64,17 +65,23 @@ import {
 } from "./imports.ts";
 import type { CodeKind, ImportSite, ModuleImports } from "./imports.ts";
 import {
+  entryDigests,
+  lookupsOf,
   moduleKeys,
   moduleRecordOf,
   noIncrements,
   pageSources,
   recordText,
+  resolutionsOf,
+  resolvedAlike,
 } from "./increments.ts";
 import type {
   BuildMetrics,
   FreshRecords,
   Handed,
   IncrementalBuild,
+  Lookup,
+  Lookups,
   ModuleRecord,
 } from "./increments.ts";
 import { apiCallsOf, exportedFunctionsOf, indexReadsOf } from "./index-uses.ts";
@@ -87,6 +94,7 @@ import {
   generatedWorkflowErrors,
   isDesignLinted,
   isTypeOnlyFile,
+  pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
 import {
@@ -115,7 +123,7 @@ import type { Location } from "./refusals.ts";
 import { routeTree } from "./route-tree.ts";
 import type { RouteTree, SurfaceManifest } from "./route-tree.ts";
 import { callbackParameters, readsStandIns } from "./stand-ins.ts";
-import { directivesIn, referenceError } from "./steering.ts";
+import { directivesIn, referencedPath, referenceError } from "./steering.ts";
 import type { DirectiveSite } from "./steering.ts";
 import { parsed } from "./syntax.ts";
 import { appCodeTarget, pageTarget, typeCheckRequest } from "./type-check.ts";
@@ -245,6 +253,38 @@ const referenceErrors = (
       : [problem("imports", message, directiveAt(path, site))];
   });
 
+/** The names among `set`, once each, in order. */
+const namesIn = (set: ReadonlySet<string | undefined>): string[] =>
+  [...set].filter((name) => name !== undefined).toSorted();
+
+/**
+ * The names the compile of `path` looks up in its build (increments.ts
+ * `resolutionsOf`): each module its source names (`imports`, type-only
+ * ones too), each one the code its transform made imports (`code`, which
+ * also names the JSX runtime a `@jsxImportSource` comment picks), and the
+ * file each `/// <reference path>` among `directives` names. Once each, in
+ * order, so the same names are the same list.
+ */
+const lookedUp = (
+  path: string,
+  code: string,
+  imports: readonly ImportSite[],
+  directives: readonly DirectiveSite[]
+): Lookup[] => {
+  const [compiled] = parseImports(code);
+  const specifiers = new Set([
+    ...imports.map(({ specifier }) => specifier),
+    ...compiled.map(({ specifier }) => specifier ?? undefined),
+  ]);
+  const references = new Set(
+    directives.map(({ directive }) => referencedPath(directive, path))
+  );
+  return [
+    ...namesIn(specifiers).map((name) => ["import", name] as const),
+    ...namesIn(references).map((name) => ["reference", name] as const),
+  ];
+};
+
 /**
  * An import of a package `file` makes that its module refused
  * (`PackageImportError`), where the source first imports a value of it.
@@ -291,6 +331,7 @@ const compileFile = (
       imported: ModuleImports;
       calls: string[];
       classes: ClassSite[];
+      looked: Lookup[];
     }
   | { errors: Diagnostic[]; calls: string[] } => {
   const transformed = compileReact(path, source, { refresh });
@@ -334,6 +375,7 @@ const compileFile = (
     kit: new Set(),
     icons: new Set(),
   };
+  const looked = lookedUp(path, transformed.code, imports, directives);
   try {
     const code = rewriteImports(
       transformed.code,
@@ -345,7 +387,7 @@ const compileFile = (
     );
     const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
     if (!refresh) {
-      return { code, imported, calls, classes };
+      return { code, imported, calls, classes, looked };
     }
     imported.kit.add(kitModuleName(previewRefresh));
     return {
@@ -353,6 +395,7 @@ const compileFile = (
       imported,
       calls,
       classes,
+      looked,
     };
   } catch (error) {
     if (error instanceof PackageImportError) {
@@ -403,28 +446,21 @@ const declarationImportErrors = (
 
 /**
  * The transform of the page source `path`, as a build keeps it, or why
- * it can't be (`compileFile`), in a build whose modules are `known` and
- * whose types may name `typeFiles`.
+ * it can't be (`compileFile`), in a build that answers what it looks up
+ * as `lookups` do.
  */
 const transformSource = (
   path: string,
   source: string,
-  {
-    known,
-    typeFiles,
-    bundled,
-  }: {
-    known: ReadonlySet<string>;
-    typeFiles: ReadonlySet<string>;
-    bundled?: BundledPackages;
-  },
+  lookups: Lookups,
   flags: { unparsed: Set<string>; untyped: Set<string> },
   preview: boolean
 ): { record: ModuleRecord } | { errors: Diagnostic[]; calls: string[] } => {
+  const { known, typeFiles, bundled } = lookups;
   const result = compileFile(
     path,
     source,
-    { files: known, typeFiles, bundled },
+    { files: known, typeFiles, ...(bundled === undefined ? {} : { bundled }) },
     flags,
     preview
   );
@@ -448,6 +484,7 @@ const transformSource = (
           : extractCandidates(source),
       calls: result.calls,
       classes: result.classes,
+      resolved: resolutionsOf(path, result.looked, lookups),
     },
   };
 };
@@ -596,6 +633,44 @@ const recordOf = (handed: unknown): unknown => {
     return record;
   } catch {
     return undefined;
+  }
+};
+
+/**
+ * The record of `path`'s transform `reuse` hands under `key`, if this
+ * build may reuse it: one of a page in a build that compiles it as
+ * written (`kept`), one handed over under another key, shaped otherwise,
+ * or made in a build that answered a name it looked up otherwise (its
+ * imports resolve otherwise now), is not.
+ */
+const reusable = (
+  reuse: Handed,
+  key: string,
+  path: string,
+  lookups: Lookups,
+  /** Whether this build reuses and keeps `path`'s transform at all. */
+  kept: (path: string) => boolean
+): ModuleRecord | undefined => {
+  const record = kept(path)
+    ? moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path)
+    : undefined;
+  return record !== undefined && resolvedAlike(record, lookups)
+    ? record
+    : undefined;
+};
+
+/**
+ * Hands `record`, made now under `key`, back for core to keep, when this
+ * build keeps its file's transform at all (`kept`).
+ */
+const keepFresh = (
+  fresh: FreshRecords,
+  key: string,
+  record: ModuleRecord,
+  kept: (path: string) => boolean
+): void => {
+  if (kept(record.path)) {
+    fresh.modules[key] = { path: record.path, text: recordText(record) };
   }
 };
 
@@ -779,11 +854,19 @@ export const buildPagesIncrementally = async (
   }
   // The pages as the generator left them (`RouteTree.routes`): what the
   // tree routes is what compiles. Each is kept under the key of the file
-  // as written (`moduleKeys`): the generator's correction is a function of
-  // the file's path and source, so the file pins down what compiles, as
-  // core works the keys out (`pageIncrementKeys`).
+  // as written (`moduleKeys`): once the generator builds the tree, what it
+  // makes of a page (its route id, `createLazyFileRoute` for a lazy one,
+  // the router's import it adds) is a function of the page's path and
+  // source alone, so the file pins down what compiles, as core works the
+  // keys out (`pageIncrementKeys`). When it refuses the tree, over any
+  // page, it rewrites none (`routes` is empty), and each page compiles as
+  // written: so in such a build no page is reused or kept (`asWritten`),
+  // and what a page compiles to never depends on another file.
   const tree = withFunctions(await routeTree(app), app);
   const routed = { ...app, ...tree.routes };
+  const asWritten = (path: string): boolean =>
+    tree.source === undefined && path.startsWith(pagesFolder);
+  const kept = (path: string): boolean => !asWritten(path);
   // Only pages, components and the references they import are
   // compiled, whatever else is passed: what isn't is refused above, and
   // kept out should that ever miss it. Declarations are only types.
@@ -804,10 +887,9 @@ export const buildPagesIncrementally = async (
   const unparsed = new Set<string>();
   // The files whose JSX runtime was refused, whose types are its guesses.
   const untyped = new Set<string>();
-  const keyed = await moduleKeys(
-    { sources, known: paths, typeFiles: typed },
-    preview
-  );
+  const entries = await entryDigests(approved);
+  const lookups = lookupsOf(known, typeFiles, approved, entries);
+  const keyed = await moduleKeys(sources, preview);
   const take = (record: ModuleRecord): void => {
     const name = appModuleName(record.path);
     modules[name] = record.code;
@@ -823,26 +905,23 @@ export const buildPagesIncrementally = async (
   };
   for (const [path, source, key] of keyed) {
     // A transform is reused only under the key this build works out for
-    // it: one handed over under another, or shaped otherwise, is not.
-    const kept = moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path);
-    if (kept !== undefined) {
-      take(kept);
+    // it (`reusable`), and a page's only from the generator's rewrite.
+    const reused = reusable(reuse, key, path, lookups, kept);
+    if (reused !== undefined) {
+      take(reused);
       metrics.reused += 1;
       continue;
     }
     const result = transformSource(
       path,
       routed[path] ?? source,
-      { known, typeFiles, bundled: approved },
+      lookups,
       { unparsed, untyped },
       preview
     );
     if ("record" in result) {
       take(result.record);
-      fresh.modules[key] = {
-        path: result.record.path,
-        text: recordText(result.record),
-      };
+      keepFresh(fresh, key, result.record, kept);
       metrics.compiled += 1;
     } else {
       errors.push(...result.errors);
@@ -860,7 +939,12 @@ export const buildPagesIncrementally = async (
     const compiledTree = transformSource(
       routeTreePath,
       tree.source,
-      { known: new Set([...known, routeTreePath]), typeFiles },
+      lookupsOf(
+        new Set([...known, routeTreePath]),
+        typeFiles,
+        approved,
+        entries
+      ),
       { unparsed, untyped },
       preview
     );
