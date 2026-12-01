@@ -42,7 +42,7 @@ const endNote = (
     }
     case "cut_off": {
       return i18n._(
-        msg`The model used up its output limit before it finished. Ask it to continue.`
+        msg`The answer reached its length limit before it finished.`
       );
     }
     case "failed": {

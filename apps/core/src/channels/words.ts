@@ -176,13 +176,95 @@ const lines = {
     fr: "Le compte d’IA de votre entreprise a atteint sa limite. Contactez votre administrateur.",
     es: "La cuenta de IA de tu empresa ha llegado a su límite. Pregunta a tu administrador.",
   },
+  /**
+   * No AI provider connected or no model chosen, or Grasp's AI not set up
+   * here: only an admin can change that.
+   */
+  noAi: {
+    en: "AI isn't set up for your company yet. Ask your admin.",
+    nl: "AI is nog niet ingesteld voor je bedrijf. Vraag het aan je beheerder.",
+    de: "KI ist für Ihr Unternehmen noch nicht eingerichtet. Wenden Sie sich an Ihren Admin.",
+    fr: "L’IA n’est pas encore configurée pour votre entreprise. Contactez votre administrateur.",
+    es: "La IA todavía no está configurada en tu empresa. Pregunta a tu administrador.",
+  },
+  /** This month's AI from Grasp is used up: back next month, or the company's own provider. */
+  graspLimit: {
+    en: "Your company has used this month's AI allowance from Grasp. Ask your admin.",
+    nl: "Je bedrijf heeft het AI-tegoed van Grasp voor deze maand opgebruikt. Vraag het aan je beheerder.",
+    de: "Ihr Unternehmen hat das KI-Kontingent von Grasp für diesen Monat aufgebraucht. Wenden Sie sich an Ihren Admin.",
+    fr: "Votre entreprise a utilisé tout son quota d’IA de Grasp pour ce mois-ci. Contactez votre administrateur.",
+    es: "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Pregunta a tu administrador.",
+  },
+  /** The company's AI provider refuses its key. */
+  keyRefused: {
+    en: "Your company's AI provider is refusing its key. Ask your admin.",
+    nl: "De AI-aanbieder van je bedrijf weigert de sleutel. Vraag het aan je beheerder.",
+    de: "Der KI-Anbieter Ihres Unternehmens lehnt den Schlüssel ab. Wenden Sie sich an Ihren Admin.",
+    fr: "Le fournisseur d’IA de votre entreprise refuse sa clé. Contactez votre administrateur.",
+    es: "El proveedor de IA de tu empresa rechaza su clave. Pregunta a tu administrador.",
+  },
+  /** The model he answers with is no longer one the company allows. */
+  modelNotAllowed: {
+    en: "The AI model I use isn't allowed for your company. Ask your admin.",
+    nl: "Het AI-model dat ik gebruik, is niet toegestaan voor je bedrijf. Vraag het aan je beheerder.",
+    de: "Das KI-Modell, das ich verwende, ist für Ihr Unternehmen nicht zugelassen. Wenden Sie sich an Ihren Admin.",
+    fr: "Le modèle d’IA que j’utilise n’est pas autorisé pour votre entreprise. Contactez votre administrateur.",
+    es: "El modelo de IA que uso no está permitido en tu empresa. Pregunta a tu administrador.",
+  },
+  /** The AI provider isn't answering: usually an outage on its side. */
+  aiDown: {
+    en: "The AI model isn't responding right now. Try again later.",
+    nl: "Het AI-model reageert nu niet. Probeer het later opnieuw.",
+    de: "Das KI-Modell antwortet gerade nicht. Versuchen Sie es später noch einmal.",
+    fr: "Le modèle d’IA ne répond pas pour le moment. Réessayez plus tard.",
+    es: "El modelo de IA no responde ahora mismo. Vuelve a intentarlo más tarde.",
+  },
+  /** The AI provider sent nothing for too long. */
+  aiSlow: {
+    en: "The AI model took too long to answer. Try again.",
+    nl: "Het AI-model deed er te lang over om te antwoorden. Probeer het opnieuw.",
+    de: "Das KI-Modell hat zu lange für eine Antwort gebraucht. Versuchen Sie es noch einmal.",
+    fr: "Le modèle d’IA a mis trop de temps à répondre. Réessayez.",
+    es: "El modelo de IA ha tardado demasiado en responder. Vuelve a intentarlo.",
+  },
+  /** The model declined to answer: the same question gets the same. */
+  declined: {
+    en: "The AI model declined to answer this. Try asking in a different way.",
+    nl: "Het AI-model wilde hier geen antwoord op geven. Probeer het op een andere manier te vragen.",
+    de: "Das KI-Modell hat es abgelehnt, darauf zu antworten. Versuchen Sie, anders zu fragen.",
+    fr: "Le modèle d’IA a refusé de répondre à cela. Essayez de formuler votre demande autrement.",
+    es: "El modelo de IA se ha negado a responder a esto. Prueba a preguntarlo de otra forma.",
+  },
+  /**
+   * The conversation is past what the model or Grasp keeps of one: it goes
+   * on once deleted (Settings › Security, the person's conversations in
+   * chat apps).
+   */
+  chatFull: {
+    en: "Our conversation has become too long for me to continue. You can delete our conversations in Grasp under Settings › Security, and I'll start afresh.",
+    nl: "Ons gesprek is te lang geworden om verder te gaan. Je kunt onze gesprekken in Grasp verwijderen onder Instellingen › Beveiliging, dan begin ik opnieuw.",
+    de: "Unser Gespräch ist zu lang geworden, um weiterzumachen. Sie können unsere Gespräche in Grasp unter Einstellungen › Sicherheit löschen, dann fange ich neu an.",
+    fr: "Notre conversation est devenue trop longue pour que je continue. Vous pouvez supprimer nos conversations dans Grasp, sous Paramètres › Sécurité, et je repartirai de zéro.",
+    es: "Nuestra conversación se ha hecho demasiado larga para seguir. Puedes borrar nuestras conversaciones en Grasp, en Ajustes › Seguridad, y empezaré de nuevo.",
+  },
+  /**
+   * The turn read something its person can no longer read: asked again,
+   * it goes on without it.
+   */
+  accessStopped: {
+    en: "I stopped because this used something you no longer have access to. Ask me again, and I'll leave it out.",
+    nl: "Ik ben gestopt, omdat dit iets gebruikte waar je geen toegang meer toe hebt. Vraag het me opnieuw, dan laat ik het weg.",
+    de: "Ich habe aufgehört, weil dabei etwas verwendet wurde, auf das Sie keinen Zugriff mehr haben. Fragen Sie mich noch einmal, dann lasse ich es weg.",
+    fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
+    es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
+  },
   /** Any other turn that failed. */
   failed: {
-    en: "Something went wrong, and I couldn't answer. Try again in a moment.",
-    nl: "Er ging iets mis en ik kon niet antwoorden. Probeer het zo opnieuw.",
-    de: "Etwas ist schiefgegangen, und ich konnte nicht antworten. Versuchen Sie es gleich noch einmal.",
-    fr: "Un problème est survenu et je n’ai pas pu répondre. Réessayez dans un instant.",
-    es: "Algo ha fallado y no he podido responder. Vuelve a intentarlo en un momento.",
+    en: "I couldn't answer just now. Try again in a moment.",
+    nl: "Ik kon nu niet antwoorden. Probeer het zo opnieuw.",
+    de: "Ich konnte gerade nicht antworten. Versuchen Sie es gleich noch einmal.",
+    fr: "Je n’ai pas pu répondre pour le moment. Réessayez dans un instant.",
+    es: "No he podido responder ahora mismo. Vuelve a intentarlo en un momento.",
   },
   /**
    * A message with a file or a picture: what it says, if anything, is
@@ -582,11 +664,11 @@ const lines = {
   },
   /** Undo couldn't be done now: the notice stays, to press again. */
   undoFailed: {
-    en: "Something went wrong, and I couldn't undo it. Press Undo again in a moment.",
-    nl: "Er ging iets mis en ik kon het niet ongedaan maken. Druk zo nog eens op Ongedaan maken.",
-    de: "Etwas ist schiefgegangen, und ich konnte es nicht rückgängig machen. Klicken Sie gleich noch einmal auf Rückgängig machen.",
-    fr: "Un problème est survenu et je n’ai pas pu l’annuler. Appuyez de nouveau sur Annuler dans un instant.",
-    es: "Algo ha fallado y no he podido deshacerlo. Vuelve a pulsar Deshacer en un momento.",
+    en: "I couldn't undo it just now. Press Undo again in a moment.",
+    nl: "Ik kon het nu niet ongedaan maken. Druk zo nog eens op Ongedaan maken.",
+    de: "Ich konnte es gerade nicht rückgängig machen. Klicken Sie gleich noch einmal auf Rückgängig machen.",
+    fr: "Je n’ai pas pu l’annuler pour le moment. Appuyez de nouveau sur Annuler dans un instant.",
+    es: "No he podido deshacerlo ahora mismo. Vuelve a pulsar Deshacer en un momento.",
   },
 
   // A workflow he offers to start: a card with its values and a Start

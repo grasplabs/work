@@ -40,6 +40,7 @@
     "./admin/present": "./src/admin/present.ts",
     "./admin/trail": "./src/admin/trail.ts",
     "./agent": "./src/agent.ts",
+    "./agent-limits": "./src/agent-limits.ts",
     "./agents": "./src/agents.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-status-report": "./src/ai-status-report.ts",

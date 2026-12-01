@@ -252,7 +252,7 @@ describe("a workflow's bindings in the inbox", () => {
     const arrived = {
       disabled: button("Approve summary")?.disabled,
       pause: document.body.textContent.includes(
-        "Its answers can be used in a moment"
+        "You can answer this in a moment"
       ),
     };
     await act(async () => {

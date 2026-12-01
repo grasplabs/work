@@ -55,7 +55,7 @@ const fakeInstructions = (lostOnce = false) => {
       const before = changes.get(saved.change);
       if (before === undefined && saved.after !== versions.length) {
         throw new Error(
-          "Someone saved this instruction file since you opened it."
+          "Someone else saved these instructions since you opened them."
         );
       }
       const version = before ?? versions.push(saved.text);

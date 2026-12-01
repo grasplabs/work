@@ -723,7 +723,7 @@ describe("files attached to a question", slow, () => {
       readElsewhere: [
         readElsewhere?.isError,
         readElsewhere?.text.includes("agent.file_not_found") === true ||
-          readElsewhere?.text.includes("no such file") === true,
+          readElsewhere?.text.includes("no longer attached") === true,
         readElsewhere?.text.includes("Ship it") === true,
       ],
       before,

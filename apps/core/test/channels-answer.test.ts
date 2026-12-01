@@ -204,7 +204,7 @@ describe("a turn that can't answer", setUpTime, () => {
 
     const { lines } = await reached(teams.conversation);
     expect(lines).toStrictEqual([
-      "Er ging iets mis en ik kon niet antwoorden. Probeer het zo opnieuw.",
+      "Het AI-model reageert nu niet. Probeer het later opnieuw.",
     ]);
   });
 
@@ -222,9 +222,7 @@ describe("a turn that can't answer", setUpTime, () => {
       lines: lines.filter((line) => line !== undefined),
       partial: JSON.stringify(activities).includes("Let me look"),
     }).toStrictEqual({
-      lines: [
-        "Something went wrong, and I couldn't answer. Try again in a moment.",
-      ],
+      lines: [say("aiDown", "en")],
       partial: false,
     });
   });
@@ -259,6 +257,20 @@ describe("a turn that can't answer", setUpTime, () => {
     const { lines } = await reached(teams.conversation);
     expect(lines.filter((line) => line !== undefined)).toStrictEqual([
       say("accountLimit", "en"),
+    ]);
+  });
+
+  it("ends in the line that the company's AI provider refuses its key, never that something went wrong, when the provider refuses the key", async () => {
+    const { teams } = await member(idp, {
+      status: 401,
+      errorType: "authentication_error",
+    });
+
+    await post(messageFrom(teams, { text: "What's on tomorrow?" }));
+
+    const { lines } = await reached(teams.conversation);
+    expect(lines.filter((line) => line !== undefined)).toStrictEqual([
+      say("keyRefused", "en"),
     ]);
   });
 
@@ -672,7 +684,8 @@ describe("a member's answer Teams throttles", setUpTime, () => {
   });
 
   it("posts Stephen's line for a turn that failed after saying something, though another answered before Teams took it", async () => {
-    const failed = say("failed", "en");
+    // A provider failing with a 500 is down: its own line.
+    const failed = say("aiDown", "en");
     const second = `Second answer ${unique()}.`;
     const person = await member(
       idp,

@@ -1,6 +1,5 @@
 import type { App } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import { failureText } from "@grasp-os/shared/errors";
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   Alert,
@@ -13,6 +12,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";

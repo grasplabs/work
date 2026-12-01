@@ -54,11 +54,11 @@ const problemWords: Record<Problem, MessageDescriptor> = {
   missing: msg`No microphone was found.`,
   unavailable: msg`Dictation isn't set up here yet.`,
   limited: msg`You've dictated as much as you can today.`,
-  failed: msg`Dictation stopped. What was heard is kept.`,
-  lost: msg`Dictation stopped: the microphone was lost. What was heard is kept.`,
-  hidden: msg`Dictation stopped as you left this tab. What was heard is kept.`,
-  away: msg`Dictation stopped as its box went out of sight. What was heard is kept.`,
-  page: msg`Dictation stopped as you went to another page. What was heard is kept.`,
+  failed: msg`Dictation stopped. What you said is kept.`,
+  lost: msg`Dictation stopped because the microphone was disconnected. What you said is kept.`,
+  hidden: msg`Dictation stopped because you left this tab. What you said is kept.`,
+  away: msg`Dictation stopped because the message box went off screen. What you said is kept.`,
+  page: msg`Dictation stopped because you went to another page. What you said is kept.`,
 };
 
 /**

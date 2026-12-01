@@ -49,10 +49,9 @@ export const instructionsTooLong = (text: string): boolean =>
 
 /** Why an instruction file wasn't saved. */
 export const instructionFileErrors = defineErrorFamily({
-  "instructions.too_large":
-    "This instruction file is over its size limit. Shorten it: every chat it applies to starts with it.",
+  "instructions.too_large": "These instructions are too long. Shorten them.",
   "instructions.changed":
-    "Someone saved this instruction file since you opened it. Open it again to see their version, then make your change.",
+    "Someone else saved these instructions since you opened them. Reload the page to see their version, then make your change.",
 });
 
 /**

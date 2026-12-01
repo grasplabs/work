@@ -1,12 +1,11 @@
-#
 msgid ""
 msgstr ""
 "POT-Creation-Date: 2026-10-01 20:47+0200\n"
-"Language: es\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
+"Language: es\n"
 
 #. A statement, quoted. Use the quotation marks of your language.
 #: src/brain/brain.ts
@@ -2022,6 +2021,10 @@ msgstr "Una clave en un encabezado"
 msgid "A link that goes out later shows here, to send."
 msgstr "Un enlace que salga más tarde aparecerá aquí, para enviarlo."
 
+#: src/error-words.ts
+msgid "A message can carry up to {filesPerMessage} files, and a chat up to {filesPerChat}. Start a new chat to attach more."
+msgstr "Un mensaje puede llevar hasta {filesPerMessage} archivos, y un chat hasta {filesPerChat}. Empieza un chat nuevo para adjuntar más."
+
 #: src/interview/transcript-looks.tsx
 msgid "A message of mine, removed."
 msgstr "Un mensaje mío, eliminado."
@@ -2822,6 +2825,10 @@ msgstr "IA"
 msgid "AI and spend"
 msgstr "IA y gasto"
 
+#: src/error-words.ts
+msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
+msgstr "La IA todavía no está configurada en tu empresa. Un administrador puede configurarla en Ajustes › IA y gasto."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "AI spend"
 msgstr "Gasto en IA"
@@ -3140,6 +3147,10 @@ msgstr "ana@example.com, tomas@example.com"
 #: src/onboarding/company-step.tsx
 msgid "Another {signIn} account"
 msgstr "Otra cuenta de {signIn}"
+
+#: src/error-words.ts
+msgid "Another agent already has that name."
+msgstr "Otro agente ya tiene ese nombre."
 
 #: src/agents/new-agent.tsx
 msgid "Another agent has this name"
@@ -4408,6 +4419,10 @@ msgstr "Cambiar lo suyo"
 msgid "Change what {alias} starts"
 msgstr "Cambiar lo que inicia {alias}"
 
+#: src/error-words.ts
+msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
+msgstr "Cambia quién puede usar el primer agente de la empresa, y qué puede hacer, en su propia página, en Acceso."
+
 #: src/apps/app-data.tsx
 #: src/inbox/items.ts
 msgid "Changed"
@@ -4675,12 +4690,12 @@ msgid "Check now"
 msgstr "Comprobar ahora"
 
 #: src/chat/thread.tsx
-msgid "Check or replace it in Settings › AI providers"
-msgstr "Revísala o sustitúyela en Ajustes › Proveedores de IA"
+msgid "Check or replace it in Settings › AI and spend"
+msgstr "Revísala o sustitúyela en Ajustes › IA y gasto"
 
 #: src/frame/ai-key-banner.tsx
-msgid "Check or replace it in Settings › AI providers."
-msgstr "Revísala o sustitúyela en Ajustes › Proveedores de IA."
+msgid "Check or replace it in Settings › AI and spend."
+msgstr "Revísala o sustitúyela en Ajustes › IA y gasto."
 
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
@@ -6308,24 +6323,24 @@ msgid "Dictation isn't set up here yet."
 msgstr "El dictado aún no está configurado aquí."
 
 #: src/chat/dictation.ts
-msgid "Dictation stopped as its box went out of sight. What was heard is kept."
-msgstr "El dictado se detuvo porque su cuadro dejó de verse. Lo que se oyó se conserva."
+msgid "Dictation stopped because the message box went off screen. What you said is kept."
+msgstr "El dictado se ha detenido porque el cuadro de mensaje ha dejado de verse. Lo que has dicho se conserva."
 
 #: src/chat/dictation.ts
-msgid "Dictation stopped as you left this tab. What was heard is kept."
-msgstr "El dictado se detuvo porque saliste de esta pestaña. Lo que se oyó se conserva."
+msgid "Dictation stopped because the microphone was disconnected. What you said is kept."
+msgstr "El dictado se ha detenido porque el micrófono se ha desconectado. Lo que has dicho se conserva."
 
 #: src/chat/dictation.ts
-msgid "Dictation stopped as you went to another page. What was heard is kept."
-msgstr "El dictado se detuvo porque fuiste a otra página. Lo que se oyó se conserva."
+msgid "Dictation stopped because you left this tab. What you said is kept."
+msgstr "El dictado se ha detenido porque has salido de esta pestaña. Lo que has dicho se conserva."
 
 #: src/chat/dictation.ts
-msgid "Dictation stopped: the microphone was lost. What was heard is kept."
-msgstr "El dictado se ha detenido: se perdió el micrófono. Lo que se oyó se conserva."
+msgid "Dictation stopped because you went to another page. What you said is kept."
+msgstr "El dictado se ha detenido porque has ido a otra página. Lo que has dicho se conserva."
 
 #: src/chat/dictation.ts
-msgid "Dictation stopped. What was heard is kept."
-msgstr "El dictado se ha detenido. Lo que se oyó se conserva."
+msgid "Dictation stopped. What you said is kept."
+msgstr "El dictado se ha detenido. Lo que has dicho se conserva."
 
 #: src/frame/sign-in/sign-in.tsx
 msgid "Did not open"
@@ -8301,6 +8316,10 @@ msgstr "Dale un nombre."
 msgid "Give people a correct answer quickly, so they don't have to search or ask around."
 msgstr "Da a las personas una respuesta correcta y rápida, para que no tengan que buscar ni preguntar a otros."
 
+#: src/error-words.ts
+msgid "Give the chat a name of 1 to 200 characters."
+msgstr "Ponle al chat un nombre de 1 a 200 caracteres."
+
 #: src/settings/team-members-dialog.tsx
 msgid "Give the team a name."
 msgstr "Ponle un nombre al equipo."
@@ -8444,6 +8463,10 @@ msgid "Grasp can’t read the directory with the connection it has. Connect it a
 msgstr "Grasp no puede leer el directorio con la conexión que tiene. Vuelve a conectarlo iniciando sesión con una cuenta que administre tu directorio."
 
 #: src/error-words.ts
+msgid "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file."
+msgstr "Grasp no puede leer este tipo de archivo. Añade un archivo PDF, Word (.docx), Excel (.xlsx), Markdown, de texto, CSV o JSON."
+
+#: src/error-words.ts
 msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
 msgstr "Grasp todavía no puede ejecutar las pruebas de esta aplicación, así que no se publicó. Contacta con el soporte de Grasp."
 
@@ -8460,25 +8483,33 @@ msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp comprueba qué hace falta para conectarla. La encuentras en Solicitadas."
 
-#: src/chat/failure.ts
-msgid "Grasp could not be reached. Try again."
-msgstr "No se pudo contactar con Grasp. Vuelve a intentarlo."
-
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp no pudo comprobar ahora si estos paquetes de código contienen código dañino. Vuelve a intentarlo en un minuto."
+
+#: src/error-words.ts
+msgid "Grasp couldn't check this chat just now. Try again in a moment."
+msgstr "Grasp no ha podido comprobar este chat ahora mismo. Vuelve a intentarlo en un momento."
 
 #: src/pages/frame-failure.tsx
 msgid "Grasp couldn't check this page. Try again."
 msgstr "Grasp no pudo comprobar esta página. Vuelve a intentarlo."
 
+#: src/error-words.ts
+msgid "Grasp couldn't check your access just now, so the answer stopped."
+msgstr "Grasp no ha podido comprobar tu acceso ahora mismo, así que la respuesta se detuvo."
+
 #: src/frame/setting-up.tsx
 msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp no pudo terminar de prepararlo esta vez."
 
-#: src/chat/failure.ts
-msgid "Grasp couldn't put this question to the model. Try again."
-msgstr "Grasp no pudo hacerle esta pregunta al modelo. Vuelve a intentarlo."
+#: src/error-words.ts
+msgid "Grasp couldn't get an answer from the AI model. Try again."
+msgstr "Grasp no ha podido obtener una respuesta del modelo de IA. Vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Grasp couldn't reach this chat for a while, so the answer stopped."
+msgstr "Grasp no ha podido acceder a este chat durante un rato, así que la respuesta se detuvo."
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
@@ -8487,6 +8518,10 @@ msgstr "Grasp no pudo quitar su propio acceso en estas aplicaciones. Hasta que a
 #: src/settings/chat-accounts.tsx
 msgid "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
 msgstr "Grasp elimina lo que guarda de cada conversación que tuviste con Stephen en una aplicación de chat, y lo que tu Brain guardó de ellas. La próxima vez que escribas, empezará de cero. Los mensajes se quedan en la propia aplicación de chat. No se puede deshacer."
+
+#: src/error-words.ts
+msgid "Grasp doesn't have access to do this, so nothing was done."
+msgstr "Grasp no tiene acceso para hacer esto, así que no se ha hecho nada."
 
 #: src/inbox/outcome-details.tsx
 msgid "Grasp doesn't know where this came from, so it can't be resolved here."
@@ -8507,6 +8542,10 @@ msgstr "Grasp está construyendo"
 #: src/frame/setting-up.tsx
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp lo está construyendo. Tarda uno o dos minutos."
+
+#: src/error-words.ts
+msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
+msgstr "Grasp todavía está respondiendo en este chat. Espera a que termine o detenlo."
 
 #: src/onboarding/team-step.tsx
 msgid "Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later."
@@ -8684,6 +8723,10 @@ msgstr "Grasp deja de usarlo y se borra su clave. Justo después puedes elegir o
 msgid "Grasp tries again every quarter of an hour. If it keeps failing, ask Grasp’s support to help."
 msgstr "Grasp lo vuelve a intentar cada cuarto de hora. Si sigue fallando, pide ayuda al soporte de Grasp."
 
+#: src/error-words.ts
+msgid "Grasp was updated after this was asked, so it can't be done. Ask for it again."
+msgstr "Grasp se actualizó después de que se pidiera esto, así que no se puede hacer. Vuelve a pedirlo."
+
 #: src/route-error-reason.ts
 msgid "Grasp was updated while this page was open. Try again to load the new version."
 msgstr "Grasp se actualizó mientras esta página estaba abierta. Vuelve a intentarlo para cargar la nueva versión."
@@ -8699,6 +8742,10 @@ msgstr "Grasp, en el chat de {name}"
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys."
 msgstr "La IA de Grasp ya no está disponible aquí: la IA está desactivada hasta que cambies a tus propias claves."
+
+#: src/error-words.ts
+msgid "Grasp's AI isn't set up here yet. An admin can connect your company's own AI provider in Settings › AI and spend."
+msgstr "La IA de Grasp todavía no está configurada aquí. Un administrador puede conectar el proveedor de IA propio de tu empresa en Ajustes › IA y gasto."
 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI or your own keys"
@@ -9797,10 +9844,6 @@ msgstr "La cuenta se ha quedado sin crédito."
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
 msgstr "Su respuesta se perdió: nadie sabe si tuvo efecto."
-
-#: src/answer-pause.tsx
-msgid "Its answers can be used in a moment, so a press meant for the one before doesn't answer it."
-msgstr "Sus respuestas se podrán usar en un momento, para que una pulsación pensada para el anterior no lo responda."
 
 #: src/projects/project-view.tsx
 msgid "Its apps and workflows aren’t deleted, and nothing in it is shared with the project, so nobody loses access."
@@ -11101,10 +11144,6 @@ msgstr "Modelo: {name}. Cambiar de modelo"
 msgid "Models"
 msgstr "Modelos"
 
-#: src/chat/failure.ts
-msgid "Models aren't set up yet. Ask your admin to connect an AI provider in Settings › AI providers."
-msgstr "Aún no hay modelos configurados. Pide a tu administrador que conecte un proveedor de IA en Ajustes › Proveedores de IA."
-
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Moderate"
@@ -11674,10 +11713,6 @@ msgstr "Aún no se ha pedido a ningún administrador que le permita iniciar este
 #: src/agents/agents-overview.tsx
 msgid "No agents yet"
 msgstr "Aún no hay agentes"
-
-#: src/chat/failure.ts
-msgid "No AI provider is connected yet. Ask your admin to connect one."
-msgstr "Aún no hay ningún proveedor de IA conectado. Pide a tu administrador que conecte uno."
 
 #: src/agents/agent-overview.tsx
 msgid "No AI provider is connected."
@@ -16060,6 +16095,10 @@ msgstr "Buscando {query} en el cerebro"
 msgid "Searching the docs for {query}"
 msgstr "Buscando {query} en la documentación"
 
+#: src/error-words.ts
+msgid "Searching your chats isn't available right now. Your chats are all still here."
+msgstr "Buscar en tus chats no está disponible ahora mismo. Todos tus chats siguen aquí."
+
 #: src/connections/http-connections.tsx
 msgid "Secret"
 msgstr "Secreto"
@@ -16961,6 +17000,10 @@ msgstr "Otra persona ha publicado otra versión de este flujo de trabajo. Tus di
 msgid "Someone else published at the same time. Reload the page, then publish again."
 msgstr "Otra persona publicó al mismo tiempo. Vuelve a cargar la página y luego publica de nuevo."
 
+#: src/error-words.ts
+msgid "Someone else saved these instructions since you opened them. Reload the page to see their version, then make your change."
+msgstr "Otra persona guardó estas instrucciones después de que las abrieras. Vuelve a cargar la página para ver su versión y luego haz tu cambio."
+
 #: src/pages/frame-failure.tsx
 msgid "Someone else signed in"
 msgstr "Otra persona ha iniciado sesión"
@@ -17338,7 +17381,7 @@ msgstr "No se ha podido contactar con Stephen. Vuelve a intentarlo."
 msgid "Stephen is busy. Try again in a minute."
 msgstr "Stephen está ocupado. Vuelve a intentarlo en un minuto."
 
-#: src/settings/chat-accounts.tsx
+#: src/error-words.ts
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
 msgstr "Stephen todavía está respondiendo en una de tus conversaciones. Vuelve a intentarlo en un momento."
 
@@ -18080,6 +18123,10 @@ msgstr "La dirección de su servidor MCP, tal como la da su proveedor."
 msgid "The admin who connects it types its key, which goes in this header."
 msgstr "El administrador que la conecta escribe su clave, que va en este encabezado."
 
+#: src/error-words.ts
+msgid "The agent already has another document with that name. Remove it first, or rename the file."
+msgstr "El agente ya tiene otro documento con ese nombre. Quítalo primero o cambia el nombre del archivo."
+
 #: src/chat/package-requests.tsx
 msgid "The agent asks for npm packages for {subject}"
 msgstr "El agente pide paquetes de npm para {subject}"
@@ -18088,9 +18135,50 @@ msgstr "El agente pide paquetes de npm para {subject}"
 msgid "The agent looked something up"
 msgstr "El agente consultó algo"
 
+#: src/error-words.ts
+msgid "The agent's name, job or picture can't be used. Check them and try again."
+msgstr "El nombre, la tarea o la imagen del agente no se pueden usar. Revísalos y vuelve a intentarlo."
+
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "Los agentes de los miembros de {team} dejan de usar {name}. Sus versiones quedan como historial, y una nueva solicitud aprobada con su nombre para el equipo la recupera."
+
+#: src/error-words.ts
+msgid "The AI model couldn't take this request. If it keeps happening, contact Grasp support."
+msgstr "El modelo de IA no ha podido aceptar esta solicitud. Si sigue pasando, contacta con el soporte de Grasp."
+
+#: src/error-words.ts
+msgid "The AI model declined to answer this. Try asking in a different way."
+msgstr "El modelo de IA se ha negado a responder a esto. Prueba a preguntarlo de otra forma."
+
+#: src/error-words.ts
+msgid "The AI model gave an answer Grasp couldn't use. Try again."
+msgstr "El modelo de IA dio una respuesta que Grasp no pudo usar. Vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
+msgstr "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo dentro de unos minutos, o pide a un administrador que revise el límite de gasto si sigue pasando."
+
+#: src/error-words.ts
+msgid "The AI model isn't responding, probably because of an outage. Try again later."
+msgstr "El modelo de IA no responde, probablemente por una caída en su servicio. Vuelve a intentarlo más tarde."
+
+#: src/error-words.ts
+msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
+msgstr "El modelo de IA rechazó esta solicitud. Cambia lo que se pide, o avisa a un administrador si sigue pasando."
+
+#: src/error-words.ts
+msgid "The AI model took too long to answer. Try again."
+msgstr "El modelo de IA tardó demasiado en responder. Vuelve a intentarlo."
+
+#: src/chat/chat-markdown.ts
+#: src/chat/thread.tsx
+msgid "The answer reached its length limit before it finished."
+msgstr "La respuesta llegó a su longitud máxima antes de terminar."
+
+#: src/chat/thread.tsx
+msgid "The answer reached its length limit before it finished. To leave more room for the answer, choose a lower level under “How hard it thinks”."
+msgstr "La respuesta llegó a su longitud máxima antes de terminar. Para dejar más espacio a la respuesta, elige un nivel más bajo en «Cuánto piensa»."
 
 #: src/chat/cut-off.tsx
 #: src/chat/failure.ts
@@ -18113,6 +18201,10 @@ msgstr "La aplicación no puede usar esto hasta que un administrador lo conecte.
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "La aplicación cambió desde que se abrió esta vista previa. Vuelve a cargar la página."
 
+#: src/chat/approvals.tsx
+msgid "The App changes waiting for you can't be shown right now."
+msgstr "Los cambios de aplicaciones que te esperan no se pueden mostrar ahora mismo."
+
 #: src/onboarding/sources-step.tsx
 msgid "The app didn't connect"
 msgstr "La app no se ha conectado"
@@ -18128,6 +18220,10 @@ msgstr "La aplicación no tiene permiso para leer las estadísticas de la plataf
 #: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "La aplicación tiene demasiados conectores para comprobarlos todos en esta página, así que esta vinculación no se comprobó. Su siguiente solicitud se comprueba como siempre."
+
+#: src/error-words.ts
+msgid "The App ran into a problem with this change, so it may not have been made. Check the App."
+msgstr "La aplicación tuvo un problema con este cambio, así que puede que no se haya hecho. Revisa la aplicación."
 
 #: src/apps/app-workflows.tsx
 msgid "The App starts no workflow of its own."
@@ -18259,6 +18355,10 @@ msgid "The chat couldn't be archived. Try again."
 msgstr "No se pudo archivar el chat. Inténtalo de nuevo."
 
 #: src/chat/chat-more.tsx
+msgid "The chat couldn't be exported. Try again."
+msgstr "No se pudo exportar el chat. Vuelve a intentarlo."
+
+#: src/chat/chat-more.tsx
 #: src/chat/sidebar-chats.tsx
 msgid "The chat couldn't be renamed. Try again."
 msgstr "No se pudo cambiar el nombre del chat. Inténtalo de nuevo."
@@ -18290,6 +18390,10 @@ msgstr "Los administradores de la empresa pueden adoptar a {name}"
 #: src/agents/agent-templates.ts
 msgid "The company's documents and knowledge."
 msgstr "Los documentos y el conocimiento de la empresa."
+
+#: src/error-words.ts
+msgid "The company's first agent can't be deleted."
+msgstr "El primer agente de la empresa no se puede eliminar."
 
 #: src/brain/skills-page.tsx
 msgid "The company's skills"
@@ -18397,6 +18501,10 @@ msgstr "La lista del directorio no respondió como una lista, así que nadie fue
 msgid "The document someone shares or names."
 msgstr "El documento que alguien comparte o nombra."
 
+#: src/error-words.ts
+msgid "The document's text couldn't be read just now. Add it again in a moment."
+msgstr "No se ha podido leer el texto del documento ahora mismo. Vuelve a añadirlo en un momento."
+
 #: src/agents/agent-documents.tsx
 msgid "The documents couldn't be loaded. Reload the page."
 msgstr "No se pudieron cargar los documentos. Recarga la página."
@@ -18418,7 +18526,6 @@ msgid "The example data doesn't fit the change"
 msgstr "Los datos de ejemplo no encajan con el cambio"
 
 #: src/brain/note-actions.tsx
-#: src/chat/chat-more.tsx
 #: src/export/export-menu.tsx
 msgid "The export didn't work. Try again."
 msgstr "La exportación no ha funcionado. Inténtalo de nuevo."
@@ -18426,6 +18533,10 @@ msgstr "La exportación no ha funcionado. Inténtalo de nuevo."
 #: src/onboarding/setup-steps.tsx
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "Lo más rápido es usar nuestro sistema integrado, que ya está listo. Si tu empresa prefiere su propio proveedor, puedes introducir aquí tu clave API."
+
+#: src/error-words.ts
+msgid "The file's text couldn't be read just now. Attach it again in a moment."
+msgstr "No se ha podido leer el texto del archivo ahora mismo. Vuelve a adjuntarlo en un momento."
 
 #: src/connections/add-connector.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -18497,6 +18608,10 @@ msgstr "La clave que acepta su servidor. Grasp la guarda sellada y no vuelve a m
 msgid "The language Grasp speaks to you"
 msgstr "El idioma en que Grasp te habla"
 
+#: src/error-words.ts
+msgid "The last answer in this chat wasn't cut off, so there's nothing to continue."
+msgstr "La última respuesta de este chat no se cortó, así que no hay nada que continuar."
+
 #: src/agents/agent-templates.ts
 msgid "The last mail with each lead."
 msgstr "El último correo con cada lead."
@@ -18537,30 +18652,9 @@ msgstr "El micrófono no está disponible aquí. Escribe tu respuesta."
 msgid "The migration {name} rewrites every record of {table} once your team has this version."
 msgstr "La migración {name} reescribe cada registro de {table} en cuanto tu equipo tenga esta versión."
 
-#: src/chat/failure.ts
-msgid "The model couldn't answer. Try again."
-msgstr "El modelo no pudo responder. Vuelve a intentarlo."
-
-#: src/chat/failure.ts
-msgid "The model declined to answer this."
-msgstr "El modelo se negó a responder a esto."
-
 #: src/agents/setup/review-step.tsx
 msgid "The model picked in the chat"
 msgstr "El modelo elegido en el chat"
-
-#: src/chat/thread.tsx
-msgid "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
-msgstr "El modelo agotó su límite de salida antes de terminar. Pídele que continúe o elige un nivel más bajo en «Cuánto piensa»."
-
-#: src/chat/chat-markdown.ts
-#: src/chat/thread.tsx
-msgid "The model used up its output limit before it finished. Ask it to continue."
-msgstr "El modelo agotó su límite de salida antes de terminar. Pídele que continúe."
-
-#: src/chat/failure.ts
-msgid "The model's answer came back in the wrong shape. Try again."
-msgstr "La respuesta del modelo llegó con un formato incorrecto. Vuelve a intentarlo."
 
 #: src/brain/brain-atlas.ts
 msgid "The monthly budget for AI is not set yet."
@@ -18804,10 +18898,6 @@ msgstr "El flujo de trabajo se detuvo con un error propio."
 msgid "The workflows couldn't be read."
 msgstr "No se pudieron leer los flujos de trabajo."
 
-#: src/chat/approvals.tsx
-msgid "The writes to Apps waiting here can't be shown right now."
-msgstr "Los cambios en aplicaciones que esperan aquí no se pueden mostrar ahora mismo."
-
 #: src/connections/chat-reads.tsx
 msgid "Their assistant reads in all of {label} for them. Anything it changes there waits for them to confirm it."
 msgstr "Su asistente lee en todo {label} por ellos. Todo lo que cambie allí espera a que lo confirmen."
@@ -18887,6 +18977,10 @@ msgstr "Esto no son direcciones de correo: {0}."
 #: src/error-words.ts
 msgid "These code packages are too large together."
 msgstr "Estos paquetes de código son demasiado grandes en conjunto."
+
+#: src/error-words.ts
+msgid "These instructions are too long. Shorten them."
+msgstr "Estas instrucciones son demasiado largas. Acórtalas."
 
 #: src/brain/forget.tsx
 msgid "These notes rest on nothing else and go too: {named} and {more} more."
@@ -18990,8 +19084,36 @@ msgid "Thinks much longer. For hard problems."
 msgstr "Piensa mucho más. Para problemas complejos."
 
 #: src/error-words.ts
+msgid "This agent isn't shared with your company."
+msgstr "Este agente no está compartido con tu empresa."
+
+#: src/error-words.ts
+msgid "This agent no longer exists."
+msgstr "Este agente ya no existe."
+
+#: src/error-words.ts
+msgid "This agent's documents are full. Remove a document first."
+msgstr "Los documentos de este agente están llenos. Quita primero un documento."
+
+#: src/error-words.ts
+msgid "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model."
+msgstr "Este modelo de IA no puede escribir una respuesta tan larga. Pide una respuesta más corta o elige otro modelo."
+
+#: src/error-words.ts
 msgid "This AI model can't write answers as long as this App needs. Choose another model."
 msgstr "Este modelo de IA no puede escribir respuestas tan largas como necesita esta aplicación. Elige otro modelo."
+
+#: src/error-words.ts
+msgid "This AI model isn't allowed for your company. Choose another one."
+msgstr "Este modelo de IA no está permitido en tu empresa. Elige otro."
+
+#: src/error-words.ts
+msgid "This answer stopped because it used something you no longer have access to."
+msgstr "Esta respuesta se detuvo porque usaba algo a lo que ya no tienes acceso."
+
+#: src/error-words.ts
+msgid "This answer took too long, so it was stopped."
+msgstr "Esta respuesta tardaba demasiado, así que se detuvo."
 
 #: src/error-words.ts
 msgid "This App already has the most connectors it can have. Remove one to add another."
@@ -19180,13 +19302,17 @@ msgstr "Este cambio rompería flujos de trabajo que usan esta aplicación. Pide 
 msgid "This chat account is linked to someone else. They need to unlink it first."
 msgstr "Esta cuenta de chat está vinculada a otra persona. Esa persona debe desvincularla primero."
 
+#: src/error-words.ts
+msgid "This chat has become too long. Start a new chat to continue."
+msgstr "Este chat se ha hecho demasiado largo. Empieza un chat nuevo para continuar."
+
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Este chat ha leído información privada, y esto podría compartirla con otros."
 
-#: src/chat/failure.ts
-msgid "This chat is too long for the model. Start a new chat to go on."
-msgstr "Este chat es demasiado largo para el modelo. Empieza un chat nuevo para continuar."
+#: src/error-words.ts
+msgid "This chat no longer exists."
+msgstr "Este chat ya no existe."
 
 #: src/chat/held-writes.tsx
 msgid "This chat read private data: this may send it out"
@@ -19262,12 +19388,20 @@ msgid "This didn't reach Grasp. Try again."
 msgstr "Esto no llegó a Grasp. Vuelve a intentarlo."
 
 #: src/error-words.ts
+msgid "This document is no longer there. Reload the page."
+msgstr "Este documento ya no está. Vuelve a cargar la página."
+
+#: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Esto no funciona en una vista previa: no puede usar conexiones, otras aplicaciones, flujos de trabajo ni el Brain. Publica la aplicación para probarlo."
 
 #: src/error-words.ts
 msgid "This earlier version is no longer available."
 msgstr "Esta versión anterior ya no está disponible."
+
+#: src/error-words.ts
+msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
+msgstr "Este archivo no se puede adjuntar. Puedes adjuntar archivos PDF, Word (.docx), Excel (.xlsx), Markdown, de texto, CSV y JSON, e imágenes PNG, JPEG, WebP y GIF."
 
 #: src/error-words.ts
 msgid "This file hasn't finished uploading yet."
@@ -19278,8 +19412,20 @@ msgid "This file is larger than {fileMax} MB. Choose a smaller file."
 msgstr "Este archivo ocupa más de {fileMax} MB. Elige un archivo más pequeño."
 
 #: src/error-words.ts
+msgid "This file is no longer attached. Attach it again."
+msgstr "Este archivo ya no está adjunto. Vuelve a adjuntarlo."
+
+#: src/error-words.ts
 msgid "This file is still used in a record. Remove it from the record first."
 msgstr "Este archivo todavía se usa en un registro. Quítalo primero del registro."
+
+#: src/error-words.ts
+msgid "This file is too large. A document can be up to {chatFileMax} MB, with up to 1 MB of text."
+msgstr "Este archivo es demasiado grande. Un documento puede ocupar hasta {chatFileMax} MB, con hasta 1 MB de texto."
+
+#: src/error-words.ts
+msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
+msgstr "Este archivo es demasiado grande. Un archivo puede ocupar hasta {chatFileMax} MB, con hasta 1 MB de texto, y una imagen hasta {pictureMax} MB y {picturePixels} píxeles por lado."
 
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
@@ -19308,6 +19454,10 @@ msgstr "Esta entrevista siguió en otra ventana. Ahora ves esa."
 #: src/onboarding/documents-step.tsx
 msgid "This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be."
 msgstr "Es un buen momento para darme algo de contexto. Un documento de procesos, una guía de incorporación o una lista de precios me ayuda a entender vuestro día a día. Cuanto más contexto tenga, más precisas serán mis preguntas al equipo."
+
+#: src/error-words.ts
+msgid "This is no longer waiting for you: it was already answered, or it expired."
+msgstr "Esto ya no está pendiente: ya se respondió o caducó."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -19371,9 +19521,9 @@ msgstr "Este recuerdo ha cambiado o ya no puedes leerlo. Vuelve a mirarlo primer
 msgid "This memory has changed or is no longer yours to share. Look at it again first."
 msgstr "Este recuerdo ha cambiado o ya no puedes compartirlo. Vuelve a mirarlo primero."
 
-#: src/chat/failure.ts
-msgid "This model can't give an answer that long. Pick another model, or ask for less."
-msgstr "Este modelo no puede dar una respuesta tan larga. Elige otro modelo o pide menos."
+#: src/error-words.ts
+msgid "This message couldn't be sent. Reload the page and send it again."
+msgstr "No se pudo enviar este mensaje. Vuelve a cargar la página y envíalo de nuevo."
 
 #: src/agents/agents-overview.tsx
 #: src/frame/ui-words.tsx
@@ -19384,10 +19534,6 @@ msgstr "Este mes"
 #: src/settings/ai-providers.tsx
 msgid "This month: {spent} of {limit}."
 msgstr "Este mes: {spent} de {limit}."
-
-#: src/chat/failure.ts
-msgid "This month's limit for Grasp's AI is reached. Your admin can switch to your organization's own key in Settings › AI providers, or Grasp's AI is back next month."
-msgstr "Se ha alcanzado el límite de este mes para la IA de Grasp. Tu administrador puede cambiar a la clave propia de tu organización en Ajustes › Proveedores de IA, o la IA de Grasp vuelve el mes que viene."
 
 #: src/settings/ai-providers.tsx
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
@@ -19470,6 +19616,14 @@ msgstr "Esta página se detuvo"
 #: src/settings/event-source-activity.tsx
 msgid "This payload is no longer kept."
 msgstr "Este contenido ya no se conserva."
+
+#: src/error-words.ts
+msgid "This plan is no longer here, or it was already built."
+msgstr "Este plan ya no está, o ya se construyó."
+
+#: src/error-words.ts
+msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
+msgstr "Este plan necesita una conexión que todavía no está configurada. Conéctala y luego pulsa Constrúyelo."
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -19586,6 +19740,14 @@ msgstr "Esta ejecución se detuvo porque lo que esperaba no llegó a tiempo."
 #: src/error-words.ts
 msgid "This run was stopped by a Grasp update. Start the workflow again."
 msgstr "Una actualización de Grasp detuvo esta ejecución. Vuelve a iniciar el flujo de trabajo."
+
+#: src/error-words.ts
+msgid "This schedule can't be saved. Choose a time in the future, a person, and what to ask."
+msgstr "Este horario no se puede guardar. Elige un momento en el futuro, una persona y qué preguntar."
+
+#: src/error-words.ts
+msgid "This schedule no longer exists."
+msgstr "Este horario ya no existe."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
@@ -19953,6 +20115,10 @@ msgstr "Ya hay demasiadas ejecuciones de este flujo de trabajo en curso para est
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
 msgstr "Demasiados intentos. Espera un minuto y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Too much is open on this page at once. Reload the page."
+msgstr "Hay demasiadas cosas abiertas a la vez en esta página. Vuelve a cargar la página."
 
 #: src/workflows/run-page.tsx
 msgctxt "how long a workflow run took"
@@ -22251,6 +22417,10 @@ msgstr "Puedes añadirla ahora y conectarla cuando el agente esté creado."
 msgid "You can also set this up later in Settings."
 msgstr "También puedes configurarlo más tarde en Ajustes."
 
+#: src/answer-pause.tsx
+msgid "You can answer this in a moment."
+msgstr "Podrás responder a esto en un momento."
+
 #: src/agents/setup/review-step.tsx
 msgid "You can change all of this later."
 msgstr "Puedes cambiar todo esto más tarde."
@@ -22423,6 +22593,14 @@ msgid "You've dictated as much as you can today."
 msgstr "Hoy ya has dictado todo lo que puedes."
 
 #: src/error-words.ts
+msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
+msgstr "Has llegado al límite de {agentsMax} agentes. Elimina uno para crear otro."
+
+#: src/error-words.ts
+msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
+msgstr "Has llegado al límite de 500 chats. Elimina uno para empezar un chat nuevo."
+
+#: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."
 msgstr "Has alcanzado el máximo de disparadores activos. Elimina uno primero."
 
@@ -22446,25 +22624,13 @@ msgstr "Tus administradores están configurando Grasp. Esta página te lo abre e
 msgid "Your agents"
 msgstr "Tus agentes"
 
-#: src/chat/failure.ts
-msgid "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while."
-msgstr "Tu proveedor de IA está limitando las solicitudes (un límite de frecuencia o de gasto en el proveedor). Inténtalo de nuevo más tarde."
-
 #: src/chat/thread.tsx
-msgid "Your AI provider is refusing your key."
-msgstr "Tu proveedor de IA rechaza tu clave."
+msgid "Your AI provider is refusing your company's key."
+msgstr "Tu proveedor de IA rechaza la clave de tu empresa."
 
-#: src/chat/failure.ts
-msgid "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers."
-msgstr "Tu proveedor de IA rechaza tu clave. Pide a tu administrador que la revise o la sustituya en Ajustes › Proveedores de IA."
-
-#: src/chat/failure.ts
-msgid "Your AI provider isn't answering. This is usually an outage on their side; try again in a while."
-msgstr "Tu proveedor de IA no responde. Suele ser una caída por su parte; inténtalo de nuevo más tarde."
-
-#: src/chat/failure.ts
-msgid "Your AI provider sent nothing for too long, so Grasp gave up on this answer. Try again."
-msgstr "Tu proveedor de IA no envió nada durante demasiado tiempo, así que Grasp abandonó esta respuesta. Vuelve a intentarlo."
+#: src/error-words.ts
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
+msgstr "Tu proveedor de IA rechaza la clave de tu empresa. Un administrador puede revisarla o sustituirla en Ajustes › IA y gasto."
 
 #: src/settings/ai-providers.tsx
 msgid "Your AI runs on Grasp’s AI"
@@ -22546,6 +22712,10 @@ msgstr "tu empresa"
 msgid "Your company"
 msgstr "Tu empresa"
 
+#: src/error-words.ts
+msgid "Your company doesn't offer this app."
+msgstr "Tu empresa no ofrece esta aplicación."
+
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."
 msgstr "Tu empresa aún no tiene otras aplicaciones."
@@ -22553,6 +22723,18 @@ msgstr "Tu empresa aún no tiene otras aplicaciones."
 #: src/agents/setup/audience-step.tsx
 msgid "Your company has no teams yet."
 msgstr "Tu empresa aún no tiene equipos."
+
+#: src/error-words.ts
+msgid "Your company has turned off personal agents. An admin can turn them back on."
+msgstr "Tu empresa ha desactivado los agentes personales. Un administrador puede volver a activarlos."
+
+#: src/error-words.ts
+msgid "Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend."
+msgstr "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Se renueva el mes que viene, o un administrador puede conectar el proveedor de IA propio de tu empresa en Ajustes › IA y gasto."
+
+#: src/error-words.ts
+msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
+msgstr "La cuenta de IA de tu empresa ha llegado a su límite. Un administrador puede añadir saldo o aumentar el límite en tu proveedor de IA."
 
 #: src/onboarding/company-step.tsx
 msgid "Your company’s name"
@@ -22562,7 +22744,7 @@ msgstr "El nombre de tu empresa"
 msgid "Your company’s sign-in records it, like every sign-in."
 msgstr "El inicio de sesión de tu empresa lo registra, como cada inicio de sesión."
 
-#: src/settings/chat-accounts.tsx
+#: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."
 msgstr "Tus conversaciones se están eliminando. Si queda alguna, vuelve a intentarlo en un momento."
 
@@ -22613,14 +22795,6 @@ msgstr "Tu idioma"
 #: src/interview/transcript-looks.tsx
 msgid "Your message"
 msgstr "Tu mensaje"
-
-#: src/chat/failure.ts
-msgid "Your organization doesn't allow this model. Pick another one."
-msgstr "Tu organización no permite este modelo. Elige otro."
-
-#: src/chat/failure.ts
-msgid "Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider."
-msgstr "La cuenta de IA de tu organización ha llegado a su límite. Pide a tu administrador que añada saldo o aumente el límite en tu proveedor de IA."
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"

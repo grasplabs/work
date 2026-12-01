@@ -540,7 +540,7 @@ describe("the inbox", () => {
       open: beside(),
       said: document.querySelector("output")?.textContent,
       // The one after it holds its Answer back a moment, and says so.
-      pause: panelText().includes("Its answers can be used in a moment"),
+      pause: panelText().includes("You can answer this in a moment"),
     }).toStrictEqual({
       answered: ["gap-2: The sales lead."],
       open: { question: "Who signs a quote?", place: "2 of 2" },
@@ -640,7 +640,7 @@ describe("the inbox", () => {
       // The button pressed went with its item: focus lands on the next one's heading.
       focus: focused(),
       // Its answers' pause is said, not only drawn.
-      pause: panelText().includes("Its answers can be used in a moment"),
+      pause: panelText().includes("You can answer this in a moment"),
     };
     // Longer than the pause the arriving item's answers hold for.
     await act(async () => {
@@ -691,7 +691,7 @@ describe("the inbox", () => {
           (button) =>
             button.disabled || button.getAttribute("aria-disabled") === "true"
         ),
-      pause: panelText().includes("Its answers can be used in a moment"),
+      pause: panelText().includes("You can answer this in a moment"),
     };
     await act(async () => {
       await sleep(1100);

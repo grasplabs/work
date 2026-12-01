@@ -4,12 +4,8 @@ import {
   chatMentionsMax,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type { ChatChannel, ChatMake } from "@grasp-os/shared/chat";
-import {
-  internalErrors,
-  isExpectedError,
-  withReference,
-} from "@grasp-os/shared/errors";
+import type { ChatChannel, ChatMake, ChatStop } from "@grasp-os/shared/chat";
+import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelEfforts } from "@grasp-os/shared/models";
@@ -251,41 +247,37 @@ const loggedFailure = (chatId: ChatId, error: unknown): string => {
   return requestId;
 };
 
+/** An expected error, as a turn's stop is sent: its code and core's English. */
+const stopOf = ({ code, message }: { code: string; message: string }) => ({
+  code,
+  message,
+});
+
 /**
  * Why a turn under way stopped short of an answer, as its person reads
  * it: an unplanned error is logged, and shown as one, with the log line's
  * request ID for them to quote.
  */
-export const stopReason = (chatId: ChatId, error: unknown): string =>
+export const stopReason = (chatId: ChatId, error: unknown): ChatStop =>
   isExpectedError(error)
-    ? error.message
-    : withReference(
-        internalErrors.create("internal.unexpected").message,
-        loggedFailure(chatId, error)
-      );
-
-/**
- * The stops that say nothing a person can act on: an unplanned failure, a
- * check that couldn't run (`agent.turn_unchecked`).
- */
-const unsaid: ReadonlySet<string> = new Set([
-  "internal.unexpected",
-  "agent.turn_unchecked",
-]);
+    ? stopOf(error)
+    : {
+        ...stopOf(internalErrors.create("internal.unexpected")),
+        details: { requestId: loggedFailure(chatId, error) },
+      };
 
 /**
  * Why a turn under way stopped short, as its person reads it beside
- * Continue: a reason they can act on, in core's words (it ran too long,
- * it read something its chat no longer may); none for one that says
- * nothing they can act on (`unsaid`), an unplanned failure logged, where
- * the page says the answer was cut off.
+ * Continue: a reason in words (it ran too long, it read something its
+ * chat no longer may, its access couldn't be checked); none for an
+ * unplanned failure, logged, where the page says the answer was cut off.
  */
 export const turnStopReason = (
   chatId: ChatId,
   error: unknown
-): string | null => {
+): ChatStop | null => {
   if (isExpectedError(error)) {
-    return unsaid.has(error.code) ? null : error.message;
+    return error.code === "internal.unexpected" ? null : stopOf(error);
   }
   loggedFailure(chatId, error);
   return null;

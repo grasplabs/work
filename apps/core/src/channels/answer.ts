@@ -56,32 +56,71 @@ import { postOffers } from "./workflow-offers.ts";
 // and what follows an answer.
 
 /** Why a turn couldn't answer, as one of Stephen's lines. */
-export type RefusedLine = "busy" | "accountLimit" | "removed" | "failed";
+export type RefusedLine =
+  | "busy"
+  | "accountLimit"
+  | "noAi"
+  | "graspLimit"
+  | "keyRefused"
+  | "modelNotAllowed"
+  | "aiDown"
+  | "aiSlow"
+  | "declined"
+  | "chatFull"
+  | "accessStopped"
+  | "removed"
+  | "failed";
+
+/**
+ * The line for each of the gateway's codes a turn failed or was refused
+ * with that says more than that something went wrong: the rest
+ * (`model.failed`, a refused request, an answer Grasp couldn't use) say
+ * the turn couldn't answer.
+ */
+const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
+  "model.rate_limited": "busy",
+  "model.provider_out_of_credit": "accountLimit",
+  "model.unconfigured": "noAi",
+  "model.no_provider": "noAi",
+  "model.grasp_limit_reached": "graspLimit",
+  "model.provider_key_failed": "keyRefused",
+  "model.not_allowed": "modelNotAllowed",
+  "model.provider_unavailable": "aiDown",
+  "model.timeout": "aiSlow",
+  "model.declined": "declined",
+  "model.context_too_long": "chatFull",
+};
 
 /**
  * The line for a turn that failed with the gateway's code `failure`
- * (models.ts `modelFailureOf`), other than that something went wrong: the
- * provider's rate limit, or its account out of credit.
+ * (models.ts `modelFailureOf`), other than that something went wrong.
  */
 export const lineForFailure = (
   failure: ModelErrorCode
-): RefusedLine | undefined => {
-  if (failure === "model.rate_limited") {
-    return "busy";
-  }
-  return failure === "model.provider_out_of_credit"
-    ? "accountLimit"
-    : undefined;
+): RefusedLine | undefined => modelLines[failure];
+
+/**
+ * The line for each of the agent's codes a turn was refused or stopped
+ * with that says more than that something went wrong.
+ */
+const agentLines: Partial<
+  Readonly<Record<Parameters<typeof agentErrors.create>[0], RefusedLine>>
+> = {
+  "agent.busy": "busy",
+  "agent.chat_full": "chatFull",
+  "agent.history_revoked": "accessStopped",
 };
 
 /** The line for an error a turn was refused or failed with. */
 export const lineFor = (error: unknown): RefusedLine => {
   const model = modelErrors.codeOf(error);
-  if (
-    model === "model.rate_limited" ||
-    agentErrors.codeOf(error) === "agent.busy"
-  ) {
-    return "busy";
+  if (model !== undefined) {
+    return lineForFailure(model) ?? "failed";
+  }
+  const agent = agentErrors.codeOf(error);
+  const agentLine = agent === undefined ? undefined : agentLines[agent];
+  if (agentLine !== undefined) {
+    return agentLine;
   }
   if (permissionErrors.codeOf(error) === "permission.person_inactive") {
     return "removed";
@@ -104,6 +143,15 @@ export const appLocale = (raw: unknown): ChannelLocale => {
 export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   busy: "stopped",
   accountLimit: "failed",
+  noAi: "failed",
+  graspLimit: "failed",
+  keyRefused: "failed",
+  modelNotAllowed: "failed",
+  aiDown: "failed",
+  aiSlow: "failed",
+  declined: "failed",
+  chatFull: "failed",
+  accessStopped: "failed",
   removed: "stopped",
   failed: "failed",
 };
@@ -114,6 +162,15 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     busy: "busy",
     // Something Grasp's admin watches for as a failed turn: no answer came.
     accountLimit: "failed",
+    noAi: "failed",
+    graspLimit: "failed",
+    keyRefused: "failed",
+    modelNotAllowed: "failed",
+    aiDown: "failed",
+    aiSlow: "failed",
+    declined: "failed",
+    chatFull: "failed",
+    accessStopped: "failed",
     failed: "failed",
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
