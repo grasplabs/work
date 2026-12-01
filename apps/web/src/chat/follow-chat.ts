@@ -15,6 +15,7 @@ import type {
   ChatStop,
   ChatToolEvent,
   ChatUpdate,
+  ChatWork,
 } from "@grasp-os/shared/chat";
 import { authErrors } from "@grasp-os/shared/errors";
 import type { ModelWait } from "@grasp-os/shared/models";
@@ -51,8 +52,11 @@ export interface ChatView {
   cutOff: boolean;
   /** Changes whenever the agent had a write held: read them again. */
   held: number;
-  /** Changes whenever the agent writes an App's draft: read what it worked on again. */
-  worked: number;
+  /**
+   * What the agent worked on, the most recently first: the same list
+   * until what it worked on changes (`ChatUpdate.worked`).
+   */
+  worked: readonly ChatWork[];
   /** Whether the turn checks the drafts it wrote now, past its answer. */
   checking: boolean;
   /** What the turn's model request waits on now, if anything. */
@@ -104,7 +108,7 @@ export const emptyView: ChatView = {
   stopped: null,
   cutOff: false,
   held: 0,
-  worked: 0,
+  worked: [],
   checking: false,
   waiting: null,
   loaded: false,
@@ -159,7 +163,13 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     stopped: update.stopped,
     cutOff: update.cutOff,
     held: update.held,
-    worked: update.worked,
+    // The same list while it reads the same: a page that reads again on
+    // a change of it never does for a follow begun again.
+    worked:
+      update.worked === undefined ||
+      JSON.stringify(update.worked) === JSON.stringify(view.worked)
+        ? view.worked
+        : update.worked,
     checking: update.checking ?? false,
     waiting: update.waiting ?? null,
     loaded: true,

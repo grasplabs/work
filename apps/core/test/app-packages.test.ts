@@ -2,6 +2,7 @@ import {
   buildFiles,
   kitModuleName,
   packageModuleName,
+  packageModulePrefix,
 } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
@@ -173,6 +174,80 @@ const numbered = (
   Object.fromEntries(
     Array.from({ length: count }, (_, at) => [`m${at}.js`, code(at)])
   );
+
+/**
+ * Two packages on one package that keeps state, as ag-grid-react and
+ * ag-grid-community keep their modules in ag-grid's `ModuleRegistry`:
+ * `grid` registers a name, `gridReact` says whether it is registered. The
+ * store lists each copy of it that loads (`storeCopies`).
+ */
+const sharingPackages = async (): Promise<{
+  store: string;
+  grid: string;
+  gridReact: string;
+}> => {
+  const [store, grid, gridReact] = [
+    named("store"),
+    named("grid"),
+    named("grid-react"),
+  ];
+  await publish({
+    name: store,
+    version: "1.0.0",
+    manifest: { type: "module", main: "index.js", license: "MIT" },
+    files: {
+      "index.js":
+        'globalThis.storeCopies = [...(globalThis.storeCopies ?? []), "a copy of the store"];\nexport const registered = new Set();',
+    },
+  });
+  for (const [name, code] of [
+    [
+      grid,
+      `import { registered } from ${JSON.stringify(store)};
+export const register = (name) => registered.add(name).size;`,
+    ],
+    [
+      gridReact,
+      `import { registered } from ${JSON.stringify(store)};
+export const isRegistered = (name) => registered.has(name);`,
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one package after another
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "index.js",
+        license: "MIT",
+        dependencies: { [store]: "^1.0.0" },
+      },
+      files: { "index.js": code },
+    });
+  }
+  return { store, grid, gridReact };
+};
+
+/** How many times `text` is in the approved packages' modules of a pages build. */
+const copiesIn = (
+  built: Awaited<ReturnType<typeof buildPages>>,
+  text: string
+): number =>
+  built.ok && "modules" in built
+    ? Object.entries(built.modules)
+        .filter(([name]) => name.startsWith(packageModulePrefix))
+        .reduce((copies, [, code]) => copies + code.split(text).length - 1, 0)
+    : 0;
+
+/** The approved packages' modules a pages build loads for its pages. */
+const packagesLoaded = (
+  built: Awaited<ReturnType<typeof buildPages>>
+): string[] =>
+  built.ok && "closure" in built
+    ? built.closure.modules.filter((name) =>
+        name.startsWith(packageModulePrefix)
+      )
+    : [];
 
 /** The module a pages build holds for approved `entry` of graph `graphHash`. */
 const packageModuleOf = (
@@ -613,6 +688,127 @@ export const doubled = query({
     });
   });
 
+  it("load one copy of a package two of them depend on, as npm installs it: what one registers in it, the other reads, in a page and on the server", async () => {
+    const { grid, gridReact } = await sharingPackages();
+    const files = withFiles(appFiles(grid, grid), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { register } from ${JSON.stringify(grid)};
+import { isRegistered } from ${JSON.stringify(gridReact)};
+
+export const registered = query({
+  args: {},
+  returns: v.array(v.number()),
+  handler: async () => [register("rows"), Number(isRegistered("rows")), (Reflect.get(globalThis, "storeCopies") as unknown[]).length],
+});
+`,
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { register } from ${JSON.stringify(grid)};
+import { isRegistered } from ${JSON.stringify(gridReact)};
+
+export const Route = createFileRoute("/")({
+  component: () => <p>{String(register("rows") === 1 && isRegistered("rows"))}</p>,
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [grid, gridReact]);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const called = await calledAs(fixture.owner, fixture.app, {
+      name: "points.registered",
+      kind: "query",
+    });
+
+    expect({
+      built: pages.ok,
+      // The store's code once, in a chunk both entries import, which the
+      // page loads with them.
+      copies: copiesIn(pages, "a copy of the store"),
+      loaded: packagesLoaded(pages).length,
+      called,
+    }).toMatchObject({
+      built: true,
+      copies: 1,
+      loaded: 3,
+      called: { ok: true, value: [1, 1, 1] },
+    });
+  });
+
+  it("load the modules a package's entries share once, an entry imported only for what it does as it loads among them", async () => {
+    const name = named("grid-modules");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: {
+          ".": "./index.js",
+          "./register": "./register.js",
+          "./rows": "./rows.js",
+        },
+      },
+      files: {
+        "store.js":
+          'globalThis.storeCopies = [...(globalThis.storeCopies ?? []), "a copy of the store"];\nexport const registered = new Set();',
+        "index.js":
+          'import { registered } from "./store.js";\nexport const has = (name) => registered.has(name);',
+        // Imported for what it does as it loads: it registers.
+        "register.js":
+          'import { registered } from "./store.js";\nregistered.add("charts");',
+        "rows.js":
+          'import { registered } from "./store.js";\nexport const rows = () => registered.size;',
+      },
+    });
+    const entries = [name, `${name}/register`, `${name}/rows`];
+    const files = withFiles(appFiles(name, name), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import ${JSON.stringify(`${name}/register`)};
+import { has } from ${JSON.stringify(name)};
+import { rows } from ${JSON.stringify(`${name}/rows`)};
+
+export const registered = query({
+  args: {},
+  returns: v.array(v.number()),
+  handler: async () => [Number(has("charts")), rows(), (Reflect.get(globalThis, "storeCopies") as unknown[]).length],
+});
+`,
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import ${JSON.stringify(`${name}/register`)};
+import { has } from ${JSON.stringify(name)};
+import { rows } from ${JSON.stringify(`${name}/rows`)};
+
+export const Route = createFileRoute("/")({
+  component: () => <p>{String(has("charts") && rows())}</p>,
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name], entries);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const called = await calledAs(fixture.owner, fixture.app, {
+      name: "points.registered",
+      kind: "query",
+    });
+
+    expect({
+      built: pages.ok,
+      copies: copiesIn(pages, "a copy of the store"),
+      called,
+    }).toMatchObject({
+      built: true,
+      copies: 1,
+      called: { ok: true, value: [1, 1, 1] },
+    });
+  });
+
   it("leave only by a removal the builder approves, and a build still importing a removed one says so", async () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);
@@ -933,7 +1129,7 @@ const shown = deep();`)
 
   it("build a side-effect-free barrel past the limits down to the name taken, refuse it taken whole saying to take names, a misspelt name as one, and build one at the limits", async () => {
     const name = named("barrel");
-    const limit = packageLimits.entryModules;
+    const limit = packageLimits.buildModules;
     await publish({
       name,
       version: "1.0.0",
@@ -1061,7 +1257,7 @@ export const setUp = query({
 
   it("refuse by name what still reads the whole entry past the limits, a barrel with side effects and a CommonJS graph, saying the names can't be traced", async () => {
     const [sided, cjs] = [named("sided"), named("required")];
-    const limit = packageLimits.entryModules;
+    const limit = packageLimits.buildModules;
     await publish({
       name: sided,
       version: "1.0.0",
@@ -1111,7 +1307,7 @@ export const setUp = query({
   it("refuse an entry past the limit on bytes of code, under a name as long as an entry may be, and build one just under it", async () => {
     const name = named("bulky");
     const long = `${name}/${"x".repeat(256 - name.length - 1)}`;
-    const bytes = packageLimits.entryBytes;
+    const bytes = packageLimits.buildBytes;
     /** A module of about `share` of the limit's bytes. */
     const sized = (share: number, text: string) =>
       `export const ${text} = "${text[0]?.repeat(Math.floor(bytes * share)) ?? ""}";`;
@@ -1157,7 +1353,7 @@ export const setUp = query({
       under: true,
       over: [
         expect.stringContaining(
-          `${long}, taken whole, reaches more than ${packageLimits.entryModules} modules or 3 MB of code, more than a build holds: import the names you use from it rather than the whole package`
+          `${long}, taken whole, reaches more than ${packageLimits.buildModules} modules or 3 MB of code, more than a build holds: import the names you use from it rather than the whole package`
         ),
       ],
     });

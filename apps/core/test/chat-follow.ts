@@ -1,4 +1,4 @@
-import type { ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -27,7 +27,9 @@ const frameSchema = z.looseObject({
     .optional(),
   running: z.boolean(),
   held: z.int(),
-  worked: z.int(),
+  worked: z
+    .array(z.looseObject({ kind: z.string(), id: z.string() }))
+    .optional(),
   checking: z.boolean(),
   stopped: z
     .object({
@@ -130,4 +132,31 @@ export const openedChat = async (
   );
   follow.close();
   return { messages: first?.messages ?? [], older: first?.older ?? false };
+};
+
+/**
+ * What chat `chatId` worked on, as a page that follows it on `chats` is
+ * sent it in its first update (`ChatUpdate.worked`); refused as its
+ * follow is.
+ */
+export const workedOf = async (
+  chats: {
+    watch: (
+      chatId: string,
+      after: number | null,
+      onUpdate: (update: ChatUpdate) => void
+    ) => PromiseLike<Disposable>;
+  },
+  chatId: string
+): Promise<ChatWork[]> => {
+  const first = Promise.withResolvers<ChatUpdate>();
+  const subscription = await chats.watch(chatId, null, (update) => {
+    first.resolve(update);
+  });
+  try {
+    const update = await first.promise;
+    return update.worked ?? [];
+  } finally {
+    subscription[Symbol.dispose]();
+  }
 };

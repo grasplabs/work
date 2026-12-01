@@ -104,6 +104,7 @@ import {
   iconFactory,
   packageEntriesOf,
   kitModuleName,
+  packageFilesOf,
   packageModulesByName,
   packageModulesFile,
   kitStylesheet,
@@ -676,24 +677,24 @@ const keepFresh = (
 };
 
 /**
- * Adds each approved package's module (`packages`) to a pages build's
- * `modules` and `imports`, pointed at the kit's React: what a page
- * imports of it loads from the build's own directory. Answers what
- * doesn't point.
+ * Adds each approved package's module (`packages`), its entries' and
+ * the chunks they share, to a pages build's `modules` and `imports`,
+ * pointed at the kit's React and at each other: what a page imports of
+ * them loads from the build's own directory. Answers what doesn't point.
  */
 const addPackageModules = (
-  packages: ReadonlyMap<string, string>,
+  { files, siblings }: ReturnType<typeof packageFilesOf>,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
 ): Diagnostic[] =>
-  [...packages].flatMap(([name, code]) => {
+  [...files].flatMap(([name, code]) => {
     const imported: ModuleImports = {
       app: new Set(),
       kit: new Set(),
       icons: new Set(),
     };
     try {
-      modules[name] = rewritePackageImports(code, kit, imported);
+      modules[name] = rewritePackageImports(code, kit, imported, siblings);
       imports.set(name, imported);
       return [];
     } catch (error) {
@@ -850,7 +851,7 @@ export const buildPagesIncrementally = async (
   // never App files, so held to no App limit.
   const { [packageModulesFile]: bundled, ...given } = files;
   const approved = bundledPackagesOf(bundled);
-  const packages = packageModulesByName(approved);
+  const packages = packageFilesOf(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -882,7 +883,7 @@ export const buildPagesIncrementally = async (
     sources,
     known: paths,
     typeFiles: typed,
-  } = pageSources(app, packages.keys());
+  } = pageSources(app, packages.files.keys());
   const known = new Set(paths);
   // What a type may name: the build's files and its declarations.
   const typeFiles = new Set(typed);

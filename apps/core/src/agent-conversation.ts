@@ -409,6 +409,14 @@ export class AgentConversation {
   /** What the chat worked on (chat-work.ts). */
   readonly #worked: ChatWorkRecord;
 
+  /**
+   * What its followers are sent of what the chat worked on, and of its
+   * provenance, read once and kept until either changes here: an answer
+   * streaming in reads neither again (`workedNow`, `provenance`).
+   */
+  #shownWorked: ChatWork[] | undefined;
+  #shownProvenance: ChatProvenance | undefined;
+
   /** The chat's transcript as its person reads it (chat-transcript.ts). */
   readonly transcript: ChatTranscript;
 
@@ -420,7 +428,7 @@ export class AgentConversation {
    * when the object last woke (chat-updates.ts `ChatState`); whether a turn
    * runs from before that too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "output">;
+  readonly shown: Omit<ChatState, "output" | "worked" | "provenance">;
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -482,8 +490,6 @@ export class AgentConversation {
       stopped: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: 0,
-      worked: 0,
-      provenanceVersion: 0,
       checking: false,
     };
     this.#host = {
@@ -1229,7 +1235,9 @@ export class AgentConversation {
     const { call } = this.runs.admit(runId);
     if (call === "open") {
       const used = this.runs.recordSources(runId, ids, runReads);
-      this.#bump("provenanceVersion");
+      this.#shownProvenance = undefined;
+      // What its answers may hold changed: its followers are sent it.
+      this.#surface.changed();
       await this.#memoriesUsed(used);
     }
     return call;
@@ -1333,12 +1341,14 @@ export class AgentConversation {
   /**
    * The turn and code step of the chat's code run `runId`, from the run's
    * own record, for a write of `subject`'s draft the run makes: what the
-   * draft's checkpoint names, never what the run's code says. Kept as the
-   * chat's work in the same step, before it answers (chat-work.ts), so no
-   * write lands as the chat's that its work doesn't list; only while the
-   * run is open, as its write is admitted only then: a run its stopped
-   * turn left never moves a subject off a later turn that wrote it. Nulls
-   * for a run that isn't there.
+   * draft's checkpoint names, never what the run's code says. The run's
+   * turn's work before the write lands (chat-work.ts `settingOut`), so its
+   * check checks it, and listed when it isn't yet, so no write lands as
+   * the chat's that its work doesn't list; moved to the latest, what its
+   * pages see, once it lands (`draftWritten`).
+   * Only while the run is open, as its write is admitted only then: a run
+   * its stopped turn left never moves a subject off a later turn that
+   * wrote it. Nulls for a run that isn't there.
    */
   async codeRunOf(
     personId: string,
@@ -1347,8 +1357,12 @@ export class AgentConversation {
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
-    if (this.runs.admit(runId).call === "open") {
-      this.#worked.keep(subject, run);
+    if (
+      this.runs.admit(runId).call === "open" &&
+      this.#worked.settingOut(subject, run)
+    ) {
+      this.#shownWorked = undefined;
+      this.#surface.changed();
     }
     return run;
   }
@@ -1365,9 +1379,11 @@ export class AgentConversation {
   ): Promise<void> {
     await this.ownedBy(personId);
     this.#worked.keep(subject, { turnId: null, callId });
+    this.#shownWorked = undefined;
+    this.#surface.changed();
   }
 
-  /** What the chat worked on, the latest first (`ChatsApi.worked`). */
+  /** What the chat worked on, the latest first (chat-turn.ts `lastAppOf`). */
   async worked(personId: string): Promise<ChatWork[]> {
     await this.ownedBy(personId);
     return this.#worked.list();
@@ -1712,7 +1728,7 @@ export class AgentConversation {
       // the one it had (`ChatUpdate.replaced`).
       if (withheldNow.length > 0) {
         this.#surface.replaced?.(withheldNow);
-        this.#bump("provenanceVersion");
+        this.#surface.changed();
       }
     }
     return new Set();
@@ -3096,13 +3112,31 @@ export class AgentConversation {
     this.#surface.ended();
   }
 
-  /** What the chat's answers may hold: sent when it changed. */
-  provenance(): ChatProvenance {
-    return { sources: this.runs.sources() };
+  /**
+   * What the chat's answers may hold: sent when it changed. As last read,
+   * unless `fresh`: read from storage again, as a follow that begins reads
+   * it.
+   */
+  provenance(fresh = false): ChatProvenance {
+    if (fresh || this.#shownProvenance === undefined) {
+      this.#shownProvenance = { sources: this.runs.sources() };
+    }
+    return this.#shownProvenance;
   }
 
-  /** Bumps one of the counts a page reads something again on, and tells the followers. */
-  #bump(count: "held" | "worked" | "provenanceVersion"): void {
+  /**
+   * What the chat worked on, the most recently first, as its followers
+   * are sent it: as last read, unless `fresh` (`provenance`).
+   */
+  workedNow(fresh = false): ChatWork[] {
+    if (fresh || this.#shownWorked === undefined) {
+      this.#shownWorked = this.#worked.list();
+    }
+    return this.#shownWorked;
+  }
+
+  /** Bumps the count a page reads what waits again on, and tells the followers. */
+  #bump(count: "held"): void {
     this.shown[count] += 1;
     this.#surface.changed();
   }
@@ -3117,10 +3151,24 @@ export class AgentConversation {
     this.#bump("held");
   }
 
-  /** The chat's agent wrote an App's draft: its followers read what it worked on again. */
-  async draftWritten(personId: string): Promise<void> {
+  /**
+   * The chat's agent wrote `subject`'s draft in its code run `runId`, and
+   * the write landed: it is the latest the chat worked on from now, in
+   * that run's turn and step, while the run is open (as `codeRunOf`), and
+   * its followers are sent what it worked on, which reads its draft
+   * again: once a write, as it lands.
+   */
+  async draftWritten(
+    personId: string,
+    runId: string,
+    subject: Subject
+  ): Promise<void> {
     await this.ownedBy(personId);
-    this.#bump("worked");
+    if (this.runs.admit(runId).call === "open") {
+      this.#worked.keep(subject, this.runs.codeRunOf(runId));
+      this.#shownWorked = undefined;
+      this.#surface.changed();
+    }
   }
 
   /** Whether the chat's turn checks the drafts it wrote now, past its answer. */

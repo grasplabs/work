@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { askIn, codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
+import { workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -168,7 +169,7 @@ describe("the chat for an App", () => {
       },
       { timeout: 20_000 }
     );
-    const worked = await builder.api.chats.worked(chat.id);
+    const worked = await workedOf(builder.api.chats, chat.id);
 
     expect({
       told,

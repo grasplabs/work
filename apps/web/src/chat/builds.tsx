@@ -18,9 +18,9 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 
 // While a chat's agent builds Apps and workflows: what is read of them
-// (`useChatBuilds`), the Apps and workflows whose drafts it worked on,
-// which an App's workspace previews (apps/app-workspace.tsx) and a
-// workflow's page draws.
+// (`useChatBuilds`), the Apps and workflows whose drafts it worked on, as
+// the chat's follow sends them (`ChatUpdate.worked`), which an App's
+// workspace previews (apps/app-workspace.tsx) and a workflow's page draws.
 
 /** What was read: the person's Apps and workflows, and what the chat worked on. */
 interface Builds {
@@ -30,31 +30,30 @@ interface Builds {
 }
 
 /**
- * The person's Apps and workflows, and what the chat worked on. What it
- * worked on is read first, the lists after it: an App or workflow it
- * names was made before it named it, so the lists hold every one that is
- * still there and the person's, one Build it made a moment ago too, and
- * `workOf` leaves out only what is gone or no longer theirs. Outside the
- * component, as the React Compiler can't compile `try`.
+ * The person's Apps and workflows, read after what the chat worked on,
+ * `worked`, came: an App or workflow it names was made before it named
+ * it, so the lists hold every one that is still there and the person's,
+ * one Build it made a moment ago too, and `workOf` leaves out only what
+ * is gone or no longer theirs. Outside the component, as the React
+ * Compiler can't compile `try`.
  */
 const readBuilds = async (
   core: CoreConnection,
-  chatId: string
+  worked: readonly ChatWork[]
 ): Promise<Loaded<Builds>> => {
   try {
-    const { apps, workflows, worked } = await core.withSession(
+    const { apps, workflows } = await core.withSession(
       async (session) => {
-        const named = await session.chats.worked(chatId);
         const [listed, flows] = await Promise.all([
           session.apps.list(),
           session.workflowResources.list(),
         ]);
-        return { apps: listed, workflows: flows, worked: named };
+        return { apps: listed, workflows: flows };
       },
       undefined,
       { repeatable: true }
     );
-    return { state: "ready", data: { apps, workflows, worked } };
+    return { state: "ready", data: { apps, workflows, worked: [...worked] } };
   } catch (error) {
     return { state: "refused", message: failureText(error) };
   }
@@ -80,14 +79,15 @@ export interface ChatBuildsRead {
 
 /**
  * The person's Apps and what the chat worked on, read again whenever the
- * agent stops working (`running` turns false) or writes a draft (`worked`
- * changes), and when the person asks again, whatever the agent does.
+ * agent stops working (`running` turns false) or what it worked on
+ * changes (`worked`, as the chat's follow sends it), and when the person
+ * asks again, whatever the agent does.
  */
 export const useChatBuilds = (
   /** The chat; none while it is found, and nothing is read. */
   chatId: string | undefined,
   running: boolean,
-  worked: number
+  worked: readonly ChatWork[]
 ): ChatBuildsRead => {
   // Each answer with the chat it is of: another chat's never shows.
   const [answer, setAnswer] = useState<{
@@ -109,7 +109,8 @@ export const useChatBuilds = (
   const handledReads = useRef(0);
   // The writes read so far: those go whether the agent works or not, so a
   // preview follows each write.
-  const handledWorked = useRef(-1);
+  // None before the first read: any list is new to it.
+  const handledWorked = useRef<readonly ChatWork[] | null>(null);
   const core = useCore();
   useEffect(() => {
     // A read under way for a chat no longer shown never lands.
@@ -133,7 +134,7 @@ export const useChatBuilds = (
     latest.current += 1;
     const read = latest.current;
     const load = async (): Promise<void> => {
-      const found = await readBuilds(core, chatId);
+      const found = await readBuilds(core, worked);
       if (latest.current !== read) {
         return;
       }

@@ -28,6 +28,7 @@ import {
   turnChecks,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { workedOf } from "./chat-follow.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -597,7 +598,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       tool: [tool?.isError, tool?.text.includes(refused)],
       code: returned(code?.text),
       // Refused before its turn and step are asked: not the chat's work.
-      worked: await stranger.api.chats.worked(chat.chat.id),
+      worked: await workedOf(stranger.api.chats, chat.chat.id),
     }).toStrictEqual({
       tool: [true, true],
       code: { write: refused },

@@ -23,7 +23,7 @@ import {
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { release } from "./apps.ts";
-import { followedChat } from "./chat-follow.ts";
+import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import type { Answer, FakeProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
@@ -392,7 +392,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
-    const worked = await builder.api.chats.worked(chat.id);
+    const worked = await workedOf(builder.api.chats, chat.id);
 
     expect({
       made: {
@@ -704,7 +704,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       Reflect.set(env, "DRAFT_WATCHES", watches);
     }
     const updates = await watched(stub, chat.id, builder.userId);
-    const worked = await builder.api.chats.worked(chat.id);
+    const worked = await workedOf(builder.api.chats, chat.id);
 
     expect({
       made: { app: made.app?.name, workflow: made.workflow?.name },
@@ -751,7 +751,7 @@ describe("Make something", { timeout: 120_000 }, () => {
         await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
       ],
       // Listed once its agent writes them, which this one never did.
-      worked: await builder.api.chats.worked(chat.id),
+      worked: await workedOf(builder.api.chats, chat.id),
     }).toStrictEqual({
       made: { app: "Month-end close", workflow: "Late reminder" },
       chats: [chat.id, chat.id],

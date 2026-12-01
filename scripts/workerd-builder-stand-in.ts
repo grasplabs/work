@@ -40,7 +40,12 @@ export type Outcome = z.infer<typeof outcomeSchema>;
 /** What the stand-in says of each module a build returned. */
 export const builtModulesSchema = z
   .array(
-    z.object({ entry: z.string(), bytes: z.number(), holdsExport: z.boolean() })
+    z.object({
+      entry: z.string(),
+      bytes: z.number(),
+      holdsExport: z.boolean(),
+      imports: z.number(),
+    })
   )
   .min(1);
 

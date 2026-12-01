@@ -59,7 +59,7 @@ const firstUpdate: ChatUpdate = {
   stopped: null,
   cutOff: false,
   held: 0,
-  worked: 0,
+  worked: [],
 };
 
 let root: Root | undefined;
