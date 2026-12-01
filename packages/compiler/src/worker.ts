@@ -676,30 +676,32 @@ const keepFresh = (
 };
 
 /**
- * Adds each approved package's module (`packages`) to a pages build's
- * `modules` and `imports`, pointed at the kit's React: what a page
- * imports of it loads from the build's own directory. Answers what
- * doesn't point.
+ * Adds each approved package's module (`packages`), its entries' and
+ * the chunks they share, to a pages build's `modules` and `imports`,
+ * pointed at the kit's React and at each other: what a page imports of
+ * them loads from the build's own directory. Answers what doesn't point.
  */
 const addPackageModules = (
   packages: ReadonlyMap<string, string>,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
-): Diagnostic[] =>
-  [...packages].flatMap(([name, code]) => {
+): Diagnostic[] => {
+  const siblings = new Set(packages.keys());
+  return [...packages].flatMap(([name, code]) => {
     const imported: ModuleImports = {
       app: new Set(),
       kit: new Set(),
       icons: new Set(),
     };
     try {
-      modules[name] = rewritePackageImports(code, kit, imported);
+      modules[name] = rewritePackageImports(code, kit, imported, siblings);
       imports.set(name, imported);
       return [];
     } catch (error) {
       return [problem("imports", messageOf(error))];
     }
   });
+};
 
 /**
  * Adds the build's icons module (`pageIcons`) to its `modules` and

@@ -923,6 +923,161 @@ describe("building approved packages", () => {
     });
   });
 
+  it("builds the entries an App imports together, the code they share once in a chunk each imports by its file, the same files every time for the same graph", async () => {
+    const name = named("parts");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { "./a": "./a.js", "./b": "./b.js" },
+      },
+      files: {
+        "shared.js": 'export const shared = (n) => "shared " + n;',
+        "a.js":
+          'import { shared } from "./shared.js";\nexport const a = () => shared("a");',
+        "b.js":
+          'import { shared } from "./shared.js";\nexport const b = () => shared("b");',
+      },
+    });
+    const entries = [`${name}/a`, `${name}/b`];
+    const { builder, app, request } = await approvedPackage(name, entries);
+    const build = async () =>
+      await buildPackages(
+        env,
+        actorOf(builder),
+        { type: "app", id: app },
+        request.graphHash,
+        "browser",
+        whole
+      );
+
+    const first = await build();
+    const second = await build();
+    const files = [
+      ...Object.values(first.modules),
+      ...Object.values(first.chunks),
+    ];
+    const [chunk = ""] = Object.keys(first.chunks);
+
+    expect({
+      entries: Object.keys(first.modules),
+      chunks: Object.keys(first.chunks).length,
+      copies: files.join("\n").split('"shared "').length - 1,
+      imported: entries.every(
+        (entry) => first.modules[entry]?.includes(`./${chunk}`) === true
+      ),
+      again: { modules: second.modules, chunks: second.chunks },
+    }).toStrictEqual({
+      entries,
+      chunks: 1,
+      copies: 1,
+      imported: true,
+      again: { modules: first.modules, chunks: first.chunks },
+    });
+  });
+
+  it("refuses an entry that imports a stylesheet, as a build loads only JavaScript and JSON, and builds the others", async () => {
+    const name = named("styled");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: {
+          "./styled": "./styled.js",
+          "./a": "./a.js",
+          "./b": "./b.js",
+        },
+      },
+      files: {
+        "styles.css": ".grid { color: red; }",
+        "styled.js": 'import "./styles.css";\nexport const styled = 1;',
+        "shared.js": 'export const shared = (n) => "shared " + n;',
+        "a.js":
+          'import { shared } from "./shared.js";\nexport const a = () => shared("a");',
+        "b.js":
+          'import { shared } from "./shared.js";\nexport const b = () => shared("b");',
+      },
+    });
+    const entries = [`${name}/styled`, `${name}/a`, `${name}/b`];
+    const { builder, app, request } = await approvedPackage(name, entries);
+
+    const { modules, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser",
+      whole
+    );
+
+    expect({ built: Object.keys(modules), refused }).toStrictEqual({
+      built: [`${name}/a`, `${name}/b`],
+      refused: {
+        [`${name}/styled`]: [
+          expect.stringContaining(
+            "styles.css, which isn't JavaScript or JSON: a build loads nothing else of a package"
+          ),
+        ],
+      },
+    });
+  });
+
+  it("builds entries that together load more than one build may one at a time, each within it", async () => {
+    const half = packageLimits.buildModules / 2 + 50;
+    const name = named("halves");
+    const modules = (from: number) =>
+      Object.fromEntries(
+        Array.from({ length: half }, (_, at) => [
+          `m${from + at}.js`,
+          `export const v${from + at} = ${from + at};`,
+        ])
+      );
+    const barrel = (from: number) =>
+      Array.from(
+        { length: half },
+        (_, at) => `export * from "./m${from + at}.js";`
+      ).join("\n");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { "./a": "./a.js", "./b": "./b.js" },
+      },
+      files: {
+        ...modules(0),
+        ...modules(half),
+        "a.js": barrel(0),
+        "b.js": barrel(half),
+      },
+    });
+    const entries = [`${name}/a`, `${name}/b`];
+    const { builder, app, request } = await approvedPackage(name, entries);
+
+    const { modules: built, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser",
+      whole
+    );
+
+    expect({
+      built: entries.map(
+        (entry) =>
+          built[entry]?.includes(`v${half - 1}`) === true ||
+          built[entry]?.includes(`v${2 * half - 1}`) === true
+      ),
+      refused,
+    }).toStrictEqual({ built: [true, true], refused: {} });
+  });
+
   it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
     const name = named("swapped");
     await publish({
@@ -1175,7 +1330,7 @@ describe("building approved packages", () => {
       `${name}/now`,
     ]);
 
-    const { modules, refused } = await buildPackages(
+    const { modules, chunks, refused } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -1183,10 +1338,18 @@ describe("building approved packages", () => {
       "browser",
       whole
     );
+    // What it imports as it runs is a chunk of its own, loaded only then.
+    const later = modules[`${name}/later`] ?? "";
+    const loaded = Object.entries(chunks)
+      .filter(([file]) => later.includes(`./${file}`))
+      .map(([, code]) => code)
+      .join("\n");
 
     expect({
       built: Object.keys(modules),
-      notInstalled: modules[`${name}/later`]?.includes("MODULE_NOT_FOUND"),
+      notInstalled:
+        !later.includes("MODULE_NOT_FOUND") &&
+        loaded.includes("MODULE_NOT_FOUND"),
       refused,
     }).toStrictEqual({
       built: [`${name}/later`],
@@ -1440,7 +1603,7 @@ describe("building approved packages", () => {
         manifestEntry(name, {
           type: "module",
           main: "index.js",
-          description: "x".repeat(packageLimits.entryBytes + 1024),
+          description: "x".repeat(packageLimits.buildBytes + 1024),
         }),
         { path: "package/index.js", content: "export const answer = 42;" },
       ],

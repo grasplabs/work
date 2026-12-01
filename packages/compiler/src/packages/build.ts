@@ -1,9 +1,9 @@
 /**
- * Builds an approved lock into one ES module per entry, in the package
- * builder's isolate (worker.ts): no network, no bindings, nothing of the
- * packages run. Core checked every tarball against the lock's integrity
- * before it handed it over. What a package could try here, and what
- * stops it:
+ * Builds an approved lock into one ES module per entry, the code entries
+ * share split into chunks they import, in the package builder's isolate
+ * (worker.ts): no network, no bindings, nothing of the packages run. Core
+ * checked every tarball against the lock's integrity before it handed it
+ * over. What a package could try here, and what stops it:
  *
  * - Reaching a package nobody approved: every bare import is resolved
  *   through the importing package's own edges in the lock, to that exact
@@ -48,6 +48,7 @@ import {
   entryLoads,
   entryPackage,
   megabytes,
+  packageChunkPrefix,
   packageLimits,
   wholeEntry,
 } from "@grasp-os/shared/packages";
@@ -72,7 +73,7 @@ import {
   legacy,
 } from "resolve.exports";
 
-import { kitPeers } from "../kit.ts";
+import { kitPeers, packageFileName } from "../kit.ts";
 import { startedEsbuild } from "./esbuild.ts";
 
 /**
@@ -197,8 +198,8 @@ type BrowserMap = ReadonlyMap<string, string | false>;
 
 /**
  * One file of a package's code as a build holds it: deflated, and its
- * size; only its size for one past what one entry's build may load, which
- * no build can read.
+ * size; only its size for one past what one build may load, which no
+ * build can read.
  */
 interface Held {
   size: number;
@@ -560,10 +561,10 @@ const drained = async (body: ReadableStream<Uint8Array>): Promise<void> => {
  * plain files only, each inside the package. Each file of its JavaScript
  * and JSON is deflated as the tarball streams in (fflate, level 1: about
  * a quarter of its size), so no more than one is ever held inflated, and
- * a build inflates each as it reads it. A file past what one entry's
- * build may load is read past, and only its size kept: no build can load
- * it. Every file's name and entry (`fileBytes`) and every deflated byte
- * spend `budget.code`; every other file is read past.
+ * a build inflates each as it reads it. A file past what one build may
+ * load is read past, and only its size kept: no build can load it. Every
+ * file's name and entry (`fileBytes`) and every deflated byte spend
+ * `budget.code`; every other file is read past.
  */
 const unpack = async (
   key: string,
@@ -603,7 +604,7 @@ const unpack = async (
       // A package.json is read as metadata, never loaded as a module:
       // held whatever its size, within what a build holds.
       if (
-        header.size > packageLimits.entryBytes &&
+        header.size > packageLimits.buildBytes &&
         path !== "package.json" &&
         !path.endsWith("/package.json")
       ) {
@@ -739,8 +740,9 @@ const isLocated = (value: unknown): value is Located =>
 
 /**
  * What the plugin stops a build with once it has loaded more modules or
- * bytes than one entry's build may (`packageLimits`): the build is then
- * refused for what the App takes of the entry (`tooLarge`).
+ * bytes than one build may (`packageLimits`): the entries are then built
+ * one at a time, and one past them on its own refused for what the App
+ * takes of it (`tooLarge`).
  */
 const pastLimits = "The build loads more than a build holds.";
 
@@ -753,9 +755,10 @@ type Resolve = (
 
 /**
  * The plugin that resolves and loads every module of a build from the
- * lock's packages alone (see the top of this file), how it resolves, and
- * the specifier the module standing in for an entry imports a module it
- * located by.
+ * lock's packages alone (see the top of this file), how it resolves, the
+ * specifier the module standing in for an entry imports a module it
+ * located by, and the modules standing in for the entries of the next
+ * build, by entry (`facades`), each loaded in place of its entry.
  */
 const lockPlugin = (
   lock: GraspLock,
@@ -765,6 +768,7 @@ const lockPlugin = (
   plugin: Plugin;
   resolve: Resolve;
   specifierOf: (at: Located) => string;
+  facades: Map<string, string>;
 } => {
   const conditions = conditionsOf[target];
   const locatedIn = (at: Located): OnResolveResult =>
@@ -772,6 +776,7 @@ const lockPlugin = (
   // What the module standing in for an entry imports by the module itself,
   // past the entry's re-exports: a name no package's import can have.
   const standIns = new Map<string, Located>();
+  const facades = new Map<string, string>();
   const specifierOf = (at: Located): string => {
     const specifier = `\0${at.key}/${at.file}`;
     standIns.set(specifier, at);
@@ -1026,8 +1031,8 @@ const lockPlugin = (
       const counted = new Set<string>();
       let size = 0;
       const past = (): boolean =>
-        counted.size > packageLimits.entryModules ||
-        size > packageLimits.entryBytes;
+        counted.size > packageLimits.buildModules ||
+        size > packageLimits.buildBytes;
       const count = (result: OnResolveResult): OnResolveResult => {
         const at: unknown = result.pluginData;
         if (result.namespace !== "pkg" || !isLocated(at)) {
@@ -1046,23 +1051,31 @@ const lockPlugin = (
       }));
       on.onResolve(
         { filter: anything },
-        ({ path, pluginData, kind, importer }) => {
-          const from = isLocated(pluginData) ? pluginData : undefined;
+        ({ path, pluginData, kind, namespace }) => {
+          // An entry: the module standing in for it, if one does.
+          if (kind === "entry-point" && facades.has(path)) {
+            return { path, namespace: "facade" };
+          }
           const standIn =
-            importer === "<stdin>" ? standIns.get(path) : undefined;
+            namespace === "facade" ? standIns.get(path) : undefined;
           if (standIn !== undefined) {
             return count(locatedIn(standIn));
           }
-          // The entry, or what the module standing in for it imports: the
-          // App's own dependency.
-          if (kind === "entry-point" || importer === "<stdin>") {
+          // The entry itself, or what the module standing in for it
+          // imports: the App's own dependency.
+          if (kind === "entry-point" || namespace === "facade") {
             return count(resolve(path, undefined, kind));
           }
+          const from = isLocated(pluginData) ? pluginData : undefined;
           return from === undefined
             ? refused(`Nothing imports ${path}.`)
             : count(resolve(path, from, kind));
         }
       );
+      on.onLoad({ filter: anything, namespace: "facade" }, ({ path }) => ({
+        contents: facades.get(path) ?? "",
+        loader: "js",
+      }));
       // The kit's React, as CommonJS requires it: its named exports.
       on.onLoad({ filter: anything, namespace: "kit" }, ({ path }) => ({
         contents: `export * from ${JSON.stringify(path)};`,
@@ -1105,7 +1118,7 @@ const lockPlugin = (
       });
     },
   };
-  return { plugin, resolve, specifierOf };
+  return { plugin, resolve, specifierOf, facades };
 };
 
 /** Module `at`'s source, if it is a package's JavaScript the build holds. */
@@ -1407,14 +1420,12 @@ const moduleFacade = (
 };
 
 /**
- * What a build of an entry starts from (esbuild's options), and whether
- * it is a module standing in for an ES module entry by name (`narrowed`),
- * or for a CommonJS one (`commonJs`).
+ * What a build of an entry starts from: the module standing in for it
+ * (`facade`), if one does, by name for an ES module entry (`narrowed`),
+ * or for a CommonJS one (`commonJs`); else the entry itself.
  */
 interface Start {
-  options:
-    | { entryPoints: string[] }
-    | { stdin: { contents: string; loader: "js" } };
+  facade?: string;
   narrowed: boolean;
   commonJs: boolean;
 }
@@ -1434,29 +1445,22 @@ const startOf = (
   const read = sourceOf(resolve(entry, undefined, "entry-point"), packages);
   if (read !== undefined && !isModule(read.source)) {
     return {
-      options: {
-        stdin: { contents: commonJsFacade(entry, names), loader: "js" },
-      },
+      facade: commonJsFacade(entry, names),
       narrowed: false,
       commonJs: true,
     };
   }
   return names.includes(wholeEntry) || read === undefined
-    ? { options: { entryPoints: [entry] }, narrowed: false, commonJs: false }
+    ? { narrowed: false, commonJs: false }
     : {
-        options: {
-          stdin: {
-            contents: moduleFacade(
-              entry,
-              names,
-              read.located,
-              resolve,
-              specifierOf,
-              packages
-            ),
-            loader: "js",
-          },
-        },
+        facade: moduleFacade(
+          entry,
+          names,
+          read.located,
+          resolve,
+          specifierOf,
+          packages
+        ),
         narrowed: true,
         commonJs: false,
       };
@@ -1469,7 +1473,7 @@ const startOf = (
  * with side effects, CommonJS on the way, a name the entry defines).
  */
 const tooLarge = (entry: string, names: readonly string[]): string => {
-  const limits = `more than ${packageLimits.entryModules} modules or ${megabytes(packageLimits.entryBytes)} of code, more than a build holds`;
+  const limits = `more than ${packageLimits.buildModules} modules or ${megabytes(packageLimits.buildBytes)} of code, more than a build holds`;
   return names.includes(wholeEntry)
     ? `${entry}, taken whole, reaches ${limits}: import the names you use from it rather than the whole package (import { a, b } from, never import * as, export * or import()).`
     : `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: ${limits}. Check that each name exists in it, or import from a subpath of the package.`;
@@ -1503,13 +1507,33 @@ export const messagesOf = (error: unknown): Message[] | undefined => {
   return Array.isArray(errors) ? errors.filter(isMessage) : undefined;
 };
 
+/** What one build makes: each entry's module, and the chunks they share, by file. */
+interface Built {
+  modules: Record<string, string>;
+  chunks: Record<string, string>;
+}
+
 /**
- * Builds each entry of `lock` the App's code imports into one
- * self-contained ES module, down to what it takes of it (`imports`), from
- * the tarballs core checked against it, each taken as it is unpacked:
- * none is held once its code is, so give each only as it is asked for. An
- * entry it doesn't import is an empty module, so with no imports this
- * only unpacks the graph, under the same limits.
+ * Builds `lock` for the App, each entry the App's code imports down to
+ * what it takes of it (`imports`), from the tarballs core checked
+ * against it, each taken as it is unpacked: none is held once its code
+ * is, so give each only as it is asked for. An entry it doesn't import is
+ * an empty module, so with no imports this only unpacks the graph, under
+ * the same limits.
+ *
+ * The entries are one esbuild build, the code two of them share split
+ * into chunks (`splitting`), as Vite's dependency optimizer bundles an
+ * app's dependencies: one copy of each package in the graph, as npm
+ * installs it, so a package's state (a React context, a registry of
+ * modules) is the same whichever entry reaches it, and each module is
+ * parsed once. Each entry's module is named for the entry
+ * (`packageFileName`) and each chunk for a hash of its content
+ * (`packageChunkPrefix`), so the same graph and imports make the same
+ * files, which import each other by those names (`./<file>`). Where that
+ * build fails (an entry that can't run here, a page's chart in an isolate
+ * say, or entries that together load more than one build may), each
+ * entry is built on its own, so one that can't leaves the others and says
+ * why.
  */
 export const buildLock = async (
   lock: GraspLock,
@@ -1539,87 +1563,173 @@ export const buildLock = async (
     }
     throw error;
   }
-  const takenOf = (entry: string): readonly string[] | undefined =>
-    Object.hasOwn(imports, entry) ? imports[entry] : undefined;
-  const modules: Record<string, string> = {};
-  // Each entry on its own: one that can't run here (a page's chart in an
-  // isolate, say) leaves the others, and says why.
-  const unbuilt: Record<string, string[]> = {};
-  // Which built modules stand in for a CommonJS entry: their `"*"` export
-  // is its namespace, whatever an ES module may call one of its names.
-  const commonJs: string[] = [];
-  for (const entry of lock.entries) {
-    const names = takenOf(entry);
-    if (names === undefined) {
-      modules[entry] = "";
-      continue;
+  const takenOf = (entry: string): readonly string[] =>
+    (Object.hasOwn(imports, entry) ? imports[entry] : undefined) ?? [];
+  const { plugin, resolve, specifierOf, facades } = lockPlugin(
+    lock,
+    packages,
+    target
+  );
+  const bundled = async (
+    entries: readonly (readonly [string, Start])[]
+  ): Promise<Built> => {
+    facades.clear();
+    for (const [entry, { facade }] of entries) {
+      if (facade !== undefined) {
+        facades.set(entry, facade);
+      }
     }
-    const { plugin, resolve, specifierOf } = lockPlugin(lock, packages, target);
-    const bundled = async (from: Start) =>
-      await build({
-        ...from.options,
-        bundle: true,
-        format: "esm",
-        platform: "neutral",
-        // Smaller to keep, send and parse in a page or an isolate; the
-        // packages' licence comments stay, at the end (esbuild's
-        // `legalComments` when bundling).
-        minify: true,
-        write: false,
-        logLevel: "silent",
-        // Packages branch on it for their production build; neither a page
-        // nor an isolate has a `process` to read it from.
-        define: { "process.env.NODE_ENV": '"production"' },
-        plugins: [plugin],
-      });
+    const { outputFiles } = await build({
+      entryPoints: entries.map(([entry]) => ({
+        in: entry,
+        out: packageFileName(entry).slice(0, -".js".length),
+      })),
+      bundle: true,
+      splitting: true,
+      outdir: "/",
+      chunkNames: `${packageChunkPrefix}[hash]`,
+      format: "esm",
+      platform: "neutral",
+      // Smaller to keep, send and parse in a page or an isolate; the
+      // packages' licence comments stay, at the end of each file
+      // (esbuild's `legalComments` when bundling).
+      minify: true,
+      write: false,
+      logLevel: "silent",
+      // Packages branch on it for their production build; neither a page
+      // nor an isolate has a `process` to read it from.
+      define: { "process.env.NODE_ENV": '"production"' },
+      plugins: [plugin],
+    });
+    const files = new Map(
+      outputFiles.map(({ path, text }) => [
+        path.slice(path.lastIndexOf("/") + 1),
+        text,
+      ])
+    );
+    return {
+      modules: Object.fromEntries(
+        entries.map(([entry]) => [
+          entry,
+          files.get(packageFileName(entry)) ?? "",
+        ])
+      ),
+      chunks: Object.fromEntries(
+        [...files].filter(([file]) => file.startsWith(packageChunkPrefix))
+      ),
+    };
+  };
+  /** Why the build of `entry` stopped, as `error`, if it is a build's refusal. */
+  const refusalOf = (entry: string, error: unknown): string[] | undefined => {
+    // esbuild fails a build with its messages, among them the plugin's
+    // past the limits, and following the entry's re-exports with a
+    // refusal; anything else is thrown on.
+    const messages =
+      error instanceof RefusedError
+        ? [{ text: error.message }]
+        : messagesOf(error);
+    return messages === undefined
+      ? undefined
+      : refusalsOf(
+          messages.some(({ text }) => text === pastLimits)
+            ? [{ text: tooLarge(entry, takenOf(entry)) }]
+            : messages
+        );
+  };
+  /** `entry` built on its own: the entry whole where the module standing in for it names what it lacks. */
+  const alone = async (entry: string, start: Start): Promise<Built> => {
     try {
-      const start = startOf(entry, names, resolve, specifierOf, packages);
-      let result: Awaited<ReturnType<typeof bundled>>;
+      return await bundled([[entry, start]]);
+    } catch (error) {
+      // A name the module standing in for the entry re-exports that the
+      // entry doesn't have, where its exports couldn't all be read: the
+      // entry whole, whose exports the compiler holds the App's imports to.
+      const messages = messagesOf(error);
+      if (
+        !start.narrowed ||
+        messages === undefined ||
+        !messages.every(
+          ({ location }) => location?.file === `facade:${entry}`
+        ) ||
+        messages.some(({ text }) => text === pastLimits)
+      ) {
+        throw error;
+      }
+      return await bundled([[entry, { narrowed: false, commonJs: false }]]);
+    }
+  };
+  const unbuilt: Record<string, string[]> = {};
+  const starts: [string, Start][] = [];
+  for (const entry of lock.entries) {
+    if (Object.hasOwn(imports, entry)) {
+      try {
+        starts.push([
+          entry,
+          startOf(entry, takenOf(entry), resolve, specifierOf, packages),
+        ]);
+      } catch (error) {
+        const refusal = refusalOf(entry, error);
+        if (refusal === undefined) {
+          throw error;
+        }
+        unbuilt[entry] = refusal;
+      }
+    }
+  }
+  const built: Built = { modules: {}, chunks: {} };
+  const take = ({ modules, chunks }: Built): void => {
+    Object.assign(built.modules, modules);
+    Object.assign(built.chunks, chunks);
+  };
+  /** Whether the entries built together; else each is built on its own. */
+  const together = async (): Promise<boolean> => {
+    // One entry is the same build on its own.
+    if (starts.length < 2) {
+      return false;
+    }
+    try {
+      take(await bundled(starts));
+      return true;
+    } catch (error) {
+      if (messagesOf(error) === undefined) {
+        throw error;
+      }
+      return false;
+    }
+  };
+  if (!(await together())) {
+    for (const [entry, start] of starts) {
       try {
         // One entry at a time: esbuild's memory is the isolate's.
         // oxlint-disable-next-line no-await-in-loop
-        result = await bundled(start);
+        take(await alone(entry, start));
       } catch (error) {
-        // A name the module standing in for the entry re-exports that the
-        // entry doesn't have, where its exports couldn't all be read: the
-        // entry whole, whose exports the compiler holds the App's imports to.
-        const messages = messagesOf(error);
-        if (
-          !start.narrowed ||
-          messages === undefined ||
-          !messages.every(({ location }) => location?.file === "<stdin>") ||
-          messages.some(({ text }) => text === pastLimits)
-        ) {
+        const refusal = refusalOf(entry, error);
+        if (refusal === undefined) {
           throw error;
         }
-        // oxlint-disable-next-line no-await-in-loop
-        result = await bundled({
-          options: { entryPoints: [entry] },
-          narrowed: false,
-          commonJs: false,
-        });
+        unbuilt[entry] = refusal;
       }
-      modules[entry] = result.outputFiles[0]?.text ?? "";
-      if (start.commonJs) {
-        commonJs.push(entry);
-      }
-    } catch (error) {
-      // esbuild fails a build with its messages, among them the plugin's
-      // past the limits, and following the entry's re-exports with a
-      // refusal; anything else is thrown on.
-      const messages =
-        error instanceof RefusedError
-          ? [{ text: error.message }]
-          : messagesOf(error);
-      if (messages === undefined) {
-        throw error;
-      }
-      unbuilt[entry] = refusalsOf(
-        messages.some(({ text }) => text === pastLimits)
-          ? [{ text: tooLarge(entry, names) }]
-          : messages
-      );
     }
   }
-  return { ok: true, modules, refused: unbuilt, commonJs };
+  return {
+    ok: true,
+    modules: Object.fromEntries(
+      lock.entries.flatMap((entry) =>
+        Object.hasOwn(unbuilt, entry)
+          ? []
+          : [[entry, built.modules[entry] ?? ""]]
+      )
+    ),
+    chunks: Object.fromEntries(
+      Object.entries(built.chunks).toSorted(([a], [b]) => (a < b ? -1 : 1))
+    ),
+    refused: unbuilt,
+    // Which built modules stand in for a CommonJS entry: their `"*"`
+    // export is its namespace, whatever an ES module may call one of its
+    // names.
+    commonJs: starts.flatMap(([entry, { commonJs }]) =>
+      commonJs && !Object.hasOwn(unbuilt, entry) ? [entry] : []
+    ),
+  };
 };

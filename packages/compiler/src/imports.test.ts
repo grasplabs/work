@@ -126,7 +126,8 @@ describe("a page's imports", () => {
     const react = rewritePackageImports(
       'import { useState } from "react";\nexport const use = useState;\n',
       withModules,
-      imported
+      imported,
+      new Set()
     );
 
     expect({
@@ -137,7 +138,8 @@ describe("a page's imports", () => {
       rewritePackageImports(
         'import { createLucideIcon } from "lucide-react";\nexport const make = createLucideIcon;\n',
         withModules,
-        imported
+        imported,
+        new Set()
       )
     ).toThrow(
       "An approved package imports lucide-react, which neither it nor the kit has."
@@ -162,6 +164,7 @@ describe("a page's imports", () => {
         // An ES module that calls one of its names "*": no namespace.
         starred: 'const value=1;export{value,value as "*"};',
       },
+      chunks: {},
       refused: {},
       commonJs: new Set(["common"]),
     };

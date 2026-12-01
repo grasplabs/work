@@ -37,8 +37,11 @@ export interface TarballHeader {
   size: number;
 }
 
-/** Writes the next chunk of entry `entry`'s module, at most `chunkBytes`. */
-type WriteChunk = (entry: string, chunk: Uint8Array) => Promise<unknown>;
+/**
+ * Writes the next piece of a file of the build, at most `chunkBytes`: an
+ * entry's module, by the entry, or a chunk the entries share, by its file.
+ */
+type WriteChunk = (file: string, chunk: Uint8Array) => Promise<unknown>;
 
 const encoder = new TextEncoder();
 
@@ -85,10 +88,10 @@ export default class PackageBuilder extends WorkerEntrypoint {
   }
 
   /**
-   * `build`, with the tarballs read through `read` and each module written
-   * back through `write`, a chunk at a time, on the on-prem sandbox host,
-   * where one message carries neither (apps/core/src/packages/builder.ts):
-   * the answer's modules are then empty.
+   * `build`, with the tarballs read through `read` and each file written
+   * back through `write`, a piece at a time, on the on-prem sandbox host,
+   * where one message carries neither (apps/core/src/packages/build.ts):
+   * the answer's modules and chunks are then empty.
    */
   async buildRead(
     lock: GraspLock,
@@ -118,19 +121,25 @@ export default class PackageBuilder extends WorkerEntrypoint {
     if (!answer.ok) {
       return answer;
     }
-    const modules: Record<string, string> = {};
-    for (const [entry, text] of Object.entries(answer.modules)) {
-      const bytes = encoder.encode(text);
-      for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
-        // In order: core appends each chunk to the module's last.
-        // oxlint-disable-next-line no-await-in-loop
-        await write(entry, bytes.subarray(at, at + chunkBytes));
+    const written = async (
+      files: Record<string, string>
+    ): Promise<Record<string, string>> => {
+      const empty: Record<string, string> = {};
+      for (const [file, text] of Object.entries(files)) {
+        const bytes = encoder.encode(text);
+        for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
+          // In order: core appends each piece to the file's last.
+          // oxlint-disable-next-line no-await-in-loop
+          await write(file, bytes.subarray(at, at + chunkBytes));
+        }
+        empty[file] = "";
       }
-      modules[entry] = "";
-    }
+      return empty;
+    };
     return {
       ok: true,
-      modules,
+      modules: await written(answer.modules),
+      chunks: await written(answer.chunks),
       refused: answer.refused,
       commonJs: answer.commonJs,
     };
