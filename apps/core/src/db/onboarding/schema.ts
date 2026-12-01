@@ -97,13 +97,13 @@ export const teams = sqliteTable("teams", {
    * members' team, so a team deleted in Settings never comes back under
    * its old id, with what was shared with it. Every row this code writes
    * sets it (true only for an id core made, false for a members' team's).
-   * The default, minted, is for rows written before this column (or by an
-   * older release after a rollback): they keep their ids and what hangs on
-   * them, and an id the list has made a team of before is still refused, in
-   * the statement that makes one (`retired_team_ids`). Such a release
-   * stored whatever team id the admin's request sent: its web only ever
-   * sent the list's own (`t-<name>`), never a members' team's, but a
-   * request made by hand could have (GRA-2055).
+   * The default, minted, is for rows written before this column: they
+   * keep their ids and what hangs on them, and an id the list has made a
+   * team of before is still refused, in the statement that makes one
+   * (`retired_team_ids`). Such a row holds whatever team id the admin's
+   * request sent: its web only ever sent the list's own (`t-<name>`),
+   * never a members' team's, but a request made by hand could have
+   * (GRA-2055).
    */
   minted: integer({ mode: "boolean" }).notNull().default(true),
   /**

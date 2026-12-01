@@ -386,8 +386,7 @@ export const confirmHeldStart = async (
     throw workflowResourceErrors.create("workflow.start_held_changed");
   }
   // Only the chat's agent works in it, as for a held App write or action:
-  // one held under any other agent, before chats ran as the platform's
-  // assistant alone, is refused (`permission.context_invalid`).
+  // one held under any other agent is refused (`permission.context_invalid`).
   await requireWorkContext(env, chatAuthority(row), chatContext(row));
   const db = drizzle(env.DB);
   if (row.decision === null) {

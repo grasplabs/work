@@ -44,8 +44,8 @@ export const chats = sqliteTable(
     /**
      * What "Make something" started the chat to make (`ChatMake`): an App
      * or a workflow; null for any other chat. Kept for good, so a reload
-     * offers what it came for. A chat of a release before may hold a kind
-     * no longer made from a chat (`agent`), read as none (`makeOf`).
+     * offers what it came for. A kind no longer made from a chat is read as
+     * none (`makeOf`).
      */
     makeKind: text("make_kind"),
     /**
@@ -142,8 +142,7 @@ export const auditOutbox = sqliteTable("audit_outbox", {
  * repeat with the same key, as a page sends when it never heard the
  * answer, finds the row and makes, asks or attaches nothing again. Kept a
  * day (`requestKeyMs`), far longer than a page retries; a chat's go with
- * it (`#deleteChat`). No reference to `chats`: the release before, which
- * an admin can roll back to, deletes a chat without knowing this table.
+ * it (`#deleteSteps`), which deletes them itself: no reference to `chats`.
  */
 export const chatRequestKeys = sqliteTable(
   "chat_request_keys",

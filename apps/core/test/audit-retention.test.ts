@@ -341,8 +341,7 @@ describe("audit log retention", () => {
     const log = newLog();
     const old = await logged(log);
     const receivedAt = await receivedAtOf(old, log);
-    // As a log from a release before the alarm: events, no alarm, and an
-    // object started afresh by the release.
+    // A log with events and no alarm, and an object started afresh.
     await runInDurableObject(log, async (_instance, state) => {
       await state.storage.deleteAlarm();
     });

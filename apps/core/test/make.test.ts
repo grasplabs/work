@@ -7,7 +7,6 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { Subject } from "@grasp-os/shared/subject";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -847,59 +846,6 @@ describe("Make something", { timeout: 120_000 }, () => {
       unknown: "agent.plan_not_found",
       user: "role.forbidden",
       made: before,
-    });
-  });
-
-  it("goes on as any chat when it was started to make an agent, before agents left chats, and never as a workflow", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { stub, provider } = await personalChatsOf(
-      builder.userId,
-      says("Hello."),
-      says("Hello.")
-    );
-    const [workflow, agent] = await Promise.all(
-      ["New workflow", "New agent"].map(
-        async (title) =>
-          await startedChat(builder, title, { make: { kind: "workflow" } })
-      )
-    );
-    if (workflow === undefined || agent === undefined) {
-      throw new Error("No chats started.");
-    }
-    // As the release before kept a chat "New agent" started.
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE chats SET make_kind = 'agent' WHERE id = ?",
-        agent.id
-      );
-    });
-
-    await make(builder, workflow.id, "A reminder every Friday.");
-    await make(builder, agent.id, "A helper for the month-end close.");
-    const told = [0, 1].map((at) => ({
-      make: JSON.stringify(provider.requests[at]?.body).includes(
-        "started this chat from"
-      ),
-      bound: offered(provider, at)
-        .get("askQuestions")
-        ?.includes(`up to ${chatAskLimits.questions} questions`),
-    }));
-    const listed = await builder.api.chats.list();
-    const summary = await builder.api.chats.summary(agent.id);
-
-    expect({
-      summary: summary.make,
-      listed: listed.find(({ id }) => id === agent.id)?.make,
-      told,
-    }).toStrictEqual({
-      summary: null,
-      listed: null,
-      // The chat "Make something" started for a workflow is told so; the
-      // agent's is told nothing of making, and asks as any chat does.
-      told: [
-        { make: true, bound: false },
-        { make: false, bound: true },
-      ],
     });
   });
 });

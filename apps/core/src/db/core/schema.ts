@@ -545,10 +545,7 @@ export const channelSignals = sqliteTable(
 export const chatAudiences = sqliteTable(
   "chat_audiences",
   {
-    /**
-     * Its key alone until the next migration moves the key onto the ref:
-     * the release before upserts on it. Written and found by the ref.
-     */
+    /** Its key; written and found by the ref. */
     chatId: text("chat_id").$type<ChatId>().primaryKey(),
     /** The Workspace object that holds the chat. */
     workspaceId: text("workspace_id").$type<WorkspaceId>().notNull(),
@@ -641,13 +638,12 @@ export const staffListSynced = sqliteTable("staff_list_synced", {
 
 /**
  * The ids of every team deleted (GRA-2055), kept for good: written by the
- * trigger `teams_delete_retires` (migration 0278, staff_list_teams) in the statement that
- * deletes the row, so no code of any release, before this one or after a
- * rollback, deletes a team without it. The staff list makes a members'
- * team only under an id not here, checked in the statement that makes it
- * (staff-list-teams.ts `syncTeams`), so a deleted team's id never
- * comes back with what was shared with it, whatever the onboarding's
- * store holds.
+ * trigger `teams_delete_retires` (migration 0278, staff_list_teams) in the
+ * statement that deletes the row, so no code deletes a team without it. The
+ * staff list makes a members' team only under an id not here, checked in
+ * the statement that makes it (staff-list-teams.ts `syncTeams`), so a
+ * deleted team's id never comes back with what was shared with it, whatever
+ * the onboarding's store holds.
  */
 export const retiredTeamIds = sqliteTable("retired_team_ids", {
   id: text().primaryKey(),
@@ -1344,8 +1340,7 @@ export const blueprints = sqliteTable(
     /**
      * Its App definition (`app_versions.definition`): a marked one's
      * version's, a built-in's from the release. Nullable only as the
-     * column was added (expand, then contract): every row is written with
-     * one.
+     * column was added: every row is written with one.
      */
     definition: text(),
     appId: text("app_id").references(() => apps.id),
@@ -1397,8 +1392,7 @@ export const appOrigins = sqliteTable("app_origins", {
   /**
    * The blueprint's definition the App last took, as `tree` its code: what
    * an update merges the App's definition over. Nullable only as the
-   * column was added (expand, then contract): every row is written with
-   * one.
+   * column was added: every row is written with one.
    */
   definition: text(),
   createdAt: timestamp("created_at").notNull(),
@@ -1426,8 +1420,8 @@ export const appVersions = sqliteTable(
      * text (`definitionText`): its name, tables with their stable IDs, access and
      * permissions, from which its `grasp.config.ts` and `server/schema.ts`
      * were generated as it was committed. Written once, never changed (a
-     * trigger refuses it). Null only while the column is nullable
-     * (expand, then contract); a version without one is refused.
+     * trigger refuses it). Nullable only as the column was added; a version
+     * without one is refused.
      */
     definition: text(),
     /** The SHA-256 of `definition`, which its sealed release names. */
@@ -1871,9 +1865,10 @@ export const appResourceBindings = sqliteTable(
  */
 export const runLineages = sqliteTable("run_lineages", {
   /**
-   * The root run's ID: an App's run (`workflow_runs`) or an independent
-   * workflow's (`workflow_resource_runs`). No foreign key can name both,
-   * so a trigger refuses a root neither has (migration 0093).
+   * The root run's ID: an independent workflow's run
+   * (`workflow_resource_runs`) or a candidate's (`workflow_candidate_runs`).
+   * No foreign key can name both, so a trigger refuses a root neither has
+   * (migration 0310).
    */
   rootRunId: text("root_run_id").primaryKey(),
   createdAt: timestamp("created_at").notNull(),
@@ -1969,7 +1964,7 @@ export const workflowAiWaits = sqliteTable(
   "workflow_ai_waits",
   {
     runId: text("run_id").notNull(),
-    /** An App's run (`workflow_runs`) or an independent one's (`workflow_resource_runs`). */
+    /** An independent workflow's run (`workflow_resource_runs`): `resource`. */
     runKind: text("run_kind", { enum: ["app", "resource"] }).notNull(),
     stepHash: text("step_hash").notNull(),
     /** The provider its call went to (`AiProviderId`). */
@@ -3097,9 +3092,9 @@ export const appRequestAskers = sqliteTable(
  * `SKILL.md` they asked to share, kept only while it waits: an admin
  * decides that text and no other (`skillDecisions` takes it on).
  * `audience` is whom for: `company`, or `team:<teamId>` (brain-next.ts
- * `audienceKeyOf`); nullable only as schemas expand, and a row without
- * one is never decided or listed, never read as the company's. At most
- * one waits per person, name and audience; asking again, deleting the
+ * `audienceKeyOf`); nullable only as the column was added, and a row
+ * without one is never decided or listed, never read as the company's. At
+ * most one waits per person, name and audience; asking again, deleting the
  * skill or being removed takes the waiting one away, so a decision on it
  * is refused, and one for a team is decided only while its person is in
  * that team.
@@ -3504,7 +3499,7 @@ export const workflowResourceVersions = sqliteTable(
     /**
      * The semantic version publication gives the version's contract (its
      * catalog key's), unique per workflow: the column keeps its first
-     * name, which the release before writes too.
+     * name.
      */
     contractVersion: text("definition_version").notNull(),
     definition: text().notNull(),
@@ -4084,10 +4079,6 @@ export const workflowStartReceipts = sqliteTable(
  * its workflow from being deleted (workflow-resources.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
- *
- * Not a `workflow_runs` row: those are an App's runs (`app_id` is
- * required), and making it optional would rebuild that table, which D1
- * can't do under the tables that reference it.
  */
 export const workflowResourceRuns = sqliteTable(
   "workflow_resource_runs",
@@ -4494,8 +4485,8 @@ export const workflowBindingApprovals = sqliteTable(
       .references(() => workflowResources.id),
     alias: text().notNull(),
     // Migration 0252 removed the rows of kinds there are no more
-    // (`template`, `knowledge`, `operation`); every read still filters by
-    // the kinds served, for a row an older core writes after a roll back.
+    // (`template`, `knowledge`, `operation`); every read filters by the
+    // kinds served.
     kind: text({
       enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
@@ -5103,8 +5094,8 @@ export const modelUsage = sqliteTable(
     /**
      * What the call was for, as its `model.call` audit event says
      * (`brain.recall_analysis`, say): the Brain's spend by purpose is read
-     * from it (model-spend.ts `brainSpendByPurpose`). Nullable as a schema
-     * expands: every row the gateway writes names it.
+     * from it (model-spend.ts `brainSpendByPurpose`). Nullable only as the
+     * column was added: every row the gateway writes names it.
      */
     purpose: text(),
     /** Whose key: `organization`, or `platform` for Grasp's own features. */

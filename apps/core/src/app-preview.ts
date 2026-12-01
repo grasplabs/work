@@ -951,9 +951,9 @@ export class AppPreview extends DurableObject<Env> {
    * still staged (`frameStaged`), and every package graph it bundles still
    * approved, as its frame's document checks (`bundlesRevoked`). Every
    * way a kept build leaves this object reads it here. One that bundles a
-   * graph revoked since, though no revocation reached this object (a
-   * prepare lost, or a rescan of the release before), is dropped, so the
-   * draft is built again, and nothing of it is handed out meanwhile.
+   * graph revoked since, though no revocation reached this object (its
+   * prepare lost on the way), is dropped, so the draft is built again,
+   * and nothing of it is handed out meanwhile.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();

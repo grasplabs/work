@@ -708,8 +708,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       { changes: { "notes.md": "Notes\n" } },
       await chatWriting(builder, chatId, subject, "turn-1")
     );
-    // Another publish, as a Worker of the release before makes one: a
-    // version whose page says something else, never this draft's.
+    // Another publish, made outside this draft: a version whose page says
+    // something else, never this draft's.
     const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
     await makeLive(env, await builder.api.whoami(), app, version);
 

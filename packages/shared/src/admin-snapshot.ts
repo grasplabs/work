@@ -117,7 +117,7 @@ export const adminInterviewSchema = z.object({
   /**
    * Of the facts kept in, those the person chose to share with their team
    * as how they work (GRA-1987); the rest are only counted anonymously.
-   * Missing from a core older than this field (expand, then contract).
+   * Missing from a core older than this field.
    */
   shared: count.optional(),
   /** From 1 to 5, when they gave one: it is theirs to give or not. */
@@ -127,12 +127,12 @@ export const adminInterviewSchema = z.object({
   /**
    * Which Stephen held its last turn: one name for every text of a release
    * (`stephenVersion` in core's onboarding/lab-marks.ts). Null before core
-   * kept it; missing from a core older than this field (expand, then contract).
+   * kept it; missing from a core older than this field.
    */
   version: z.string().max(64).nullable().optional(),
   /**
    * The language its last turn was held in. Null before a turn ran; missing
-   * from a core older than this field (expand, then contract).
+   * from a core older than this field.
    */
   locale: z.string().max(16).nullable().optional(),
 });
