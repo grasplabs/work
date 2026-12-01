@@ -1350,7 +1350,7 @@ describe(AppWorkspace, () => {
       expect(says("The preview didn't start")).toBeTruthy();
     });
     const said = {
-      why: says("The draft's code doesn't build."),
+      why: says("The draft has errors. Ask Grasp in the chat to fix them."),
       details: button("Technical details") instanceof HTMLButtonElement,
       cover: previewShown().preparing,
     };
@@ -2381,7 +2381,9 @@ describe(AppWorkspace, () => {
 
     await press(publishButton());
     const slow = {
-      said: says("The App's pages are still building. Try again in a moment."),
+      said: says(
+        "The App's pages are still being prepared. Try again in a moment."
+      ),
       problems: says("It can't be published yet"),
       publish: off(panelButton("Publish")),
     };
@@ -2392,7 +2394,7 @@ describe(AppWorkspace, () => {
       slow,
       again: {
         facts: facts(),
-        said: says("still building"),
+        said: says("still being prepared"),
         publish: off(panelButton("Publish")),
       },
     }).toStrictEqual({
@@ -2649,7 +2651,7 @@ describe(AppWorkspace, () => {
 
     expect({
       said: says(
-        "Someone changed it since you opened this. Look at the changes again, then share."
+        "Someone else changed this at the same time. Reload the page and try again."
       ),
       reads,
       calls: fake.calls,

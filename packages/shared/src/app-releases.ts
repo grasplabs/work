@@ -209,46 +209,50 @@ export type DataStoreBinding = z.infer<typeof dataStoreBindingSchema>;
 
 /** Why a release couldn't be sealed, loaded or run. */
 export const versionErrors = defineErrorFamily({
-  "version.build_failed": "This version's server code doesn't build.",
+  "version.build_failed":
+    "This App has errors, so it can't be published. Ask Grasp in the chat to fix them.",
   "version.inspection_failed":
-    "This version's server code failed while it was inspected.",
+    "This App has errors, so it can't be published. Ask Grasp in the chat to fix them.",
   "version.invalid_manifest":
-    "This version's registration isn't one the platform accepts.",
+    "This App has errors, so it can't be published. Ask Grasp in the chat to fix them.",
   "version.store_unbound":
-    "This version declares tables, but no store is bound for it.",
-  "version.seal_busy": "Sealing this version took too long. Publish it again.",
+    "This App's data isn't set up, so it can't be published. Contact Grasp support.",
+  "version.seal_busy":
+    "Publishing took too long and didn't finish. Publish again.",
   "version.seal_slow":
-    "This draft's server code is still being prepared. Try again in a moment.",
+    "Your changes are still being prepared. Publish again in a moment.",
   "version.seal_conflict":
-    "This version was already sealed with a different manifest.",
-  "version.not_sealed": "This version hasn't been sealed.",
+    "Someone else published at the same time. Reload the page and publish again.",
+  "version.not_sealed":
+    "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "version.function_undeclared":
     "A server function of this version isn't declared as `export const name = query({ … })`, with one of the six builders of @server/_generated/server called by name, so the App's references can't name it. These details name each one: declare it that way, not through an alias of a builder or a wrapper.",
   "version.unpublished":
-    "This version hasn't been published, or its release was deleted since. Publish it again.",
+    "This version of the App is no longer available. Publish the App again.",
   "version.export_too_large":
-    "This App and the workflow versions it binds are more than one export holds.",
+    "This App and its workflows are too large to export in one file.",
   "version.export_secret_found":
-    "A file of this App or of a workflow it binds holds what looks like a secret, so it can't be exported. Remove it from that file, publish or seal again, then export.",
+    "This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again.",
   "version.format_unsupported":
-    "This version was sealed in a release format this platform doesn't read. Publish the App again: its draft publishes as it is, sealed on this release.",
+    "This App has to be published again after a Grasp update. Someone who builds it can do that.",
   "version.manifest_corrupt":
-    "This version's sealed manifest no longer matches its hash.",
+    "This version of the App is damaged and can't be opened. Contact Grasp support.",
   "version.artifact_corrupt":
-    "One of this version's sealed artifacts no longer matches its hash.",
-  "version.revoked": "This version was revoked and no longer runs.",
+    "This version of the App is damaged and can't be opened. Contact Grasp support.",
+  "version.revoked":
+    "An admin turned off this version of the App. Someone who builds it can publish another version.",
   "version.content_revoked":
-    "This holds the same code and definition as a version an admin revoked.",
+    "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it.",
   "version.mismatch":
     "That reference belongs to another version or contract than the one that runs.",
   "version.functions_in_use":
-    "This version removes or changes App functions that workflows call. These details name each workflow and function: keep them as they are (renaming one in the definition keeps it), or ask an admin to revoke the workflow's permission first.",
+    "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need.",
   "version.tests_failed":
-    "This version's App tests fail, so it can't be published.",
+    "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them.",
   "version.tests_unavailable":
-    "This version has App tests, which run only where a sandbox bounds them: on this deployment they need the sandbox host (SANDBOX_HOST bound to the sandbox supervisor). Until it's bound, a version with App tests can't be published here.",
+    "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support.",
   "version.invalid_migration":
-    "One of this version's migrations doesn't transform records to this version's schema: set its toSchema to the schema hash these details name.",
+    "A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it.",
   "version.migration_fixtures_failed":
-    "One of this version's migrations failed on its fixtures as the version was sealed, so it runs on no records and the version can't be published. These details name the migration, the fixture and why.",
+    "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it.",
 });

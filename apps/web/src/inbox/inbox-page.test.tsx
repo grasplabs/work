@@ -436,8 +436,7 @@ const twoRequests = (): Permission[] => [
 ];
 
 /** Core's reason for an answer to a request answered already. */
-const stale =
-  "This request was answered already, so it can no longer be granted or declined.";
+const stale = "Someone already answered this request.";
 
 /** What the side panel says. */
 const panelText = (): string =>

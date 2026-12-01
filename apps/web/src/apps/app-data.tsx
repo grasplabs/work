@@ -222,7 +222,7 @@ const sources = {
 const leftOut = {
   sensitive: msg`Values aren't kept: the table is sensitive.`,
   too_large: msg`Values aren't kept: they were too large.`,
-  unread: msg`Values weren't read.`,
+  unread: msg`Values couldn't be loaded.`,
   erased: msg`Values were erased with the person who wrote them.`,
 } as const satisfies Record<
   NonNullable<RecordChange["valuesLeftOut"]>,

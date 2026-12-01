@@ -171,8 +171,7 @@ describe("a chat's App calls on-prem", () => {
       accepted: Array.from({ length: 8 }, () => true),
       refused: Array.from(
         { length: 12 },
-        () =>
-          "This App runs as many calls at once as it may. Try again shortly."
+        () => "This App is busy. Try again in a moment."
       ),
     });
   });

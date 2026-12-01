@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { maxItemTestItems } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowItemTest,
@@ -29,6 +28,7 @@ import { useEffect, useState } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { RunStatusBadge } from "./run-detail.tsx";

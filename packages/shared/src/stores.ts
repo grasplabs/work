@@ -477,42 +477,37 @@ export const dataErrors = defineErrorFamily({
   "data.too_many_tables": `A store holds at most ${storeMaxTables} tables.`,
   "data.too_many_indexes": `A store holds at most ${storeMaxIndexes} indexes, those kept for older versions included.`,
   "data.conflict":
-    "This record is gone, isn't yours to change, or its ID is already in use.",
+    "This record was deleted, or you aren't allowed to change it. Reload the page.",
   "data.store_unavailable": "This store doesn't exist or was deleted.",
   "data.fixture_discarded": "This fixture store was discarded.",
   "data.receipt_invalid":
     "This commit doesn't hold a receipt its caller claimed.",
   "data.unknown_schema": "This store wasn't handed that schema.",
   "data.unknown_index": "That table has no such index.",
-  "data.access_denied": "You can't read this table.",
-  "data.write_denied": "You can't change records of this table.",
+  "data.access_denied": "You don't have access to this data.",
+  "data.write_denied": "You aren't allowed to change this data.",
   "data.reads_changed":
-    "The records this change read changed before it committed. Try again.",
+    "Someone changed this data at the same time. Try again.",
   "data.invalid_query": "That query isn't valid for this table.",
   "data.scan_limit": `A query reads at most ${queryMaxScannedEntries} entries and ${queryMaxScannedBytes} bytes. Narrow it with an index range, or page through it.`,
   "data.not_unique": "More than one record matches.",
   "data.incompatible_record":
     "A stored record doesn't fit the schema this read is pinned to.",
   "data.invalid_cursor": "That cursor isn't one for this query.",
-  "data.cursor_expired":
-    "That cursor no longer applies. Start again from the first page.",
+  "data.cursor_expired": "This list changed. Go back to the first page.",
   "data.aggregate_overflow":
     "That aggregate is past the largest number there is.",
   "data.index_required":
     "This query needs an index this store doesn't hold for its schema.",
   "data.referenced":
-    "This record can't be deleted while another record refers to it. Remove those references first.",
+    "This record is used by other records, so it can't be deleted. Remove those links first.",
   "data.reference_invalid":
-    "This record refers to a record that doesn't exist or that you can't read.",
-  "data.cascade_limit": `Deleting this would also delete more than ${cascadeJobMaxRecords} records that refer to it, more than one deletion may. Delete some of those first, in batches.`,
-  "data.deleting":
-    "This record is being deleted, with the records that refer to it. It can't be changed or referred to meanwhile.",
-  "data.store_bound":
-    "This store can't be deleted while an App's kept versions read and write it.",
-  "data.store_closing":
-    "This store is already being deleted. Try again in a moment.",
-  "data.store_in_use":
-    "This store can't be deleted while a mutation's receipt still refers to it. Try again once its receipts have expired.",
+    "This links to a record that no longer exists or that you can't see. Choose another.",
+  "data.cascade_limit": `Deleting this would also delete more than ${cascadeJobMaxRecords} linked records. Delete some of those first.`,
+  "data.deleting": "This record is being deleted, so it can't be changed.",
+  "data.store_bound": "This data can't be deleted while an App still uses it.",
+  "data.store_closing": "This data is already being deleted.",
+  "data.store_in_use": "This data can't be deleted yet. Try again later.",
 });
 
 /**
@@ -528,15 +523,15 @@ export const dataErrors = defineErrorFamily({
  */
 export const migrationErrors = defineErrorFamily({
   "migration.required":
-    "This schema change can't be published as it is: each change it lists needs a migration in code, and each field records lack needs a value for them (an answer) or a migration.",
+    "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish.",
   "migration.busy":
-    "This store changed while the schema was applied, or another version was being published. Publish again in a moment.",
+    "The App's data changed while it was being published. Publish again in a moment.",
   "migration.invalid":
-    "This version's migrations don't fit its store: each transforms one table from the schema the store holds to this version's.",
+    "A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it.",
   "migration.failed":
-    "This version's migration failed on a record, so nothing was published. Fix the migration and publish again.",
+    "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again.",
   "migration.not_current":
-    "This version's schema isn't the one its store holds: a version runs on its store only once it is published. If a publish of another version stopped before it finished, publishing those changes again finishes it.",
+    "An earlier publish didn't finish. Publish your changes again to finish it.",
 });
 
 /**
@@ -545,7 +540,7 @@ export const migrationErrors = defineErrorFamily({
  */
 export const queryErrors = defineErrorFamily({
   "query.concurrent_change":
-    "The records changed while they were read. Try again.",
+    "The data changed while it was loading. Try again.",
 });
 
 /**

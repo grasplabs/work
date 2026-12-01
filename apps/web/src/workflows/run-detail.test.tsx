@@ -99,8 +99,8 @@ describe("an opened run's kept values", () => {
       two: withoutText(run({ stateWithheld: 2 })),
       none: withoutText(run()),
     }).toStrictEqual({
-      one: "It started without 1 kept value: the run that kept it read something that is no longer there to read.",
-      two: "It started without 2 kept values: the runs that kept them read something that is no longer there to read.",
+      one: "It started without 1 kept value, because it came from something that has since been removed.",
+      two: "It started without 2 kept values, because they came from something that has since been removed.",
       none: "",
     });
   });

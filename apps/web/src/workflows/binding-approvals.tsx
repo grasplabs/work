@@ -340,7 +340,7 @@ const BindingChoice = ({
   if (first === undefined) {
     return (
       <Text color="muted" size="sm">
-        {t`Nothing the workflow may use serves it now: grant the workflow what it needs, or try again later.`}
+        {t`Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later.`}
       </Text>
     );
   }

@@ -59,42 +59,41 @@ export const expressionErrors = defineErrorFamily({
 /** Why a workflow call was refused. */
 export const workflowErrors = defineErrorFamily({
   "workflow.invalid": "That isn't a valid request for a workflow.",
-  "workflow.not_found": "The App's current version has no such workflow.",
-  "workflow.run_not_found": "There's no such workflow run.",
+  "workflow.not_found": "This workflow is no longer part of the App.",
+  "workflow.run_not_found": "This run no longer exists.",
   "workflow.run_details_removed":
-    "This run's details were removed when its retention ended, so there is nothing left to work out a fix from.",
+    "This run ended too long ago, so its details are no longer kept.",
   "workflow.outside_step":
     "A workflow calls its connections only inside a step: code between steps runs again on every replay.",
   "workflow.control_conflict":
-    "Another pause, resume or cancel of this run is still being applied, or the run is being cancelled: wait for it, then try again.",
-  "workflow.control_refused":
-    "The run has ended, so it can't be paused, resumed or cancelled.",
+    "This run is already being paused, resumed or stopped. Wait a moment, then try again.",
+  "workflow.control_refused": "This run has already ended.",
   "workflow.control_rolling_back":
-    "The run is rolling back what it did, so it can't be paused, resumed or cancelled until that's done.",
+    "This run is undoing what it did. Try again when that's finished.",
   "workflow.too_many_steps":
-    "This run has taken as many steps as a workflow run may: split the work over more runs.",
+    "This run stopped because it reached the most steps one run may take. Ask Grasp in the chat to split the work into smaller runs.",
   "workflow.too_many_attempts":
-    "This step has failed as many times as a step may.",
+    "This step failed too many times, so the run stopped.",
   "workflow.lineage_limit":
-    "This workflow run, with the runs it started, has reached a limit it may have: how many steps a run takes, how deep its runs nest, how many runs it starts, how long its steps run in all, how many calls its steps make, or how old it is. No more of it can be admitted.",
+    "This run stopped because it reached one of Grasp's limits for a single run, such as how long it may run. Ask Grasp in the chat to split the work.",
   "workflow.between_steps_limit":
-    "This workflow run's code spent as long outside its steps as it may: wait with a step's sleep, not a timer, and do the work inside steps.",
+    "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it.",
   "workflow.lineage_busy":
-    "Steps still running in this workflow run, or in runs it started, hold what's left of its run time. Try again once they finish.",
+    "This run is still busy with earlier steps. Try again when they finish.",
   "workflow.queued":
-    "As many workflow steps as may run at once, in this App or in the organization, are already running. This one waits and runs once one finishes.",
+    "Too many other workflow steps are running. This step runs as soon as one finishes.",
   "workflow.queue_timeout":
-    "This workflow step waited to run for as long as a step may wait, so it was stopped. Steps already running kept the organization or this App busy throughout: try again later.",
+    "This step waited too long because too many other workflow steps were running, so it stopped. Try again later.",
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
   "workflow.email_taken":
     "Another workflow already receives mail at this address.",
   // What a step or run failed with when its error named no code of its
   // own: the audit log and failure reports carry these instead.
-  "workflow.step_failed": "A step of the workflow failed.",
-  "workflow.run_failed": "The workflow run failed.",
+  "workflow.step_failed": "A step of this workflow failed.",
+  "workflow.run_failed": "This run failed.",
   "workflow.compensation_failed":
-    "The workflow run failed, and undoing what it had done failed too.",
+    "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed.",
 });
 
 /**

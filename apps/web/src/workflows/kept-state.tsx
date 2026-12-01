@@ -70,7 +70,7 @@ const KeptValue = ({
   if (withheld === "revoked") {
     return (
       <Text as="span" color="muted" size="sm">
-        {t`Withheld: the run that kept it read something that is no longer there to read, so later runs start without it.`}
+        {t`Not available: it came from something that has since been removed, so later runs start without it.`}
       </Text>
     );
   }

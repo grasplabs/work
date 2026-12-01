@@ -144,7 +144,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       "Leaks data"
     );
     await expect(reader?.read()).rejects.toThrow(
-      "This version of the App was revoked."
+      "An admin turned off this version of the App."
     );
     await expect(codeOf(page.channel.describe("files", id))).resolves.toBe(
       "page.revoked"

@@ -23,6 +23,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
+import { codeText } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -518,10 +519,15 @@ export const callFunction = async (
   // Of the details, only how long to wait before asking again: what the
   // page's client needs to wait for its budget.
   const retryAfterMs = payload.data.details?.retryAfterMs;
-  throw Object.assign(new Error(payload.data.message), {
-    code: payload.data.code,
-    ...(typeof retryAfterMs === "number" ? { details: { retryAfterMs } } : {}),
-  });
+  throw Object.assign(
+    new Error(codeText(payload.data.code, payload.data.message)),
+    {
+      code: payload.data.code,
+      ...(typeof retryAfterMs === "number"
+        ? { details: { retryAfterMs } }
+        : {}),
+    }
+  );
 };
 
 /** What core pushes a query's subscriber: a refusal ends it. */

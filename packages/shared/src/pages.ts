@@ -577,29 +577,30 @@ export interface PagesApi {
 
 /** Why a call to an App's pages was refused. */
 export const pageErrors = defineErrorFamily({
-  "page.not_found": "The App has no such page.",
-  "page.build_failed": "The App's pages don't build.",
+  "page.not_found": "This page doesn't exist in the App.",
+  "page.build_failed":
+    "This App's pages have errors. Ask Grasp in the chat to fix them.",
   "page.build_slow":
-    "The App's pages are still building. Try again in a moment.",
+    "The App's pages are still being prepared. Try again in a moment.",
   "page.not_sealed":
-    "This version's pages aren't sealed with its release, so they can't open.",
+    "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "page.invalid": "That isn't a valid request for a page.",
   "page.too_many_subscriptions":
-    "This page follows at most 20 workflows' runs at once. Close a page, then try again.",
+    "This page follows too many workflow runs at once. Close some pages, then try again.",
   "page.too_many_queries":
-    "This page follows too many live queries at once. Close a page, then try again.",
+    "You have too many App pages open. Close some, then try again.",
   "page.rate_limited":
     "This page asks for too much at once. Try again in a moment.",
   "page.answer_too_large":
-    "The App answered with more data than a page takes in one call.",
+    "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed":
-    "An admin hasn't opened this App's data to code outside Grasp.",
-  "page.revoked": "This version of the App was revoked.",
+    "An admin hasn't approved this version of the App to use its data yet.",
+  "page.revoked": "An admin turned off this version of the App.",
   "page.review_outdated":
-    "What the App's data is changed since it was read. Read it again.",
+    "This App changed since you opened it. Reload the page.",
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
-    "Your access to this App changed. What it shows is being read again.",
+    "Your access to this App changed, so what it shows is being updated.",
 });
 
 /**

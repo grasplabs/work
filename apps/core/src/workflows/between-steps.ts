@@ -73,6 +73,8 @@ export const betweenStepsBudgetOf = (
 /** What a run whose code spent its budget between steps fails with. */
 const budgetSpent = (budgetMs: number): Error =>
   workflowErrors.create("workflow.between_steps_limit", {
+    remedy:
+      "Wait with a step's sleep, not a timer, and do the work inside steps.",
     maxMs: budgetMs,
   });
 

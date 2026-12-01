@@ -397,7 +397,7 @@ describe("starting a workflow by hand", () => {
     expect({
       start: button("Run"),
       said: said().includes(
-        "Can't offer Run: This workflow doesn't exist or was deleted."
+        "Run isn't available: This workflow doesn't exist or was deleted."
       ),
     }).toStrictEqual({ start: undefined, said: true });
   });

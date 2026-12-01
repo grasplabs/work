@@ -121,7 +121,7 @@ const styles = stylex.create({
   hidden: { display: "none" },
 });
 
-const linkAskingPaused = msg`Another link is waiting for an answer, or one was just turned down. Try again in a moment.`;
+const linkAskingPaused = msg`Another link is waiting for your answer, or you just turned one down. Try again in a moment.`;
 
 /**
  * The refusal of a question asked while it may not be, by its kind: a

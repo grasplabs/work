@@ -1,0 +1,265 @@
+import { appDataExportMaxRecords } from "@grasp-os/shared/app-data";
+import { messageOf, requestIdOf, withReference } from "@grasp-os/shared/errors";
+import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { cascadeJobMaxRecords } from "@grasp-os/shared/stores";
+import { i18n } from "@lingui/core";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+
+// What a person reads when core refuses with a code: the page's words for
+// it, in every locale, keyed by the code. Core's own message stays
+// English, for the API and the agent, and is what a code with no words
+// here shows. Each says what happened and what the person can do.
+
+/** The most records one export of a table holds. */
+const exportMax = appDataExportMaxRecords;
+/** The largest file an App takes, in MB. */
+const fileMax = platformLimits.appFileBytes / 1024 / 1024;
+/** The most linked records one deletion takes with it. */
+const linkedMax = cascadeJobMaxRecords;
+/** The most AI requests one workflow run makes. */
+const aiRequestsMax = platformLimits.lineageModelRequests;
+
+const words: Readonly<Record<string, MessageDescriptor>> = {
+  "permission.binding_not_found": msg`This setting no longer exists. Reload the page.`,
+  "permission.undeclared": msg`The current version of this App no longer asks for this. Reload the page.`,
+  "permission.model_too_small": msg`This AI model can't write answers as long as this App needs. Choose another model.`,
+  "permission.target_invalid": msg`This can't be used for this App. Choose one of the options in the list.`,
+  "app_data.no_table": msg`This table is no longer in the App. Reload the page.`,
+  "app_data.export_too_large": msg`This table has too many records to export. One export holds up to ${exportMax} records.`,
+  "app_data.access_changed": msg`Your access changed while this was running. Try again.`,
+  "link.invalid": msg`This link can't be opened.`,
+  "link.not_allowed": msg`This App isn't allowed to open links to this site.`,
+  "link.asking_paused": msg`Another link is waiting for your answer, or you just turned one down. Try again in a moment.`,
+  "link.confirmation_required": msg`Confirm the link to open it.`,
+  "dependency.not_found": msg`This request is no longer there. Reload the page.`,
+  "dependency.forbidden": msg`Only someone who builds this App can decide on this.`,
+  "dependency.stale": msg`This request changed since you opened it. Reload the page, then decide.`,
+  "dependency.approval_required": msg`This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat.`,
+  "dependency.malware": msg`One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it.`,
+  "dependency.revoked": msg`A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.`,
+  "version.build_failed": msg`This App has errors, so it can't be published. Ask Grasp in the chat to fix them.`,
+  "version.inspection_failed": msg`This App has errors, so it can't be published. Ask Grasp in the chat to fix them.`,
+  "version.invalid_manifest": msg`This App has errors, so it can't be published. Ask Grasp in the chat to fix them.`,
+  "version.store_unbound": msg`This App's data isn't set up, so it can't be published. Contact Grasp support.`,
+  "version.seal_busy": msg`Publishing took too long and didn't finish. Publish again.`,
+  "version.seal_slow": msg`Your changes are still being prepared. Publish again in a moment.`,
+  "version.seal_conflict": msg`Someone else published at the same time. Reload the page and publish again.`,
+  "version.not_sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
+  "version.unpublished": msg`This version of the App is no longer available. Publish the App again.`,
+  "version.export_too_large": msg`This App and its workflows are too large to export in one file.`,
+  "version.export_secret_found": msg`This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again.`,
+  "version.format_unsupported": msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
+  "version.manifest_corrupt": msg`This version of the App is damaged and can't be opened. Contact Grasp support.`,
+  "version.artifact_corrupt": msg`This version of the App is damaged and can't be opened. Contact Grasp support.`,
+  "version.revoked": msg`An admin turned off this version of the App. Someone who builds it can publish another version.`,
+  "version.content_revoked": msg`This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it.`,
+  "version.functions_in_use": msg`This change would break workflows that use this App. Ask Grasp in the chat to keep what they need.`,
+  "version.tests_failed": msg`The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them.`,
+  "version.tests_unavailable": msg`Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support.`,
+  "version.invalid_migration": msg`A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it.`,
+  "version.migration_fixtures_failed": msg`A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it.`,
+  "permission.not_found": msg`This access request is no longer there. Reload the page.`,
+  "permission.not_requested": msg`Someone already answered this request.`,
+  "draft.conflict": msg`Someone else changed this at the same time. Reload the page and try again.`,
+  "draft.empty": msg`There are no changes to publish.`,
+  "draft.checkpoint_not_found": msg`This earlier version is no longer available.`,
+  "file.operation_denied": msg`This App isn't allowed to do that with this file.`,
+  "file.invalid": msg`This App can't take this file.`,
+  "file.too_large": msg`This file is larger than ${fileMax} MB. Choose a smaller file.`,
+  "file.content_mismatch": msg`This file seems damaged, or isn't the type its name says. Check it and upload it again.`,
+  "file.incomplete": msg`This file hasn't finished uploading yet.`,
+  "file.upload_active": msg`Another upload is still running. Wait for it to finish, or cancel it.`,
+  "file.quota_exceeded": msg`There's no more room for files here. Delete files you no longer need.`,
+  "file.referenced": msg`This file is still used in a record. Remove it from the record first.`,
+  "app.not_found": msg`This App no longer exists, or it isn't shared with you.`,
+  "app.member_invalid": msg`This App can't be shared with this person.`,
+  "app.responsible_invalid": msg`Choose someone in your company who can open this App.`,
+  "app.audience_invalid": msg`An App can only be shared with a person or a team in your company.`,
+  "app.integrations_full": msg`This App already has the most connectors it can have. Remove one to add another.`,
+  "app.share_unreadable": msg`This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.`,
+  "app.unreadable": msg`This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.`,
+  "app.blueprint_not_found": msg`This blueprint no longer exists.`,
+  "app.version_not_found": msg`This version of the App no longer exists.`,
+  "app.too_large": msg`This App would be too large. Ask Grasp in the chat to make it smaller.`,
+  "app.not_running": msg`This App hasn't been published yet.`,
+  "app.link_taken": msg`Another App already uses this link. Choose another.`,
+  "app.invalid_link": msg`This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters.`,
+  "app.publish_unfinished": msg`Your changes were only partly published. Publish again to finish.`,
+  "app.remove_forbidden": msg`Only the App's owner or an admin can remove this App.`,
+  "app.stops_pending": msg`This App is still shutting down after it was archived. Try restoring it again in a few minutes.`,
+  "app.failed": msg`This App ran into a problem. Try again. If it keeps happening, tell the person who built it.`,
+  "app.answer_invalid": msg`This App ran into a problem. Tell the person who built it.`,
+  "app.definition_outdated": msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
+  "app.draft_failed": msg`The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish.`,
+  "app.archived": msg`The App is archived. A builder can restore it.`,
+  "app.preview_outdated": msg`The App changed since this preview opened. Reload the page.`,
+  "app.picture_invalid": msg`Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side.`,
+  "app.preview_side_effect": msg`This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it.`,
+  "webhook.not_found": msg`This webhook no longer exists.`,
+  "webhook.full": msg`This App already has the most webhooks it can have. Remove one to add another.`,
+  "page.not_found": msg`This page doesn't exist in the App.`,
+  "page.build_failed": msg`This App's pages have errors. Ask Grasp in the chat to fix them.`,
+  "page.build_slow": msg`The App's pages are still being prepared. Try again in a moment.`,
+  "page.not_sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
+  "page.too_many_subscriptions": msg`This page follows too many workflow runs at once. Close some pages, then try again.`,
+  "page.too_many_queries": msg`You have too many App pages open. Close some, then try again.`,
+  "page.answer_too_large": msg`This App tried to show more data than fits on one page. Tell the person who built it.`,
+  "page.unreviewed": msg`An admin hasn't approved this version of the App to use its data yet.`,
+  "page.revoked": msg`An admin turned off this version of the App.`,
+  "page.review_outdated": msg`This App changed since you opened it. Reload the page.`,
+  "page.access_changed": msg`Your access to this App changed, so what it shows is being updated.`,
+  "data.conflict": msg`This record was deleted, or you aren't allowed to change it. Reload the page.`,
+  "data.access_denied": msg`You don't have access to this data.`,
+  "data.write_denied": msg`You aren't allowed to change this data.`,
+  "data.reads_changed": msg`Someone changed this data at the same time. Try again.`,
+  "data.cursor_expired": msg`This list changed. Go back to the first page.`,
+  "data.referenced": msg`This record is used by other records, so it can't be deleted. Remove those links first.`,
+  "data.reference_invalid": msg`This links to a record that no longer exists or that you can't see. Choose another.`,
+  "data.cascade_limit": msg`Deleting this would also delete more than ${linkedMax} linked records. Delete some of those first.`,
+  "data.deleting": msg`This record is being deleted, so it can't be changed.`,
+  "data.store_bound": msg`This data can't be deleted while an App still uses it.`,
+  "data.store_closing": msg`This data is already being deleted.`,
+  "data.store_in_use": msg`This data can't be deleted yet. Try again later.`,
+  "migration.required": msg`This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish.`,
+  "migration.busy": msg`The App's data changed while it was being published. Publish again in a moment.`,
+  "migration.invalid": msg`A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it.`,
+  "migration.failed": msg`Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again.`,
+  "migration.not_current": msg`An earlier publish didn't finish. Publish your changes again to finish it.`,
+  "query.concurrent_change": msg`The data changed while it was loading. Try again.`,
+  "package.not_found": msg`This code package doesn't exist. Ask Grasp in the chat to use another.`,
+  "package.registry_unavailable": msg`The code package library can't be reached right now. Try again in a minute.`,
+  "package.too_large": msg`This code package is too large for Grasp.`,
+  "package.malware_unchecked": msg`Grasp couldn't check these code packages for harmful code just now. Try again in a minute.`,
+  "package.unresolvable": msg`No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.`,
+  "package.quota": msg`These code packages are too large together.`,
+  "package.refused": msg`The code packages couldn't be set up. Ask Grasp in the chat to try another way.`,
+  "package.scan_overdue": msg`Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later.`,
+  "function.deadline_exceeded": msg`This took too long and was stopped. Some changes may already be saved.`,
+  "function.cancelled": msg`This was cancelled before it finished. Changes made before then are kept.`,
+  "function.outcome_unknown": msg`This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again.`,
+  "function.stream_limit": msg`You have too many tasks running in this App. Wait for one to finish, or cancel one.`,
+  "function.action_limit": msg`You have too many tasks running in this App. Wait for one to finish.`,
+  "function.access_changed": msg`Your access to this App changed while this was running. Try again.`,
+  "function.cpu_exceeded": msg`This App needed too much computing power and was stopped. Tell the person who built it.`,
+  "function.memory_exceeded": msg`This App needed too much computing power and was stopped. Tell the person who built it.`,
+  "function.sandbox_busy": msg`This App is busy. Try again in a moment.`,
+  "function.sandbox_unavailable": msg`This App can't run right now. Try again in a few minutes.`,
+  "function.sandbox_lost": msg`This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again.`,
+  "mutation.concurrent_change": msg`Someone changed this data at the same time. Try again.`,
+  "workflow.app_version_binding_unavailable": msg`This App uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the App to a workflow again, then publish.`,
+  "workflow.not_found": msg`This workflow is no longer part of the App.`,
+  "workflow.run_not_found": msg`This run no longer exists.`,
+  "workflow.run_unavailable": msg`This run no longer exists.`,
+  "workflow.run_details_removed": msg`This run ended too long ago, so its details are no longer kept.`,
+  "workflow.control_conflict": msg`This run is already being paused, resumed or stopped. Wait a moment, then try again.`,
+  "workflow.control_refused": msg`This run has already ended.`,
+  "workflow.control_rolling_back": msg`This run is undoing what it did. Try again when that's finished.`,
+  "workflow.too_many_steps": msg`This run stopped because it reached the most steps one run may take. Ask Grasp in the chat to split the work into smaller runs.`,
+  "workflow.too_many_attempts": msg`This step failed too many times, so the run stopped.`,
+  "workflow.lineage_limit": msg`This run stopped because it reached one of Grasp's limits for a single run, such as how long it may run. Ask Grasp in the chat to split the work.`,
+  "workflow.between_steps_limit": msg`This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it.`,
+  "workflow.lineage_busy": msg`This run is still busy with earlier steps. Try again when they finish.`,
+  "workflow.queued": msg`Too many other workflow steps are running. This step runs as soon as one finishes.`,
+  "workflow.queue_timeout": msg`This step waited too long because too many other workflow steps were running, so it stopped. Try again later.`,
+  "workflow.step_failed": msg`A step of this workflow failed.`,
+  "workflow.run_failed": msg`This run failed.`,
+  "workflow.compensation_failed": msg`This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed.`,
+  "decision.not_found": msg`This decision no longer exists.`,
+  "decision.forbidden": msg`You aren't one of the people asked to answer this.`,
+  "decision.closed": msg`This no longer needs an answer: someone answered it, it expired, or the run ended.`,
+  "decision.withheld": msg`Grasp can't show what this asks, so you can only reject it.`,
+  "decision.asking_paused": msg`You can't confirm an answer right now. Reload the page to answer again.`,
+  "workflow.name_taken": msg`Another workflow has this name, or a deleted workflow still holds it. Choose another name.`,
+  "workflow.name_unreleasable": msg`Only a deleted workflow's name can be freed up.`,
+  "workflow.name_pinned": msg`This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.`,
+  "workflow.name_busy": msg`Something kept changing while the name was being freed up. Try again in a moment.`,
+  "workflow.definition_invalid": msg`This workflow has errors. Ask Grasp in the chat to fix them, then publish.`,
+  "workflow.version_not_found": msg`This version of the workflow no longer exists.`,
+  "workflow.version_not_live": msg`Only the published version of a workflow can be started.`,
+  "workflow.resource_bound": msg`This workflow can't be deleted: another workflow or a trigger still uses it.`,
+  "workflow.resource_limit": msg`You've created the most workflows one person can, deleted ones included.`,
+  "workflow.version_corrupt": msg`This version of the workflow is damaged and can't be used. Contact Grasp support.`,
+  "workflow.build_failed": msg`This workflow couldn't be prepared, so it wasn't published. Contact Grasp support.`,
+  "workflow.build_slow": msg`Publishing took too long and didn't finish. Publish again in a moment.`,
+  "workflow.output_invalid": msg`This run failed because the workflow gave a result in the wrong form. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.task_data_invalid": msg`This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.arguments_too_deep": msg`This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.branch_cancelled": msg`Skipped: another path of the workflow finished first.`,
+  "workflow.collection_invalid": msg`This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.decision_unavailable": msg`This decision no longer exists, or you can't see it.`,
+  "workflow.run_limit": msg`Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one.`,
+  "workflow.event_timeout": msg`This run stopped because what it was waiting for didn't arrive in time.`,
+  "workflow.run_paused": msg`This run is paused. Resume it to continue.`,
+  "workflow.format_unsupported": msg`This workflow has to be published again after a Grasp update. Someone who builds it can do that.`,
+  "workflow.run_format_unsupported": msg`This run was stopped by a Grasp update. Start the workflow again.`,
+  "workflow.start_unconfirmed": msg`The workflow didn't start, so nothing was done. Start it again.`,
+  "workflow.start_invalid": msg`The workflow can't start with this input. Check what you entered and try again.`,
+  "workflow.start_held_gone": msg`This start is no longer waiting for you: it was confirmed, declined or expired.`,
+  "workflow.start_held_changed": msg`What this would send has changed since you saw it. Look at it again, then confirm.`,
+  "workflow.start_denied": msg`You aren't allowed to start this workflow, or your access just changed. Reload the page and try again.`,
+  "workflow.trigger_unavailable": msg`This trigger no longer exists or is turned off.`,
+  "workflow.trigger_limit": msg`You've reached the most active triggers you can have. Delete one first.`,
+  "workflow.binding_invalid": msg`This can't be used here. Choose another option, and check that the workflow has the access it needs.`,
+  "workflow.binding_unapproved": msg`This workflow can't start until an admin approves what it uses. Ask an admin to approve it on the workflow's Files and apps tab.`,
+  "workflow.binding_conflict": msg`Someone else changed this at the same time. Reload the page, then try again.`,
+  "workflow.params_invalid": msg`The workflow doesn't accept these settings. Check them and try again.`,
+  "workflow.params_conflict": msg`Someone else changed these settings since you opened them. Reload the page, then try again.`,
+  "workflow.state_too_large": msg`This run failed because the workflow keeps too much between runs. Reset what it keeps in the workflow's settings, or ask Grasp in the chat to fix it.`,
+  "workflow.state_unchecked": msg`The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment.`,
+  "workflow.app_binding_contract_changed": msg`This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs.`,
+  "workflow.call_denied": msg`This run stopped because it no longer has access to something it uses.`,
+  "workflow.call_invalid": msg`This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.app_function_unavailable": msg`This run failed because it couldn't reach the App it uses: the App isn't published, or the person it runs for can't use it.`,
+  "workflow.app_call_failed": msg`This run failed because the App it uses ran into a problem.`,
+  "workflow.decision_timed_out": msg`Nobody answered in time, so the run stopped.`,
+  "workflow.model_call_limit": msg`This run stopped because it reached the limit of ${aiRequestsMax} AI requests per run.`,
+  "workflow.paused": msg`This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.`,
+  "workflow.step_not_found": msg`This step no longer exists. Reload the page and try again.`,
+  "workflow.draft_not_json": msg`This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.`,
+  "workflow.candidate_unfixtured": msg`This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.`,
+  "workflow.test_unfixtured": msg`This test needs a sample answer for every AI call. Add the missing ones, then run it again.`,
+  "workflow.candidate_unavailable": msg`This test run no longer exists, or you can't see it.`,
+  "workflow.candidate_limit": msg`You have too many test runs of this workflow going. Wait for one to finish, or stop one.`,
+  "workflow.candidate_time_limit": msg`This test run took too long, so it stopped. Shorten what it waits for, then test again.`,
+  "workflow.candidate_wait_limit": msg`This test run would wait too long, so it stopped. Shorten the wait, then test again.`,
+  "workflow.item_test_empty": msg`None of your recent runs of this workflow can be tested again: their details or input are no longer kept.`,
+  "workflow.item_test_unavailable": msg`This test no longer exists, or you can't see it.`,
+  "workflow.failed_after_effect": msg`The step did its work, then failed. What it already did stays done.`,
+  "workflow.raised": msg`The workflow stopped with an error of its own.`,
+};
+
+/** The code a refusal carries, if it has one. */
+const codeOf = (error: unknown): string | undefined => {
+  const code: unknown =
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "code")
+      : undefined;
+  return typeof code === "string" ? code : undefined;
+};
+
+/**
+ * What the page says for a refusal of code `code`, in the reader's
+ * language; `fallback`, core's own message, for a code it has no words for.
+ */
+export const codeText = (
+  code: string | null | undefined,
+  fallback: string
+): string => {
+  const known =
+    typeof code === "string" && Object.hasOwn(words, code)
+      ? words[code]
+      : undefined;
+  return known === undefined ? fallback : i18n._(known);
+};
+
+/** What a person reads of `error`: the page's words for its code, or its message. */
+export const errorMessage = (error: unknown): string =>
+  codeText(codeOf(error), messageOf(error));
+
+/**
+ * What a person reads of a failure: `errorMessage`, and the request ID
+ * core gave it, if any, to quote.
+ */
+export const failureText = (error: unknown): string =>
+  withReference(errorMessage(error), requestIdOf(error));

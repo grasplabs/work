@@ -1305,7 +1305,7 @@ export const Route = createFileRoute("/")({ component: Requests });
             row: 0,
             column: null,
             field: null,
-            message: "You can't change records of this table.",
+            message: "You aren't allowed to change this data.",
           },
         ],
         more: false,

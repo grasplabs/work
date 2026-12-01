@@ -1,5 +1,4 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import { failureText } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -7,6 +6,7 @@ import { useAction } from "@grasp-os/ui/hooks/use-action";
 import { DownloadIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
+import { failureText } from "../error-words.ts";
 import { downloadText } from "../export/export-file.tsx";
 import { useCore } from "../use-core.ts";
 import { buildsApp } from "./app-role.ts";

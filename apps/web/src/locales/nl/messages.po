@@ -468,8 +468,8 @@ msgid "{count, plural, one {It can't be published yet: # problem} other {It can'
 msgstr "{count, plural, one {De app kan nog niet worden gepubliceerd: # probleem} other {De app kan nog niet worden gepubliceerd: # problemen}}"
 
 #: src/workflows/run-detail.tsx
-msgid "{count, plural, one {It started without # kept value: the run that kept it read something that is no longer there to read.} other {It started without # kept values: the runs that kept them read something that is no longer there to read.}}"
-msgstr "{count, plural, one {Hij begon zonder # bewaarde waarde: de run die hem bewaarde, las iets wat niet meer te lezen is.} other {Hij begon zonder # bewaarde waarden: de runs die ze bewaarden, lazen iets wat niet meer te lezen is.}}"
+msgid "{count, plural, one {It started without # kept value, because it came from something that has since been removed.} other {It started without # kept values, because they came from something that has since been removed.}}"
+msgstr "{count, plural, one {Hij is gestart zonder # bewaarde waarde, omdat die kwam uit iets wat inmiddels is verwijderd.} other {Hij is gestart zonder # bewaarde waarden, omdat die kwamen uit iets wat inmiddels is verwijderd.}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -665,8 +665,8 @@ msgid "{found} was reported as malware, so Grasp revoked the packages approved w
 msgstr "{found} is gemeld als malware, dus Grasp heeft de pakketten die ermee zijn goedgekeurd ingetrokken: niets van {name} dat ze gebruikt wordt gebouwd of gestart. Verwijder het pakket en vraag daarna nieuwe pakketten aan om goed te keuren."
 
 #: src/inbox/items.ts
-msgid "{found}, approved for {name}, has an advisory it didn't have when it was approved. The approval stands: decide whether to update or remove the package."
-msgstr "Voor {found}, goedgekeurd voor {name}, is er een beveiligingsadvies dat er bij de goedkeuring nog niet was. De goedkeuring blijft staan: beslis of je het pakket bijwerkt of verwijdert."
+msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
+msgstr "{found}, goedgekeurd voor {name}, heeft nu een bekend beveiligingsprobleem. Het blijft goedgekeurd tot je het bijwerkt of verwijdert."
 
 #: src/onboarding/interviews-progress.tsx
 msgid "{fresh, plural, one {One new link is ready to send, under “Links to send”.} other {# new links are ready to send, under “Links to send”.}}"
@@ -1865,6 +1865,18 @@ msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
 msgstr "Een wijziging van een bestaande App"
 
+#: src/error-words.ts
+msgid "A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it."
+msgstr "Een wijziging in de gegevens van de app bevat een fout, dus de app is niet gepubliceerd. Vraag Grasp in de chat om die te verbeteren."
+
+#: src/error-words.ts
+msgid "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
+msgstr "Een wijziging in de bestaande gegevens van de app kwam niet door de controle, dus de app is niet gepubliceerd. Vraag Grasp in de chat om die te verbeteren."
+
+#: src/error-words.ts
+msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
+msgstr "Een codepakket dat deze app gebruikt, blijkt schadelijk en is nu geblokkeerd. Vraag Grasp in de chat om het te vervangen."
+
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
 #: src/chat/approvals.tsx
@@ -2062,6 +2074,10 @@ msgstr "Een personeelslijst is de snelste weg: namen, e-mailadressen, teams en f
 #: src/workflows/workflow-flow.tsx
 msgid "A step is a JSON object."
 msgstr "Een stap is een JSON-object."
+
+#: src/error-words.ts
+msgid "A step of this workflow failed."
+msgstr "Een stap van deze workflow is mislukt."
 
 #: src/agents/agent-templates.ts
 msgid "A summary of at most ten lines, then deadlines and risks, each as a list."
@@ -2775,7 +2791,7 @@ msgid "Also called"
 msgstr "Ook wel"
 
 #: src/workflows/delete-workflow.tsx
-msgid "Also release its name, so a new workflow can take it."
+msgid "Also free up its name, so a new workflow can use it."
 msgstr "Ook de naam vrijgeven, zodat een nieuwe workflow hem kan gebruiken."
 
 #: src/chat/subject-bar.tsx
@@ -2808,10 +2824,6 @@ msgstr "Amsterdam"
 msgid "An admin"
 msgstr "Een beheerder"
 
-#: src/drafts/publish-errors.ts
-msgid "An admin abandoned the data change this version needs, so it can't be shared. Ask Grasp to build the change again."
-msgstr "Een beheerder heeft de gegevenswijziging die deze versie nodig heeft laten vallen, dus die kan niet gedeeld worden. Vraag Grasp de wijziging opnieuw te bouwen."
-
 #: src/settings/erasures.tsx
 msgid "An admin can still delete a specific document."
 msgstr "Een admin kan een specifiek document nog steeds verwijderen."
@@ -2825,20 +2837,36 @@ msgid "An admin connects this for everyone."
 msgstr "Een beheerder koppelt dit voor iedereen."
 
 #: src/workflows/workflow-triggers.tsx
-msgid "An admin refused or took back its reading of these events: it hears nothing."
-msgstr "Een beheerder heeft het lezen van deze gebeurtenissen geweigerd of ingetrokken: hij hoort niets."
+msgid "An admin declined or withdrew this trigger, so it starts nothing."
+msgstr "Een beheerder heeft deze trigger geweigerd of ingetrokken, dus hij start niets."
 
 #: src/workflows/workflow-triggers.tsx
-msgid "An admin refused or took back its start: it starts nothing."
-msgstr "Een beheerder heeft het starten geweigerd of ingetrokken: hij start niets."
+msgid "An admin declined or withdrew this trigger's access to these events, so it doesn't react to them."
+msgstr "Een beheerder heeft de toegang van deze trigger tot deze gebeurtenissen geweigerd of ingetrokken, dus hij reageert er niet op."
 
-#: src/drafts/publish-errors.ts
-msgid "An admin revoked this version, so it can't be shared again."
-msgstr "Een beheerder heeft deze versie ingetrokken, dus die kan niet opnieuw gedeeld worden."
+#: src/error-words.ts
+msgid "An admin hasn't approved this version of the App to use its data yet."
+msgstr "Een beheerder heeft deze versie van de app nog niet goedgekeurd om zijn gegevens te gebruiken."
 
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Een beheerder heeft deze met de hand ingesteld, en de directory laat ze zo."
+
+#: src/pages/frame-failure.tsx
+msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
+msgstr "Een beheerder heeft deze versie van de app uitgezet, dus de pagina is gestopt. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "An admin turned off this version of the App."
+msgstr "Een beheerder heeft deze versie van de app uitgezet."
+
+#: src/pages/frame-failure.tsx
+msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
+msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
+msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan een andere versie publiceren."
 
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
@@ -2857,6 +2885,10 @@ msgstr "Een App"
 msgctxt "what an opportunity could become"
 msgid "An App"
 msgstr "Een App"
+
+#: src/error-words.ts
+msgid "An App can only be shared with a person or a team in your company."
+msgstr "Een app kan alleen gedeeld worden met een persoon of een team in je bedrijf."
 
 #: src/chat/approvals.tsx
 msgid "An App that was removed"
@@ -2877,6 +2909,10 @@ msgstr "Een gearchiveerde App blijft zoals hij is en gaat offline: niemand opent
 #: src/apps/app-settings.tsx
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Een gearchiveerde app blijft zoals hij was en gaat offline: niemand opent hem, de triggers stoppen en onvoltooide runs worden geannuleerd. Een bouwer kan hem herstellen, als concept."
+
+#: src/error-words.ts
+msgid "An earlier publish didn't finish. Publish your changes again to finish it."
+msgstr "Een eerdere publicatie is niet afgerond. Publiceer je wijzigingen opnieuw om die af te ronden."
 
 #: src/apps/app-workspace.tsx
 msgid "An earlier state, read-only"
@@ -2982,13 +3018,18 @@ msgstr "Een andere agent heeft deze naam."
 msgid "Another App"
 msgstr "Een andere App"
 
+#: src/error-words.ts
+msgid "Another App already uses this link. Choose another."
+msgstr "Een andere app gebruikt deze link al. Kies een andere."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "Another day"
 msgstr "Een andere dag"
 
+#: src/error-words.ts
 #: src/pages/page-frame.tsx
-msgid "Another link is waiting for an answer, or one was just turned down. Try again in a moment."
-msgstr "Er wacht al een link op antwoord, of er is er net een geweigerd. Probeer het zo opnieuw."
+msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
+msgstr "Er wacht een andere link op je antwoord, of je hebt er net een geweigerd. Probeer het zo opnieuw."
 
 #: src/agents/new-agent.tsx
 msgid "Another name"
@@ -3003,9 +3044,17 @@ msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Een andere kant van een betwist feit"
 
+#: src/error-words.ts
+msgid "Another upload is still running. Wait for it to finish, or cancel it."
+msgstr "Er loopt nog een andere upload. Wacht tot die klaar is, of annuleer hem."
+
 #: src/activity/pending.tsx
 msgid "Another version of this App was published since this list was read. The list now shows it: review that version, then approve again."
 msgstr "Sinds deze lijst is gelezen, is een andere versie van deze app gepubliceerd. De lijst toont die nu: beoordeel die versie en keur daarna opnieuw goed."
+
+#: src/error-words.ts
+msgid "Another workflow has this name, or a deleted workflow still holds it. Choose another name."
+msgstr "Een andere workflow heeft deze naam, of een verwijderde workflow houdt hem nog vast. Kies een andere naam."
 
 #: src/brain/brain.ts
 #: src/chat/brain-questions.tsx
@@ -4072,10 +4121,6 @@ msgstr "Niet leesbaar"
 msgid "Can't be shown right now."
 msgstr "Kan nu niet worden getoond."
 
-#: src/workflows/start-run.tsx
-msgid "Can't offer Run: {unread}"
-msgstr "Uitvoeren kan niet: {unread}"
-
 #: src/agents/agent-page.tsx
 #: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
@@ -4608,6 +4653,10 @@ msgstr "{name} kiezen"
 msgid "Choose a connection."
 msgstr "Kies een verbinding."
 
+#: src/error-words.ts
+msgid "Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side."
+msgstr "Kies een PNG-, JPEG- of WebP-afbeelding van maximaal 2 MB en 4000 pixels per zijde."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a source."
 msgstr "Kies een bron."
@@ -4656,6 +4705,10 @@ msgstr "Kiezen uit SharePoint of OneDrive"
 #: src/apps/app-access-requests.tsx
 msgid "Choose one"
 msgstr "Kies er een"
+
+#: src/error-words.ts
+msgid "Choose someone in your company who can open this App."
+msgstr "Kies iemand in je bedrijf die deze app kan openen."
 
 #: src/interview/destination.tsx
 msgid "Choose where each line goes. A line you move counts again once you save."
@@ -4910,6 +4963,10 @@ msgstr "Bevestigen"
 msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Bevestigen"
+
+#: src/error-words.ts
+msgid "Confirm the link to open it."
+msgstr "Bevestig de link om hem te openen."
 
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
@@ -5465,10 +5522,6 @@ msgstr "Wissen mislukt"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Kon een upload niet uit het Brain wissen"
 
-#: src/apps/app-owner.tsx
-msgid "Couldn't load who may answer for it."
-msgstr "Kon niet laden wie ervoor verantwoordelijk mag zijn."
-
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Kon niet worden gemaakt"
@@ -5959,6 +6012,10 @@ msgstr "Verwijderd. Wat het Brein ervan bewaarde, wordt nu verwijderd."
 #: src/settings/teams.tsx
 msgid "Deleting"
 msgstr "Bezig met verwijderen"
+
+#: src/error-words.ts
+msgid "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
+msgstr "Als je dit verwijdert, worden ook meer dan {linkedMax} gekoppelde records verwijderd. Verwijder eerst een deel daarvan."
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -8103,9 +8160,17 @@ msgstr "Grasp kan je mensen hun interviewlinks voorlopig niet mailen. Stuur iede
 msgid "Grasp can’t read the directory with the connection it has. Connect it again, signing in with an account that administers your directory."
 msgstr "Grasp kan de directory met de huidige koppeling niet uitlezen. Koppel hem opnieuw en log daarbij in met een account dat je directory beheert."
 
+#: src/error-words.ts
+msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
+msgstr "Grasp kan de tests van deze app nog niet uitvoeren, dus de app is niet gepubliceerd. Neem contact op met Grasp-support."
+
 #: src/settings/erasures.tsx
 msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp kan nu niet zeggen hoe ver het is. Het gaat toch door."
+
+#: src/error-words.ts
+msgid "Grasp can't show what this asks, so you can only reject it."
+msgstr "Grasp kan niet tonen wat hier gevraagd wordt, dus je kunt het alleen afwijzen."
 
 #: src/connections/request-app-dialog.tsx
 msgctxt "“Requested” is the name of a section on the Connectors page."
@@ -8116,9 +8181,13 @@ msgstr "Grasp zoekt uit wat er nodig is om hem te koppelen. Je vindt hem onder A
 msgid "Grasp could not be reached. Try again."
 msgstr "Grasp was niet bereikbaar. Probeer het opnieuw."
 
+#: src/error-words.ts
+msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
+msgstr "Grasp kon deze codepakketten net niet controleren op schadelijke code. Probeer het over een minuut opnieuw."
+
 #: src/pages/frame-failure.tsx
-msgid "Grasp couldn't confirm this page's code for you. Reload to try again."
-msgstr "Grasp kon de code van deze pagina niet voor je bevestigen. Laad opnieuw om het nog eens te proberen."
+msgid "Grasp couldn't check this page. Try again."
+msgstr "Grasp kon deze pagina niet controleren. Probeer het opnieuw."
 
 #: src/frame/setting-up.tsx
 msgid "Grasp couldn't finish setting it up this time."
@@ -8327,6 +8396,10 @@ msgstr "De AI van Grasp werkt met de eigen sleutel van een AI-aanbieder van je o
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
 msgstr "De chat van Grasp"
+
+#: src/error-words.ts
+msgid "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later."
+msgstr "De veiligheidscontrole van Grasp voor codepakketten loopt achter, dus er kan nu niets toegevoegd worden. Probeer het later opnieuw."
 
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can help here until then"
@@ -9175,6 +9248,10 @@ msgid "It can be deleted once nothing uses it: no other workflow calls it, no tr
 msgstr "Hij kan worden verwijderd zodra niets hem gebruikt: geen andere workflow roept hem aan, geen trigger of app start hem, en geen van zijn runs loopt nog."
 
 #: src/workflows/files-and-apps.tsx
+msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
+msgstr "Hij kan pas starten als een beheerder {alias} opnieuw goedkeurt. Runs die al lopen, mislukken zodra ze het weer gebruiken."
+
+#: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "Hij kan pas starten als je goedkeurt wat elke koppeling bereikt, voor de versie die hij draait."
 
@@ -9201,10 +9278,6 @@ msgstr "Het is niet gebeurd: {who}"
 #: src/agents/agent-overview.tsx
 msgid "It didn't run on {when}"
 msgstr "Niet gedraaid op {when}"
-
-#: src/drafts/publish-errors.ts
-msgid "It doesn't pass its checks. Fix the problems, then share."
-msgstr "Het haalt de controles niet. Los de problemen op en deel het dan."
 
 #: src/workflows/definition-editor.tsx
 msgid "It doesn't pass yet: what to fix is below."
@@ -9377,8 +9450,8 @@ msgid "It takes {fields}."
 msgstr "Het neemt {fields}."
 
 #: src/pages/frame-failure.tsx
-msgid "It took too long to start: the connection may be slow, or the page never finished drawing."
-msgstr "Het starten duurde te lang: de verbinding is misschien traag, of de pagina werd nooit helemaal getekend."
+msgid "It took too long to open. Your connection may be slow. Try again."
+msgstr "Het openen duurde te lang. Je verbinding is misschien traag. Probeer het opnieuw."
 
 #: src/workflows/kept-state.tsx
 msgid "It uses {used} KB of {cap} KB."
@@ -9533,10 +9606,6 @@ msgstr "De modellen zijn klaar voor gebruik."
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "Its name, who it's shared with, its parameters and its definition."
 msgstr "De naam, met wie hij gedeeld is, de parameters en de definitie."
-
-#: src/workflows/files-and-apps.tsx
-msgid "Its next start is refused until an admin approves {alias} again, and runs already started fail at their next call through it."
-msgstr "De volgende start wordt geweigerd tot een beheerder {alias} opnieuw goedkeurt, en runs die al gestart zijn mislukken bij hun volgende aanroep erdoorheen."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -11644,6 +11713,10 @@ msgstr "Geen trigger past bij dit type. Een testgebeurtenis start geen workflow.
 msgid "No uploads are shared with a team or everyone."
 msgstr "Er zijn geen uploads gedeeld met een team of iedereen."
 
+#: src/error-words.ts
+msgid "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later."
+msgstr "Geen enkele versie van een codepakket past en is minstens drie dagen oud. Vraag Grasp in de chat om een ander te gebruiken, of probeer het later opnieuw."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses."
 msgstr "Nog geen webhookbron: een beheerder voegt er een toe in Instellingen, met de URL en het geheim die de afzender gebruikt."
@@ -11677,6 +11750,10 @@ msgstr "Nee: het is gewijzigd, of sluit niet aan op de vorige gebeurtenis."
 #: src/connections/connection-audience.tsx
 msgid "Nobody"
 msgstr "Niemand"
+
+#: src/error-words.ts
+msgid "Nobody answered in time, so the run stopped."
+msgstr "Niemand heeft op tijd geantwoord, dus de run is gestopt."
 
 #: src/inbox/decision-card.tsx
 msgid "Nobody answered in time, so this decision has closed."
@@ -11778,6 +11855,10 @@ msgstr "Hier klopt niets van"
 msgid "None of your chats are in this project yet."
 msgstr "Nog geen van je chats staat in dit project."
 
+#: src/error-words.ts
+msgid "None of your recent runs of this workflow can be tested again: their details or input are no longer kept."
+msgstr "Geen van je recente runs van deze workflow kan opnieuw getest worden: de details of invoer worden niet meer bewaard."
+
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "None published yet."
 msgstr "Nog geen gepubliceerd."
@@ -11837,6 +11918,10 @@ msgstr "Nog niet beantwoord"
 #: src/brain/page-properties.tsx
 msgid "Not asked"
 msgstr "Niet gevraagd"
+
+#: src/workflows/kept-state.tsx
+msgid "Not available: it came from something that has since been removed, so later runs start without it."
+msgstr "Niet beschikbaar: het kwam uit iets wat inmiddels is verwijderd, dus latere runs starten zonder."
 
 #: src/apps/resource-bindings.tsx
 msgid "Not bound"
@@ -12281,13 +12366,13 @@ msgstr "Nog niets gedeeld: de eerste keer dat je het deelt, verschijnt het hier.
 msgid "Nothing starts it on its own yet."
 msgstr "Nog niets start hem vanzelf."
 
-#: src/workflows/binding-approvals.tsx
-msgid "Nothing the workflow may use serves it now: grant the workflow what it needs, or try again later."
-msgstr "Nu bedient niets wat de workflow mag gebruiken hem: geef de workflow wat hij nodig heeft, of probeer het later opnieuw."
-
 #: src/apps/app-access-requests.tsx
 msgid "Nothing this App asked for is waiting."
 msgstr "Niets wat deze app vroeg, wacht nog."
+
+#: src/workflows/binding-approvals.tsx
+msgid "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
+msgstr "Niets waar deze workflow toegang toe heeft, kan hiervoor gebruikt worden. Geef de workflow de toegang die hij nodig heeft, of probeer het later opnieuw."
 
 #: src/brain/opportunities-page.tsx
 msgid "Nothing to automate yet"
@@ -12616,6 +12701,10 @@ msgstr "Eén uit een lijst met opties"
 msgid "one of its options"
 msgstr "een van de opties"
 
+#: src/error-words.ts
+msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
+msgstr "Een van deze codepakketten staat bekend als schadelijk, dus Grasp blokkeert het. Vraag Grasp in de chat om dit zonder dat pakket te bouwen."
+
 #: src/interview/words.ts
 msgid "One real case"
 msgstr "Eén echt geval"
@@ -12639,6 +12728,10 @@ msgstr "Tot nu toe alleen {owner}."
 #: src/inbox/item-detail.tsx
 msgid "Only {person} can say whether it happened."
 msgstr "Alleen {person} kan zeggen of het gebeurd is."
+
+#: src/error-words.ts
+msgid "Only a deleted workflow's name can be freed up."
+msgstr "Alleen de naam van een verwijderde workflow kan vrijgegeven worden."
 
 #: src/connections/connect-dialog.tsx
 msgid "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when a chat would visit a web address the person didn't type there. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
@@ -12688,10 +12781,18 @@ msgstr "Alleen de laatste vier tekens worden nog getoond."
 msgid "Only me"
 msgstr "Alleen ik"
 
+#: src/error-words.ts
+msgid "Only someone who builds this App can decide on this."
+msgstr "Alleen iemand die deze app bouwt kan hierover beslissen."
+
 #: src/apps/access-view.tsx
 #: src/apps/app-data-model.tsx
 msgid "Only the App's builders"
 msgstr "Alleen de bouwers van de App"
+
+#: src/error-words.ts
+msgid "Only the App's owner or an admin can remove this App."
+msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen."
 
 #: src/agents/agent-page.tsx
 msgid "Only the company's own admins see it. If that is you, load the page again."
@@ -12721,6 +12822,10 @@ msgstr "Alleen wie het record heeft toegevoegd"
 #: src/apps/access-view.tsx
 msgid "Only the person who added the record"
 msgstr "Alleen wie het record heeft toegevoegd"
+
+#: src/error-words.ts
+msgid "Only the published version of a workflow can be started."
+msgstr "Alleen de gepubliceerde versie van een workflow kan gestart worden."
 
 #: src/onboarding/review-parts.tsx
 msgid "Only the second way"
@@ -13863,6 +13968,14 @@ msgstr "Opnieuw publiceren"
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
+
+#: src/error-words.ts
+msgid "Publishing took too long and didn't finish. Publish again in a moment."
+msgstr "Publiceren duurde te lang en is niet afgerond. Publiceer zo opnieuw."
+
+#: src/error-words.ts
+msgid "Publishing took too long and didn't finish. Publish again."
+msgstr "Publiceren duurde te lang en is niet afgerond. Publiceer opnieuw."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -15062,6 +15175,10 @@ msgstr "Met de hand gestart."
 #: src/agents/agent-overview.tsx
 msgid "Run history"
 msgstr "Geschiedenis"
+
+#: src/workflows/start-run.tsx
+msgid "Run isn't available: {unread}"
+msgstr "Uitvoeren is niet beschikbaar: {unread}"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -16411,6 +16528,10 @@ msgstr "{name} overgeslagen"
 msgid "Skipped, may still hold data"
 msgstr "Overgeslagen, kan nog gegevens bevatten"
 
+#: src/error-words.ts
+msgid "Skipped: another path of the workflow finished first."
+msgstr "Overgeslagen: een ander pad van de workflow was eerder klaar."
+
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
@@ -16430,13 +16551,17 @@ msgstr "Niet alles is toegevoegd. Ik kan PDF, Word, Excel, PowerPoint en tekst l
 msgid "Some teams"
 msgstr "Sommige teams"
 
+#: src/error-words.ts
+msgid "Someone already answered this request."
+msgstr "Iemand heeft dit verzoek al beantwoord."
+
 #: src/drafts/draft-history.tsx
 msgid "Someone changed it meanwhile. Look at its history again, then try again."
 msgstr "Iemand heeft het intussen gewijzigd. Bekijk de geschiedenis nog eens en probeer het dan opnieuw."
 
-#: src/drafts/publish-errors.ts
-msgid "Someone changed it since you opened this. Look at the changes again, then share."
-msgstr "Iemand heeft het gewijzigd sinds je dit opende. Bekijk de wijzigingen nog eens en deel dan."
+#: src/error-words.ts
+msgid "Someone changed this data at the same time. Try again."
+msgstr "Iemand heeft deze gegevens tegelijk gewijzigd. Probeer het opnieuw."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Someone changed this draft since you read it. Read it again, then change the step."
@@ -16450,9 +16575,25 @@ msgstr "Iemand heeft dit concept gewijzigd sinds je het las. Je tekst staat er n
 msgid "Someone else"
 msgstr "Iemand anders"
 
+#: src/error-words.ts
+msgid "Someone else changed these settings since you opened them. Reload the page, then try again."
+msgstr "Iemand anders heeft deze instellingen gewijzigd sinds je ze opende. Laad de pagina opnieuw en probeer het dan nog eens."
+
+#: src/error-words.ts
+msgid "Someone else changed this at the same time. Reload the page and try again."
+msgstr "Iemand anders heeft dit tegelijk gewijzigd. Laad de pagina opnieuw en probeer het nog eens."
+
+#: src/error-words.ts
+msgid "Someone else changed this at the same time. Reload the page, then try again."
+msgstr "Iemand anders heeft dit tegelijk gewijzigd. Laad de pagina opnieuw en probeer het dan nog eens."
+
 #: src/inbox/items.ts
 msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that."
 msgstr "Iemand anders heeft een andere versie van deze workflow live gezet. Je triggers starten die vanaf nu, namens jou. In de geschiedenis zie je wie wat heeft veranderd; zet een trigger uit bij de triggers als je dat niet wilt."
+
+#: src/error-words.ts
+msgid "Someone else published at the same time. Reload the page and publish again."
+msgstr "Iemand anders publiceerde tegelijk. Laad de pagina opnieuw en publiceer opnieuw."
 
 #: src/pages/frame-failure.tsx
 msgid "Someone else signed in"
@@ -16509,6 +16650,10 @@ msgstr "Iemands woord"
 msgid "Something else"
 msgstr "Iets anders"
 
+#: src/error-words.ts
+msgid "Something kept changing while the name was being freed up. Try again in a moment."
+msgstr "Er veranderde steeds iets terwijl de naam werd vrijgegeven. Probeer het zo opnieuw."
+
 #: src/interview/page.tsx
 msgid "Something new is marked"
 msgstr "Er is iets nieuws gemarkeerd"
@@ -16516,10 +16661,6 @@ msgstr "Er is iets nieuws gemarkeerd"
 #: src/drafts/share-with-team.tsx
 msgid "Something to fix first"
 msgstr "Eerst iets oplossen"
-
-#: src/pages/frame-failure.tsx
-msgid "Something went wrong while it opened."
-msgstr "Er ging iets mis bij het openen."
 
 #: src/connections/part-not-loaded.tsx
 #: src/frame/page-states.tsx
@@ -17423,10 +17564,6 @@ msgstr "Dat zijn {who}."
 msgid "That isn't a file call."
 msgstr "Dat is geen bestandsaanroep."
 
-#: src/pages/page-links.ts
-msgid "That isn't a link that can be opened."
-msgstr "Dat is geen link die geopend kan worden."
-
 #: src/workflows/resource-params.tsx
 msgid "That isn't a value this parameter takes."
 msgstr "Deze parameter accepteert die waarde niet."
@@ -17516,6 +17653,18 @@ msgid "The answer, and who gave it, are taken away for good. The question stays 
 msgstr "Het antwoord, en wie het gaf, worden definitief weggehaald. De vraag blijft gesloten."
 
 #: src/apps/resource-bindings.tsx
+msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
+msgstr "De app kan het niet meer gebruiken, en acties die erop wachten worden geannuleerd. Koppel het opnieuw om het te gebruiken."
+
+#: src/apps/resource-bindings.tsx
+msgid "The App can't use this until an admin connects it."
+msgstr "De app kan dit pas gebruiken als een beheerder het koppelt."
+
+#: src/error-words.ts
+msgid "The App changed since this preview opened. Reload the page."
+msgstr "De app is veranderd sinds deze preview werd geopend. Laad de pagina opnieuw."
+
+#: src/apps/resource-bindings.tsx
 msgid "The App has no permission to read the Brain. Grant one first."
 msgstr "De app heeft geen recht om het Brein te lezen. Verleen er eerst een."
 
@@ -17527,13 +17676,13 @@ msgstr "De app heeft geen recht om de platformstatistieken te lezen. Verleen er 
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "De app heeft te veel connectoren om ze op deze pagina allemaal te controleren, dus deze koppeling is niet gecontroleerd. Het volgende verzoek wordt zoals altijd gecontroleerd."
 
+#: src/error-words.ts
+msgid "The App is archived. A builder can restore it."
+msgstr "De app is gearchiveerd. Iemand die de app bouwt, kan hem herstellen."
+
 #: src/apps/app-workflows.tsx
 msgid "The App starts no workflow of its own."
 msgstr "De app start geen eigen workflow."
-
-#: src/apps/resource-bindings.tsx
-msgid "The App's actions can't use it until an admin binds it."
-msgstr "De acties van de app kunnen hem pas gebruiken als een beheerder hem koppelt."
 
 #: src/apps/resource-bindings.tsx
 msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
@@ -17552,53 +17701,29 @@ msgstr "de builders van de App"
 msgid "The App's current version declares no resource for its actions."
 msgstr "De huidige versie van de app declareert geen resource voor zijn acties."
 
-#: src/drafts/publish-errors.ts
-msgid "The App's data is bound to another App, so nothing was shared."
-msgstr "De gegevens van de App zijn aan een andere App gekoppeld, dus er is niets gedeeld."
-
-#: src/drafts/publish-errors.ts
-msgid "The App's data is still being changed for an earlier version. Try again in a moment."
-msgstr "De gegevens van de App worden nog gewijzigd voor een eerdere versie. Probeer het zo opnieuw."
-
-#: src/drafts/publish-errors.ts
-msgid "The App's data kept changing while this was shared. Try again in a moment."
-msgstr "De gegevens van de App bleven veranderen tijdens het delen. Probeer het zo opnieuw."
+#: src/error-words.ts
+msgid "The App's data changed while it was being published. Publish again in a moment."
+msgstr "De gegevens van de app veranderden tijdens het publiceren. Publiceer zo opnieuw."
 
 #: src/apps/draft-changes.tsx
 msgid "The App's data stays as it is."
 msgstr "De gegevens van de App blijven zoals ze zijn."
 
-#: src/drafts/publish-errors.ts
-msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
-msgstr "De gegevens van de App hebben deze wijzigingen overgenomen, maar ze konden niet live gaan. Publiceer je wijzigingen zo opnieuw om het af te ronden."
-
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
 msgstr "De actieve versie van de app bewaart geen gegevens."
 
-#: src/drafts/publish-errors.ts
-msgid "The App's migrations don't fit its data. Ask Grasp to fix them, then share."
-msgstr "De migraties van de App passen niet bij de gegevens. Vraag Grasp ze op te lossen en deel dan."
+#: src/apps/app-owner.tsx
+msgid "The App's owner couldn't be loaded."
+msgstr "De eigenaar van de app kon niet geladen worden."
 
-#: src/apps/resource-bindings.tsx
-msgid "The App's next request through it is refused, and actions waiting on it are dropped. Bind it again to use it again."
-msgstr "Het volgende verzoek van de app erdoor wordt geweigerd, en acties die erop wachten vervallen. Koppel hem opnieuw om hem weer te gebruiken."
+#: src/error-words.ts
+msgid "The App's pages are still being prepared. Try again in a moment."
+msgstr "De pagina’s van de app worden nog voorbereid. Probeer het zo opnieuw."
 
-#: src/drafts/publish-errors.ts
-msgid "The App's pages don't build. Fix the problems, then share."
-msgstr "De pagina’s van de App bouwen niet. Los de problemen op en deel dan."
-
-#: src/drafts/publish-errors.ts
-msgid "The App's server code doesn't build. Fix the problems, then share."
-msgstr "De servercode van de App bouwt niet. Los de problemen op en deel dan."
-
-#: src/drafts/publish-errors.ts
-msgid "The App's tests can't run on this deployment, so nothing was shared."
-msgstr "De tests van de App kunnen in deze omgeving niet draaien, dus er is niets gedeeld."
-
-#: src/drafts/publish-errors.ts
-msgid "The App's tests fail, so nothing was shared. Fix them, then share."
-msgstr "De tests van de App falen, dus er is niets gedeeld. Los ze op en deel dan."
+#: src/error-words.ts
+msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
+msgstr "De tests van de app slagen niet, dus de app is niet gepubliceerd. Vraag Grasp in de chat om ze te verbeteren."
 
 #: src/chat/builds.tsx
 msgid "The Apps this chat builds didn't load."
@@ -17672,9 +17797,9 @@ msgstr "De catalogus van connectoren kon niet worden gelezen, dus deze pagina to
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "De wijziging komt in het concept van de app, dat vastlegt wat de live versie van de workflow heeft. Zodra je het concept publiceert, start de app de live versie van die workflow onder deze naam. Starten vraagt nog steeds de eigen toestemming van de app voor de workflow, die een beheerder geeft."
 
-#: src/drafts/publish-errors.ts
-msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
-msgstr "De wijziging van de gegevens van de App kan niet worden toegepast: een record bevat al een waarde die een nieuw veld niet accepteert. Een beheerder kan het record zien in de instellingen van de App."
+#: src/error-words.ts
+msgid "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish."
+msgstr "De wijzigingen komen nog niet door hun controles. Vraag Grasp in de chat om ze te verbeteren en publiceer dan."
 
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
@@ -17696,6 +17821,14 @@ msgstr "De controles, beoordelingen en vastleggingen die de toezichthouder van j
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
 msgstr "De client-ID is hoogstens 512 tekens, en het secret hoogstens 4.096."
+
+#: src/error-words.ts
+msgid "The code package library can't be reached right now. Try again in a minute."
+msgstr "De bibliotheek met codepakketten is nu niet bereikbaar. Probeer het over een minuut opnieuw."
+
+#: src/error-words.ts
+msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
+msgstr "De codepakketten konden niet ingesteld worden. Vraag Grasp in de chat om het anders te proberen."
 
 #: src/routes/setup.tsx
 msgid "The company brain: {percent}% known. Dark dots are what I know, grey dots what I still need to learn."
@@ -17748,8 +17881,16 @@ msgid "The current version declares it differently from the version its binding 
 msgstr "De huidige versie declareert hem anders dan de versie waarvoor de koppeling is goedgekeurd. Koppel hem opnieuw om goed te keuren wat hij nu declareert."
 
 #: src/apps/resource-bindings.tsx
-msgid "The current version doesn't declare these, so they serve nothing until a version declares them again."
-msgstr "De huidige versie declareert deze niet, dus ze bedienen niets tot een versie ze weer declareert."
+msgid "The current version of the App no longer uses these, so they do nothing for now."
+msgstr "De huidige versie van de app gebruikt deze niet meer, dus ze doen voorlopig niets."
+
+#: src/error-words.ts
+msgid "The current version of this App no longer asks for this. Reload the page."
+msgstr "De huidige versie van deze app vraagt hier niet meer om. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "The data changed while it was loading. Try again."
+msgstr "De gegevens veranderden tijdens het laden. Probeer het opnieuw."
 
 #: src/settings/event-source-activity.tsx
 msgid "The data isn't JSON."
@@ -17824,8 +17965,8 @@ msgid "The draft doesn't pass yet: fix it under Definition to change steps here.
 msgstr "Het concept doorstaat de controle nog niet: los het op onder Definitie om hier stappen te wijzigen. De Flow toont het zoals het het laatst slaagde."
 
 #: src/pages/frame-failure.tsx
-msgid "The draft's code doesn't build."
-msgstr "De code van het concept bouwt niet."
+msgid "The draft has errors. Ask Grasp in the chat to fix them."
+msgstr "Het concept bevat fouten. Vraag Grasp in de chat om ze te verbeteren."
 
 #: src/workflows/binding-approvals.tsx
 msgid "The events its contract admits"
@@ -17921,10 +18062,6 @@ msgstr "Het bericht"
 #: src/interview/words.ts
 msgid "The microphone is not available here. Type your answer."
 msgstr "De microfoon werkt hier niet. Typ je antwoord."
-
-#: src/drafts/publish-errors.ts
-msgid "The migration {migration} failed on its fixtures, so nothing was shared. Ask Grasp to fix the migration or its fixtures, then share."
-msgstr "De migratie {migration} is op haar fixtures mislukt, dus er is niets gedeeld. Vraag Grasp de migratie of de fixtures op te lossen en deel dan."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."
@@ -18061,14 +18198,13 @@ msgstr "De snelste manier is je Microsoft- of Google-login koppelen. Ik zie alle
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "Het verzoek staat niets toe tot een beheerder het verleent. Die ziet wat de app vraagt en beslist."
 
-#: src/pages/page-files.ts
-#: src/pages/page-links.ts
-msgid "The request failed."
-msgstr "Het verzoek is mislukt."
-
 #: src/interview/read-back.tsx
 msgid "The rest is correct"
 msgstr "De rest klopt"
+
+#: src/error-words.ts
+msgid "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment."
+msgstr "De run is niet gestart omdat Grasp niet kon controleren wat de workflow tussen runs bewaart. Probeer het zo opnieuw."
 
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
@@ -18117,6 +18253,10 @@ msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één k
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
 msgstr "De bronbestanden van versie {sourceVersion}"
+
+#: src/error-words.ts
+msgid "The step did its work, then failed. What it already did stays done."
+msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The step, as JSON"
@@ -18182,13 +18322,29 @@ msgstr "De cijfers van de week"
 msgid "the whole connection"
 msgstr "de hele koppeling"
 
+#: src/error-words.ts
+msgid "The workflow can't start with this input. Check what you entered and try again."
+msgstr "De workflow kan niet starten met deze invoer. Controleer wat je hebt ingevuld en probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "The workflow didn't start, so nothing was done. Start it again."
+msgstr "De workflow is niet gestart, dus er is niets gedaan. Start hem opnieuw."
+
+#: src/error-words.ts
+msgid "The workflow doesn't accept these settings. Check them and try again."
+msgstr "De workflow accepteert deze instellingen niet. Controleer ze en probeer het opnieuw."
+
 #: src/workflows/delete-workflow.tsx
-msgid "The workflow is deleted, but its name wasn't released: {reason}"
-msgstr "De workflow is verwijderd, maar de naam is niet vrijgegeven: {reason}"
+msgid "The workflow is deleted, but its name couldn't be freed up: {reason}"
+msgstr "De workflow is verwijderd, maar de naam kon niet vrijgegeven worden: {reason}"
 
 #: src/inbox/decision-card.tsx
 msgid "The workflow run that asked this has ended, so this decision has closed."
 msgstr "De workflowrun die dit vroeg, is afgelopen, dus deze beslissing is gesloten."
+
+#: src/error-words.ts
+msgid "The workflow stopped with an error of its own."
+msgstr "De workflow is gestopt met een eigen fout."
 
 #: src/settings/event-sources.tsx
 msgid "The workflows couldn't be read."
@@ -18255,9 +18411,9 @@ msgstr "Er staan meer mensen in {name} dan ik aankan: tot {peopleMost} mensen in
 msgid "There are more people in {signIn} than I can take: up to {peopleMost} people in up to {teamsMost} teams. A staff list of those taking part works."
 msgstr "Er staan meer mensen in {signIn} dan ik aankan: tot {peopleMost} mensen in tot {teamsMost} teams. Een personeelslijst van wie meedoet werkt wel."
 
-#: src/drafts/publish-errors.ts
-msgid "There are no changes to share."
-msgstr "Er zijn geen wijzigingen om te delen."
+#: src/error-words.ts
+msgid "There are no changes to publish."
+msgstr "Er zijn geen wijzigingen om te publiceren."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
@@ -18271,6 +18427,14 @@ msgstr "Er is al een team met deze naam."
 #: src/onboarding/setup-steps.tsx
 msgid "There is nobody in this list."
 msgstr "Er staat niemand in deze lijst."
+
+#: src/error-words.ts
+msgid "There's no more room for files here. Delete files you no longer need."
+msgstr "Er is hier geen ruimte meer voor bestanden. Verwijder bestanden die je niet meer nodig hebt."
+
+#: src/error-words.ts
+msgid "These code packages are too large together."
+msgstr "Deze codepakketten zijn samen te groot."
 
 #: src/brain/forget.tsx
 msgid "These notes rest on nothing else and go too: {named} and {more} more."
@@ -18369,9 +18533,45 @@ msgstr "Denkt langer na. Voor lastige vragen."
 msgid "Thinks much longer. For hard problems."
 msgstr "Denkt veel langer na. Voor moeilijke problemen."
 
+#: src/error-words.ts
+msgid "This access request is no longer there. Reload the page."
+msgstr "Dit toegangsverzoek is er niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This AI model can't write answers as long as this App needs. Choose another model."
+msgstr "Dit AI-model kan geen antwoorden schrijven die zo lang zijn als deze app nodig heeft. Kies een ander model."
+
+#: src/error-words.ts
+msgid "This App already has the most connectors it can have. Remove one to add another."
+msgstr "Deze app heeft al het maximale aantal connectors. Verwijder er een om een andere toe te voegen."
+
+#: src/error-words.ts
+msgid "This App already has the most webhooks it can have. Remove one to add another."
+msgstr "Deze app heeft al het maximale aantal webhooks. Verwijder er een om een andere toe te voegen."
+
+#: src/error-words.ts
+msgid "This App and its workflows are too large to export in one file."
+msgstr "Deze app en zijn workflows zijn te groot om in één bestand te exporteren."
+
 #: src/apps/resource-bindings.tsx
 msgid "This App can save memories in the Brain in its own name, which everyone who uses the App reads through it, and only through it, and it can take its own back."
 msgstr "Deze app kan in eigen naam herinneringen in het Brein opslaan, die iedereen die de app gebruikt via de app leest, en alleen via de app, en ze kan haar eigen herinneringen weer terugnemen."
+
+#: src/error-words.ts
+msgid "This App can't be shared with this person."
+msgstr "Deze app kan niet met deze persoon gedeeld worden."
+
+#: src/error-words.ts
+msgid "This App can't run right now. Try again in a few minutes."
+msgstr "Deze app kan nu niet draaien. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "This App can't take this file."
+msgstr "Deze app kan dit bestand niet aannemen."
+
+#: src/error-words.ts
+msgid "This App changed since you opened it. Reload the page."
+msgstr "Deze app is veranderd sinds je hem opende. Laad de pagina opnieuw."
 
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
@@ -18381,30 +18581,109 @@ msgstr "Deze app is gewijzigd. Laad opnieuw om de huidige versie te zien."
 msgid "This App doesn't use a connection yet."
 msgstr "Deze App gebruikt nog geen verbinding."
 
-#: src/pages/frame-failure.tsx
-msgid "This App has no such page."
-msgstr "Deze app heeft zo’n pagina niet."
-
-#: src/pages/frame-failure.tsx
-msgid "This App has no version to run yet."
-msgstr "Deze app heeft nog geen versie om te draaien."
+#: src/drafts/publish-errors.ts
+#: src/error-words.ts
+msgid "This App has errors, so it can't be published. Ask Grasp in the chat to fix them."
+msgstr "Deze app bevat fouten en kan dus niet gepubliceerd worden. Vraag Grasp in de chat om ze te verbeteren."
 
 #: src/apps/app-page.tsx
 msgid "This App has nothing to open yet."
 msgstr "Deze App heeft nog niets om te openen."
+
+#: src/error-words.ts
+#: src/pages/frame-failure.tsx
+msgid "This App has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "Deze app moet na een Grasp-update opnieuw gepubliceerd worden. Iemand die de app bouwt, kan dat doen."
+
+#: src/error-words.ts
+#: src/pages/frame-failure.tsx
+msgid "This App hasn't been published yet."
+msgstr "Deze app is nog niet gepubliceerd."
+
+#: src/error-words.ts
+msgid "This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again."
+msgstr "Deze app bevat iets wat op een wachtwoord of sleutel lijkt, dus die kan niet geëxporteerd worden. Vraag Grasp in de chat om het te verwijderen, publiceer dan en exporteer opnieuw."
 
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
 msgid "This App is archived"
 msgstr "Deze App is gearchiveerd"
 
-#: src/drafts/publish-errors.ts
-msgid "This App is archived. Restore it to share it."
-msgstr "Deze App is gearchiveerd. Herstel hem om hem te delen."
+#: src/error-words.ts
+msgid "This App is busy. Try again in a moment."
+msgstr "Deze app is bezet. Probeer het zo opnieuw."
+
+#: src/error-words.ts
+msgid "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
+msgstr "Deze app wordt na het archiveren nog afgesloten. Probeer hem over een paar minuten opnieuw te herstellen."
+
+#: src/error-words.ts
+msgid "This App isn't allowed to do that with this file."
+msgstr "Deze app mag dat niet met dit bestand doen."
+
+#: src/error-words.ts
+msgid "This App isn't allowed to open links to this site."
+msgstr "Deze app mag geen links naar deze site openen."
+
+#: src/error-words.ts
+msgid "This App needed too much computing power and was stopped. Tell the person who built it."
+msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App no longer exists, or it isn't shared with you."
+msgstr "Deze app bestaat niet meer, of is niet met je gedeeld."
 
 #: src/apps/app-settings.tsx
 msgid "This App offers no options."
 msgstr "Deze App biedt geen opties."
+
+#: src/error-words.ts
+msgid "This App ran into a problem. Tell the person who built it."
+msgstr "Deze app liep tegen een probleem aan. Laat het weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App ran into a problem. Try again. If it keeps happening, tell the person who built it."
+msgstr "Deze app liep tegen een probleem aan. Probeer het opnieuw. Gebeurt het steeds, laat het dan weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
+msgstr "Deze app reageerde niet meer, dus Grasp weet niet of de wijziging is doorgevoerd. Controleer het voordat je het opnieuw probeert."
+
+#: src/error-words.ts
+msgid "This App tried to show more data than fits on one page. Tell the person who built it."
+msgstr "Deze app probeerde meer gegevens te tonen dan op één pagina past. Laat het weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the App to a workflow again, then publish."
+msgstr "Deze app gebruikt een workflow die is verwijderd of waar je geen toegang toe hebt. Vraag Grasp in de chat om de app opnieuw aan een workflow te koppelen en publiceer dan."
+
+#: src/error-words.ts
+msgid "This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat."
+msgstr "Deze app gebruikt codepakketten die nog niemand heeft goedgekeurd. Iemand die de app bouwt, kan ze in de chat goedkeuren."
+
+#: src/error-words.ts
+msgid "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them."
+msgstr "Deze app gebruikt gegevens die deze persoon niet mag zien, zoals de mailbox van iemand anders, dus de app kan niet met die persoon gedeeld worden."
+
+#: src/error-words.ts
+msgid "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it."
+msgstr "Deze app gebruikt gegevens die je niet mag zien, dus je kunt hem niet openen. Vraag het aan de persoon die hem heeft gedeeld."
+
+#: src/error-words.ts
+msgid "This App would be too large. Ask Grasp in the chat to make it smaller."
+msgstr "Deze app zou te groot worden. Vraag Grasp in de chat om hem kleiner te maken."
+
+#: src/error-words.ts
+msgid "This App's data isn't set up, so it can't be published. Contact Grasp support."
+msgstr "De gegevens van deze app zijn niet ingesteld, dus de app kan niet gepubliceerd worden. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This App's pages have errors. Ask Grasp in the chat to fix them."
+msgstr "De pagina’s van deze app bevatten fouten. Vraag Grasp in de chat om ze te verbeteren."
+
+#: src/error-words.ts
+msgid "This blueprint no longer exists."
+msgstr "Deze blauwdruk bestaat niet meer."
 
 #: src/interview/sound-check.tsx
 msgid "This browser cannot listen. You can type your answers."
@@ -18418,13 +18697,29 @@ msgstr "Deze browser is te oud"
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pagina in een recente Chrome, Edge, Firefox of Safari."
 
+#: src/error-words.ts
+msgid "This can't be used for this App. Choose one of the options in the list."
+msgstr "Dit kan niet voor deze app gebruikt worden. Kies een van de opties in de lijst."
+
+#: src/error-words.ts
+msgid "This can't be used here. Choose another option, and check that the workflow has the access it needs."
+msgstr "Dit kan hier niet gebruikt worden. Kies een andere optie en controleer of de workflow de toegang heeft die hij nodig heeft."
+
 #: src/frame/ui-words.tsx
 msgid "This cannot be undone."
 msgstr "Dit kan niet ongedaan worden gemaakt."
 
-#: src/drafts/publish-errors.ts
-msgid "This changes the App's data in a way that needs a migration in code. Ask Grasp to write one, then share."
-msgstr "Dit wijzigt de gegevens van de App op een manier die een migratie in code nodig heeft. Vraag Grasp er een te schrijven en deel dan."
+#: src/error-words.ts
+msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
+msgstr "Voor deze wijziging in de gegevens van de app moeten eerst bestaande records bijgewerkt worden. Vraag Grasp in de chat om dat te regelen en publiceer dan."
+
+#: src/error-words.ts
+msgid "This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs."
+msgstr "Deze wijziging zou een app die deze workflow gebruikt laten breken. Vraag Grasp in de chat om te behouden wat de app nodig heeft."
+
+#: src/error-words.ts
+msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
+msgstr "Deze wijziging zou workflows die deze app gebruiken laten breken. Vraag Grasp in de chat om te behouden wat ze nodig hebben."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
@@ -18442,6 +18737,14 @@ msgstr "Deze chat is te lang voor het model. Begin een nieuwe chat om verder te 
 msgid "This chat read private data: this may send it out"
 msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
 
+#: src/error-words.ts
+msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
+msgstr "Dit codepakket bestaat niet. Vraag Grasp in de chat om een ander te gebruiken."
+
+#: src/error-words.ts
+msgid "This code package is too large for Grasp."
+msgstr "Dit codepakket is te groot voor Grasp."
+
 #: src/onboarding/place-picker.tsx
 msgid "This connection needs to be connected again."
 msgstr "Deze koppeling moet opnieuw worden gemaakt."
@@ -18450,6 +18753,18 @@ msgstr "Deze koppeling moet opnieuw worden gemaakt."
 msgid "This couldn't be read when the report was made."
 msgstr "Dit kon niet worden gelezen toen het rapport werd gemaakt."
 
+#: src/error-words.ts
+msgid "This data can't be deleted while an App still uses it."
+msgstr "Deze gegevens kunnen niet verwijderd worden zolang een app ze nog gebruikt."
+
+#: src/error-words.ts
+msgid "This data can't be deleted yet. Try again later."
+msgstr "Deze gegevens kunnen nog niet verwijderd worden. Probeer het later opnieuw."
+
+#: src/error-words.ts
+msgid "This data is already being deleted."
+msgstr "Deze gegevens worden al verwijderd."
+
 #: src/inbox/decision-card.tsx
 msgid "This decision has closed."
 msgstr "Deze beslissing is gesloten."
@@ -18457,6 +18772,14 @@ msgstr "Deze beslissing is gesloten."
 #: src/routes/decisions.$decision.tsx
 msgid "This decision is for someone else to answer."
 msgstr "Deze beslissing is aan iemand anders."
+
+#: src/error-words.ts
+msgid "This decision no longer exists, or you can't see it."
+msgstr "Deze beslissing bestaat niet meer, of je kunt hem niet zien."
+
+#: src/error-words.ts
+msgid "This decision no longer exists."
+msgstr "Deze beslissing bestaat niet meer."
 
 #: src/apps/resource-bindings.tsx
 msgid "This deployment allows no model."
@@ -18474,9 +18797,42 @@ msgstr "Dit is niet geladen"
 msgid "This didn't load"
 msgstr "Dit is niet geladen"
 
+#: src/pages/page-files.ts
+#: src/pages/page-links.ts
+msgid "This didn't reach Grasp. Try again."
+msgstr "Dit heeft Grasp niet bereikt. Probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
+msgstr "Dit werkt niet in een preview: die kan geen koppelingen, andere apps, workflows of het Brain gebruiken. Publiceer de app om het te proberen."
+
+#: src/error-words.ts
+msgid "This earlier version is no longer available."
+msgstr "Deze eerdere versie is niet meer beschikbaar."
+
+#: src/error-words.ts
+msgid "This file hasn't finished uploading yet."
+msgstr "Dit bestand is nog niet helemaal geüpload."
+
+#: src/error-words.ts
+msgid "This file is larger than {fileMax} MB. Choose a smaller file."
+msgstr "Dit bestand is groter dan {fileMax} MB. Kies een kleiner bestand."
+
+#: src/error-words.ts
+msgid "This file is still used in a record. Remove it from the record first."
+msgstr "Dit bestand wordt nog in een record gebruikt. Haal het eerst uit het record."
+
+#: src/error-words.ts
+msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
+msgstr "Dit bestand lijkt beschadigd, of is niet het type dat de naam aangeeft. Controleer het en upload het opnieuw."
+
 #: src/brain/sources-page.tsx
 msgid "This file's text is too long for the Brain to keep. Split it into smaller files and upload those."
 msgstr "De tekst van dit bestand is te lang voor het Brain om te bewaren. Splits het in kleinere bestanden en upload die."
+
+#: src/error-words.ts
+msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgstr "Dit bevat dezelfde wijzigingen als een versie die een beheerder heeft uitgezet, dus het kan niet gepubliceerd worden. Vraag Grasp in de chat om het aan te passen."
 
 #: src/routes/interview.tsx
 msgid "This interview can't be opened"
@@ -18494,10 +18850,6 @@ msgstr "Dit klopt"
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Dit is de toestemming zoals Grasp die nu formuleert. Het auditlog bewaart een hash van de exacte tekst die werd getoond."
 
-#: src/drafts/publish-errors.ts
-msgid "This is the same code as a version an admin revoked, so it can't be shared."
-msgstr "Dit is dezelfde code als een versie die een beheerder heeft ingetrokken, dus je kunt hem niet delen."
-
 #: src/frame/ai-key-banner.tsx
 msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "Meestal is dat een storing aan hun kant; Grasp blijft het proberen."
@@ -18514,9 +18866,18 @@ msgstr "Dit is wat er nieuw is."
 msgid "This is your new App, with example data."
 msgstr "Dit is je nieuwe App, met voorbeeldgegevens."
 
+#: src/error-words.ts
+#: src/pages/page-links.ts
+msgid "This link can't be opened."
+msgstr "Deze link kan niet geopend worden."
+
 #: src/settings/chat-accounts.tsx
 msgid "This link can’t be used"
 msgstr "Deze link kan niet worden gebruikt"
+
+#: src/error-words.ts
+msgid "This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters."
+msgstr "Deze link kan niet gebruikt worden. Gebruik kleine letters, cijfers en enkele streepjes, maximaal 48 tekens."
 
 #: src/routes/interview.tsx
 msgid "This link doesn't work. Ask whoever sent it for a new one."
@@ -18533,6 +18894,14 @@ msgstr "Deze link is verlopen. Stuur Grasp een bericht in de chat-app voor een n
 #: src/settings/chat-accounts.tsx
 msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
 msgstr "Deze link is niet door Grasp gestuurd. Stuur Grasp een bericht in de chat-app voor een nieuwe."
+
+#: src/error-words.ts
+msgid "This links to a record that no longer exists or that you can't see. Choose another."
+msgstr "Dit verwijst naar een record dat niet meer bestaat of dat je niet kunt zien. Kies een ander."
+
+#: src/error-words.ts
+msgid "This list changed. Go back to the first page."
+msgstr "Deze lijst is veranderd. Ga terug naar de eerste pagina."
 
 #: src/onboarding/setup-steps.tsx
 msgid "This list is too large. I can take up to {peopleMost} people in up to {teamsMost} teams."
@@ -18568,6 +18937,18 @@ msgstr "De limiet van deze maand voor de AI van Grasp is bereikt. Je beheerder k
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
 msgstr "De limiet van {limit} voor deze maand is bereikt: AI is gestopt tot volgende maand, of tot je overstapt op je eigen sleutels."
 
+#: src/error-words.ts
+msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgstr "Deze naam wordt nog gebruikt door een andere workflow, een trigger, een app of een run die nog niet is afgelopen. Je kunt hem vrijgeven zodra niets hem meer gebruikt."
+
+#: src/error-words.ts
+msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
+msgstr "Dit heeft geen antwoord meer nodig: iemand heeft het beantwoord, het is verlopen, of de run is afgelopen."
+
+#: src/apps/resource-bindings.tsx
+msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
+msgstr "Dit werkt niet meer: de toegang is ingetrokken, of het AI-model is niet meer toegestaan."
+
 #: src/brain/memories-page.tsx
 msgid "This one is right"
 msgstr "Deze klopt"
@@ -18580,6 +18961,10 @@ msgstr "Deze pagina kon niet worden gecontroleerd"
 msgid "This page couldn't load"
 msgstr "Deze pagina kon niet laden"
 
+#: src/pages/frame-failure.tsx
+msgid "This page couldn't open. Try again."
+msgstr "Deze pagina kon niet geopend worden. Probeer het opnieuw."
+
 #: src/frame/page-states.tsx
 msgid "This page didn't load"
 msgstr "Deze pagina is niet geladen"
@@ -18589,20 +18974,25 @@ msgid "This page didn't start"
 msgstr "Deze pagina is niet gestart"
 
 #: src/pages/frame-failure.tsx
-msgid "This page doesn't build. Ask a builder to fix it."
-msgstr "Deze pagina bouwt niet. Vraag een bouwer om hem te herstellen."
-
-#: src/pages/frame-failure.tsx
 msgid "This page doesn't exist"
 msgstr "Deze pagina bestaat niet"
+
+#: src/error-words.ts
+#: src/pages/frame-failure.tsx
+msgid "This page doesn't exist in the App."
+msgstr "Deze pagina bestaat niet in de app."
+
+#: src/error-words.ts
+msgid "This page follows too many workflow runs at once. Close some pages, then try again."
+msgstr "Deze pagina volgt te veel workflowruns tegelijk. Sluit een paar pagina’s en probeer het dan opnieuw."
+
+#: src/pages/frame-failure.tsx
+msgid "This page has errors. Ask someone who builds the App to fix them."
+msgstr "Deze pagina bevat fouten. Vraag iemand die de app bouwt om ze te verbeteren."
 
 #: src/frame/page-states.tsx
 msgid "This page is not here"
 msgstr "Deze pagina is er niet"
-
-#: src/pages/frame-failure.tsx
-msgid "This page left its frame and was stopped."
-msgstr "Deze pagina heeft haar frame verlaten en is gestopt."
 
 #: src/pages/frame-failure.tsx
 msgid "This page lost its connection"
@@ -18612,6 +19002,10 @@ msgstr "Deze pagina is de verbinding kwijt"
 msgid "This page lost its connection to Grasp and was stopped."
 msgstr "Deze pagina is de verbinding met Grasp kwijtgeraakt en is gestopt."
 
+#: src/pages/frame-failure.tsx
+msgid "This page tried to do something it isn't allowed to, so it was stopped. Try again to open it."
+msgstr "Deze pagina probeerde iets te doen wat niet mag, dus hij is gestopt. Probeer het opnieuw om hem te openen."
+
 #: src/link-confirmation.tsx
 msgid "This page wants to open another site in a new tab. Open it only if you expected to go there."
 msgstr "Deze pagina wil een andere site openen in een nieuw tabblad. Open die alleen als je verwachtte daarheen te gaan."
@@ -18620,17 +19014,189 @@ msgstr "Deze pagina wil een andere site openen in een nieuw tabblad. Open die al
 msgid "This page was stopped"
 msgstr "Deze pagina is gestopt"
 
-#: src/pages/frame-failure.tsx
-msgid "This page's stored code no longer matches the code that was published, so it wasn't opened. Tell an admin."
-msgstr "De opgeslagen code van deze pagina komt niet meer overeen met de gepubliceerde code, dus is hij niet geopend. Laat het een beheerder weten."
-
 #: src/settings/event-source-activity.tsx
 msgid "This payload is no longer kept."
 msgstr "Deze payload wordt niet meer bewaard."
 
+#: src/error-words.ts
+msgid "This record is being deleted, so it can't be changed."
+msgstr "Dit record wordt verwijderd, dus het kan niet gewijzigd worden."
+
+#: src/error-words.ts
+msgid "This record is used by other records, so it can't be deleted. Remove those links first."
+msgstr "Dit record wordt door andere records gebruikt, dus het kan niet verwijderd worden. Haal eerst die koppelingen weg."
+
+#: src/error-words.ts
+msgid "This record was deleted, or you aren't allowed to change it. Reload the page."
+msgstr "Dit record is verwijderd, of je mag het niet wijzigen. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This request changed since you opened it. Reload the page, then decide."
+msgstr "Dit verzoek is veranderd sinds je het opende. Laad de pagina opnieuw en beslis dan."
+
+#: src/error-words.ts
+msgid "This request is no longer there. Reload the page."
+msgstr "Dit verzoek is er niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This run ended too long ago, so its details are no longer kept."
+msgstr "Deze run is te lang geleden geëindigd, dus de details worden niet meer bewaard."
+
+#: src/error-words.ts
+msgid "This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow."
+msgstr "Deze run is mislukt omdat een stap niet past bij de app of dienst die hij aanroept. Vraag Grasp in de chat om de workflow te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow."
+msgstr "Deze run is mislukt omdat een stap meer dan 1.000 items kreeg, of iets wat geen lijst is. Vraag Grasp in de chat om de workflow te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow."
+msgstr "Deze run is mislukt omdat een stap gegevens in de verkeerde vorm kreeg of gaf. Vraag Grasp in de chat om de workflow te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow."
+msgstr "Deze run is mislukt omdat de invoer van een stap te complex is. Vraag Grasp in de chat om de workflow te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed because it couldn't reach the App it uses: the App isn't published, or the person it runs for can't use it."
+msgstr "Deze run is mislukt omdat hij de app die hij gebruikt niet kon bereiken: de app is niet gepubliceerd, of de persoon voor wie hij draait kan hem niet gebruiken."
+
+#: src/error-words.ts
+msgid "This run failed because the App it uses ran into a problem."
+msgstr "Deze run is mislukt omdat de app die hij gebruikt tegen een probleem aanliep."
+
+#: src/error-words.ts
+msgid "This run failed because the workflow gave a result in the wrong form. Ask Grasp in the chat to fix the workflow."
+msgstr "Deze run is mislukt omdat de workflow een resultaat in de verkeerde vorm gaf. Vraag Grasp in de chat om de workflow te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps in the workflow's settings, or ask Grasp in the chat to fix it."
+msgstr "Deze run is mislukt omdat de workflow te veel bewaart tussen runs. Reset wat hij bewaart in de instellingen van de workflow, of vraag Grasp in de chat om het te verbeteren."
+
+#: src/error-words.ts
+msgid "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed."
+msgstr "Deze run is mislukt, en Grasp kon de stappen die al gedaan waren niet terugdraaien. Controleer wat hij heeft gewijzigd."
+
+#: src/error-words.ts
+msgid "This run failed."
+msgstr "Deze run is mislukt."
+
+#: src/error-words.ts
+msgid "This run has already ended."
+msgstr "Deze run is al afgelopen."
+
+#: src/error-words.ts
+msgid "This run is already being paused, resumed or stopped. Wait a moment, then try again."
+msgstr "Deze run wordt al gepauzeerd, hervat of gestopt. Wacht even en probeer het dan opnieuw."
+
+#: src/error-words.ts
+msgid "This run is paused. Resume it to continue."
+msgstr "Deze run is gepauzeerd. Hervat hem om verder te gaan."
+
+#: src/error-words.ts
+msgid "This run is still busy with earlier steps. Try again when they finish."
+msgstr "Deze run is nog bezig met eerdere stappen. Probeer het opnieuw als die klaar zijn."
+
+#: src/error-words.ts
+msgid "This run is undoing what it did. Try again when that's finished."
+msgstr "Deze run draait terug wat hij heeft gedaan. Probeer het opnieuw als dat klaar is."
+
+#: src/error-words.ts
+msgid "This run no longer exists."
+msgstr "Deze run bestaat niet meer."
+
+#: src/error-words.ts
+msgid "This run stopped because it no longer has access to something it uses."
+msgstr "Deze run is gestopt omdat hij geen toegang meer heeft tot iets wat hij gebruikt."
+
+#: src/error-words.ts
+msgid "This run stopped because it reached one of Grasp's limits for a single run, such as how long it may run. Ask Grasp in the chat to split the work."
+msgstr "Deze run is gestopt omdat hij een van de limieten van Grasp voor één run heeft bereikt, zoals hoe lang hij mag duren. Vraag Grasp in de chat om het werk te verdelen."
+
+#: src/error-words.ts
+msgid "This run stopped because it reached the limit of {aiRequestsMax} AI requests per run."
+msgstr "Deze run is gestopt omdat hij de limiet van {aiRequestsMax} AI-verzoeken per run heeft bereikt."
+
+#: src/error-words.ts
+msgid "This run stopped because it reached the most steps one run may take. Ask Grasp in the chat to split the work into smaller runs."
+msgstr "Deze run is gestopt omdat hij het maximale aantal stappen voor één run heeft bereikt. Vraag Grasp in de chat om het werk over kleinere runs te verdelen."
+
+#: src/error-words.ts
+msgid "This run stopped because what it was waiting for didn't arrive in time."
+msgstr "Deze run is gestopt omdat waar hij op wachtte niet op tijd binnenkwam."
+
+#: src/error-words.ts
+msgid "This run was stopped by a Grasp update. Start the workflow again."
+msgstr "Deze run is gestopt door een Grasp-update. Start de workflow opnieuw."
+
+#: src/error-words.ts
+msgid "This setting no longer exists. Reload the page."
+msgstr "Deze instelling bestaat niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
+msgstr "Deze start wacht niet meer op je: hij is bevestigd, geweigerd of verlopen."
+
+#: src/error-words.ts
+msgid "This step failed too many times, so the run stopped."
+msgstr "Deze stap is te vaak mislukt, dus de run is gestopt."
+
+#: src/error-words.ts
+msgid "This step no longer exists. Reload the page and try again."
+msgstr "Deze stap bestaat niet meer. Laad de pagina opnieuw en probeer het nog eens."
+
+#: src/error-words.ts
+msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
+msgstr "Deze stap wachtte te lang omdat er te veel andere workflowstappen liepen, dus hij is gestopt. Probeer het later opnieuw."
+
+#: src/error-words.ts
+msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
+msgstr "Dit stopte voordat het klaar was, dus Grasp weet niet of het gelukt is. Controleer het voordat je het opnieuw probeert."
+
+#: src/error-words.ts
+msgid "This table has too many records to export. One export holds up to {exportMax} records."
+msgstr "Deze tabel heeft te veel records om te exporteren. Eén export bevat maximaal {exportMax} records."
+
+#: src/error-words.ts
+msgid "This table is no longer in the App. Reload the page."
+msgstr "Deze tabel zit niet meer in de app. Laad de pagina opnieuw."
+
 #: src/settings/use-team-change.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
 msgstr "Dit team staat op de personeelslijst. Haal het daar af en bevestig eerst de lijst."
+
+#: src/error-words.ts
+msgid "This test needs a sample answer for every AI call. Add the missing ones, then run it again."
+msgstr "Deze test heeft een voorbeeldantwoord nodig voor elke AI-aanroep. Vul de ontbrekende aan en voer hem dan opnieuw uit."
+
+#: src/error-words.ts
+msgid "This test no longer exists, or you can't see it."
+msgstr "Deze test bestaat niet meer, of je kunt hem niet zien."
+
+#: src/error-words.ts
+msgid "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again."
+msgstr "Deze testrun heeft een voorbeeldantwoord nodig voor elke app of dienst die hij aanroept. Vul de ontbrekende aan en start hem dan opnieuw."
+
+#: src/error-words.ts
+msgid "This test run no longer exists, or you can't see it."
+msgstr "Deze testrun bestaat niet meer, of je kunt hem niet zien."
+
+#: src/error-words.ts
+msgid "This test run took too long, so it stopped. Shorten what it waits for, then test again."
+msgstr "Deze testrun duurde te lang en is gestopt. Maak korter waar hij op wacht en test dan opnieuw."
+
+#: src/error-words.ts
+msgid "This test run would wait too long, so it stopped. Shorten the wait, then test again."
+msgstr "Deze testrun zou te lang wachten en is gestopt. Maak de wachttijd korter en test dan opnieuw."
+
+#: src/error-words.ts
+msgid "This took too long and was stopped. Some changes may already be saved."
+msgstr "Dit duurde te lang en is gestopt. Sommige wijzigingen zijn misschien al opgeslagen."
+
+#: src/error-words.ts
+msgid "This trigger no longer exists or is turned off."
+msgstr "Deze trigger bestaat niet meer of staat uit."
 
 #: src/brain/sources-page.tsx
 msgid "This upload was already made with another file, which is kept as it was. Choose the file again to upload it as a new upload, or add it as a new version."
@@ -18640,33 +19206,87 @@ msgstr "Deze upload is al gedaan met een ander bestand, dat blijft zoals het was
 msgid "This version can't open"
 msgstr "Deze versie kan niet openen"
 
+#: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "This version of the App hasn't been sealed, so it can't be opened. A builder can publish it again."
-msgstr "Deze versie van de app is niet verzegeld, dus hij kan niet worden geopend. Een bouwer kan hem opnieuw publiceren."
+msgid "This version of the App can't be opened. Someone who builds the App can publish it again."
+msgstr "Deze versie van de app kan niet geopend worden. Iemand die de app bouwt, kan hem opnieuw publiceren."
+
+#: src/error-words.ts
+#: src/pages/frame-failure.tsx
+msgid "This version of the App is damaged and can't be opened. Contact Grasp support."
+msgstr "Deze versie van de app is beschadigd en kan niet geopend worden. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This version of the App is no longer available. Publish the App again."
+msgstr "Deze versie van de app is niet meer beschikbaar. Publiceer de app opnieuw."
+
+#: src/error-words.ts
+msgid "This version of the App no longer exists."
+msgstr "Deze versie van de app bestaat niet meer."
+
+#: src/error-words.ts
+msgid "This version of the workflow is damaged and can't be used. Contact Grasp support."
+msgstr "Deze versie van de workflow is beschadigd en kan niet gebruikt worden. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This version of the workflow no longer exists."
+msgstr "Deze versie van de workflow bestaat niet meer."
 
 #: src/pages/frame-failure.tsx
-msgid "This version of the App was published before a Grasp update and no longer runs. A builder can publish the App again."
-msgstr "Deze versie van de app is gepubliceerd vóór een update van Grasp en draait niet meer. Een bouwer kan de app opnieuw publiceren."
-
-#: src/pages/frame-failure.tsx
-msgid "This version of the App was revoked and no longer runs. A builder can publish another version from History."
-msgstr "Deze versie van de App is ingetrokken en draait niet meer. Een bouwer kan vanuit Geschiedenis een andere versie publiceren."
-
-#: src/pages/frame-failure.tsx
-msgid "This version of the App was revoked, and the page was stopped. A builder can publish another version from History."
-msgstr "Deze versie van de App is ingetrokken en de pagina is gestopt. Een bouwer kan vanuit Geschiedenis een andere versie publiceren."
-
-#: src/pages/frame-failure.tsx
-msgid "This version was revoked"
-msgstr "Deze versie is ingetrokken"
+msgid "This version was turned off"
+msgstr "Deze versie is uitgezet"
 
 #: src/apps/app-workspace.tsx
 msgid "This version, read-only"
 msgstr "Deze versie, alleen-lezen"
 
+#: src/error-words.ts
+msgid "This was cancelled before it finished. Changes made before then are kept."
+msgstr "Dit is geannuleerd voordat het klaar was. Wijzigingen van daarvoor blijven bewaard."
+
+#: src/error-words.ts
+msgid "This webhook no longer exists."
+msgstr "Deze webhook bestaat niet meer."
+
 #: src/brain/activity-page.tsx
 msgid "This week"
 msgstr "Deze week"
+
+#: src/error-words.ts
+msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
+msgstr "Deze workflow kan niet verwijderd worden: een andere workflow of een trigger gebruikt hem nog."
+
+#: src/error-words.ts
+msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it on the workflow's Files and apps tab."
+msgstr "Deze workflow kan pas starten als een beheerder goedkeurt wat hij gebruikt. Vraag een beheerder om het goed te keuren op het tabblad Bestanden en apps van de workflow."
+
+#: src/error-words.ts
+msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."
+msgstr "Deze workflow kon niet voorbereid worden, dus hij is niet gepubliceerd. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it."
+msgstr "Deze workflow heeft een probleem in zijn code en is gestopt. Vraag Grasp in de chat om het te verbeteren."
+
+#: src/error-words.ts
+msgid "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first."
+msgstr "De tekst van deze workflow bevat fouten, dus hij kan hier niet bewerkt worden. Verbeter ze eerst onder Definitie."
+
+#: src/error-words.ts
+msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
+msgstr "Deze workflow bevat fouten. Vraag Grasp in de chat om ze te verbeteren en publiceer dan."
+
+#: src/error-words.ts
+msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "Deze workflow moet na een Grasp-update opnieuw gepubliceerd worden. Iemand die hem bouwt, kan dat doen."
+
+#: src/error-words.ts
+msgid "This workflow is no longer part of the App."
+msgstr "Deze workflow hoort niet meer bij de app."
+
+#: src/error-words.ts
+msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
+msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die hem bouwt, kan hem hervatten."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -18846,6 +19466,14 @@ msgstr "Te groot."
 #: src/pages/page-files.ts
 msgid "Too many files are moving at once. Try again shortly."
 msgstr "Er worden te veel bestanden tegelijk overgedragen. Probeer het zo opnieuw."
+
+#: src/error-words.ts
+msgid "Too many other workflow steps are running. This step runs as soon as one finishes."
+msgstr "Er lopen te veel andere workflowstappen. Deze stap start zodra er een klaar is."
+
+#: src/error-words.ts
+msgid "Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one."
+msgstr "Er lopen al te veel runs van deze workflow voor deze persoon. Wacht tot er een klaar is, of stop er een."
 
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
@@ -19239,6 +19867,10 @@ msgctxt "what happened to a workflow run"
 msgid "Updates"
 msgstr "Updates"
 
+#: src/error-words.ts
+msgid "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."
+msgstr "Het bijwerken van de bestaande gegevens van de app is mislukt, dus er is niets gepubliceerd. Vraag Grasp in de chat om het te verbeteren en publiceer dan opnieuw."
+
 #: src/brain/sources-page.tsx
 msgid "Upload"
 msgstr "Uploaden"
@@ -19419,12 +20051,12 @@ msgid "Values aren't kept: they were too large."
 msgstr "Waarden worden niet bewaard: ze waren te groot."
 
 #: src/apps/app-data.tsx
-msgid "Values were erased with the person who wrote them."
-msgstr "De waarden zijn gewist met de persoon die ze schreef."
+msgid "Values couldn't be loaded."
+msgstr "De waarden konden niet geladen worden."
 
 #: src/apps/app-data.tsx
-msgid "Values weren't read."
-msgstr "Waarden zijn niet gelezen."
+msgid "Values were erased with the person who wrote them."
+msgstr "De waarden zijn gewist met de persoon die ze schreef."
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -19614,16 +20246,16 @@ msgid "Waiting for {duration}"
 msgstr "Wacht al {duration}"
 
 #: src/workflows/runs.tsx
-msgid "Waiting for {label}, which is limiting requests, since {since}. It goes on by itself once calls work."
-msgstr "Wacht sinds {since} op {label}, dat verzoeken beperkt. Gaat vanzelf verder zodra aanroepen werken."
+msgid "Waiting for {label}, which has been limiting requests since {since}. The run goes on by itself once {label} responds normally."
+msgstr "Wacht op {label}, dat sinds {since} verzoeken beperkt. De run gaat vanzelf verder zodra {label} weer normaal reageert."
 
 #: src/workflows/runs.tsx
-msgid "Waiting for {label}, which is refusing the key, since {since}. It goes on by itself once calls work."
-msgstr "Wacht sinds {since} op {label}, dat de sleutel weigert. Gaat vanzelf verder zodra aanroepen werken."
+msgid "Waiting for {label}, which has been refusing its key since {since}. The run goes on by itself once {label} accepts it."
+msgstr "Wacht op {label}, dat sinds {since} de sleutel weigert. De run gaat vanzelf verder zodra {label} hem accepteert."
 
 #: src/workflows/runs.tsx
-msgid "Waiting for {label}, which isn't answering, since {since}. It goes on by itself once calls work."
-msgstr "Wacht sinds {since} op {label}, dat niet antwoordt. Gaat vanzelf verder zodra aanroepen werken."
+msgid "Waiting for {label}, which hasn't responded since {since}. The run goes on by itself once {label} responds."
+msgstr "Wacht op {label}, dat sinds {since} niet reageert. De run gaat vanzelf verder zodra {label} reageert."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Waiting for {signIn}"
@@ -20025,10 +20657,6 @@ msgid "What it found, and what it suggests."
 msgstr "Wat hij vond, en wat hij voorstelt."
 
 #: src/apps/resource-bindings.tsx
-msgid "What it is bound to can't serve it any more: its permission was revoked, or the model is no longer allowed."
-msgstr "Waaraan het gekoppeld is, kan het niet meer bedienen: de toestemming is ingetrokken, of het model is niet meer toegestaan."
-
-#: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
 msgstr "Waaraan hij gekoppeld is, is veranderd sinds de koppeling is goedgekeurd. Koppel hem opnieuw zodra je hebt gecontroleerd dat het nog past."
 
@@ -20247,6 +20875,10 @@ msgstr "Wat deze beslissing vraagt, kan nu niet worden getoond."
 #: src/inbox/decision-confirmation.tsx
 msgid "What this decision asks is withheld, so you can only reject it."
 msgstr "Wat deze beslissing vraagt, wordt achtergehouden. Je kunt haar daarom alleen afwijzen."
+
+#: src/error-words.ts
+msgid "What this would send has changed since you saw it. Look at it again, then confirm."
+msgstr "Wat dit zou versturen is veranderd sinds je het zag. Bekijk het opnieuw en bevestig dan."
 
 #: src/agents/agent-wakes.tsx
 msgid "What to ask it each time"
@@ -20748,10 +21380,6 @@ msgstr "Een tegengehouden wijziging in een app ingetrokken, omdat iets wat de ch
 msgid "Withdrew an invitation"
 msgstr "Heeft een uitnodiging ingetrokken"
 
-#: src/workflows/kept-state.tsx
-msgid "Withheld: the run that kept it read something that is no longer there to read, so later runs start without it."
-msgstr "Achtergehouden: de run die dit bewaarde, las iets wat niet meer te lezen is, dus latere runs beginnen zonder deze waarde."
-
 #: src/brain/opportunities-page.tsx
 msgid "Within the hour of the step before"
 msgstr "Binnen het uur na de stap ervoor"
@@ -21107,6 +21735,18 @@ msgstr "Jij en AI"
 msgid "You approve there. {app} shows what Grasp asks for."
 msgstr "Daar keur je het goed. {app} laat zien wat Grasp vraagt."
 
+#: src/error-words.ts
+msgid "You aren't allowed to change this data."
+msgstr "Je mag deze gegevens niet wijzigen."
+
+#: src/error-words.ts
+msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page and try again."
+msgstr "Je mag deze workflow niet starten, of je toegang is net veranderd. Laad de pagina opnieuw en probeer het nog eens."
+
+#: src/error-words.ts
+msgid "You aren't one of the people asked to answer this."
+msgstr "Je bent niet een van de mensen die dit moeten beantwoorden."
+
 #: src/agents/setup/apps-picker.tsx
 msgid "You can add it now and connect it after the agent is made."
 msgstr "Je kunt hem nu toevoegen en koppelen nadat de agent is gemaakt."
@@ -21136,13 +21776,17 @@ msgstr "Je kunt niet meer lezen wat het Brain uit deze versie leerde."
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Je kunt delen met een team van je, of met iedereen, zodra het drie of meer mensen heeft."
 
+#: src/error-words.ts
+msgid "You can't confirm an answer right now. Reload the page to answer again."
+msgstr "Je kunt nu geen antwoord bevestigen. Laad de pagina opnieuw om opnieuw te antwoorden."
+
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App"
 msgstr "Je kunt deze App niet openen"
 
 #: src/pages/frame-failure.tsx
-msgid "You can't open this App's pages: your role doesn't allow it, or the App has read data you can't read."
-msgstr "Je kunt de pagina’s van deze app niet openen: je rol staat het niet toe, of de app heeft gegevens gelezen die jij niet mag lezen."
+msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
+msgstr "Je kunt deze app niet openen: je rol staat het niet toe, of hij gebruikt gegevens die je niet mag zien."
 
 #: src/brain/memories-page.tsx
 msgid "You can't read anything the Brain remembers about this."
@@ -21172,6 +21816,10 @@ msgstr "Je komt hier terug op de pagina van {app}."
 msgid "You decide. You can stop when you want, skip any question, and delete everything for 7 days afterwards."
 msgstr "Jij beslist. Je kunt stoppen wanneer je wilt, elke vraag overslaan, en tot 7 dagen daarna alles verwijderen."
 
+#: src/error-words.ts
+msgid "You don't have access to this data."
+msgstr "Je hebt geen toegang tot deze gegevens."
+
 #: src/sign-in-errors.ts
 msgid "You don't have access to this organization. Ask an admin."
 msgstr "Je hebt geen toegang tot deze organisatie. Vraag een beheerder."
@@ -21187,6 +21835,22 @@ msgstr "Je hebt geen recente runs waarvan de invoer nog bewaard is, dus er was n
 #: src/brain/skills-page.tsx
 msgid "You have no skills of your own yet."
 msgstr "Je hebt nog geen eigen skills."
+
+#: src/error-words.ts
+msgid "You have too many App pages open. Close some, then try again."
+msgstr "Je hebt te veel app-pagina’s open. Sluit er een paar en probeer het dan opnieuw."
+
+#: src/error-words.ts
+msgid "You have too many tasks running in this App. Wait for one to finish, or cancel one."
+msgstr "Je hebt te veel taken lopen in deze app. Wacht tot er een klaar is, of annuleer er een."
+
+#: src/error-words.ts
+msgid "You have too many tasks running in this App. Wait for one to finish."
+msgstr "Je hebt te veel taken lopen in deze app. Wacht tot er een klaar is."
+
+#: src/error-words.ts
+msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
+msgstr "Je hebt te veel testruns van deze workflow lopen. Wacht tot er een klaar is, of stop er een."
 
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"
@@ -21247,9 +21911,29 @@ msgstr "Je bent als gast ingelogd met {email}. Wat iemand met je deelt, verschij
 msgid "You're still signed in. Try again in a moment."
 msgstr "Je bent nog ingelogd. Probeer het zo opnieuw."
 
+#: src/error-words.ts
+msgid "You've created the most workflows one person can, deleted ones included."
+msgstr "Je hebt het maximale aantal workflows aangemaakt dat één persoon mag maken, verwijderde meegeteld."
+
 #: src/chat/dictation.ts
 msgid "You've dictated as much as you can today."
 msgstr "Je hebt vandaag zoveel gedicteerd als kan."
+
+#: src/error-words.ts
+msgid "You've reached the most active triggers you can have. Delete one first."
+msgstr "Je hebt het maximale aantal actieve triggers bereikt. Verwijder er eerst een."
+
+#: src/error-words.ts
+msgid "Your access changed while this was running. Try again."
+msgstr "Je toegang is veranderd terwijl dit bezig was. Probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "Your access to this App changed while this was running. Try again."
+msgstr "Je toegang tot deze app is veranderd terwijl dit bezig was. Probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "Your access to this App changed, so what it shows is being updated."
+msgstr "Je toegang tot deze app is veranderd, dus wat hij toont wordt bijgewerkt."
 
 #: src/agents/agents-overview.tsx
 msgid "Your agents"
@@ -21305,6 +21989,10 @@ msgstr "Je browser laat me de microfoon niet gebruiken. Sta het toe naast het ad
 msgid "Your changes are coming…"
 msgstr "Je wijzigingen komen eraan…"
 
+#: src/error-words.ts
+msgid "Your changes are still being prepared. Publish again in a moment."
+msgstr "Je wijzigingen worden nog voorbereid. Publiceer zo opnieuw."
+
 #: src/drafts/draft-history.tsx
 msgid "Your changes go back to how they were then, for everyone who builds it. What came after stays in its history."
 msgstr "Je wijzigingen gaan terug naar hoe ze toen waren, voor iedereen die eraan bouwt. Wat daarna kwam, blijft in de geschiedenis."
@@ -21312,6 +22000,10 @@ msgstr "Je wijzigingen gaan terug naar hoe ze toen waren, voor iedereen die eraa
 #: src/drafts/share-with-team.tsx
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
+
+#: src/error-words.ts
+msgid "Your changes were only partly published. Publish again to finish."
+msgstr "Je wijzigingen zijn maar deels gepubliceerd. Publiceer opnieuw om het af te ronden."
 
 #: src/inbox/items.ts
 msgid "Your chat's agent asked to start this workflow for you. Nothing runs until you confirm it, with exactly the input shown."

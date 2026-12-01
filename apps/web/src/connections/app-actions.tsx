@@ -3,7 +3,6 @@ import {
   oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type { CatalogTool, ListedConnection } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -12,6 +11,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { failureText } from "../error-words.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { ConnectApp, ConnectAppConsent } from "./app/connect-app.tsx";

@@ -1246,6 +1246,8 @@ export class StoreHost {
     );
     if (plan.refused.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: plan.refused
           .slice(0, refusalsListed)
           .map((refusal) => ({ ...refusal })),
@@ -1296,6 +1298,8 @@ export class StoreHost {
     );
     if (lacking.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: [],
         lacking,
       });

@@ -104,29 +104,29 @@ export const deleteFileSchema = z.strictObject({
 
 export const fileErrors = defineErrorFamily({
   "file.not_found": "That file isn't available.",
-  "file.operation_denied": "This App's pages may not do that with these files.",
+  "file.operation_denied": "This App isn't allowed to do that with this file.",
   "file.unavailable": "This App keeps no records, so it keeps no files.",
-  "file.invalid": "That isn't a file this App can take.",
-  "file.too_large": `A file is at most ${platformLimits.appFileBytes / 1024 / 1024} MB.`,
+  "file.invalid": "This App can't take this file.",
+  "file.too_large": `This file is larger than ${platformLimits.appFileBytes / 1024 / 1024} MB. Choose a smaller file.`,
   "file.type_unsupported":
     "Only PNG, JPEG, GIF and WebP images, PDFs, and plain text or CSV files can be uploaded.",
   "file.content_mismatch":
-    "The file's content isn't what it says it is, or changed on the way.",
-  "file.incomplete": "Not all of the file has arrived yet.",
+    "This file seems damaged, or isn't the type its name says. Check it and upload it again.",
+  "file.incomplete": "This file hasn't finished uploading yet.",
   "file.upload_expired": "The upload took too long. Upload the file again.",
   "file.upload_active":
-    "An upload is already running here: wait for it, or cancel it first.",
+    "Another upload is still running. Wait for it to finish, or cancel it.",
   "file.uploads_open":
     "You have too many uploads open in this App. Finish or cancel one first.",
   "file.unattached_limit":
     "You have too many files that aren't attached to anything here. Attach or delete some first.",
   "file.quota_exceeded":
-    "There's no room for this file: the storage for files here is full.",
+    "There's no more room for files here. Delete files you no longer need.",
   "file.gesture_required":
     "A file is downloaded only when you ask for it, with a click.",
   "file.cancelled": "The upload was cancelled.",
   "file.referenced":
-    "A record still holds this file. Remove it from the record first.",
+    "This file is still used in a record. Remove it from the record first.",
 });
 
 const callSchema = z.int().min(0).max(Number.MAX_SAFE_INTEGER);

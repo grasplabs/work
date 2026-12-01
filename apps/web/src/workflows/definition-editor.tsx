@@ -1,5 +1,4 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
-import { failureText } from "@grasp-os/shared/errors";
 import { uncheckedProblemCode } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowDefinitionProblem,
@@ -30,6 +29,7 @@ import { useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { SectionCard } from "./section-card.tsx";
 

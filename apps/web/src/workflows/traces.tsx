@@ -1,4 +1,4 @@
-import { expectedMessageOf, failureText } from "@grasp-os/shared/errors";
+import { expectedMessageOf } from "@grasp-os/shared/errors";
 import type {
   TraceState,
   TraceStep,
@@ -46,6 +46,7 @@ import { useEffect, useState } from "react";
 
 import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { codeText, failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -102,11 +103,13 @@ const lineStatuses: Readonly<Record<TraceState, TraceLineStatus | undefined>> =
   };
 
 /**
- * Why a step failed, in core's words where core has them (the workflow
- * errors register with `@grasp-os/shared/workflow-resources`, which this
- * page loads), else its code.
+ * Why a step failed: the page's words for its code, else core's where core
+ * has them (the workflow errors register with
+ * `@grasp-os/shared/workflow-resources`, which this page loads), else its
+ * code.
  */
-const failureOf = (code: string): string => expectedMessageOf(code) ?? code;
+const failureOf = (code: string): string =>
+  codeText(code, expectedMessageOf(code) ?? code);
 
 /**
  * The steps its journal recorded, one line each on Damsko's Trace: the
