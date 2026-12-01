@@ -611,9 +611,10 @@ const exported = (
 
 /**
  * Whether `manifest` names `name` an optional dependency or an optional
- * peer: what the lock leaves out, as npm does with `--omit=optional`,
- * and which npm's docs leave the package to do without ("it is still
- * your program's responsibility to handle the lack of the dependency").
+ * peer: what the lock links only where the graph has that package for
+ * another reason, and which npm's docs otherwise leave the package to do
+ * without ("it is still your program's responsibility to handle the lack
+ * of the dependency").
  */
 const isOptional = (manifest: Record<string, unknown>, name: string) => {
   const { optionalDependencies, peerDependenciesMeta } = manifest;
@@ -733,7 +734,8 @@ const lockPlugin = (
    * What `from` gets for a package `name` it doesn't depend on in the
    * lock: one of its optional dependencies, where its code can do without
    * it, fails as it would where it isn't installed; a static import never
-   * can. Anything else is refused.
+   * can, and is refused naming the package the App would need to ask for.
+   * Anything else is refused.
    */
   const unlocked = (
     name: string,
@@ -752,7 +754,7 @@ const lockPlugin = (
     }
     return kind === "import-statement"
       ? refused(
-          `${who} imports ${name}, an optional dependency of its, which isn't installed.`
+          `${who} imports ${name}, an optional dependency of its, which the App doesn't have. Ask for ${name} as one of the App's packages too.`
         )
       : { path: name, namespace: "missing" };
   };

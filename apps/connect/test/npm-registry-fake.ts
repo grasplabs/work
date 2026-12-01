@@ -51,6 +51,8 @@ export const npmRegistryFake = () => {
     integrity?: string;
     /** The metadata says no more than a SHA-1 (`shasum`), as very old versions do. */
     sha1Only?: boolean;
+    /** The dist-tag it is published under, as `npm publish --tag`; `latest` unless said. */
+    tag?: string;
   }
 
   interface Stored {
@@ -61,6 +63,8 @@ export const npmRegistryFake = () => {
   }
 
   const packages = new Map<string, Map<string, Stored>>();
+  /** Each package's dist-tags: the version each names. */
+  const distTags = new Map<string, Record<string, string>>();
   const overrides = new Map<string, () => Response>();
   /** Advisories by package name, as the bulk endpoint sends them. */
   const advisories = new Map<string, unknown[]>();
@@ -232,6 +236,10 @@ export const npmRegistryFake = () => {
     const versions = packages.get(published.name) ?? new Map<string, Stored>();
     versions.set(published.version, { published, tarball, integrity, shasum });
     packages.set(published.name, versions);
+    distTags.set(published.name, {
+      ...distTags.get(published.name),
+      [published.tag ?? "latest"]: published.version,
+    });
   };
 
   /** The integrity the registry names for a version it has. */
@@ -278,13 +286,11 @@ export const npmRegistryFake = () => {
   ): Response => {
     const time: Record<string, string> = {};
     const listed: Record<string, Record<string, unknown>> = {};
-    let latest = "";
     for (const [version, stored] of versions) {
       const publishedAt =
         stored.published.publishedAt ??
         new Date(Date.now() - 30 * day).toISOString();
       time[version] = publishedAt;
-      latest = version;
       listed[version] = {
         name,
         version,
@@ -313,7 +319,7 @@ export const npmRegistryFake = () => {
         {
           name,
           modified: Object.values(time).at(-1),
-          "dist-tags": { latest },
+          "dist-tags": distTags.get(name) ?? {},
           versions: kept,
         },
         { headers: { "content-type": "application/vnd.npm.install-v1+json" } }
@@ -322,7 +328,7 @@ export const npmRegistryFake = () => {
     return Response.json({
       _id: name,
       name,
-      "dist-tags": { latest },
+      "dist-tags": distTags.get(name) ?? {},
       versions: listed,
       time: {
         created: Object.values(time)[0],
@@ -437,6 +443,7 @@ export const npmRegistryFake = () => {
     /** Forgets everything published, overridden and asked. */
     reset: (): void => {
       packages.clear();
+      distTags.clear();
       overrides.clear();
       advisories.clear();
       failingAdvisories.clear();

@@ -12,6 +12,7 @@ import type {
   DependencyFinding,
   DependencyRequest,
 } from "@grasp-os/shared/dependencies";
+import { log } from "@grasp-os/shared/log";
 import {
   dependencyIntentSchema,
   entryPackage,
@@ -21,6 +22,7 @@ import {
 import type {
   GraspLock,
   LockedPackage,
+  NpmMetadata,
   NpmVersion,
 } from "@grasp-os/shared/packages";
 import rcompare from "semver/functions/rcompare";
@@ -36,9 +38,10 @@ import { builtSubject } from "./subjects.ts";
 
 // Resolving what a source asks for into one exact graph, and proposing it
 // for its builder's approval (requests.ts). Every version comes from the
-// npm registry's metadata through connect, resolved with npm's own range
-// rules (semver); nothing is fetched or unpacked until an approved graph
-// is built (build.ts). What could go wrong, and what stops it:
+// npm registry's metadata through connect, resolved as npm resolves it:
+// its range rules (semver), its preference for the `latest` tag, its
+// peers; nothing is fetched or unpacked until an approved graph is built
+// (build.ts). What could go wrong, and what stops it:
 //
 // - Sources other than the registry: a range semver can't read (a
 //   repository, file, URL, alias or tag) is refused, in the source and in
@@ -62,6 +65,16 @@ interface Edge {
   name: string;
   range: string;
   from: LockedPackage | undefined;
+  /**
+   * A peer: shared with what the package is used beside, so it resolves
+   * to the package of that name the graph has, inside its range or not.
+   */
+  peer: boolean;
+  /**
+   * An optional dependency or peer: never installed on its own account,
+   * only linked to a package the graph has for another reason.
+   */
+  optional: boolean;
 }
 
 /** The range an edge asks for, or refused if it isn't one. */
@@ -76,21 +89,46 @@ const registryRange = (edge: Edge): Edge => {
   return edge;
 };
 
-/** The edges `version` brings: its dependencies and required peers, as npm 7 installs them. */
-const edgesOf = (version: NpmVersion, from: LockedPackage): Edge[] =>
-  [
-    ...Object.entries(version.dependencies).filter(
-      ([name]) => !Object.hasOwn(version.optionalDependencies, name)
-    ),
-    ...Object.entries(version.peerDependencies).filter(
-      ([name]) => !version.optionalPeers.includes(name)
-    ),
-  ].map(([name, range]) => registryRange({ name, range, from }));
+/**
+ * The edges `version` brings, one per name, as npm 7 and later read
+ * them: its peers, then its dependencies, then its optional dependencies,
+ * each list taking a name from those before it. Only the edges that may
+ * install a package must be registry ranges: an optional one never
+ * fetches anything.
+ */
+const edgesOf = (version: NpmVersion, from: LockedPackage): Edge[] => {
+  const edges = new Map<string, Edge>();
+  const add = (
+    ranges: Record<string, string>,
+    peer: boolean,
+    optional: (name: string) => boolean
+  ) => {
+    for (const [name, range] of Object.entries(ranges)) {
+      edges.set(name, { name, range, from, peer, optional: optional(name) });
+    }
+  };
+  add(version.peerDependencies, true, (name) =>
+    version.optionalPeers.includes(name)
+  );
+  add(version.dependencies, false, () => false);
+  add(version.optionalDependencies, false, () => true);
+  return [...edges.values()].map((edge) =>
+    edge.optional ? edge : registryRange(edge)
+  );
+};
+
+/** A range that takes whatever `latest` names, as npm reads `*` and an empty range. */
+const anyVersion = (range: string): boolean => range === "*" || range === "";
 
 /**
- * The exact graph `requested` resolves to: level by level, each edge to a
- * version already in the graph that meets it, else to the highest mature
- * version with an integrity.
+ * The exact graph `requested` resolves to, as npm 7 and later install
+ * one: level by level, each dependency to a version already in the graph
+ * that meets it, else to the version npm would pick (`picked`). Peers
+ * wait until no dependency is left, so they find a package something
+ * else brings; one the graph lacks is installed, unless it is optional.
+ * Optional dependencies and peers come last, linked only to what the
+ * graph has: an App that asks for a package an optional peer names gets
+ * it linked, and one that doesn't gets nothing installed for it.
  */
 const resolveGraph = async (
   env: Env,
@@ -98,35 +136,47 @@ const resolveGraph = async (
   entries: string[]
 ): Promise<GraspLock> => {
   const mature = Date.now() - packageMaturityMs;
-  const metadata = new Map<string, Promise<NpmVersion[]>>();
-  const readVersions = async (name: string): Promise<NpmVersion[]> => {
-    const { versions } = await whenFree(
-      async () => await env.CONNECT.npmMetadata(name)
-    );
-    return versions;
-  };
-  const versionsOf = async (name: string): Promise<NpmVersion[]> => {
-    const read = metadata.get(name) ?? readVersions(name);
+  const metadata = new Map<string, Promise<NpmMetadata>>();
+  const readMetadata = async (name: string): Promise<NpmMetadata> =>
+    await whenFree(async () => await env.CONNECT.npmMetadata(name));
+  const metadataOf = async (name: string): Promise<NpmMetadata> => {
+    const read = metadata.get(name) ?? readMetadata(name);
     metadata.set(name, read);
     return await read;
   };
   const direct: Record<string, string> = {};
   const packages: Record<string, LockedPackage> = {};
-  /** The highest mature version of `name` with an integrity that meets `range`. */
-  const newest = (
-    versions: readonly NpmVersion[],
+  /**
+   * The version of `name` npm installs for `range` (npm-pick-manifest),
+   * among those mature with an integrity: the one the `latest` tag names
+   * when the range takes it and it isn't deprecated; else the highest the
+   * range takes, one not deprecated before one that is. A prerelease only
+   * where the range names one of the same version, as semver reads it.
+   */
+  const picked = (
+    { versions, latest }: NpmMetadata,
     name: string,
     range: string
   ): LockedPackage & { edges: NpmVersion } => {
-    const [chosen] = versions
-      .filter(
-        (candidate) =>
-          candidate.integrity !== null &&
-          candidate.publishedAt !== null &&
-          Date.parse(candidate.publishedAt) <= mature &&
-          satisfies(candidate.version, range)
-      )
-      .toSorted((a, b) => rcompare(a.version, b.version));
+    const usable = versions.filter(
+      (candidate) =>
+        candidate.integrity !== null &&
+        candidate.publishedAt !== null &&
+        Date.parse(candidate.publishedAt) <= mature
+    );
+    const tagged = usable.find((candidate) => candidate.version === latest);
+    const [chosen] =
+      tagged !== undefined &&
+      !tagged.deprecated &&
+      (anyVersion(range) || satisfies(tagged.version, range))
+        ? [tagged]
+        : usable
+            .filter((candidate) => satisfies(candidate.version, range))
+            .toSorted(
+              (a, b) =>
+                Number(a.deprecated) - Number(b.deprecated) ||
+                rcompare(a.version, b.version)
+            );
     if (
       chosen === undefined ||
       chosen.integrity === null ||
@@ -147,46 +197,101 @@ const resolveGraph = async (
       edges: chosen,
     };
   };
+  /**
+   * The package of the graph `edge` resolves to without installing one:
+   * the highest that meets its range; for a peer, else the one the graph
+   * has (the App's own first), as npm resolves a peer conflict deep in a
+   * graph: it uses that package and warns.
+   */
+  const inGraph = (edge: Edge): LockedPackage | undefined => {
+    const named = Object.values(packages)
+      .filter((entry) => entry.name === edge.name)
+      .toSorted((a, b) => rcompare(a.version, b.version));
+    const meeting = named.find((entry) => satisfies(entry.version, edge.range));
+    if (meeting !== undefined || !edge.peer) {
+      return meeting;
+    }
+    const present =
+      named.find((entry) => entry.version === direct[edge.name]) ?? named[0];
+    if (present !== undefined && edge.from !== undefined) {
+      log.warn("dependencies.peer_unmet", {
+        package: packageKey(edge.from),
+        peer: edge.name,
+        range: edge.range.slice(0, 128),
+        version: present.version,
+      });
+    }
+    return present;
+  };
+  const link = ({ name, from }: Edge, version: string): void => {
+    if (from === undefined) {
+      direct[name] = version;
+    } else {
+      from.dependencies[name] = version;
+    }
+  };
   let level = Object.entries(requested).map(([name, range]) =>
-    registryRange({ name, range, from: undefined })
+    registryRange({
+      name,
+      range,
+      from: undefined,
+      peer: false,
+      optional: false,
+    })
   );
-  while (level.length > 0) {
+  const peers: Edge[] = [];
+  const optional: Edge[] = [];
+  for (;;) {
+    if (level.length === 0) {
+      level = peers.splice(0);
+    }
+    if (level.length === 0) {
+      break;
+    }
     const names = [...new Set(level.map(({ name }) => name))];
     // Read ahead, a few at a time.
     for (let at = 0; at < names.length; at += metadataConcurrency) {
       // oxlint-disable-next-line no-await-in-loop -- bounded reads
       await Promise.all(
-        names.slice(at, at + metadataConcurrency).map(versionsOf)
+        names.slice(at, at + metadataConcurrency).map(metadataOf)
       );
     }
     const next: Edge[] = [];
-    for (const { name, range, from } of level) {
-      const [inGraph] = Object.values(packages)
-        .filter(
-          (entry) => entry.name === name && satisfies(entry.version, range)
-        )
-        .toSorted((a, b) => rcompare(a.version, b.version));
-      let resolved = inGraph;
+    for (const edge of level) {
+      let resolved = inGraph(edge);
       if (resolved === undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- read ahead above
-        const { edges, ...entry } = newest(await versionsOf(name), name, range);
+        const { edges, ...entry } = picked(
+          // oxlint-disable-next-line no-await-in-loop -- read ahead above
+          await metadataOf(edge.name),
+          edge.name,
+          edge.range
+        );
         packages[packageKey(entry)] = entry;
         if (Object.keys(packages).length > dependencyMaxPackages) {
           throw packageErrors.create("package.quota", {
             limit: dependencyMaxPackages,
           });
         }
-        next.push(...edgesOf(edges, entry));
+        for (const out of edgesOf(edges, entry)) {
+          if (out.optional) {
+            optional.push(out);
+          } else if (out.peer) {
+            peers.push(out);
+          } else {
+            next.push(out);
+          }
+        }
         resolved = entry;
       }
-      const { version } = resolved;
-      if (from === undefined) {
-        direct[name] = version;
-      } else {
-        from.dependencies[name] = version;
-      }
+      link(edge, resolved.version);
     }
     level = next;
+  }
+  for (const edge of optional) {
+    const present = inGraph(edge);
+    if (present !== undefined) {
+      link(edge, present.version);
+    }
   }
   return {
     lockfileVersion: 2,
