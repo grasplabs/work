@@ -5,8 +5,18 @@ import type { Connection } from "./connections.ts";
 import type { eventSources } from "./db/schema.ts";
 
 // What an event type is to connect (events.ts), and how its sources are
-// read from a provider: the types each provider's events module
-// (graph-events.ts, google-events.ts) implements.
+// polled: the types each provider's events module (graph-events.ts,
+// google-events.ts) implements.
+//
+// Every type is read through one poll, shaped like MCP's `events/poll`
+// (SEP-3415, the events extension): it is asked with where the last poll
+// left off (`cursor`, opaque to connect, `null` for from now) and answers
+// the events since, where the next poll goes on from, whether more is
+// waiting (`hasMore`), and whether the cursor could no longer be read on
+// from (`truncated`). The request and the answer are plain data, so a poll
+// can later run somewhere else than in connect's own code; what it reaches
+// the provider with is separate (`PollContext`). Where a source stands is
+// kept by events.ts, which alone decides when to poll.
 
 /** A source's row. */
 export type EventSource = typeof eventSources.$inferSelect;
@@ -36,17 +46,57 @@ export type ProviderAccess =
   | { token: string; budget: RequestBudget }
   | { credential: { header: string; value: string }; budget: RequestBudget };
 
-/** What one read of a source has to go on. */
-export interface SourceRead {
-  source: EventSource;
+/**
+ * One poll of a source, as `events/poll` asks it: what to read from, and
+ * which items still count as new.
+ */
+export interface PollRequest {
+  /**
+   * Where the last poll left off, as its answer said; `null` for from now:
+   * nothing from before is read (no backfill). A type that can read from a
+   * time takes "now" as when the source last caught up, or started
+   * (`startedAt`), so a first poll that comes late misses nothing; one
+   * that can only read on from a position takes where the provider stands
+   * as it is asked, and answers no events (`EventKind.primed`).
+   */
+  cursor: string | null;
+  /** The resource the source is held to (a mailbox, a drive); `""` for the account's own. */
+  resource: string;
+  /** When the source started. */
+  startedAt: Date;
+  /**
+   * When a poll last reached the end of what the provider had (`hasMore`
+   * false); `null` before the first did.
+   */
+  caughtUpAt: Date | null;
+}
+
+/**
+ * What a poll found, as `events/poll` answers it: the events since the
+ * cursor, the cursor to poll on from, and whether more is waiting
+ * already (`hasMore`: the next poll is due at once). Or `truncated`: the
+ * cursor can no longer be read on from, so events since it may be lost,
+ * and the source starts again from now (its next poll with `null`).
+ */
+export type PollAnswer =
+  | {
+      events: ReadEvent[];
+      cursor: string;
+      hasMore: boolean;
+      truncated?: false;
+    }
+  | { events: []; cursor: null; hasMore: false; truncated: true };
+
+/** What a poll that runs in connect reaches its provider with. */
+export interface PollContext {
   connection: Connection;
   access: ProviderAccess;
   /**
    * Goes through a provider's pages from `start`, each fetched with the
    * connection's token by `page`, until the provider says it's at the end
    * (`end`, a link to read on from next time) or it has `readMaxItems`
-   * (`next`, a link to the rest), at most a page more. The items read, and
-   * where to go on.
+   * (`next`, a link to the rest), at most a page more. The items read,
+   * where to go on, and whether there's more.
    */
   pages: <Item>(
     page: (
@@ -54,7 +104,7 @@ export interface SourceRead {
       url: string
     ) => Promise<{ items: Item[]; next?: string; end?: string }>,
     start: string
-  ) => Promise<{ items: Item[]; cursor: string; more: boolean }>;
+  ) => Promise<{ items: Item[]; cursor: string; hasMore: boolean }>;
 }
 
 /**
@@ -82,15 +132,7 @@ export const stampOf = (
     .find((value) => stampPattern.test(value));
 };
 
-/** What one read of a source found, and where the next goes on from. */
-export interface ReadEvents {
-  events: ReadEvent[];
-  cursor: string;
-  /** Whether there is more to read already: the next read is due at once. */
-  more: boolean;
-}
-
-/** One type of event, and how its sources are read. */
+/** One type of event, and how its sources are polled. */
 export interface EventKind {
   /** The provider and native connector whose connections report it. */
   provider: string;
@@ -104,22 +146,27 @@ export interface EventKind {
    */
   wholeConnection: boolean;
   /**
-   * For a provider that can only read on from a position, not from a
-   * time: where it stands now, as the source's first cursor, taken as
-   * soon as the source starts (events.ts), so a first read that comes
-   * late still reads everything since. Until it has one, the source reads
-   * nothing. Without `prime`, a source's first read starts from when it
-   * started.
+   * Whether the provider can only read on from a position, not from a
+   * time: a poll from now takes where it stands as it is asked. So a
+   * source is polled from now as soon as it starts, and again as soon as
+   * it loses its cursor (events.ts primes it), and polled on only once it
+   * has a cursor: a first poll that comes late still reads everything
+   * since. Otherwise a poll from now reads from when the source last
+   * caught up, or started.
    */
-  prime?: (read: SourceRead) => Promise<string>;
-  read: (read: SourceRead) => Promise<ReadEvents>;
+  primed: boolean;
+  poll: (request: PollRequest, context: PollContext) => Promise<PollAnswer>;
 }
 
-/** Why a source's read failed, and what to do about it. */
+/** Why a source's poll failed, and what to do about it. */
 export class SourceError extends Error {
   /** The provider asked to wait this long. */
   readonly retryAfterMs: number | undefined;
-  /** The cursor can't be read on from: the next read starts over. */
+  /**
+   * The cursor can't be read on from: the poll is truncated, found in the
+   * middle of a request, with the provider's status when it gave one.
+   * events.ts takes it as it takes a `truncated` answer.
+   */
   readonly resync: boolean;
   /** The provider's HTTP status, when it answered with an error. */
   readonly status: number | undefined;
@@ -183,15 +230,19 @@ export const maxWaitMs = 60 * 60_000;
 const lateItemMs = 10 * 60_000;
 
 /**
- * The earliest an item may be dated and still be new to `source`: after
- * it started, and not long before its last read, so an item shown again
- * only because it changed (read, flagged, edited) isn't reported again.
+ * The earliest an item may be dated and still be new to a poll: after its
+ * source started, and not long before it last caught up, so an item shown
+ * again only because it changed (read, flagged, edited) isn't reported
+ * again.
  */
-export const newSince = ({ createdAt, readAt }: EventSource): Date =>
+export const newSince = ({
+  startedAt,
+  caughtUpAt,
+}: Pick<PollRequest, "startedAt" | "caughtUpAt">): Date =>
   new Date(
     Math.max(
-      createdAt.getTime(),
-      readAt === null ? 0 : readAt.getTime() - lateItemMs
+      startedAt.getTime(),
+      caughtUpAt === null ? 0 : caughtUpAt.getTime() - lateItemMs
     )
   );
 
