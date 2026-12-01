@@ -1,3 +1,4 @@
+import { packageErrors } from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -5,15 +6,19 @@ import {
   latestOf,
   pickVersion,
 } from "../src/packages/pick.ts";
-import type { ReleaseSet, VersionedRelease } from "../src/packages/pick.ts";
 
 // Picking a package's version for a range (`packages/pick.ts`), pure: work is
 // bounded by counting reads of `release.version`, never by wall-clock timing.
 
+interface TestRelease {
+  readonly version: string;
+  readonly deprecated: boolean;
+}
+
 /** `versions` as usable releases, each counting reads of its `version`. */
 const releasesOf = (versions: readonly string[]) => {
   const read = { versions: 0 };
-  const all = versions.map((version): VersionedRelease => ({
+  const all = versions.map((version): TestRelease => ({
     get version() {
       read.versions += 1;
       return version;
@@ -24,17 +29,15 @@ const releasesOf = (versions: readonly string[]) => {
 };
 
 const picked = (
-  usable: VersionedRelease[],
+  usable: readonly TestRelease[],
   latest: string,
   range: string
-): string | undefined => {
-  const set: ReleaseSet<VersionedRelease> = {
-    usable,
-    tagged: latestOf(usable, latest),
-    sorted: false,
-  };
-  return pickVersion(set, [range], createRangeMatcher())?.version;
-};
+): string | undefined =>
+  pickVersion(
+    { usable, tagged: latestOf(usable, latest) },
+    [range],
+    createRangeMatcher()
+  )?.version;
 
 describe("picking a version", () => {
   it("looks at the releases linearly when `latest` names one too new to resolve to, however many there are", () => {
@@ -53,34 +56,33 @@ describe("picking a version", () => {
     }).toStrictEqual({ version: `1.0.${count - 2}`, linearReads: true });
   });
 
-  it("sorts usable releases lazily at most once across repeated non-latest picks", () => {
+  it("sorts usable releases lazily at most once across repeated non-latest picks without mutating the cached array", () => {
     const count = 400;
     const { all, read } = releasesOf(
       Array.from({ length: count }, (_, at) => `1.0.${at}`)
     );
-    const set: ReleaseSet<VersionedRelease> = {
+    const meta = {
       usable: all,
       tagged: all.at(-1),
-      sorted: false,
     };
     const matcher = createRangeMatcher();
 
     // Pick near the top 50 times (none match `latest = 1.0.399`).
     const results = Array.from(
       { length: 50 },
-      (_, i) => pickVersion(set, [`<=1.0.${count - 2 - i}`], matcher)?.version
+      (_, i) => pickVersion(meta, [`<=1.0.${count - 2 - i}`], matcher)?.version
     );
 
     expect({
       first: results[0],
       last: results.at(-1),
-      sorted: set.sorted,
+      cachedUnmutated: all[0]?.version === "1.0.0",
       // One-time decorate reads each version once (~400), plus 2..51 linear hits (~1,325).
       boundedReads: read.versions <= count * 2 + 50 * 60,
     }).toStrictEqual({
       first: `1.0.${count - 2}`,
       last: `1.0.${count - 51}`,
-      sorted: true,
+      cachedUnmutated: true,
       boundedReads: true,
     });
   });
@@ -98,5 +100,17 @@ describe("picking a version", () => {
       empty: "1.9.0",
       onlyCandidate: undefined,
     });
+  });
+
+  it("refuses with package.quota once range checks exceed the matcher limit", () => {
+    const matcher = createRangeMatcher(5);
+    expect(matcher.meets("1.0.0", "^1.0.0 || ^2.0.0 || ^3.0.0")).toBeTruthy();
+    let code: string | undefined;
+    try {
+      matcher.meets("1.0.0", "^1.0.0 || ^2.0.0 || ^3.0.0");
+    } catch (error) {
+      code = packageErrors.codeOf(error);
+    }
+    expect(code).toBe("package.quota");
   });
 });

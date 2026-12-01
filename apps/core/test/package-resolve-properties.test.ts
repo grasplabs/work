@@ -5,20 +5,28 @@ import {
   kitPeerPackages,
   packageErrors,
   packageMaturityMs,
+  resolveMaxRangeTests,
   resolveMetadataMaxBytes,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
+  LockedPackage,
   NpmMetadata,
   NpmVersion,
 } from "@grasp-os/shared/packages";
 import Range from "semver/classes/range";
+import rcompare from "semver/functions/rcompare";
 import satisfies from "semver/functions/satisfies";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { resolveGraph } from "../src/packages/graph.ts";
 import type { MetadataSource } from "../src/packages/metadata.ts";
+import {
+  createRangeMatcher,
+  latestOf,
+  pickVersion,
+} from "../src/packages/pick.ts";
 import realFixtureJson from "./fixtures/real-packages.json" with { type: "json" };
 import { failure } from "./npm.ts";
 
@@ -145,6 +153,8 @@ const reversedFetchRegistryOf = (catalog: ReadonlyMap<string, NpmMetadata>) => {
 const meetsRange = (version: string, range: string): boolean =>
   range === "*" || range === "" || satisfies(version, range);
 
+const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
+
 const withFixedNow = async <T>(
   nowIso: string,
   run: () => Promise<T>
@@ -215,9 +225,8 @@ const prng = (seed: number) => {
 };
 
 const checkPackageEdges = (
-  locked: GraspLock["packages"][string],
-  rel: NpmVersion,
-  addShared: (name: string, version: string) => void
+  locked: LockedPackage,
+  rel: NpmVersion
 ): string[] => {
   const violations: string[] = [];
   for (const [dep, range] of Object.entries(rel.dependencies)) {
@@ -251,13 +260,10 @@ const checkPackageEdges = (
     }
     if (chosen === undefined) {
       violations.push(`peer-missing:${locked.name}@${locked.version}->${peer}`);
-    } else if (!kitPeerPackages.has(peer)) {
-      if (!meetsRange(chosen, range)) {
-        violations.push(
-          `peer-range:${locked.name}@${locked.version}->${peer}:${range}`
-        );
-      }
-      addShared(peer, chosen);
+    } else if (!kitPeerPackages.has(peer) && !meetsRange(chosen, range)) {
+      violations.push(
+        `peer-range:${locked.name}@${locked.version}->${peer}:${range}`
+      );
     }
   }
   for (const [opt, range] of Object.entries(rel.optionalDependencies)) {
@@ -281,20 +287,12 @@ const invariantsOf = (
   if (Object.keys(lock.packages).length > dependencyMaxPackages) {
     violations.push("over-cap");
   }
-  const sharedVersions = new Map<string, Set<string>>();
-  const addShared = (name: string, version: string) => {
-    const set = sharedVersions.get(name) ?? new Set<string>();
-    set.add(version);
-    sharedVersions.set(name, set);
-  };
 
   for (const [name, range] of Object.entries(lock.requested)) {
     const version = lock.direct[name];
     if (version === undefined || !meetsRange(version, range)) {
       violations.push(`direct:${name}:${range}`);
-      continue;
     }
-    addShared(name, version);
   }
 
   for (const locked of Object.values(lock.packages)) {
@@ -311,20 +309,207 @@ const invariantsOf = (
       violations.push(`missing-rel:${locked.name}@${locked.version}`);
       continue;
     }
-    violations.push(...checkPackageEdges(locked, rel, addShared));
-  }
-
-  for (const [name, versions] of sharedVersions) {
-    if (!kitPeerPackages.has(name) && versions.size > 1) {
-      violations.push(`multi-shared:${name}`);
-    }
+    violations.push(...checkPackageEdges(locked, rel));
   }
   return violations;
 };
 
+const mainEdgeList = (
+  rel: NpmVersion,
+  from: LockedPackage
+): {
+  name: string;
+  range: string;
+  from: LockedPackage | undefined;
+  peer: boolean;
+  optional: boolean;
+}[] => {
+  const map = new Map<
+    string,
+    {
+      name: string;
+      range: string;
+      from: LockedPackage | undefined;
+      peer: boolean;
+      optional: boolean;
+    }
+  >();
+  for (const [name, range] of Object.entries(rel.peerDependencies)) {
+    map.set(name, {
+      name,
+      range,
+      from,
+      peer: true,
+      optional: rel.optionalPeers.includes(name),
+    });
+  }
+  for (const [name, range] of Object.entries(rel.dependencies)) {
+    map.set(name, { name, range, from, peer: false, optional: false });
+  }
+  for (const [name, range] of Object.entries(rel.optionalDependencies)) {
+    map.set(name, { name, range, from, peer: false, optional: true });
+  }
+  return [...map.values()];
+};
+
 /**
- * Generates a seeded synthetic catalog. `pkgCount` and `versionsPerPkg` control
- * scale (e.g. 32+ names x 12+ versions for large graphs).
+ * Faithful in-memory reference of `origin/main`'s BFS resolver: used by
+ * property tests to guarantee we never refuse a request when `main` would
+ * have produced a valid lock.
+ */
+const resolveMainReference = (
+  catalog: ReadonlyMap<string, NpmMetadata>,
+  requested: Record<string, string>,
+  matureBefore: number
+): { valid: boolean } => {
+  const matcher = createRangeMatcher();
+  const direct: Record<string, string> = {};
+  const packages: Record<string, LockedPackage> = {};
+  const copies = new Map<string, LockedPackage[]>();
+  const metaCache = new Map<
+    string,
+    { usable: NpmVersion[]; tagged: NpmVersion | undefined }
+  >();
+  let added = 0;
+
+  const usableOf = (name: string) => {
+    const cached = metaCache.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const raw = catalog.get(name);
+    if (raw === undefined) {
+      return null;
+    }
+    const usable = raw.versions.filter(
+      (v) =>
+        v.integrity !== null &&
+        v.publishedAt !== null &&
+        Date.parse(v.publishedAt) <= matureBefore
+    );
+    const meta = { usable, tagged: latestOf(usable, raw.latest) };
+    metaCache.set(name, meta);
+    return meta;
+  };
+
+  const inGraph = (edge: {
+    name: string;
+    range: string;
+    peer: boolean;
+  }): LockedPackage | undefined => {
+    const named = copies.get(edge.name) ?? [];
+    const own = named.find((e) => e.version === direct[edge.name]);
+    const meeting =
+      own !== undefined && meetsRange(own.version, edge.range)
+        ? own
+        : named.find((e) => meetsRange(e.version, edge.range));
+    if (meeting !== undefined || !edge.peer) {
+      return meeting;
+    }
+    return own;
+  };
+
+  let level: {
+    name: string;
+    range: string;
+    from: LockedPackage | undefined;
+    peer: boolean;
+    optional: boolean;
+  }[] = Object.entries(requested)
+    .map(([name, range]) => ({
+      name,
+      range,
+      from: undefined,
+      peer: false,
+      optional: false,
+    }))
+    .toSorted((a, b) => byCode(a.name, b.name));
+  const peers: typeof level = [];
+  const optional: typeof level = [];
+
+  for (;;) {
+    if (level.length === 0) {
+      level = peers.splice(0).toSorted((a, b) => byCode(a.name, b.name));
+    }
+    if (level.length === 0) {
+      break;
+    }
+    const next: typeof level = [];
+    for (const edge of level) {
+      let resolved = inGraph(edge);
+      if (resolved === undefined) {
+        const meta = usableOf(edge.name);
+        const chosen =
+          meta === null ? undefined : pickVersion(meta, [edge.range], matcher);
+        if (
+          chosen === undefined ||
+          chosen.integrity === null ||
+          chosen.publishedAt === null
+        ) {
+          return { valid: false };
+        }
+        const key = `${edge.name}@${chosen.version}`;
+        resolved = packages[key];
+        if (resolved === undefined) {
+          const entry: LockedPackage = {
+            name: edge.name,
+            version: chosen.version,
+            integrity: chosen.integrity,
+            license: chosen.license,
+            publishedAt: chosen.publishedAt,
+            dependencies: {},
+          };
+          packages[key] = entry;
+          copies.set(
+            edge.name,
+            [...(copies.get(edge.name) ?? []), entry].toSorted((a, b) =>
+              rcompare(a.version, b.version)
+            )
+          );
+          added += 1;
+          if (added > dependencyMaxPackages) {
+            return { valid: false };
+          }
+          for (const out of mainEdgeList(chosen, entry)) {
+            if (out.optional) {
+              optional.push(out);
+            } else if (out.peer) {
+              peers.push(out);
+            } else {
+              next.push(out);
+            }
+          }
+          resolved = entry;
+        }
+      }
+      if (edge.from === undefined) {
+        direct[edge.name] = resolved.version;
+      } else {
+        edge.from.dependencies[edge.name] = resolved.version;
+      }
+    }
+    level = next.toSorted((a, b) => byCode(a.name, b.name));
+  }
+  for (const edge of optional) {
+    const present = inGraph(edge);
+    if (present !== undefined && edge.from !== undefined) {
+      edge.from.dependencies[edge.name] = present.version;
+    }
+  }
+  const lock: GraspLock = {
+    lockfileVersion: 2,
+    registry: "https://registry.npmjs.org",
+    requested,
+    direct,
+    entries: Object.keys(requested),
+    packages,
+  };
+  return { valid: invariantsOf(lock, catalog, matureBefore).length === 0 };
+};
+
+/**
+ * Generates a seeded synthetic catalog with sub-major ranges (able to trigger
+ * R1-type conflicts) and non-uniform per-version edges by default.
  */
 const generateGraph = (
   seed: number,
@@ -332,7 +517,6 @@ const generateGraph = (
   versionsPerPkg: number,
   options: {
     allowPeerConflict?: boolean;
-    directOnlyExact?: boolean;
     uniformEdges?: boolean;
   } = {}
 ) => {
@@ -345,7 +529,7 @@ const generateGraph = (
     return item;
   };
   const names = Array.from({ length: pkgCount }, (_, idx) => `p${idx}`);
-  const majors = Math.max(2, Math.min(4, Math.ceil(versionsPerPkg / 3)));
+  const majors = Math.max(2, Math.min(3, Math.ceil(versionsPerPkg / 2)));
   const versionNums: string[] = [];
   for (let i = 0; i < versionsPerPkg; i += 1) {
     const maj = (i % majors) + 1;
@@ -353,13 +537,21 @@ const generateGraph = (
     versionNums.push(`${maj}.${min}.0`);
   }
   versionNums.sort();
+  // Sub-major, exact, tilde, upper-bounded, and multi-major ranges so R1/R1*/R3
+  // conflicts (e.g. `^1.0.0` vs `1.0.0` or `>=1.0.0 <1.2.0`) occur naturally.
   const rangePool = [
+    "1.0.0",
+    "1.1.0",
+    "~1.0.0",
     "^1.0.0",
+    "^1.1.0",
+    ">=1.0.0 <1.2.0",
     "^2.0.0",
+    "2.0.0",
     "^1.0.0 || ^2.0.0",
     ">=1.0.0",
     "*",
-    ...(majors >= 3 ? ["^3.0.0", "^2.0.0 || ^3.0.0"] : []),
+    ...(majors >= 3 ? ["^3.0.0", "3.0.0", "^2.0.0 || ^3.0.0"] : []),
   ];
 
   const makeEdges = (selfName: string) => {
@@ -375,12 +567,12 @@ const generateGraph = (
       }
       const roll = rand();
       const range = pick(rangePool);
-      if (roll < 0.58) {
+      if (roll < 0.52) {
         dependencies[target] = range;
-      } else if (roll < 0.82) {
+      } else if (roll < 0.84) {
         peerDependencies[target] =
           options.allowPeerConflict === false ? ">=1.0.0" : range;
-        if (rand() < 0.35) {
+        if (rand() < 0.3) {
           optionalPeers.push(target);
         }
       } else {
@@ -417,112 +609,100 @@ const generateGraph = (
   const requested: Record<string, string> = {};
   for (let r = 0; r < rootCount; r += 1) {
     const name = names[r] ?? `p${r}`;
-    requested[name] =
-      options.directOnlyExact === true ? pick(versionNums) : pick(rangePool);
+    requested[name] = pick(rangePool);
   }
   return { catalog, requested };
 };
 
-const pushNeed = (map: Map<string, string[]>, key: string, range: string) => {
-  const list = map.get(key) ?? [];
-  list.push(range);
-  map.set(key, list);
-};
-
-const collectReachableNeeds = (
-  usableOf: (name: string) => NpmVersion[],
-  requested: Record<string, string>
-): {
-  peerNeeds: Map<string, string[]>;
-  regNeeds: Map<string, string[]>;
-} | null => {
-  const visited = new Set<string>();
-  const peerNeeds = new Map<string, string[]>();
-  const regNeeds = new Map<string, string[]>();
-  const queue = Object.keys(requested);
-  for (const [name, range] of Object.entries(requested)) {
-    pushNeed(peerNeeds, name, range);
-  }
-  while (queue.length > 0) {
-    const name = queue.pop();
-    if (name === undefined || visited.has(name)) {
-      continue;
-    }
-    visited.add(name);
-    const [sample] = usableOf(name);
-    if (sample === undefined) {
-      return null;
-    }
-    for (const [dep, range] of Object.entries(sample.dependencies)) {
-      if (!Object.hasOwn(sample.optionalDependencies, dep)) {
-        pushNeed(regNeeds, dep, range);
-        queue.push(dep);
-      }
-    }
-    for (const [peer, range] of Object.entries(sample.peerDependencies)) {
-      if (
-        !Object.hasOwn(sample.dependencies, peer) &&
-        !Object.hasOwn(sample.optionalDependencies, peer) &&
-        !sample.optionalPeers.includes(peer)
-      ) {
-        pushNeed(peerNeeds, peer, range);
-        queue.push(peer);
-      }
-    }
-  }
-  return { peerNeeds, regNeeds };
-};
-
 /**
- * Brute-force oracle for small graphs with uniform per-package edges:
- * enumerates every reachable flat peer assignment and returns whether any
- * assignment satisfies every direct request, regular dependency, and non-kit
- * required peer (single shared version per direct/peered package).
+ * Exact backtracking oracle for small graphs with non-uniform per-version
+ * edges: checks whether ANY closed graph exists (allowing multiple copies of a
+ * name when consumers have disjoint ranges) where every direct request,
+ * regular dep, and required peer is satisfied by a mature release.
  */
-const bruteForceHasPeerSolution = (
+const backtrackHasValidLock = (
   catalog: ReadonlyMap<string, NpmMetadata>,
   requested: Record<string, string>,
   matureBefore: number
 ): boolean => {
-  const usableOf = (name: string): NpmVersion[] =>
-    (catalog.get(name)?.versions ?? []).filter(
+  const usableCache = new Map<string, NpmVersion[]>();
+  const usableOf = (name: string): NpmVersion[] => {
+    const cached = usableCache.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const list = (catalog.get(name)?.versions ?? []).filter(
       (v) =>
         v.integrity !== null &&
         v.publishedAt !== null &&
         Date.parse(v.publishedAt) <= matureBefore
     );
+    usableCache.set(name, list);
+    return list;
+  };
 
-  const collected = collectReachableNeeds(usableOf, requested);
-  if (collected === null) {
-    return false;
-  }
-
-  for (const [name, ranges] of collected.regNeeds) {
-    const usable = usableOf(name);
-    for (const range of ranges) {
-      if (!usable.some((v) => meetsRange(v.version, range))) {
+  // Memoize per `name@version` whether its required subtree is satisfiable.
+  const canNode = (
+    name: string,
+    rel: NpmVersion,
+    ancestors: ReadonlySet<string>,
+    memo: Map<string, boolean>
+  ): boolean => {
+    const key = `${name}@${rel.version}`;
+    if (ancestors.has(key)) {
+      return true;
+    }
+    const cached = memo.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const nextAnc = new Set([...ancestors, key]);
+    const reqEdges: [string, string][] = [];
+    for (const [dep, range] of Object.entries(rel.dependencies)) {
+      if (!Object.hasOwn(rel.optionalDependencies, dep)) {
+        reqEdges.push([dep, range]);
+      }
+    }
+    for (const [peer, range] of Object.entries(rel.peerDependencies)) {
+      if (
+        !Object.hasOwn(rel.dependencies, peer) &&
+        !Object.hasOwn(rel.optionalDependencies, peer) &&
+        !rel.optionalPeers.includes(peer)
+      ) {
+        reqEdges.push([peer, range]);
+      }
+    }
+    for (const [target, range] of reqEdges) {
+      const ok = usableOf(target).some(
+        (cand) =>
+          meetsRange(cand.version, range) &&
+          canNode(target, cand, nextAnc, memo)
+      );
+      if (!ok) {
         return false;
       }
     }
-  }
-  for (const [name, ranges] of collected.peerNeeds) {
-    if (kitPeerPackages.has(name)) {
-      continue;
-    }
-    const usable = usableOf(name);
-    if (
-      !usable.some((v) => ranges.every((range) => meetsRange(v.version, range)))
-    ) {
+    memo.set(key, true);
+    return true;
+  };
+
+  const memo = new Map<string, boolean>();
+  for (const [name, range] of Object.entries(requested)) {
+    const ok = usableOf(name).some(
+      (cand) =>
+        meetsRange(cand.version, range) && canNode(name, cand, new Set(), memo)
+    );
+    if (!ok) {
       return false;
     }
   }
   return true;
 };
 
-describe("real-world saved requests", () => {
+describe("real-world saved requests and full version lists", () => {
   const catalog = expandFixtureCatalog();
 
-  it("resolves all 28 saved real requests with exact locks, unified three@0.170.0, zero peerNotes, and order independence", async () => {
+  it("resolves all 28 saved real requests with exact locks, unified three@0.170.0 + lowered note, and order independence", async () => {
     const summary = await withFixedNow(realFixture.now, async () => {
       const matureBefore = Date.parse(realFixture.now) - packageMaturityMs;
       const entries = Object.entries(realFixture.requests);
@@ -549,7 +729,7 @@ describe("real-world saved requests", () => {
               JSON.stringify(lock.direct) === JSON.stringify(expected.direct),
             countMatch:
               Object.keys(lock.packages).length === expected.packageCount,
-            notesCount: peerNotes.length,
+            notes: peerNotes,
             readsBounded: reads.length <= dependencyMaxPackages,
             orderIndependent: JSON.stringify(rev.lock) === JSON.stringify(lock),
             violations: invariantsOf(lock, catalog, matureBefore),
@@ -568,26 +748,238 @@ describe("real-world saved requests", () => {
       (row) =>
         !row.directMatch ||
         !row.countMatch ||
-        row.notesCount !== 0 ||
+        (row.name !== "three" && row.notes.length !== 0) ||
         !row.readsBounded ||
         !row.orderIndependent ||
         row.violations.length > 0
     );
     const threeRow = summary.find((row) => row.name === "three");
+    const threeNote = threeRow?.notes[0];
 
     expect({
       total: summary.length,
       problems,
       threeCopies: threeRow?.threeCopies,
+      threeNotesCount: threeRow?.notes.length,
+      threeLowered:
+        threeNote?.kind === "lowered"
+          ? {
+              package: threeNote.package,
+              requested: threeNote.requested,
+              newest: threeNote.newest,
+              resolved: threeNote.resolved,
+              hasRequiredBy: threeNote.requiredBy.length > 0,
+            }
+          : undefined,
     }).toStrictEqual({
       total: 28,
       problems: [],
       threeCopies: ["three@0.170.0"],
+      threeNotesCount: 1,
+      threeLowered: {
+        package: "three",
+        requested: "*",
+        newest: "0.187.0",
+        resolved: "0.170.0",
+        hasRequiredBy: true,
+      },
+    });
+  });
+
+  it("picks versions accurately across full real version lists (three, recharts, @tanstack/react-query)", async () => {
+    const matureBefore = Date.parse(realFixture.now) - packageMaturityMs;
+    const metaFor = (name: string) => {
+      const raw = catalog.get(name);
+      if (raw === undefined) {
+        throw new Error(`Missing ${name}`);
+      }
+      const usable = raw.versions.filter(
+        (v) =>
+          v.integrity !== null &&
+          v.publishedAt !== null &&
+          Date.parse(v.publishedAt) <= matureBefore
+      );
+      return { usable, tagged: latestOf(usable, raw.latest) };
+    };
+    const matcher = createRangeMatcher();
+    const threeMeta = metaFor("three");
+    const rechartsMeta = metaFor("recharts");
+    const queryMeta = metaFor("@tanstack/react-query");
+
+    const threeResolved = await withFixedNow(
+      realFixture.now,
+      async () =>
+        await resolveGraph(registryOf(catalog).connect, { three: "^0.160.0" }, [
+          "three",
+        ])
+    );
+
+    expect({
+      fullListsPresent:
+        (catalog.get("three")?.versions.length ?? 0) > 300 &&
+        (catalog.get("recharts")?.versions.length ?? 0) > 300 &&
+        (catalog.get("@tanstack/react-query")?.versions.length ?? 0) > 500,
+      // `recharts` latest 3.11.3 is immature at realFixture.now -> walks back to 3.11.2.
+      rechartsLatest: pickVersion(rechartsMeta, ["*"], matcher)?.version,
+      // Every 2.x release of `recharts` is deprecated -> falls back to highest deprecated 2.x.
+      rechartsDeprecatedV2: pickVersion(rechartsMeta, ["^2.0.0"], matcher)
+        ?.deprecated,
+      threeWild: pickVersion(threeMeta, ["*"], matcher)?.version,
+      three0160: threeResolved.lock.direct.three,
+      queryV4: pickVersion(queryMeta, ["^4.0.0"], matcher)?.version,
+      queryV5: pickVersion(queryMeta, ["*"], matcher)?.version,
+    }).toStrictEqual({
+      fullListsPresent: true,
+      rechartsLatest: "3.11.2",
+      rechartsDeprecatedV2: true,
+      threeWild: "0.187.0",
+      three0160: "0.160.1",
+      queryV4: "4.44.0",
+      queryV5: "5.108.4",
     });
   });
 });
 
-describe("adversarial inputs and work bounds", () => {
+describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
+  const fixedNow = "2026-06-01T00:00:00.000Z";
+
+  it("(R1 & R1*) unifies transitive peer narrowings to one copy instead of refusing", async () => {
+    const r1Catalog = new Map<string, NpmMetadata>([
+      ["y", metaOf("y", [release("1.0.0"), release("1.5.0")])],
+      [
+        "z",
+        metaOf("z", [release("1.0.0", { peerDependencies: { y: "1.0.0" } })]),
+      ],
+      [
+        "a",
+        metaOf("a", [
+          release("1.0.0", { peerDependencies: { y: "^1", z: "^1" } }),
+        ]),
+      ],
+    ]);
+    const r1StarCatalog = new Map<string, NpmMetadata>([
+      ["y", metaOf("y", [release("1.5.0"), release("2.0.0")])],
+      ["z", metaOf("z", [release("1.0.0", { peerDependencies: { y: "^1" } })])],
+      [
+        "a",
+        metaOf("a", [
+          release("1.0.0", { peerDependencies: { y: "*", z: "^1" } }),
+        ]),
+      ],
+    ]);
+
+    const [r1, r1Star] = await withFixedNow(fixedNow, async () => [
+      await resolveGraph(registryOf(r1Catalog).connect, { a: "^1" }, ["a"]),
+      await resolveGraph(registryOf(r1StarCatalog).connect, { a: "^1" }, ["a"]),
+    ]);
+
+    expect({
+      r1YCopies: Object.keys(r1.lock.packages).filter((k) =>
+        k.startsWith("y@")
+      ),
+      r1ADepY: r1.lock.packages["a@1.0.0"]?.dependencies.y,
+      r1ZDepY: r1.lock.packages["z@1.0.0"]?.dependencies.y,
+      r1StarYCopies: Object.keys(r1Star.lock.packages).filter((k) =>
+        k.startsWith("y@")
+      ),
+      r1StarADepY: r1Star.lock.packages["a@1.0.0"]?.dependencies.y,
+      r1StarZDepY: r1Star.lock.packages["z@1.0.0"]?.dependencies.y,
+    }).toStrictEqual({
+      r1YCopies: ["y@1.0.0"],
+      r1ADepY: "1.0.0",
+      r1ZDepY: "1.0.0",
+      r1StarYCopies: ["y@1.5.0"],
+      r1StarADepY: "1.5.0",
+      r1StarZDepY: "1.5.0",
+    });
+  });
+
+  it("(R3) lowers a broad direct request to satisfy a required peer and emits a lowered agent note", async () => {
+    const catalog = new Map<string, NpmMetadata>([
+      ["engine", metaOf("engine", [release("1.1.0"), release("2.0.0")])],
+      [
+        "binding",
+        metaOf("binding", [
+          release("1.0.0", { peerDependencies: { engine: "^1" } }),
+        ]),
+      ],
+    ]);
+
+    const res = await withFixedNow(
+      fixedNow,
+      async () =>
+        await resolveGraph(
+          registryOf(catalog).connect,
+          { engine: "*", binding: "^1" },
+          ["engine", "binding"]
+        )
+    );
+
+    expect({
+      direct: res.lock.direct,
+      engineCopies: Object.keys(res.lock.packages).filter((k) =>
+        k.startsWith("engine@")
+      ),
+      bindingDep: res.lock.packages["binding@1.0.0"]?.dependencies,
+      peerNotes: res.peerNotes,
+    }).toStrictEqual({
+      direct: { binding: "1.0.0", engine: "1.1.0" },
+      engineCopies: ["engine@1.1.0"],
+      bindingDep: { engine: "1.1.0" },
+      peerNotes: [
+        {
+          kind: "lowered",
+          package: "engine",
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.1.0",
+          requiredBy: [{ package: "binding@1.0.0", range: "^1" }],
+        },
+      ],
+    });
+  });
+
+  it("(R2) keeps two copies when disjoint non-direct peers each stay in range for their own consumers", async () => {
+    const catalog = new Map<string, NpmMetadata>([
+      ["engine", metaOf("engine", [release("1.0.0"), release("2.0.0")])],
+      [
+        "lib",
+        metaOf("lib", [
+          release("1.0.0", { peerDependencies: { engine: "^1" } }),
+          release("2.0.0", { peerDependencies: { engine: "^2" } }),
+        ]),
+      ],
+      [
+        "wrapper",
+        metaOf("wrapper", [release("1.0.0", { dependencies: { lib: "^1" } })]),
+      ],
+    ]);
+
+    const res = await withFixedNow(
+      fixedNow,
+      async () =>
+        await resolveGraph(
+          registryOf(catalog).connect,
+          { lib: "^2", wrapper: "^1" },
+          ["lib", "wrapper"]
+        )
+    );
+
+    expect({
+      engineCopies: Object.keys(res.lock.packages)
+        .filter((k) => k.startsWith("engine@"))
+        .toSorted(),
+      lib2: res.lock.packages["lib@2.0.0"]?.dependencies,
+      lib1: res.lock.packages["lib@1.0.0"]?.dependencies,
+    }).toStrictEqual({
+      engineCopies: ["engine@1.0.0", "engine@2.0.0"],
+      lib2: { engine: "2.0.0" },
+      lib1: { engine: "1.0.0" },
+    });
+  });
+});
+
+describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
   it("(B1) resolves 248 dependencies onto a 5,000-version package with 12-branch ranges within a tight operation bound", async () => {
     const xVersions = Array.from({ length: 5000 }, (_, i) =>
       release(`1.0.${i}`)
@@ -628,11 +1020,14 @@ describe("adversarial inputs and work bounds", () => {
 
     expect({
       packages: Object.keys(result.lock.packages).length,
+      xCopies: Object.keys(result.lock.packages).filter((k) =>
+        k.startsWith("x@")
+      ),
       reads: reads.length,
-      // Single lazy sort + early-exit linear scans: ~62k range tests (main did >1.2M satisfies + >30M compares).
       boundedRangeTests: rangeTests < 150_000,
     }).toStrictEqual({
-      packages: 497,
+      packages: 250,
+      xCopies: ["x@1.0.4751"],
       reads: 250,
       boundedRangeTests: true,
     });
@@ -679,7 +1074,6 @@ describe("adversarial inputs and work bounds", () => {
         )
     );
 
-    // ~61k total edges across 290 q's; linear per-edge check stays well under 150k range tests.
     expect({
       packages: Object.keys(result.lock.packages).length,
       reads: reads.length,
@@ -688,6 +1082,99 @@ describe("adversarial inputs and work bounds", () => {
       packages: 491,
       reads: 391,
       boundedRangeTests: true,
+    });
+  });
+
+  it("(W4) stops a 490-range peer group over 5,000 versions at the range-test cap with package.quota", async () => {
+    const xVersions = Array.from({ length: 5000 }, (_, i) =>
+      release(`1.0.${i}`)
+    );
+    const catalog = new Map<string, NpmMetadata>([
+      ["x", metaOf("x", xVersions, "1.0.4999")],
+    ]);
+    const hubDeps: Record<string, string> = {};
+    for (let i = 0; i < 490; i += 1) {
+      const name = `p${String(i).padStart(3, "0")}`;
+      hubDeps[name] = "^1.0.0";
+      const range = i === 489 ? "<=1.0.0" : `>=1.0.0 <=1.0.${5000 + i}`;
+      catalog.set(
+        name,
+        metaOf(name, [release("1.0.0", { peerDependencies: { x: range } })])
+      );
+    }
+    catalog.set(
+      "hub",
+      metaOf("hub", [release("1.0.0", { dependencies: hubDeps })])
+    );
+
+    const { connect } = registryOf(catalog);
+    const { result: err, rangeTests } = await countingRangeTests(
+      async () =>
+        await withFixedNow(
+          "2026-06-01T00:00:00.000Z",
+          async () =>
+            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+        )
+    );
+
+    expect({
+      code: err.code,
+      bounded: rangeTests <= resolveMaxRangeTests,
+    }).toStrictEqual({
+      code: "package.quota",
+      bounded: true,
+    });
+  });
+
+  it("(W5) stops 430 packages peering 60 x 1,800-version names with 23-alternative ranges at the cap with package.quota", async () => {
+    const catalog = new Map<string, NpmMetadata>();
+    const targetVersions = Array.from({ length: 1800 }, (_, i) =>
+      release(`1.0.${i}`)
+    );
+    for (let t = 0; t < 60; t += 1) {
+      const tName = `y${String(t).padStart(2, "0")}`;
+      catalog.set(tName, metaOf(tName, targetVersions, "1.0.1799"));
+    }
+    const hubDeps: Record<string, string> = {};
+    for (let i = 0; i < 430; i += 1) {
+      const pName = `p${String(i).padStart(3, "0")}`;
+      hubDeps[pName] = "^1.0.0";
+      const peerDependencies: Record<string, string> = {};
+      const never = Array.from(
+        { length: 22 },
+        (_, k) => `0.${k}.${i + 1}`
+      ).join(" || ");
+      const range = i === 429 ? "<=1.0.0" : `${never} || >=1.0.0`;
+      for (let t = 0; t < 60; t += 1) {
+        peerDependencies[`y${String(t).padStart(2, "0")}`] = range;
+      }
+      catalog.set(
+        pName,
+        metaOf(pName, [release("1.0.0", { peerDependencies })])
+      );
+    }
+    catalog.set(
+      "hub",
+      metaOf("hub", [release("1.0.0", { dependencies: hubDeps })])
+    );
+
+    const { connect } = registryOf(catalog);
+    const { result: err, rangeTests } = await countingRangeTests(
+      async () =>
+        await withFixedNow(
+          "2026-06-01T00:00:00.000Z",
+          async () =>
+            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+        )
+    );
+
+    // Charging comparator-set count (23 per range) stops well under 70k calls.
+    expect({
+      code: err.code,
+      boundedCalls: rangeTests <= Math.ceil(resolveMaxRangeTests / 23) + 1000,
+    }).toStrictEqual({
+      code: "package.quota",
+      boundedCalls: true,
     });
   });
 
@@ -755,7 +1242,6 @@ describe("adversarial inputs and work bounds", () => {
       p3Deps: lock.packages["p3@2.1.0"]?.dependencies,
     }).toStrictEqual({
       direct: { p1: "2.0.0", p3: "2.1.0" },
-      // Optional peer p1@1.0.0 does not match p1@2.0.0, so it is omitted rather than refused.
       p3Deps: {},
     });
   });
@@ -790,21 +1276,23 @@ describe("adversarial inputs and work bounds", () => {
   });
 });
 
-describe("property-based invariants and small-case brute-force oracle", () => {
+describe("property-based invariants, backtracking oracle, and parity with main", () => {
   const fixedNow = "2026-06-01T00:00:00.000Z";
   const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
 
-  it("matches a brute-force oracle on 80 small uniform-edge graphs: every refusal has no solution under the rules", async () => {
+  it("matches the backtracking oracle and never refuses a request where main produces a valid lock across 120 small non-uniform graphs", async () => {
     const results = await withFixedNow(
       fixedNow,
       async () =>
         await Promise.all(
-          Array.from({ length: 80 }, async (_, i) => {
-            const { catalog, requested } = generateGraph(3000 + i, 5, 3, {
-              directOnlyExact: true,
-              uniformEdges: true,
-            });
-            const oracleSolvable = bruteForceHasPeerSolution(
+          Array.from({ length: 120 }, async (_, i) => {
+            const { catalog, requested } = generateGraph(3000 + i, 5, 4);
+            const oracleSolvable = backtrackHasValidLock(
+              catalog,
+              requested,
+              matureBefore
+            );
+            const mainRef = resolveMainReference(
               catalog,
               requested,
               matureBefore
@@ -820,48 +1308,57 @@ describe("property-based invariants and small-case brute-force oracle", () => {
               return {
                 seed: 3000 + i,
                 resolved: true,
-                oracleSolvable,
+                mainValid: mainRef.valid,
                 violations,
-                mismatch: !oracleSolvable,
+                // Must never resolve an unsatisfiable graph.
+                unsound: !oracleSolvable,
+                regressionAgainstMain: false,
               };
             } catch (error) {
               const code = packageErrors.codeOf(error);
               return {
                 seed: 3000 + i,
                 resolved: false,
-                oracleSolvable,
+                mainValid: mainRef.valid,
                 violations:
                   code === "package.conflict" || code === "package.unresolvable"
                     ? []
                     : [`unexpected:${String(code)}`],
-                mismatch: oracleSolvable,
+                unsound: false,
+                // Must never refuse a satisfiable request when main produced a valid lock.
+                regressionAgainstMain: oracleSolvable && mainRef.valid,
               };
             }
           })
         )
     );
 
-    const mismatches = results.filter(
-      (r) => r.mismatch || r.violations.length > 0
+    const bad = results.filter(
+      (r) => r.unsound || r.regressionAgainstMain || r.violations.length > 0
     );
     expect({
-      mismatches,
-      resolvedCount: results.filter((r) => r.resolved).length > 10,
-      refusedCount: results.filter((r) => !r.resolved).length > 10,
+      bad,
+      resolvedCount: results.filter((r) => r.resolved).length > 30,
+      refusedCount: results.filter((r) => !r.resolved).length > 5,
     }).toStrictEqual({
-      mismatches: [],
+      bad: [],
       resolvedCount: true,
       refusedCount: true,
     });
   });
 
-  it("satisfies range soundness, peer consistency, input-order and fetch-order independence on 40 large seeded graphs (32 names x 12 versions)", async () => {
+  it("satisfies range soundness, order/fetch independence, and zero regressions vs main across 60 large non-uniform graphs (32 names x 12 versions)", async () => {
     const outcomes = await withFixedNow(
       fixedNow,
       async () =>
         await Promise.all(
-          Array.from({ length: 40 }, async (_, i) => {
+          Array.from({ length: 60 }, async (_, i) => {
             const { catalog, requested } = generateGraph(5000 + i, 32, 12);
+            const mainRef = resolveMainReference(
+              catalog,
+              requested,
+              matureBefore
+            );
             const reversed = Object.fromEntries(
               Object.entries(requested).toReversed()
             );
@@ -879,11 +1376,13 @@ describe("property-based invariants and small-case brute-force oracle", () => {
                 Object.keys(requested)
               );
               return {
+                seed: 5000 + i,
                 kind: "resolved" as const,
                 readsBounded: reads.length <= dependencyMaxPackages,
                 deterministic:
                   JSON.stringify(rev.lock) === JSON.stringify(lock),
                 violations: invariantsOf(lock, catalog, matureBefore),
+                regressionAgainstMain: false,
               };
             } catch (error) {
               const code = packageErrors.codeOf(error);
@@ -891,6 +1390,7 @@ describe("property-based invariants and small-case brute-force oracle", () => {
                 resolveGraph(revConnect, reversed, Object.keys(requested))
               );
               return {
+                seed: 5000 + i,
                 kind: "refused" as const,
                 readsBounded: reads.length <= dependencyMaxPackages,
                 deterministic: revErr.code === code,
@@ -898,6 +1398,7 @@ describe("property-based invariants and small-case brute-force oracle", () => {
                   code === "package.conflict" || code === "package.unresolvable"
                     ? []
                     : [`unexpected:${String(code)}`],
+                regressionAgainstMain: mainRef.valid,
               };
             }
           })
@@ -905,7 +1406,11 @@ describe("property-based invariants and small-case brute-force oracle", () => {
     );
 
     const bad = outcomes.filter(
-      (o) => !o.readsBounded || !o.deterministic || o.violations.length > 0
+      (o) =>
+        !o.readsBounded ||
+        !o.deterministic ||
+        o.violations.length > 0 ||
+        o.regressionAgainstMain
     );
     expect({
       bad,
@@ -946,7 +1451,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
   });
 
   it("refuses over the metadata byte budget deterministically regardless of fetch completion order", async () => {
-    // Each package has 5,000 releases with 20 deps (~10 MB estimated), so 5 exceed 48 MiB.
+    // Each package has 5,000 releases with 20 deps (~11.45 MB estimated), so 5 exceed 48 MiB.
     const bigVersions = (tag: number): NpmVersion[] => {
       const deps: Record<string, string> = {};
       for (let d = 0; d < 20; d += 1) {
@@ -963,10 +1468,10 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     for (let i = 0; i < 6; i += 1) {
       catalog.set(`big-${i}`, metaOf(`big-${i}`, bigVersions(i), "1.0.4999"));
     }
-    // Edge-case determinism: `a-bad` is unresolvable (small), `b-huge` pushes over budget.
-    // Even if `b-huge` finishes fetching before `a-bad`, the result must be `package.unresolvable`
-    // because `a-bad` is evaluated first in fixed order.
-    catalog.set("a-bad", metaOf("a-bad", [release("1.0.0")]));
+    // `big-3b` sorts right before `big-4` in the same 2-wide prefetch batch:
+    // even when `big-4` finishes fetching first, `big-3b` is evaluated first and
+    // fails deterministically with `package.unresolvable`.
+    catalog.set("big-3b", metaOf("big-3b", [release("1.0.0")]));
     const requestedOver = Object.fromEntries(
       Array.from({ length: 6 }, (_, i) => [`big-${i}`, "^1.0.0"])
     );
@@ -975,7 +1480,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       "big-1": "^1.0.0",
       "big-2": "^1.0.0",
       "big-3": "^1.0.0",
-      "a-bad": "^9.0.0",
+      "big-3b": "^9.0.0",
       "big-4": "^1.0.0",
     };
 
@@ -1078,6 +1583,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       directReact: { react: "19.3.1" },
       directNotes: [
         {
+          kind: "kit",
           package: "legacy-ui@1.0.0",
           peer: "react",
           range: "^18.0.0",
@@ -1087,6 +1593,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       peerReact: { react: "18.3.1" },
       peerNotes: [
         {
+          kind: "kit",
           package: "legacy-ui@1.0.0",
           peer: "react",
           range: "^18.0.0",
@@ -1098,7 +1605,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     });
   });
 
-  it("refuses incompatible required non-kit peers with exact package names and ranges", async () => {
+  it("refuses direct-vs-peer incompatibility with exact names and ranges, while keeping disjoint non-direct peers as separate copies", async () => {
     const catalog = new Map<string, NpmMetadata>([
       ["core-lib", metaOf("core-lib", [release("1.0.0"), release("2.0.0")])],
       [
@@ -1125,12 +1632,10 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
             ["plug-a"]
           )
         ),
-        await failure(
-          resolveGraph(
-            registryOf(catalog).connect,
-            { "plug-a": "^1.0.0", "plug-b": "^1.0.0" },
-            ["plug-a", "plug-b"]
-          )
+        await resolveGraph(
+          registryOf(catalog).connect,
+          { "plug-a": "^1.0.0", "plug-b": "^1.0.0" },
+          ["plug-a", "plug-b"]
         ),
       ]
     );
@@ -1138,8 +1643,8 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     expect({
       directCode: peerVsDirect.code,
       directDetails: peerVsDirect.details,
-      peerCode: peerVsPeer.code,
-      peerDetails: peerVsPeer.details,
+      plugADeps: peerVsPeer.lock.packages["plug-a@1.0.0"]?.dependencies,
+      plugBDeps: peerVsPeer.lock.packages["plug-b@1.0.0"]?.dependencies,
     }).toStrictEqual({
       directCode: "package.conflict",
       directDetails: {
@@ -1150,14 +1655,8 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
           { by: "plug-a@1.0.0", range: "^1.0.0" },
         ],
       },
-      peerCode: "package.conflict",
-      peerDetails: {
-        package: "core-lib",
-        needs: [
-          { by: "plug-a@1.0.0", range: "^1.0.0" },
-          { by: "plug-b@1.0.0", range: "^2.0.0" },
-        ],
-      },
+      plugADeps: { "core-lib": "1.0.0" },
+      plugBDeps: { "core-lib": "2.0.0" },
     });
   });
 });

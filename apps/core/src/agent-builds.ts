@@ -2175,13 +2175,24 @@ build: {
     graphHash: string;
     /** The exact version each dependency resolved to, by name, among the rest of the lock. */
     lock: { direct: Record<string, string> };
-    /** Present when a package declares a peer range on a kit-provided package that doesn't include the kit's version; prefer a current alternative when one exists. */
-    peerNotes?: {
-      package: string;
-      peer: string;
-      range: string;
-      provided: string;
-    }[];
+    /** Present when a package's peer range excludes a kit-provided version, or when a direct request was lowered below the newest version its own range allows. */
+    peerNotes?: (
+      | {
+          kind: "kit";
+          package: string;
+          peer: string;
+          range: string;
+          provided: string;
+        }
+      | {
+          kind: "lowered";
+          package: string;
+          requested: string;
+          newest: string;
+          resolved: string;
+          requiredBy: { package: string; range: string }[];
+        }
+    )[];
   }>;
 };`;
 

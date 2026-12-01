@@ -234,7 +234,7 @@ export const packageErrors = defineErrorFamily({
   "package.unresolvable":
     "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.",
   "package.conflict":
-    "Some of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do.",
+    "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do.",
   "package.quota": "These code packages are too large together.",
   "package.refused":
     "The code packages couldn't be set up. Ask Grasp in the chat to try another way.",
@@ -254,6 +254,14 @@ export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
  * Past this, resolving refuses with `package.quota`.
  */
 export const resolveMetadataMaxBytes = 48 * 1024 * 1024;
+
+/**
+ * Most semver comparator-set checks performed across one resolution
+ * (each `||` alternative in a range counts as one): keeps worst-case CPU
+ * well under 1 s on any input shape while real requests use well under 1%.
+ * Past this, resolving refuses with `package.quota`.
+ */
+export const resolveMaxRangeTests = 1_500_000;
 
 /**
  * What one package version may store, and what one build loads, in the

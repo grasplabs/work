@@ -17174,10 +17174,6 @@ msgstr "Some connectors can't be loaded right now. Try again in a few minutes."
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 
-#: src/error-words.ts
-msgid "Some of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do."
-msgstr "Some of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do."
-
 #: src/agents/setup/words.ts
 #: src/connections/chat-reads.tsx
 msgid "Some teams"
@@ -19294,6 +19290,10 @@ msgstr "These aren’t email addresses: {0}."
 #: src/error-words.ts
 msgid "These code packages are too large together."
 msgstr "These code packages are too large together."
+
+#: src/error-words.ts
+msgid "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do."
+msgstr "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do."
 
 #: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."

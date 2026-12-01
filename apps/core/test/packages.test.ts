@@ -411,7 +411,7 @@ describe("asking for packages", () => {
     });
   });
 
-  it("keeps disjoint regular dependencies separate from peers, refuses conflicting required peers, and resolves the same set to the same graph in any order", async () => {
+  it("keeps disjoint regular dependencies and disjoint non-direct peers separate, and resolves the same set to the same graph in any order", async () => {
     const [holder, plugin, shared, first, second, wide, narrow, both] = [
       named("holder"),
       named("plugin"),
@@ -449,36 +449,38 @@ describe("asking for packages", () => {
     };
 
     const held = await graphOf({ [holder]: "^1.0.0", [plugin]: "^1.0.0" });
-    const conflictForward = await failure(
-      asked(builder, app, { [first]: "^1.0.0", [second]: "^1.0.0" })
-    );
-    const conflictReverse = await failure(
-      asked(builder, app, { [second]: "^1.0.0", [first]: "^1.0.0" })
-    );
+    const peers = await graphOf({ [first]: "^1.0.0", [second]: "^1.0.0" });
+    const peersAgain = await graphOf({ [second]: "^1.0.0", [first]: "^1.0.0" });
     const deps = await graphOf({ [wide]: "^1.0.0", [narrow]: "^1.0.0" });
     const depsAgain = await graphOf({ [narrow]: "^1.0.0", [wide]: "^1.0.0" });
 
     expect({
       holder: held.packages[`${holder}@1.0.0`]?.dependencies,
       plugin: held.packages[`${plugin}@1.0.0`]?.dependencies,
-      conflictForward: conflictForward.code,
-      conflictReverse: conflictReverse.code,
+      first: peers.packages[`${first}@1.0.0`]?.dependencies,
+      second: peers.packages[`${second}@1.0.0`]?.dependencies,
+      peersInEitherOrder: peersAgain,
       wide: deps.packages[`${wide}@1.0.0`]?.dependencies,
       narrow: deps.packages[`${narrow}@1.0.0`]?.dependencies,
       depsInEitherOrder: depsAgain,
     }).toStrictEqual({
       holder: { [shared]: "1.0.0" },
       plugin: { [shared]: "2.0.0" },
-      conflictForward: "package.conflict",
-      conflictReverse: "package.conflict",
+      first: { [both]: "1.0.0" },
+      second: { [both]: "2.0.0" },
+      peersInEitherOrder: peers,
       wide: { [both]: "1.0.0" },
       narrow: { [both]: "1.0.0" },
       depsInEitherOrder: deps,
     });
   });
 
-  it("never refuses kit-provided peer mismatches and emits agent-only peerNotes only for non-kit packages", async () => {
-    const legacyWidget = named("legacy-widget");
+  it("never refuses kit-provided peer mismatches and emits agent-only peerNotes for kit mismatches and lowered direct versions", async () => {
+    const [legacyWidget, engine, binding] = [
+      named("legacy-widget"),
+      named("engine"),
+      named("binding"),
+    ];
     await publish(plain("react", "18.3.1"));
     await publish(plain("react", "19.3.1"));
     await publish(
@@ -491,28 +493,51 @@ describe("asking for packages", () => {
         peerDependencies: { react: "^18.0.0" },
       })
     );
+    await publish(plain(engine, "1.1.0"));
+    await publish(plain(engine, "2.0.0"));
+    await publish(
+      plain(binding, "1.0.0", {
+        peerDependencies: { [engine]: "^1.0.0" },
+      })
+    );
     const { builder, app } = await appOfBuilder();
 
-    const withKit = await asked(
+    const withNotes = await asked(
       builder,
       app,
-      { [legacyWidget]: "^1.0.0", "react-dom": "^19.0.0" },
-      [legacyWidget]
+      {
+        [legacyWidget]: "^1.0.0",
+        "react-dom": "^19.0.0",
+        [engine]: "*",
+        [binding]: "^1.0.0",
+      },
+      [legacyWidget, binding]
     );
     const status = await dependencyStatus(env, builder, { app });
 
     expect({
-      withKitNotes: withKit.peerNotes,
+      notes: withNotes.peerNotes,
+      engineDirect: withNotes.lock.direct[engine],
       persistedHasNotes: "peerNotes" in (status.pending ?? {}),
     }).toStrictEqual({
-      withKitNotes: [
+      notes: [
         {
+          kind: "kit",
           package: `${legacyWidget}@1.0.0`,
           peer: "react",
           range: "^18.0.0",
           provided: kitPeerVersions.react,
         },
+        {
+          kind: "lowered",
+          package: engine,
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.1.0",
+          requiredBy: [{ package: `${binding}@1.0.0`, range: "^1.0.0" }],
+        },
       ],
+      engineDirect: "1.1.0",
       persistedHasNotes: false,
     });
   });

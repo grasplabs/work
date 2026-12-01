@@ -1,43 +1,50 @@
+import { packageErrors, resolveMaxRangeTests } from "@grasp-os/shared/packages";
 import Range from "semver/classes/range";
 import type SemVer from "semver/classes/semver";
 import parse from "semver/functions/parse";
 
 // Pure semver matching and version picking: npm-pick-manifest's rule, with a
-// too-new `latest` moved back as pnpm moves it. Each package's usable releases
-// are sorted lazily at most once, dropping temporary SemVer keys immediately.
+// too-new `latest` moved back as pnpm moves it. Release order is computed
+// lazily at most once per resolution without mutating cached arrays, and
+// comparator-set checks are capped at `resolveMaxRangeTests`.
 
-export interface VersionedRelease {
-  version: string;
-  deprecated: boolean;
-}
-
-export interface ReleaseSet<T extends VersionedRelease> {
-  usable: T[];
-  tagged: T | undefined;
-  sorted: boolean;
+interface ReleaseLike {
+  readonly version: string;
+  readonly deprecated: boolean;
 }
 
 export interface RangeMatcher {
   meets: (version: string, range: string) => boolean;
+  order: (usable: readonly ReleaseLike[]) => readonly number[];
 }
 
 const isWild = (range: string): boolean => range === "*" || range === "";
 
 const isPrerelease = (version: string): boolean => {
   const dash = version.indexOf("-");
-  if (dash === -1) {
-    return false;
-  }
   const plus = version.indexOf("+");
-  return plus === -1 || dash < plus;
+  return dash !== -1 && (plus === -1 || dash < plus);
 };
 
-/** Per-resolution semver matcher caching compiled `Range` instances. */
-export const createRangeMatcher = (): RangeMatcher => {
+/** Per-resolution semver matcher caching compiled `Range`s and lazy sort orders. */
+export const createRangeMatcher = (
+  limit: number = resolveMaxRangeTests
+): RangeMatcher => {
   const cache = new Map<string, Range>();
+  const sorted = new Map<readonly ReleaseLike[], readonly number[]>();
+  let tests = 0;
+
+  const charge = (cost: number): void => {
+    tests += cost;
+    if (tests > limit) {
+      throw packageErrors.create("package.quota", { limit });
+    }
+  };
+
   return {
-    meets: (version: string, range: string): boolean => {
+    meets: (version, range) => {
       if (isWild(range)) {
+        charge(1);
         return true;
       }
       let compiled = cache.get(range);
@@ -45,7 +52,28 @@ export const createRangeMatcher = (): RangeMatcher => {
         compiled = new Range(range);
         cache.set(range, compiled);
       }
+      charge(compiled.set.length);
       return compiled.test(version);
+    },
+    order: (usable) => {
+      const existing = sorted.get(usable);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const indices = usable
+        .map((release, index) => ({
+          index,
+          deprecated: release.deprecated,
+          sv: parse(release.version),
+        }))
+        .toSorted(
+          (a, b) =>
+            Number(a.deprecated) - Number(b.deprecated) ||
+            (a.sv !== null && b.sv !== null ? b.sv.compare(a.sv) : 0)
+        )
+        .map((item) => item.index);
+      sorted.set(usable, indices);
+      return indices;
     },
   };
 };
@@ -66,7 +94,7 @@ export const pickable = (
  * when `latest` is too new: highest `<= latest` of the same stability,
  * non-deprecated before deprecated, same major before an older major.
  */
-export const latestOf = <T extends VersionedRelease>(
+export const latestOf = <T extends ReleaseLike>(
   usable: readonly T[],
   latest: string | null
 ): T | undefined => {
@@ -109,39 +137,16 @@ export const latestOf = <T extends VersionedRelease>(
   return best;
 };
 
-/** Sorts `set.usable` in place once: non-deprecated first, highest SemVer first. */
-const sortOnce = <T extends VersionedRelease>(set: ReleaseSet<T>): void => {
-  if (set.sorted) {
-    return;
-  }
-  const keyed = set.usable.map((release) => ({
-    release,
-    sv: parse(release.version),
-  }));
-  keyed.sort(
-    (a, b) =>
-      Number(a.release.deprecated) - Number(b.release.deprecated) ||
-      (a.sv !== null && b.sv !== null ? b.sv.compare(a.sv) : 0)
-  );
-  for (let i = 0; i < keyed.length; i += 1) {
-    const item = keyed[i];
-    if (item !== undefined) {
-      set.usable[i] = item.release;
-    }
-  }
-  set.sorted = true;
-};
-
 /**
- * Picks npm's version for `ranges`: `set.tagged` when non-deprecated and in
- * range, else the highest matching release (lazily sorted once per package).
+ * Picks npm's version for `ranges`: `meta.tagged` when non-deprecated and in
+ * range, else the highest matching release (lazily ordered once per package).
  */
-export const pickVersion = <T extends VersionedRelease>(
-  set: ReleaseSet<T>,
+export const pickVersion = <T extends ReleaseLike>(
+  meta: { readonly usable: readonly T[]; readonly tagged: T | undefined },
   ranges: readonly string[],
   matcher: RangeMatcher
 ): T | undefined => {
-  const { tagged } = set;
+  const { tagged } = meta;
   if (
     tagged !== undefined &&
     !tagged.deprecated &&
@@ -149,10 +154,10 @@ export const pickVersion = <T extends VersionedRelease>(
   ) {
     return tagged;
   }
-  sortOnce(set);
   const allWild = ranges.every(isWild);
-  for (const release of set.usable) {
-    if (allWild && isPrerelease(release.version)) {
+  for (const index of matcher.order(meta.usable)) {
+    const release = meta.usable[index];
+    if (release === undefined || (allWild && isPrerelease(release.version))) {
       continue;
     }
     if (ranges.every((range) => matcher.meets(release.version, range))) {
