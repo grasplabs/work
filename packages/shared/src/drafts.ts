@@ -90,6 +90,27 @@ export interface DraftCheckpoint {
   callId: string | null;
   /** The checkpoint the person restored as this one, if they did. */
   restoredFrom: number | null;
+  /**
+   * Whether a discard kept it: the draft emptied, every checkpoint before
+   * it kept to restore. History lists those on past it, never it.
+   */
+  discarded: boolean;
+  /**
+   * Whether it is the draft as a publish left it: History lists nothing
+   * older (and nothing older is kept).
+   */
+  published: boolean;
+  /**
+   * Whether it is the draft as it was before a publish made elsewhere set
+   * some of its changes aside: listed, to restore, past every publish.
+   */
+  kept: boolean;
+  /**
+   * The paths (`definition` for the data model) a publish made elsewhere
+   * changed as the draft did, whose live content it took in place of the
+   * draft's own; none for most.
+   */
+  setAside: string[];
   /** When it was written (ISO 8601). */
   createdAt: string;
   /** The paths it changed against the checkpoint before it, sorted. */
@@ -100,6 +121,38 @@ export interface DraftCheckpoint {
    */
   changes: number;
 }
+
+/**
+ * The draft's checkpoints History lists (the web app's draft-history.tsx),
+ * newest first, of those read: those since the last publish, as the store
+ * marks it (`published`), and any kept aside from before one (`kept`),
+ * each that changes something over its base and something against the
+ * checkpoint before it. One that changes nothing (a discard, a restore
+ * of the version it is over) or nothing new (a copy of the one before)
+ * goes unlisted, and those before it stay, each to restore. The publish's
+ * own is listed only while it changes something (a write carried onto the
+ * version gone live). `complete` once the publish's is read: core sends
+ * every checkpoint kept aside with the page that reaches it, so no older
+ * page adds to the list then.
+ */
+export const listedCheckpoints = (
+  checkpoints: readonly DraftCheckpoint[]
+): { listed: DraftCheckpoint[]; complete: boolean } => {
+  const since = checkpoints.findIndex(({ published }) => published);
+  const read =
+    since === -1
+      ? checkpoints
+      : [
+          ...checkpoints.slice(0, since + 1),
+          ...checkpoints.slice(since + 1).filter(({ kept }) => kept),
+        ];
+  return {
+    listed: read.filter(
+      ({ changes, touched }) => changes > 0 && touched.length > 0
+    ),
+    complete: since !== -1,
+  };
+};
 
 /** A version a publish made live (`DraftsApi.publish`). */
 export interface LiveVersion {

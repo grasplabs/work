@@ -212,7 +212,7 @@ export const nameFromEmail = (email: string): string =>
 /**
  * The addresses in what the admin pasted: one or many, apart by commas,
  * semicolons, spaces or lines, as a mail program copies them too
- * (`Anna de Vries <anna@acme.nl>`). Each once; what is no address is
+ * (`Anna de Vries <anna@acme.test>`). Each once; what is no address is
  * `wrong`.
  */
 export const typedOf = (text: string): { typed: Typed[]; wrong: string[] } => {

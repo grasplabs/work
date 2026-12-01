@@ -44,15 +44,15 @@ const fadeMs = 180;
 /** More words than this at once (their whole turn arriving): they follow each other closest. */
 const burstMost = 5;
 /** How long their line takes to come in the transcript, in ms. */
-const lineMs = 420;
+const lineMs = 300;
 /** How long the lines take to glide up by one, in ms. */
 const glideMs = 280;
 /** How long the words take to become the transcript's bubble, in ms. */
-const bubbleMs = 320;
+const bubbleMs = 300;
 /** How long the bubble stays before it goes, in ms. */
 const restMs = 550;
 /** How long the bubble takes to fade, in ms. */
-const fadeOutMs = 420;
+const fadeOutMs = 300;
 /** How long words that are only dropped take to go, in ms. */
 const goneMs = 260;
 /** The house curve: quick to start, long to settle. */
@@ -252,7 +252,7 @@ const leave = (stood: Stood, kept: boolean) => {
         { transform: "scale(1.16)" },
         { transform: "scale(1)" },
       ],
-      { duration: 420, delay: goesAt, easing: "ease-in-out" }
+      { duration: 300, delay: goesAt, easing: "ease-in-out" }
     );
   }
   // The words stay exactly as they stood, in their lines and their colour; only a grey ground,

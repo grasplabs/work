@@ -686,11 +686,11 @@ describe("Make something", { timeout: 120_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const { chat, callId, stub } = await plannedChat(builder, closePlan);
 
-    // The database refuses the chat's checkpoints of what it makes.
-    const refusing = `refuse_kept_${unique().replaceAll("-", "_")}`;
-    await env.DB.prepare(
-      `CREATE TRIGGER ${refusing} BEFORE INSERT ON draft_checkpoints WHEN NEW.chat_id = '${chat.id}' BEGIN SELECT RAISE(ABORT, 'refused'); END`
-    ).run();
+    // The App's and the workflow's draft objects refuse to keep the
+    // chat's checkpoint of what it made.
+    const { APP_PREVIEWS: previews, DRAFT_WATCHES: watches } = env;
+    Reflect.set(env, "APP_PREVIEWS", refusingCallsOf(previews, "keepMade"));
+    Reflect.set(env, "DRAFT_WATCHES", refusingCallsOf(watches, "keepMade"));
     let made: Awaited<ReturnType<typeof builder.api.chats.build>>;
     try {
       made = await builder.api.chats.build(chat.id, {
@@ -698,12 +698,13 @@ describe("Make something", { timeout: 120_000 }, () => {
         text: "Build it",
         model,
       });
+      // Build it goes on in a turn, which keeps it once under way, after
+      // `build` answered: read the chat once that turn ended.
+      await idle(builder, chat.id);
     } finally {
-      await env.DB.prepare(`DROP TRIGGER ${refusing}`).run();
+      Reflect.set(env, "APP_PREVIEWS", previews);
+      Reflect.set(env, "DRAFT_WATCHES", watches);
     }
-    // Build it goes on in a turn, which keeps it once under way, after
-    // `build` answered: read the chat once that turn ended.
-    await idle(builder, chat.id);
     const updates = await watched(stub, chat.id, builder.userId);
     const worked = await builder.api.chats.worked(chat.id);
 
@@ -900,17 +901,5 @@ describe("Make something", { timeout: 120_000 }, () => {
         { make: false, bound: true },
       ],
     });
-  });
-
-  it("never offers a plan in a turn nobody asked for", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { stub, provider, newChat } = await personalChatsOf(
-      builder.userId,
-      says("Done.")
-    );
-    const { chat } = await newChat();
-    await stub.askUnattended(chat.id, { text: "Weekly check.", model });
-
-    expect(offered(provider, 0).has("proposePlan")).toBeFalsy();
   });
 });

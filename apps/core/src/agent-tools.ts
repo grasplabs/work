@@ -421,18 +421,22 @@ const tool = <P extends Schema>({ api, run, ...definition }: Definition<P>) => {
 const draftOf = async (scope: AgentScope, app: string) =>
   await exports.BuildApi({ props: scope }).files(app);
 
-/** The file at `path` of the draft of `app`, or a refusal saying what there is. */
+/**
+ * The file at `path` of the draft of `app`, read alone (`env.build.file`),
+ * or a refusal saying what there is.
+ */
 const fileOf = async (
   scope: AgentScope,
   app: string,
   path: string
 ): Promise<{ content: string; revision: number }> => {
-  const { files, revision } = await draftOf(scope, app);
-  const content = files[path];
-  if (content === undefined) {
-    const paths = Object.keys(files).toSorted();
+  const { content, revision, paths } = await exports
+    .BuildApi({ props: scope })
+    .file(app, path);
+  if (content === null) {
+    const there = paths ?? [];
     throw new Error(
-      `No file ${path} in the App's draft. Its files: ${paths.length === 0 ? "none yet" : paths.join(", ")}.`
+      `No file ${path} in the App's draft. Its files: ${there.length === 0 ? "none yet" : there.join(", ")}.`
     );
   }
   return { content, revision };

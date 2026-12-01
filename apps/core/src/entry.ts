@@ -28,7 +28,6 @@ import {
   interviewPagePath,
 } from "@grasp-os/shared/interview-links";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import { labPath } from "@grasp-os/shared/lab";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { LogFields } from "@grasp-os/shared/log";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
@@ -86,7 +85,6 @@ import {
   devVoiceBudgetResponse,
 } from "./onboarding/dev-reset.ts";
 import { hearResponse } from "./onboarding/hear.ts";
-import { labResponse } from "./onboarding/lab.ts";
 import { interviewResponse } from "./onboarding/links.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
@@ -244,7 +242,7 @@ const linkResponse = async (
     return await interviewResponse(request, env, requestId);
   }
   if (pathname === interviewVoicePath) {
-    return await interviewVoiceResponse(request, env, requestId, ctx);
+    return await interviewVoiceResponse(request, env, requestId);
   }
   if (pathname === speechPath) {
     return await speechResponse(request, env, requestId);
@@ -475,9 +473,6 @@ const route = async (
   const handler = pathHandlers.get(pathname);
   if (handler !== undefined) {
     return await handler(request, env, requestId);
-  }
-  if (pathname === labPath) {
-    return await labResponse(request, env, requestId, ctx);
   }
   const linked = await linkResponse(pathname, request, env, requestId, ctx);
   if (linked !== undefined) {

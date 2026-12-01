@@ -1,9 +1,9 @@
 # Builds tsrs.wasm, the type checker's module, from tsrs's own source with
-# tsrs's own build and a smaller stack (packages/compiler/tsrs-wasm), and
-# publishes it, with tsrs's LICENSE and NOTICE, as assets of the
-# pre-release release.ts names: by tsrs's version (the catalog's
-# @tsrs/wasm), its commit and the hash of build.sh, so a change to any is
-# a release of another name. Installs, CI and release builds download it
+# tsrs's own build, a smaller stack and smaller arena chunks
+# (packages/compiler/tsrs-wasm), and publishes it, with tsrs's LICENSE and
+# NOTICE and our patch, as assets of the pre-release release.ts names: by
+# tsrs's version (the catalog's @tsrs/wasm), its commit and the hash of
+# build.sh and the patch, so a change to any is a release of another name. Installs, CI and release builds download it
 # by that name and check the SHA-256 pin.json pins (wasm.ts), and never
 # build it.
 #
@@ -107,7 +107,7 @@ jobs:
             echo "::error::The artifact isn't what the build job built"
             exit 1
           fi
-          gh release create "$RELEASE" "$dir/tsrs.wasm" "$dir/LICENSE" "$dir/NOTICE" \
+          gh release create "$RELEASE" "$dir/tsrs.wasm" "$dir/LICENSE" "$dir/NOTICE" "$dir/max-chunk.patch" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --prerelease --latest=false \
@@ -115,7 +115,7 @@ jobs:
             --notes "tsrs $VERSION (github.com/oxc-project/tsrs, Apache-2.0) as WebAssembly, the type checker's module (packages/compiler/tsrs-wasm), built by $RUN from $GITHUB_SHA.
 
           - tsrs commit: $TSRS, built with tsrs's own tools/wasm/build.sh, Rust toolchain and Cargo.lock (target wasm32-wasip1)
-          - Changed from tsrs's own module: the shadow stack's size alone (TSRS_WASM_STACK_SIZE, packages/compiler/tsrs-wasm/build.sh); no source file is changed
+          - Changed from tsrs's own module, in two ways only: the shadow stack's size, a build setting (TSRS_WASM_STACK_SIZE, packages/compiler/tsrs-wasm/build.sh); and the arena's largest chunk on wasm32, a one-line change of crates/tsrs_core/src/arena.rs (MAX_CHUNK) applied at build time from max-chunk.patch, attached here and in packages/compiler/tsrs-wasm/patches; no other source line is changed
           - LICENSE and NOTICE: tsrs's, at that commit
           - SHA-256: $SHA256"
           echo "Published $RELEASE: tsrs.wasm, SHA-256 \`$SHA256\` (pin it in packages/compiler/tsrs-wasm/pin.json)." >> "$GITHUB_STEP_SUMMARY"

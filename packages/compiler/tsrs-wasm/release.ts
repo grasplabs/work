@@ -1,9 +1,9 @@
 /**
  * What names a build of tsrs.wasm, and so the release of this repo that
  * holds it: tsrs's version, the commit pin.json pins, and the hash of
- * build.sh, the one file of ours the bytes depend on (the stack size is
- * in it). A change to any of them is a release of another name, so a pin
- * can never name a build of another source or build.
+ * the files of ours the bytes depend on: build.sh (the stack size is in
+ * it) and its patch. A change to any of them is a release of another
+ * name, so a pin can never name a build of another source or build.
  *
  * The version has one source: the catalog's `@tsrs/wasm`
  * (pnpm-workspace.yaml), the package whose JavaScript host runs the
@@ -37,9 +37,22 @@ export const tsrsVersion = (): string => {
   return version;
 };
 
+/** The files of ours the bytes depend on: the build and its patch. */
+const buildFiles = ["build.sh", "patches/max-chunk.patch"];
+
+/** The hash of those files: each one's path and its own SHA-256, a line each. */
+const buildHash = (): string =>
+  sha256(
+    buildFiles
+      .map(
+        (file) => `${sha256(readFileSync(path.join(here, file)))}  ${file}\n`
+      )
+      .join("")
+  );
+
 /** The release of this repo that holds the build of tsrs's `commit`. */
 export const tsrsWasmRelease = (commit: string): string =>
-  `tsrs-wasm-v${tsrsVersion()}-${commit.slice(0, 12)}-${sha256(readFileSync(path.join(here, "build.sh"))).slice(0, 12)}`;
+  `tsrs-wasm-v${tsrsVersion()}-${commit.slice(0, 12)}-${buildHash().slice(0, 12)}`;
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: { version: { type: "boolean" } } });

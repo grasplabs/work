@@ -102,9 +102,9 @@ export interface AiProviderSpec {
   agentTokens: string | undefined;
   /**
    * Beside `agentTokens`, where a signed address for one of those agents'
-   * conversations is asked, with the same one query: a conversation
-   * without sound (typed) is held over a WebSocket, which joins with a
-   * signed address, not a token. None for a provider without.
+   * conversations is asked, with its own one query (`agentSignedUrlQuery`):
+   * a conversation without sound (typed) is held over a WebSocket, which
+   * joins with a signed address, not a token. None for a provider without.
    */
   agentSignedUrls: string | undefined;
   /** Where its key goes: `x-api-key: <key>`, `xi-api-key: <key>` or `authorization: Bearer <key>`. */
@@ -280,6 +280,27 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
  * (`agentTokens`): the agent's ID, nothing else.
  */
 export const agentTokenQuery = /^\?agent_id=agent_[A-Za-z0-9]{1,64}$/u;
+
+/**
+ * The one query a typed conversation's signed address is asked with
+ * (`agentSignedUrls`): the agent's ID, and that the conversation's ID
+ * comes with it, so core can ask how long it ran (`agentConversationPath`).
+ */
+export const agentSignedUrlQuery =
+  /^\?agent_id=agent_[A-Za-z0-9]{1,64}&include_conversation_id=true$/u;
+
+/** A conversation's ID at ElevenLabs, as its token or signed address names it. */
+export const agentConversationId = /^conv_[A-Za-z0-9]{1,64}$/u;
+
+/**
+ * Where one conversation with one of Grasp's own voice agents is read,
+ * once it ended: a GET with no query, for whether it is over, whose agent
+ * held it and how long it ran (core's onboarding/voice.ts gives back what
+ * it didn't use of what it was charged). Only ElevenLabs's path; on
+ * Grasp's own key alone.
+ */
+export const agentConversationPath =
+  /^\/v1\/convai\/conversations\/conv_[A-Za-z0-9]{1,64}$/u;
 
 /**
  * Where one of Grasp's own voice agents is read, at a provider with agents

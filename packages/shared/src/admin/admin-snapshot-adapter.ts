@@ -38,7 +38,7 @@ const clientOf = (snapshot: AdminSnapshot): typeof NEW_CLIENT => {
 };
 
 /**
- * What Grasp OS's core answers for Grasp's admin (`AdminSnapshot`, ../admin-snapshot.ts), as the
+ * What a client's core answers for Grasp's admin (`AdminSnapshot`, ../admin-snapshot.ts), as the
  * prototype's Worker kept an organization (`StaffSnapshot`), so the admin reads a real client the
  * way it reads every organization (`orgOfSnapshot`). Pure.
  *
@@ -76,7 +76,7 @@ type CoreDone = Pick<
 
 const nobody: OrgContact = { name: "", title: "", email: "" };
 
-/** Core's role, as the admin names it: Grasp OS's builders and users are their own. */
+/** Core's role, as the admin names it: core's builders and users are their own. */
 const roleOf = (role: Role): Member["role"] => role;
 
 const council = {
@@ -154,12 +154,6 @@ const interviewOf = (
         : { at: interview.updatedAt, phase: interview.stoppedAt },
     // Core counts the facts kept apart from those taken out; the admin counts every one written.
     counted: { facts: interview.facts + interview.out, out: interview.out },
-    ...(typeof interview.version === "string"
-      ? { stephen: interview.version }
-      : {}),
-    ...(typeof interview.locale === "string"
-      ? { language: interview.locale }
-      : {}),
   };
 };
 

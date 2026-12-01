@@ -154,7 +154,7 @@ jobs:
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           secrets: CLOUDFLARE_API_TOKEN ALERTS_MAIL_FROM ALERTS_MAIL_TO
           required: CLOUDFLARE_API_TOKEN
-      # Grasp Work's account and its one Secrets Store, by the names module.
+      # Grasp's Cloudflare account and its one Secrets Store, by the names module.
       - if: steps.head.outputs.current == 'true'
         run: |
           set -euo pipefail

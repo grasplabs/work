@@ -1,49 +1,47 @@
-import { platformRouteOf } from "@grasp-os/shared/ai-providers";
+import {
+  agentConversationId,
+  platformRouteOf,
+} from "@grasp-os/shared/ai-providers";
 import {
   fromBase64Url,
   sha256Hex,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { requestErrors } from "@grasp-os/shared/errors";
-import { checkedTurn } from "@grasp-os/shared/interview-turn";
-import type { SaidAnswer } from "@grasp-os/shared/interview-turn";
 import {
   interviewVoiceMaxBytes,
   interviewVoiceRequestSchema,
 } from "@grasp-os/shared/interview-voice";
 import type {
   InterviewVoiceRequest,
-  VoiceAnswered,
-  VoiceLine,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import type { InterviewKind } from "@grasp-os/shared/onboarding";
+import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
 import { derivedHmacKey } from "../derived-keys.ts";
 import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
+import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { briefOf, companyOf, TurnFailedError, write } from "./interview.ts";
-import type { TurnAsked } from "./interview.ts";
-import { interviewerText } from "./interviewer-text.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store.ts";
-import type { TurnContext } from "./store.ts";
-import { heardBudgets } from "./transcription.ts";
+import type { ListeningRefusal, TurnContext } from "./store.ts";
+import { maxSessionSeconds } from "./transcription.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
 // agent (`platformAi.agent`), as the page asks for it at
 // /api/interview/voice (@grasp-os/shared/interview-voice). ElevenLabs
 // listens, Stephen answers and speaks there, and the person can talk over
-// him, or types to him in a conversation without sound; core opens the
-// conversation and writes down what was said.
+// him, or types to him in a conversation without sound. The agent writes
+// down what was said itself, as it talks, through a tool the page holds
+// (the page's interview/live.ts, `note`): core calls no model for it.
 //
 // - Open: who they are comes from the store, on their own link
 //   (`turnContext`). Core asks ElevenLabs for a conversation token
@@ -51,32 +49,53 @@ import { heardBudgets } from "./transcription.ts";
 //   answers the page the token, who the agent talks with, which the page
 //   tells it as context, and a pass that ties the conversation to the link
 //   and the account it was opened for. The page starts the conversation
-//   with ElevenLabs's own SDK. Each one opened is counted against the
-//   link's listening for the day at what it is expected to last.
-// - Answer: core doesn't read the conversation at ElevenLabs. Once one
-//   more answer of theirs is heard, the page sends the conversation as it
-//   heard it (`said`), and core has the notes' model write down what was
-//   said; every fact is checked against their last three answers in it
-//   (`checkedTurn`), a typed one's words as they stand. A pass from
-//   another link or account writes nothing down.
+//   with ElevenLabs's own SDK.
 // - Close: the page left the conversation, which it ends at ElevenLabs
-//   itself. Core has nothing open there to close.
+//   itself.
+//
+// What it must not do, and what stops it:
+//
+// - Run up Grasp's ElevenLabs bill on one link. Each conversation opened
+//   is charged against the link's listening for the day at the longest
+//   the agent holds one (`platformAi.agent.maxConversationSeconds`, set
+//   on the agent to the same), before ElevenLabs is asked. What it didn't
+//   use is given back only from what ElevenLabs reports for it, by the ID
+//   core kept as it opened: over, held by Grasp's agent, and how long it
+//   ran (`settle`), once. Nothing the page sends decides the amount, and
+//   its close alone gives nothing back: it is only when core asks, and
+//   again as the next one opens on the link. Each is charged at least a
+//   minute, however short it ran. A conversation ElevenLabs named no ID
+//   for is never given back; one it knows nothing of (a join that failed)
+//   is given back whole once it is too old to start.
+// - Hold more than its share of the agent. A link has one conversation
+//   at a time (another window's is refused while it still runs at
+//   ElevenLabs), and a deployment `deploymentConversations` at once, of
+//   the agent's conversations every deployment shares: both checked in
+//   the write that holds it (store `reserveListening`).
+// - Let the page steer the agent. The agent takes no overrides, and one
+//   dynamic variable alone: `{{opening}}`, his first line in the language
+//   on screen, placed in its first message only and never in its prompt.
+//   Whatever the browser puts there is a line he says once, never an
+//   instruction, and what it can cost is bound by the conversation's
+//   length, which the agent caps. Its prompt, voice and flow are its
+//   dashboard's alone. What core knows of the person goes as a contextual update
+//   (`agentContextOf`), worded as what is known of them, never as an
+//   instruction; what others set (names, teams, the company, the work
+//   the team's map has them on) goes in quotes, on one line and cut short.
 //
 // Its audio goes between the browser and ElevenLabs, never through
 // connect: a Worker can't relay a live call. That exception to "every
 // external call goes through connect" is the owner's decision, made for
-// this. The agent's prompt, first line, voice and flow are its own, as its
-// dashboard sets them: it takes no overrides, and his lines are not
-// checked in code.
+// this.
 
-/** What the gateway is told the conversation and its notes are for. */
-const purpose = "onboarding.interview";
-
-/** How long an interview's conversation is expected to last, as its cost is estimated: an employee's, a lead's. */
-const expectedSeconds: Record<InterviewKind, number> = {
-  own: 15 * 60,
-  lead: 25 * 60,
+/** The company's name, as the agent is told it: none where it has none. */
+const companyOf = async (env: Env): Promise<string> => {
+  const { name, signInDomains } = await readOrganization(env);
+  return companyNameOf(name, signInDomains) ?? "";
 };
+
+/** What the gateway is told the conversation is for. */
+const purpose = "onboarding.interview";
 
 /** How long a pass holds: longer than any interview may run (`minutes`, at most 240). */
 const passMs = 5 * 60 * 60_000;
@@ -84,12 +103,32 @@ const passMs = 5 * 60 * 60_000;
 /** What the pass is signed for, kept apart from every other key derived from the same secret. */
 const passPurpose = "grasp-os onboarding voice session";
 
+/** How a conversation stands at ElevenLabs once it is over: only then is what it ran known. */
+const overStatuses = new Set(["done", "failed"]);
+
+/** How a conversation stands at ElevenLabs while it still runs: a link has one at a time. */
+const liveStatuses = new Set(["initiated", "in-progress"]);
+
 /**
- * Which Stephen holds a conversation, as the interview keeps it
- * (`turnRan`): the agent, by its ID. Its prompt is its dashboard's, which
- * core can't mark: a change there keeps this name.
+ * The least a conversation is charged once it is settled, however short
+ * it ran: opening and hanging up again and again still spends the link's
+ * day.
  */
-const agentVersion = `agent-${platformAi.agent.id}`;
+const chargedAtLeast = 60;
+
+/**
+ * Seconds of conversations a link may hold a day, against its listening
+ * (shared with live transcription): two whole conversations held at once,
+ * as one that just ended is held whole until ElevenLabs reports how long
+ * it ran, and live transcription's hold as its socket opens. What is
+ * really spent is what ElevenLabs reports as each settles. The amount
+ * waits on Nick (review of #2669, 6.8).
+ */
+const conversationsRoom =
+  2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
+
+/** The most of a name or label the agent is told, as it is told it (`quoted`). */
+const quotedMax = 80;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -157,61 +196,40 @@ const heldByPass = async (
   }
 };
 
-// ---- What was said ------------------------------------------------------
+// ---- ElevenLabs's answers ------------------------------------------------
 
-/** The conversation as the page heard it (`said`), without its empty lines. */
-const heardOf = (said: readonly VoiceLine[]): VoiceLine[] =>
-  said
-    .map(({ from, text, typed }) => ({
-      from,
-      text: text.trim(),
-      ...(typed === true ? { typed } : {}),
-    }))
-    .filter(({ text }) => text !== "");
+const conversationIdSchema = z.string().regex(agentConversationId);
 
-/** What ElevenLabs answers for a conversation token. */
-const agentTokenSchema = z.object({ token: z.string().min(1).max(8192) });
-/** What ElevenLabs answers for a typed conversation's signed address: a WebSocket of its own. */
+/** What ElevenLabs answers for a conversation token: the token, and the conversation's ID. */
+const agentTokenSchema = z.object({
+  token: z.string().min(1).max(8192),
+  conversation_id: conversationIdSchema,
+});
+/**
+ * What ElevenLabs answers for a typed conversation's signed address: a
+ * WebSocket of its own, asked with its conversation's ID
+ * (`include_conversation_id`), which the address carries.
+ */
 const agentSignedUrlSchema = z.object({
   signed_url: z
     .url({ protocol: /^wss$/u, hostname: /(?:^|\.)elevenlabs\.io$/u })
     .max(4096),
+  conversation_id: conversationIdSchema.optional(),
 });
 
 /**
- * Their answers in `lines` as the notes are checked against them: what
- * they said since the first `noted` answers as one answer, with the ones
- * just before it that nothing of Stephen's came between, so a quote
- * across a pause the agent split an answer at stands, also where part of it
- * was written down before. Quotes stand in it or in the two before. An
- * answer counts as typed, its words as they stand, only when every part
- * of it was.
+ * A typed conversation's ID: as ElevenLabs answers it beside its signed
+ * address, or as the address carries it. Null when it names none: that
+ * conversation is charged in full, and never given back.
  */
-const joinedSince = (
-  lines: readonly VoiceLine[],
-  noted: number
-): SaidAnswer[] => {
-  const theirs = lines.flatMap((line, at) =>
-    line.from === "person"
-      ? [{ text: line.text, typed: line.typed === true, at }]
-      : []
+const signedConversationOf = (
+  answered: z.output<typeof agentSignedUrlSchema>
+): string | null => {
+  const named = conversationIdSchema.safeParse(
+    answered.conversation_id ??
+      new URL(answered.signed_url).searchParams.get("conversation_id")
   );
-  let start = Math.min(noted, theirs.length);
-  while (
-    start > 0 &&
-    start < theirs.length &&
-    theirs[start - 1]?.at === (theirs[start]?.at ?? 0) - 1
-  ) {
-    start -= 1;
-  }
-  const last = theirs.slice(start);
-  return [
-    ...theirs.slice(0, start).map(({ text, typed }) => ({ text, typed })),
-    {
-      text: last.map(({ text }) => text).join(" "),
-      typed: last.every(({ typed }) => typed),
-    },
-  ];
+  return named.success ? named.data : null;
 };
 
 // ---- The route ----------------------------------------------------------
@@ -230,9 +248,51 @@ const jsonOrNothing = async (answered: Response): Promise<unknown> => {
   }
 };
 
-/** Why a request went wrong, as the page is told it. */
-const failed = (message: string, status: number): Response =>
-  Response.json({ error: message, status }, { status, headers: linkHeaders });
+/** Why a request went wrong, as the page is told it, with a code where the page acts on it. */
+const failed = (message: string, status: number, code?: string): Response =>
+  Response.json(
+    { error: message, status, ...(code === undefined ? {} : { code }) },
+    { status, headers: linkHeaders }
+  );
+
+/** Why no conversation was held, as the page is told it. */
+const notHeld = {
+  elsewhere: () =>
+    failed(
+      "Your interview is already open in another window. Close it there, then try again.",
+      409,
+      "interview.voice_elsewhere"
+    ),
+  busy: () =>
+    failed(
+      "Too many interviews are running right now. Try again in a few minutes.",
+      503
+    ),
+  closing: () =>
+    failed(
+      "Your last conversation is still closing. Try again in a minute.",
+      503
+    ),
+  spent: () =>
+    failed(
+      "That is as long as the interview can run today. Come back tomorrow to go on.",
+      429
+    ),
+} as const satisfies Record<ListeningRefusal, () => Response>;
+
+/**
+ * A name or label someone else set (the person's name, their team, the
+ * company, the work their team's map has them on), as the agent is told
+ * it: data in quotes, on one line and cut short, never words that read as
+ * its own.
+ */
+const quoted = (text: string): string =>
+  `"${text
+    .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim()
+    .slice(0, quotedMax)
+    .trim()}"`;
 
 interface Asked {
   env: Env;
@@ -240,76 +300,69 @@ interface Asked {
   secretMark: string;
   account: string;
   requestId: string;
-  ctx: Pick<ExecutionContext, "waitUntil">;
 }
 
 /**
  * What Grasp's ElevenLabs agent is told as a conversation begins, as a
- * contextual update: who it talks with, the language they chose and, on
- * a resume, what was said before. Its prompt, its first line and its flow
- * are the agent's own, as its dashboard sets them, which takes no
- * overrides: this is context, never an instruction to it.
+ * contextual update: what is known of who it talks with, the language
+ * they chose, what was written down so far and, on a resume, what was
+ * said before. Its prompt, its first line and its flow are the agent's
+ * own, as its dashboard sets them: this is what is known of them, never
+ * an instruction to it.
  */
 const agentContextOf = (
   context: TurnContext,
   company: string,
   asked: Extract<InterviewVoiceRequest, { action: "open" }>,
-  before: readonly VoiceLine[]
-): string =>
-  [
+  before: readonly { from: "person" | "stephen"; text: string }[]
+): string => {
+  const team = context.team.trim();
+  const work = context.work.trim();
+  return [
     context.kind === "lead"
-      ? `You are talking with ${context.name}, who leads ${context.team === "" ? "a team" : context.team}${company === "" ? "" : ` at ${company}`}.`
-      : `You are talking with ${context.name}${context.team === "" ? "" : `, from ${context.team}`}${company === "" ? "" : ` at ${company}`}.`,
+      ? "This is an interview with a team lead about the work of their whole team."
+      : "This is an interview with an employee about their own work.",
+    `Their name: ${quoted(context.name)}`,
+    ...(team === ""
+      ? []
+      : [
+          context.kind === "lead"
+            ? `The team they lead: ${quoted(team)}`
+            : `Their team: ${quoted(team)}`,
+        ]),
+    ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
     `They chose to talk in ${NAMED[asked.locale]}.`,
+    // Known as a question, never as a fact: the work is theirs by the team's map, which also
+    // spreads people over work the lead never tied to them ("I understand you handle the container
+    // tracker", said to road planners in a simulated run, 2026-11-29).
+    ...(context.kind === "own" && work !== ""
+      ? [
+          `The work their team's map has them on, which nobody checked with them yet: ${quoted(work)}`,
+        ]
+      : []),
+    ...(asked.facts.length === 0
+      ? []
+      : [
+          "Written down so far:",
+          ...asked.facts.map(
+            ({ id, tag, text }) => `- [${id}] ${tag}: ${text}`
+          ),
+        ]),
     ...(before.length === 0
       ? []
       : [
           asked.event === "add"
             ? "They agreed to the summary before and came back to add or correct something."
-            : "They are back to an interview they left. Go on where it stood; don't start over.",
+            : "They are back to an interview they left.",
           "The conversation before:",
           ...before
             .slice(-40)
             .map(
               (line) =>
-                `${line.from === "stephen" ? "You" : context.name}: ${line.text}`
+                `${line.from === "stephen" ? "Stephen" : "Them"}: ${line.text}`
             ),
         ]),
   ].join("\n");
-
-/**
- * The agent's dynamic variables core knows, filled into its prompt: who
- * it talks with, what kind of interview, what to look at first, and the
- * language. Each has a placeholder in the agent's dashboard; these are
- * the real values. Words for its prompt, in English, as the prompt is.
- */
-const agentVariablesOf = (
-  context: TurnContext,
-  company: string,
-  asked: Extract<InterviewVoiceRequest, { action: "open" }>
-): Record<string, string> => {
-  const lead = context.kind === "lead";
-  const team = context.team.trim();
-  const work = context.work.trim();
-  let teamPhrase = team === "" ? "from their team" : `from ${team}`;
-  if (lead) {
-    teamPhrase = team === "" ? "who leads a team" : `who leads ${team}`;
-  }
-  return {
-    company: company === "" ? "your company" : company,
-    team_phrase: teamPhrase,
-    interview_kind_phrase: lead
-      ? "an interview with a team lead about the work of their whole team"
-      : "an interview with an employee about their own work",
-    // Asked as a question, never as something known: the work is theirs by the team's map, which
-    // also spreads people over work the lead never tied to them ("I understand you handle the
-    // container tracker", said to road planners in a simulated run, 2026-11-29).
-    work_phrase:
-      work === ""
-        ? "Take the piece that repeats most and costs them most time."
-        : `Their team's map has them on ${work}, but nobody checked that with them. Ask whether they do it; if not, ask who does, and take the piece of theirs that repeats most.`,
-    language: NAMED[asked.locale],
-  };
 };
 
 /**
@@ -330,18 +383,74 @@ const signedUrlAt = (
 };
 
 /**
+ * Gives back what each of `held`, conversations of `who`'s, didn't use
+ * of what it was charged, as ElevenLabs reports it: only once it is over
+ * there, only when Grasp's agent held it, and only what it didn't run,
+ * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
+ * gives back all it held once it is old enough never to start
+ * (`releaseUnjoined`), and counts as live until then. A conversation still going, or one that can't be
+ * read, keeps all it held: it is asked again as the next one opens on the
+ * link. Answers the holds ElevenLabs reports over (`over`), and those it
+ * knows nothing of yet whose token may still join them (`unjoined`): those
+ * still count against the deployment's share of the agent, but don't keep
+ * the link from its next conversation, as a spoken join that failed goes
+ * on typed at once. The link's room a day (two whole conversations) bounds
+ * how many it can hold so.
+ */
+const settle = async (
+  env: Env,
+  who: string,
+  held: readonly { hold: string; conversation: string }[]
+): Promise<{ over: string[]; unjoined: string[] }> => {
+  const { agent } = platformAi;
+  const settled = await Promise.all(
+    held.map(async ({ hold, conversation }) => {
+      const read = await models(env).agentConversation(
+        `${agent.provider}/${agent.id}`,
+        conversation
+      );
+      if (read === undefined) {
+        return { over: [], unjoined: [] };
+      }
+      if (read === "missing") {
+        // Never started: over only once it is too old to start, as its
+        // token may still join it until then.
+        const released = await onboardingStore(env).releaseUnjoined(who, hold);
+        return released
+          ? { over: [hold], unjoined: [] }
+          : { over: [], unjoined: [hold] };
+      }
+      if (overStatuses.has(read.status) && read.agent === agent.id) {
+        await onboardingStore(env).settleListening(
+          who,
+          hold,
+          Math.max(read.seconds, chargedAtLeast)
+        );
+      }
+      return liveStatuses.has(read.status)
+        ? { over: [], unjoined: [] }
+        : { over: [hold], unjoined: [] };
+    })
+  );
+  return {
+    over: settled.flatMap(({ over }) => over),
+    unjoined: settled.flatMap(({ unjoined }) => unjoined),
+  };
+};
+
+/**
  * Opens a conversation with Grasp's ElevenLabs agent, and answers the
  * page what it starts it with: a token for it, asked with Grasp's key
  * through the gateway, and what the agent is told as it begins
  * (`agentContextOf`).
  */
 const open = async (
-  { env, context, secretMark, account, requestId }: Omit<Asked, "ctx">,
+  { env, context, secretMark, account, requestId }: Asked,
   asked: Extract<InterviewVoiceRequest, { action: "open" }>
 ): Promise<Response> => {
   // A conversation listens as live transcription does, and from the same
-  // budget a day: each one opened is counted at what it is expected to
-  // last, so a link can't open them without end.
+  // budget a day: each one opened is charged at the longest it can run,
+  // so a link can't open them without end.
   const listening = await onboardingStore(env).transcriptionOnLink(
     secretMark,
     account
@@ -350,27 +459,32 @@ const open = async (
     return linkRefusal(listening.code, requestId);
   }
   const { who } = listening.value;
-  const seconds = expectedSeconds[context.kind];
+  const { agent } = platformAi;
+  const seconds = agent.maxConversationSeconds;
+  // The ones before that are over now give back what they didn't use
+  // first; those no longer live don't hold the link.
+  const { over, unjoined } = await settle(
+    env,
+    who,
+    await onboardingStore(env).heldConversations(who)
+  );
   // What the agent is told is ready before anything is held: nothing
   // fails between holding the listening and asking ElevenLabs.
   const company = await companyOf(env);
   // Held before ElevenLabs is asked, in one write with the check, so
   // conversations opened side by side can't each find the budget unspent;
-  // given back when none opens.
-  // Its own name, in its pass: only its own close gives back what it held.
+  // given back when none opens. Its own name, in its pass.
   const hold = crypto.randomUUID();
-  const held = await onboardingStore(env).reserveListening(
-    who,
+  const held = await onboardingStore(env).reserveListening(who, {
+    hold,
     seconds,
-    heardBudgets.link,
-    hold
-  );
-  if (held === null) {
-    log.warn("interview.voice_budget_spent", { requestId });
-    return failed(
-      "That is as long as the interview can run today. Come back tomorrow to go on.",
-      429
-    );
+    budget: conversationsRoom,
+    over,
+    unjoined,
+  });
+  if ("refused" in held) {
+    log.warn("interview.voice_not_held", { requestId, why: held.refused });
+    return notHeld[held.refused]();
   }
   const notOpened = async (
     why: { code: string } | { status: number }
@@ -379,7 +493,6 @@ const open = async (
     await onboardingStore(env).releaseListening(who, hold);
     return failed("The interview could not start. Try again.", 503);
   };
-  const { agent } = platformAi;
   let answered: Response;
   try {
     answered = await models(env).converse(
@@ -398,33 +511,32 @@ const open = async (
     return await notOpened({ code: modelErrors.codeOf(error) ?? "unknown" });
   }
   // ElevenLabs's answer is read for its token, or a typed conversation's
-  // signed address, alone: a refusal's status is all the log keeps of it.
+  // signed address, and the conversation's ID alone: a refusal's status is
+  // all the log keeps of it.
   const body = await jsonOrNothing(answered);
-  const token = asked.textOnly
-    ? agentSignedUrlSchema.safeParse(body)
-    : agentTokenSchema.safeParse(body);
-  if (!token.success) {
-    return await notOpened({ status: answered.status });
-  }
   const route = platformRouteOf(agent.provider, usualHostsOf(env));
-  const joinWith =
-    "signed_url" in token.data
-      ? { signedUrl: signedUrlAt(token.data.signed_url, route) }
-      : { conversationToken: token.data.token };
-  // In the onboarding's use, as a line said is.
-  await onboardingStore(env).meter({
-    purpose: "interviews",
-    // Its own kind, never Stephen's voice alone: the agent listens,
-    // answers and speaks.
-    model: "conversation",
-    seconds,
-  });
-  await onboardingStore(env).turnRan(secretMark, {
-    mark: agent.id,
-    interviewer: "stephen",
-    locale: asked.locale,
-    version: agentVersion,
-  });
+  let joinWith: { signedUrl: string } | { conversationToken: string };
+  let conversation: string | null;
+  if (asked.textOnly) {
+    const signed = agentSignedUrlSchema.safeParse(body);
+    if (!signed.success) {
+      return await notOpened({ status: answered.status });
+    }
+    joinWith = { signedUrl: signedUrlAt(signed.data.signed_url, route) };
+    conversation = signedConversationOf(signed.data);
+  } else {
+    const token = agentTokenSchema.safeParse(body);
+    if (!token.success) {
+      return await notOpened({ status: answered.status });
+    }
+    joinWith = { conversationToken: token.data.token };
+    conversation = token.data.conversation_id;
+  }
+  if (conversation === null) {
+    log.warn("interview.voice_unnamed", { requestId });
+  }
+  // In the onboarding's use, at what it holds until it is settled.
+  await onboardingStore(env).conversationOpened(who, hold, conversation);
   const join: VoiceSessionJoin = {
     ...joinWith,
     location: route?.region === "eu" ? "eu-residency" : "us",
@@ -434,7 +546,6 @@ const open = async (
       asked,
       asked.event === "start" ? [] : asked.before
     ),
-    variables: agentVariablesOf(context, company, asked),
     pass: await passOf(env, {
       link: secretMark,
       account,
@@ -445,110 +556,11 @@ const open = async (
   return Response.json(join, { headers: linkHeaders });
 };
 
-/**
- * Writes down what was said since the answers already noted; in the
- * read-back, what they put right in the lines read back.
- */
-const answer = async (
-  { env, context, requestId, ctx }: Asked,
-  asked: Extract<InterviewVoiceRequest, { action: "answer" }>
-): Promise<Response> => {
-  // Grasp's own notes' model (`platformAi.interview`), whatever models
-  // the organization set up.
-  const notesModel = platformAi.interview.notes;
-  const lines = heardOf(asked.said);
-  const answers = lines.filter(({ from }) => from === "person");
-  const answeredNow = (turn: VoiceAnswered["turn"]): Response =>
-    Response.json(
-      {
-        noted: Math.max(asked.noted, answers.length),
-        turn,
-      } satisfies VoiceAnswered,
-      { headers: linkHeaders }
-    );
-  // Nothing new of theirs was heard yet: nothing to write down.
-  if (answers.length <= asked.noted) {
-    return answeredNow(null);
-  }
-  const [{ text: system }, company] = await Promise.all([
-    interviewerText(context.kind, asked.locale),
-    companyOf(env),
-  ]);
-  // Up to their last words, where the brief ends: what Stephen said after
-  // them is his, not what was just said.
-  const lastAnswer = lines.findLastIndex(({ from }) => from === "person");
-  const turn: TurnAsked = {
-    // An answer, also when they came back to add something: `adding` says
-    // that, and "add" is only the event that opens it.
-    event: "answer",
-    locale: asked.locale,
-    // The whole conversation: before this one too, on a resume. Quotes are
-    // checked in this one's alone.
-    lines: [...asked.before, ...lines.slice(0, lastAnswer + 1)],
-    facts: asked.facts,
-    phase: asked.phase,
-    minutes: asked.minutes,
-    adding: asked.adding,
-  };
-  const counting: Promise<void>[] = [];
-  let noted: unknown;
-  try {
-    noted = await write(
-      {
-        env,
-        system,
-        brief: briefOf(turn, context, company),
-        signal: AbortSignal.timeout(60_000),
-        count: (took) => {
-          if (took !== null) {
-            counting.push(onboardingStore(env).meter(took));
-          }
-        },
-      },
-      notesModel
-    );
-  } catch (error) {
-    const message =
-      error instanceof TurnFailedError
-        ? error.message
-        : "Stephen lost his thread. Say it once more.";
-    return failed(
-      message,
-      error instanceof TurnFailedError ? error.status : 502
-    );
-  } finally {
-    ctx.waitUntil(Promise.allSettled(counting));
-  }
-  const { turn: checked, dropped } = checkedTurn(
-    // Never waiting for the rest: the agent decided their turn ended, and
-    // Stephen answered it already. What the notes' model answers holds
-    // facts and changes alone (`notesSchema`).
-    {
-      ...(typeof noted === "object" && noted !== null ? noted : {}),
-      more: false,
-    },
-    {
-      answers: joinedSince(lines, asked.noted),
-      known: asked.facts.map(({ id }) => id),
-      phase: asked.phase,
-    }
-  );
-  if (dropped.unknownTag + dropped.noText + dropped.notSaid > 0) {
-    log.info("interview.notes_dropped", { requestId, ...dropped });
-  }
-  return answeredNow({
-    facts: checked.facts,
-    changes: checked.changes,
-    phase: asked.phase,
-  });
-};
-
-/** Someone's live conversation, as the page asks for it: open, after an answer, or close. */
+/** Someone's live conversation, as the page asks for it: open, or close. */
 export const interviewVoiceResponse = async (
   request: Request,
   env: Env,
-  requestId: string,
-  ctx: Pick<ExecutionContext, "waitUntil">
+  requestId: string
 ): Promise<Response> => {
   if (request.method !== "POST") {
     return errorResponse(
@@ -577,7 +589,8 @@ export const interviewVoiceResponse = async (
   const secretMark = await sha256Hex(asked.secret);
   // A close is taken on its pass alone, signed for this link and this
   // account: also once they withdrew or the interviews were paused. The
-  // page ended the conversation at ElevenLabs itself.
+  // page ended the conversation at ElevenLabs itself; what it didn't use
+  // is given back only as ElevenLabs reports it (`settle`).
   if (asked.action === "close") {
     const closing = await heldByPass(
       env,
@@ -589,9 +602,18 @@ export const interviewVoiceResponse = async (
       log.warn("interview.voice_pass_refused", { requestId });
       return linkRefusal("interview.invalid", requestId);
     }
-    // What this conversation held of the day's listening and didn't use
-    // is given back, once; nothing of one opened after it.
-    await onboardingStore(env).settleListeningOnLink(secretMark, closing);
+    // Counted as a call on the link: a page can't have core ask ElevenLabs without end.
+    const listener = await onboardingStore(env).listenerOnLink(secretMark);
+    if (listener === "limited") {
+      return linkRefusal("interview.limited", requestId);
+    }
+    if (listener !== null) {
+      await settle(
+        env,
+        listener.who,
+        await onboardingStore(env).heldConversations(listener.who, closing)
+      );
+    }
     return new Response(null, { status: 204, headers: linkHeaders });
   }
   const found = await onboardingStore(env).turnContext(
@@ -604,23 +626,14 @@ export const interviewVoiceResponse = async (
     }
     return linkRefusal(found.code, requestId);
   }
-  const held: Asked = {
-    env,
-    context: found.value,
-    secretMark,
-    account: caller.account,
-    requestId,
-    ctx,
-  };
-  if (asked.action === "open") {
-    return await open(held, asked);
-  }
-  // An answer comes with the pass core opened its conversation with.
-  if (
-    (await heldByPass(env, asked.pass, secretMark, caller.account)) === null
-  ) {
-    log.warn("interview.voice_pass_refused", { requestId });
-    return linkRefusal("interview.invalid", requestId);
-  }
-  return await answer(held, asked);
+  return await open(
+    {
+      env,
+      context: found.value,
+      secretMark,
+      account: caller.account,
+      requestId,
+    },
+    asked
+  );
 };

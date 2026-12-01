@@ -385,7 +385,7 @@ export interface PackagingInput {
   readonly definition: unknown;
   /** The directory to create the project in. */
   readonly out: string;
-  /** The Grasp OS checkout: its packages, catalog and licence. */
+  /** This repository's checkout: its packages, catalog and licence. */
   readonly repo: string;
   /** The checkout's commit, recorded with what it vendors. */
   readonly commit: string;
@@ -898,7 +898,7 @@ const noticesText = (notices: readonly Notice[]): string => {
   return [
     "# Third-party notices",
     "",
-    "The packages under `vendor/@grasp-os/` are Grasp OS, licensed AGPL-3.0-only (`LICENSES/AGPL-3.0-only.txt`).",
+    "The packages under `vendor/@grasp-os/` are part of Grasp, licensed AGPL-3.0-only (`LICENSES/AGPL-3.0-only.txt`).",
     "",
     "Each package this project depends on directly, with the licence it declares. Their own dependencies carry their own notices.",
     "",

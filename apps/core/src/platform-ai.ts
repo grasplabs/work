@@ -39,17 +39,35 @@ const agentVoices = {
 } as const satisfies Record<Speaker, string>;
 
 /**
+ * The longest one conversation with the interview agent (`platformAi.agent`)
+ * runs, in seconds: what each one opened is charged at, against the link's
+ * listening for the day, until ElevenLabs reports how long it really ran
+ * (onboarding/voice.ts). It must equal the agent's
+ * `conversation_config.conversation.max_duration_seconds` in ElevenLabs's
+ * dashboard, or a conversation can run past what it was charged at. The
+ * amount waits on Nick (review of #2669, 6.8).
+ */
+const maxConversationSeconds = 30 * 60;
+
+/**
+ * How many conversations one deployment holds open at once with the
+ * interview agent: the agent holds 20 at once across every deployment
+ * (`platform_settings.call_limits.agent_concurrency_limit` in ElevenLabs's
+ * dashboard, which refuses one more), so one company can't take every one
+ * of them. Counted as each opens (onboarding/store.ts `reserveListening`).
+ * Both amounts wait on Nick (review of #2669, 6.8).
+ */
+const deploymentConversations = 10;
+
+/**
  * Each feature's provider and model: OpenAI's GPT-4o Transcribe writes
  * down a recording, and Mistral's Voxtral realtime transcription speech as
  * it is said, live (`liveTranscription`: a dictation, the words over the
  * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
  * outside its conversation (`speech`) and the admin's onboarding
- * (`onboardingSpeech`), each with its own voices; and Mistral's models
- * write for an interview (`interview`). Its `notes` model writes down
- * what was said, which nobody waits for and the interview is for: Mistral
- * Medium. Its `line` model is the quick one, Mistral Small: it writes
- * Stephen's line in a turn of the Stephen Lab's (onboarding/lab-turn.ts). A live interview is a conversation with
- * Grasp's ElevenLabs agent (`agent`).
+ * (`onboardingSpeech`), each with its own voices. A live interview is a
+ * conversation with Grasp's ElevenLabs agent (`agent`), which also writes
+ * down what was said, as it talks.
  */
 export const platformAi = {
   transcription: { provider: "openai", model: "gpt-4o-transcribe" },
@@ -68,11 +86,6 @@ export const platformAi = {
     model: "eleven_v4",
     voices: onboardingVoices,
   },
-  interview: {
-    provider: "mistral",
-    line: "mistral/mistral-small-latest",
-    notes: "mistral/mistral-medium-latest",
-  },
   /**
    * The opportunity map (onboarding/opportunity-map.ts), the audit's
    * report Grasp's staff ask for and Grasp pays for: OpenAI's GPT-5.5,
@@ -87,14 +100,14 @@ export const platformAi = {
    * agent (core's onboarding/voice.ts): who Stephen is, what he says
    * first, his voice, his ears and the model he answers with are the
    * agent's, as its dashboard sets them. The agent is Grasp's own; the
-   * browser joins it with a token core asks for on Grasp's key.
+   * browser joins it with a token core asks for on Grasp's key. Nothing
+   * in the repo pins its settings: its longest conversation is set there
+   * to `maxConversationSeconds`.
    */
   agent: {
     provider: "elevenlabs",
     id: "agent_4601m8c6sznzezb9dms6fm6jp5vm",
+    maxConversationSeconds,
+    deploymentConversations,
   },
 } as const;
-
-/** Whether `model` is one the interview runs on, as the gateway names it. */
-export const isInterviewModel = (model: string): boolean =>
-  model === platformAi.interview.line || model === platformAi.interview.notes;

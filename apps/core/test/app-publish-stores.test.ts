@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import {
@@ -22,7 +23,7 @@ import { appKind, createApp, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { draftOf, emptyDraft } from "../src/drafts.ts";
+import { discardInObject } from "../src/object-drafts.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
@@ -929,7 +930,7 @@ describe(
 
       // Version 1 restored from its versions as the draft, its definition
       // too, and published as the next version.
-      const { revision } = await draftOf(env, appKind, app);
+      const { revision } = await draftOf(env, app);
       const restored = await restoreVersion(
         env,
         appKind,
@@ -1437,7 +1438,7 @@ describe(
         app,
         await migratedFiles(first, "row.category.length")
       );
-      const { revision } = await draftOf(env, appKind, app);
+      const { revision } = await draftOf(env, app);
       const drafted = await restoreVersion(
         env,
         appKind,
@@ -1472,7 +1473,7 @@ describe(
       const events = await allEvents();
       await aMinuteLater(app);
       // The draft still holds the changes: the failed batch emptied nothing.
-      const { revision } = await draftOf(env, appKind, app);
+      const { revision } = await draftOf(env, app);
       const live = await publish(env, appKind, owner, app, revision);
 
       expect({
@@ -1500,13 +1501,9 @@ describe(
     it("finishes an unfinished publish whose draft was discarded, from the version restored and published", async () => {
       const { owner, app, version } = await unfinished();
       await aMinuteLater(app);
-      const read = await draftOf(env, appKind, app);
-      await emptyDraft(env, appKind, app, {
-        revision: read.revision,
-        base: await appKind.liveBase(env, app),
-        by: owner,
-      });
-      const { revision } = await draftOf(env, appKind, app);
+      const read = await draftOf(env, app);
+      await discardInObject(await appDraftedAt(env, app), owner, read.revision);
+      const { revision } = await draftOf(env, app);
       const restored = await restoreVersion(
         env,
         appKind,

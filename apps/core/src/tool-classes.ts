@@ -396,21 +396,6 @@ export const appPointerFor = async (
 };
 
 /**
- * Refuses a class a turn nobody was there for is never offered: reaching
- * other people. Such a turn may read, and what it would change of its
- * person's or the company's is held for its person; a message to someone
- * else isn't even held, for nobody chose to send it.
- */
-const requireOfferedUnattended = (
-  toolClass: ToolClass,
-  unattended: boolean
-): void => {
-  if (unattended && toolClass === "reach-others") {
-    throw connectErrors.create("connect.class_off");
-  }
-};
-
-/**
  * The class connect takes a company app's tool `action` to be
  * (`ConnectionOwner.toolClasses`): `connect.class_unknown` for one it
  * doesn't offer (not allowed, or set to Never).
@@ -437,8 +422,7 @@ const offeredClassOf = (
  * person to confirm. The admin's connection and tool list are the gate:
  * neither the company's class switches nor a pointer is asked, so a
  * connection made and allowed works for those it is open to. Bounded
- * still by what connect offers (`offeredClassOf`), by a turn nobody was
- * there for never reaching others. A pointer an admin set
+ * still by what connect offers (`offeredClassOf`). A pointer an admin set
  * at the app before (app-pointers.ts) still narrows its reads, to whom
  * and to what it names (`connect.app_reads_limited`): never widened by
  * this.
@@ -447,11 +431,9 @@ const requireComposioToolOn = async (
   env: Env,
   authority: Authority,
   owner: ConnectionOwner,
-  action: string,
-  unattended: boolean
+  action: string
 ): Promise<ClassedCall> => {
   const toolClass = offeredClassOf(owner, action);
-  requireOfferedUnattended(toolClass, unattended);
   if (toolClass !== "read-company") {
     return { toolClass };
   }
@@ -480,11 +462,9 @@ const requireAppClassOn = async (
   env: Env,
   authority: Authority,
   owner: ConnectionOwner,
-  action: string,
-  unattended: boolean
+  action: string
 ): Promise<ClassedCall> => {
   const toolClass = offeredClassOf(owner, action);
-  requireOfferedUnattended(toolClass, unattended);
   if (toolClass === "read-company") {
     const pointer = await appPointerFor(env, owner.id, authority.onBehalfOf);
     if (pointer === undefined) {
@@ -563,20 +543,13 @@ const requireToolClassOf = async (
   env: Env,
   authority: Authority,
   owner: ConnectionOwner,
-  action: string,
-  unattended: boolean
+  action: string
 ): Promise<ClassedCall> => {
   if (owner.source === "composio") {
-    return await requireComposioToolOn(
-      env,
-      authority,
-      owner,
-      action,
-      unattended
-    );
+    return await requireComposioToolOn(env, authority, owner, action);
   }
   if (owner.source === "connector") {
-    return await requireAppClassOn(env, authority, owner, action, unattended);
+    return await requireAppClassOn(env, authority, owner, action);
   }
   const toolClass = nativeClasses.get(owner.provider)?.get(action);
   if (toolClass === undefined) {
@@ -585,7 +558,6 @@ const requireToolClassOf = async (
   if (toolClass === "never") {
     throw connectErrors.create("connect.class_off");
   }
-  requireOfferedUnattended(toolClass, unattended);
   const audience = await audienceNow(
     env,
     inMailbox(owner.provider, action, toolClass)
@@ -616,8 +588,7 @@ export const requireToolClassOn = async (
   env: Env,
   authority: Authority,
   connection: ConnectionObject,
-  action: string,
-  unattended = false
+  action: string
 ): Promise<ClassedCall> => {
   if (authority.subject.type !== "agent") {
     return {};
@@ -635,7 +606,7 @@ export const requireToolClassOn = async (
           toolClasses: await env.CONNECT.connectorToolClasses(owner.id),
         }
       : owner;
-  return await requireToolClassOf(env, authority, now, action, unattended);
+  return await requireToolClassOf(env, authority, now, action);
 };
 
 /** What the class gate refuses a tool with, rather than failing. */
@@ -660,11 +631,10 @@ const classedOn = async (
   env: Env,
   authority: Authority,
   owner: ConnectionOwner,
-  action: string,
-  unattended: boolean
+  action: string
 ): Promise<boolean> => {
   try {
-    await requireToolClassOf(env, authority, owner, action, unattended);
+    await requireToolClassOf(env, authority, owner, action);
     return true;
   } catch (error) {
     const code = connectErrors.codeOf(error);
@@ -690,8 +660,7 @@ export const toolsClassedOn = async (
   env: Env,
   authority: Authority,
   owners: ReadonlyMap<string, ConnectionOwner>,
-  tools: readonly { connectionId: string; action: string }[],
-  unattended: boolean
+  tools: readonly { connectionId: string; action: string }[]
 ): Promise<Set<string>> => {
   const asked = new Map<string, Promise<boolean>>();
   const on = await Promise.all(
@@ -705,8 +674,7 @@ export const toolsClassedOn = async (
         classOf(owner, action),
         checkedClassOf(owner.provider, action),
       ].join("\n");
-      const answer =
-        asked.get(key) ?? classedOn(env, authority, owner, action, unattended);
+      const answer = asked.get(key) ?? classedOn(env, authority, owner, action);
       asked.set(key, answer);
       return await answer;
     })

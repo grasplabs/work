@@ -23,6 +23,7 @@ import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
@@ -52,6 +53,7 @@ import {
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
+import { appDraftedAt, draftOf, saveDraft } from "./app-drafted.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
 import {
@@ -75,9 +77,11 @@ import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
-import { changesAnything, draftOf, filesOf, saveDraft } from "./drafts.ts";
-import type { DraftState, DraftWriter } from "./drafts.ts";
+import type { DraftFile, DraftState } from "./draft-store.ts";
+import { changesAnything, filesOf } from "./drafts.ts";
+import type { DraftWriter } from "./drafts.ts";
 import { appPreview, chatSession } from "./durable-objects.ts";
+import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
@@ -642,6 +646,12 @@ const tidied = async (
   );
 };
 
+/**
+ * A path `file` reads: any text, generated paths included; one past what
+ * a draft's paths may be is simply not there.
+ */
+const filePathSchema = z.string().min(1);
+
 /** The draft revision a `write` must be over: the one its writer read. */
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });
 
@@ -680,8 +690,8 @@ export const buildingAs = async (
  * was read. The draft's config and schema are always its definition's. A
  * draft of an App with no version gets an empty definition with its
  * first write. `admit`, if given, admits the write right before it is
- * saved. Answers every path the draft changes now, sorted, and the
- * revision the write left the draft at.
+ * saved. Answers the draft as written: every path it changes now,
+ * sorted, and the revision the write left it at.
  */
 export const saveDraftChanges = async (
   env: Env,
@@ -699,29 +709,14 @@ export const saveDraftChanges = async (
     definition?: AppDefinition;
   },
   admit?: () => Promise<void>
-): Promise<{ changed: string[]; revision: number }> =>
+): Promise<Draft> =>
   // The write's own stages, for the line of the change it makes
   // (drafts.ts `build.gate`): its tidy, and how long it took to land.
   await withStages({}, async () => {
-    const definitionAt = async (version: number | null) =>
-      await definitionToBuildOn(env, id, version);
-    const filesAt = async (version: number | null) =>
-      await filesOf(env, appKind, id, { base: version, changes: {} });
-    // A draft left over an older version (a write that landed while a
-    // publish went live) reads as its base while it changes
-    // anything, and as the live version once it changes nothing. So only
-    // what both have is no change: either way the draft reads the same.
-    const liveVersion = await appKind.liveBase(env, id);
-    const overLive = liveVersion === draft.base;
-    const base = await filesAt(draft.base);
-    const live = overLive ? base : await filesAt(liveVersion);
-    // The base's definition, read once: what the draft's own falls back to,
-    // and what it is no copy of once it is the same again (and the live
-    // version's, as the files are).
-    const baseDefinition = await definitionAt(draft.base);
-    const liveDefinition = overLive
-      ? baseDefinition
-      : await definitionAt(liveVersion);
+    // The base's definition: what the draft's own falls back to. The
+    // draft's object keeps no copy of it, nor of a file written as its
+    // base has it.
+    const baseDefinition = await definitionToBuildOn(env, id, draft.base);
     let own: AppDefinition;
     if (definition !== undefined) {
       own = definition;
@@ -759,43 +754,18 @@ export const saveDraftChanges = async (
     refuseAppWorkflows(
       written.flatMap(([path, content]) => (content === null ? [] : [path]))
     );
-    // Only what differs is kept: a path written back as the base and the
-    // live version have it (a deleted file that isn't there, too) is a
-    // change no more. A draft holds at most the base's paths and the files
-    // it adds, which the App's limits bound. So with its definition: theirs
-    // again is none of its own.
-    const noChange = ([path, content]: [string, string | null]) =>
-      (content ?? undefined) === base.get(path) &&
-      (content ?? undefined) === live.get(path);
-    const kept = written.filter((change) => !noChange(change));
-    const unchanged = written.flatMap((change) =>
-      noChange(change) ? [change[0]] : []
-    );
-    const ownText = definitionText(own);
+    // A path written back as the base has it (a deleted file that isn't
+    // there, too) is a change no more, and so is a definition the same as
+    // the base's: the draft's object keeps neither (draft-store.ts).
     const saved = await saveDraft(
       env,
-      appKind,
       id,
-      draft,
-      {
-        changes: Object.fromEntries(kept),
-        unchanged,
-        definition:
-          baseDefinition?.text === ownText && liveDefinition?.text === ownText
-            ? null
-            : ownText,
-      },
+      draft.revision,
+      { changes: Object.fromEntries(written), definition: definitionText(own) },
       writer,
       admit
     );
-    const changed = new Set([
-      ...Object.keys(draft.changes),
-      ...kept.map(([path]) => path),
-    ]);
-    for (const path of unchanged) {
-      changed.delete(path);
-    }
-    return { changed: [...changed].toSorted(), revision: saved.revision };
+    return saved;
   });
 
 /**
@@ -820,7 +790,7 @@ export const draftDefinitions = async (
       before: AppDefinition | null;
     }
 > => {
-  const draft = await draftOf(env, appKind, id);
+  const draft = await draftOf(env, id);
   if (revision !== undefined && draft.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
@@ -1088,7 +1058,7 @@ export const turnCheck = async (
       written.toSorted().map(async (named) => {
         try {
           const { id } = await appFor(env, by, named, "builder");
-          return [{ id, draft: await draftOf(env, appKind, id) }];
+          return [{ id, draft: await draftOf(env, id) }];
         } catch (error) {
           // No longer theirs to build (removed, or their role gone): left
           // out, and the turn's other Apps checked.
@@ -1333,7 +1303,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       "build.files",
       async (by) => {
         const id = await this.#readable(by, app);
-        const draft = await draftOf(this.env, appKind, id);
+        const draft = await draftOf(this.env, id);
         return {
           base: draft.base,
           revision: draft.revision,
@@ -1346,6 +1316,29 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       (found) => ({
         app: typeof app === "string" ? app : null,
         base: found.base,
+      })
+    );
+  }
+
+  /**
+   * One file of the App's draft of `app`, at `path`, read in the App's
+   * object with no other content read (draft-store.ts `file`): its
+   * content, null for none (with every path the draft has), whether the
+   * draft changes it, and the revision it was read at.
+   */
+  async file(app: unknown, path: unknown): Promise<DraftFile> {
+    return await this.#build(
+      "build.file",
+      async (by) => {
+        const id = await this.#readable(by, app);
+        // Any path, the generated ones too, which the draft has but never
+        // takes from a writer.
+        const at = appErrors.parse("app.invalid", filePathSchema, path);
+        return await fileOfObject(await appDraftedAt(this.env, id), at);
+      },
+      (found) => ({
+        app: typeof app === "string" ? app : null,
+        found: found.content !== null,
       })
     );
   }
@@ -1379,7 +1372,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
           changes
         );
         refuseGeneratedFiles(Object.keys(written));
-        const draft = await draftOf(this.env, appKind, found.id);
+        const draft = await draftOf(this.env, found.id);
         if (expected.revision !== draft.revision) {
           throw draftErrors.create("draft.conflict");
         }
@@ -1512,7 +1505,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       "build.check",
       async (by) => {
         const id = await this.#readable(by, app);
-        const draft = await draftOf(this.env, appKind, id);
+        const draft = await draftOf(this.env, id);
         const files = await filesOf(this.env, appKind, id, draft);
         return await checkFiles(this.env, id, draft, Object.fromEntries(files));
       },

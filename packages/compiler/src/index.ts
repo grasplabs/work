@@ -424,7 +424,10 @@ export const loadAppCompiler = async (
  */
 export interface PlatformCode {
   mainModule: string;
-  modules: Record<string, { type: "js" | "json" | "wasm"; bytes: Uint8Array }>;
+  modules: Record<
+    string,
+    { type: "js" | "json" | "wasm" | "data"; bytes: Uint8Array }
+  >;
   nodejsCompat: boolean;
   cpuMs: number;
 }
@@ -488,18 +491,21 @@ const typeCheckerWorker = async (
   assets: Fetcher
 ): Promise<WorkerLoaderWorkerCode> =>
   await workerCodeRead(assets, typeCheckerName, async () => {
-    const [source, typesJson, wasm] = await Promise.all([
+    const [source, types, typesIndex, wasm] = await Promise.all([
       readCompilerFile(assets, compilerAssets.checker, "javascript"),
-      readCompilerFile(assets, compilerAssets.types, "json"),
+      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
+      readCompilerFile(assets, compilerAssets.typesIndex, "json"),
       readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
     ]);
-    const types: unknown = JSON.parse(typesJson);
+    const index: unknown = JSON.parse(typesIndex);
     return {
       ...checkerSettings,
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: source,
-        [typesModule]: { json: types },
+        // Its bytes as they are: the isolate reads each kit file from them.
+        [compilerAssets.types]: { data: types },
+        [typesModule]: { json: index },
         // Compiled as the isolate loads; the isolate itself can't.
         [compilerAssets.tsrsWasm]: { wasm },
       },
@@ -537,16 +543,18 @@ export const loadTypeChecker = async (
  */
 export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
   await platformCodeRead(assets, typeCheckerName, async () => {
-    const [source, types, wasm] = await Promise.all([
+    const [source, types, typesIndex, wasm] = await Promise.all([
       readCompilerBytes(assets, compilerAssets.checker, "javascript"),
-      readCompilerBytes(assets, compilerAssets.types, "json"),
+      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
+      readCompilerBytes(assets, compilerAssets.typesIndex, "json"),
       readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
     ]);
     return {
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: { type: "js", bytes: new Uint8Array(source) },
-        [typesModule]: { type: "json", bytes: new Uint8Array(types) },
+        [compilerAssets.types]: { type: "data", bytes: new Uint8Array(types) },
+        [typesModule]: { type: "json", bytes: new Uint8Array(typesIndex) },
         [compilerAssets.tsrsWasm]: {
           type: "wasm",
           bytes: new Uint8Array(wasm),

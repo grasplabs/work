@@ -15,7 +15,9 @@ import { useCore } from "../use-core.ts";
 // once, an App's preview and a workflow's Flow alike. The watch tells the
 // revision each write made: that is handed on at once (`revision`), so a
 // preview takes the write without waiting for the draft to be read again,
-// and a revision the page has read already reads nothing.
+// and a revision the page has read already reads nothing. A telling
+// past what a fresh read finds reads once and is dropped: it can't make
+// the page read again and again.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -68,19 +70,25 @@ interface DraftReader {
 /**
  * Reads `subject`'s draft over `core` into `onRead`, one read at a time:
  * one asked for while another is on its way follows it, once, however
- * many asked.
+ * many asked. Each telling of a revision newer than the one read reads
+ * once, and is handed on until a read covers it (`onAhead`); a read never
+ * starts by itself. A read that started after every telling so far is the
+ * draft as it is: a told revision past it was never this draft's
+ * (revisions count per store), so it is dropped, nothing newer coming.
  */
 const draftReader = (
   core: CoreConnection,
   subject: Subject,
-  onRead: (draft: Draft) => void
+  onRead: (draft: Draft) => void,
+  onAhead: (revision?: number) => void
 ): DraftReader => {
   let stopped = false;
   let reading = false;
   let again = false;
-  /** The newest revision read, and the newest the watch told. */
+  /** The revision read last; how many tellings came; a told one past it. */
   let have = -1;
-  let wanted = -1;
+  let tellings = 0;
+  let ahead: number | undefined;
   const read = (): void => {
     if (reading) {
       again = true;
@@ -88,6 +96,7 @@ const draftReader = (
     }
     reading = true;
     again = false;
+    const toldBefore = tellings;
     void (async () => {
       const found = await loadFromCore(
         core,
@@ -97,14 +106,17 @@ const draftReader = (
       if (stopped) {
         return;
       }
-      // A read that fails leaves the one before: the next write reads again.
+      // A read that fails leaves the one before: the next telling reads again.
       if (found.state === "ready") {
-        have = Math.max(have, found.data.revision);
+        have = found.data.revision;
         onRead(found.data);
+        if (ahead !== undefined && (ahead <= have || toldBefore === tellings)) {
+          ahead = undefined;
+          onAhead();
+        }
       }
-      // Behind a revision the watch told, it reads again, but only after a
-      // read that landed: one that failed waits for the next telling.
-      if (again || (found.state === "ready" && wanted > have)) {
+      // Once more only for what came while it was on its way.
+      if (again) {
         read();
       }
     })();
@@ -112,10 +124,15 @@ const draftReader = (
   return {
     read,
     told: (revision) => {
-      wanted = Math.max(wanted, revision);
-      if (!reading && wanted > have) {
-        read();
+      if (revision <= have) {
+        return;
       }
+      tellings += 1;
+      if (ahead === undefined || revision > ahead) {
+        ahead = revision;
+        onAhead(revision);
+      }
+      read();
     },
     stop: () => {
       stopped = true;
@@ -157,20 +174,15 @@ export const useDraft = (
         // Nothing read or followed.
       };
     }
-    const reading = draftReader(core, { kind, id }, setRead);
+    const reading = draftReader(core, { kind, id }, setRead, (revision) => {
+      setTold(revision === undefined ? undefined : { kind, id, revision });
+    });
     reader.current = reading;
     reading.read();
     const stopFollowing = followDraft(
       core,
       { kind, id },
       (revision) => {
-        setTold((before) =>
-          before?.kind === kind &&
-          before.id === id &&
-          before.revision >= revision
-            ? before
-            : { kind, id, revision }
-        );
         reading.told(revision);
       },
       reading.read

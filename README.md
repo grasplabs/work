@@ -1,4 +1,4 @@
-# Grasp OS
+# Grasp
 
 An internal operating system for AI at work: company knowledge, Apps with their pages and durable workflows, agents, and the controls around them. Every model call goes through one gateway, every external call through one connector layer, and everything that happens lands in an audit log.
 

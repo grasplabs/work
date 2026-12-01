@@ -1,4 +1,4 @@
-import { MIN_GROUP, PHASES, RECORD_FIELDS } from "./interviews.ts";
+import { PHASES, RECORD_FIELDS } from "./interviews.ts";
 import type { Phase } from "./interviews.ts";
 import {
   dateOn,
@@ -453,22 +453,18 @@ export const personLog = (view: OrgView, id: string): PersonEvent[] => {
   );
 };
 
-/** One team as the company's own admin sees it: numbers, and only for a team where five or more are asked. */
+/** One team as the company's own admin sees it: numbers. */
 export interface CompanyTeam {
   team: OrgTeam;
   people: number;
-  /** Big enough to show: where fewer are asked to talk, the team shows no numbers, so nobody in it can be picked out. */
-  shown: boolean;
   completed: number;
   stopped: number;
 }
 
 /**
- * What the company's own admin sees of the interviews: numbers per team, and for everyone the
- * teams that show theirs, never a name or anyone's words. A team shows its numbers once enough of
- * it is asked to talk, as core shows the company its progress (core's `progressOf`): someone away
- * is not asked, and a team too small to show adds nothing to everyone's numbers, which would give
- * its own away.
+ * What the company's own admin sees of the interviews: numbers per team that takes part, and
+ * all of them together, never anyone's words, as core shows the company its progress (core's
+ * `progressOf`).
  */
 export const companySees = (
   view: OrgView
@@ -484,13 +480,11 @@ export const companySees = (
     .map((team): CompanyTeam => ({
       team: team.team,
       people: team.people.length,
-      shown: team.asked >= MIN_GROUP,
       completed: team.counts.completed,
       stopped: team.counts.incomplete,
     }));
-  const shown = teams.filter((team) => team.shown);
   const sum = (of: (team: CompanyTeam) => number): number =>
-    shown.reduce((total, team) => total + of(team), 0);
+    teams.reduce((total, team) => total + of(team), 0);
   return {
     teams,
     people: sum((team) => team.people),

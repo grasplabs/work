@@ -220,8 +220,8 @@ export class ChatSession extends DurableObject<Env> {
     turnClaimed: () => {
       this.#postReply();
     },
-    turnStarted: (text, listed, scope, unattended, via) => {
-      if (via === "web" && !unattended) {
+    turnStarted: (text, listed, scope, via) => {
+      if (via === "web") {
         this.#nameChat(text, listed.title, scope);
       }
     },
@@ -1030,9 +1030,8 @@ export class ChatSession extends DurableObject<Env> {
    * Asks the chat's agent `question` for `personId`, the chat's person,
    * and waits for its answer and the calls its code made: what its
    * Workspace hands over (workspace.ts `ask`, `askThrough`), with what its
-   * list keeps of the chat (`listed`), as turn `turnId`. `unattended` when
-   * nobody asked for it there and then: it only reads
-   * (`AgentScope.unattended`). Its `asker` hears the answer's text so far,
+   * list keeps of the chat (`listed`), as turn `turnId`. Its `asker`
+   * hears the answer's text so far,
    * at most every `textEveryMs`, and each memory saved for the person.
    * Asked again with the same `turnId`, as its Workspace asks when the
    * way here broke (a restart of this object included), it waits for that
@@ -1047,12 +1046,10 @@ export class ChatSession extends DurableObject<Env> {
     listed: TurnListed,
     question: Question,
     {
-      unattended,
       turnId,
       replyTo,
       ...asker
     }: TurnAsker & {
-      unattended: boolean;
       turnId: string;
       replyTo?: ChannelReply;
     }
@@ -1079,7 +1076,7 @@ export class ChatSession extends DurableObject<Env> {
       return (
         queued ??
         handedOf(
-          await this.#conversation.turn(chat, listed, question, unattended, {
+          await this.#conversation.turn(chat, listed, question, {
             turnId,
             ...asker,
             ...(replyTo === undefined ? {} : { replyTo }),
@@ -1122,7 +1119,7 @@ export class ChatSession extends DurableObject<Env> {
       return undefined;
     }
     // The first ask's record went with a restart: this asker hears it now.
-    const live = taking ?? liveTurnOf(turnId, false, askerOf(asker));
+    const live = taking ?? liveTurnOf(turnId, askerOf(asker));
     this.#conversation.live = live;
     this.#conversation.lastTurn = turnId;
     try {
@@ -1584,7 +1581,7 @@ export class ChatSession extends DurableObject<Env> {
     let underWay = false;
     const turnId = crypto.randomUUID();
     try {
-      await this.#conversation.turn(chat, listed, question, false, {
+      await this.#conversation.turn(chat, listed, question, {
         turnId,
         started: () => {
           underWay = true;

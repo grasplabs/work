@@ -1,10 +1,11 @@
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { guestRole } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { draftWatch, workspace } from "../src/durable-objects.ts";
+import { DraftFollowers } from "../src/draft-followers.ts";
+import { appPreview, workspace } from "../src/durable-objects.ts";
 import { staffAfterGoMs } from "../src/onboarding/gate.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
@@ -353,7 +354,12 @@ describe("an open connection, as an admin changes who its person is", () => {
 
     // The draft is written and the chat's agent starts working: both
     // would be pushed.
-    await draftWatch(env, { kind: "app", id: app }).revised(99);
+    await runInDurableObject(
+      appPreview(env, appIdSchema.parse(app)),
+      (_instance, state) => {
+        new DraftFollowers(state).tell(99);
+      }
+    );
     await runInDurableObject(
       workspace(env, personalWorkspaceId(builder.userId)),
       (instance) => {

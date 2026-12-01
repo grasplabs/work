@@ -49,13 +49,13 @@ import { companyName } from "./team-map.ts";
 //   (admin-command.ts).
 // - Floods (L11): the router limits this endpoint per address; the store
 //   counts calls per link.
-// - The company learning who talked, and when: what someone does on their
-//   link is in the onboarding's own log, which only staff read, never in
-//   the audit log, which the company's admin reads. Their sign-in is in
-//   their company's own sign-in records, as every sign-in is, and the page
-//   says so before they sign in (GRA-1790); Grasp records it nowhere the
-//   company reads, and makes no membership for them while the gate is
-//   closed.
+// - The company reading what someone said, or what they did with it: what
+//   someone does on their link is in the onboarding's own log, which only
+//   staff read, never in the audit log, which the company's admin reads.
+//   Who took part is no secret from the company (Nick, 30 Nov 2026): their
+//   sign-in is in their company's own sign-in records, as every sign-in
+//   is, and the page says so before they sign in (GRA-1790); Grasp makes
+//   no membership for them while the gate is closed.
 //
 // And from the threat model of read-back approval (GRA-329, T1 to T8):
 //
@@ -255,6 +255,15 @@ export const interviewResponse = async (
     }
     case "later": {
       const result = await store.remindLater(secretMark, account, body.at);
+      done(result);
+      return answer(result, requestId, (value) => json(value));
+    }
+    case "feedback": {
+      const result = await store.giveFeedback(
+        secretMark,
+        account,
+        body.feedback
+      );
       done(result);
       return answer(result, requestId, (value) => json(value));
     }

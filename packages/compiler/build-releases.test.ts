@@ -50,6 +50,7 @@ describe("the compiler's build", { timeout: 120_000 }, () => {
         compilerAssets.esbuildWasm,
         compilerAssets.checker,
         compilerAssets.types,
+        compilerAssets.typesIndex,
         compilerAssets.tsrsWasm,
         compilerAssets.tsrsNotice,
       ].toSorted()

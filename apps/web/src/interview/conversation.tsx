@@ -170,7 +170,7 @@ const styles = stylex.create({
       default: "opacity, transform, visibility",
       [media.reducedMotion]: "opacity, visibility",
     },
-    transitionDuration: "520ms",
+    transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   },
   stepsBack: {

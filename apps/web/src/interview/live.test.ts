@@ -12,11 +12,17 @@ import {
 import {
   asksToType,
   joinAgent,
+  noteFunction,
   notThemFunction,
   stopFunction,
   typeFunction,
 } from "./live.ts";
-import type { LiveHandlers, LiveSegment, StartAgent } from "./live.ts";
+import type {
+  AgentOpening,
+  LiveHandlers,
+  LiveSegment,
+  StartAgent,
+} from "./live.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
@@ -25,7 +31,9 @@ import type { LiveHandlers, LiveSegment, StartAgent } from "./live.ts";
 // and what our ear heard that the agent never took up goes again. The
 // agent hanging up after his goodbye ends the interview; a drop does not.
 // Without sound, the conversation is started as text only, what they type
-// goes to him marked as typed, and nothing is muted or hushed.
+// goes to him marked as typed, and nothing is muted or hushed. What the
+// agent writes down with its `note` tool goes to the loop as it sent it,
+// and its answer back to the agent.
 
 type Options = Parameters<StartAgent>[0];
 
@@ -65,11 +73,15 @@ const faked = () => {
   return { started, start };
 };
 
-/** Joins a faked conversation, without sound when `textOnly`: what the page was told, and the conversation's callbacks. */
-const joined = async (textOnly = false) => {
+/**
+ * Joins a faked conversation, without sound when `textOnly`, opened with
+ * `opening`: what the page was told, and the conversation's callbacks.
+ */
+const joined = async (textOnly = false, opening?: AgentOpening) => {
   const segments: LiveSegment[] = [];
   const ends: string[] = [];
   const poses: string[] = [];
+  const notes: unknown[] = [];
   const on: LiveHandlers = {
     segment: (segment) => {
       segments.push(segment);
@@ -79,6 +91,10 @@ const joined = async (textOnly = false) => {
     },
     part: () => {
       // No parts here.
+    },
+    note: (noted) => {
+      notes.push(noted);
+      return "Written down: [f1] step: You check it.";
     },
     ended: () => {
       ends.push("ended");
@@ -108,18 +124,18 @@ const joined = async (textOnly = false) => {
         : { conversationToken: "token" }),
       location: "eu-residency",
       context: "You are talking with Tim.",
-      variables: { company: "Acme" },
       pass: "pass",
     },
     on,
     textOnly,
-    start
+    start,
+    opening
   );
   const { options } = started;
   if (live === null || options === null) {
     throw new Error("not joined");
   }
-  return { live, options, started, segments, ends, poses };
+  return { live, options, started, segments, ends, poses, notes };
 };
 
 /** A line of the conversation, as the SDK tells one. */
@@ -143,6 +159,8 @@ const wayOf = ({ options }: { options: object }) =>
     .map(([key, value]) => `${key}=${String(value)}`)
     .toSorted();
 
+/** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
+const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
 describe("the live interview with the ElevenLabs agent", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -152,13 +170,34 @@ describe("the live interview with the ElevenLabs agent", () => {
     vi.useRealTimers();
   });
 
-  it("sends no overrides, and tells the agent who it talks with, once, as it starts", async () => {
-    const { options, started } = await joined();
+  it("sends no overrides, only his first line as the one dynamic variable, and tells the agent who it talks with and where it stands, once, as it starts", async () => {
+    const { options, started } = await joined(false, {
+      line: "Hoi Tim. Wat doe je hier?",
+      note: "Minutes of the interview that ran before this conversation: 0.",
+    });
     expect(options.overrides).toBeUndefined();
-    // What core knows of who they are fills the agent's own placeholders.
-    expect(options.dynamicVariables).toStrictEqual({ company: "Acme" });
+    // The page fills in his first line alone, in the language on screen; what is known of them is context.
+    expect(options.dynamicVariables).toStrictEqual({
+      opening: "Hoi Tim. Wat doe je hier?",
+    });
     expect(options.stripAudioTags).toBeTruthy();
-    expect(started.updates).toStrictEqual(["You are talking with Tim."]);
+    expect(started.updates).toStrictEqual([
+      "You are talking with Tim.\n\nMinutes of the interview that ran before this conversation: 0.",
+    ]);
+  });
+
+  it("hands what the agent writes down to the loop as it sent it, answers the agent what the loop kept, and takes none once it is closed", async () => {
+    const { live, options, notes } = await joined();
+    const note = options.clientTools?.[noteFunction];
+    const noted = { facts: [{ tag: "step" }], changes: "not a list" };
+    const answered = await note?.(noted);
+    await live.close();
+    const late = await note?.({ facts: [] });
+    expect({ answered, late, notes }).toStrictEqual({
+      answered: "Written down: [f1] step: You check it.",
+      late: "ok",
+      notes: [noted],
+    });
   });
 
   it("never shows our own ear's words: only the agent's, which are the ones kept", async () => {
@@ -272,10 +311,39 @@ describe("the live interview with the ElevenLabs agent", () => {
     }).toStrictEqual({ typing: [], spoken: ["muted", "volume"] });
   });
 
-  it("ends the interview when he hangs up after his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
+  it("agrees nothing for them when he hangs up on a summary they haven't answered: neither his first, nor one he said again after they put something right", async () => {
+    // He went to his summary and hung up before they answered it: nothing agreed, paused.
+    const unanswered = await joined();
+    unanswered.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    unanswered.options.onMessage?.(lineOf("user", "I lead finance."));
+    await unanswered.options.clientTools?.[partFunction]?.({
+      part: "readback",
+    });
+    unanswered.options.onMessage?.(lineOf("agent", summaryLine));
+    unanswered.options.onDisconnect?.({ reason: "agent" });
+    // They put something right, he said the summary again, and hung up before their answer: paused.
+    const corrected = await joined();
+    corrected.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    corrected.options.onMessage?.(lineOf("user", "I lead finance."));
+    await corrected.options.clientTools?.[partFunction]?.({ part: "readback" });
+    corrected.options.onMessage?.(lineOf("agent", summaryLine));
+    corrected.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
+    corrected.options.onMessage?.(
+      lineOf("agent", "Got it, monthly. Is that right now?")
+    );
+    corrected.options.onDisconnect?.({ reason: "agent" });
+    expect({
+      unanswered: unanswered.ends,
+      corrected: corrected.ends,
+    }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
+  });
+
+  it("ends the interview when he hangs up after they answered his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
     const first = await joined();
     first.options.onMessage?.(lineOf("agent", "Hi Tim."));
     await first.options.clientTools?.[partFunction]?.({ part: "readback" });
+    first.options.onMessage?.(lineOf("agent", summaryLine));
+    first.options.onMessage?.(lineOf("user", "Yes, that's right."));
     first.options.onDisconnect?.({ reason: "agent" });
     expect(first.ends).toStrictEqual(["finished"]);
     // Hung up with no summary (a timeout of the agent's): paused, nothing agreed to.

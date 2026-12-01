@@ -13,8 +13,8 @@ import { appKind, draftDefinition } from "../src/apps.ts";
 import { readCache, writeCache } from "../src/build-cache.ts";
 import { callDraftOn, draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
+import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
-import type { DraftState } from "../src/drafts.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";
@@ -77,7 +77,7 @@ const restart = async (app: Fixture["app"]): Promise<void> => {
 
 /**
  * App `app`'s draft as its preview shows it, sealed nowhere: the seal its
- * last change started (drafts.ts `draftRevised`) waited for, then taken
+ * last change started (`AppPreview`'s `#revised`) waited for, then taken
  * out of R2, and the preview object restarted, as when a seal was never
  * made or was swept. This isolate never sealed it as a caller.
  */

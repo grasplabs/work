@@ -2150,10 +2150,6 @@ msgstr "Een team waarmee hij niet meer gedeeld is"
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "Een team op de personeelslijst heeft deze naam. Het verschijnt hier zodra de personeelslijst is bevestigd."
 
-#: src/settings/interview-teams.tsx
-msgid "A team shows its numbers once {leastAsked} people in it were asked and {leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said."
-msgstr "Een team toont zijn cijfers zodra er {leastAsked} mensen zijn gevraagd en {leastTalked} hebben gepraat, zodat niemand herkenbaar is. Niemand ziet hier wie heeft gepraat of wat iemand heeft gezegd."
-
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "Een vinkje: ja of nee"
@@ -3092,8 +3088,8 @@ msgid "And with this one, you mute your microphone for a moment, whenever you ne
 msgstr "En met deze zet je je microfoon even op stil, wanneer je dat nodig hebt."
 
 #: src/onboarding/people-add.tsx
-msgid "anna@company.com, tom@company.com"
-msgstr "anna@bedrijf.nl, tom@bedrijf.nl"
+msgid "anna@example.com, tom@example.com"
+msgstr "anna@example.com, tom@example.com"
 
 #: src/onboarding/company-step.tsx
 msgid "Another {signIn} account"
@@ -7632,14 +7628,6 @@ msgstr "Opgehaald uit een verbinding"
 msgid "Fetched from a connection, version {version}"
 msgstr "Opgehaald uit een verbinding, versie {version}"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Fewer than {least} of {of}"
-msgstr "Minder dan {least} van {of}"
-
-#: src/settings/interview-teams.tsx
-msgid "Fewer than {leastAsked} people in this team are counted so far, so no reminder goes to it yet."
-msgstr "Er zijn in dit team nog minder dan {leastAsked} mensen geteld, dus er gaat nog geen herinnering naartoe."
-
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Minste tekens"
@@ -7833,8 +7821,16 @@ msgid "First what your team handles overall, then who takes care of what. {name}
 msgstr "Eerst wat je team in grote lijnen doet, daarna wie wat oppakt. {name}, wat doet je team, in een paar woorden?"
 
 #: src/interview/words.ts
+msgid "First what your team handles overall, then who takes care of what. In a few words, what does your team do?"
+msgstr "Eerst wat je team in grote lijnen doet, daarna wie wat oppakt. Wat doet je team, in een paar woorden?"
+
+#: src/interview/words.ts
 msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
 msgstr "Eerst je werk in grote lijnen, daarna zoomen we in op één onderdeel. {name}, wat doe je hier, in een paar zinnen?"
+
+#: src/interview/words.ts
+msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
+msgstr "Eerst je werk in grote lijnen, daarna zoomen we in op één onderdeel. Wat doe je hier, in een paar zinnen?"
 
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
@@ -12005,12 +12001,21 @@ msgid "Nobody has an agent of their own yet."
 msgstr "Nog niemand heeft een eigen agent."
 
 #: src/onboarding/campaign/campaign-words.ts
+#: src/settings/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Er is nog niemand gevraagd."
+
+#: src/settings/interviews.tsx
+msgid "Nobody has talked yet."
+msgstr "Er heeft nog niemand gesproken."
 
 #: src/workflows/start-run.tsx
 msgid "Nobody has that name."
 msgstr "Niemand heeft die naam."
+
+#: src/settings/interview-teams.tsx
+msgid "Nobody here sees what anyone said."
+msgstr "Niemand ziet hier wat iemand heeft gezegd."
 
 #: src/apps/app-settings.tsx
 msgid "Nobody in particular"
@@ -19259,14 +19264,6 @@ msgstr "Morgen {time}"
 msgid "Tomorrow morning"
 msgstr "Morgenochtend"
 
-#: src/settings/interviews.tsx
-msgid "Too few have talked to show the days yet."
-msgstr "Er hebben nog te weinig mensen gepraat om de dagen te tonen."
-
-#: src/settings/interview-teams.tsx
-msgid "Too few to show"
-msgstr "Te weinig om te tonen"
-
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
 msgstr "Te groot om te lezen"
@@ -20828,10 +20825,6 @@ msgstr "Wat je hebt gekozen"
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Wat je elke keer krijgt"
-
-#: src/interview/words.ts
-msgid "What you said could not be written down yet. It is kept. Try again in a moment."
-msgstr "Wat je hebt gezegd kon nog niet worden opgeschreven. Het is bewaard. Probeer het zo opnieuw."
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

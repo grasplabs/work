@@ -53,9 +53,7 @@ import { LoadingLines, SettingsGroup } from "./section.tsx";
 // to do with each (interview-links.tsx); then, quieter, the talks per day
 // and the plan's facts. Everything here is what core already tells the
 // admin (`onboarding.campaign`, `links` and `view`): numbers per team by
-// core's own rules (a team's numbers once `minTeamShown` were asked, how
-// many talked once `minTalkedShown` did), never who talked or what anyone
-// said. A person is named only where core names them: a team's lead, a
+// core's own rules, never what anyone said. A person is named only where core names them: a team's lead, a
 // link that is out, a mail that failed. The campaign page
 // (`/setup?step=listening`) draws the same campaign as a week; this is
 // the place to read it and act on it.
@@ -348,15 +346,13 @@ const NeedsYou = ({
 const daysChartHeight = 160;
 
 /**
- * The interviews finished on each day of the plan, in the teams whose
- * numbers show together: core's `byDay`, summed. A day from today on
- * counts nothing yet.
+ * The interviews finished on each day of the plan, in the teams that take
+ * part together: core's `byDay`, summed. A day from today on counts
+ * nothing yet.
  */
 const PerDay = ({ campaign }: { campaign: Campaign }) => {
   const { t } = useLingui();
-  const shown = campaign.teams.flatMap((team) =>
-    team.byDay === null ? [] : [team.byDay]
-  );
+  const shown = campaign.teams.map(({ byDay }) => byDay);
   const first = Date.parse(`${campaign.start}T00:00:00Z`);
   const dayMs = 86_400_000;
   const rows = Array.from({ length: campaign.days }, (_, day) => ({
@@ -366,7 +362,7 @@ const PerDay = ({ campaign }: { campaign: Campaign }) => {
   const total = rows.reduce((sum, row) => sum + row.talks, 0);
   return total === 0 ? (
     <Text color="muted" size="sm">
-      {t`Too few have talked to show the days yet.`}
+      {t`Nobody has talked yet.`}
     </Text>
   ) : (
     <ChartContainer

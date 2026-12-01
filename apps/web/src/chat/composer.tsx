@@ -50,6 +50,8 @@ import type { ReactNode } from "react";
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useMemberAdmin } from "../use-member-admin.ts";
+import { DictationHeard } from "../voice/dictation-heard.tsx";
+import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
@@ -792,6 +794,8 @@ export const Composer = ({
     <PromptInput
       accent={look.accent}
       compact={compact}
+      heard={DictationHeard}
+      voiceField={loadVoiceHill}
       disabled={noProvider}
       edge={look.edge}
       maxLength={maxQuestionLength}

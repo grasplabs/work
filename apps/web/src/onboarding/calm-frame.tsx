@@ -10,7 +10,13 @@ import {
   VolumeOffIcon,
 } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -163,9 +169,9 @@ const styles = stylex.create({
     display: "block",
     height: "100%",
     backgroundColor: colors.mintDeep,
-    transitionProperty: "width",
-    transitionDuration: "600ms",
-    transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    transitionProperty: { default: "width", [media.reducedMotion]: "none" },
+    transitionDuration: duration.open,
+    transitionTimingFunction: duration.ease,
   },
   trackWidth: (share: string) => ({ width: share }),
   slot: {

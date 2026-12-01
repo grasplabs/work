@@ -2150,10 +2150,6 @@ msgstr "Un equipo con el que ya no se comparte"
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "Un equipo de la lista de personal tiene este nombre. Aparece aquí en cuanto se confirme la lista de personal."
 
-#: src/settings/interview-teams.tsx
-msgid "A team shows its numbers once {leastAsked} people in it were asked and {leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said."
-msgstr "Un equipo muestra sus cifras cuando se ha invitado a {leastAsked} personas y {leastTalked} han hablado, para que no se pueda identificar a nadie. Aquí nadie ve quién habló ni qué dijo cada uno."
-
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "Una casilla: sí o no"
@@ -3092,8 +3088,8 @@ msgid "And with this one, you mute your microphone for a moment, whenever you ne
 msgstr "Y con este silencias tu micrófono un momento, siempre que lo necesites."
 
 #: src/onboarding/people-add.tsx
-msgid "anna@company.com, tom@company.com"
-msgstr "ana@empresa.es, tomas@empresa.es"
+msgid "anna@example.com, tom@example.com"
+msgstr "ana@example.com, tomas@example.com"
 
 #: src/onboarding/company-step.tsx
 msgid "Another {signIn} account"
@@ -7632,14 +7628,6 @@ msgstr "Obtenido de una conexión"
 msgid "Fetched from a connection, version {version}"
 msgstr "Obtenido de una conexión, versión {version}"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Fewer than {least} of {of}"
-msgstr "Menos de {least} de {of}"
-
-#: src/settings/interview-teams.tsx
-msgid "Fewer than {leastAsked} people in this team are counted so far, so no reminder goes to it yet."
-msgstr "En este equipo se han contado hasta ahora menos de {leastAsked} personas, así que todavía no se le envía ningún recordatorio."
-
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Mínimo de caracteres"
@@ -7833,8 +7821,16 @@ msgid "First what your team handles overall, then who takes care of what. {name}
 msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. {name}, en pocas palabras, ¿qué hace tu equipo?"
 
 #: src/interview/words.ts
+msgid "First what your team handles overall, then who takes care of what. In a few words, what does your team do?"
+msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. En pocas palabras, ¿qué hace tu equipo?"
+
+#: src/interview/words.ts
 msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
 msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. {name}, en una o dos frases, ¿a qué te dedicas aquí?"
+
+#: src/interview/words.ts
+msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
+msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. En una o dos frases, ¿a qué te dedicas aquí?"
 
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
@@ -12005,12 +12001,21 @@ msgid "Nobody has an agent of their own yet."
 msgstr "Nadie tiene todavía un agente propio."
 
 #: src/onboarding/campaign/campaign-words.ts
+#: src/settings/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Todavía no se ha preguntado a nadie."
+
+#: src/settings/interviews.tsx
+msgid "Nobody has talked yet."
+msgstr "Todavía no ha hablado nadie."
 
 #: src/workflows/start-run.tsx
 msgid "Nobody has that name."
 msgstr "Nadie tiene ese nombre."
+
+#: src/settings/interview-teams.tsx
+msgid "Nobody here sees what anyone said."
+msgstr "Aquí nadie ve lo que ha dicho alguien."
 
 #: src/apps/app-settings.tsx
 msgid "Nobody in particular"
@@ -19259,14 +19264,6 @@ msgstr "Mañana {time}"
 msgid "Tomorrow morning"
 msgstr "Mañana por la mañana"
 
-#: src/settings/interviews.tsx
-msgid "Too few have talked to show the days yet."
-msgstr "Aún han hablado muy pocos para mostrar los días."
-
-#: src/settings/interview-teams.tsx
-msgid "Too few to show"
-msgstr "Muy pocos para mostrar"
-
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
 msgstr "Demasiado grande para leerlo"
@@ -20828,10 +20825,6 @@ msgstr "Lo que elegiste"
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Lo que recibes cada vez"
-
-#: src/interview/words.ts
-msgid "What you said could not be written down yet. It is kept. Try again in a moment."
-msgstr "Lo que has dicho aún no se ha podido anotar. Está guardado. Vuelve a intentarlo en un momento."
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

@@ -42,7 +42,7 @@ import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -692,11 +692,9 @@ const useSortedTools = (
     listed.state !== "ready" &&
     id === "calendly";
   const tools = listed?.state === "ready" ? listed.data : undefined;
-  const sorted = useMemo(() => {
-    const shown: readonly CatalogTool[] | undefined =
-      tools ?? (sample ? calendlyTools : undefined);
-    return shown === undefined ? undefined : sortTools(shown, id);
-  }, [tools, sample, id]);
+  const shown: readonly CatalogTool[] | undefined =
+    tools ?? (sample ? calendlyTools : undefined);
+  const sorted = shown === undefined ? undefined : sortTools(shown, id);
   const failure =
     listed === undefined || listed.state === "ready" || sample
       ? undefined

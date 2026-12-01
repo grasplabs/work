@@ -59,6 +59,7 @@ const session: OpenSession = {
   closed: false,
   readOnly: false,
   progress: finished,
+  feedback: null,
   version: 1,
   withdrawn: false,
   removing: false,

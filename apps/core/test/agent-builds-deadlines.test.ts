@@ -4,8 +4,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
-import { emptyDraft, readDraft, saveDraft } from "../src/drafts.ts";
+import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import { discardInObject } from "../src/object-drafts.ts";
 import {
   endedRefusals,
   idp,
@@ -34,14 +34,6 @@ import { fakeProvider } from "./model-provider.ts";
 
 mockIdpWith(idp);
 
-/** A draft over version 1 at `revision`, as a write read it. */
-const over = (revision: number) => ({
-  base: 1,
-  changes: {},
-  definition: null,
-  revision,
-});
-
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("lands no draft write whose run ran out of time while it was under way, with no grant to revoke", async () => {
     const { chat, existing } = await setUp([]);
@@ -66,10 +58,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       },
       { timeout: 15_000, interval: 100 }
     );
-    await expect(
-      readDraft(env, { kind: "app", id: existing })
-    ).resolves.toStrictEqual({
-      base: null,
+    await expect(draftOf(env, existing)).resolves.toStrictEqual({
+      base: 1,
       changes: {},
       definition: null,
       revision: 0,
@@ -142,10 +132,8 @@ export const Route = createFileRoute("/late")({ component: Page });
       },
       { timeout: 15_000, interval: 100 }
     );
-    await expect(
-      readDraft(env, { kind: "app", id: existing })
-    ).resolves.toStrictEqual({
-      base: null,
+    await expect(draftOf(env, existing)).resolves.toStrictEqual({
+      base: 1,
       changes: {},
       definition: null,
       revision: 0,
@@ -166,21 +154,9 @@ export const Route = createFileRoute("/late")({ component: Page });
     };
     const written = async (
       revision: number,
-      changes: Record<string, string>,
-      unchanged: string[] = []
+      changes: Record<string, string | null>
     ) =>
-      await saveDraft(
-        env,
-        appKind,
-
-        existing,
-        {
-          ...(await readDraft(env, { kind: "app", id: existing })),
-          ...over(revision),
-        },
-        { changes, unchanged },
-        writer
-      )
+      await saveDraft(env, existing, revision, { changes }, writer)
         .then(() => "written")
         .catch((error: unknown) => draftErrors.codeOf(error));
 
@@ -189,13 +165,9 @@ export const Route = createFileRoute("/late")({ component: Page });
       // Another write read revision 0 too, and lost.
       await written(0, { "a.md": "b" }),
       // Its only change written back as the base has it: none left.
-      await written(1, {}, ["a.md"]),
+      await written(1, { "a.md": null }),
       // A write that read the draft before a discard lands on nothing.
-      await emptyDraft(env, appKind, existing, {
-        revision: 2,
-        base: 1,
-        ...writer,
-      })
+      await discardInObject(await appDraftedAt(env, existing), writer.by, 2)
         .then(() => "discarded")
         .catch((error: unknown) => draftErrors.codeOf(error)),
       await written(2, { "b.md": "b" }),
@@ -204,7 +176,7 @@ export const Route = createFileRoute("/late")({ component: Page });
 
     expect({
       outcomes,
-      draft: await readDraft(env, { kind: "app", id: existing }),
+      draft: await draftOf(env, existing),
     }).toStrictEqual({
       outcomes: [
         "written",

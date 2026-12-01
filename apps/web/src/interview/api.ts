@@ -11,9 +11,7 @@ import {
 } from "@grasp-os/shared/interview-hear";
 import type { HearFields } from "@grasp-os/shared/interview-hear";
 import {
-  factTags,
   interviewApiPath,
-  interviewPhases,
   interviewProgressSchema,
   participationNotice,
 } from "@grasp-os/shared/interview-links";
@@ -24,7 +22,6 @@ import type {
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import type {
   InterviewVoiceRequest,
-  VoiceAnswered,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 import { interviewKindSchema } from "@grasp-os/shared/onboarding";
@@ -60,6 +57,7 @@ const sessionSchema = z.object({
   closed: z.boolean(),
   readOnly: z.boolean(),
   progress: interviewProgressSchema.nullable(),
+  feedback: z.string().nullable(),
   version: z.int().min(0),
   withdrawn: z.boolean(),
   removing: z.boolean(),
@@ -205,8 +203,11 @@ const inLanguage = (code: string | null, message: string): string => {
   );
 };
 
-/** Why a live conversation's request went wrong, as core says it without a code (core's onboarding/voice.ts). */
-const voiceFailureSchema = z.object({ error: z.string().min(1) });
+/** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
+const voiceFailureSchema = z.object({
+  error: z.string().min(1),
+  code: z.string().min(1).optional(),
+});
 
 /** A refusal as core sent it, with its reference. */
 const refusalOf = async (response: Response): Promise<Refused> => {
@@ -227,7 +228,9 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   return {
     refused: true,
     status: response.status,
-    code: parsed.success ? parsed.data.code : null,
+    code: parsed.success
+      ? parsed.data.code
+      : ((voice.success ? voice.data.code : undefined) ?? null),
     message: withReference(
       said,
       requestIdOf(payload) ?? response.headers.get(requestIdHeader) ?? undefined
@@ -347,6 +350,20 @@ export const remindLater = async (
     laterSchema
   );
 
+/** What core keeps of what they wrote with their rating. */
+const feedbackSchema = z.object({ feedback: z.string().nullable() });
+
+/** What they write with their rating, kept beside their interview; empty takes it away. */
+export const giveFeedback = async (
+  secret: string,
+  feedback: string
+): Promise<z.output<typeof feedbackSchema> | Refused> =>
+  await posted(
+    interviewApiPath,
+    { action: "feedback", secret, feedback } satisfies InterviewRequest,
+    feedbackSchema
+  );
+
 /** They withdraw: nothing of their interview is used from now on. */
 export const withdrawInterview = async (
   secret: string
@@ -452,8 +469,6 @@ export const hearRecording = async ({
 const voiceJoiningShape = {
   location: z.enum(["eu-residency", "us"]),
   context: z.string(),
-  // An older core sends none: the agent's placeholders stand.
-  variables: z.record(z.string(), z.string()).default({}),
   pass: z.string().min(1),
 };
 const voiceJoinSchema = z.union([
@@ -467,30 +482,6 @@ const voiceJoinSchema = z.union([
   }),
 ]) satisfies z.ZodType<VoiceSessionJoin>;
 
-const voiceAnsweredSchema = z.object({
-  noted: z.int().min(0),
-  turn: z
-    .object({
-      facts: z.array(
-        z.object({
-          tag: z.enum(factTags),
-          text: z.string(),
-          record: z.string(),
-          quote: z.string(),
-        })
-      ),
-      changes: z.array(
-        z.object({
-          id: z.string(),
-          text: z.string().nullable(),
-          record: z.string().nullable(),
-        })
-      ),
-      phase: z.enum(interviewPhases),
-    })
-    .nullable(),
-}) satisfies z.ZodType<VoiceAnswered>;
-
 /**
  * Opens the interview's live conversation, through core
  * (`/api/interview/voice`): what the page starts it with (a conversation
@@ -500,12 +491,6 @@ export const openVoice = async (
   request: Extract<InterviewVoiceRequest, { action: "open" }>
 ): Promise<VoiceSessionJoin | Refused> =>
   await posted(interviewVoicePath, request, voiceJoinSchema);
-
-/** Has core write down what was said in the conversation since `noted` of their answers, or what they put right in the read-back. */
-export const answerVoice = async (
-  request: Extract<InterviewVoiceRequest, { action: "answer" }>
-): Promise<VoiceAnswered | Refused> =>
-  await posted(interviewVoicePath, request, voiceAnsweredSchema);
 
 /** Tells core the page left the conversation: also as the page is left, so it outlives the page. */
 export const closeVoice = async (

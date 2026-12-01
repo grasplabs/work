@@ -1,4 +1,3 @@
-import { MIN_GROUP } from "./interviews.ts";
 import type {
   OrgTeam,
   OrgView,
@@ -56,8 +55,6 @@ export interface ChartTeam {
   known: number;
   /** People asked about no piece of work, once the team's work is named. */
   unasked: PersonView[];
-  /** Fewer people than the company is ever shown numbers for: its own admin never sees this team apart. */
-  small: boolean;
   /** Work it hands on, and work it gets from other teams. */
   to: Handoff[];
   from: Handoff[];
@@ -187,7 +184,6 @@ export const organizationOf = (view: OrgView): Organization => {
       works,
       known: works.filter((work) => work.known).length,
       unasked,
-      small: team.people.length > 0 && team.people.length < MIN_GROUP,
       to: handoffs.filter((each) => each.from === team.team.id),
       from: handoffs.filter((each) => each.to === team.team.id),
       tools,

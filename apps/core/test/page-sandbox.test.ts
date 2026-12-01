@@ -175,6 +175,8 @@ const loaderCode = (
       modules[name] = { json };
     } else if (type === "wasm") {
       modules[name] = { wasm: new Uint8Array(bytes).buffer };
+    } else if (type === "data") {
+      modules[name] = { data: new Uint8Array(bytes).buffer };
     } else {
       modules[name] = text;
     }

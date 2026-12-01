@@ -117,9 +117,6 @@ export const PERSON_STATES = [
 ] as const;
 export type PersonState = (typeof PERSON_STATES)[number];
 
-/** The company sees numbers only for groups of at least this many people. */
-export const MIN_GROUP = 5;
-
 /** A step is known once this many people who do the work described it. */
 export const EVIDENCE_PEOPLE = 3;
 /** A workflow is checked for being complete from this many approved interviews. */

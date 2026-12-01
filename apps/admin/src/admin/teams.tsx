@@ -2,7 +2,7 @@
  * The company's teams as Grasp knows them, ported from the prototype
  * (grasplabs/prototype `components/admin/org-organization.tsx`,
  * `org-team.tsx` and `organization-parts.ts`) and shown where the
- * interviews are (the Teams tab of Interviews), composed as Grasp Work
+ * interviews are (the Teams tab of Interviews), composed as the product
  * lists things: every team a row of a table (a card on a phone) with who
  * leads it, where it stands, what needs a look and who talked; a row
  * opens the team, with everyone in it, the work it does and where that
@@ -20,7 +20,6 @@ import type {
   Organization,
   TeamFlag,
 } from "@grasp-os/shared/admin/admin-organization";
-import { MIN_GROUP } from "@grasp-os/shared/admin/interviews";
 import { dateOn } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -681,11 +680,7 @@ const TeamPeople = ({
   return (
     <Part aria-labelledby="team-people">
       <SectionHeader
-        description={
-          team.small
-            ? `Fewer than ${MIN_GROUP}: the company never sees this team’s numbers apart.`
-            : "By name, for Grasp only."
-        }
+        description="By name, for Grasp only."
         id="team-people"
         title="People"
         variant="group"

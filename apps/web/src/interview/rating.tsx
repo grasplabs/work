@@ -82,7 +82,7 @@ const styles = stylex.create({
       default: "grid-template-rows, margin-block-start, opacity, transform",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "480ms",
+    transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   },
   folded: {
@@ -145,7 +145,7 @@ const styles = stylex.create({
   chosen: {
     transform: "scale(1.15)",
     animationName: { default: pop, [media.reducedMotion]: "none" },
-    animationDuration: "420ms",
+    animationDuration: duration.open,
     animationTimingFunction: springy,
   },
   drawing: { display: "block", width: "100%", height: "100%" },
@@ -164,7 +164,7 @@ const styles = stylex.create({
   glinting: {
     opacity: 0,
     animationName: { default: glint, [media.reducedMotion]: "none" },
-    animationDuration: "360ms",
+    animationDuration: duration.mark,
     animationTimingFunction: "ease-out",
     animationFillMode: "both",
   },
@@ -243,24 +243,24 @@ const stopStyles = [
   stops.s6,
 ] as const;
 
-/** When each pass of the dither comes in: a light in 240ms, the glint in 600ms. */
+/** When each pass of the dither comes in: a light in 265ms, the glint in 290ms, inside 300ms. */
 const passAt = stylex.create({
   0: { transitionDelay: "0ms", animationDelay: "0ms" },
-  1: { transitionDelay: "15ms", animationDelay: "40ms" },
-  2: { transitionDelay: "30ms", animationDelay: "80ms" },
-  3: { transitionDelay: "45ms", animationDelay: "120ms" },
-  4: { transitionDelay: "60ms", animationDelay: "160ms" },
-  5: { transitionDelay: "75ms", animationDelay: "200ms" },
-  6: { transitionDelay: "90ms", animationDelay: "240ms" },
-  7: { transitionDelay: "105ms", animationDelay: "280ms" },
-  8: { transitionDelay: "120ms", animationDelay: "320ms" },
-  9: { transitionDelay: "135ms", animationDelay: "360ms" },
-  10: { transitionDelay: "150ms", animationDelay: "400ms" },
-  11: { transitionDelay: "165ms", animationDelay: "440ms" },
-  12: { transitionDelay: "180ms", animationDelay: "480ms" },
-  13: { transitionDelay: "195ms", animationDelay: "520ms" },
-  14: { transitionDelay: "210ms", animationDelay: "560ms" },
-  15: { transitionDelay: "225ms", animationDelay: "600ms" },
+  1: { transitionDelay: "15ms", animationDelay: "6ms" },
+  2: { transitionDelay: "30ms", animationDelay: "12ms" },
+  3: { transitionDelay: "45ms", animationDelay: "18ms" },
+  4: { transitionDelay: "60ms", animationDelay: "24ms" },
+  5: { transitionDelay: "75ms", animationDelay: "30ms" },
+  6: { transitionDelay: "90ms", animationDelay: "36ms" },
+  7: { transitionDelay: "105ms", animationDelay: "42ms" },
+  8: { transitionDelay: "120ms", animationDelay: "48ms" },
+  9: { transitionDelay: "135ms", animationDelay: "54ms" },
+  10: { transitionDelay: "150ms", animationDelay: "60ms" },
+  11: { transitionDelay: "165ms", animationDelay: "66ms" },
+  12: { transitionDelay: "180ms", animationDelay: "72ms" },
+  13: { transitionDelay: "195ms", animationDelay: "78ms" },
+  14: { transitionDelay: "210ms", animationDelay: "84ms" },
+  15: { transitionDelay: "225ms", animationDelay: "90ms" },
 });
 /** The same, in the dither's order: integer keys keep it. */
 const passDelays = Object.values(passAt);
@@ -400,7 +400,8 @@ export const Rating = ({
   value: number | undefined;
   feedback: string | undefined;
   onRate: (rating: number) => void;
-  onFeedback: (feedback: string) => void;
+  /** Sends their words: whether they were kept (when not, the card stays open with them). */
+  onFeedback: (feedback: string) => Promise<boolean>;
   /** The face under the pointer or the keyboard's focus, or none: for what answers it before a press (his orb). */
   onLean?: (rating: number | null) => void;
 }) => {
@@ -432,8 +433,10 @@ export const Rating = ({
     feedback === undefined ? "asking" : "gone"
   );
   const leaving = stage === "leaving";
-  const send = (): void => {
-    onFeedback(draft);
+  const send = async (): Promise<void> => {
+    if (!(await onFeedback(draft))) {
+      return;
+    }
     setWriting(false);
     if (draft.trim() !== "") {
       setStage("thanked");
@@ -563,7 +566,7 @@ export const Rating = ({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                send();
+                void send();
               }}
               {...stylex.props(styles.card)}
             >

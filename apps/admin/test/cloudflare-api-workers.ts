@@ -816,8 +816,8 @@ export const dispatchRoutes: Route[] = [
       }
       const script = scripts.get(params.script ?? "");
       // A script the namespace hasn't got isn't a 404: Cloudflare answers
-      // the namespace's own details with a null script, as Grasp Work
-      // showed (GRA-430, 28 Oct).
+      // the namespace's own details with a null script, as Grasp's
+      // Cloudflare account showed (GRA-430, 28 Oct).
       if (script === undefined) {
         return envelope({ dispatch_namespace: params.namespace, script: null });
       }

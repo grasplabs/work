@@ -1,4 +1,4 @@
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
@@ -33,27 +33,27 @@ const sparks: readonly {
   sparkle: boolean;
   delay: number;
 }[] = [
-  { angle: 0, far: true, big: true, color: lime, sparkle: true, delay: 60 },
-  { angle: 30, far: false, big: false, color: sea, sparkle: false, delay: 90 },
-  { angle: 60, far: true, big: false, color: amber, sparkle: false, delay: 70 },
-  { angle: 90, far: false, big: true, color: mint, sparkle: true, delay: 100 },
-  { angle: 120, far: true, big: false, color: lime, sparkle: false, delay: 60 },
+  { angle: 0, far: true, big: true, color: lime, sparkle: true, delay: 0 },
+  { angle: 30, far: false, big: false, color: sea, sparkle: false, delay: 30 },
+  { angle: 60, far: true, big: false, color: amber, sparkle: false, delay: 10 },
+  { angle: 90, far: false, big: true, color: mint, sparkle: true, delay: 40 },
+  { angle: 120, far: true, big: false, color: lime, sparkle: false, delay: 0 },
   {
     angle: 150,
     far: false,
     big: false,
     color: amber,
     sparkle: true,
-    delay: 110,
+    delay: 50,
   },
-  { angle: 180, far: true, big: true, color: sea, sparkle: false, delay: 80 },
+  { angle: 180, far: true, big: true, color: sea, sparkle: false, delay: 20 },
   {
     angle: 210,
     far: false,
     big: false,
     color: mint,
     sparkle: false,
-    delay: 60,
+    delay: 0,
   },
   {
     angle: 240,
@@ -61,17 +61,17 @@ const sparks: readonly {
     big: false,
     color: amber,
     sparkle: true,
-    delay: 100,
+    delay: 40,
   },
-  { angle: 270, far: false, big: true, color: lime, sparkle: false, delay: 70 },
-  { angle: 300, far: true, big: false, color: mint, sparkle: true, delay: 90 },
+  { angle: 270, far: false, big: true, color: lime, sparkle: false, delay: 10 },
+  { angle: 300, far: true, big: false, color: mint, sparkle: true, delay: 30 },
   {
     angle: 330,
     far: false,
     big: false,
     color: sea,
     sparkle: false,
-    delay: 110,
+    delay: 50,
   },
 ];
 
@@ -156,12 +156,12 @@ const styles = stylex.create({
   },
   leaping: {
     animationName: { default: leap, [REDUCED]: "none" },
-    animationDuration: "720ms",
+    animationDuration: duration.open,
     animationTimingFunction: "ease-out",
   },
   settling: {
     animationName: { default: settle, [REDUCED]: "none" },
-    animationDuration: "260ms",
+    animationDuration: duration.ui,
     animationTimingFunction: "ease-out",
   },
   svg: { width: "100%", height: "100%", overflow: "visible" },
@@ -174,13 +174,13 @@ const styles = stylex.create({
   filled: { transform: "scale(1)", opacity: 1 },
   filling: {
     animationName: { default: fillIn, [REDUCED]: "none" },
-    animationDuration: "720ms",
+    animationDuration: duration.open,
     animationTimingFunction: springy,
     animationFillMode: "both",
   },
   draining: {
     animationName: { default: fillOut, [REDUCED]: "none" },
-    animationDuration: "220ms",
+    animationDuration: duration.close,
     animationTimingFunction: "ease-in",
     animationFillMode: "both",
   },
@@ -188,7 +188,7 @@ const styles = stylex.create({
     stroke: "currentColor",
     strokeWidth: iconVars.stroke,
     transitionProperty: "stroke",
-    transitionDuration: "200ms",
+    transitionDuration: duration.mark,
   },
   lineOn: { stroke: colors.pine },
   stopAmber: { stopColor: amber },
@@ -210,10 +210,10 @@ const styles = stylex.create({
     backgroundImage: `radial-gradient(closest-side, ${lime}, color-mix(in oklch, ${mint} 60%, transparent) 55%, transparent)`,
     opacity: 0,
     animationName: glowOut,
-    animationDuration: "620ms",
+    animationDuration: duration.ui,
     animationTimingFunction: "ease-out",
     animationFillMode: "both",
-    animationDelay: "120ms",
+    animationDelay: "40ms",
   },
   ring: {
     position: "absolute",
@@ -223,10 +223,10 @@ const styles = stylex.create({
     borderColor: mint,
     opacity: 0,
     animationName: ringOut,
-    animationDuration: "560ms",
+    animationDuration: duration.mark,
     animationTimingFunction: flung,
     animationFillMode: "both",
-    animationDelay: "200ms",
+    animationDelay: "80ms",
   },
   // One spark's line out from the heart of the star, turned to its angle.
   ray: (angle: number) => ({
@@ -241,10 +241,10 @@ const styles = stylex.create({
     position: "absolute",
     color,
     opacity: 0,
-    animationDuration: "680ms",
+    animationDuration: duration.mark,
     animationTimingFunction: flung,
     animationFillMode: "both",
-    animationDelay: `${120 + delay}ms`,
+    animationDelay: `${40 + delay}ms`,
   }),
   near: { animationName: flyNear },
   far: { animationName: flyFar },

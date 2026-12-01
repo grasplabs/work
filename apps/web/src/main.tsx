@@ -9,7 +9,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { bootOf } from "./boot-path.ts";
-import { reportError } from "./error-reports.ts";
+import { reportError, reportUncaughtErrors } from "./error-reports.ts";
 import { startI18n } from "./i18n.ts";
 import { partAt } from "./lean-pages.ts";
 import { loadStartStyles } from "./page-parts.ts";
@@ -19,11 +19,23 @@ import { loadStartStyles } from "./page-parts.ts";
 // alone (interview-routes.tsx), so the people who take one wait for
 // nothing of the app they never see; everywhere else, the whole app
 // (app-routes.tsx). What fails to arrive is said as words that do not.
+// The app's routes ask for the address's page code and open core's
+// connection as soon as they run, before the language is in.
+
+// What the page throws and never catches, reported with the route's
+// pattern once the routes are in, never its URL, and the build: this
+// module's file, the frontend's entry, not the chunk of routes it loads.
+let routePattern: (() => string | undefined) | undefined;
+reportUncaughtErrors(() => routePattern?.(), import.meta.url);
+
 const loadRoutes = async () => {
   try {
-    return bootOf(window.location.pathname) === "interview"
-      ? await import("./interview-routes.tsx")
-      : await import("./app-routes.tsx");
+    const loaded =
+      bootOf(window.location.pathname) === "interview"
+        ? await import("./interview-routes.tsx")
+        : await import("./app-routes.tsx");
+    ({ routePattern } = loaded);
+    return loaded;
   } catch {
     return null;
   }

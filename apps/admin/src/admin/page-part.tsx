@@ -1,5 +1,5 @@
 /**
- * A titled part of an admin page, straight on the page as Grasp Work sets
+ * A titled part of an admin page, straight on the page as the product sets
  * its parts (no card round it): its title as a group heading, a line on
  * what it holds, and beside them what can be done there (`action`); its
  * content under them. Named by its title, so it is a region of the page.

@@ -18,6 +18,7 @@ import type { Pose } from "../onboarding/field/engine.ts";
 import { beside } from "../onboarding/field/poses.ts";
 import {
   deleteInterview,
+  giveFeedback,
   isRefused,
   participate,
   remindLater,
@@ -62,7 +63,7 @@ import {
 import { reachMic } from "./mic.ts";
 import {
   begun,
-  feedbackGiven,
+  feedbackWords,
   isTalking,
   leftFor,
   rated,
@@ -480,10 +481,23 @@ const carryOn = (): void => {
 };
 
 /** His thanks, once they agreed to the read-back; only that once the link's 7 days are over. */
-const Thanks = ({ name, readOnly }: { name: string; readOnly: boolean }) => {
-  const { rating, feedback } = useProgress();
+const Thanks = ({
+  name,
+  readOnly,
+  feedbackKept,
+}: {
+  name: string;
+  readOnly: boolean;
+  /** What they wrote with their rating, as core kept it when the link opened. */
+  feedbackKept: string | null;
+}) => {
+  const { rating } = useProgress();
+  // Kept beside their interview, not in it: its own request, and core's answer is what stands.
+  const [feedback, setFeedback] = useState(feedbackKept ?? undefined);
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <Page>
+      {problem === null ? null : <TopError>{problem}</TopError>}
       <Closed
         feedback={feedback}
         name={name}
@@ -491,9 +505,22 @@ const Thanks = ({ name, readOnly }: { name: string; readOnly: boolean }) => {
         onAdd={() => {
           update(reopened);
         }}
-        onFeedback={(given) => {
-          update((was) => feedbackGiven(was, given));
-          keepNow();
+        onFeedback={async (words) => {
+          const link = linkNow();
+          if (link === null) {
+            return false;
+          }
+          const answer = await giveFeedback(
+            link.secret,
+            feedbackWords(words) ?? ""
+          );
+          if (isRefused(answer)) {
+            setProblem(answer.message);
+            return false;
+          }
+          setProblem(null);
+          setFeedback(answer.feedback ?? undefined);
+          return true;
         }}
         onRate={(given) => {
           update((was) => rated(was, given));
@@ -583,9 +610,8 @@ const Gone = ({
         ? {
             onDone: () => {
               void (async () => {
-                if (await doneNow()) {
-                  carryOnAfterStop();
-                }
+                await doneNow();
+                carryOnAfterStop();
               })();
             },
           }
@@ -607,6 +633,7 @@ const endedAs = ({
   removingWithdrawn,
   closed,
   readOnly,
+  feedback,
 }: {
   name: string;
   deleted: boolean;
@@ -615,6 +642,7 @@ const endedAs = ({
   removingWithdrawn: boolean;
   closed: boolean;
   readOnly: boolean;
+  feedback: string | null;
 }): ReactNode => {
   if (deleted) {
     return <Deleted removing={removingDeleted} />;
@@ -625,7 +653,9 @@ const endedAs = ({
   if (closed) {
     return <Over />;
   }
-  return readOnly ? <Thanks name={name} readOnly /> : null;
+  return readOnly ? (
+    <Thanks feedbackKept={feedback} name={name} readOnly />
+  ) : null;
 };
 
 /** The minutes left, counted while they are in the conversation and it can go on. */
@@ -848,6 +878,7 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
     removingWithdrawn: removing,
     closed: session.closed,
     readOnly,
+    feedback: session.feedback,
   });
   let stage: ReactNode;
   if (ended !== null) {
@@ -869,7 +900,13 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
       />
     );
   } else if (progress.person === "completed" && progress.told) {
-    stage = <Thanks name={session.name} readOnly={false} />;
+    stage = (
+      <Thanks
+        feedbackKept={session.feedback}
+        name={session.name}
+        readOnly={false}
+      />
+    );
   } else if (started && progress.told) {
     stage = (
       <Talking

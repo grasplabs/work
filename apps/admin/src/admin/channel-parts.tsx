@@ -1,6 +1,6 @@
 /**
  * The release channels on Platform, derived live (src/rollout/progress.ts),
- * set on the page as Grasp Work sets its parts: each channel a part of its
+ * set on the page as the product sets its parts: each channel a part of its
  * own, its release under its name and what staff may do with it at the
  * end of that line (Resume once its rollout halted, Promote with only the moves
  * the channel may make), then how many of its organizations run it, each

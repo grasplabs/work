@@ -46,8 +46,8 @@ export const interviewPhases = [
 ] as const;
 
 /**
- * Which order the read-back's parts are read in (interview-story.ts
- * `readBackGroups`), as a number that goes up whenever that order changes.
+ * Which order the read-back's parts are read in, as a number that goes up
+ * whenever that order changes.
  * A place in the read-back (`confirmed`) is a page's number, and means
  * another page under another order: one kept under another number is not
  * trusted, and the read-back starts over (core's `#forSpeaker`). Agreeing
@@ -149,8 +149,6 @@ export const interviewLineSchema = z.strictObject({
   file: z.string().max(interviewLimits.file).optional(),
   /** How Stephen said his line. */
   tone: z.enum(voiceTags).optional(),
-  /** When it was said, in ms since the epoch: the read-back shows it with the words it comes from. */
-  at: z.number().nonnegative().optional(),
   /**
    * Removed by the person whose interview it is (GRA-1897): its words, its
    * marks and its file's name are gone, and it keeps only its place, so
@@ -318,6 +316,13 @@ export const interviewFeedbackLimit = 2000;
  * Where someone's interview is, as their page keeps it and sends it to be
  * kept. Checked item by item: a save with anything else in it, or more of
  * it than an interview holds, is refused whole.
+ *
+ * Exactly the shape the release before kept, which reads it as strictly:
+ * a key added here makes every interview this release keeps unreadable to
+ * that release after a rollback, and its next save replaces the row. A new
+ * key is read first, in a release of its own, and written one release
+ * later. What they write with their rating is not in it: it is kept beside
+ * it (the `feedback` request).
  */
 export const interviewProgressSchema = z.strictObject({
   person: z.enum(personStates),
@@ -354,8 +359,6 @@ export const interviewProgressSchema = z.strictObject({
   addedAt: z.number().nonnegative(),
   /** How they found it, from 1 to 5, when they said so. */
   rating: z.int().min(1).max(5).optional(),
-  /** What they wrote with their rating, in their own words, when they did. */
-  feedback: z.string().max(interviewFeedbackLimit).optional(),
   interviewer: interviewerSchema.optional(),
 });
 export type InterviewProgress = z.output<typeof interviewProgressSchema>;
@@ -476,6 +479,17 @@ export const interviewRequestSchema = z.discriminatedUnion("action", [
     secret: interviewSecretSchema,
     at: z.iso.datetime(),
   }),
+  /**
+   * What they write with their rating, once they finished: kept beside
+   * their interview, never in it (`interviewProgressSchema`), so a release
+   * that doesn't know it reads the interview as it did. Empty takes it
+   * away.
+   */
+  z.strictObject({
+    action: z.literal("feedback"),
+    secret: interviewSecretSchema,
+    feedback: z.string().max(interviewFeedbackLimit),
+  }),
 ]);
 export type InterviewRequest = z.input<typeof interviewRequestSchema>;
 
@@ -504,6 +518,8 @@ export interface InterviewSession {
    * from what they agreed to there, never what the page last said.
    */
   progress: InterviewProgress | null;
+  /** What they wrote with their rating (the `feedback` request); null when nothing. */
+  feedback: string | null;
   version: number;
   /** They withdrew: what they said is theirs to read and delete, and nothing more is taken. */
   withdrawn: boolean;
@@ -552,6 +568,11 @@ export interface InterviewWithdrawal {
  */
 export interface InterviewLater {
   at: string;
+}
+
+/** What giving feedback answers: what is kept now, null when nothing. */
+export interface InterviewFeedback {
+  feedback: string | null;
 }
 
 /** Why an interview link refused something. */

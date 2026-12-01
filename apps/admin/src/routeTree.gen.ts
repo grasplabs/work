@@ -13,9 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AskRouteImport } from './routes/ask'
 import { Route as ConnectorsRouteImport } from './routes/connectors'
-import { Route as LabRouteImport } from './routes/lab'
 import { Route as NewOrganizationRouteImport } from './routes/new-organization'
-import { Route as VoiceLabRouteImport } from './routes/voice-lab'
 import { Route as OrganizationsClientIdRouteImport } from './routes/organizations/$clientId'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform/maintenance'
@@ -54,19 +52,9 @@ const ConnectorsRoute = ConnectorsRouteImport.update({
   path: '/connectors',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LabRoute = LabRouteImport.update({
-  id: '/lab',
-  path: '/lab',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const NewOrganizationRoute = NewOrganizationRouteImport.update({
   id: '/new-organization',
   path: '/new-organization',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const VoiceLabRoute = VoiceLabRouteImport.update({
-  id: '/voice-lab',
-  path: '/voice-lab',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrganizationsClientIdRoute = OrganizationsClientIdRouteImport.update({
@@ -172,9 +160,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/lab': typeof LabRoute
   '/new-organization': typeof NewOrganizationRoute
-  '/voice-lab': typeof VoiceLabRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
@@ -198,9 +184,7 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/lab': typeof LabRoute
   '/new-organization': typeof NewOrganizationRoute
-  '/voice-lab': typeof VoiceLabRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
   '/platform': typeof PlatformIndexRoute
@@ -224,9 +208,7 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/lab': typeof LabRoute
   '/new-organization': typeof NewOrganizationRoute
-  '/voice-lab': typeof VoiceLabRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
@@ -252,9 +234,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/lab'
     | '/new-organization'
-    | '/voice-lab'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
@@ -278,9 +258,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/lab'
     | '/new-organization'
-    | '/voice-lab'
     | '/platform/maintenance'
     | '/platform/offboarded'
     | '/platform'
@@ -303,9 +281,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/lab'
     | '/new-organization'
-    | '/voice-lab'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
@@ -330,9 +306,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   AskRoute: typeof AskRoute
   ConnectorsRoute: typeof ConnectorsRoute
-  LabRoute: typeof LabRoute
   NewOrganizationRoute: typeof NewOrganizationRoute
-  VoiceLabRoute: typeof VoiceLabRoute
   OrganizationsClientIdRoute: typeof OrganizationsClientIdRouteWithChildren
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformOffboardedRoute: typeof PlatformOffboardedRoute
@@ -371,25 +345,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectorsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/lab': {
-      id: '/lab'
-      path: '/lab'
-      fullPath: '/lab'
-      preLoaderRoute: typeof LabRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/new-organization': {
       id: '/new-organization'
       path: '/new-organization'
       fullPath: '/new-organization'
       preLoaderRoute: typeof NewOrganizationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/voice-lab': {
-      id: '/voice-lab'
-      path: '/voice-lab'
-      fullPath: '/voice-lab'
-      preLoaderRoute: typeof VoiceLabRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/organizations/$clientId': {
@@ -552,9 +512,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   AskRoute: AskRoute,
   ConnectorsRoute: ConnectorsRoute,
-  LabRoute: LabRoute,
   NewOrganizationRoute: NewOrganizationRoute,
-  VoiceLabRoute: VoiceLabRoute,
   OrganizationsClientIdRoute: OrganizationsClientIdRouteWithChildren,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformOffboardedRoute: PlatformOffboardedRoute,

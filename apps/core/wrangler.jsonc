@@ -32,6 +32,11 @@
   // files and functions.
   "minify": true,
   "keep_names": true,
+  // A release is never a development build: code behind
+  // `import.meta.env.DEV` (src/env.d.ts) is dropped from the bundle, so a
+  // local stack's shortcuts can't be switched on in a deployment. Only
+  // `vp run dev` passes `--define import.meta.env.DEV:true`.
+  "define": { "import.meta.env.DEV": "false" },
   "upload_source_maps": true,
   // No platform line per invocation: core logs the events it needs itself
   // (@grasp-os/shared/log), never headers or bodies (threat model R17).
@@ -111,8 +116,8 @@
       // for everyone who builds it, on one store of test data
       // (src/app-preview.ts).
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
-      // One object per App's or workflow's draft, named by its subject:
-      // the pages that follow it, told of each write (src/draft-watch.ts).
+      // One object per workflow's draft, named by its subject: the draft
+      // and the pages that follow it (src/draft-watch.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release

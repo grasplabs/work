@@ -43,8 +43,8 @@ const inDirectory = (
 /** A staff list with Bo in `team`. */
 const rowsOf = (team: string) => [
   ["Name", "Email", "Team"],
-  ["Ada Bos", "ada@x.com", "Sales"],
-  ["Bo Kok", "bo@x.com", team],
+  ["Ada Bos", "ada@x.test", "Sales"],
+  ["Bo Kok", "bo@x.test", team],
 ];
 
 /** The team Bo is in. */
@@ -133,8 +133,8 @@ describe("the teams and people in a staff list", () => {
     const list = staffListOf(
       [
         ["Name", "Email", "Team", "Job title", "Team lead"],
-        ["Lisa Jansen", "lisa@x.com", "Service", "Manager of nothing", ""],
-        ["Daan Bakker", "daan@x.com", "Service", "Agent", "yes"],
+        ["Lisa Jansen", "lisa@x.test", "Service", "Manager of nothing", ""],
+        ["Daan Bakker", "daan@x.test", "Service", "Agent", "yes"],
       ],
       "Other"
     );
@@ -146,9 +146,9 @@ describe("the teams and people in a staff list", () => {
     const list = staffListOf(
       [
         ["Name", "Email", "Team", "Team lead"],
-        ["Lisa Jansen", "lisa@x.com", "Service", "yes"],
-        ["Sem de Vries", "sem@x.com", "Service", ""],
-        ["Daan Bakker", "daan@x.com", "Service", "yes"],
+        ["Lisa Jansen", "lisa@x.test", "Service", "yes"],
+        ["Sem de Vries", "sem@x.test", "Service", ""],
+        ["Daan Bakker", "daan@x.test", "Service", "yes"],
       ],
       "Other"
     );
@@ -200,8 +200,8 @@ describe("the teams and people in a staff list", () => {
     const list = staffListOf(
       [
         ["Name", "Email", "Team"],
-        ["Lisa Jansen", "lisa@x.com", "Service"],
-        ["Lisa Jansen", "LISA@x.com", "Service"],
+        ["Lisa Jansen", "lisa@x.test", "Service"],
+        ["Lisa Jansen", "LISA@x.test", "Service"],
         ["Tim de Groot", "not an email", "Service"],
       ],
       "Other"
@@ -267,12 +267,12 @@ describe("the teams and people in a staff list", () => {
   it("is refused with more people or teams than an onboarding takes", () => {
     const people = Array.from({ length: onboardingPeopleMax + 1 }, (_, at) => [
       `Person ${at}`,
-      `p${at}@x.com`,
+      `p${at}@x.test`,
       "Service",
     ]);
     const teams = Array.from({ length: onboardingTeamsMax + 1 }, (_, at) => [
       `Person ${at}`,
-      `p${at}@x.com`,
+      `p${at}@x.test`,
       `Team ${at}`,
     ]);
     for (const rows of [people, teams]) {
@@ -317,10 +317,10 @@ const membersId = (team: string): string => `members-${team}`;
 describe("a staff list shared again", () => {
   const rows = [
     ["Name", "Email", "Team", "Team lead"],
-    ["Lea Bakker", "lea@x.com", "Sales", "yes"],
-    ["Sam Visser", "sam@x.com", "Sales", ""],
-    ["Ona Smit", "ona@x.com", "Ops", ""],
-    ["Kim Bos", "kim@x.com", "Board", ""],
+    ["Lea Bakker", "lea@x.test", "Sales", "yes"],
+    ["Sam Visser", "sam@x.test", "Sales", ""],
+    ["Ona Smit", "ona@x.test", "Ops", ""],
+    ["Kim Bos", "kim@x.test", "Board", ""],
   ];
   const first = staffListOf(rows, "Other").roster;
   const idOf = (name: string): string =>
@@ -345,7 +345,7 @@ describe("a staff list shared again", () => {
 
   it("keeps who takes part, who is away, the leads picked and what a team does", () => {
     const again = withSaved(
-      staffListOf([...rows, ["Noor Jansen", "noor@x.com", "Ops", ""]], "Other")
+      staffListOf([...rows, ["Noor Jansen", "noor@x.test", "Ops", ""]], "Other")
         .roster,
       saved
     );
@@ -376,7 +376,7 @@ describe("a staff list shared again", () => {
 
   it("takes the list's own lead where the one picked moved to another team", () => {
     const moved = rows.map((row) =>
-      row[0] === "Sam Visser" ? ["Sam Visser", "sam@x.com", "Ops", ""] : row
+      row[0] === "Sam Visser" ? ["Sam Visser", "sam@x.test", "Ops", ""] : row
     );
     const again = withSaved(staffListOf(moved, "Other").roster, saved);
     expect(
@@ -391,7 +391,7 @@ describe("a staff list shared again", () => {
     const read = staffListOf(
       [
         ["Name", "Email", "Team", "Job"],
-        ["Ada Bos", "ada@x.com", decomposed, ""],
+        ["Ada Bos", "ada@x.test", decomposed, ""],
       ],
       "Other"
     ).roster;
@@ -414,8 +414,8 @@ describe("a staff list shared again", () => {
     const read = staffListOf(
       [
         ["Name", "Email", "Team", "Job"],
-        ["Ada Bos", "ada@x.com", "Revenue", ""],
-        ["Bo Kok", "bo@x.com", "Sales", ""],
+        ["Ada Bos", "ada@x.test", "Revenue", ""],
+        ["Bo Kok", "bo@x.test", "Sales", ""],
       ],
       "Other"
     ).roster;
@@ -694,7 +694,7 @@ describe("a list added to the roster", () => {
     const added = addedTo(
       staffListOf(
         csvRows(
-          "name,email,team,title\nDaan Bakker,DAAN@acme.test,Sales,Team lead\nNoor de Vries,noor@acme.de,Finance,"
+          "name,email,team,title\nDaan Bakker,DAAN@acme.test,Sales,Team lead\nNoor de Vries,noor@acme.example,Finance,"
         ),
         "Other"
       ).roster,
@@ -712,7 +712,7 @@ describe("a list added to the roster", () => {
       people: [
         "Daan Bakker <daan@acme.test> Team lead",
         "Lisa Jansen <lisa@acme.test> ",
-        "Noor de Vries <noor@acme.de> ",
+        "Noor de Vries <noor@acme.example> ",
       ],
       teams: ["Finance", "Sales", "Support"],
       first: saved,

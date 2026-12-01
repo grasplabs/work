@@ -1,15 +1,7 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useNewestError } from "../frame/top-error.tsx";
@@ -280,16 +272,13 @@ export const useAnswer = (
     };
   }, [texts]);
   // `null`: what was done is undone (a choice clicked back), so an answer waiting for it is dropped.
-  return useCallback(
-    (line: MessageDescriptor | null, always = false) => {
-      if (line === null) {
-        dropHeld();
-        return;
-      }
-      answer(i18n._(line), step, always);
-    },
-    [i18n, step]
-  );
+  return (line: MessageDescriptor | null, always = false) => {
+    if (line === null) {
+      dropHeld();
+      return;
+    }
+    answer(i18n._(line), step, always);
+  };
 };
 
 /**
@@ -325,19 +314,15 @@ export const StepVoice = ({
       prepare(line);
     }
   }, [userId, language, next]);
-  // One function for the step's whole stay, as the context's value (the lint asks for it).
-  const remember = useCallback<Remember>(
-    (said) => {
-      if (remembered.current || said.length === 0) {
-        return;
-      }
-      remembered.current = true;
-      const lines = read(userId);
-      lines[placeOf(language, step)] = said.slice(0, mostLines);
-      write(userId, lines);
-    },
-    [userId, language, step]
-  );
+  const remember: Remember = (said) => {
+    if (remembered.current || said.length === 0) {
+      return;
+    }
+    remembered.current = true;
+    const lines = read(userId);
+    lines[placeOf(language, step)] = said.slice(0, mostLines);
+    write(userId, lines);
+  };
   // Read as the step opens, so each holds for its whole stay. How the step before was left (before
   // the step's own sets it anew), only when the admin came on from it: given once, it's gone. And
   // whether he told this step as it arrived before, in this visit.
@@ -362,29 +347,26 @@ export const StepVoice = ({
       }
     };
   }, [step]);
-  const talk = useMemo<Talk>(
-    () => ({
-      step,
-      toldBefore: opening.toldBefore,
-      tell: () => {
-        told.add(step);
-      },
-      arriving: () => {
-        const { cameFrom } = opening;
-        if (
-          cameFrom === null ||
-          performance.now() - openedAt.current > arrivalMs
-        ) {
-          return null;
-        }
-        setOpening((was) => ({ ...was, cameFrom: null }));
-        const line = i18n._(cameFrom);
-        // Not fetched yet (made by the voice for the first time): left out, so the step starts at once.
-        return isPrepared(line) ? line : null;
-      },
-    }),
-    [step, opening, i18n]
-  );
+  const talk: Talk = {
+    step,
+    toldBefore: opening.toldBefore,
+    tell: () => {
+      told.add(step);
+    },
+    arriving: () => {
+      const { cameFrom } = opening;
+      if (
+        cameFrom === null ||
+        performance.now() - openedAt.current > arrivalMs
+      ) {
+        return null;
+      }
+      setOpening((was) => ({ ...was, cameFrom: null }));
+      const line = i18n._(cameFrom);
+      // Not fetched yet (made by the voice for the first time): left out, so the step starts at once.
+      return isPrepared(line) ? line : null;
+    },
+  };
   // What he says when something goes wrong, fetched ahead once this step's own lines are on their way.
   const wrongTexts = wentWrong.map((line) => i18n._(line)).join("\n");
   useEffect(() => {
@@ -411,8 +393,14 @@ export const StepVoice = ({
     }
   }, [newestError, i18n, step]);
   return (
-    <StepTalk.Provider value={talk}>
-      <RememberLines.Provider value={remember}>
+    <StepTalk.Provider
+      // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
+      value={talk}
+    >
+      <RememberLines.Provider
+        // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
+        value={remember}
+      >
         {children}
       </RememberLines.Provider>
     </StepTalk.Provider>

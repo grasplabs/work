@@ -16,16 +16,8 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
-import { draftToldSchema } from "./draft-watch.ts";
-import {
-  draftCheckpointsOf,
-  draftOf,
-  draftSummary,
-  emptyDraft,
-  filesOf,
-  restoreCheckpoint,
-} from "./drafts.ts";
-import { draftWatch } from "./durable-objects.ts";
+import { draftToldSchema } from "./draft-followers.ts";
+import { draftFollowed } from "./durable-objects.ts";
 import {
   checkpointsOfObject,
   discardInObject,
@@ -55,8 +47,8 @@ import { writeWorkflowDraft } from "./workflow-editor.ts";
 // share. Only a builder of the subject reads, follows or changes it,
 // checked at every call; each write lands only over the revision the
 // person read (`draft.conflict` once another write landed), and is
-// audited as theirs. Every write tells the draft's object
-// (draft-watch.ts), which tells every page that follows it (`watch`).
+// audited as theirs. Every change tells every page that follows the
+// draft (`watch`), from the object that holds it (draft-followers.ts).
 // Publishing it is publish.ts's.
 
 /**
@@ -123,37 +115,21 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   async get(subject: Subject): Promise<Draft> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      const drafted = await objectDrafted(this.#env, by, kind, id);
-      if (drafted !== undefined) {
-        return await draftOfObject(drafted);
-      }
-      const draft = kinds.app;
-      return await draftSummary(
-        this.#env,
-        draft,
-        await draft.readable(this.#env, by, id)
-      );
+      return await draftOfObject(await objectDrafted(this.#env, by, kind, id));
     });
   }
 
   /**
-   * Every file of the draft, read as its writers read them (`draftOf`),
+   * Every file of the draft, read from its object as its writers read it,
    * so a code view shows what a preview or a publish takes.
    */
   async files(subject: Subject): Promise<Record<string, string>> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      const drafted = await objectDrafted(this.#env, by, kind, id);
-      if (drafted !== undefined) {
-        const { files } = await filesOfObject(drafted);
-        return files;
-      }
-      const draftKind = kinds.app;
-      const found = await draftKind.readable(this.#env, by, id);
-      const draft = await draftOf(this.#env, draftKind, found);
-      return Object.fromEntries(
-        await filesOf(this.#env, draftKind, found, draft)
+      const { files } = await filesOfObject(
+        await objectDrafted(this.#env, by, kind, id)
       );
+      return files;
     });
   }
 
@@ -167,12 +143,10 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         before === undefined
           ? undefined
           : draftErrors.parse("draft.invalid", checkpointSchema, before);
-      const drafted = await objectDrafted(this.#env, by, kind, id);
-      if (drafted !== undefined) {
-        return await checkpointsOfObject(drafted, page);
-      }
-      const found = await kinds.app.readable(this.#env, by, id);
-      return await draftCheckpointsOf(this.#env, { kind, id: found }, page);
+      return await checkpointsOfObject(
+        await objectDrafted(this.#env, by, kind, id),
+        page
+      );
     });
   }
 
@@ -192,8 +166,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       if (kind === "workflow") {
         return await writeWorkflowDraft(this.#env, by, id, over, changes);
       }
-      const written = await writeAppDraft(this.#env, by, id, over, changes);
-      return await draftSummary(this.#env, kinds.app, written);
+      return await writeAppDraft(this.#env, by, id, over, changes);
     });
   }
 
@@ -210,26 +183,13 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       const over = draftErrors.parse("draft.invalid", revisionSchema, revision);
-      const drafted = await objectDrafted(this.#env, by, kind, id);
-      if (drafted !== undefined) {
-        if (
-          typeof checkpoint !== "number" ||
-          !Number.isSafeInteger(checkpoint)
-        ) {
-          throw draftErrors.create("draft.checkpoint_not_found");
-        }
-        return await restoreInObject(drafted, by, { checkpoint }, over);
+      const drafted = await objectDrafted(this.#env, by, kind, id, {
+        writes: true,
+      });
+      if (typeof checkpoint !== "number" || !Number.isSafeInteger(checkpoint)) {
+        throw draftErrors.create("draft.checkpoint_not_found");
       }
-      const draft = kinds.app;
-      const found = await draft.editable(this.#env, by, id);
-      return await restoreCheckpoint(
-        this.#env,
-        draft,
-        found,
-        by,
-        checkpoint,
-        over
-      );
+      return await restoreInObject(drafted, by, { checkpoint }, over);
     });
   }
 
@@ -242,25 +202,18 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       const over = draftErrors.parse("draft.invalid", revisionSchema, revision);
-      const drafted = await objectDrafted(this.#env, by, kind, id);
-      if (drafted !== undefined) {
-        await discardInObject(drafted, by, over);
-        return;
-      }
-      const draft = kinds.app;
-      const found = await draft.editable(this.#env, by, id);
-      await emptyDraft(this.#env, draft, found, {
-        revision: over,
-        base: await draft.liveBase(this.#env, found),
+      await discardInObject(
+        await objectDrafted(this.#env, by, kind, id, { writes: true }),
         by,
-      });
+        over
+      );
     });
   }
 
   /**
    * Follows the draft for one page: `onRevision` hears its revision
-   * after each write, whoever made it (draft-watch.ts), over a socket to
-   * the draft's object that hibernates with it (upstream.ts). Only while
+   * after each write, whoever made it (draft-followers.ts), over a socket
+   * to the draft's object that hibernates with it (upstream.ts). Only while
    * the person builds the subject, checked before each push reaches the
    * page; counts as one of the connection's watches.
    */
@@ -311,8 +264,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   }
 
   /**
-   * Has `page` hear `found`'s draft for `by`, over a socket to the draft's
-   * object (draft-watch.ts). Answers what stops it.
+   * Has `page` hear `found`'s draft for `by`, over a socket to the object
+   * that holds the draft (draft-followers.ts). Answers what stops it.
    */
   async #follow(
     by: Identity,
@@ -321,12 +274,12 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
     ended: { by: "displaced" | null }
   ): Promise<Disposable> {
-    /** The last telling the page took (draft-watch.ts): where a socket opened again starts. */
+    /** The last telling the page took (draft-followers.ts): where a socket opened again starts. */
     let after = 0;
     return await followObject({
       open: async () =>
-        await draftWatch(this.#env, found).fetch(
-          `https://draft-watch/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
+        await draftFollowed(this.#env, found).fetch(
+          `https://draft-followers/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         ),
       parse: (frame) => draftToldSchema.parse(frame),

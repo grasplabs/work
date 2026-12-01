@@ -1,13 +1,11 @@
 import { appErrors } from "@grasp-os/shared/apps";
-import { actorOf } from "@grasp-os/shared/audit";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
-import { draftSummary, readDraft, saveDraft } from "../src/drafts.ts";
+import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
+import { draftOfObject } from "../src/object-drafts.ts";
 import {
   draftDefinitionOf,
   idp,
@@ -46,31 +44,25 @@ import { signedInApi } from "./sign-in.ts";
 mockIdpWith(idp);
 
 /**
- * `builder`'s change of App `app`'s draft over version `base`, written as
- * they write one: the draft over that version, whatever is live.
+ * `builder`'s draft of App `app` over version `version`: that version
+ * restored as the draft (its files and definition, over the version
+ * live), and a change of their own written over it.
  */
 const draftOver = async (
-  builder: { userId: string },
+  builder: Awaited<ReturnType<typeof signedInApi>>,
   app: string,
-  base: number
+  version: number
 ): Promise<void> => {
-  await saveDraft(
-    env,
-    appKind,
-    appIdSchema.parse(app),
-    { ...(await readDraft(env, { kind: "app", id: app })), base },
-    { changes: { "notes.md": "Notes\n" }, unchanged: [] },
-    {
-      by: {
-        userId: builder.userId,
-        role: "builder",
-        teams: [],
-        staff: false,
-        actor: actorOf({ userId: builder.userId, staff: false }),
-      },
-      detail: {},
-    }
+  const subject = { kind: "app", id: app } as const;
+  const { revision } = await builder.api.drafts.get(subject);
+  const restored = await builder.api.versions.restore(
+    subject,
+    version,
+    revision
   );
+  await builder.api.drafts.write(subject, restored.revision, {
+    "notes.md": "Notes\n",
+  });
 };
 
 /** Code that writes the App `app`'s draft, and calls an App's function it doesn't have. */
@@ -383,7 +375,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     expect(returned(result?.text)).toStrictEqual({ changed: files, files });
   });
 
-  it("plans a definition change from the version people use, and asks again for an answer a skipped version had", async () => {
+  it("plans a definition change from the version people use, with the answer a version restored as the draft brought", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
@@ -416,14 +408,15 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     // Released from version 1, the notes still lack the category: the
-    // plan of that move checks them for it, unanswered, as version 2's
-    // answer was version 2's; answered again, it is the draft's own.
+    // plan of that move checks them for it, with version 2's answer, which
+    // came back with its definition when it was restored as the draft;
+    // answered again, it is the draft's own.
     const { answers } = await draftDefinitionOf(app);
     expect({
       ...z.object({}).loose().parse(returned(result?.text)),
       answers: answers.length,
     }).toStrictEqual({
-      indexed: [{ table: "notes", field: "category", answer: null }],
+      indexed: [{ table: "notes", field: "category", answer: "general" }],
       answered: [{ table: "notes", field: "category", answer: "general" }],
       answers: 1,
     });
@@ -551,14 +544,14 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returned(result?.text)).toStrictEqual([["notes.md"], []]);
-    await expect(
-      readDraft(env, { kind: "app", id: existing })
-    ).resolves.toMatchObject({
+    await expect(draftOf(env, existing)).resolves.toMatchObject({
       changes: {},
       revision: 2,
     });
     // Its builders see it as changing nothing.
-    await expect(draftSummary(env, appKind, existing)).resolves.toMatchObject({
+    await expect(
+      draftOfObject(await appDraftedAt(env, existing))
+    ).resolves.toMatchObject({
       changed: [],
       revision: 2,
     });

@@ -28,7 +28,7 @@ import {
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
-import type { DraftState } from "./drafts.ts";
+import type { DraftState } from "./draft-store.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
 import { outlastedWait } from "./save-builds.ts";

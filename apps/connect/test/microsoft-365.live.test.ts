@@ -25,7 +25,7 @@
  *
  * M365_SMOKE_OWN_MAILBOX, the token's user's own address, also puts an
  * event in their calendar a week from now, with nobody invited, and moves
- * it by an hour; it stays there, titled "Grasp OS smoke test". With it,
+ * it by an hour; it stays there, titled "Grasp smoke test". With it,
  * free time is looked for in that calendar.
  */
 import { env } from "cloudflare:workers";
@@ -105,7 +105,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
         "mail.createDraft",
         {
           mailbox,
-          subject: "Grasp OS smoke test",
+          subject: "Grasp smoke test",
           body: "Created and removed by the connector's smoke test.",
           to: [mailbox],
         },
@@ -154,7 +154,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
           "calendar.create",
           {
             mailbox,
-            subject: "Grasp OS smoke test",
+            subject: "Grasp smoke test",
             start: `${day}T14:00`,
             end: `${day}T15:00`,
             timeZone,

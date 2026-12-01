@@ -67,8 +67,8 @@ export const onboardingFlowTests = /onboarding-flow\.e2e\.ts$/u;
 export const interviewTests = /interview\.e2e\.ts$/u;
 /**
  * The journeys that matter most, end to end (e2e/*-journey.e2e.ts): the
- * admin's onboarding, an employee's interview on a phone, a lead's by
- * voice. Each sends links, which tells the team, and replaces the roster
+ * admin's onboarding, an employee's interview on a phone, a lead's about
+ * their team. Each sends links, which tells the team, and replaces the roster
  * the tests before read, so they run last, one at a time.
  */
 export const journeyTests = /journey\.e2e\.ts$/u;
@@ -297,6 +297,11 @@ export default defineConfig({
               "vp run --filter @grasp-os/core dev",
             ]),
         `--local --port ${corePort} --inspector-port ${coreInspectorPort}`,
+        // Core as a release builds it, from its source too: none of the
+        // local stack's shortcuts behind `import.meta.env.DEV`
+        // (apps/core/src/env.d.ts), which the release's bundle doesn't
+        // hold, so a journey that passes here passes in CI.
+        "--define 'import.meta.env.DEV:false'",
         devVar("BETTER_AUTH_SECRET", testAuthSecret),
         ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
           devVar(

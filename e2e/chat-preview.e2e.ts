@@ -21,8 +21,8 @@ import { tallyFiles } from "./tally-app.ts";
 // queries and mutations run on the draft's sealed release, on the App's
 // preview's one test store, so it reads none of the App's data and
 // changes none (the threat model on GRA-662). The local stack reaches no
-// model, so the draft is written straight into core's database, as the
-// agent's `env.build.write` leaves it (draft-writes.ts). The
+// model, so the draft is written through core's own write, named for the
+// chat as the agent's `env.build.write` leaves it (draft-writes.ts). The
 // agent's side of it, and what the preview reports back to it, are core's
 // tests (apps/core/test/preview-repairs.test.ts).
 
@@ -70,7 +70,7 @@ test("a chat building an App offers its workspace, whose preview changes none of
   const name = `Tally ${tag}`;
   try {
     const app = await api.apps.create({ name });
-    const { version } = await publishApp(api, app.id, tallyFiles("in the App"));
+    await publishApp(api, app.id, tallyFiles("in the App"));
     const chat = { id: await emptyChat(api, `Build ${tag}`) };
     const page = await pageOf(builder);
 
@@ -91,7 +91,7 @@ test("a chat building an App offers its workspace, whose preview changes none of
     await expect(building).toHaveCount(0);
 
     // Its agent writes a draft: the App shows on the bar above the box.
-    await writeDraft(builder.userId, chat.id, app.id, version, {
+    await writeDraft(api, builder.userId, chat.id, app.id, {
       "server/tally.ts":
         tallyFiles("in the preview").files["server/tally.ts"] ?? "",
     });

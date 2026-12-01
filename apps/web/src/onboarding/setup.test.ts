@@ -19,7 +19,6 @@ import {
   waysFrom,
   suitesFor,
   steps,
-  teamNumbersOf,
   teamsOf,
 } from "./setup.ts";
 import type { Kept, SetupPath } from "./setup.ts";
@@ -355,26 +354,6 @@ describe("a company's own path of screens", () => {
       next: "company",
       sentBack: "team",
       last: undefined,
-    });
-  });
-});
-
-describe("a team's numbers", () => {
-  it("show how many talked of how many were asked, once enough were asked and enough talked", () => {
-    expect(teamNumbersOf({ asked: 8, talked: 4 })).toStrictEqual({
-      shown: "both",
-      talked: 4,
-      asked: 8,
-    });
-  });
-
-  it("show only how many were asked while too few talked, and nothing while too few were asked", () => {
-    expect(teamNumbersOf({ asked: 8, talked: null })).toStrictEqual({
-      shown: "asked",
-      asked: 8,
-    });
-    expect(teamNumbersOf({ asked: null, talked: null })).toStrictEqual({
-      shown: "none",
     });
   });
 });

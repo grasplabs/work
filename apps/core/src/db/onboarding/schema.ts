@@ -77,11 +77,6 @@ export const teams = sqliteTable("teams", {
   name: text().notNull(),
   /** Its lead, by person: with several, the first, whom its map is drawn from. */
   lead: text(),
-  /** Who else leads it, by person, as JSON (`rosterTeamSchema.coLeads`). */
-  coLeads: text("co_leads", { mode: "json" })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
   /**
    * What it does, as the admin described it on the roster they saved: only
    * ever the admin's own words, which every member reads once confirmed
@@ -131,6 +126,26 @@ export const teams = sqliteTable("teams", {
    */
   nudgedOn: text("nudged_on"),
 });
+
+/**
+ * Who else leads a team (`rosterTeamSchema.coLeads`), by its id, in the
+ * order the admin gave them. Apart from `teams`: a release before co-leads
+ * saves the roster by deleting every team and inserting it again, under
+ * the same ids, without them, and never touches this table, so a rollback
+ * loses none. What such a release changed since is read past (the store's
+ * `#roster`): a co-lead no longer in the team, or now its lead, or of a
+ * team with no lead or gone, counts for nothing until the next save of
+ * the list writes them again.
+ */
+export const teamCoLeads = sqliteTable(
+  "team_co_leads",
+  {
+    team: text().notNull(),
+    person: text().notNull(),
+    position: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.team, table.person] })]
+);
 
 /** The people, in the order the admin gave them. */
 export const people = sqliteTable("people", {
@@ -250,6 +265,13 @@ export const interviews = sqliteTable("interviews", {
    * what an approval must name to count (`approvals`).
    */
   revisions: text().notNull().default("{}"),
+  /**
+   * What they wrote with their rating, once they finished (the `feedback`
+   * request); null when nothing. Beside `progress`, never in it: a release
+   * that doesn't know it saves `progress` without touching this, and goes
+   * with the row when the interview does.
+   */
+  feedback: text(),
 });
 
 /**
@@ -376,7 +398,7 @@ export const countedPeople = sqliteTable("counted", {
  * A person is counted once (`countedPeople`), in the team they were in when
  * their link first went out, and stays counted whatever the roster says
  * later, so editing it (someone marked away, moved, removed or added
- * again) can't tell the admin whether they talked.
+ * again) moves no number.
  */
 export const teamCounts = sqliteTable(
   "team_counts",
@@ -680,28 +702,38 @@ export const voiceUse = sqliteTable(
 );
 
 /**
- * The live conversation open on someone's link (onboarding/voice.ts), one
- * at most: the seconds held for it against their listening that day
- * (`voiceUse`), and when it opened, so what it didn't use is given back
- * once it ends or the next one opens. Nothing that was said.
+ * Each live conversation opened on someone's link today
+ * (onboarding/voice.ts), until what it didn't use is given back: the
+ * seconds held for it against their listening that day (`voiceUse`),
+ * which are the agent's longest conversation, and its ID at ElevenLabs,
+ * which is asked how long it really ran once it ended. Nothing that was
+ * said. The days before today go.
  */
-export const voiceHolds = sqliteTable("voice_holds", {
-  who: text().primaryKey(),
-  day: text().notNull(),
-  seconds: real().notNull(),
-  /** ISO 8601. */
-  at: text().notNull(),
-  /**
-   * Which conversation it is held for, as its pass names it: only that
-   * conversation's close or failed start gives it back.
-   */
-  hold: text(),
-});
+export const voiceConversations = sqliteTable(
+  "voice_conversations",
+  {
+    /** The conversation's own name, as its pass names it. */
+    hold: text().primaryKey(),
+    who: text().notNull(),
+    day: text().notNull(),
+    seconds: real().notNull(),
+    /** ISO 8601. */
+    at: text().notNull(),
+    /**
+     * Its ID at ElevenLabs, once it opened there; none before, or for a
+     * typed one ElevenLabs named none for, which is never given back.
+     */
+    conversation: text(),
+  },
+  (table) => [index("voice_conversations_who").on(table.who)]
+);
 
 /**
- * The text each interview ran on (onboarding/interviewer-text.ts), as its
- * last turn had it: the text's mark, who held it, and in which language.
- * Nothing that was said. Goes with the interview.
+ * The text each interview ran on, as its last turn had it: the text's
+ * mark, who held it, and in which language. Nothing that was said. No
+ * longer written or read since the interview runs on the ElevenLabs agent;
+ * dropped in the release after the one that ships this (expand, then
+ * contract). Goes with the interview until then.
  */
 export const interviewSettings = sqliteTable("interview_settings", {
   person: text().primaryKey(),
@@ -710,12 +742,7 @@ export const interviewSettings = sqliteTable("interview_settings", {
   // rows of the interviews she held still do.
   interviewer: text({ enum: ["stephen", "claire"] }).notNull(),
   locale: text().notNull(),
-  /**
-   * Which Stephen that was, as one name for every text of a release
-   * (`stephenVersion` in onboarding/lab-marks.ts), so Grasp's admin can set
-   * the interviews of one version side by side; none for turns from before
-   * it was kept.
-   */
+  /** Which Stephen that was, as the turn-by-turn interview kept it; none for turns from before it was kept. */
   version: text(),
 });
 

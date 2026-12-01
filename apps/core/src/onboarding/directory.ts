@@ -18,7 +18,6 @@ import type {
 import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { z } from "zod";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
@@ -221,42 +220,9 @@ export const onboardingDirectoryAccounts = async (
   );
 };
 
-/** What Microsoft's discovery names as a tenant's issuer: its id in the path. */
-const issuerSchema = z.object({ issuer: z.string() });
-const microsoftIssuer =
-  /^https:\/\/login\.microsoftonline\.com\/(?<tenant>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/v2\.0$/u;
-
 /** An Entra tenant's id. */
 const tenantIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
-/** How long Microsoft may take to say which tenant a domain is. */
-const discoveryTimeoutMs = 10_000;
-
-/**
- * The Entra tenant `domain` belongs to, by Microsoft's public OpenID
- * discovery for it: what a flow is pinned to, as the company's own is.
- */
-const microsoftTenantOf = async (domain: string): Promise<string> => {
-  let response: Response;
-  try {
-    response = await fetch(
-      `https://login.microsoftonline.com/${domain}/v2.0/.well-known/openid-configuration`,
-      { redirect: "manual", signal: AbortSignal.timeout(discoveryTimeoutMs) }
-    );
-  } catch {
-    throw directoryErrors.create("directory.provider_failed");
-  }
-  if (!response.ok) {
-    throw directoryErrors.create("directory.unknown_domain");
-  }
-  const issuer = issuerSchema.safeParse(await response.json()).data?.issuer;
-  const tenant = microsoftIssuer.exec(issuer ?? "")?.groups?.tenant;
-  if (tenant === undefined) {
-    throw directoryErrors.create("directory.unknown_domain");
-  }
-  return tenant;
-};
 
 /**
  * Starts connecting another account at `suite` for the roster only: with
@@ -298,9 +264,12 @@ export const connectOtherDirectory = async (
   }
   let tenant = tenantId;
   if (!byId && parsedDomain.success) {
+    // At Microsoft, the tenant Microsoft's discovery names for the domain,
+    // asked through connect (its src/tenant-discovery.ts), as every call to
+    // the outside is.
     tenant =
       parsedSuite.data === "microsoft"
-        ? await microsoftTenantOf(parsedDomain.data)
+        ? await env.CONNECT.microsoftTenant(parsedDomain.data)
         : parsedDomain.data;
   }
   return await startOnboardingConnection(env, identity, {

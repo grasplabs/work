@@ -96,10 +96,6 @@ const DayLetters = ({ campaign }: { campaign: Campaign }) => {
   );
 };
 
-/** A team's days with nothing counted on them: all a team shows whose numbers aren't the admin's. */
-const noneCounted = (campaign: Campaign): number[] =>
-  Array.from({ length: campaign.days }, () => 0);
-
 /** One team's row: its name and numbers, then its week. */
 const TeamRow = ({
   campaign,
@@ -126,9 +122,9 @@ const TeamRow = ({
       </div>
       <div {...stylex.props(styles.drawing)}>
         <WeekDrawing
-          counts={team.byDay ?? noneCounted(campaign)}
+          counts={team.byDay}
           label={
-            counted === null || team.byDay === null
+            counted === null || team.asked === 0
               ? name
               : t`${name}: ${counted}, day by day`
           }

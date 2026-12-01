@@ -19,15 +19,20 @@ import { compilerAssets } from "./src/kit.ts";
 import {
   appCodeTarget,
   checkFileSystem,
+  kitTypesOf,
   pageTarget,
   tsrsEnvironment,
 } from "./src/type-check.ts";
-import type { CompilerOptions, KitTypes } from "./src/type-check.ts";
+import type {
+  CompilerOptions,
+  KitTypes,
+  KitTypesIndex,
+} from "./src/type-check.ts";
 import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
 // The two ways the type check is faster than tsrs's defaults, each held to
 // what it replaces, over the kit's types as a release ships them
-// (`types.json`, the shared release of these sources): the file system's
+// (`types.bin`, the shared release of these sources): the file system's
 // index of the kit's files (`checkFileSystem`) answers as tsrs's own
 // `memoryFileSystem` does, and lazy declaration parsing (`tsrsEnvironment`)
 // finds what parsing every declaration file whole finds.
@@ -38,7 +43,16 @@ const tsrsOwn = new NodeModule(
   readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
 );
 
-let kit: KitTypes = { files: {}, resolved: {} };
+let kit: KitTypes = kitTypesOf({}, {});
+
+/** Each of `kit`'s files, a view into its blob, by path. */
+const filesOf = ({ blob, files }: KitTypes): Record<string, Uint8Array> =>
+  Object.fromEntries(
+    Object.entries(files).map(([file, [offset, length]]) => [
+      file,
+      blob.subarray(offset, offset + length),
+    ])
+  );
 
 /**
  * The kit's catalog (its demos and examples), as pages of one App: all
@@ -59,18 +73,22 @@ for (const folder of ["demos", "examples"]) {
   }
 }
 
+const encoder = new TextEncoder();
+
 /**
  * Files no build gives, beside the kit's: a file and a directory of one
  * name, in both orders, and two names that differ by case alone.
  */
-const kitEdges = {
-  "/node_modules/@edge/both": "export {};\n",
-  "/node_modules/@edge/both/inner.d.ts": "export {};\n",
-  "/node_modules/@edge/later/inner.d.ts": "export {};\n",
-  "/node_modules/@edge/later": "export {};\n",
-  "/node_modules/@edge/Case.d.ts": "export type Upper = 1;\n",
-  "/node_modules/@edge/case.d.ts": "export type Lower = 1;\n",
-};
+const kitEdges = Object.fromEntries(
+  Object.entries({
+    "/node_modules/@edge/both": "export {};\n",
+    "/node_modules/@edge/both/inner.d.ts": "export {};\n",
+    "/node_modules/@edge/later/inner.d.ts": "export {};\n",
+    "/node_modules/@edge/later": "export {};\n",
+    "/node_modules/@edge/Case.d.ts": "export type Upper = 1;\n",
+    "/node_modules/@edge/case.d.ts": "export type Lower = 1;\n",
+  }).map(([file, text]) => [file, encoder.encode(text)])
+);
 
 /** An App's files beside the catalog: names that are a prefix of another, a file beside a directory of its name. */
 const appEdges = {
@@ -260,7 +278,7 @@ const checked = (
   const { exitCode, reply } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
-    checkFileSystem(kit.files, app),
+    checkFileSystem(kit, "/node_modules/", app),
     lazy ? { env: tsrsEnvironment } : {}
   );
   return { exitCode, diagnostics: parseReply(reply) };
@@ -276,17 +294,20 @@ describe(
         assets,
         compilerAssets.directory(versionIn(versionModule))
       );
-      const read: unknown = JSON.parse(
-        readFileSync(path.join(release, compilerAssets.types), "utf-8")
+      const index: unknown = JSON.parse(
+        readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
       );
-      // SAFETY: the release's own types.json, as build.ts writes it.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      kit = read as KitTypes;
+      kit = {
+        // SAFETY: the release's own index, as build.ts writes it.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        ...(index as KitTypesIndex),
+        blob: readFileSync(path.join(release, compilerAssets.types)),
+      };
     }, 300_000);
 
     describe("its files", () => {
       it("are answered by the index of the kit's as tsrs's own in-memory file system answers them, every listing in its order", () => {
-        const kitFiles = { ...kit.files, ...kitEdges };
+        const kitFiles = { ...filesOf(kit), ...kitEdges };
         const app = {
           ...Object.fromEntries(
             Object.entries(catalog).map(([file, text]) => [`/${file}`, text])
@@ -294,7 +315,11 @@ describe(
           ...appEdges,
         };
         const theirs = memoryFileSystem({ ...kitFiles, ...app });
-        const ours = checkFileSystem(kitFiles, app);
+        const ours = checkFileSystem(
+          kitTypesOf(kitFiles, {}),
+          "/node_modules/",
+          app
+        );
         const asked = new Set([
           "",
           "/",

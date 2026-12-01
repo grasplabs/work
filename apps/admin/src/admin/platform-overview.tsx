@@ -1,5 +1,5 @@
 /**
- * Platform's overview, composed as Grasp Work composes a page: four
+ * Platform's overview, composed as the product composes a page: four
  * figures that say at a glance how every organization's own Grasp stands
  * (whether anything stops onboarding, how many run their channel's
  * release, how many cores answer, how many need a look), what isn't ready

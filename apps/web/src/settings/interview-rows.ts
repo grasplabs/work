@@ -106,12 +106,10 @@ export const linkRows = (
 export const runsToday = (campaign: Campaign): boolean =>
   todayIndex(campaign) >= 0 && campaign.today <= campaign.closes;
 
-/** Whether everyone asked in a team has talked, where its numbers show. */
+/** Whether everyone asked in a team has talked. */
 export const everyoneTalked = (team: CampaignTeam): boolean =>
-  team.asked !== null && team.talked !== null && team.talked >= team.asked;
+  team.asked > 0 && team.talked >= team.asked;
 
-/** How many of a team are still to talk; null where its numbers are hidden. */
-export const stillToTalk = (team: CampaignTeam): number | null =>
-  team.asked === null || team.talked === null
-    ? null
-    : Math.max(team.asked - team.talked, 0);
+/** How many of a team are still to talk. */
+export const stillToTalk = (team: CampaignTeam): number =>
+  Math.max(team.asked - team.talked, 0);

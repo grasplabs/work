@@ -1,5 +1,5 @@
 /**
- * The admin's Home, composed as Grasp Work composes a page: four figures
+ * The admin's Home, composed as the product composes a page: four figures
  * that say how Grasp is doing, what needs Grasp as rows that open where
  * each is settled, where every organization is on its way to working in
  * Grasp, every organization in one table (cards below 84rem, as the

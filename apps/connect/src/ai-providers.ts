@@ -1,5 +1,7 @@
 import {
   agentConfigPath,
+  agentConversationPath,
+  agentSignedUrlQuery,
   agentTokenQuery,
   aiCredentialPlaceholder,
   aiGrantHeader,
@@ -105,8 +107,11 @@ import { resealBatchSize, vaultFor } from "./vault.ts";
 // - An agent's conversation token (`agentTokens`, ElevenLabs's agents for
 //   Grasp's interviews), or a typed conversation's signed address
 //   (`agentSignedUrls`): a GET its grant names, at that one path with the
-//   agent's ID as its one query, and only on Grasp's own key. The browser
-//   joins the conversation with the token or address alone.
+//   agent's ID as its one query (and, for the address, that the
+//   conversation's ID comes with it), and only on Grasp's own key. The
+//   browser joins the conversation with the token or address alone. Once
+//   it ended, core reads that one conversation (`agentConversationPath`),
+//   a GET with no query, for how long it ran.
 // - A relay that sends the keys somewhere else (`AI_PROVIDER_ORIGIN`, where
 //   an on-prem deployment's fixed-provider requests go instead of the
 //   provider's own host): taken only on-prem, only at a private host the
@@ -556,9 +561,11 @@ const isModelEndpoint = (
 
 /**
  * Whether `url` asks for a conversation token of one of the provider's
- * agents (`agentTokens`), with the agent's ID as its one query, or reads
- * how one of them is set up (`agentConfigPath`, no query): a GET, on
- * Grasp's own key alone.
+ * agents (`agentTokens`), with the agent's ID as its one query, or a
+ * typed conversation's signed address (`agentSignedUrlQuery`), or reads
+ * how one of them is set up (`agentConfigPath`) or one conversation once
+ * it ended (`agentConversationPath`), no query: a GET, on Grasp's own key
+ * alone.
  */
 const isAgentTokenEndpoint = (
   url: URL,
@@ -573,12 +580,15 @@ const isAgentTokenEndpoint = (
   ) {
     return false;
   }
-  // Its conversation token or, for a typed one, signed address, or how the agent is set up (its
-  // voice): one path each, nothing more.
+  // Its conversation token or, for a typed one, signed address, how the agent is set up (its
+  // voice), or how long one conversation ran: one path each, nothing more.
   return (
-    ((url.pathname === agentTokens || url.pathname === agentSignedUrls) &&
-      agentTokenQuery.test(url.search)) ||
-    (agentConfigPath.test(url.pathname) && url.search === "")
+    (url.pathname === agentTokens && agentTokenQuery.test(url.search)) ||
+    (url.pathname === agentSignedUrls &&
+      agentSignedUrlQuery.test(url.search)) ||
+    ((agentConfigPath.test(url.pathname) ||
+      agentConversationPath.test(url.pathname)) &&
+      url.search === "")
   );
 };
 

@@ -804,6 +804,30 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "forget_lines": {
+      "name": "forget_lines",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "queued": {
+          "name": "queued",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "interview_settings": {
       "name": "interview_settings",
       "columns": {
@@ -968,6 +992,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'{}'"
+        },
+        "feedback": {
+          "name": "feedback",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -1070,30 +1101,6 @@
           "name": "left_addresses_user_id_hash_pk"
         }
       },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "forget_lines": {
-      "name": "forget_lines",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "queued": {
-          "name": "queued",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -1887,6 +1894,45 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "team_co_leads": {
+      "name": "team_co_leads",
+      "columns": {
+        "team": {
+          "name": "team",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "person": {
+          "name": "person",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "team_co_leads_team_person_pk": {
+          "columns": [
+            "team",
+            "person"
+          ],
+          "name": "team_co_leads_team_person_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "team_counts": {
       "name": "team_counts",
       "columns": {
@@ -1963,14 +2009,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "co_leads": {
-          "name": "co_leads",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
         },
         "does": {
           "name": "does",
@@ -2104,13 +2142,20 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "voice_holds": {
-      "name": "voice_holds",
+    "voice_conversations": {
+      "name": "voice_conversations",
       "columns": {
+        "hold": {
+          "name": "hold",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
         "who": {
           "name": "who",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -2134,9 +2179,24 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "conversation": {
+          "name": "conversation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "voice_conversations_who": {
+          "name": "voice_conversations_who",
+          "columns": [
+            "who"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

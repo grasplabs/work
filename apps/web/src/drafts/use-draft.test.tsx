@@ -39,7 +39,7 @@ const draftAt = (revision: number): Draft => ({
  * Core's drafts, at `revision`: `asked` lists the revision each read
  * found, `hold` keeps the answers to the next ones until `letGo`, `refuse`
  * makes the next ones fail until `answer`, and `write` makes a new
- * revision and tells the watch, as core's draft-watch.ts does.
+ * revision and tells the watch, as core's draft-followers.ts does.
  */
 const fakeDrafts = (revision: number) => {
   let now = revision;
@@ -268,6 +268,33 @@ describe(useDraft, () => {
       refused: { seen: { revision: 4, read: 3 }, asked: [3, 4] },
       seen: { revision: 5, read: 5 },
       asked: [3, 4, 5],
+    });
+  });
+
+  it("reads once for a telling past what a fresh read finds, drops it, and takes the next write", async () => {
+    // A telling of another store's revision (one kept before the draft
+    // moved into its object): far past the draft's own.
+    const fake = fakeDrafts(3);
+    const { seen } = await followed(fake);
+
+    await act(async () => {
+      fake.tell(57);
+      await Promise.resolve();
+    });
+    await settled();
+    await settled();
+    const stale = { seen: seen(), asked: [...fake.asked] };
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ stale, seen: seen(), asked: fake.asked }).toStrictEqual({
+      // One read for it, and the draft as read: nothing newer is coming.
+      stale: { seen: { revision: 3, read: 3 }, asked: [3, 3] },
+      seen: { revision: 4, read: 4 },
+      asked: [3, 3, 4],
     });
   });
 

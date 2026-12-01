@@ -268,8 +268,8 @@ export interface TurnRequest {
   /** What the turn's capture for the Brain records besides how it ended. */
   capture: {
     /**
-     * Whether its person asked it there and then: never so for a turn
-     * something woke (`Workspace.askUnattended`).
+     * Always so: every turn is its person's, asked there and then. Kept
+     * for the release before, which reads it (contract: drop `capture`).
      */
     attended: boolean;
   };
@@ -794,6 +794,21 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
     : turnRequestSchema.parse(JSON.parse(turn.request));
 
 /**
+ * RELEASE WINDOW, until the contract step one release after this one:
+ * then this, and its two uses (`endWoken`, `#requestOf`), go. Whether
+ * `request` is a turn an agent's wake-up started on a release before
+ * agents stopped waking chats: its record still says so in its scope
+ * (`unattended`, which `turnRequestSchema` keeps), and nothing applies the
+ * read-only limits such a turn had any more. Read here alone, never as a
+ * field of `AgentScope`. By the contract step every chat object that held
+ * one has opened on this release, which ended it: its alarm wakes it while
+ * the turn runs, at the latest as its held calls end with the day.
+ */
+const wokenScopeSchema = z.object({ unattended: z.literal(true) });
+const wokeBeforeRelease = (request: TurnRequest): boolean =>
+  wokenScopeSchema.safeParse(request.scope).success;
+
+/**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
  * agent is at work; and the partial answer, if there is one.
  */
@@ -1104,7 +1119,7 @@ const recordOf = (
   return {
     id: request.turnId,
     ...chatRefOf(scope),
-    surface: scope.unattended === true ? "wake" : (scope.via ?? "web"),
+    surface: scope.via ?? "web",
     model: question.model,
     effort: question.effort ?? null,
     sentAt: new Date(sentAt),
@@ -2161,6 +2176,47 @@ export class ChatHarness {
   }
 
   /**
+   * RELEASE WINDOW (`wokeBeforeRelease`): ends the turn a wake-up started,
+   * if the chat's record holds one unsettled; true when it did, which its
+   * chat then says. The object does this as it opens the Harness, before
+   * `setUpStored`, so such a turn is never set up, nothing of its scope
+   * reaches a tool, and it never goes on, whether pi runs it, its step
+   * waits on its person or it holds questions. What its step waits on is
+   * declined in connect, as a stop declines it (agent.ts `executeCode`'s
+   * cancel, which needs the tools set up), before pi stops it and drops
+   * what it holds queued; then it settles as overdue.
+   */
+  async endWoken(): Promise<boolean> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const request = turn === undefined ? undefined : requestOf(turn);
+    if (
+      turn?.ended !== false ||
+      request === undefined ||
+      !wokeBeforeRelease(request)
+    ) {
+      return false;
+    }
+    this.#stopped = "overdue";
+    await declineWaiting(
+      this.#env,
+      request.scope.personId,
+      (this.#step?.held ?? []).map(({ id, key }) => ({
+        id,
+        key,
+        reason: null,
+        answer: null,
+      }))
+    );
+    await this.#halt();
+    await this.#settle(request.turnId, {
+      outcome: "failed",
+      answer: "",
+      stopped: "overdue",
+    });
+    return true;
+  }
+
+  /**
    * Sets the turn a restart cut short up again, as its request was: its
    * request admitted again first, so nothing runs for a person who left.
    * The object does this as it opens the Harness, before any call reaches
@@ -2232,11 +2288,18 @@ export class ChatHarness {
     return (await this.#requestOf(turnId)) !== undefined;
   }
 
-  /** Turn `turnId`'s request, as the chat keeps its turn; none for another. */
+  /**
+   * Turn `turnId`'s request, as the chat keeps its turn; none for another,
+   * nor for one a wake-up started (RELEASE WINDOW, `wokeBeforeRelease`),
+   * which is never taken again: a `run` of it would submit it afresh if
+   * it hadn't submitted its question yet.
+   */
   async #requestOf(turnId: string): Promise<TurnRequest | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
     const request = turn === undefined ? undefined : requestOf(turn);
-    return request?.turnId === turnId ? request : undefined;
+    return request?.turnId === turnId && !wokeBeforeRelease(request)
+      ? request
+      : undefined;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
@@ -2288,29 +2351,6 @@ export class ChatHarness {
     const opening = this.#opening;
     if (opening?.turnId === turnId) {
       await opening.opened.promise;
-    }
-    // A turn nobody asked for there and then (a wake) only reads, so never
-    // answers in a person's own scope: their question waits for a turn of
-    // its own. Decided here, by the turn's record, as its Workspace may
-    // have restarted since the turn began and kept nothing of it. One
-    // whose step waits on them, which may be until midnight, they now
-    // came to: it stops, which declines what it waits on (`executeCode`'s
-    // cancel), and their question is asked in a turn of its own once it
-    // settled.
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    if (request?.turnId === turnId && request.scope.unattended === true) {
-      const taking = this.#taking;
-      if (this.#step?.parked !== true || taking?.turnId !== turnId) {
-        throw agentErrors.create("agent.busy");
-      }
-      await this.#halt();
-      try {
-        await taking.end;
-      } catch {
-        // However it ended: it is settled, and the chat takes a turn.
-      }
-      return false;
     }
     if (this.#open !== turnId) {
       return false;
@@ -2930,8 +2970,7 @@ export class ChatHarness {
       // in Grasp's app, or their direct message on a chat app (GRA-1920),
       // each of which shows a notice of every memory with its Undo
       // (agent-remember.ts; channels/remembered.ts). What they said there
-      // is the only word of theirs it may keep. Never a chat others share,
-      // nor a turn nobody started (a wake), which has no word of theirs.
+      // is the only word of theirs it may keep. Never a chat others share.
       ...(request.personal
         ? {
             remember: rememberTool(

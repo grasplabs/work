@@ -1,5 +1,6 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppRelease, FileDiff } from "@grasp-os/shared/apps";
+import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -79,7 +80,8 @@ import { hasChanges, useDraft } from "./use-draft.ts";
 
 // The history of an App or a workflow, in its settings, as two lists with
 // one action, Restore. On top, the draft's checkpoints since the last
-// publish or discard, the newest five and more on Show more, each change its
+// publish, past any discard (the way back from one made by mistake), the
+// newest five and more on Show more, each change its
 // builders made to it (one per agent turn, one per person's edit): who,
 // through Grasp's chat or by hand, when, and the files it touched, each to
 // restore (and, for an App, to preview read-only in its workspace), and,
@@ -282,22 +284,6 @@ const touchedText = (touched: readonly string[]): string => {
         ]
       : touched
   );
-};
-
-/**
- * The draft's checkpoints History lists, newest first, of those read: those
- * since the last publish or discard, which left one that changes nothing
- * (the draft as the version live, nothing to restore); each of them changes
- * something over it. `complete` once that one is read: no older page adds
- * to the list then.
- */
-const listedCheckpoints = (
-  checkpoints: readonly DraftCheckpoint[]
-): { listed: DraftCheckpoint[]; complete: boolean } => {
-  const since = checkpoints.findIndex(({ changes }) => changes === 0);
-  return since === -1
-    ? { listed: [...checkpoints], complete: false }
-    : { listed: checkpoints.slice(0, since), complete: true };
 };
 
 /** The checkpoints read so far, newest first, and people's names. */

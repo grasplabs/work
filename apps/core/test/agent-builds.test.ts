@@ -3,9 +3,8 @@ import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { draftRelease } from "../src/draft-runs.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
 import {
   appName,
   findApp,
@@ -30,6 +29,7 @@ import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
+import { revisionOf } from "./live-version.ts";
 import { defineNotes, notesCode, notesFiles } from "./notes-client-app.ts";
 
 // `env.build` in a chat's code: the chat's agent building Apps for its
@@ -275,7 +275,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const asked = await stopping;
     const next = await chat.ask("Hi.");
     const worked = await person.api.chats.worked(chat.chat.id);
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
 
     expect({
       stopped: stopped !== false,
@@ -408,24 +408,17 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
     await saveDraft(
       env,
-      appKind,
-
       app,
-      await readDraft(env, { kind: "app", id: app }),
+      await revisionOf(app),
       {
         changes: files.files,
-        unchanged: [],
         definition: definitionText(files.definition),
       },
       await agentWriting(person, chatId)
     );
     // The seal the write started for the App's preview (draft-seals.ts),
     // over before the sandbox is set: only the check's inspections count.
-    await draftRelease(
-      env,
-      appIdSchema.parse(app),
-      await readDraft(env, { kind: "app", id: app })
-    );
+    await draftRelease(env, appIdSchema.parse(app), await draftOf(env, app));
     // The sandbox ends the first inspection only, as its deadline would.
     const { LOADER: loader } = env;
     let inspections = 0;

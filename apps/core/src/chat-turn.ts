@@ -68,8 +68,6 @@ export interface TurnListed {
  */
 export interface LiveTurn {
   id: string;
-  /** Whether nobody asked for it there and then (`askUnattended`): it only reads. */
-  unattended: boolean;
   /**
    * Whether its asker takes each memory its agent saved for the person
    * (agent-remember.ts), as their notices show them: a chat app's asker,
@@ -366,7 +364,7 @@ const buildsIn = ({
 /**
  * Whether a turn of `chat` answers its person alone, so its recall may
  * hold what only they may read (their own store): only in a chat of
- * theirs that no thread others share is in, in a turn they started.
+ * theirs that no thread others share is in.
  * Their own chat in Grasp, and their direct message on a chat app (their
  * one chat there, `thread` null), which only a message the platform
  * itself names one-to-one reaches (`askThrough`, place `direct`): the
@@ -375,18 +373,9 @@ const buildsIn = ({
  * app keeps that answer too, where its admins and compliance exports
  * read it. A chat for a thread others share (`thread`) is read by all of
  * them, however few the platform says it holds.
- *
- * A turn a schedule or an event woke (`unattended`) wasn't theirs to
- * start, and acts on what woke it: an event's words, from anyone, steer
- * it, and what it hands on goes where they lead, held changes included.
- * So it recalls nothing of their own store, though its chat may already
- * hold their own text an earlier turn of theirs recalled: that text is
- * there because they asked for it; a woken turn adds none they didn't.
  */
-export const answersAlone = (
-  { thread }: { thread: string | null },
-  unattended: boolean
-): boolean => thread === null && !unattended;
+export const answersAlone = ({ thread }: { thread: string | null }): boolean =>
+  thread === null;
 
 /**
  * A turn's record as its object takes it (`LiveTurn`), not yet under way,
@@ -394,11 +383,9 @@ export const answersAlone = (
  */
 export const liveTurnOf = (
   id: string,
-  unattended: boolean,
   asker: Pick<LiveTurn, "onText" | "remembers">
 ): LiveTurn => ({
   id,
-  unattended,
   started: false,
   ...asker,
   saving: [],
@@ -472,22 +459,18 @@ export const mayTakeTurn = async (
  * The agent's scope in `chat`: where it is, for whom. Always the platform's
  * assistant (`chatAgentId`), never one of the company's agents.
  */
-export const turnScopeOf = (
-  chat: TurnChat,
-  unattended: boolean
-): Omit<AgentScope, "runId"> => {
+export const turnScopeOf = (chat: TurnChat): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
   // A turn whose answer reaches its person alone (`answersAlone`), in
   // Grasp or their direct message on a chat app: the only scope their
   // own skills steer (`AgentScope.ownChat`).
-  const ownChat = answersAlone(chat, unattended);
+  const ownChat = answersAlone(chat);
   return {
     workspaceId: ref.workspaceId,
     agentId: chatAgentId,
     chatId: ref.chatId,
     personId,
     via,
-    ...(unattended ? { unattended: true } : {}),
     ...(ownChat ? { ownChat: true } : {}),
     ...(chat.thread === null ? {} : { shared: true }),
   };

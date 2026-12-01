@@ -135,10 +135,10 @@ const styles = stylex.create({
     display: "inline-block",
     whiteSpace: "pre",
     opacity: 0,
-    filter: "blur(8px)",
-    transform: "translateY(0.35em)",
+    filter: { default: "blur(8px)", [media.reducedMotion]: "none" },
+    transform: { default: "translateY(0.35em)", [media.reducedMotion]: "none" },
     transitionProperty: "opacity, filter, transform, color",
-    transitionDuration: "380ms, 380ms, 380ms, 1200ms",
+    transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   },
   said: { opacity: 1, filter: "blur(0)", transform: "none" },
@@ -148,11 +148,9 @@ const styles = stylex.create({
   leaving: {
     opacity: 0,
     transitionProperty: "opacity",
-    transitionDuration: "420ms",
+    transitionDuration: duration.close,
     pointerEvents: "none",
   },
-  // Continue arriving once the story is told: slower than a step's, it is the story's last beat.
-  arriving: { animationDuration: "900ms" },
 });
 
 /** Fetches the way into the platform ahead (platform-entry.tsx), which the root plays. */
@@ -415,7 +413,7 @@ const Ways = ({
     );
   }
   return (
-    <div ref={ref} {...stylex.props(styles.footEnd, fadeIn, styles.arriving)}>
+    <div ref={ref} {...stylex.props(styles.footEnd, fadeIn)}>
       <Button
         onClick={() => {
           void onward();

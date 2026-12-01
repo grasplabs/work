@@ -3,11 +3,11 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { readDraft } from "../src/drafts.ts";
 import { publish } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
@@ -504,7 +504,7 @@ export const hello = query({
     await removeMember(env, owner, app, { type: "person", id: other.userId });
     // Its draft changes nothing over version 1, never live: publishing it
     // would make that version live as it is.
-    const { revision } = await readDraft(env, { kind: "app", id: app });
+    const { revision } = await draftOf(env, app);
     expect({
       refused: await failure(
         async () => await publish(env, appKind, other, app, revision)

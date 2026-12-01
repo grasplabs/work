@@ -27,9 +27,16 @@ import type { Refused } from "./api.ts";
 // override in its dashboard, or ElevenLabs refuses the conversation.
 //
 // The page starts the conversation with the token core asked for on
-// Grasp's key, and tells the agent who it talks with as context: its
-// prompt and first line are its own. What was said core can't read there:
-// the page sends it with each answer (`said`).
+// Grasp's key, and tells the agent what is known of who it talks with as
+// context. Its prompt is its own. It takes one dynamic variable,
+// `{{opening}}`, placed in its first message only and never in its prompt:
+// the page fills it with his first line in the language on screen. What a
+// page could put there is only a line he says, never an instruction, and
+// what it can cost is bound by the conversation's length, which the agent
+// caps. The agent writes down
+// what was said itself, as it talks, through the page's `note` tool
+// (`noteFunction`): the page checks each fact against what it heard
+// (loop.ts) and keeps it.
 //
 // Nothing said leaves the page but to ElevenLabs and core. The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
@@ -58,6 +65,12 @@ export interface LiveHandlers {
   doing: (doing: LiveDoing) => void;
   /** Stephen goes to another part of the interview (`partFunction`). */
   part: (part: InterviewPhase) => void;
+  /**
+   * Stephen writes down what was just said (`noteFunction`), with what the
+   * agent sent, unchecked: what is kept of it is checked against what the
+   * page heard. Answers what the agent is told back.
+   */
+  note: (noted: unknown) => string;
   /** It ended without the page closing it: dropped, or it broke off. */
   ended: () => void;
   /** Stephen ended it himself after his summary and goodbye: the interview is through. */
@@ -88,11 +101,11 @@ export interface LiveHandlers {
 
 /** A conversation the page is in. */
 export interface Live {
-  /** What core is sent back with each answer and the close. */
+  /** What core is sent back with the close. */
   pass: string;
   /** Held without sound: they type, and his answers come as text. */
   textOnly: boolean;
-  /** The conversation as the page heard it, for core to write down from. */
+  /** The conversation as the page heard it: what his notes are checked against. */
   said: () => VoiceLine[];
   /** Hands what they typed to Stephen in the conversation, as their turn. */
   type: (text: string) => void;
@@ -129,6 +142,14 @@ const firstLineMs = 10_000;
 /** What a client tool answers ElevenLabs: that the page took it. */
 const tookIt = "ok";
 
+/**
+ * The agent's client tool for writing down what was just said, as it
+ * talks: the facts and the changes to facts from before, in the shape the
+ * notes are checked in (@grasp-os/shared/interview-turn `notesSchema`). Set
+ * on the agent in its dashboard with the definition the pull request that
+ * added it gives, which expects a response: what the page kept.
+ */
+export const noteFunction = "note";
 /**
  * The agent's client tool for whoever isn't the person the link is for:
  * it calls it, says it can't go on with them, and ends the call.
@@ -255,20 +276,21 @@ export const warmAgent = (): void => {
 };
 
 /**
+ * How the page opens the agent's conversation: his first line (the
+ * agent's `{{opening}}`, its one dynamic variable; null keeps the agent's
+ * own), and what is known of where the interview stands, told after
+ * core's context.
+ */
+export interface AgentOpening {
+  line: string | null;
+  note: string | null;
+}
+const noOpening: AgentOpening = { line: null, note: null };
+
+/**
  * Joins the conversation core opened with the agent, started by `start`;
  * null when it can't be. With `textOnly`, without sound: they type.
  */
-/**
- * How the page opens the agent's conversation: its dynamic variables (his
- * `{{opening}}`, their name), and a note told after the conversation
- * before, on a resume.
- */
-export interface AgentOpening {
-  variables: Record<string, string>;
-  note: string | null;
-}
-const noOpening: AgentOpening = { variables: {}, note: null };
-
 export const joinAgent = async (
   join: VoiceSessionJoin,
   on: LiveHandlers,
@@ -277,7 +299,7 @@ export const joinAgent = async (
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
   let closed = false;
-  /** The conversation as heard here: what core writes down from. */
+  /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
   let theirs = 0;
@@ -286,13 +308,12 @@ export const joinAgent = async (
   let typed: string | null = null;
   /** Whether his first line came. */
   let begun = false;
-  /** Whether he went on to sum it up (`part("readback")`): only after that is his hang-up the end. */
-  let summing = false;
   /**
-   * Where a summary of his stands without that call: a long line of his, well into the
-   * conversation, ending in a question (whether it is right), as their turns stood then. The agent
-   * sometimes sums up, hears their yes and says goodbye without calling `part` (a simulated
-   * interview, 2026-11-28): answered, his hang-up is the end too.
+   * Their turns as his latest summary began: as he goes to it (`part("readback")`), and again at
+   * every summary he says (a long line of his, well into the conversation, ending in a question
+   * whether it is right), also one said without that call (a simulated interview, 2026-11-28) and
+   * each one said again after they put something right. His hang-up is the end only once they
+   * answered his latest summary: never while it is unanswered, so nothing is agreed for them.
    */
   let summaryAt: number | null = null;
   /** Their turns so far in this conversation, typed or said: the summary is seen against them. */
@@ -388,13 +409,17 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
-      // The agent's own prompt stands; its first line too, but on a resume. Who they are comes as context.
+      // The agent's own prompt stands: no overrides. What is known of them comes as context.
       stripAudioTags: true,
-      // Not overrides, which the agent refuses: slots its own first line ({{opening}}) and prompt
-      // leave open, each with its placeholder there. What core knows, then what the page knows.
-      dynamicVariables: { ...join.variables, ...opening.variables },
+      // His first line, in the language on screen: the one variable, in the agent's first message only.
+      ...(opening.line === null
+        ? {}
+        : { dynamicVariables: { opening: opening.line } }),
       clientTools: {
-        // He goes to another part: the page follows; the notes hear of it from the page.
+        // He writes down what was just said: the page checks it against what it heard, and keeps it.
+        [noteFunction]: (parameters: unknown) =>
+          closed ? tookIt : on.note(parameters),
+        // He goes to another part: the page follows.
         [partFunction]: (parameters: unknown) => {
           const part =
             typeof parameters === "object" &&
@@ -403,7 +428,10 @@ export const joinAgent = async (
               ? parameters.part
               : null;
           if (!closed && isPhase(part)) {
-            summing ||= part === "readback";
+            if (part === "readback") {
+              // His summary starts: only their answer to it makes his hang-up the end.
+              summaryAt = turns;
+            }
             on.part(part);
           }
           return tookIt;
@@ -552,10 +580,14 @@ export const joinAgent = async (
           return;
         }
         begun = true;
+        const asks = message.trim().endsWith("?");
         if (
-          turns >= summaryAfterTurns &&
-          message.trim().length >= summaryLineChars &&
-          message.trim().endsWith("?")
+          asks &&
+          // Once he summed up, any question of his asks whether it is right now (a short "Is that
+          // right now?" after they put something right too): only their answer to it is the end.
+          (summaryAt !== null ||
+            (turns >= summaryAfterTurns &&
+              message.trim().length >= summaryLineChars))
         ) {
           summaryAt = turns;
         }
@@ -619,7 +651,7 @@ export const joinAgent = async (
             return;
           }
           if (begun && details.reason === "agent") {
-            if (summing || (summaryAt !== null && turns > summaryAt)) {
+            if (summaryAt !== null && turns > summaryAt) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
             } else {
@@ -660,7 +692,7 @@ export const joinAgent = async (
       void close();
       endAs(ending ?? "notThem");
     };
-    // Who they are, and where they left off: the agent's own prompt does the rest.
+    // What is known of them, and where they left off: the agent's own prompt does the rest.
     const context = [join.context, opening.note ?? ""]
       .filter((part) => part !== "")
       .join("\n\n");

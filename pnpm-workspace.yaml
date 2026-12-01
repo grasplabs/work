@@ -186,10 +186,6 @@ catalog:
   better-auth: 1.7.14
   # The admin's Cloudflare Access check.
   jose: 6.2.12
-  # The voice lab (apps/admin): Mistral's voice agent session in the browser,
-  # and the audio transport its SDK loads for it.
-  "@mistralai/mistralai": 3.5.0
-  livekit-client: 2.25.0
   # The interview (apps/web): Stephen as Grasp's ElevenLabs agent, joined
   # with a conversation token core asks for on Grasp's key.
   "@elevenlabs/client": 1.37.1
