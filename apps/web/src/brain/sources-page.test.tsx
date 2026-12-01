@@ -458,7 +458,7 @@ const shown = async (
       calls.push(`deleteUpload ${uploadId}`);
       if (deleteAnswerLost) {
         throw Object.assign(
-          new Error("There's no such upload, or you may not change it."),
+          new Error("This upload no longer exists, or you can't see it."),
           { code: "brain.upload_not_found" }
         );
       }
@@ -1687,7 +1687,7 @@ describe(SourcesPage, () => {
 
     expect({
       refusalShown: document.body.textContent.includes(
-        "There's no such upload"
+        "This upload no longer exists"
       ),
       // The list and the opened source, read again: still open.
       afterPanel: afterPanel.filter(
