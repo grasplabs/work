@@ -789,7 +789,7 @@ describe("a workflow's Triggers", () => {
               connectionId: "connection-ms",
               resource: "invoices",
             },
-            actions: ["mail.list"],
+            actions: ["users.messages.list"],
             binding: "EVENTS",
           },
         },
@@ -797,7 +797,7 @@ describe("a workflow's Triggers", () => {
           request: {
             subject: { type: "trigger", triggerId: "trigger-mail-2" },
             object: { type: "connection", connectionId: "connection-ms" },
-            actions: ["mail.list"],
+            actions: ["users.messages.list"],
             binding: "EVENTS",
           },
         },
