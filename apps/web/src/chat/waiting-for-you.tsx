@@ -1,3 +1,6 @@
+import type { ChatWaits } from "@grasp-os/shared/chat";
+import { useState } from "react";
+
 import { useAnswersPause } from "../answer-pause.tsx";
 import { ChatApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
@@ -10,7 +13,7 @@ import type { SourceName } from "./sources.tsx";
 // under the other. A held call that is decided changes in place. A
 // connection or packages answered take their card away, and every card
 // under it moves up into its place: so after each, each time those lists
-// are read again, and each time a held call's card changes shape, every
+// change as core sends them, and each time a held call's card changes shape, every
 // answer holds for a moment (answer-pause.tsx), as the Inbox's next item
 // does.
 // The second press of a double click, meant for the card answered, never
@@ -19,6 +22,7 @@ import type { SourceName } from "./sources.tsx";
 export const WaitingForYou = ({
   chatId,
   version,
+  waits,
   running,
   sourceNames,
   onConfirmed,
@@ -27,6 +31,8 @@ export const WaitingForYou = ({
   chatId: string;
   /** Changes when core says something waits, or no longer does (`ChatUpdate.held`). */
   version: number;
+  /** The connections and packages its agent asked for, as core sends them; none before. */
+  waits: ChatWaits | undefined;
   /** Whether the chat's turn runs. */
   running: boolean;
   /** The chat's connections by ID, as its page names them. */
@@ -37,6 +43,18 @@ export const WaitingForYou = ({
   onApproved: () => void;
 }) => {
   const pause = useAnswersPause();
+  // A list that reads otherwise holds every answer from the render that draws it.
+  const listed =
+    waits === undefined
+      ? undefined
+      : JSON.stringify([waits.connections, waits.packages]);
+  const [drawn, setDrawn] = useState(listed);
+  if (listed !== drawn) {
+    setDrawn(listed);
+    if (drawn !== undefined) {
+      pause.hold();
+    }
+  }
   return (
     <>
       <ChatApprovals
@@ -47,12 +65,15 @@ export const WaitingForYou = ({
         sourceNames={sourceNames}
         version={version}
       />
-      <ConnectionRequests chatId={chatId} pause={pause} version={version} />
-      <PackageRequests
+      <ConnectionRequests
         chatId={chatId}
+        pause={pause}
+        requests={waits?.connections}
+      />
+      <PackageRequests
         onApproved={onApproved}
         pause={pause}
-        version={version}
+        requests={waits?.packages}
       />
     </>
   );

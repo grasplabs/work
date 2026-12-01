@@ -1199,6 +1199,15 @@ export interface ChatStop {
   details?: { requestId: string };
 }
 
+/** One part of what waits for a chat's person: as found, or why it couldn't be read. */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+
+/** The connections and npm packages a chat's agent asked for that wait, oldest first (`ChatUpdate.waits`). */
+export interface ChatWaits {
+  connections: ChatWaitsPart<ChatConnectionRequest[]>;
+  packages: ChatWaitsPart<DependencyRequest[]>;
+}
+
 /**
  * What changed in a chat since the last update: the messages stored since,
  * those the page has that read otherwise now, and the chat as it is now.
@@ -1292,12 +1301,13 @@ export interface ChatUpdate {
   cutOff: boolean;
   /**
    * Changes whenever something of the chat waits for the person, or no
-   * longer does: a write its agent had held for them to confirm, or a
-   * connection or packages it asked for (`connectionRequests`,
-   * `packageRequests`). Read them again then.
+   * longer does: a write its agent had held for them to confirm
+   * (`heldStep`, `heldCalls`: read them again then), or what `waits` says.
    * Only a count, from when the object last started; never what waits.
    */
   held: number;
+  /** What waits besides held writes (`ChatWaits`): whole first, then only when it changes. */
+  waits?: ChatWaits;
   /**
    * What the chat's agent worked on, the most recently first (`ChatWork`):
    * whole in a follow's first update, and whenever it changes (an App's
@@ -1671,10 +1681,6 @@ export interface ChatsApi {
    * hand back. Not one the agent took just before the stop.
    */
   cancel: (chatId: string) => Promise<ChatStopped | false>;
-  /** The npm packages the chat's agent asked for that wait, oldest first. */
-  packageRequests: (chatId: string) => Promise<DependencyRequest[]>;
-  /** The connections the chat's agent asked for that wait, oldest first. */
-  connectionRequests: (chatId: string) => Promise<ChatConnectionRequest[]>;
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is

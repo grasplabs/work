@@ -230,6 +230,8 @@ const Page = ({
         running={running}
         sourceNames={new Map()}
         version={version}
+        // Nothing else waits: no connections or packages asked for.
+        waits={{ connections: { found: [] }, packages: { found: [] } }}
       />
     </>
   );
@@ -341,8 +343,6 @@ const shown = async (
         )();
         appsHeld = appsHeld.filter((call) => call.id !== id);
       },
-      connectionRequests: async () => await Promise.resolve([]),
-      packageRequests: async () => await Promise.resolve([]),
       decide: async (
         _chatId: string,
         _step: string,

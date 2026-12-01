@@ -9,6 +9,7 @@ import type {
   ChatQueued,
   ChatStop,
   ChatToolEvent,
+  ChatWaits,
   ChatWork,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -34,6 +35,8 @@ export interface ChatState {
   worked: ChatWork[];
   /** What the chat's answers may hold. */
   provenance: ChatProvenance;
+  /** The connections and packages its agent asked for that wait; none before they are read. */
+  waits: ChatWaits | undefined;
   /** Whether its turn checks the drafts it wrote now. */
   checking: boolean;
   /** What its turn's model request waits on now, if anything. */
@@ -164,6 +167,8 @@ export class ChatUpdates {
   #workedSent: string | undefined;
   /** The chat's provenance, as this follower has it, as JSON; none at first. */
   #provenanceSent: string | undefined;
+  /** What waits for the chat's person, as this follower has it, as JSON; none at first. */
+  #waitsSent: string | undefined;
   /** Sent once, in the next update. */
   #first: FirstUpdate;
 
@@ -205,12 +210,14 @@ export class ChatUpdates {
       held,
       worked,
       provenance,
+      waits,
       checking,
       waiting,
     } = state;
     // Each whole, and only when it isn't what the follower has.
     const workedNow = json(worked);
     const provenanceNow = json(provenance);
+    const waitsNow = waits === undefined ? this.#waitsSent : json(waits);
     const tools = this.#unsentTools.splice(0);
     const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
     this.#first = {};
@@ -233,11 +240,13 @@ export class ChatUpdates {
       checking,
       waiting,
       ...(provenanceNow === this.#provenanceSent ? {} : { provenance }),
+      ...(waitsNow === this.#waitsSent ? {} : { waits }),
     };
     this.#shown = partial;
     this.#shownOutput = output;
     this.#workedSent = workedNow;
     this.#provenanceSent = provenanceNow;
+    this.#waitsSent = waitsNow;
     return update;
   }
 }

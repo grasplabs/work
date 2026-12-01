@@ -1,23 +1,32 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import type { ChatUpdate } from "@grasp-os/shared/chat";
 import { connectErrors } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { ChatsRpc } from "../src/chats-rpc.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import { retryDisconnects } from "../src/members.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { sessionRecheckMs } from "../src/session-check.ts";
 import {
   askHolding,
   codeResults,
   codeStep,
+  pausedReply,
   personalChatsOf,
   readResult,
   says,
   withoutReadFrom,
   returnedText,
+  setObjectEnv,
 } from "./agent-chat.ts";
 import { grantReviewed, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { connectionRequestsOf, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -236,7 +245,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const first = await chats.newChat();
     await first.ask("Find the invoice in my mail.");
     const other = await chats.newChat();
-    const [request, ...more] = await person.api.chats.connectionRequests(
+    const [request, ...more] = await connectionRequestsOf(
+      person.api.chats,
       first.chat.id
     );
     const { id = "", requestedAt, ...shown } = request ?? {};
@@ -259,7 +269,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     });
     // The other chat has nothing waiting.
     await expect(
-      person.api.chats.connectionRequests(other.chat.id)
+      connectionRequestsOf(person.api.chats, other.chat.id)
     ).resolves.toStrictEqual([]);
 
     const listed = async () => {
@@ -280,7 +290,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     expect({
       first: await results(chats.stub, first.chat.id),
       other: await results(chats.stub, other.chat.id),
-      waiting: await person.api.chats.connectionRequests(first.chat.id),
+      waiting: await connectionRequestsOf(person.api.chats, first.chat.id),
       // The grant moves the chat up its person's list.
       listed: { before, after },
     }).toStrictEqual({
@@ -351,7 +361,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const { chat, ask } = await chats.newChat();
     await ask("Send Ben the invoice.");
-    const [request] = await person.api.chats.connectionRequests(chat.id);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     await person.api.chats.grantConnection(chat.id, request?.id ?? "");
 
     let before: unknown;
@@ -412,7 +422,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const { chat, ask } = await chats.newChat();
     await ask("Find the invoice.");
-    const requests = await person.api.chats.connectionRequests(chat.id);
+    const requests = await connectionRequestsOf(person.api.chats, chat.id);
     const idOf = (binding: string) =>
       requests.find((request) => request.binding === binding)?.id ?? "";
     expect(requests.map(({ binding }) => binding)).toStrictEqual(["MINE"]);
@@ -507,7 +517,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const [asked] = await results(chats.stub, chat.id);
     expect({
       asked,
-      waiting: await person.api.chats.connectionRequests(chat.id),
+      waiting: await connectionRequestsOf(person.api.chats, chat.id),
     }).toStrictEqual({
       asked: returnedText(
         JSON.stringify({
@@ -603,7 +613,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const { chat, ask } = await chats.newChat();
     try {
       await ask("Find the invoice.");
-      const [early] = await person.api.chats.connectionRequests(chat.id);
+      const [early] = await connectionRequestsOf(person.api.chats, chat.id);
       await hideMail(admin.userId);
       await ask("Try again.");
       expect({
@@ -634,7 +644,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const { chat, ask } = await chats.newChat();
     await ask("Find the invoice.");
-    const [request] = await person.api.chats.connectionRequests(chat.id);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     const id = request?.id ?? "";
 
     await person.api.chats.denyConnection(chat.id, id);
@@ -690,7 +700,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       binding: "SHARED_MAIL",
     });
     await ask("Find the invoice.");
-    const [request] = await person.api.chats.connectionRequests(chat.id);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     const id = request?.id ?? "";
     await person.api.chats.grantConnection(chat.id, id);
 
@@ -727,7 +737,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const { chat, ask: question } = await chats.newChat();
 
     await question("Find the invoice.");
-    const waiting = await person.api.chats.connectionRequests(chat.id);
+    const waiting = await connectionRequestsOf(person.api.chats, chat.id);
     const [first] = waiting;
     await person.api.chats.denyConnection(chat.id, first?.id ?? "");
     await question("Try again.");
@@ -772,7 +782,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     });
 
     await ask("Find the invoice.");
-    const requests = await person.api.chats.connectionRequests(chat.id);
+    const requests = await connectionRequestsOf(person.api.chats, chat.id);
     const idOf = (binding: string) =>
       requests.find((request) => request.binding === binding)?.id ?? "";
     await person.api.chats.grantConnection(chat.id, idOf("MAIL"));
@@ -818,7 +828,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const { chat, ask } = await chats.newChat();
     await ask("Find the invoice.");
-    const [request] = await person.api.chats.connectionRequests(chat.id);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     const id = request?.id ?? "";
     await person.api.chats.grantConnection(chat.id, id);
 
@@ -846,7 +856,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const { chat, ask } = await chats.newChat();
     await ask("Find the invoice.");
-    const [request] = await person.api.chats.connectionRequests(chat.id);
+    const [request] = await connectionRequestsOf(person.api.chats, chat.id);
     const id = request?.id ?? "";
     await person.api.chats.grantConnection(chat.id, id);
     // Removed, but as if the revoke hadn't gone through: still granted,
@@ -915,3 +925,384 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     });
   });
 });
+
+/**
+ * Core's binding of connect with each read of a person's connections
+ * (`listConnections`) going through `through`, which `read` does.
+ */
+const connectWith = (
+  through: (read: () => Promise<unknown>) => Promise<unknown>
+): object =>
+  new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "listConnections" && typeof value === "function") {
+        return async (...args: unknown[]): Promise<unknown> =>
+          await through(
+            async (): Promise<unknown> =>
+              await Reflect.apply(value, target, args)
+          );
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
+/** The ref of `userId`'s own chat `chatId`, which its own object is named for. */
+const chatRefOf = (userId: string, chatId: string) => ({
+  workspaceId: personalWorkspaceId(userId),
+  chatId: chatIdSchema.parse(chatId),
+});
+
+/**
+ * A page of the person's on `chats` that follows chat `chatId`, from the
+ * start: every update it took, whether core let go of it, and the IDs of
+ * the connection requests it was sent last (`ChatUpdate.waits`); none
+ * before any.
+ */
+const followedPage = async (
+  chats: Awaited<ReturnType<typeof signedInApi>>["api"]["chats"],
+  chatId: string
+) => {
+  const updates: ChatUpdate[] = [];
+  const ended = { now: false };
+  const subscription = await chats.watch(
+    chatId,
+    null,
+    Object.assign(
+      (update: ChatUpdate) => {
+        updates.push(update);
+      },
+      {
+        [Symbol.dispose]: () => {
+          ended.now = true;
+        },
+      }
+    )
+  );
+  onTestFinished(() => {
+    subscription[Symbol.dispose]();
+  });
+  const asked = (): string[] | undefined => {
+    const waits = updates.findLast((update) => update.waits !== undefined)
+      ?.waits?.connections;
+    return waits === undefined || "refused" in waits
+      ? undefined
+      : waits.found.map(({ id }) => id);
+  };
+  return { updates, ended, asked };
+};
+
+/** Until every page in `pages` was sent the connection requests `ids`. */
+const sentTo = async (
+  pages: readonly { asked: () => string[] | undefined }[],
+  ids: readonly string[]
+): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      expect(pages.map(({ asked }) => asked())).toStrictEqual(
+        pages.map(() => ids)
+      );
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+describe(
+  "a connection request, as the chat's follow sends it",
+  setUpTime,
+  () => {
+    it("comes to every page following the chat as the agent asks, is there for one that follows after the chat's object restarted, and goes from each once granted in one", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat, ask } = await chats.newChat();
+      const pages = [
+        await followedPage(person.api.chats, chat.id),
+        await followedPage(person.api.chats, chat.id),
+      ];
+      await sentTo(pages, []);
+
+      await ask("Find the invoice in my mail.");
+      const id = await vi.waitFor(
+        () => {
+          const [asked] = pages[0]?.asked() ?? [];
+          expect(asked).toBeDefined();
+          return asked ?? "";
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await sentTo(pages, [id]);
+      await evictDurableObject(
+        chatSession(env, chatRefOf(person.userId, chat.id))
+      );
+      const after = await followedPage(person.api.chats, chat.id);
+      await sentTo([after], [id]);
+      // Granted from one page: it goes from every page.
+      await person.api.chats.grantConnection(chat.id, id);
+      await sentTo([...pages, after], []);
+
+      expect(
+        ["connectionRequests", "packageRequests"].filter(
+          (method) => method in ChatsRpc.prototype
+        )
+      ).toStrictEqual([]);
+    });
+
+    it("reaches no page of a person no longer a member while it follows, its connection still open", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat } = await chats.newChat();
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      const page = await followedPage(person.api.chats, chat.id);
+      await sentTo([page], []);
+      // Core's own view of the chat, beside the person's page: what goes out.
+      const sent = await followedChat(object, person.userId);
+      await vi.waitFor(() => {
+        expect(sent.frames.length).toBeGreaterThan(0);
+      });
+
+      // No longer a member, the connection left open: only the session
+      // check each frame passes on its way to the page refuses it.
+      await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+        .bind(person.userId)
+        .run();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        // Past the few seconds one reading of the session holds.
+        vi.setSystemTime(Date.now() + sessionRecheckMs);
+        const from = page.updates.length;
+        const sentFrom = sent.frames.length;
+        // Something waits anew: the chat sends what waits again.
+        await object.heldChanged(person.userId);
+        await vi.waitFor(
+          () => {
+            expect(
+              sent.frames
+                .slice(sentFrom)
+                .some(({ waits }) => waits !== undefined)
+            ).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+
+        expect(page.updates.slice(from)).toStrictEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sends a part it couldn't read as refused, by a permission's code, the rest as found", async () => {
+      const person = await signedInApi(idp, "user");
+      const chats = await personalChatsOf(person.userId, says("Hello."));
+      const { chat } = await chats.newChat();
+      await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+        .bind(person.userId)
+        .run();
+      const page = await followedChat(
+        chatSession(env, chatRefOf(person.userId, chat.id)),
+        person.userId
+      );
+      const waits = await vi.waitFor(
+        () => {
+          const sent = page.frames.findLast(
+            (frame) => frame.waits !== undefined
+          )?.waits;
+          expect(sent).toBeDefined();
+          return sent;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        connections:
+          waits === undefined || "found" in waits.connections
+            ? undefined
+            : waits.connections.refused.code,
+        packages: waits?.packages,
+      }).toStrictEqual({
+        connections: "permission.person_inactive",
+        packages: { found: [] },
+      });
+    });
+
+    it("reads what waits again a moment after a read that failed, and sends it as found", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // Connect fails the first read of the person's connections.
+      const fails = { left: 1 };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          if (fails.left > 0) {
+            fails.left -= 1;
+            await Promise.resolve();
+            throw new Error("Connect is out of reach");
+          }
+          return await read();
+        }),
+      });
+      onTestFinished(restore);
+      const page = await followedChat(object, person.userId);
+      const parts = await vi.waitFor(
+        () => {
+          const sent = page.frames
+            .flatMap(({ waits }) => (waits === undefined ? [] : [waits]))
+            .map(({ connections }) =>
+              "refused" in connections ? "refused" : connections.found.length
+            );
+          expect(sent.at(-1)).toBe(1);
+          return sent;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect(parts).toStrictEqual(["refused", 1]);
+    });
+
+    it("sends a page that follows its first update at once, messages and the answer being written, while what waits is still being read", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const words = "All of it is in the depot now.";
+      const answer = pausedReply(says(words), 4);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you."),
+        answer.reply
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // Every read of the person's connections waits until let go of.
+      // Told by flags: the object runs in its own context.
+      const hold = { held: false, released: false };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          hold.held = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+          return await read();
+        }),
+      });
+      onTestFinished(async () => {
+        hold.released = true;
+        await restore();
+      });
+      const asking = ask("Where is it?");
+      await vi.waitFor(
+        async () => {
+          await expect(object.turnUnderWay()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const page = await followedChat(object, person.userId);
+      // Sent while what waits is still read.
+      const [first] = await vi.waitFor(
+        () => {
+          expect(hold.held).toBeTruthy();
+          expect(page.frames.length).toBeGreaterThan(0);
+          return page.frames;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // The answer ends; then what waits is read.
+      answer.release();
+      await asking;
+      hold.released = true;
+      await vi.waitFor(
+        () => {
+          expect(
+            page.frames.some(({ waits }) => waits !== undefined)
+          ).toBeTruthy();
+          expect(
+            page
+              .messages()
+              .some((message) => "text" in message && message.text === words)
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Each frame as the page takes it: once the answer is being written,
+      // either it is, or its message is there.
+      let writing = false;
+      let shown = false;
+      const flickers: number[] = [];
+      for (const [at, frame] of page.frames.entries()) {
+        shown ||= frame.messages.some(
+          (message) => "text" in message && message.text === words
+        );
+        writing ||= frame.partial !== null;
+        if (writing && frame.partial === null && !shown) {
+          flickers.push(at);
+        }
+      }
+
+      expect({ firstWaits: first?.waits, flickers }).toStrictEqual({
+        firstWaits: undefined,
+        flickers: [],
+      });
+    });
+
+    it("reads what waits once for a page that follows, and never again for updates that change nothing of it", async () => {
+      const person = await signedInApi(idp, "user");
+      const mail = await personalMail(person.userId);
+      const chats = await personalChatsOf(
+        person.userId,
+        asks(mail.id),
+        says("It waits for you.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Find the invoice in my mail.");
+      const object = chatSession(env, chatRefOf(person.userId, chat.id));
+      // Each read of the person's connections that names a request, counted.
+      const reads = { connections: 0 };
+      const restore = await setObjectEnv(object, {
+        CONNECT: connectWith(async (read) => {
+          reads.connections += 1;
+          return await read();
+        }),
+      });
+      onTestFinished(restore);
+      const page = await followedChat(object, person.userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      });
+      const opened = reads.connections;
+      // Five updates in a row that change nothing of what waits.
+      for (const checking of [true, false, true, false, true]) {
+        const before = page.frames.length;
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await object.turnChecking(person.userId, checking);
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await vi.waitFor(() => {
+          expect(page.frames.slice(before).at(-1)).toMatchObject({ checking });
+        });
+      }
+
+      expect({ opened, after: reads.connections }).toStrictEqual({
+        opened: 1,
+        after: 1,
+      });
+    });
+  }
+);

@@ -21,6 +21,7 @@ import {
   says,
   testRunOpening,
 } from "./agent-chat.ts";
+import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -369,8 +370,8 @@ describe("a chat outside its Workspace object", () => {
     await chatUnder(ben, chatId);
     await askIn(chats.stub, chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
-      ben.api.chats.connectionRequests(chatId),
-      ann.api.chats.connectionRequests(chatId),
+      connectionRequestsOf(ben.api.chats, chatId),
+      connectionRequestsOf(ann.api.chats, chatId),
     ]);
     expect({
       bens: bens.length,
@@ -465,9 +466,9 @@ describe("a chat outside its Workspace object", () => {
       before,
       after: await annsRows(),
       annsChat: await ann.api.chats.summary(chatId).then(({ title }) => title),
-      annsRequests: await ann.api.chats
-        .connectionRequests(chatId)
-        .then((requests) => requests.length),
+      annsRequests: await connectionRequestsOf(ann.api.chats, chatId).then(
+        (requests) => requests.length
+      ),
       bensBefore: bensBefore.title,
       bensAfter: await ben.api.chats.summary(chatId).then(
         () => "there",

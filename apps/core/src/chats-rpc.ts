@@ -12,7 +12,6 @@ import type {
   ChatBuild,
   ChatBuilt,
   ChatPlan,
-  ChatConnectionRequest,
   ChatFile,
   ChatFileInput,
   ChatHistoryPage,
@@ -32,7 +31,6 @@ import type {
   HeldAppCall,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
-import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -49,7 +47,7 @@ import { z } from "zod";
 import { createFromBlueprint } from "./app-blueprints.ts";
 import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
-import { chatRequests, decideInChat } from "./chat-connections.ts";
+import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
@@ -64,7 +62,6 @@ import {
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
-import { chatPackageRequests } from "./packages/requests.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -982,33 +979,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         userId
       ),
     };
-  }
-
-  /**
-   * The npm packages the chat's agent asked for that wait for a decision,
-   * each on a card the person decides with `dependencies.decide`.
-   */
-  async packageRequests(chatId: string): Promise<DependencyRequest[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await chatPackageRequests(
-          this.#env,
-          await this.#ownChat(person.userId, chatId)
-        )
-    );
-  }
-
-  async connectionRequests(chatId: string): Promise<ChatConnectionRequest[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await chatRequests(
-          this.#env,
-          person,
-          await this.#ownChat(person.userId, chatId)
-        )
-    );
   }
 
   async grantConnection(chatId: string, id: string): Promise<void> {

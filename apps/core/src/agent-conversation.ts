@@ -428,7 +428,7 @@ export class AgentConversation {
    * when the object last woke (chat-updates.ts `ChatState`); whether a turn
    * runs from before that too (`runningKey`).
    */
-  readonly shown: Omit<ChatState, "output" | "worked" | "provenance">;
+  readonly shown: Omit<ChatState, "output" | "worked" | "provenance" | "waits">;
 
   #opened: Promise<ChatHarness> | undefined;
 
