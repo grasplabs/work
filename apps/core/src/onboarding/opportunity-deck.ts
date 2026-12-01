@@ -436,6 +436,28 @@ const cardsOf = (
   });
 };
 
+/**
+ * The map's slides as the deck shows them, each whole: its title, every
+ * point and every quote that names no one (`privateProblems`). The map's
+ * own checks pass a quote from the kickoff that names someone, as it is
+ * what was said; the deck goes to whoever staff present it to, so such a
+ * quote is left out of it.
+ */
+export const reportOf = (
+  slides: readonly OpportunityMap["slides"][number][],
+  privacy: Pick<MapInput, "names" | "smallTeams">
+): OpportunityDeck["report"] =>
+  slides.map(({ kind, title, points, quotes }) => ({
+    kind,
+    title,
+    points: points.map(({ text }) => text),
+    quotes: quotes
+      .map(({ text }) => text)
+      .filter(
+        (text) => privateProblems(privacy, [{ where: "", text }]).length === 0
+      ),
+  }));
+
 /** Every process drawn that is sized, in hours and euros, as the map says them. */
 const totalOf = (drawn: readonly Drawn[]): OpportunityDeck["total"] => {
   const hours = drawn.reduce(
@@ -703,12 +725,7 @@ export const makeOpportunityDeck = async (
       hours: theme.hoursPerWeek,
       euros: theme.eurosPerYear,
     })),
-    report: map.slides.map(({ kind, title, points, quotes }) => ({
-      kind,
-      title,
-      points: points.map(({ text }) => text),
-      quotes: quotes.map(({ text }) => text),
-    })),
+    report: reportOf(map.slides, input),
     summary: cardsOf(map, shown.of, listed.length),
     processes: drawn.map((each) =>
       processOf(each, labelsOf.get(each.id), runLabels)

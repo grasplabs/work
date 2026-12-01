@@ -24,7 +24,9 @@ import { mapSlideKinds } from "./opportunity-map.ts";
 //   put it together, and on every read of it.
 // - Anyone's interview leaving the company: the deck holds pieces of work
 //   as their team does them and the figures worked out from them, never
-//   who said what, and no team under five people by name.
+//   who said what, and no one on the staff list or team under five people
+//   by name: every line is held to the map's name check, and a quote
+//   from the kickoff that names someone is left out.
 
 /** Where the admin asks a company's core for its opportunity deck. Behind the router-secret check. */
 export const adminDeckPath = "/platform/admin/opportunity-deck";

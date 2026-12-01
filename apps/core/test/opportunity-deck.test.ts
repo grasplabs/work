@@ -4,7 +4,11 @@ import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
 import { eurosPerYear, mapHours } from "@grasp-os/shared/opportunity-map";
 import { describe, expect, it } from "vite-plus/test";
 
-import { processOf, shownOf } from "../src/onboarding/opportunity-deck.ts";
+import {
+  processOf,
+  reportOf,
+  shownOf,
+} from "../src/onboarding/opportunity-deck.ts";
 import type { Drawn } from "../src/onboarding/opportunity-deck.ts";
 
 // A piece of work as the deck draws it (src/onboarding/opportunity-deck.ts
@@ -146,4 +150,32 @@ describe("which pieces of work the deck draws", () => {
       });
     }
   );
+});
+
+describe("the map's slides as the deck shows them", () => {
+  it("leaves out a quote that names someone on the staff list or a team under five, and keeps one that names no one", () => {
+    const report = reportOf(
+      [
+        {
+          kind: "asked",
+          title: "Leadership wants the week back.",
+          points: [{ text: "Tickets take the week.", sources: ["coverage"] }],
+          quotes: [
+            { text: "Lea Lind loses her week to tickets", from: "kickoff" },
+            { text: "IT can't keep up", from: "kickoff" },
+            { text: "We want that time back", from: "kickoff" },
+          ],
+        },
+      ],
+      { names: ["Lea Lind"], smallTeams: ["IT"] }
+    );
+    expect(report).toStrictEqual([
+      {
+        kind: "asked",
+        title: "Leadership wants the week back.",
+        points: ["Tickets take the week."],
+        quotes: ["We want that time back"],
+      },
+    ]);
+  });
 });

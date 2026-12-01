@@ -896,6 +896,61 @@ describe(
       });
     });
 
+    it("leaves a kickoff quote that names someone out of the deck, and so out of its file, keeping one that names no one", async () => {
+      await auditedTeam(uniqueWord());
+      const store = onboardingStore(env);
+      await store.saveKickoff(
+        {
+          transcript:
+            "Anna (COO): Lea Lind loses her week to tickets. We want that time back.",
+          fileName: null,
+          reading: { fields: {}, ask: {}, teams: [] },
+        },
+        { type: "system" },
+        await store.purgeMark()
+      );
+      const { listed } = await opportunitiesOf();
+      const ids = listed.map(({ id }) => id);
+      const replies = deckReplies(ids);
+      await mapWith(
+        (caller, requests) =>
+          caller === "writer"
+            ? answered({
+                headline: "Tickets are where support's week goes.",
+                slides: [
+                  {
+                    kind: "asked",
+                    title: "Leadership wants the week back.",
+                    points: [
+                      {
+                        text: "Handling tickets takes the most.",
+                        sources: [ids[0] ?? ""],
+                      },
+                    ],
+                    quotes: [
+                      {
+                        text: "Lea Lind loses her week to tickets",
+                        from: "kickoff",
+                      },
+                      { text: "We want that time back", from: "kickoff" },
+                    ],
+                  },
+                ],
+              })
+            : replies(caller, requests),
+        async () => {
+          await deckAsked();
+          await store.deckNext();
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      const { deck } = await store.deckView();
+      expect({
+        quotes: deck?.report.flatMap(({ quotes }) => quotes),
+        named: JSON.stringify(deck).includes("Lea Lind"),
+      }).toStrictEqual({ quotes: ["We want that time back"], named: false });
+    });
+
     it("sizes each piece of work on the deck and the map alike: its euros from its hours as they are, and its range between people's counts", async () => {
       await auditedTeam(uniqueWord());
       const { listed } = await opportunitiesOf();
