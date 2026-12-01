@@ -20,9 +20,21 @@ interface Slide {
   label: string;
   title: string;
   images: number;
+  /** The systems slide's columns, each with how many processes are on it. */
+  columns: { name: string; on: number }[];
   /** Each link to a process: the slide it opens, by its place, and the process it names. */
   goes: { to: number; names: string }[];
 }
+
+/** Each column of the systems grid by `names`, with how many of the row-by-row `cells` are on in it. */
+const columnsOf = (
+  names: readonly string[],
+  cells: readonly boolean[]
+): { name: string; on: number }[] =>
+  names.map((name, at) => ({
+    name,
+    on: cells.filter((on, cell) => on && cell % names.length === at).length,
+  }));
 
 /** Every slide the page builds from `shown`, with `logos` by tool name. */
 const slidesOf = async (
@@ -43,6 +55,15 @@ const slidesOf = async (
       label: slide.getAttribute("aria-label") ?? "",
       title: slide.querySelector("h2.title")?.textContent.trim() ?? "",
       images: slide.querySelectorAll(".mx-h img").length,
+      columns: columnsOf(
+        [...slide.querySelectorAll(".mx-h")].map((head) =>
+          head.textContent.trim()
+        ),
+        // The grid's cells row by row, one per column.
+        [...slide.querySelectorAll(".mx-c")].map((cell) =>
+          cell.classList.contains("on")
+        )
+      ),
       goes: [...slide.querySelectorAll("button")]
         .filter((one) => one.dataset.go !== undefined)
         .map((one) => ({
@@ -105,13 +126,25 @@ describe("the opportunity deck's page", () => {
     });
   });
 
-  it("shows the generic icon for a tool named as a plain object's own word, never a logo", async () => {
+  it("counts a tool named as a plain object's own word as any other, with the generic icon, never a logo", async () => {
     const slides = await slidesOf(
       onTools(["constructor", "toString", "__proto__", "valueOf"]),
       { CargoWise: "data:image/png;base64,AAAA" }
     );
-    expect(
-      slides.find(({ label }) => label.startsWith("Systems"))?.images
-    ).toBe(0);
+    const systems = slides.find(({ label }) => label.startsWith("Systems"));
+    expect({
+      images: systems?.images,
+      title: systems?.title,
+      columns: systems?.columns,
+    }).toStrictEqual({
+      images: 0,
+      title: "3 of 4 processes run through constructor, toString or __proto__.",
+      columns: [
+        { name: "constructor", on: 1 },
+        { name: "toString", on: 1 },
+        { name: "__proto__", on: 1 },
+        { name: "valueOf", on: 1 },
+      ],
+    });
   });
 });

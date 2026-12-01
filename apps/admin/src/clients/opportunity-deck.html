@@ -2231,9 +2231,10 @@ ${cardsHtml(page)}
     // so none is cut off (deck-html.ts `listPagesOf`), and none of where the
     // time goes while nothing is sized.
     const timePages = sized.length > 0 ? D.timePages : [];
-    // Whether process p is on system s: past the columns, under "Other systems"
+    // Whether process p is on system s: past the columns, under "Other systems".
+    // Own properties only: a tool may be named "constructor" or "toString".
     const onSys = (p, s) =>
-      p.systems[s] ||
+      Object.hasOwn(p.systems, s) ||
       (s === "Other systems" && p.other) ||
       (s === "Excel" && p.ownExcel);
     const inSys = (s) => P.filter((p) => onSys(p, s)).length;

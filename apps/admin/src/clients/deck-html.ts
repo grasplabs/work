@@ -116,20 +116,22 @@ const pageData = (deck: OpportunityDeck) => {
   const named = new Map<string, string>();
   // Each process by its place in the deck (`key`): two teams may name their work alike.
   const counted = deck.processes.map((process, index) => {
-    const systems: Record<string, number> = {};
+    // By a tool's own words, which may be any: "constructor" too.
+    const systems = new Map<string, number>();
     for (const { tool } of process.steps) {
       const system = tool === null ? null : systemOf(tool, named);
       if (system !== null) {
-        systems[system] = (systems[system] ?? 0) + 1;
+        systems.set(system, (systems.get(system) ?? 0) + 1);
       }
     }
-    for (const name of Object.keys(systems)) {
+    for (const name of systems.keys()) {
       used.set(name, (used.get(name) ?? 0) + 1);
     }
     return {
       ...process,
       key: String(index),
-      systems,
+      // Each as an own property, "__proto__" too (the page reads them as own).
+      systems: Object.fromEntries(systems),
       ownExcel: /excel|spreadsheet|sheet/iu.test(process.own ?? ""),
     };
   });
