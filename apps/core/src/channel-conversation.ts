@@ -60,10 +60,11 @@ import { retireUnseen } from "./unseen-memories.ts";
 //   again, a rare card twice rather than one lost.
 // - `heldShown`: the held writes already on a card of the turn, by their
 //   IDs, and the turn.
-// - `deliverAt`: that delivery is due, and since when posts fail: one
-//   alarm at it. A post refused for a while makes it the time to try
-//   again, and nothing is posted before then; else delivery goes at once,
-//   and the alarm, a minute on, only for an object that stopped first.
+// - its delivery mark (delivery-marks.ts, `postsDestination`): that
+//   delivery is due, and since when posts fail: one alarm at it. A post
+//   refused for a while makes it the time to try again, and nothing is
+//   posted before then; else delivery goes at once, and the alarm, a
+//   minute on, only for an object that stopped first.
 // Each is written behind one check that the conversation is still there
 // (`#write`), by one delivery at a time. Offers, counts and settling a
 // request follow an answer once, best effort: a restart in between loses
@@ -82,8 +83,10 @@ const retryWindowMs = 10 * 60_000;
 
 const postedKey = "posted";
 const heldShownKey = "heldShown";
-const deliverAtKey = "deliverAt";
 const forgetKey = "forget";
+
+/** The thread as the object posts to it (`DeliveryMarks`). */
+const postsDestination = "posts";
 
 /**
  * The memories saved in the conversation whose notices were never posted,
@@ -98,13 +101,6 @@ const postedSchema = z.strictObject({
   part: z.strictObject({ upTo: z.int(), sent: z.int().positive() }).optional(),
 });
 type Posted = z.infer<typeof postedSchema>;
-
-const deliverAtSchema = z.strictObject({
-  at: z.number(),
-  /** Since when posts fail, and how many tries failed. */
-  failing: z.strictObject({ since: z.number(), tries: z.int() }).optional(),
-});
-type DeliverAt = z.infer<typeof deliverAtSchema>;
 
 const heldShownSchema = z.strictObject({
   /** The turn, by its ID (`ChatCodeRuns.latestTurn`). */
@@ -273,7 +269,6 @@ export class ChannelConversation extends ConversationObject {
       this.#deliver();
       await Promise.resolve();
     },
-    choresAt: () => this.#deliverAt()?.at,
     chores: async () => {
       await this.#deliverNow();
     },
@@ -437,12 +432,7 @@ export class ChannelConversation extends ConversationObject {
     try {
       // Changed every time, so a pass under way keeps it (`#pass`).
       this.#write(() => {
-        const due = this.#deliverAt();
-        if (due?.failing === undefined) {
-          this.ctx.storage.kv.put(deliverAtKey, {
-            at: Math.max(Date.now() + retryMostMs, (due?.at ?? 0) + 1),
-          });
-        }
+        this.conversation.marks.due(postsDestination, Date.now() + retryMostMs);
       });
     } catch (error) {
       // Delivered all the same: only the alarm, should it stop, is lost.
@@ -474,7 +464,7 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Posts what is due (asked for, or kept in `deliverAt`), never before
+   * Posts what is due (asked for, or kept in its mark, `postsDestination`), never before
    * the time a refused post waits for, as far as the turn has gone:
    * nothing while it works; what it said, the cards of the writes it holds
    * and the notices of what it saved while its step waits on its person or
@@ -483,7 +473,7 @@ export class ChannelConversation extends ConversationObject {
    * refused for a while is tried again later (`#later`).
    */
   async #pass(): Promise<void> {
-    const due = this.#deliverAt();
+    const due = this.conversation.marks.of(postsDestination);
     if (
       due === undefined ||
       (due.failing !== undefined && due.at > Date.now()) ||
@@ -521,9 +511,7 @@ export class ChannelConversation extends ConversationObject {
       }
       // Done, and failing no more: due again only if asked for since.
       this.#write(() => {
-        if (JSON.stringify(this.#deliverAt()) === JSON.stringify(due)) {
-          this.ctx.storage.kv.delete(deliverAtKey);
-        }
+        this.conversation.marks.done(postsDestination, due);
       });
       if (more) {
         this.#deliver();
@@ -707,7 +695,7 @@ export class ChannelConversation extends ConversationObject {
     } catch (error) {
       const refusal = refusalOf(error);
       // Once a message, not each time it is tried again.
-      if (this.#deliverAt()?.failing === undefined) {
+      if (this.conversation.marks.of(postsDestination)?.failing === undefined) {
         const { platform } = await this.#place();
         await countSignal(this.ownEnv, platform, "send_failed");
       }
@@ -742,22 +730,19 @@ export class ChannelConversation extends ConversationObject {
       // the next try: nothing written meanwhile is lost.
       let within = true;
       this.#write(() => {
-        const now = Date.now();
-        const was = this.#deliverAt()?.failing;
-        const failing = {
-          since: was?.since ?? now,
-          tries: (was?.tries ?? 0) + 1,
-        };
-        within = now - failing.since < retryWindowMs;
-        const doubled = doublingMs(retryFirstMs, failing.tries, retryMostMs);
-        const spread = spreadOf(`${this.ctx.id.toString()}:${failing.tries}`);
-        const pause = Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2));
-        // Given up past its window (`#giveUp`): due again in a minute,
-        // should that fail first, never at a time already past.
-        this.ctx.storage.kv.put(deliverAtKey, {
-          at: now + (within ? pause : retryMostMs),
-          failing,
-        });
+        const failing = this.conversation.marks.failed(
+          postsDestination,
+          ({ since, tries }) => {
+            within = Date.now() - since < retryWindowMs;
+            const doubled = doublingMs(retryFirstMs, tries, retryMostMs);
+            const spread = spreadOf(`${this.ctx.id.toString()}:${tries}`);
+            // Given up past its window (`#giveUp`): due again in a minute,
+            // should that fail first, never at a time already past.
+            return within
+              ? Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2))
+              : retryMostMs;
+          }
+        );
         log.warn("channel.delivery_failed", {
           channelConversation: this.ctx.id.name,
           tries: failing.tries,
@@ -786,6 +771,8 @@ export class ChannelConversation extends ConversationObject {
     log.error("channel.delivery_given_up", {
       channelConversation: this.ctx.id.name,
     });
+    // As it was as it gave up: one asked for since is still due.
+    const seen = this.conversation.marks.of(postsDestination);
     const where = await this.#place();
     const unposted = await this.#unposted();
     if (this.#posted().part !== undefined || unposted.said) {
@@ -799,7 +786,7 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: unposted.through });
-      this.ctx.storage.kv.delete(deliverAtKey);
+      this.conversation.marks.done(postsDestination, seen);
     });
     this.#owed = [];
   }
@@ -971,11 +958,6 @@ export class ChannelConversation extends ConversationObject {
       this.ctx.storage.kv.get(heldShownKey)
     ).data;
     return kept?.turn === turn ? kept.ids : [];
-  }
-
-  #deliverAt(): DeliverAt | undefined {
-    return deliverAtSchema.safeParse(this.ctx.storage.kv.get(deliverAtKey))
-      .data;
   }
 
   /**
