@@ -14584,6 +14584,10 @@ msgid "Read the onboarding kickoff"
 msgstr "Den Auftakt des Onboardings gelesen"
 
 #: src/activity/audit-words.ts
+msgid "Read the opportunity map"
+msgstr "Die Chancenkarte gelesen"
+
+#: src/activity/audit-words.ts
 msgid "Read the payload of a webhook event"
 msgstr "Hat die Nutzdaten eines Webhook-Ereignisses gelesen"
 

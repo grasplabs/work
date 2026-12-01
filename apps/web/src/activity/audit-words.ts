@@ -441,6 +441,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "admin.command", text: msg`Sent a change from Grasp's admin` },
   { action: "admin.kickoff.read", text: msg`Read the onboarding kickoff` },
   {
+    action: "admin.opportunity_deck.read",
+    text: msg`Read the opportunity map`,
+  },
+  {
     action: "admin.snapshot.read",
     text: msg`Read a snapshot of the workspace`,
   },
