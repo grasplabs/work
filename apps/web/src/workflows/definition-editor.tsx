@@ -133,21 +133,18 @@ const Problems = ({
 /**
  * The draft the editor goes by, and the text in it, from
  * `loaded`; and whether they were edited since. A later revision the page
- * has (a step changed on the Flow) is taken, text and all, unless
- * something typed here would be lost: then saving meets it as a conflict,
- * as it would anyone else's save.
+ * has (a step changed on the Flow, or another's save that landed while
+ * a save here was answered) is taken, text and all, as soon as nothing
+ * typed here would be lost: until then saving meets it as a conflict, as
+ * it would anyone else's save.
  */
 const useEdited = (loaded: WorkflowDraft) => {
   const [draft, setDraft] = useState(loaded);
   const [text, setText] = useState(loaded.source);
   const edited = text !== draft.source;
-  const [seen, setSeen] = useState(loaded);
-  if (loaded !== seen) {
-    setSeen(loaded);
-    if (loaded.revision > draft.revision && !edited) {
-      setDraft(loaded);
-      setText(loaded.source);
-    }
+  if (loaded.revision > draft.revision && !edited) {
+    setDraft(loaded);
+    setText(loaded.source);
   }
   return { draft, setDraft, text, setText, edited };
 };

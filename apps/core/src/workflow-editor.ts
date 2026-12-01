@@ -1,5 +1,4 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
-import type { Draft } from "@grasp-os/shared/drafts";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -13,7 +12,6 @@ import type {
   WorkflowDraft,
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { z } from "zod";
 
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
@@ -162,9 +160,12 @@ const uncheckedProblem: WorkflowDefinitionProblem = {
 /**
  * `source`, at `revision`, as the editor shows it. `definitionProblems`
  * answers the definition's own faults as problems and throws only when
- * it couldn't check (the type checker away, stopped at a bound or past
- * its wait; the catalog or an App unread): then it is saved, not checked
- * yet, and checked again at the next read or write.
+ * it couldn't check: then it is saved, not checked yet, and checked
+ * again at the next read or write. A check that was slow to finish
+ * (`workflow.build_slow`: the type checker away, stopped at a bound or
+ * past its wait) is expected to pass in a moment; anything else (the
+ * platform's scope failing, `workflow.build_failed`; the catalog or an
+ * App unread; a fault of ours) may not, so it is logged as an error.
  */
 const shown = async (
   env: Env,
@@ -180,7 +181,8 @@ const shown = async (
       await definitionProblems(env, by, source, id, permitted)
     );
   } catch (error) {
-    log.warn("workflow.draft_unchecked", {
+    const slow = workflowResourceErrors.codeOf(error) === "workflow.build_slow";
+    (slow ? log.warn : log.error)("workflow.draft_unchecked", {
       workflow: id,
       revision,
       ...errorFields(error),
@@ -240,8 +242,8 @@ interface Edit {
  * agent's; a text that is the live version's again is no change
  * (draft-store.ts). The text is kept as written, problems and all. Who
  * may write it is checked last, right before the write is sent
- * (`workflowDrafted`), then `admit`, if given. Answers the draft as its
- * builders see it, and `shown`, which checks it as the editor shows it.
+ * (`workflowDrafted`), then `admit`, if given. Checked once saved, it
+ * answers the draft as the editor shows it, and as its builders see it.
  */
 const saveText = async (
   env: Env,
@@ -249,7 +251,7 @@ const saveText = async (
   input: unknown,
   { revision, source: given }: { revision: number; source: string },
   { chat, admit, step }: Edit
-): Promise<{ shown: () => Promise<WorkflowDraft>; draft: Draft }> => {
+): Promise<WorkflowDraft> => {
   if (typeof input !== "string") {
     throw workflowResourceErrors.create("workflow.resource_unavailable");
   }
@@ -268,11 +270,7 @@ const saveText = async (
     changes: { [workflowFile]: source },
     ...(writer === undefined ? { detail } : { chat: writer }),
   });
-  return {
-    shown: async () =>
-      await shown(env, by, input, draft.revision, source, permitted),
-    draft,
-  };
+  return await shown(env, by, input, draft.revision, source, permitted);
 };
 
 /**
@@ -293,39 +291,7 @@ export const editWorkflowDraft = async (
     workflowDraftEditSchema,
     input
   );
-  const saved = await saveText(env, by, workflowInput, edited, edit);
-  return await saved.shown();
-};
-
-/** What `drafts.write` takes for a workflow: its one file, whole. */
-const workflowChangesSchema = z.strictObject({ [workflowFile]: z.string() });
-
-/**
- * Writes `changes` into workflow `input`'s draft for `by` over
- * `revision`, the one they read (`drafts.write`): its one file,
- * `workflow.json`, given whole, saved as `editWorkflowDraft` saves it;
- * any other path, or deleting it, is `draft.invalid`. Answers the draft
- * as its builders see it, unchecked: its problems are read with it.
- */
-export const writeWorkflowDraft = async (
-  env: Env,
-  by: Acting,
-  input: unknown,
-  revision: number,
-  changes: unknown
-): Promise<Draft> => {
-  const { [workflowFile]: source } = draftErrors.parse(
-    "draft.invalid",
-    workflowChangesSchema,
-    changes
-  );
-  const edited = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    workflowDraftEditSchema,
-    { revision, source }
-  );
-  const { draft } = await saveText(env, by, input, edited, {});
-  return draft;
+  return await saveText(env, by, workflowInput, edited, edit);
 };
 
 /**
@@ -352,7 +318,7 @@ export const editWorkflowStep = async (
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  const saved = await saveText(
+  return await saveText(
     env,
     by,
     drafted.subject.id,
@@ -368,5 +334,4 @@ export const editWorkflowStep = async (
       },
     }
   );
-  return await saved.shown();
 };

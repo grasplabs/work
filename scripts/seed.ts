@@ -322,8 +322,9 @@ const seedWorkflow = async (
   // Its draft as the seed defines it, published as its first version.
   const draft = await resources.draft(created.id);
   const subject = { kind: "workflow", id: created.id } as const;
-  const drafted = await owner.api.drafts.write(subject, draft.revision, {
-    "workflow.json": definitionText(workflow.parts),
+  const drafted = await resources.edit(created.id, {
+    revision: draft.revision,
+    source: definitionText(workflow.parts),
   });
   await owner.api.drafts.publish(subject, drafted.revision);
   if (decision !== undefined) {
@@ -576,8 +577,9 @@ const seedOwnWorkflow = async (
   );
   const draft = await resources.draft(created.id);
   const subject = { kind: "workflow", id: created.id } as const;
-  const drafted = await owner.api.drafts.write(subject, draft.revision, {
-    "workflow.json": definitionText(workflow.parts),
+  const drafted = await resources.edit(created.id, {
+    revision: draft.revision,
+    source: definitionText(workflow.parts),
   });
   const team = teams.get(workflow.team);
   if (team !== undefined) {
