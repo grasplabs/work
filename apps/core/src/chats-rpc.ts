@@ -222,6 +222,7 @@ const maxQueuedList = 512 * 1024;
  */
 const chatUpdateSchema = z.looseObject({
   messages: z.array(z.looseObject({ id: z.int().positive() })),
+  replaced: z.array(z.looseObject({ id: z.int().positive() })).optional(),
   partial: z.looseObject({}).nullable(),
   running: z.boolean(),
   held: z.int().nonnegative(),

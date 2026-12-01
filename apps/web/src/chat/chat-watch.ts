@@ -71,7 +71,7 @@ const keptKey = (userId: string, chatId: string): string =>
 const keep = (key: string, view: ChatView): void => {
   kept.delete(key);
   kept.set(key, {
-    view: { ...view, seenUpTo: undefined, stale: true },
+    view: { ...view, seenUpTo: undefined, unreadBefore: false, stale: true },
     failure: undefined,
   });
   for (const oldest of kept.keys()) {
@@ -107,13 +107,26 @@ const changed = (watch: Watch, state: FollowedChat): void => {
  * The person read chat `chatId` up to message `id` (`markRead`, from any
  * view of it): the tab's watch of it says so from now on, so another view
  * of it opened after (the dock after the page) draws no New line over what
- * was read meanwhile.
+ * was read meanwhile, nor takes all it opened with as new
+ * (`ChatView.unreadBefore`) once more.
  */
 export const readTo = (chatId: string, id: number): void => {
   const watch = watches.get(chatId);
   const { view } = watch?.state ?? notStarted;
-  if (watch !== undefined && view.loaded && (view.seenUpTo ?? 0) < id) {
-    changed(watch, { ...watch.state, view: { ...view, seenUpTo: id } });
+  const behind = (view.seenUpTo ?? 0) < id;
+  if (
+    watch !== undefined &&
+    view.loaded &&
+    (behind || view.unreadBefore === true)
+  ) {
+    changed(watch, {
+      ...watch.state,
+      view: {
+        ...view,
+        seenUpTo: behind ? id : view.seenUpTo,
+        unreadBefore: false,
+      },
+    });
   }
 };
 

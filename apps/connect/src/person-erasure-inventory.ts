@@ -36,6 +36,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company:
       "the organization's connectors made from a URL; `created_by` names the admin who added one",
   },
+  connector_versions: {
+    company:
+      "the versions of the organization's connectors made from a URL; `created_by` names the admin whose URL one was generated from",
+  },
   connector_blocked_tools: {
     company:
       "the tools an admin blocked on a connector; `blocked_by` names the admin who blocked one",
@@ -85,6 +89,7 @@ export const reviewedPersonColumns: Readonly<
   // it, never a person; the flow, with `user_id`, is erased whole.
   composio_flows: ["composio_user_id", "user_id"],
   connectors: ["created_by"],
+  connector_versions: ["created_by"],
   connector_blocked_tools: ["blocked_by"],
   connections: [
     "account_email",

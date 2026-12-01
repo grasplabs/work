@@ -1686,6 +1686,16 @@ describe("a thread's New line", () => {
     });
   });
 
+  it("stands over the person's own question when everything the chat opened with was new", async () => {
+    await thread(cameBack, null, [], undefined, undefined, 1);
+    const line = newLine();
+
+    expect({
+      over: before(line, said("What do we owe?")),
+      first: before(line, said("About 4,000.")),
+    }).toStrictEqual({ over: true, first: true });
+  });
+
   it("is not drawn when nothing was unread", async () => {
     await thread(cameBack);
     expect(newLine()).toBeNull();

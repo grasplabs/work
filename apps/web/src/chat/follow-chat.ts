@@ -77,6 +77,11 @@ export interface ChatView {
    */
   seenUpTo?: number | null;
   /**
+   * Whether the person hadn't read messages before the first it showed
+   * either (`ChatUpdate.unreadBefore`): everything it opened with is new.
+   */
+  unreadBefore?: boolean;
+  /**
    * Whether it is the tab's last view of the chat (chat-watch.ts), shown
    * until its watch's first update replaces it.
    */
@@ -126,21 +131,22 @@ const mergedTools = (
 
 /**
  * `view` with `update` applied: new messages and calls added once, in
- * order, and a message it has that core sends again (one an erasure
- * replaced since) in place of the one it had.
+ * order, a message it has that reads otherwise now (`replaced`: one an
+ * erasure withheld since) in place of the one it had, and a window
+ * (`older` set) in place of every message it had.
  */
 export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
-  const last = view.messages.at(-1)?.id ?? 0;
-  const again = new Map(
-    update.messages.flatMap((message) =>
-      message.id <= last ? [[message.id, message] as const] : []
-    )
+  // A window: what it had goes.
+  const kept = update.older === undefined ? view.messages : [];
+  const last = kept.at(-1)?.id ?? 0;
+  const replaced = new Map(
+    (update.replaced ?? []).map((message) => [message.id, message] as const)
   );
   return {
     messages: [
-      ...(again.size === 0
-        ? view.messages
-        : view.messages.map((message) => again.get(message.id) ?? message)),
+      ...(replaced.size === 0
+        ? kept
+        : kept.map((message) => replaced.get(message.id) ?? message)),
       ...update.messages.filter(({ id }) => id > last),
     ],
     partial: applyPartial(view.partial, update.partial),
@@ -159,12 +165,13 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     loaded: true,
     // From the first update: a watch started again later says it again.
     seenUpTo: view.loaded ? view.seenUpTo : update.seenUpTo,
-    // From the first update; a watch taken up again sends only what came
-    // since, which leaves it as it was.
-    older: view.loaded ? view.older : (update.older ?? false),
-    answeredBuilds: view.loaded
-      ? view.answeredBuilds
-      : (update.answeredBuilds ?? []),
+    unreadBefore: view.loaded
+      ? view.unreadBefore
+      : update.unreadBefore === true,
+    // With each window; a watch taken up again with only what came since
+    // leaves them as they were.
+    older: update.older ?? view.older,
+    answeredBuilds: update.answeredBuilds ?? view.answeredBuilds,
   };
 };
 

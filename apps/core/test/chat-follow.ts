@@ -1,5 +1,5 @@
 import type { ChatUpdate } from "@grasp-os/shared/chat";
-import { onTestFinished } from "vite-plus/test";
+import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { chatSession } from "../src/durable-objects.ts";
@@ -17,6 +17,7 @@ const frameSchema = z.looseObject({
       callId: z.string().optional(),
     })
   ),
+  replaced: z.array(z.looseObject({ id: z.int() })).optional(),
   older: z.boolean().optional(),
   seenUpTo: z.int().nullable().optional(),
   answeredBuilds: z.array(z.unknown()).optional(),
@@ -93,7 +94,11 @@ export const followChat = async (
   /** Every message the frames carried, in order. */
   const messages = (): Frame["messages"] =>
     frames.flatMap((frame) => frame.messages);
-  return { frames, closed, messages } as const;
+  /** Closes the socket, as a page's dropped connection does. */
+  const close = (): void => {
+    socket.close(1000, "Dropped");
+  };
+  return { frames, closed, messages, close } as const;
 };
 
 /** {@link followChat}, for a test the object must not refuse. */
@@ -103,4 +108,26 @@ export const followedChat = async (...args: Parameters<typeof followChat>) => {
     throw new Error(`Refused: ${follow.refused}`);
   }
   return follow;
+};
+
+/**
+ * The chat on `object` as `person`'s page opens it, from the start: the
+ * messages of its follow's first update, and whether the chat has more
+ * before them.
+ */
+export const openedChat = async (
+  object: ReturnType<typeof chatSession>,
+  person: string
+): Promise<{ messages: Frame["messages"]; older: boolean }> => {
+  const follow = await followedChat(object, person);
+  const first = await vi.waitFor(
+    () => {
+      const [update] = follow.frames;
+      expect(update).toBeDefined();
+      return update;
+    },
+    { timeout: 10_000, interval: 20 }
+  );
+  follow.close();
+  return { messages: first?.messages ?? [], older: first?.older ?? false };
 };

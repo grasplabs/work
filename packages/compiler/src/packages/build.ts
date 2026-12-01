@@ -64,7 +64,6 @@ import type {
   OnResolveResult,
   Plugin,
 } from "esbuild-wasm";
-import { build, initialize } from "esbuild-wasm/esm/browser.js";
 import { deflateSync, inflateSync } from "fflate";
 import { createTarDecoder } from "modern-tar";
 import {
@@ -74,6 +73,7 @@ import {
 } from "resolve.exports";
 
 import { kitPeers } from "../kit.ts";
+import { startedEsbuild } from "./esbuild.ts";
 
 /**
  * Where a build runs: a page, in the browser, beside the kit's React; or
@@ -1475,9 +1475,6 @@ const tooLarge = (entry: string, names: readonly string[]): string => {
     : `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: ${limits}. Check that each name exists in it, or import from a subpath of the package.`;
 };
 
-/** esbuild, started once per isolate on the module it was loaded with. */
-let started: Promise<void> | undefined;
-
 /** Most refusals one answer carries, each cut to what core takes. */
 const maxRefusals = 50;
 const refusalLength = 500;
@@ -1488,14 +1485,17 @@ const isMessage = (item: unknown): item is Message =>
   "text" in item &&
   typeof item.text === "string";
 
-const refusalsOf = (messages: readonly Pick<Message, "text">[]): string[] =>
+/** esbuild's `messages` as refusals: each once, cut to what core takes. */
+export const refusalsOf = (
+  messages: readonly Pick<Message, "text">[]
+): string[] =>
   [...new Set(messages.map(({ text }) => text.slice(0, refusalLength)))].slice(
     0,
     maxRefusals
   );
 
 /** esbuild's messages, if `error` is a build failing with them. */
-const messagesOf = (error: unknown): Message[] | undefined => {
+export const messagesOf = (error: unknown): Message[] | undefined => {
   const errors: unknown =
     typeof error === "object" && error !== null
       ? Reflect.get(error, "errors")
@@ -1518,8 +1518,7 @@ export const buildLock = async (
   imports: PackageImports,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
-  started ??= initialize({ wasmModule, worker: false });
-  await started;
+  const build = await startedEsbuild(wasmModule);
   const packages = new Map<string, Unpacked>();
   const budget: Budget = {
     unpacked: packageLimits.unpackedBytes,

@@ -213,6 +213,15 @@ export const frameBytes = 4 * 1024 * 1024;
 /** A message's size in bytes as a frame counts it: its JSON's length. */
 const bytesOf = (message: Message): number => JSON.stringify(message).length;
 
+/** The size in bytes of `shown` as a frame counts it (`frameBytes`). */
+export const shownBytes = (shown: readonly Shown[]): number => {
+  let bytes = 0;
+  for (const each of shown) {
+    bytes += bytesOf(each.shown.message);
+  }
+  return bytes;
+};
+
 /** How many entries one read of pi's history takes. */
 const pageEntries = 50;
 
@@ -889,25 +898,44 @@ export class ChatTranscript {
   }
 
   /**
-   * Where a watch from the start begins: the newest page, or, when the
-   * person hadn't seen as far back (`readUpTo`), everything they hadn't,
-   * so the chat opens at its New line. `null` counts as read.
+   * The window a follow shows in place of what it had: the newest page,
+   * or, when the person hadn't seen as far back (`readUpTo`; `null` counts
+   * as read), everything they hadn't from the question of its turn, so the
+   * chat opens at its New line, as long as that fits one frame
+   * (`frameBytes`). What it shows, as `frameAfter` reads it, whether the
+   * chat has more before it (`older`), and whether what they hadn't seen
+   * begins before it (`unreadBefore`: it didn't fit).
    */
-  async firstPage(
-    readUpTo: number | null
-  ): Promise<{ after: number; older: boolean }> {
-    const page = await this.pageBefore();
-    if (readUpTo === null || readUpTo >= page.after) {
-      return page;
+  async window(readUpTo: number | null): Promise<
+    Awaited<ReturnType<ChatTranscript["frameAfter"]>> & {
+      older: boolean;
+      unreadBefore: boolean;
     }
-    // From the question of the turn of the first message they hadn't seen.
-    let unseen = readUpTo + 1;
-    await this.#each("ascending", { after: readUpTo }, ({ id }) => {
-      unseen = id;
-      return false;
-    });
-    const after = (await this.#turnOf(unseen)) - 1;
-    return { after, older: after > 0 && (await this.#anyFrom(after)) };
+  > {
+    const page = await this.pageBefore();
+    const unread = readUpTo !== null && readUpTo < page.after;
+    if (unread) {
+      // From the question of the turn of the first message they hadn't seen.
+      let unseen = readUpTo + 1;
+      await this.#each("ascending", { after: readUpTo }, ({ id }) => {
+        unseen = id;
+        return false;
+      });
+      const after = (await this.#turnOf(unseen)) - 1;
+      const frame = await this.frameAfter(after);
+      if (!frame.more) {
+        return {
+          ...frame,
+          older: after > 0 && (await this.#anyFrom(after)),
+          unreadBefore: false,
+        };
+      }
+    }
+    return {
+      ...(await this.frameAfter(page.after)),
+      older: page.older,
+      unreadBefore: unread,
+    };
   }
 
   /**

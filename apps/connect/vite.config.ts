@@ -2,7 +2,10 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineProject } from "vite-plus";
 
 import { startCompanyNetwork } from "./test/company-network-fake.ts";
-import { testConnectorsFile } from "./test/global-setup.ts";
+import {
+  testConnectorsFile,
+  testUrlConnectorFile,
+} from "./test/global-setup.ts";
 import {
   appClients,
   clients,
@@ -66,6 +69,8 @@ export default defineProject({
       // The tests' connectors: the release's and the sample one (see the
       // setup).
       "#connectors": testConnectorsFile,
+      // A connector made from a URL, as core builds it (see the setup).
+      "#test-url-connector": testUrlConnectorFile,
     },
   },
   test: {

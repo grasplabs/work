@@ -83,35 +83,20 @@ describe("a chat as the page shows it", () => {
     });
   });
 
-  it("shows a message core sends again in place of the one it had, as an erasure replaced it", () => {
+  it("shows a message that reads otherwise now in place of the one it had, as an erasure replaced it, moving nothing", () => {
     const first = applyUpdate(
       emptyView,
       update({ messages: [question(1, "One"), question(2, "Two")] })
     );
     const replaced = applyUpdate(
       first,
-      update({ messages: [question(1, "Replaced"), question(3, "Three")] })
-    );
-
-    expect(replaced.messages.map(({ id, text }) => [id, text])).toStrictEqual([
-      [1, "Replaced"],
-      [2, "Two"],
-      [3, "Three"],
-    ]);
-  });
-
-  it("lets a message sent again move nothing: what it has stays in order, and what is new follows the newest", () => {
-    const first = applyUpdate(
-      emptyView,
-      update({ messages: [question(1, "One"), question(2, "Two")] })
-    );
-    // A catch-up's next frame, with a message it has sent again after it.
-    const next = applyUpdate(
-      first,
-      update({ messages: [question(3, "Three"), question(1, "Replaced")] })
+      update({
+        messages: [question(3, "Three")],
+        replaced: [question(1, "Replaced")],
+      })
     );
     const later = applyUpdate(
-      next,
+      replaced,
       update({ messages: [question(4, "Four")] })
     );
 
@@ -121,6 +106,44 @@ describe("a chat as the page shows it", () => {
       [3, "Three"],
       [4, "Four"],
     ]);
+  });
+
+  it("takes a window in place of every message it had, back after a long absence, keeping where the person had read to", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({
+        messages: [question(1, "One"), question(2, "Two")],
+        older: false,
+        answeredBuilds: [],
+        seenUpTo: 2,
+      })
+    );
+    // Back after more than one update carries: the newest page, and what
+    // the newest Build it made.
+    const back = applyUpdate(
+      opened,
+      update({
+        messages: [question(9, "Nine"), question(10, "Ten")],
+        older: true,
+        answeredBuilds: [{ kind: "app", id: "app-1" }],
+      })
+    );
+    const later = applyUpdate(
+      back,
+      update({ messages: [question(11, "Eleven")] })
+    );
+
+    expect({
+      ids: later.messages.map(({ id }) => id),
+      older: later.older,
+      builds: later.answeredBuilds,
+      seenUpTo: later.seenUpTo,
+    }).toStrictEqual({
+      ids: [9, 10, 11],
+      older: true,
+      builds: [{ kind: "app", id: "app-1" }],
+      seenUpTo: 2,
+    });
   });
 
   it("shows a running step's output as it grows, starts afresh for another step, and drops it once none runs", () => {

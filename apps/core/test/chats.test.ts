@@ -2221,7 +2221,7 @@ describe("chats", () => {
       chatId: chatIdSchema.parse(chat.id),
     });
     const meanwhile = {
-      opened: await outcome(own.firstPage(ann.userId, null)),
+      opened: await outcome(own.history(ann.userId, Number.MAX_SAFE_INTEGER)),
       sources: await own.heldSourcesOf(),
     };
     // A restart, with connect back; then a second delete.
@@ -2346,7 +2346,7 @@ describe("chats", () => {
     expect({
       meanwhile,
       left: await deletesOf(kept),
-      opened: await outcome(own.firstPage(ann.userId, null)),
+      opened: await outcome(own.history(ann.userId, Number.MAX_SAFE_INTEGER)),
     }).toStrictEqual({
       meanwhile: {
         declines: 0,

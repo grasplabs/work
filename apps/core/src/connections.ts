@@ -1,3 +1,10 @@
+import { compilerVersion } from "@grasp-os/compiler";
+import {
+  mcpConnectorEntry,
+  mcpConnectorSource,
+  urlConnectorFields,
+} from "@grasp-os/compiler/connector-source";
+import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import type {
   Agent,
   AgentApp,
@@ -56,6 +63,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { httpConnectionSchema } from "@grasp-os/shared/http-connections";
 import { identifierMaxLength } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -130,7 +138,9 @@ import { inList } from "./db/d1.ts";
 import { errorResponse } from "./errors.ts";
 import { spendMonth } from "./model-spend.ts";
 import { startOAuthConnection } from "./oauth-relay.ts";
+import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
+import { SandboxUnavailableError } from "./sandboxed.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { pointSharedMailbox, readSharedMailboxes } from "./shared-mailboxes.ts";
@@ -162,6 +172,12 @@ import {
 // person is, read from their session on each request, and where the
 // deployment is (its origin and its tenant at the provider, both from
 // deployment config, never from a request).
+
+/** What the compiler's `connector` target answers (@grasp-os/compiler). */
+const connectorBuildSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), code: z.string() }),
+  z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
+]);
 
 /** What the frontend sends to connect a toolkit, checked as `returnTo` is. */
 const connectToolkitRequestSchema = z.object({
@@ -935,26 +951,96 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   /**
    * Adds a connector by its MCP server's URL, as the signed-in person,
    * with this deployment's origin from its config, where the server's
-   * sign-in returns: connect checks the rest (the role, staff, the URL
-   * and where it leads, the server's sign-in) and audits it (GRA-1375).
+   * sign-in returns. Once the person is an admin and not Grasp's staff,
+   * its source is generated from the checked fields alone
+   * (`mcpConnectorSource`: its ID, made here, the name typed as its
+   * title, the URL, how it gets a client and whether its server sits
+   * inside the company's network) and built with the compiler's
+   * `connector` target. Connect checks the person again, and the rest
+   * (that the source is the one generated, the URL and where it leads,
+   * the server's sign-in), keeps it as the connector's version and audits
+   * it (GRA-1375, GRA-2325); what core refuses first, it audits itself.
+   * The client an admin entered goes beside the source, never in it.
    */
   async addConnector(request: unknown): Promise<{ id: string }> {
     const person = await this.#person();
+    const refuse = async (refusal: CodedError): Promise<never> => {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action: "connector.added",
+        detail: { outcome: "refused", reason: refusal.code },
+      });
+      throw refusal;
+    };
+    // Before anything is generated or built.
+    if (person.staff) {
+      return await refuse(
+        connectionErrors.create("connection.staff_not_allowed")
+      );
+    }
+    if (!isAdmin(person.role)) {
+      return await refuse(roleErrors.create("role.forbidden"));
+    }
     const config = signInConfig(this.#env);
     if (config === undefined) {
-      throw connectionErrors.create("connection.provider_unavailable");
+      return await refuse(
+        connectionErrors.create("connection.provider_unavailable")
+      );
     }
-    // Read here to name what is wrong; connect reads it again.
-    const parsed = addConnectorSchema
-      .omit({ person: true, origin: true })
-      .safeParse(request);
+    const parsed = addConnectorSchema.safeParse(request);
     if (!parsed.success) {
-      throw connectionErrors.create("connection.invalid");
+      return await refuse(connectionErrors.create("connection.invalid"));
+    }
+    const { auth } = parsed.data;
+    const id = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
+    const fields = urlConnectorFields(id, parsed.data);
+    // What its manifest will hold, refused here as the manifest refuses it
+    // (plain HTTP only inside the company's network, with a key in a
+    // header there) rather than as a build that failed.
+    const mcp = mcpManifestSchema.safeParse(fields.mcp);
+    if (!mcp.success) {
+      return await refuse(connectionErrors.create("connection.invalid"));
+    }
+    const source = mcpConnectorSource({ ...fields, mcp: mcp.data });
+    let built: z.infer<typeof connectorBuildSchema> | undefined;
+    try {
+      built = connectorBuildSchema.safeParse(
+        await platformRunner(this.#env, `connector:${person.userId}`).run(
+          "package-builder",
+          "connector",
+          [{ [mcpConnectorEntry]: source }, mcpConnectorEntry]
+        )
+      ).data;
+    } catch (error) {
+      // The sandbox stopped it or had no room: nothing was added.
+      if (
+        !(error instanceof PlatformBoundError) &&
+        !(error instanceof SandboxUnavailableError)
+      ) {
+        throw error;
+      }
+      log.error("connectors.build_failed", errorFields(error));
+    }
+    if (built?.ok !== true) {
+      if (built !== undefined) {
+        log.error("connectors.build_failed", {
+          refusals: built.refusals.join("\n"),
+        });
+      }
+      return await refuse(
+        connectionErrors.create("connection.provider_unavailable")
+      );
     }
     return await this.#env.CONNECT.addConnector({
-      ...parsed.data,
       person,
       origin: config.origin,
+      id,
+      source,
+      code: built.code,
+      compiler: compilerVersion,
+      ...(auth.kind === "oauth" && auth.client !== undefined
+        ? { client: auth.client }
+        : {}),
     });
   }
 

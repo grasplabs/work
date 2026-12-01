@@ -19,6 +19,13 @@ import { buildConnectors } from "./build.ts";
 const scratch = path.join(import.meta.dirname, "dist/test");
 const folders: string[] = [];
 
+/** Removes the folders the tests built connectors in. */
+const removeFolders = (): void => {
+  for (const folder of folders) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+
 /** A connector of one API's items: a list that pages, an item, and a check it reads twice. */
 const connector = `import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
 
@@ -160,11 +167,7 @@ describe(
   "connect's build, replaying a connector's recorded vendor answers",
   { timeout: 60_000 },
   () => {
-    afterAll(() => {
-      for (const folder of folders) {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    });
+    afterAll(removeFolders);
 
     it("builds a connector whose every case replays as recorded", async () => {
       await expect(buildWith(recorded())).resolves.toBeUndefined();
@@ -430,6 +433,76 @@ describe(
       ).rejects.toThrow(
         "items.get (case 3): errors map to the wrong kind: the vendor's 200 is recorded as not_found, and the call succeeded"
       );
+    });
+  }
+);
+
+/** A release connector serving the MCP server `mcp` declares, as `name`. */
+const served = (name: string, mcp: string): string =>
+  `import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "${name}",
+  title: "Tracker",
+  mcp: ${mcp},
+});
+`;
+
+/** Builds the release connector `source`, alone. */
+const buildServed = async (source: string): Promise<void> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "served-"));
+  folders.push(folder);
+  writeFileSync(path.join(folder, "connector.ts"), source);
+  await buildConnectors(
+    [path.join(folder, "connector.ts")],
+    path.join(folder, "connectors.js")
+  );
+};
+
+describe(
+  "connect's build, of a release connector serving an MCP server",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("refuses one named, signing in or reached as only a connector made from a URL is", async () => {
+      const url = '"https://mcp.tracker.test/mcp"';
+      const urlOnly =
+        "is named or signs in as only a connector made from a URL does";
+      const [dcr, idNamed, client, inside] = await Promise.allSettled([
+        buildServed(served("tracker", `{ url: ${url}, registration: "dcr" }`)),
+        buildServed(
+          served(
+            `mcp_${"a".repeat(32)}`,
+            `{ url: ${url}, registration: "dcr" }`
+          )
+        ),
+        buildServed(
+          served("tracker", `{ url: ${url}, registration: "client" }`)
+        ),
+        buildServed(
+          served(
+            "tracker",
+            '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
+          )
+        ),
+      ]);
+      const refusedWith = (result: PromiseSettledResult<void>) =>
+        result.status === "rejected" && result.reason instanceof Error
+          ? result.reason.message.includes(urlOnly)
+          : result.status;
+      expect({
+        dcr: dcr.status,
+        idNamed: refusedWith(idNamed),
+        client: refusedWith(client),
+        inside: refusedWith(inside),
+      }).toStrictEqual({
+        dcr: "fulfilled",
+        idNamed: true,
+        client: true,
+        inside: true,
+      });
     });
   }
 );
