@@ -2192,17 +2192,28 @@ ${eye("Where the time goes")}
 </div>${foot()}`,
     });
 
-    // 4. The map: every process as a strip of its steps
-    const firstProc = 5;
+    // 4. The map: every process as a strip of its steps, as many slides as
+    // its rows need, so none is cut off (deck-html.ts `mapPages`)
+    const firstProc = 4 + D.mapPages.length;
     const allPerson = count(P, "person");
-    slides.push({
-      label: "The map",
-      html: `<div class="pad">
+    D.mapPages.forEach((page, k) => {
+      slides.push({
+        label:
+          D.mapPages.length > 1
+            ? `The map (${k + 1} of ${D.mapPages.length})`
+            : "The map",
+        html: `<div class="pad">
 ${eye("The processes")}
 <div class="head" data-in style="--d:0"><h2 class="title">Only ${allPerson} of the ${allSteps} steps have to stay with a person.</h2>
 <div class="legend"><span><i class="sq auto"></i>Runs by itself</span><span><i class="sq assist"></i>A person approves</span><span><i class="sq person"></i>Stays with a person</span></div></div>
-<div class="list" data-in style="--d:1">${P.map((p, i) => `<button class="li" data-go="${firstProc + i}" aria-label="Open ${esc(p.title)}"><span class="li-k">${i + 1}</span><span class="li-t">${esc(p.title)}</span><span class="strip">${p.steps.map((s) => `<i class="sq ${s.future}" title="${esc(s.short || s.label)}"></i>`).join("")}</span><span class="li-h">${p.hours === null ? '<span class="tag">Not sized</span>' : `<b>${hrs(p.hours)}</b> h`}</span></button>`).join("")}</div>
+<div class="list" data-in style="--d:1">${page
+          .map((i) => {
+            const p = P[i];
+            return `<button class="li" data-go="${firstProc + i}" aria-label="Open ${esc(p.title)}"><span class="li-k">${i + 1}</span><span class="li-t">${esc(p.title)}</span><span class="strip">${p.steps.map((s) => `<i class="sq ${s.future}" title="${esc(s.short || s.label)}"></i>`).join("")}</span><span class="li-h">${p.hours === null ? '<span class="tag">Not sized</span>' : `<b>${hrs(p.hours)}</b> h`}</span></button>`;
+          })
+          .join("")}</div>
 </div>${foot()}`,
+      });
     });
 
     // 5. Systems: where to connect first

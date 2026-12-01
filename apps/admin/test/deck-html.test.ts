@@ -2,7 +2,11 @@ import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
 import type { OpportunityDeck } from "@grasp-os/shared/opportunity-deck";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deckHtml, deckLogoDomains } from "../src/clients/deck-html.ts";
+import {
+  deckHtml,
+  deckLogoDomains,
+  mapPagesOf,
+} from "../src/clients/deck-html.ts";
 import fixture from "./opportunity-deck.fixture.json";
 
 // The opportunity deck drawn as one HTML file (src/clients/deck-html.ts),
@@ -11,6 +15,16 @@ import fixture from "./opportunity-deck.fixture.json";
 // fetched) and nothing the deck says may end its script and run as code.
 
 const deck: OpportunityDeck = opportunityDeckSchema.parse(fixture);
+
+/** How many processes each map slide lists, for a deck of `count`. */
+const pageSizes = (count: number): number[] =>
+  mapPagesOf(count).map((page) => page.length);
+
+/** The code of every script in `html` that isn't data. */
+const pageScripts = (html: string): string[] =>
+  [...html.matchAll(/<script(?<attributes>[^>]*)>(?<code>.*?)<\/script>/gsu)]
+    .filter(({ groups }) => !(groups?.attributes ?? "").includes("json"))
+    .map(({ groups }) => groups?.code ?? "");
 
 /** Every `<script` and `</script` in `html`. */
 const scriptTags = (html: string): number =>
@@ -109,5 +123,30 @@ describe("the opportunity deck as one HTML file", () => {
       first: phases?.includes("First team's"),
       second: phases?.includes("Second team's"),
     }).toStrictEqual({ first: true, second: true });
+  });
+
+  it("lists the processes over as many map slides as fit, none cut off: 1, 10 and 20", () => {
+    expect({
+      one: pageSizes(1),
+      ten: pageSizes(10),
+      twenty: pageSizes(20),
+      everyOne: mapPagesOf(20).flat(),
+      // The page's own script still reads as script.
+      script: pageScripts(deckHtml(deck, {})).every((code) => {
+        try {
+          // oxlint-disable-next-line no-new, no-new-func, typescript/no-implied-eval -- parsed, never run
+          new Function(code);
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    }).toStrictEqual({
+      one: [1],
+      ten: [10],
+      twenty: [10, 10],
+      everyOne: Array.from({ length: 20 }, (_, at) => at),
+      script: true,
+    });
   });
 });

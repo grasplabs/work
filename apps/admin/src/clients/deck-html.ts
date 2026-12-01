@@ -60,6 +60,27 @@ const systemOf = (tool: string): string | null => {
   return deckBrands.find(({ match }) => match.test(tool))?.name ?? null;
 };
 
+/**
+ * The most processes one map slide lists: a row is 41 px of the slide's
+ * 900, under its title and legend (opportunity-deck.html's `.li`).
+ */
+const mapRowsMost = 12;
+
+/**
+ * The processes each map slide lists, by their place in the deck: as few
+ * slides as `mapRowsMost` allows, the rows spread evenly over them.
+ */
+export const mapPagesOf = (count: number): number[][] => {
+  const pages = Math.max(1, Math.ceil(count / mapRowsMost));
+  const each = Math.ceil(count / pages);
+  return Array.from({ length: pages }, (_, page) =>
+    Array.from(
+      { length: Math.max(0, Math.min(each, count - page * each)) },
+      (_one, at) => page * each + at
+    )
+  );
+};
+
 /** JSON inside a `<script>` element: nothing in it can close the element. */
 const scriptJson = (value: unknown): string =>
   JSON.stringify(value).replaceAll("<", "\\u003c");
@@ -103,6 +124,7 @@ const pageData = (deck: OpportunityDeck) => {
     data: {
       ...deck,
       processes,
+      mapPages: mapPagesOf(processes.length),
       systems: [...used]
         .toSorted((a, b) => b[1] - a[1])
         .slice(0, 8)
