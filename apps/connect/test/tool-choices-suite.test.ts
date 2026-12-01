@@ -1,0 +1,194 @@
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  agentFor,
+  appFor,
+  auditEvents,
+  callAsIs,
+  choose,
+  outcome,
+  someone,
+} from "./connect.ts";
+import { api, connectionTo } from "./connectors-harness.ts";
+
+// What each tool of a connection to a native suite may do when the chat's
+// agent calls it (GRA-2383), as its owner (or, for a shared one, its
+// admin) chose: Never, Read or Write, and nothing until someone chose. The
+// threat model is in src/tool-choices.ts: a tool nobody chose runs; a Read
+// runs a tool that changes something; someone who may not sets a choice;
+// a change leaves no trace. A connector's are in
+// tool-choices-connector.test.ts.
+
+const audit = auditEvents();
+
+const mailbox = { mailbox: "invoices@acme.test" };
+
+/** What `person` chooses for `tool` of `connectionId`, as the page asks. */
+const set = async (
+  person: ConnectionPerson,
+  connectionId: string,
+  tool: string,
+  choice: "never" | "read" | "write"
+): Promise<string> =>
+  await outcome(
+    exports.default.setToolChoice({ person, connectionId, tool, choice })
+  );
+
+/** The choices stored for `connectionId`'s tools, by tool. */
+const stored = async (connectionId: string) =>
+  (await exports.default.toolChoices([connectionId]))[connectionId];
+
+/** The calls `api` was sent to the sample provider since `before`. */
+const sentSince = (before: number): number => api.sent.length - before;
+
+describe("a suite connection's tool, called by the chat's agent", () => {
+  it("is refused before anything goes out until someone chooses it, and while it is Never", async () => {
+    const connection = await connectionTo("sample");
+    const agent = agentFor(connection.person.userId);
+    const read = async () =>
+      await outcome(
+        callAsIs(agent, {
+          connectionId: connection.id,
+          action: "items.list",
+          input: mailbox,
+        })
+      );
+    const before = api.sent.length;
+
+    const unchosen = await read();
+    await choose(connection.id, "items.list", "never");
+    const never = await read();
+    const sent = sentSince(before);
+    await choose(connection.id, "items.list", "read");
+    const chosen = await read();
+
+    expect({ unchosen, never, sent, chosen }).toStrictEqual({
+      unchosen: "connect.tool_off",
+      never: "connect.tool_off",
+      sent: 0,
+      chosen: "ok",
+    });
+  });
+
+  it("runs a Read only for a tool that only reads, at the call too, and holds a Write of a read for its person", async () => {
+    const connection = await connectionTo("sample");
+    const chat = agentFor(connection.person.userId, "agent-chat", "interactive");
+    // Stored as it can't be set (`setToolChoice` refuses it): as a choice
+    // made when the tool still only read would be, after a release made
+    // it a change.
+    await choose(connection.id, "items.send", "read");
+    await choose(connection.id, "items.list", "write");
+    const before = api.sent.length;
+
+    const send = await outcome(
+      callAsIs(chat, {
+        connectionId: connection.id,
+        action: "items.send",
+        input: { ...mailbox, subject: "Hello" },
+        idempotencyKey: crypto.randomUUID(),
+      })
+    );
+    const list = await callAsIs(chat, {
+      connectionId: connection.id,
+      action: "items.list",
+      input: mailbox,
+    });
+
+    expect({
+      send,
+      list: list.pending === undefined ? "ran" : "held",
+      sent: sentSince(before),
+    }).toStrictEqual({
+      send: "connect.tool_not_read_only",
+      list: "held",
+      sent: 0,
+    });
+  });
+
+  it("goes by its choice for the chat's agent alone: an App's call goes by its grant", async () => {
+    const connection = await connectionTo("sample");
+
+    const app = await outcome(
+      callAsIs(appFor(connection.person.userId), {
+        connectionId: connection.id,
+        action: "items.list",
+        input: mailbox,
+      })
+    );
+
+    expect(app).toBe("ok");
+  });
+});
+
+describe("a tool's choice", () => {
+  it("is set by a personal connection's owner alone, never Grasp staff, and audited once for a change", async () => {
+    const connection = await connectionTo("sample");
+    const owner = connection.person;
+    const anAdmin = someone("admin");
+
+    const outcomes = {
+      admin: await set(anAdmin, connection.id, "items.list", "read"),
+      someoneElse: await set(someone(), connection.id, "items.list", "read"),
+      staff: await set(
+        { ...owner, staff: true },
+        connection.id,
+        "items.list",
+        "read"
+      ),
+      owner: await set(owner, connection.id, "items.list", "read"),
+      again: await set(owner, connection.id, "items.list", "read"),
+    };
+    const chosen = (await audit.events()).filter(
+      ({ action, detail }) =>
+        action === "connection.tool.chosen" && detail.outcome === "ok"
+    );
+
+    expect({
+      outcomes,
+      stored: await stored(connection.id),
+      chosen: chosen.map(({ actor, detail }) => ({ actor, detail })),
+    }).toStrictEqual({
+      outcomes: {
+        admin: "role.forbidden",
+        someoneElse: "role.forbidden",
+        staff: "connection.staff_not_allowed",
+        owner: "ok",
+        again: "ok",
+      },
+      stored: { "items.list": "read" },
+      chosen: [
+        {
+          actor: { type: "person", userId: owner.userId },
+          detail: {
+            tool: "items.list",
+            choice: "read",
+            provider: "microsoft",
+            outcome: "ok",
+          },
+        },
+      ],
+    });
+  });
+
+  it("is Read only for a tool that only reads, and only for a tool the connection has", async () => {
+    const connection = await connectionTo("sample");
+    const owner = connection.person;
+
+    expect({
+      readOfWrite: await set(owner, connection.id, "items.send", "read"),
+      writeOfWrite: await set(owner, connection.id, "items.send", "write"),
+      writeOfRead: await set(owner, connection.id, "items.list", "write"),
+      unknown: await set(owner, connection.id, "items.unknown", "read"),
+      stored: await stored(connection.id),
+    }).toStrictEqual({
+      readOfWrite: "connection.tool_not_read_only",
+      writeOfWrite: "ok",
+      writeOfRead: "ok",
+      unknown: "connect.action_not_found",
+      stored: { "items.send": "write", "items.list": "write" },
+    });
+  });
+
+});

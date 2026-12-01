@@ -65,6 +65,9 @@ const typeRules: readonly {
   { action: "connector.tools.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
+  // An admin, or a personal connection's owner, choosing what one of its
+  // tools may do in chats: Never, Read or Write (GRA-2383).
+  { action: "connection.tool.chosen", type: "config" },
   { action: "connector.moved", type: "config" },
   // An admin changing which tools a connected app allows (GRA-993).
   { action: "connection.tools", type: "config" },

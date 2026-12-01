@@ -8681,6 +8681,10 @@ msgid "Grasp deletes what it keeps of every conversation you had with Stephen in
 msgstr "Grasp elimina lo que guarda de cada conversación que tuviste con Stephen en una aplicación de chat, y lo que tu Brain guardó de ellas. La próxima vez que escribas, empezará de cero. Los mensajes se quedan en la propia aplicación de chat. No se puede deshacer."
 
 #: src/error-words.ts
+msgid "Grasp doesn't ask for the access this tool needs, so it can't be allowed yet. Turn on its kind of action under Agents, on the company's first agent's page, under Access, then try again."
+msgstr "Grasp no pide el acceso que necesita esta herramienta, así que todavía no se puede permitir. Activa su tipo de acción en Agentes, en la página del primer agente de la empresa, en Acceso, y vuelve a intentarlo."
+
+#: src/error-words.ts
 msgid "Grasp doesn't have access to do this, so nothing was done."
 msgstr "Grasp no tiene acceso para hacer esto, así que no se ha hecho nada."
 
@@ -19449,8 +19453,16 @@ msgid "This action expired at the end of the day, so nothing was done. Ask for i
 msgstr "Esta acción caducó al final del día, así que no se ha hecho nada. Vuelve a pedirla."
 
 #: src/error-words.ts
+msgid "This action is allowed only to read, and it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
+msgstr "Esta acción solo puede leer y puede cambiar algo, así que no se ha hecho. Quien gestiona la conexión puede ponerla en Escritura en su página, en Conectores."
+
+#: src/error-words.ts
 msgid "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors."
 msgstr "Esta acción no está permitida en Grasp, así que no se ha hecho. Un administrador puede elegir qué acciones están permitidas en la página del servicio, en Conectores."
+
+#: src/error-words.ts
+msgid "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
+msgstr "Esta acción todavía no está permitida en esta conexión, así que no se ha hecho. Quien gestiona la conexión puede permitirla en su página, en Conectores: un administrador en una conexión compartida, su propietario en una personal."
 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
@@ -20407,6 +20419,10 @@ msgstr "Esto tardó demasiado y se detuvo. Puede que algunos cambios ya se hayan
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
 msgstr "Esto tardó demasiado en llegar a Grasp. Revisa tu conexión a internet y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
+msgstr "Esta herramienta puede cambiar algo, así que no se puede poner en Lectura. Ponla en Escritura, que pregunta antes de cada uso, o en Nunca."
 
 #: src/error-words.ts
 msgid "This trigger no longer exists or is turned off."

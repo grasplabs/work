@@ -29,7 +29,8 @@ export const connectionEvent = (
     | "connector.added"
     | "connector.tools.changed"
     | "connector.tool.blocked"
-    | "connector.tool.unblocked",
+    | "connector.tool.unblocked"
+    | "connection.tool.chosen",
   connectionId: string | undefined,
   detail: Record<string, AuditDetailValue>
 ): AuditEntry => ({
@@ -112,7 +113,8 @@ export const auditRefusal = async (
     | "connection.sync_places"
     | "connector.added"
     | "connector.tool.blocked"
-    | "connector.tool.unblocked",
+    | "connector.tool.unblocked"
+    | "connection.tool.chosen",
   detail: Record<string, AuditDetailValue>,
   connectionId?: string
 ): Promise<void> => {

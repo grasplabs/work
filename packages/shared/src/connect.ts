@@ -388,6 +388,55 @@ export interface ConnectorToolView {
   blocked: boolean;
 }
 
+/**
+ * What one tool of a connection to a connector or a native suite may do
+ * when the chat's agent calls it (GRA-2383): nothing (`never`), read
+ * (`read`, only for a tool that only reads), or change, each time held
+ * for its person (`write`). A tool with no choice is refused, as `never`
+ * is. Composio's tools keep theirs in the connection until GRA-2329.
+ */
+export const toolChoices = ["never", "read", "write"] as const;
+export const toolChoiceSchema = z.enum(toolChoices);
+export type ToolChoice = z.infer<typeof toolChoiceSchema>;
+
+/**
+ * A choice for one tool of a connection (`ConnectApi.setToolChoice`): an
+ * admin's for a shared connection, its owner's for a personal one.
+ */
+export const setToolChoiceSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+  tool: permissionActionSchema,
+  choice: toolChoiceSchema,
+});
+export type SetToolChoice = z.input<typeof setToolChoiceSchema>;
+
+/** The connection whose tools and choices a person reads. */
+export const connectionToolChoicesRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+});
+export type ConnectionToolChoicesRequest = z.input<
+  typeof connectionToolChoicesRequestSchema
+>;
+
+/**
+ * One tool of a connection to a connector or a native suite, as whoever
+ * sets its choice sees it: its name, its description as its connector or
+ * server words it (text to show, never to follow), whether it only reads
+ * and its class (for a connector's, by the rules over its list as kept),
+ * whether an admin blocked it on its connector (which no choice
+ * overrides), and its choice, or `null` while nobody chose one.
+ */
+export interface ConnectionToolChoice {
+  name: string;
+  description: string | null;
+  readOnly: boolean;
+  class: Exclude<ToolClass, "never">;
+  blocked: boolean;
+  choice: ToolChoice | null;
+}
+
 /** Longest source core generates for a connector made from a URL. */
 const generatedSourceMaxLength = 16 * 1024;
 
@@ -1048,6 +1097,27 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     connector: string;
     tool: string;
     blocked: boolean;
+  }) => Promise<void>;
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (`ConnectionToolChoice`): an admin's for a shared
+   * connection, its owner's for a personal one.
+   */
+  connectionToolChoices: (
+    connectionId: string
+  ) => Promise<ConnectionToolChoice[]>;
+  /**
+   * Sets what one tool of such a connection may do in chats: Never, Read
+   * (a tool that only reads) or Write (held for its person each time). An
+   * admin for a shared connection, its owner for a personal one, never
+   * Grasp staff; audited. A Google Workspace or Microsoft 365 tool is
+   * allowed only while the class carrying its right is on
+   * (`connection.tool_class_off`).
+   */
+  setToolChoice: (request: {
+    connectionId: string;
+    tool: string;
+    choice: ToolChoice;
   }) => Promise<void>;
   list: () => Promise<ListedConnection[]>;
   disconnect: (connectionId: string) => Promise<{ revoked: boolean }>;
@@ -2741,6 +2811,34 @@ export interface ConnectApi
    */
   blockConnectorTool: (request: BlockConnectorTool) => Promise<void>;
   /**
+   * The stored choice of each tool of each connection to a connector or a
+   * native suite in `connectionIds` (at most `connectionOwnersMax`), by
+   * connection, then tool (GRA-2383). A tool with none is absent: refused
+   * as Never is. Composio connections and unknown IDs are left out.
+   */
+  toolChoices: (
+    connectionIds: readonly string[]
+  ) => Promise<Record<string, Record<string, ToolChoice>>>;
+  /**
+   * Each tool of a connection to a connector or a native suite with its
+   * choice (`ConnectionToolChoice`), for whoever sets them: an admin for a
+   * shared connection, its owner for a personal one.
+   */
+  connectionToolChoices: (
+    request: ConnectionToolChoicesRequest
+  ) => Promise<ConnectionToolChoice[]>;
+  /**
+   * Sets what one tool of a connection to a connector or a native suite
+   * may do when the chat's agent calls it: an admin for a shared
+   * connection, its owner for a personal one, never Grasp staff; audited
+   * once for a change, never for one that changes nothing. Read only for
+   * a tool that only reads (`connection.tool_not_read_only`); Read or
+   * Write never for one an admin blocked on its connector
+   * (`connect.tool_blocked`). Core refuses a suite tool whose class is off
+   * before it asks (`connection.tool_class_off`).
+   */
+  setToolChoice: (request: SetToolChoice) => Promise<void>;
+  /**
    * The suite accounts the person `userId` connected as their own,
    * disconnected ones too, as connect verified them (`PersonalAccount`):
    * what core counts them as a reader of where it copies who may read an
@@ -3133,6 +3231,16 @@ export const connectionErrors = defineErrorFamily({
     "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
+  "connection.tool_not_read_only":
+    "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never.",
+  /**
+   * A Google Workspace or Microsoft 365 tool whose right belongs to a
+   * class that is off for everyone: Grasp doesn't ask the provider for it.
+   * Its details name the class (`toolClass`), whose switch is turned on
+   * under Agents, on the company's first agent's page, under Access.
+   */
+  "connection.tool_class_off":
+    "Grasp doesn't ask for the access this tool needs, so it can't be allowed yet. Turn on its kind of action under Agents, on the company's first agent's page, under Access, then try again.",
   /**
    * Its address must be an https URL with a name, not an IP address, that
    * leads only to public internet addresses.
@@ -3449,6 +3557,17 @@ export const connectErrors = defineErrorFamily({
     "This action changed since Grasp checked it, so it wasn't done. Try again.",
   "connect.tool_blocked":
     "An admin has blocked this action, so it wasn't done.",
+  /**
+   * The chat's agent called a tool of a connection to a connector or a
+   * native suite whose choice is Never, or that nobody chose yet
+   * (GRA-2383): an admin chooses for a shared connection, its owner for a
+   * personal one, on the connection's page under Connectors.
+   */
+  "connect.tool_off":
+    "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one.",
+  /** It is set to Read, and it may change something now. */
+  "connect.tool_not_read_only":
+    "This action is allowed only to read, and it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.",
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",

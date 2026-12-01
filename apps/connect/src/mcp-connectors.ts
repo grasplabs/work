@@ -502,7 +502,7 @@ const keptTool = (row: typeof connectionTools.$inferSelect): ConnectorTool => ({
 });
 
 /** The tools kept for `connectionId` at its last read. */
-const keptTools = async (
+export const keptTools = async (
   db: D1Database,
   connectionId: string
 ): Promise<ConnectorTool[]> => {
@@ -666,7 +666,7 @@ export const currentTools = async (
 };
 
 /** The names of the tools an admin blocked on connector `connectorId`. */
-const blockedToolsOf = async (
+export const blockedToolsOf = async (
   db: D1Database,
   connectorId: string
 ): Promise<Set<string>> => {

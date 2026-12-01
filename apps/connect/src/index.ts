@@ -31,6 +31,8 @@ import type {
   ConnectCall,
   ConnectionOwner,
   ConnectorToolView,
+  ConnectionToolChoice,
+  ToolChoice,
   PersonalAccount,
   ConnectionPerson,
   ConnectionSummary,
@@ -218,6 +220,11 @@ import {
 } from "./sync.ts";
 import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
+import {
+  setToolChoice,
+  toolChoicesFor,
+  toolChoicesView,
+} from "./tool-choices.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -470,6 +477,22 @@ export default class Connect
 
   async blockConnectorTool(request: unknown): Promise<void> {
     await blockConnectorTool(this.env, request);
+  }
+
+  async toolChoices(
+    connectionIds: unknown
+  ): Promise<Record<string, Record<string, ToolChoice>>> {
+    return await toolChoicesFor(this.env, connectionIds);
+  }
+
+  async connectionToolChoices(
+    request: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    return await toolChoicesView(this.env, request);
+  }
+
+  async setToolChoice(request: unknown): Promise<void> {
+    await setToolChoice(this.env, request);
   }
 
   async personalAccounts(userId: unknown): Promise<PersonalAccount[]> {

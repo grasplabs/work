@@ -67,6 +67,7 @@ import type {
   McpToolResult,
 } from "./mcp.ts";
 import { heldFilesOf, hold, waitingUnder } from "./pending.ts";
+import { asChosen, requireChosen } from "./tool-choices.ts";
 import type { HeldAction } from "./pending.ts";
 import {
   checkResourceScope,
@@ -331,10 +332,14 @@ const actionFor = async (
   if (isNeverTool(action)) {
     throw connectErrors.create("connect.never");
   }
+  // The chat's agent's call of a connector's or a suite's tool goes by the
+  // choice stored for it now (tool-choices.ts): refused before anything
+  // is looked up when nobody chose one, or it is Never.
+  const chosen = await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = nativeAction(connection, action);
     return {
-      tool: native.tool,
+      tool: asChosen(native.tool, chosen),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       release: await nativeRelease(native.connector),
@@ -378,7 +383,7 @@ const actionFor = async (
     );
     // A remote server's call of unknown outcome is never recovered.
     return {
-      tool,
+      tool: asChosen(tool, chosen),
       recovery: "none",
       release: null,
       takesFiles: false,

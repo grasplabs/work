@@ -12,6 +12,7 @@ import type {
   ConnectionPerson,
   ConnectResult,
   StartConnection,
+  ToolChoice,
   connectCallSchema,
 } from "@grasp-os/shared/connect";
 import { authoritySchema } from "@grasp-os/shared/permissions";
@@ -20,14 +21,21 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { classByRules } from "@grasp-os/runtime/connector";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
 import type { z } from "zod";
 
+import { nativeConnector } from "../src/bundled-connectors.ts";
 import { clockTasks, report } from "../src/clock.ts";
-import { connectionTokens, connections } from "../src/db/schema.ts";
+import {
+  connectionTokens,
+  connectionToolChoices,
+  connections,
+} from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
+import { keptTools } from "../src/mcp-connectors.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
@@ -182,9 +190,10 @@ export type Signed = Partial<
 /**
  * Makes `call` for `authority`, as core does: with a capability that also
  * says what `signed` says (whether the caller may only read, where it
- * comes from), none of which the call itself names.
+ * comes from), none of which the call itself names. Nothing is chosen for
+ * its tool (`callAs` chooses).
  */
-export const callAs = async (
+export const callAsIs = async (
   authority: Authority,
   call: Call,
   signed: Signed = {},
@@ -198,6 +207,104 @@ export const callAs = async (
       ...signed,
     }),
   });
+
+/**
+ * Stores `choice` for `tool` of `connectionId`, as its admin or owner
+ * would on its page (tool-choices.ts), by `chosenBy`.
+ */
+export const choose = async (
+  connectionId: string,
+  tool: string,
+  choice: ToolChoice,
+  chosenBy = "user-admin"
+): Promise<void> => {
+  await drizzle(env.DB)
+    .insert(connectionToolChoices)
+    .values({ connectionId, tool, choice, chosenBy, chosenAt: new Date() })
+    .onConflictDoUpdate({
+      target: [connectionToolChoices.connectionId, connectionToolChoices.tool],
+      set: { choice, chosenBy, chosenAt: new Date() },
+    });
+};
+
+/**
+ * What an admin or owner allowing `tool` of `connection` as what it is
+ * would choose: Read for a tool that only reads, Write for one that may
+ * change something. A suite's as its release declares it; a connector's
+ * by the rules over its list as kept, and nothing for a tool not kept.
+ */
+const naturalChoice = async (
+  connection: typeof connections.$inferSelect,
+  tool: string
+): Promise<ToolChoice | undefined> => {
+  if (connection.serverKind === "native") {
+    const actions = nativeConnector(connection.server)?.manifest.actions;
+    const declared =
+      actions !== undefined && Object.hasOwn(actions, tool)
+        ? actions[tool]
+        : undefined;
+    return declared === undefined
+      ? undefined
+      : declared.readOnly
+        ? "read"
+        : "write";
+  }
+  const kept = (await keptTools(env.DB, connection.id)).find(
+    ({ name }) => name === tool
+  );
+  if (kept === undefined) {
+    return undefined;
+  }
+  const toolClass = classByRules(kept, connection.scope);
+  return toolClass === "read-own" ||
+    toolClass === "read-company" ||
+    toolClass === "read-others"
+    ? "read"
+    : "write";
+};
+
+/**
+ * Makes `call` for `authority` as `callAsIs` does, the chat's agent's on a
+ * connection to a connector or a suite with its tool allowed as what it
+ * is (`naturalChoice`) unless a choice is stored for it: as its admin or
+ * owner set it up. The gate's own tests choose with `choose` and call
+ * with `callAsIs`.
+ */
+export const callAs = async (
+  authority: Authority,
+  call: Call,
+  signed: Signed = {},
+  connect: Pick<Connect, "call"> = exports.default
+): Promise<ConnectResult> => {
+  if (authority.subject.type === "agent") {
+    const db = drizzle(env.DB);
+    const [connection, chosen] = await Promise.all([
+      db
+        .select()
+        .from(connections)
+        .where(eq(connections.id, call.connectionId))
+        .get(),
+      db
+        .select({ tool: connectionToolChoices.tool })
+        .from(connectionToolChoices)
+        .where(
+          and(
+            eq(connectionToolChoices.connectionId, call.connectionId),
+            eq(connectionToolChoices.tool, call.action)
+          )
+        )
+        .get(),
+    ]);
+    const choice =
+      connection === undefined || chosen !== undefined
+        ? undefined
+        : await naturalChoice(connection, call.action);
+    if (choice !== undefined) {
+      await choose(call.connectionId, call.action, choice);
+    }
+  }
+  return await callAsIs(authority, call, signed, connect);
+};
 
 /**
  * Connect as a deployment with `vars` in its env instead would run it,
