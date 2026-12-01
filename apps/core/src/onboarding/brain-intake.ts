@@ -238,6 +238,49 @@ const countsOf = (
     return people.includes(person) && own !== null ? [own] : [];
   });
 
+/** One person's own count of a piece of work, as an opportunity sizes it (opportunities.ts). */
+export interface OwnCount {
+  weekly: number;
+  minutes: number | null;
+}
+
+/**
+ * What each person gave as their own count of `drawn`, only as the check backed it (`numbers`,
+ * checkedSupport): their quiet and busy counts it backed, their middle a week, and the time one
+ * takes them, of the times it backed, their normal else the middle of their quickest and longest.
+ * Never whose: a count stands for no one in particular. Nobody whose own count the check backed
+ * gives none.
+ */
+export const checkedOwnCounts = (
+  drawn: DrawnWork,
+  { own, takes }: Pick<Support["numbers"], "own" | "takes">
+): OwnCount[] =>
+  Object.entries(drawn.told).flatMap(([person, { gave }]) => {
+    if (gave === undefined) {
+      return [];
+    }
+    const backed = (people: readonly string[], value: number | null) =>
+      people.includes(person) ? value : null;
+    const given = [
+      backed(own.quiet, gave.quiet),
+      backed(own.busy, gave.busy),
+    ].filter((value): value is number => value !== null);
+    if (given.length === 0) {
+      return [];
+    }
+    const count = given.reduce((sum, value) => sum + value, 0) / given.length;
+    const quickest = backed(takes.quickest, gave.takes[0]);
+    const normal = backed(takes.normal, gave.takes[1]);
+    const longest = backed(takes.longest, gave.takes[2]);
+    const minutes =
+      normal ??
+      (quickest !== null && longest !== null ? (quickest + longest) / 2 : null);
+    const per = gave.per ?? drawn.per;
+    return [
+      { weekly: per === "month" ? count / weeksInMonth : count, minutes },
+    ];
+  });
+
 /**
  * How many must have given their own count before its middle stands for what one of them does:
  * one is enough, as much as possible is sized (the opportunity says how many it rests on).

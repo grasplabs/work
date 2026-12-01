@@ -26,6 +26,7 @@ import {
   opportunityProposals,
 } from "./db/core/schema.ts";
 import { models } from "./models.ts";
+import type { OwnCount } from "./onboarding/brain-intake.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store.ts";
@@ -97,12 +98,6 @@ const middleOf = (low: number, high: number): number => (low + high) / 2;
 
 /** One decimal: what a figure is shown with. */
 const roundedOf = (value: number): number => Math.round(value * 10) / 10;
-
-/** What one person gave as their own count of a piece of work (the store's `ownCountsOfWorkflows`). */
-interface OwnCount {
-  weekly: number;
-  minutes: number | null;
-}
 
 /** Most hours a week one person's own figure can be: more is no one's week, and left out. */
 const weekHoursMost = 40;

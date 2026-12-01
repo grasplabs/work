@@ -393,6 +393,29 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("size no routine from own counts the interviews don't back", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, but no fact of theirs says it.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(
+      ids,
+      [zendeskClaim],
+      (part) => !part.startsWith("They themselves do about")
+    );
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect({
+      casesPerWeek: tickets?.casesPerWeek,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({ casesPerWeek: null, countFrom: null });
+  });
+
   it("list a routine at once with no form proposed yet, two lists at once asking nothing", async () => {
     const { ids } = await drawnTeam();
     const [one, other] = await Promise.all([

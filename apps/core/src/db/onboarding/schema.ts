@@ -501,6 +501,12 @@ export const drawnWorks = sqliteTable("drawn_works", {
   drawn: text(),
   agreed: text().notNull(),
   at: text().notNull(),
+  /**
+   * Its people's own counts as the brain's intake checked them, as JSON
+   * (`OwnCount[]`, brain-intake.ts `checkedOwnCounts`), never whose; null
+   * until the drawing as it stands is checked, and again once drawn anew.
+   */
+  counts: text(),
 });
 
 /**

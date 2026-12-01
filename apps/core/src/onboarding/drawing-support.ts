@@ -126,10 +126,14 @@ const numbersSaid = (drawn: DrawnWork) => {
         ? null
         : `The whole team does about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
     );
-  // A count someone gave as their own: asked apart, for the middle of several (`own`).
+  // A count someone gave as their own: asked apart, for the middle of several (`own`). One they
+  // didn't say whose is taken as their own, the smaller reading, and one without its period as
+  // the drawing's, as opportunities size them (brain-intake.ts `checkedOwnCounts`).
   const ownCount = (value: "quiet" | "busy") =>
     given((gave, each) =>
-      gave[value] === null || gave.per !== drawn.per || each.volumeOf !== "me"
+      gave[value] === null ||
+      (gave.per ?? drawn.per) !== drawn.per ||
+      each.volumeOf === "team"
         ? null
         : `They themselves do about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
     );
