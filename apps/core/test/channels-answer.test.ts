@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
-import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
+import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -165,6 +165,27 @@ describe("a turn that can't answer", setUpTime, () => {
     expect(lines).toStrictEqual([
       "Er ging iets mis en ik kon niet antwoorden. Probeer het zo opnieuw.",
     ]);
+  });
+
+  it("ends in Stephen's line, never the words it said before it failed", async () => {
+    const { teams } = await member(
+      idp,
+      { ...readApiStep("chat"), text: "Let me look that up for you." },
+      { status: 500, errorType: "api_error" }
+    );
+
+    await post(messageFrom(teams, { text: "What's on tomorrow?" }));
+
+    const { activities, lines } = await reached(teams.conversation);
+    expect({
+      lines: lines.filter((line) => line !== undefined),
+      partial: JSON.stringify(activities).includes("Let me look"),
+    }).toStrictEqual({
+      lines: [
+        "Something went wrong, and I couldn't answer. Try again in a moment.",
+      ],
+      partial: false,
+    });
   });
 
   it("asks for text when a message has none", async () => {

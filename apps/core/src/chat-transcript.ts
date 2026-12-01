@@ -280,7 +280,9 @@ export class ChatTranscript {
    * answer the question before it. The last question's answer counts once
    * the turn is `ended`; before that only its words so far, when there are
    * some (a step that waits on its person said them). `unanswered` when
-   * the turn ended with that question given no words. The memories saved
+   * the turn ended with that question given no words, or ended failed or
+   * cut off (its last response's `stopReason`), whose words then count for
+   * none. The memories saved
    * there too, each with its message, and the last question's key and
    * when it was kept.
    */
@@ -314,8 +316,12 @@ export class ChatTranscript {
       .orderBy(asc(messages.id))
       .all();
     type Row = (typeof rows)[number];
-    const groups: { question: Row | undefined; text: string; rows: number }[] =
-      [{ question: opening, text: "", rows: 0 }];
+    const groups: {
+      question: Row | undefined;
+      text: string;
+      rows: number;
+      failed?: boolean;
+    }[] = [{ question: opening, text: "", rows: 0 }];
     const saved: { memory: ChatSavedMemory; id: number }[] = [];
     for (const row of rows) {
       const message = storedMessageSchema.parse(JSON.parse(row.message));
@@ -330,6 +336,8 @@ export class ChatTranscript {
       group.rows += 1;
       if (message.role === "assistant") {
         group.text = textOf(message).trim() || group.text;
+        group.failed =
+          message.stopReason === "error" || message.stopReason === "aborted";
       } else if (message.role === "toolResult") {
         const memory = savedOf(message);
         if (memory !== undefined) {
@@ -338,6 +346,10 @@ export class ChatTranscript {
       }
     }
     const last = groups.length - 1;
+    const trailing = groups[last];
+    if (ended && trailing?.failed === true) {
+      trailing.text = "";
+    }
     const answers = groups.flatMap((group, at): TranscriptAnswer[] => {
       const over = at < last || ended;
       if (group.rows === 0 || (!over && group.text === "")) {
@@ -357,7 +369,6 @@ export class ChatTranscript {
         },
       ];
     });
-    const trailing = groups[last];
     return {
       answers,
       unanswered:
