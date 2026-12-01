@@ -372,6 +372,31 @@ export const connectorBlockedTools = sqliteTable(
 );
 
 /**
+ * What each tool of a connection to a connector (one made from a URL or a
+ * vendor's MCP built-in) or to a native suite (Google Workspace, Microsoft
+ * 365) may do when the chat's agent calls it (GRA-2383): `never`, `read`
+ * (only for a tool that only reads) or `write` (held for its person as a
+ * change). One row per connection and tool, set by an admin for a shared
+ * connection and by its owner for a personal one (src/tool-choices.ts). A
+ * tool with no row is refused, as one set to `never` is. Composio's own
+ * choices stay in `connections.tools` until GRA-2329 deletes them.
+ */
+export const connectionToolChoices = sqliteTable(
+  "connection_tool_choices",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    tool: text().notNull(),
+    choice: text({ enum: ["never", "read", "write"] }).notNull(),
+    /** Who set it last: an admin, or the personal connection's owner. */
+    chosenBy: text("chosen_by").notNull(),
+    chosenAt: timestamp("chosen_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.tool] })]
+);
+
+/**
  * The tools a connector's server listed for a connection at its last read
  * (`connections.tool_list_read_at`), each replaced whole by the next read:
  * what a call of it is checked against, what its class is computed from

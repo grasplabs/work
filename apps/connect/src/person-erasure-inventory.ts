@@ -32,6 +32,13 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   connector_events: { erased: "connect" },
   // What a connector's server listed for a connection of theirs.
   connection_tools: { erased: "connect" },
+  // What each tool of a connection may do: a personal connection's goes
+  // with it; a shared one's is the company's.
+  connection_tool_choices: {
+    erased: "connect",
+    keeps:
+      "a shared connection's choice an admin set keeps them as `chosen_by`",
+  },
   connectors: {
     company:
       "the organization's connectors made from a URL; `created_by` names the admin who added one",
@@ -88,6 +95,7 @@ export const reviewedPersonColumns: Readonly<
   // `composio_user_id` is the deployment's host, Composio's one user of
   // it, never a person; the flow, with `user_id`, is erased whole.
   composio_flows: ["composio_user_id", "user_id"],
+  connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],
   connector_versions: ["created_by"],
   connector_blocked_tools: ["blocked_by"],
