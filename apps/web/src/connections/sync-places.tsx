@@ -3,7 +3,6 @@ import type {
   ListedConnection,
   SharedSyncPlaces,
 } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -33,6 +32,7 @@ import type { ReactNode } from "react";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { useChange } from "./use-change.ts";
 

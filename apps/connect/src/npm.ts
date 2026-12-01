@@ -475,6 +475,7 @@ const packumentSchema = z.looseObject({
   name: z.string(),
   versions: z.record(z.string(), z.unknown()),
   time: lenient(z.record(z.string(), z.unknown())),
+  "dist-tags": lenient(z.looseObject({ latest: lenient(exactVersionSchema) })),
 });
 
 /**
@@ -571,7 +572,7 @@ const parsedMetadata = async (
     log.warn("npm.unreadable", { package: name });
     throw packageErrors.create("package.registry_unavailable");
   }
-  const { versions, time } = packument.data;
+  const { versions, time, "dist-tags": tags } = packument.data;
   const published = (key: string): string | null =>
     publicationTime(time?.[key]);
   // Ranked by the instant a valid time names; a version without one ranks
@@ -604,7 +605,11 @@ const parsedMetadata = async (
   if (dropped > 0) {
     log.info("npm.versions_dropped", { package: name, dropped });
   }
-  return npmMetadataSchema.parse({ name, versions: kept });
+  return npmMetadataSchema.parse({
+    name,
+    versions: kept,
+    latest: tags?.latest ?? null,
+  });
 };
 
 /** `name`'s metadata, read and parsed down to what is passed on. */

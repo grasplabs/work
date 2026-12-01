@@ -99,7 +99,7 @@ describe("a step's failure, as a catch sees it", () => {
   it("hands a catch the failure's code and the platform's words, never the step's own message", () => {
     const caughtOf = (error: { name: string; code?: string }) => {
       const failure = failureOf(
-        { ...error, message: "with data the run read" },
+        { ...error, message: "with Initech's invoice the run read" },
         task,
         false
       );
@@ -107,7 +107,7 @@ describe("a step's failure, as a catch sees it", () => {
         ? {
             code: failure.error.code,
             step: failure.error.step,
-            leaks: failure.error.message.includes("data"),
+            leaks: failure.error.message.includes("Initech"),
           }
         : undefined;
     };

@@ -1216,6 +1216,61 @@ export const Route = createFileRoute("/")({ component: Notes });
     ]);
   });
 
+  it("keeps a platform refusal once by its code, its message and stack header in the platform's English, whatever language its viewers saw it in", async () => {
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    const at = { version: 1, path: "/" };
+    for (const problem of [
+      {
+        kind: "rejection",
+        message: "Je hebt geen toegang tot deze gegevens.",
+        stack:
+          "GraspError: Je hebt geen toegang tot deze gegevens.\n    at Notes (app~src~routes~notes.js:3:9)",
+        code: "data.access_denied",
+      },
+      {
+        kind: "rejection",
+        message: "Sie haben keinen Zugriff auf diese Daten.",
+        stack:
+          "GraspError: Sie haben keinen Zugriff auf diese Daten.\n    at Notes (app~src~routes~notes.js:3:9)",
+        code: "data.access_denied",
+      },
+      // An App's own code is kept as it is, its words with it.
+      { kind: "rejection", message: "No total.", code: "invoice.no_total" },
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await builder.api.pages.report(app, at, problem);
+    }
+
+    const { entries } = await builder.api.pages.errors(app);
+    expect(
+      entries.map((entry) =>
+        entry.source === "page"
+          ? {
+              code: entry.code,
+              message: entry.message,
+              stack: entry.stack,
+              count: entry.count,
+            }
+          : entry
+      )
+    ).toStrictEqual([
+      {
+        code: "invoice.no_total",
+        message: "No total.",
+        stack: undefined,
+        count: 1,
+      },
+      {
+        code: "data.access_denied",
+        message: "You don't have access to this data.",
+        stack:
+          "GraspError: You don't have access to this data.\n    at Notes (app~src~routes~notes.js:3:9)",
+        count: 2,
+      },
+    ]);
+  });
+
   it("keeps twenty of one person's flood of reports a minute, on any number of connections, and counts the rest in one number", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);

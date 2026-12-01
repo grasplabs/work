@@ -1,84 +1,24 @@
 import { draftSealFailures } from "@grasp-os/shared/functions";
-import { i18n } from "@lingui/core";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
+import { codeOf, codeText } from "../error-words.ts";
 
 // What the page says when core refuses to publish the draft of an App or
 // a workflow (share-with-team.tsx), or to restore or discard it
-// (draft-history.tsx, Undo in share-with-team.tsx). Core's own messages
-// are English and written for the API; these are the page's, in every
-// locale, and say what to do next. A refusal the page doesn't know keeps
-// core's words.
+// (draft-history.tsx, Undo in share-with-team.tsx): the page's words for
+// the refusal's code (error-words.ts), or core's.
 
-/** The code of a refusal from core, if it has one. */
-const codeOf = (error: unknown): string | undefined => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" ? code : undefined;
-};
-
-/** What `error` holds in its details under `key`. */
-const detailOf = (error: unknown, key: string): unknown => {
-  const details: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "details")
-      : undefined;
-  return typeof details === "object" && details !== null
-    ? Reflect.get(details, key)
-    : undefined;
-};
-
-/** What the page says for each refusal of a publish it knows. */
-const refusals: Readonly<Record<string, MessageDescriptor>> = {
-  "draft.conflict": msg`Someone changed it since you opened this. Look at the changes again, then share.`,
-  "draft.empty": msg`There are no changes to share.`,
-  "app.draft_failed": msg`It doesn't pass its checks. Fix the problems, then share.`,
-  "workflow.definition_invalid": msg`It doesn't pass its checks. Fix the problems, then share.`,
-  "app.archived": msg`This App is archived. Restore it to share it.`,
-  "app.publish_unfinished": msg`The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it.`,
-  "page.build_failed": msg`The App's pages don't build. Fix the problems, then share.`,
-  "version.tests_failed": msg`The App's tests fail, so nothing was shared. Fix them, then share.`,
-  "version.tests_unavailable": msg`The App's tests can't run on this deployment, so nothing was shared.`,
-  "version.revoked": msg`An admin revoked this version, so it can't be shared again.`,
-  "version.content_revoked": msg`This is the same code as a version an admin revoked, so it can't be shared.`,
-  "version.store_bound_elsewhere": msg`The App's data is bound to another App, so nothing was shared.`,
-  "migration.required": msg`This changes the App's data in a way that needs a migration in code. Ask Grasp to write one, then share.`,
-  "migration.pending": msg`The App's data is still being changed for an earlier version. Try again in a moment.`,
-  "migration.busy": msg`The App's data kept changing while this was shared. Try again in a moment.`,
-  "migration.abandoned": msg`An admin abandoned the data change this version needs, so it can't be shared. Ask Grasp to build the change again.`,
-  "migration.backfill_failed": msg`The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings.`,
-  "migration.invalid": msg`The App's migrations don't fit its data. Ask Grasp to fix them, then share.`,
-  "version.invalid_migration": msg`The App's migrations don't fit its data. Ask Grasp to fix them, then share.`,
-};
-
-/** What the page says of a version whose migration failed on its fixtures. */
-const fixturesFailedText = (error: unknown): string => {
-  const named = detailOf(error, "migration");
-  const migration = typeof named === "string" ? named : "";
-  return i18n._(
-    msg`The migration ${migration} failed on its fixtures, so nothing was shared. Ask Grasp to fix the migration or its fixtures, then share.`
-  );
-};
-
-/** Why publishing didn't go through, as the page says it. */
+/**
+ * Why publishing didn't go through, as the page says it: every refusal
+ * of server code that doesn't build in `version.build_failed`'s words.
+ */
 export const publishFailureText = (error: unknown): string => {
   const code = codeOf(error);
-  if (code === "version.migration_fixtures_failed") {
-    return fixturesFailedText(error);
-  }
-  if (code !== undefined && draftSealFailures.has(code)) {
-    return i18n._(
-      msg`The App's server code doesn't build. Fix the problems, then share.`
-    );
-  }
-  const known = code === undefined ? undefined : refusals[code];
-  return known === undefined ? changeFailureText(error) : i18n._(known);
+  return code !== undefined && draftSealFailures.has(code)
+    ? codeText("version.build_failed", changeFailureText(error))
+    : changeFailureText(error);
 };
 
 /** Whether core refused because the draft moved since it was read. */

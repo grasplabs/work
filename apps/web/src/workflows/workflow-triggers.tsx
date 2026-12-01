@@ -2,7 +2,6 @@ import type {
   ConnectorEventType,
   ListedConnection,
 } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
@@ -83,6 +82,7 @@ import { z } from "zod";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -238,12 +238,12 @@ interface Asked {
 const askedTexts = {
   start: {
     requested: msg`It starts nothing until an admin allows it to start this workflow.`,
-    revoked: msg`An admin refused or took back its start: it starts nothing.`,
+    revoked: msg`An admin declined or withdrew this trigger, so it starts nothing.`,
     never: msg`No admin has been asked to let it start this workflow: it starts nothing until one allows it.`,
   },
   events: {
     requested: msg`It hears nothing until an admin allows it to read these events on its connection.`,
-    revoked: msg`An admin refused or took back its reading of these events: it hears nothing.`,
+    revoked: msg`An admin declined or withdrew this trigger's access to these events, so it doesn't react to them.`,
     never: msg`No admin has been asked to let it read these events on its connection: it hears nothing until one allows it.`,
   },
 } as const satisfies Record<

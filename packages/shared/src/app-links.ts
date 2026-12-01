@@ -11,15 +11,13 @@ import { defineErrorFamily } from "./errors.ts";
 
 /** Why a link wasn't opened. */
 export const linkErrors = defineErrorFamily({
-  "link.invalid": "That isn't a link that can be opened.",
-  "link.not_allowed":
-    "This page may open links only to the sites its version declares, and never to a private network.",
+  "link.invalid": "This link can't be opened.",
+  "link.not_allowed": "This App isn't allowed to open links to this site.",
   "link.declined": "The link wasn't opened.",
   "link.asking_paused":
-    "Another link is waiting for an answer, or one was just turned down. Try again in a moment.",
+    "Another link is waiting for your answer, or you just turned one down. Try again in a moment.",
   "link.unavailable": "Links can't be opened here.",
-  "link.confirmation_required":
-    "Each link this page opens needs your confirmation.",
+  "link.confirmation_required": "Confirm the link to open it.",
 });
 
 /** An alias of a links resource, as an App declares it. */

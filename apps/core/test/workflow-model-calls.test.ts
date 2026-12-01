@@ -182,7 +182,7 @@ describe("model calls", () => {
     });
     // Why it failed says the number a run may make, as the platform has it.
     expect(run.error?.message).toContain(
-      `${platformLimits.lineageModelRequests} model requests`
+      `${platformLimits.lineageModelRequests} AI requests`
     );
   });
 

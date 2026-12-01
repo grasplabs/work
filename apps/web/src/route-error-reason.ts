@@ -1,8 +1,9 @@
-import { failureText, withReference } from "@grasp-os/shared/errors";
+import { withReference } from "@grasp-os/shared/errors";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
 import { isFileGone, isPageFault, reportError } from "./error-reports.ts";
+import { failureText } from "./error-words.ts";
 
 // Why a page failed, in words, apart from how a page under the shell shows
 // it (route-error.tsx): the interview, which loads without the shell

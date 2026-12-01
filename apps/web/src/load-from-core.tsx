@@ -1,8 +1,4 @@
-import {
-  failureText,
-  requestIdOf,
-  withReference,
-} from "@grasp-os/shared/errors";
+import { requestIdOf, withReference } from "@grasp-os/shared/errors";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -12,6 +8,7 @@ import type { CoreConnection } from "./core-connection.ts";
 import { CoreTimeoutError, deadline, isConnectionFailure } from "./core.ts";
 import type { Session } from "./core.ts";
 import { ErrorText } from "./error-text.tsx";
+import { failureText } from "./error-words.ts";
 
 /** What a page read from core: its data, or why there is none. */
 export type Loaded<T> =
@@ -34,8 +31,6 @@ export type Loaded<T> =
  */
 const notFoundCodes = new Set([
   "app.not_found",
-  "workflow.not_found",
-  "workflow.run_not_found",
   "workflow.resource_unavailable",
   "brain.work_not_found",
   "decision.not_found",

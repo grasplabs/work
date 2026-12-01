@@ -1,5 +1,6 @@
 import { decisionErrors } from "@grasp-os/shared/decisions";
 
+import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 
 // The answers one frame's page asks the person to confirm, in Grasp's
@@ -42,7 +43,8 @@ export interface FrameQuestions<Review = PendingConfirmation> {
   end: () => void;
 }
 
-const decisionPaused = () => decisionErrors.create("decision.asking_paused");
+const decisionPaused = () =>
+  inWords(decisionErrors.create("decision.asking_paused"));
 
 /**
  * Whether any frame on the page has a question waiting: Grasp shows one

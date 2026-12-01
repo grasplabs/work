@@ -240,7 +240,9 @@ export const writeWorkflowState = async (
     0
   );
   if (written > workflowStateMaxBytes) {
-    throw workflowResourceErrors.create("workflow.state_too_large");
+    throw workflowResourceErrors.create("workflow.state_too_large", {
+      maxBytes: workflowStateMaxBytes,
+    });
   }
   const db = drizzle(env.DB);
   const run = await db
@@ -315,7 +317,9 @@ export const writeWorkflowState = async (
     ]);
   } catch (error) {
     if (notNullFailed(error, "workflow_state_writes.bytes")) {
-      throw workflowResourceErrors.create("workflow.state_too_large");
+      throw workflowResourceErrors.create("workflow.state_too_large", {
+        maxBytes: workflowStateMaxBytes,
+      });
     }
     throw error;
   }

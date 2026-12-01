@@ -40,6 +40,7 @@ const sameProblem = (
   if (kept.source === "page" && reported.source === "page") {
     return (
       kept.kind === reported.kind &&
+      kept.code === reported.code &&
       kept.message === reported.message &&
       kept.stack === reported.stack &&
       kept.version === reported.version &&

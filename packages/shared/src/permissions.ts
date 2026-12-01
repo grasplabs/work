@@ -723,9 +723,8 @@ export const permissionErrors = defineErrorFamily({
   "permission.person_inactive":
     "The person this acts for no longer has access to this deployment.",
   "permission.invalid": "That isn't a valid permission request.",
-  "permission.not_found": "There's no such permission.",
-  "permission.not_requested":
-    "This request was answered already, so it can no longer be granted or declined.",
+  "permission.not_found": "This request no longer exists. Reload the page.",
+  "permission.not_requested": "Someone already answered this request.",
   "permission.conflict":
     "This App or agent already has a permission with that binding name.",
   "permission.denied_before":

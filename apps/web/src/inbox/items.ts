@@ -418,7 +418,7 @@ const packageNoticeItems = (
         body: [
           revoked
             ? t`${found} was reported as malware, so Grasp revoked the packages approved with it: nothing of ${name} that uses them is built or started. Remove the package, then ask for a new set to be approved.`
-            : t`${found}, approved for ${name}, has an advisory it didn't have when it was approved. The approval stands: decide whether to update or remove the package.`,
+            : t`${found}, approved for ${name}, now has a known security issue. It stays approved until you update or remove it.`,
         ],
         facts: [
           { label: t`Package`, value: found },

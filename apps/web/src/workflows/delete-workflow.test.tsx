@@ -146,7 +146,7 @@ describe("deleting a workflow from its page", () => {
     await press("Delete the workflow");
     const beforeConfirming = [...asked];
     const offersRelease = document.body.textContent.includes(
-      "Also release its name"
+      "Also free up its name"
     );
     await press("Delete the workflow");
 
@@ -172,7 +172,7 @@ describe("deleting a workflow from its page", () => {
 
   it("says what core refuses, releasing nothing and staying on the page", async () => {
     const bound =
-      "The current version of another workflow calls this one, or a trigger starts it, so it can't be deleted.";
+      "This workflow can't be deleted: another workflow or a trigger still uses it.";
     const { asked, at } = await shown("builder", true, { delete: bound });
     await press("Delete the workflow");
     await tickRelease();
@@ -190,7 +190,8 @@ describe("deleting a workflow from its page", () => {
   });
 
   it("says the workflow is gone but its name isn't free when core refuses the release", async () => {
-    const pinned = "Something still names a version of the deleted workflow.";
+    const pinned =
+      "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
     const { at } = await shown("builder", true, { release: pinned });
     await press("Delete the workflow");
     await tickRelease();
@@ -199,7 +200,7 @@ describe("deleting a workflow from its page", () => {
     expect({
       at: at(),
       said: document.body.textContent.includes(
-        `The workflow is deleted, but its name wasn't released: ${pinned}`
+        `The workflow is deleted, but its name couldn't be freed up: ${pinned}`
       ),
     }).toStrictEqual({ at: "/", said: true });
   });

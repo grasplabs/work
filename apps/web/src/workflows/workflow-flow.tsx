@@ -1,5 +1,4 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
-import { failureText } from "@grasp-os/shared/errors";
 import type {
   DiagramTask,
   WorkflowDiagram,
@@ -46,6 +45,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { stepFieldsAt } from "./step-body.ts";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";

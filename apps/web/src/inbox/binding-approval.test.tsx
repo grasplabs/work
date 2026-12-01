@@ -232,7 +232,7 @@ describe("a workflow's bindings in the inbox", () => {
     expect({
       approve: [button("Approve crm"), button("Approve docs")],
       grant: document.body.textContent.includes(
-        "Nothing the workflow may use serves it now: grant the workflow what it needs, or try again later."
+        "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
       ),
       leads: [...document.querySelectorAll("a")]
         .filter(

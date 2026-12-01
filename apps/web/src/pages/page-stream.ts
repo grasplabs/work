@@ -8,6 +8,8 @@ import {
 import type { StreamCallAction } from "@grasp-os/shared/pages";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 
+import { answerInWords, codeText } from "../error-words.ts";
+
 // The page's side of a page's streaming action (spec 10.7.6, core's
 // page-calls.ts and action-invocation.ts): the request posted
 // under the page's lease, its frames read as JSON lines and handed to
@@ -85,7 +87,7 @@ const relay = async (
       buffered = lines.pop() ?? "";
       for (const frame of coalesced(lines.map((line) => parsedLine(line)))) {
         // oxlint-disable-next-line no-await-in-loop -- the next only once the frame took the last
-        await deliver(frame);
+        await deliver(answerInWords(frame));
         ended ||= isTerminal(frame);
       }
     }
@@ -185,9 +187,12 @@ const post = async (
   if (!payload.success) {
     throw callFailed();
   }
-  throw Object.assign(new Error(payload.data.message), {
-    code: payload.data.code,
-  });
+  throw Object.assign(
+    new Error(codeText(payload.data.code, payload.data.message)),
+    {
+      code: payload.data.code,
+    }
+  );
 };
 
 /**

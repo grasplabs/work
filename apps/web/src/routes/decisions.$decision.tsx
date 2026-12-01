@@ -1,6 +1,5 @@
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import { failureText } from "@grasp-os/shared/errors";
 import type { Identity, SignInOption } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -16,6 +15,7 @@ import type { ReactNode } from "react";
 import { loadCoreStatus, readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { NotFound } from "../frame/page-states.tsx";

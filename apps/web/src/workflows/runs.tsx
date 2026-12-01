@@ -62,13 +62,13 @@ export const WaitingForAiProvider = ({ wait }: { wait: RunAiProviderWait }) => {
     : wait.provider;
   switch (wait.trouble) {
     case "refused": {
-      return t`Waiting for ${ph({ label })}, which is refusing the key, since ${ph({ since })}. It goes on by itself once calls work.`;
+      return t`Waiting for ${ph({ label })}, which has been refusing its key since ${ph({ since })}. The run goes on by itself once ${ph({ label })} accepts it.`;
     }
     case "not_answering": {
-      return t`Waiting for ${ph({ label })}, which isn't answering, since ${ph({ since })}. It goes on by itself once calls work.`;
+      return t`Waiting for ${ph({ label })}, which hasn't responded since ${ph({ since })}. The run goes on by itself once ${ph({ label })} responds.`;
     }
     case "limiting": {
-      return t`Waiting for ${ph({ label })}, which is limiting requests, since ${ph({ since })}. It goes on by itself once calls work.`;
+      return t`Waiting for ${ph({ label })}, which has been limiting requests since ${ph({ since })}. The run goes on by itself once ${ph({ label })} responds normally.`;
     }
     default: {
       return wait.trouble satisfies never;
