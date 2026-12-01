@@ -4,6 +4,7 @@ import {
   hostSchema,
   isNeverPath,
   isNeverTool,
+  jsonSchemaOf,
   keyHeaderSchema,
   plainEndpointSchema,
   routeSchema,
@@ -642,6 +643,8 @@ interface Source {
   readonly method: HttpMethod;
   /** The path as the spec keys it, under the base. */
   readonly key: string;
+  /** The API's base path, which the route's requests go under. */
+  readonly base: string;
   readonly item: Node;
   readonly operation: Node;
   readonly security: readonly unknown[];
@@ -723,7 +726,16 @@ const candidateOf = (from: Source): Candidate => {
   const naming = routeName(
     { method, path, segments },
     answered.page !== undefined,
-    operationId
+    operationId === undefined
+      ? undefined
+      : {
+          operation: operationId,
+          // As the generator declares its tool (openapi-source.ts).
+          ruled: {
+            input: jsonSchemaOf(args.descriptor),
+            paths: [`${from.base}${path}`],
+          },
+        }
   );
   if ("problem" in naming) {
     throw new OperationError(naming.problem);
@@ -916,6 +928,7 @@ export const readSpec = async (
         candidateOf({
           method,
           key,
+          base,
           item,
           operation,
           security: security(operation),

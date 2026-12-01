@@ -13,7 +13,7 @@ import {
   routeName,
   standardActions,
 } from "./tool-names.ts";
-import type { DeclaredRoute, HttpMethod } from "./tool-names.ts";
+import type { DeclaredRoute, HttpMethod, RuledShape } from "./tool-names.ts";
 
 // The mirror rule, checked for every connector's tools whoever wrote them
 // (GRA-2319): a tool is one route of the vendor's API, its primary route,
@@ -50,12 +50,14 @@ export interface MirrorTool {
   readonly routes: readonly string[];
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
+  /** What the tool rules read of it besides its name (tool-names.ts). */
+  readonly ruled: RuledShape;
 }
 
-export interface MirrorProblem {
-  readonly tool: string;
-  readonly message: string;
-}
+/** What breaks the rule: of a tool, or of a route the vendor's names name. */
+export type MirrorProblem =
+  | { readonly tool: string; readonly message: string }
+  | { readonly route: string; readonly message: string };
 
 const listShape = "A list answers page(item): { items, next }.";
 
@@ -377,7 +379,11 @@ const againstRoute = (
     return againstUnreadable(tool, route);
   }
   const pages = pageItem(tool.returns) !== undefined;
-  const naming = routeName({ ...route, segments }, pages, operation);
+  const naming = routeName(
+    { ...route, segments },
+    pages,
+    operation === undefined ? undefined : { operation, ruled: tool.ruled }
+  );
   if ("problem" in naming) {
     return [naming.problem];
   }
@@ -532,7 +538,7 @@ export const checkMirror = (
   const unused = [...(names?.keys() ?? [])]
     .filter((route) => !named.has(route))
     .map((route) => ({
-      tool: route,
+      route,
       message:
         "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
     }));

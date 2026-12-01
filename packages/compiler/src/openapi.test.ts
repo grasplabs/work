@@ -757,6 +757,65 @@ describe("a spec as tools", () => {
     ]);
   });
 
+  it("keeps a create's name, and its class, where the vendor's name would class it lower", async () => {
+    const answer = ok({ type: "object", properties: {} });
+    const { source, spec } = await generateConnector(
+      specText({
+        "/channels/{id}/messages": {
+          parameters: [idParameter],
+          post: { operationId: "chat.channels.messages", responses: answer },
+        },
+        "/conversations/{id}/close": {
+          parameters: [idParameter],
+          post: { operationId: "conversations.close", responses: answer },
+        },
+        "/chats/{id}/messages/search": {
+          parameters: [idParameter],
+          post: { operationId: "chats.messages.search", responses: answer },
+        },
+      }),
+      url,
+      { reach: "company" }
+    );
+    expect({
+      tools: spec.operations.map((tool) => tool.name),
+      reachingOthers: source.match(/reach: "others"/gu)?.length,
+    }).toStrictEqual({
+      tools: [
+        "channels.messages.create",
+        "conversations.close.create",
+        "chats.messages.search.create",
+      ],
+      reachingOthers: 3,
+    });
+  });
+
+  it("never names an operation by a standard action, or by one an App can't list", async () => {
+    const answer = ok({ type: "object", properties: {} });
+    const spec = await readSpec(
+      specText({
+        "/deals/{id}/get": {
+          parameters: [idParameter],
+          post: { operationId: "deals.get", responses: answer },
+        },
+        "/deals/{id}/update": {
+          parameters: [idParameter],
+          post: { operationId: "deals.update", responses: answer },
+        },
+        "/deals/{id}/then": {
+          parameters: [idParameter],
+          post: { operationId: "deals.then", responses: answer },
+        },
+      }),
+      url
+    );
+    expect(spec.operations.map((tool) => tool.name)).toStrictEqual([
+      "deals.get.create",
+      "deals.update.create",
+      "deals.then.create",
+    ]);
+  });
+
   it("names two operations that would share a name by the vendor's operation names", async () => {
     const spec = await readSpec(
       specText({

@@ -164,7 +164,8 @@ const operationNamesBeside = (entry: string): OperationNames | undefined => {
  */
 const checkMirrorOf = async (
   entry: string,
-  declaration: Extract<ConnectorDeclaration, { tools: unknown }>
+  declaration: Extract<ConnectorDeclaration, { tools: unknown }>,
+  manifest: ConnectorManifest
 ): Promise<void> => {
   const spec =
     declaration.openapi === undefined
@@ -188,17 +189,37 @@ const checkMirrorOf = async (
     );
   }
   const problems = checkMirror(
-    Object.entries(declaration.tools).map(([name, each]) => ({
-      name,
-      routes: each.routes,
-      args: each.args,
-      returns: each.returns,
-    })),
+    Object.entries(declaration.tools).map(([name, each]) => {
+      const action = manifest.actions[name];
+      if (action === undefined) {
+        throw new Error(`${name} isn't in ${declaration.name}'s manifest`);
+      }
+      const { contract, routes, mail, resource } = action;
+      return {
+        name,
+        routes: each.routes,
+        args: each.args,
+        returns: each.returns,
+        // What the tool rules read of it, as its manifest's check reads it
+        // (`declarationProblem`).
+        ruled: {
+          input: contract.input,
+          paths: routes.map((route) => route.path),
+          mail:
+            mail === undefined || resource === null
+              ? undefined
+              : { mailbox: resource, sortsOnly: mail === true },
+        },
+      };
+    }),
     spec,
     names
   );
   if (problems.length > 0) {
-    const lines = problems.map(({ tool, message }) => `${tool}: ${message}`);
+    const lines = problems.map(
+      (problem) =>
+        `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+    );
     throw new Error(
       `${declaration.name} breaks the mirror rule:\n${lines.join("\n")}`
     );
@@ -552,7 +573,7 @@ export const buildConnectors = async (
     // One serving its vendor's MCP server has no tools of its own.
     if (declaration !== undefined && declaration.mcp === undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await checkMirrorOf(entry, declaration);
+      await checkMirrorOf(entry, declaration, manifest);
     }
     let code: string;
     if (onOldKit(entry)) {

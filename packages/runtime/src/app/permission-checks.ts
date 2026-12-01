@@ -187,15 +187,20 @@ const implicitMembers: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether `action` is a member the runtime calls implicitly
+ * (`implicitMembers`): no connection may list it.
+ */
+export const isImplicitAction = (action: string): boolean =>
+  implicitMembers.has(memberName(action));
+
+/**
  * A connection's actions (`checkedList`), each a member of its client of
  * its own (member-names.ts): a member the runtime calls implicitly, and
  * two names with one member, are refused.
  */
 export const checkedActions = (list: unknown): readonly string[] => {
   const actions = checkedList(list, "actions");
-  const implicit = actions.find((action) =>
-    implicitMembers.has(memberName(action))
-  );
+  const implicit = actions.find(isImplicitAction);
   if (implicit !== undefined) {
     return refuse(
       `A connection can't list \`${implicit}\`: its client would run it unasked, from \`await\`, \`JSON.stringify\` or turning it into text.`
