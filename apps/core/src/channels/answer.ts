@@ -486,15 +486,23 @@ export const answerInChat =
     const text = message.text.trim();
     const locale = languageOf(text, fallback);
     const withFile = message.attachments.length > 0;
-    if (withFile) {
-      await thread.post(say("filesUnread", locale));
-    }
     if (text === "" && kept === undefined) {
-      // A sticker alone: words only. A file alone was told so above.
-      if (!withFile) {
-        await thread.post(say("textOnly", locale));
-      }
+      // A file alone, or a sticker: nothing to answer but this line.
+      await thread.post(say(withFile ? "filesUnread" : "textOnly", locale));
       return;
+    }
+    if (withFile) {
+      // Best effort: what they wrote is answered whether or not the
+      // platform took the line.
+      try {
+        await thread.post(say("filesUnread", locale));
+      } catch (error) {
+        log.warn("channel.post_failed", {
+          what: "files_unread",
+          ...errorFields(error),
+        });
+        await countSignal(env, platform, "send_failed");
+      }
     }
     const refused = async (error: unknown, messageId: string) => {
       const line = lineFor(error);
