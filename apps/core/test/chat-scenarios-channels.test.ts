@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
+import { say } from "../src/channels/words.ts";
 import { codeStep, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
@@ -75,6 +76,12 @@ const restarted = async (stub: DurableObjectStub): Promise<void> => {
     // Aborting fails the call that aborted: that is the restart.
   });
 };
+
+/** How Teams message `messageId`'s request ended (stephen-requests.ts). */
+const requestOutcome = async (messageId: string) =>
+  await env.DB.prepare("SELECT outcome FROM stephen_requests WHERE id = ?")
+    .bind(`teams:${messageId}`)
+    .first<string>("outcome");
 
 /** The rows that name `userId`'s conversations in chat apps. */
 const threadsOf = async (userId: string) => {
@@ -486,6 +493,96 @@ describe("a person's conversation in Teams", slow, () => {
     }).toStrictEqual({
       refused: "agent.chat_not_found",
       posted: [],
+      asked: [],
+    });
+  });
+
+  it("says once that it can't answer, and settles its request, when its person is removed after its turn started but before the agent has the question", async () => {
+    const person = await member(idp, says("Never asked."));
+    const message = messageFrom(person.teams, {
+      text: `Anything? ${unique()}`,
+    });
+    // Removed as pi sets the turn up, past the checks before it: pi has
+    // kept the turn, not yet its question.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const running = AgentConversation.prototype.run;
+    const run = vi
+      .spyOn(AgentConversation.prototype, "run")
+      .mockImplementation(async function run(this: AgentConversation, ...args) {
+        await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+          .bind(person.userId)
+          .run();
+        return await running.apply(this, args);
+      });
+    try {
+      await post(message);
+    } finally {
+      run.mockRestore();
+    }
+
+    const { lines } = await reached(person.teams.conversation);
+    expect({
+      lines,
+      request: await requestOutcome(message.id),
+      asked: turnRequests(person.provider),
+    }).toStrictEqual({
+      lines: [say("removed", "en")],
+      request: "stopped",
+      asked: [],
+    });
+  });
+
+  it("says once that something went wrong, and settles its request, when its object restarts after its turn started but before the agent has the question", async () => {
+    const person = await member(idp, says("Never asked."));
+    const message = messageFrom(person.teams, {
+      text: `Anything? ${unique()}`,
+    });
+    // Held just before pi takes the turn, until the test restarts the
+    // object. Told by flags, never a promise: the conversation's object
+    // runs in its own context.
+    const window = { reached: false, restarted: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const running = AgentConversation.prototype.run;
+    const run = vi
+      .spyOn(AgentConversation.prototype, "run")
+      .mockImplementation(async function run(this: AgentConversation, ...args) {
+        window.reached = true;
+        while (!window.restarted) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test says
+          await scheduler.wait(20);
+        }
+        return await running.apply(this, args);
+      });
+    try {
+      const handing = handOver(message);
+      await vi.waitFor(
+        () => {
+          expect(window.reached).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      const at = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        person.teams.conversation
+      );
+      await restarted(at.object);
+      window.restarted = true;
+      const { settled } = await handing;
+      await settled();
+    } finally {
+      window.restarted = true;
+      run.mockRestore();
+    }
+
+    const { lines } = await reached(person.teams.conversation);
+    expect({
+      lines,
+      request: await requestOutcome(message.id),
+      asked: turnRequests(person.provider),
+    }).toStrictEqual({
+      lines: [say("failed", "en")],
+      request: "failed",
       asked: [],
     });
   });

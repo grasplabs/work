@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { questionDataOf } from "../src/chat-harness.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -39,7 +40,7 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { outcome as codeOf, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 
 // A chat's own object (chat-session.ts), through its Workspace: pi-durable
@@ -242,6 +243,38 @@ describe("a chat's ChatSession", () => {
       cutShort: true,
       again: "First.",
       sentTo: Array.from({ length: 2 }, () => "claude-sonnet-4-5"),
+    });
+  });
+
+  it("refuses a question its turn fails on after it started but before pi has it, and its chat is not left running", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { stub, chat, provider } = await chatOf(userId, says("Never asked."));
+    // Its person removed as pi sets the turn up, past the checks before
+    // it: pi has kept the turn, not yet its question.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const running = AgentConversation.prototype.run;
+    const run = vi
+      .spyOn(AgentConversation.prototype, "run")
+      .mockImplementation(async function run(this: AgentConversation, ...args) {
+        await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+          .bind(userId)
+          .run();
+        return await running.apply(this, args);
+      });
+    let refused: unknown;
+    try {
+      refused = await codeOf(
+        stub.send(chat.id, userId, { text: "Hello?", model })
+      );
+    } finally {
+      run.mockRestore();
+    }
+
+    const { running: listed } = await stub.chatSummary(chat.id, userId);
+    expect({ refused, listed, asked: provider.requests.length }).toStrictEqual({
+      refused: "permission.person_inactive",
+      listed: false,
+      asked: 0,
     });
   });
 

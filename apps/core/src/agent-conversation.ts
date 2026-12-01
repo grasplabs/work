@@ -1264,8 +1264,8 @@ export class AgentConversation {
   /**
    * Keeps what a connection read of a code run of a chat platform's chat
    * returned (`values`), that the chat's later writes are traced to, and
-   * whether it read `mail`, which the card of a write the turn holds warns
-   * of (`ChatCodeRuns.readMail`). Why
+   * whether it read `mail`, which the card of a write the turn holds after
+   * warns of (`ChatCodeRuns.heldNow`). Why
    * not, and nothing kept, once the run has ended or a revocation closed
    * it, and while what an erasure found took is not yet kept from the
    * model (`revoked`):
@@ -2281,9 +2281,10 @@ export class AgentConversation {
    * storage fail pi under it, the turn goes on in pi opened again, found
    * by its ID: its caller waits on, rather than see it fail, for as many
    * failures as an open may fail (`opensMost`). Past that, or when pi
-   * can't open, the caller hears it in our words, never pi's.
+   * can't open, the caller hears it in our words, never pi's. `taken` is
+   * called once pi has its question (`ChatHarness.run`).
    */
-  async run(request: TurnRequest): Promise<SessionTurnEnd> {
+  async run(request: TurnRequest, taken?: () => void): Promise<SessionTurnEnd> {
     // A turn never starts in a chat its object doesn't hold.
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
@@ -2297,7 +2298,7 @@ export class AgentConversation {
         // oxlint-disable-next-line no-await-in-loop -- again only once pi failed
         const end = await this.work(async (harness) => {
           used = harness;
-          return await harness.run(request);
+          return await harness.run(request, taken);
         });
         return {
           ...end,
@@ -2370,10 +2371,11 @@ export class AgentConversation {
 
   /**
    * Asks `question` of `chat`'s agent, as `as`: queued into the turn under
-   * way (`takeQuestion`), or a turn of its own, which is under way before
-   * this resolves; refused (thrown) when it can't start. That turn goes on
-   * with nobody waiting: `ended` hears how it ended (or that its step
-   * waits on its person), or what stopped it once under way. How a chat
+   * way (`takeQuestion`), or a turn of its own, whose question pi has kept
+   * before this resolves; refused (thrown) when it can't start, or fails
+   * before then, a restart included. That turn goes on with nobody
+   * waiting: `ended` hears how it ended (or that its step waits on its
+   * person), or what stopped it after pi had its question. How a chat
    * and a chat app conversation both take a question (chat-session.ts
    * `send`, channel-conversation.ts `receive`).
    */
@@ -2645,8 +2647,8 @@ export class AgentConversation {
 
   /**
    * One turn of `chat`'s agent (`ask`), asked by its person there and
-   * then. `started` is called once the turn
-   * is under way: the model admitted, and nothing kept yet. `calls` gets
+   * then. `started` is called once pi has its question, kept: a failure
+   * before that is its asker's to hear (`ask`). `calls` gets
    * each call its code makes, as it ends; `remembered` each memory its
    * agent saved, as it is kept.
    */
@@ -2744,27 +2746,29 @@ export class AgentConversation {
         ),
       ]);
       // Under way: its list shows it running before its asker hears it
-      // started.
+      // started, once pi has its question (`run`).
       live.started = true;
       live.underWay.resolve(true);
       await this.#surface.tellList?.();
-      started?.();
       this.#surface.turnStarted?.(parsed.data.text, listed, scope);
-      const end = await this.run({
-        turnId: live.id,
-        sentAt,
-        scope,
-        question: turnQuestion(
-          { ...parsed.data, model: asked },
-          files,
-          listed.make,
-          key
-        ),
-        shared,
-        audience,
-        personal,
-        context,
-      });
+      const end = await this.run(
+        {
+          turnId: live.id,
+          sentAt,
+          scope,
+          question: turnQuestion(
+            { ...parsed.data, model: asked },
+            files,
+            listed.make,
+            key
+          ),
+          shared,
+          audience,
+          personal,
+          context,
+        },
+        started
+      );
       if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }

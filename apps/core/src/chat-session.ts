@@ -879,8 +879,8 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * Asks `personId`'s own chat's agent `question`, and resolves once the
-   * turn is under way; refused when it can't start. The turn goes on with nobody waiting: its messages go to the
+   * Asks `personId`'s own chat's agent `question`, and resolves once pi
+   * has it (`ask`); refused when it can't start or fails before then. The turn goes on with nobody waiting: its messages go to the
    * chat's followers as they come, and why it stopped, if it stopped
    * short of an answer (`ChatUpdate.stopped`). With the page's `key`,
    * the question's ID in its turn (workspace.ts `send` keeps the key).

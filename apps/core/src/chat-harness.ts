@@ -1474,9 +1474,13 @@ export class ChatHarness {
    * refused (`agent.busy`) while one is unsettled, here or as a restart
    * left it, before anything is touched; one for the same turn, as its
    * Workspace makes when a call breaks, answers as the first does.
+   * `taken` is called once pi has its question (`#take`).
    */
-  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
-    const end = this.#follow(request);
+  async run(
+    request: TurnRequest,
+    taken?: () => void
+  ): Promise<TurnEnd | TurnWaiting> {
+    const end = this.#follow(request, taken);
     // Or until its code step waits on its person, which may be days: the
     // caller has that at once, and the turn goes on here once they decide
     // (`#follow`), holding no call meanwhile.
@@ -1517,7 +1521,7 @@ export class ChatHarness {
    * the caller: it goes on, and settles, with nobody waiting on it, and a
    * restart takes it up again (`resume`).
    */
-  async #follow(request: TurnRequest): Promise<TurnEnd> {
+  async #follow(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -1533,7 +1537,7 @@ export class ChatHarness {
     this.#opening = { turnId: request.turnId, opened };
     const end = (async () => {
       try {
-        return await this.#take(request);
+        return await this.#take(request, taken);
       } finally {
         this.#taking = undefined;
         // However it ended: a question queued meanwhile is asked on its own.
@@ -1610,9 +1614,11 @@ export class ChatHarness {
    * Takes `request`'s turn: its question once (a retry with the same turn
    * finds it and only waits), then waits until its runs end (`#ended`),
    * settles it (`#settle`), and keeps everything in the chat's transcript.
+   * `taken` is called once its question is in pi, kept.
    */
-  async #take(request: TurnRequest): Promise<TurnEnd> {
+  async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const submission = await this.#question(request);
+    taken?.();
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
     // queued into it: one sent meanwhile is asked on its own.

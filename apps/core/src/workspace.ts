@@ -73,6 +73,7 @@ import {
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
+import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
   endListFollows,
@@ -856,7 +857,7 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Asks `personId`'s own chat's agent a question (`ChatSession.send`),
-   * and resolves once the turn is under way; refused as `ask` refuses one
+   * and resolves once pi has the question; refused as `ask` refuses one
    * that can't start. The turn goes on in the chat's own object with
    * nobody waiting: its messages go to the chat's followers as they come,
    * and why it stopped, if it stopped short of an answer, with the chat's
@@ -1949,12 +1950,7 @@ export class Workspace extends DurableObject<Env> {
     decision: "approved" | "denied"
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
-    await this.#note(
-      chat.id,
-      decision === "approved"
-        ? "The npm packages you asked for were approved: code that imports them builds now."
-        : "The npm packages you asked for were denied. Don't ask for them again unless the person says so."
-    );
+    await this.#note(chat.id, packagesDecidedNote[decision]);
   }
 
   /**
