@@ -134,6 +134,126 @@ describe("a chat followed on its own object", () => {
   );
 
   it(
+    "sends a page that follows again mid-answer the answer so far whole, then its message once, nothing it had again",
+    slow,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const words = "All of it is in the depot now.";
+      const answer = pausedReply(says(words), 4);
+      const chats = await personalChatsOf(userId, answer.reply);
+      const { chat, ask } = await chats.newChat();
+      const object = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      const asking = ask("Where is it?");
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(
+          page.frames.some(({ partial }) => (partial?.text ?? "") !== "")
+        ).toBeTruthy();
+      }, carried);
+      // Its connection drops while the answer is written; it follows again
+      // from the last message it has.
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      const again = await followedChat(object, userId, last);
+      await vi.waitFor(() => {
+        expect(again.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const [first] = again.frames;
+      answer.release();
+      await asking;
+      await vi.waitFor(() => {
+        expect(
+          again
+            .messages()
+            .some((message) => "text" in message && message.text === words)
+        ).toBeTruthy();
+      }, carried);
+
+      expect({
+        first: {
+          messages: first?.messages.length,
+          from: first?.partial?.from,
+          writing: (first?.partial?.text ?? "") !== "",
+          window: first?.older,
+        },
+        had: again.messages().filter(({ id }) => id <= last).length,
+        answered: again
+          .messages()
+          .filter((message) => "text" in message && message.text === words)
+          .length,
+      }).toStrictEqual({
+        first: { messages: 0, from: 0, writing: true, window: undefined },
+        had: 0,
+        answered: 1,
+      });
+    }
+  );
+
+  it(
+    "sends a page back after more than one update carries the newest window in place of what it had, the rest read back a page at a time",
+    slow,
+    async () => {
+      const { userId, object, chats, chatId } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      // Said while it was away: more than one update carries.
+      const said = await storedInChat(
+        chats.stub,
+        chatId,
+        userId,
+        Array.from({ length: 4 }, (_, at) => ({
+          message: {
+            role: "user",
+            content: [
+              { type: "text", text: `Filler ${at} ${"x".repeat(1_500_000)}` },
+            ],
+            timestamp: Date.now(),
+          },
+        }))
+      );
+      // A stub of its own: one an object restarted through stays broken.
+      const reopened = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chatId),
+      });
+      const again = await followedChat(reopened, userId, last);
+      await vi.waitFor(() => {
+        expect(again.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const [window] = again.frames;
+      const shown = (window?.messages ?? []).map(({ id }) => id);
+      // What it missed before the window, as the page reads it back.
+      const back = await reopened.history(userId, shown[0] ?? 1);
+
+      expect({
+        older: window?.older,
+        seenUpTo: window?.seenUpTo,
+        newest: shown.at(-1),
+        missed: shown.every((id) => id > last),
+        fits: shown.length < said.length,
+        readBack: said.every(
+          (id) =>
+            shown.includes(id) || back.messages.some((one) => one.id === id)
+        ),
+      }).toStrictEqual({
+        older: true,
+        seenUpTo: undefined,
+        newest: said.at(-1),
+        missed: true,
+        fits: true,
+        readBack: true,
+      });
+    }
+  );
+
+  it(
     "sends with the messages what the chat shows besides: whether it runs, its provenance once, and the counts a page reads again on",
     slow,
     async () => {
@@ -356,9 +476,61 @@ describe("a chat followed on its own object", () => {
       }).toStrictEqual({ history: "ok", page: "ok", held: "ok", turn: "ok" });
     }
   );
+});
 
+/**
+ * Holds the next call of `method` of the chat's transcript once `armed`
+ * (`ChatTranscript`), before it reads (`before`) or after (`after`), until
+ * `released`. Told by flags, never a promise: the chat's object runs in its
+ * own context.
+ */
+const holdingTranscript = (
+  method: "window" | "frameAfter",
+  when: "before" | "after"
+) => {
+  const flags = { armed: false, held: false, released: false };
+  const wait = async (): Promise<void> => {
+    flags.armed = false;
+    flags.held = true;
+    while (!flags.released) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(10);
+    }
+  };
+  /** `read`, held as `when` says once armed. */
+  const around = <A extends unknown[], R>(
+    read: (this: ChatTranscript, ...args: A) => Promise<R>
+  ) =>
+    async function held(this: ChatTranscript, ...args: A): Promise<R> {
+      if (flags.armed && when === "before") {
+        await wait();
+      }
+      const result = await read.apply(this, args);
+      if (flags.armed && when === "after") {
+        await wait();
+      }
+      return result;
+    };
+  // The methods as they are, read before either is spied on.
+  const { prototype } = ChatTranscript;
+  // oxlint-disable-next-line typescript/unbound-method -- called with its transcript
+  const { window: windowRead, frameAfter } = prototype;
+  const spy =
+    method === "window"
+      ? vi.spyOn(prototype, "window").mockImplementation(around(windowRead))
+      : vi
+          .spyOn(prototype, "frameAfter")
+          .mockImplementation(around(frameAfter));
+  onTestFinished(() => {
+    flags.released = true;
+    spy.mockRestore();
+  });
+  return flags;
+};
+
+describe("a chat followed on its own object, while it reads", () => {
   it(
-    "sends a page again what it showed withheld only as it reads as it goes out: a check that fails meanwhile withholds what is left",
+    "sends a page what it showed withheld as it reads as it goes out: more of it than one update carries as the newest window, which a check that fails meanwhile withholds again",
     slow,
     async () => {
       const { userId, object, chats, chatId } = await askedChat();
@@ -405,107 +577,64 @@ describe("a chat followed on its own object", () => {
             page.messages().some(({ id }) => id === ids.at(-1))
           ).toBeTruthy();
         }, carried);
-        // A check that goes through: what was shown withheld goes again.
+        const from = page.frames.length;
+        // A check that goes through: what was shown withheld goes again,
+        // its window read and held before it goes.
+        const hold = holdingTranscript("window", "after");
+        hold.armed = true;
         brain.away = false;
         await object.history(userId, 1e9);
-        // One that fails while that is still going out.
+        await vi.waitFor(() => {
+          expect(hold.held).toBeTruthy();
+        }, carried);
+        // One that fails meanwhile.
         brain.away = true;
         await object.history(userId, 1e9);
-        const from = page.frames.length;
-        console.error(
-          "DIAG",
-          JSON.stringify(
-            page.frames.map((f) =>
-              f.messages.map((m) => [
-                m.id,
-                m.role,
-                "text" in m ? m.text.slice(0, 12) : "",
-              ])
-            )
-          ),
-          from
-        );
-        const later = await vi.waitFor(() => {
+        hold.released = true;
+        const window = await vi.waitFor(() => {
           const sent = page.frames
             .slice(from)
-            .flatMap(({ messages }) => messages)
-            .filter(({ role }) => role === "result");
-          expect(sent.length).toBeGreaterThan(0);
+            .find(({ older }) => older !== undefined);
+          expect(sent).toBeDefined();
           return sent;
         }, carried);
+        const results = (window?.messages ?? []).filter(
+          ({ role }) => role === "result"
+        );
 
         expect({
-          unmasked: later.filter(
+          newest: window?.messages.at(-1)?.id,
+          older: window?.older,
+          results: results.length > 0,
+          unmasked: results.filter(
             (message) => "text" in message && message.text.includes(marker)
           ).length,
-          withheld: later.every(
+          withheld: results.every(
             (message) => "text" in message && message.text === withheldResult
           ),
-        }).toStrictEqual({ unmasked: 0, withheld: true });
+          replaced: page.frames
+            .slice(from)
+            .some(({ replaced }) => replaced !== undefined),
+        }).toStrictEqual({
+          newest: ids.at(-1),
+          older: true,
+          results: true,
+          unmasked: 0,
+          withheld: true,
+          replaced: false,
+        });
       } finally {
         await restore();
       }
     }
   );
-});
 
-/**
- * Holds the next call of `method` of the chat's transcript once `armed`
- * (`ChatTranscript`), before it reads (`before`) or after (`after`), until
- * `released`. Told by flags, never a promise: the chat's object runs in its
- * own context.
- */
-const holdingTranscript = (
-  method: "firstPage" | "frameAfter",
-  when: "before" | "after"
-) => {
-  const flags = { armed: false, held: false, released: false };
-  const wait = async (): Promise<void> => {
-    flags.armed = false;
-    flags.held = true;
-    while (!flags.released) {
-      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-      await scheduler.wait(10);
-    }
-  };
-  /** `read`, held as `when` says once armed. */
-  const around = <A extends unknown[], R>(
-    read: (this: ChatTranscript, ...args: A) => Promise<R>
-  ) =>
-    async function held(this: ChatTranscript, ...args: A): Promise<R> {
-      if (flags.armed && when === "before") {
-        await wait();
-      }
-      const result = await read.apply(this, args);
-      if (flags.armed && when === "after") {
-        await wait();
-      }
-      return result;
-    };
-  // The methods as they are, read before either is spied on.
-  const { prototype } = ChatTranscript;
-  // oxlint-disable-next-line typescript/unbound-method -- called with its transcript
-  const { firstPage, frameAfter } = prototype;
-  const spy =
-    method === "firstPage"
-      ? vi.spyOn(prototype, "firstPage").mockImplementation(around(firstPage))
-      : vi
-          .spyOn(prototype, "frameAfter")
-          .mockImplementation(around(frameAfter));
-  onTestFinished(() => {
-    flags.released = true;
-    spy.mockRestore();
-  });
-  return flags;
-};
-
-describe("a chat followed on its own object, while it reads", () => {
   it(
     "refuses a page's follow as no chat once the chat is erased while its first page is read",
     slow,
     async () => {
       const { userId, object } = await askedChat();
-      const hold = holdingTranscript("firstPage", "before");
+      const hold = holdingTranscript("window", "before");
       hold.armed = true;
       const following = follow(object, userId);
       await vi.waitFor(() => {

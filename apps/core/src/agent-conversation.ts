@@ -353,8 +353,11 @@ export interface ConversationSurface {
   ) => Promise<{ id: string; type: string }[]>;
   /** A call of the conversation's code its followers are sent next. */
   toolShown?: (event: ChatToolEvent) => void;
-  /** Messages `ids` read otherwise now: followers sent them again. */
-  resend?: (ids: readonly number[]) => void;
+  /**
+   * Messages `ids` read otherwise now: each follower that has them is sent
+   * them as they read (chat-session.ts `#flush`).
+   */
+  replaced?: (ids: readonly number[]) => void;
   /** The turn is under way, its asker told, as it starts, before pi has its question. */
   turnStarted?: (
     text: string,
@@ -1582,7 +1585,8 @@ export class AgentConversation {
    * it showed: its person saw it while they could. Answers the runs the
    * chat may not show as checked: none once found; every run that read
    * anything when the Brain can't be asked, shown withheld in every frame
-   * (`maskedRuns`) and sent again once a later check clears them. Asked
+   * (`maskedRuns`) and sent as they read once a later check clears them
+   * (`ConversationSurface.replaced`). Asked
    * again each time: an erasure is never undone, so a repeat finds nothing
    * more. pi's own entries keep the originals at rest, which the model's
    * context no longer holds (chat-agent.ts `withhold`).
@@ -1601,10 +1605,11 @@ export class AgentConversation {
     } else if (unchecked.size > 0) {
       this.unchecked = new Set([...this.maskedRuns(), ...unchecked]);
     }
-    // Results its followers were shown withheld, readable again: sent again.
+    // Results its followers were shown withheld, readable again: sent as
+    // they read.
     const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
     if (freed.length > 0) {
-      this.#surface.resend?.(await this.transcript.resultsOf(freed));
+      this.#surface.replaced?.(await this.transcript.resultsOf(freed));
       this.#surface.changed();
     }
     return unchecked;
@@ -1704,9 +1709,9 @@ export class AgentConversation {
       this.#dropErasedCopies([...erased]);
       // What its answers rest on changed: its followers read it again, and
       // are sent each result now withheld, which a page keeps in place of
-      // the one it had (follow-chat.ts `applyUpdate`).
+      // the one it had (`ChatUpdate.replaced`).
       if (withheldNow.length > 0) {
-        this.#surface.resend?.(withheldNow);
+        this.#surface.replaced?.(withheldNow);
         this.#bump("provenanceVersion");
       }
     }

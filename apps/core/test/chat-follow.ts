@@ -17,6 +17,7 @@ const frameSchema = z.looseObject({
       callId: z.string().optional(),
     })
   ),
+  replaced: z.array(z.looseObject({ id: z.int() })).optional(),
   older: z.boolean().optional(),
   seenUpTo: z.int().nullable().optional(),
   answeredBuilds: z.array(z.unknown()).optional(),
@@ -93,7 +94,11 @@ export const followChat = async (
   /** Every message the frames carried, in order. */
   const messages = (): Frame["messages"] =>
     frames.flatMap((frame) => frame.messages);
-  return { frames, closed, messages } as const;
+  /** Closes the socket, as a page's dropped connection does. */
+  const close = (): void => {
+    socket.close(1000, "Dropped");
+  };
+  return { frames, closed, messages, close } as const;
 };
 
 /** {@link followChat}, for a test the object must not refuse. */
