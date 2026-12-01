@@ -537,6 +537,7 @@ export const makeOpportunityDeck = async (
   const roadmap = map.slides.find(({ kind }) => kind === "roadmap");
   const deck = opportunityDeckSchema.parse({
     company: cut(company === "" ? "Your company" : company, 160),
+    locale: input.locale,
     date: dayOf(new Date(map.at), input.locale),
     talked: map.coverage.talked,
     asked: map.coverage.asked,

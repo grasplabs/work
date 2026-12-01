@@ -223,5 +223,5 @@ export const deckHtml = (
     .replace("__PHASES__", () => scriptJson(phases))
     .replace("__AGENTL__", () => scriptJson(agentLabels))
     .replace("__LOGOS__", () => scriptJson(logos));
-  return `<!doctype html>\n<html lang="en">\n<head>\n<meta name="viewport" content="width=device-width, initial-scale=1">\n${page}\n</html>\n`;
+  return `<!doctype html>\n<html lang="${deck.locale}">\n<head>\n<meta name="viewport" content="width=device-width, initial-scale=1">\n${page}\n</html>\n`;
 };

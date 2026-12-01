@@ -149,4 +149,11 @@ describe("the opportunity deck as one HTML file", () => {
       script: true,
     });
   });
+
+  it("is in the company's language: the page's lang, as the deck's words are", () => {
+    const html = deckHtml({ ...deck, locale: "nl" }, {});
+    expect(/<html lang="(?<lang>[a-z-]+)">/u.exec(html)?.groups?.lang).toBe(
+      "nl"
+    );
+  });
 });

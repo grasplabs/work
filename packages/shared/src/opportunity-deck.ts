@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { identifierMaxLength } from "./identifier.ts";
+import { interviewLocaleSchema } from "./onboarding.ts";
 
 // The opportunity deck (the audit's visual presentation): the opportunity
 // map (opportunity-map.ts) together with every piece of work drawn the
@@ -110,6 +111,8 @@ const deckCardSchema = z.strictObject({
 /** The opportunity deck, as core keeps it and the admin draws it. */
 export const opportunityDeckSchema = z.strictObject({
   company: text(160),
+  /** The company's language, which the deck's words are in: the page's `lang` and how it writes numbers. */
+  locale: interviewLocaleSchema,
   /** As the cover says it, in the company's language. */
   date: text(40),
   talked: z.int(),

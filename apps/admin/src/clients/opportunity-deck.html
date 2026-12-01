@@ -2061,14 +2061,23 @@
       '<svg class="mark" viewBox="0 0 29.2 24.7" aria-hidden="true"><path fill="currentColor" d="M5.73655 0L4.92188 4.55021H26.6572L27.4668 0H5.73655ZM15.1424 6.70117H2.0083L1.19531 11.2497H14.3277L15.1424 6.70117ZM13.9454 13.4023H0.812992L0 17.9509H13.1324L13.9454 13.4023ZM17.5191 6.70117L15.5077 17.9794H20.1365L21.3366 11.2497H23.6982L22.1193 20.1056H2.148L1.33838 24.6524H25.9352L29.1383 6.70117H17.5191Z"/></svg>';
     const RATE = 40,
       WEEKS = 46;
-    const num = (x) => x.toLocaleString("en-GB");
+    // Numbers and euros as the company's language writes them (`D.locale`).
+    const num = (x) => x.toLocaleString(D.locale);
     const hrs = (h) =>
-      h >= 20 ? num(Math.round(h)) : String(Math.round(h * 10) / 10);
-    const eur = (e) => "€" + num(e);
+      h >= 20 ? num(Math.round(h)) : num(Math.round(h * 10) / 10);
+    const eur = (e) =>
+      new Intl.NumberFormat(D.locale, {
+        style: "currency",
+        currency: "EUR",
+        maximumFractionDigits: 0,
+      }).format(e);
     const eurShort = (e) =>
-      e >= 1e6
-        ? "€" + Math.round(e / 1e4) / 100 + "m"
-        : "€" + Math.round(e / 1000) + "k";
+      new Intl.NumberFormat(D.locale, {
+        style: "currency",
+        currency: "EUR",
+        notation: "compact",
+        maximumFractionDigits: e >= 1e6 ? 2 : 0,
+      }).format(e);
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
     const P = D.processes
