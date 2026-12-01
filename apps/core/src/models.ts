@@ -98,6 +98,7 @@ import type {
 } from "./model-transport.ts";
 import { recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
+import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
   charactersOf,
@@ -1809,6 +1810,9 @@ const parseCall = <Schema extends z.ZodType>(
  *   admins chose, of an AI provider it connected, with its key.
  * - `test`: an admin's test of a provider the organization connected
  *   (ai-providers.ts): any of that provider's models, with its key.
+ * - `opportunityMap`: a call writing the opportunity map (onboarding/
+ *   opportunity-map.ts), Grasp's own feature: its one model, with
+ *   Grasp's key, whatever the organization chose.
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
  *   to its default's small model (`smallModelOf`) alone, with no fallback:
  *   of the default's maker, on the same key, and cheaper. Only core's own
@@ -1819,6 +1823,7 @@ const parseCall = <Schema extends z.ZodType>(
 type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
+  | { kind: "opportunityMap" }
   | { kind: "small" };
 
 const chosenVia: Via = { kind: "chosen" };
@@ -1840,7 +1845,8 @@ const connectRouting = async (
   call: Session,
   ref: ModelRef,
   target: ConnectTarget,
-  fallbacks: readonly string[]
+  fallbacks: readonly string[],
+  feature: PlatformAiFeature = "organization"
 ): Promise<Routing> => {
   const endpoint = connectRoute(env, target, ref);
   if (endpoint === undefined) {
@@ -1854,10 +1860,9 @@ const connectRouting = async (
       region: target.platform?.region ?? aiProviders[target.provider].region,
       credential: target.credential,
       // A text call on Grasp's key is the organization's own, on Grasp's
-      // AI (`graspRouting`), which it pays Grasp for.
-      ...(target.credential === "platform"
-        ? { feature: "organization" as const }
-        : {}),
+      // AI (`graspRouting`), which it pays Grasp for, or a feature of
+      // Grasp's own (`mapRouting`), which Grasp pays for.
+      ...(target.credential === "platform" ? { feature } : {}),
     },
     fallbacks,
   };
@@ -1954,6 +1959,72 @@ const platformTargetOf = (
     return "model.unconfigured";
   }
   return { credential: "platform", provider, baseUrl: null, platform };
+};
+
+/**
+ * The opportunity map, Grasp's own text feature of the onboarding: the
+ * provider whose key it goes on, and the one model fixed for it
+ * (src/platform-ai.ts).
+ */
+const mapFeature = {
+  provider: platformAi.opportunityMap.provider,
+  admits: (model: string): boolean => model === platformAi.opportunityMap.model,
+};
+
+/**
+ * Where a call writing the opportunity map goes: to its one model
+ * (src/platform-ai.ts), on Grasp's key for its provider, and nothing else.
+ * Only core's own onboarding asks, never an App or a person's chat; a
+ * provider Grasp has no key for leaves it refused, never served by the
+ * organization's own.
+ */
+const mapRouting = async (
+  env: Env,
+  call: Session,
+  routes: AiProviderRoutes,
+  ref: ModelRef | undefined
+): Promise<{ ref: ModelRef; routing: Routing }> => {
+  const onboarding = call.work !== undefined && "onboarding" in call.work;
+  if (ref === undefined || !onboarding || !mapFeature.admits(call.model)) {
+    return await refuse(env, call, { code: "model.not_allowed" });
+  }
+  const target = platformTargetOf(env, routes, mapFeature.provider);
+  if (target === "model.not_allowed") {
+    return await refuse(env, call, { code: target, because: "platform" });
+  }
+  if (target === "model.unconfigured") {
+    throw modelErrors.create(target);
+  }
+  return {
+    ref,
+    routing: await connectRouting(
+      env,
+      call,
+      ref,
+      target,
+      [],
+      "opportunity_map"
+    ),
+  };
+};
+
+/**
+ * Where a call writing the opportunity map goes (`mapRouting`): it always
+ * names its one model, read with the providers alone.
+ */
+const mapRoutingOf = async (
+  env: Env,
+  asked: Asked
+): Promise<{ call: Session; ref: ModelRef; routing: Routing }> => {
+  if (asked.model === undefined) {
+    throw modelErrors.create("model.invalid_call");
+  }
+  const call = { ...asked, model: asked.model };
+  const routes = await routesOrFailed(env);
+  return {
+    call,
+    ...(await mapRouting(env, call, routes, parseModelRef(call.model))),
+  };
 };
 
 /**
@@ -2068,7 +2139,10 @@ const admit = async (
   asked: Asked,
   via: Via = chosenVia
 ): Promise<Route> => {
-  const { call, ref, routing } = await routingOf(env, asked, via);
+  const { call, ref, routing } =
+    via.kind === "opportunityMap"
+      ? await mapRoutingOf(env, asked)
+      : await routingOf(env, asked, via);
   const { endpoint } = routing;
   try {
     createAuditEvent(
@@ -4079,6 +4153,16 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
+  /**
+   * A call writing the opportunity map (onboarding/opportunity-map.ts):
+   * to its one model (src/platform-ai.ts), on Grasp's key, whatever the
+   * organization chose; judged, metered and audited like any, and
+   * recorded as Grasp's `opportunity_map` feature.
+   */
+  opportunityMap: async <Output = undefined>(
+    call: ModelCall<Output>
+  ): Promise<ModelAnswer<Output>> =>
+    await callModel(env, call, { kind: "opportunityMap" }),
   /** Says a line. */
   speak: async (call: SpeechCall, signal?: AbortSignal): Promise<Speech> =>
     await speakLine(env, call, signal),

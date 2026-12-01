@@ -118,6 +118,11 @@ import type {
   StephenSetup,
   StephenSetupView,
 } from "@grasp-os/shared/onboarding-staff";
+import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
+import type {
+  AdminDeckView,
+  OpportunityDeck,
+} from "@grasp-os/shared/opportunity-deck";
 import { companyNameOf } from "@grasp-os/shared/organization";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -356,6 +361,56 @@ const queuedKey = "forget_lines_queued";
  * no change since reads the same key and text and adds nothing.
  */
 const kickoffChangesKey = "kickoff_changes";
+
+/**
+ * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
+ * the last one put together, the staff member's ask the alarm owes (by
+ * email, since when, the purge mark it began at, and when the alarm began
+ * putting it together), why the last attempt was held back, and how many
+ * were asked today. A purge, and any erasure it may rest on, drops the
+ * first three (`#forgetDeck`).
+ */
+const deckKey = "opportunity_deck";
+const deckOwedKey = "opportunity_deck_owed";
+const deckHeldKey = "opportunity_deck_held";
+const deckAsksKey = "opportunity_deck_asks";
+
+/** The deck's ask, as the alarm owes it (`deckOwedKey`). */
+const deckOwedSchema = z.strictObject({
+  email: z.string(),
+  since: z.string(),
+  mark: z.int(),
+  /** When the alarm began putting it together; none before it did. */
+  started: z.string().nullable().default(null),
+});
+
+/** How many decks were asked for on `day` (`deckAsksKey`). */
+const deckAsksSchema = z.strictObject({ day: z.string(), count: z.int() });
+
+/**
+ * The most decks asked for in a day: each is up to a dozen calls of the
+ * map's model on Grasp's key (opportunity-deck.ts), and nothing else
+ * bounds how often staff ask.
+ */
+const decksPerDay = 3;
+
+/**
+ * The longest one alarm runs, as Cloudflare cuts an alarm handler off
+ * (15 minutes of wall time), and a minute: a deck begun longer ago and not
+ * done was cut off, by that or a restart (`deckNext`).
+ */
+const deckAttemptMs = 16 * 60 * 1000;
+
+/** Why the last deck was held back (`deckHeldKey`). */
+const deckHeldSchema = z.strictObject({
+  at: z.string(),
+  reasons: z.array(z.string()),
+});
+
+/** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
+export type DeckMaker = (
+  email: string
+) => Promise<{ deck: OpportunityDeck } | { heldBack: string[] }>;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -1495,17 +1550,26 @@ export class Onboarding extends DurableObject<Env> {
    */
   readonly #arrange: (() => Promise<void>) | undefined;
 
+  /**
+   * How the opportunity deck is put together for the staff member who
+   * asked, by email (core's onboarding/opportunity-deck.ts): given by the
+   * Worker (onboarding/object.ts); without one, an ask stays owed.
+   */
+  readonly #makeDeck: DeckMaker | undefined;
+
   constructor(
     ctx: DurableObjectState,
     env: Env,
     removeFallen?: SourceRemover,
     proposer?: Proposer,
-    arrange?: () => Promise<void>
+    arrange?: () => Promise<void>,
+    makeDeck?: DeckMaker
   ) {
     super(ctx, env);
     this.#removeFallen = removeFallen;
     this.#proposer = proposer;
     this.#arrange = arrange;
+    this.#makeDeck = makeDeck;
     migrateOnWake(ctx, migrations);
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
@@ -3022,6 +3086,8 @@ export class Onboarding extends DurableObject<Env> {
         .run();
       this.#admissionChanged(person, false, true, now);
       this.#noted(person.id, "interview.withdrawn", now);
+      // The deck may hold what they told: put together again without them.
+      this.#forgetDeck();
     });
     // Final, with no undo (GRA-329): every output it was in is erased, the
     // brain's records now or from the alarm until they are, and everything
@@ -5827,6 +5893,8 @@ export class Onboarding extends DurableObject<Env> {
           if (inUse.length > 0) {
             throw new SourcesFallError(inUse);
           }
+          // The deck's drawings may rest on what the documents said.
+          this.#forgetDeck();
           this.#db
             .delete(documents)
             .where(
@@ -5971,6 +6039,28 @@ export class Onboarding extends DurableObject<Env> {
       },
       reading: storedReadingSchema.parse(JSON.parse(row.reading)),
       answers: storedAnswersSchema.parse(JSON.parse(row.answers)),
+    };
+  }
+
+  /**
+   * The kickoff's transcript and what its reading brought, for the
+   * opportunity map alone (opportunity-map.ts), which Grasp's staff ask
+   * for: its quotes are checked against these words. Null before it is in.
+   */
+  kickoffForMap(): {
+    transcript: string;
+    fields: { field: string; text: string }[];
+  } | null {
+    const [row] = this.#db.select().from(kickoff).all();
+    if (row === undefined) {
+      return null;
+    }
+    const { fields } = storedReadingSchema.parse(JSON.parse(row.reading));
+    return {
+      transcript: row.transcript,
+      fields: Object.entries(fields).flatMap(([field, said]) =>
+        said === undefined ? [] : [{ field, text: said.text }]
+      ),
     };
   }
 
@@ -6248,6 +6338,8 @@ export class Onboarding extends DurableObject<Env> {
       return false;
     }
     this.ctx.storage.transactionSync(() => {
+      // The deck rests on what the Brain held of the teams.
+      this.#forgetDeck();
       this.ctx.storage.kv.put(`${rosterErasurePrefix}${handed.id}`, true);
       const erases = this.ctx.storage.kv.get(rosterErasesKey);
       this.ctx.storage.kv.put(
@@ -6297,6 +6389,136 @@ export class Onboarding extends DurableObject<Env> {
   /** Notes that the kickoff was deleted from what the onboarding holds (`purgesKey`). */
   #purged(): void {
     this.ctx.storage.kv.put(purgesKey, this.purgeMark() + 1);
+    this.#forgetDeck();
+  }
+
+  /**
+   * Forgets the opportunity deck, the ask owed and why the last was held
+   * back: what it was put together from was erased (the kickoff, someone's
+   * interview, the Brain's teams or a shared document). A deck being put
+   * together now is kept by nobody (`deckNext`). Staff ask again.
+   */
+  #forgetDeck(): void {
+    this.ctx.storage.kv.delete(deckKey);
+    this.ctx.storage.kv.delete(deckOwedKey);
+    this.ctx.storage.kv.delete(deckHeldKey);
+  }
+
+  /** Keeps why the deck asked for was held back (`deckHeldKey`). */
+  #deckHeld(reasons: readonly string[]): void {
+    this.ctx.storage.kv.put(deckHeldKey, {
+      at: new Date().toISOString(),
+      reasons: reasons.slice(0, 12).map((one) => one.slice(0, 800)),
+    });
+  }
+
+  /** Where the opportunity deck stands, as the admin shows it. */
+  deckView(): AdminDeckView {
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    const kept = opportunityDeckSchema.safeParse(
+      this.ctx.storage.kv.get(deckKey)
+    );
+    const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
+    return {
+      making: owed.success ? owed.data.since : null,
+      madeAt: kept.success ? kept.data.at : null,
+      deck: kept.success ? kept.data : null,
+      heldBack: held.success ? held.data : null,
+    };
+  }
+
+  /**
+   * Owes the opportunity deck to the staff member `email`, for the alarm,
+   * which puts it together (`deckNext`): an ask while one is owed changes
+   * nothing, and one past `decksPerDay` today is held back as
+   * `daily_limit`. One audit event.
+   */
+  async askDeck(
+    email: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<AdminDeckView> {
+    if (
+      !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
+    ) {
+      const day = now.slice(0, 10);
+      const asks = deckAsksSchema.safeParse(
+        this.ctx.storage.kv.get(deckAsksKey)
+      );
+      const count = asks.success && asks.data.day === day ? asks.data.count : 0;
+      if (count >= decksPerDay) {
+        this.#deckHeld(["daily_limit"]);
+        return this.deckView();
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.put(deckOwedKey, {
+          email,
+          since: now,
+          mark: this.purgeMark(),
+          started: null,
+        });
+        this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
+        this.#changed(by, "onboarding.opportunity_deck.asked", {});
+      });
+      this.#deliverAudit();
+      await this.#alarmBy(Date.now());
+    }
+    return this.deckView();
+  }
+
+  /**
+   * Puts the deck owed together, if one is (`askDeck`), and keeps it, or
+   * why it was held back. Tried once: the ask notes when it began
+   * (`started`), so one cut off on its way (an alarm out of time, a
+   * restart) is held back as `cut_off` when the next alarm finds it, never
+   * put together again on Grasp's key; a failure is held back too. A later
+   * alarm is set for when it can't still run, so one cut off is found
+   * though nothing else is due. Kept only while nothing was purged or
+   * erased since it was asked. Staff ask again.
+   */
+  async deckNext(): Promise<void> {
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    if (!owed.success || this.#makeDeck === undefined) {
+      return;
+    }
+    if (owed.data.started !== null) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.delete(deckOwedKey);
+        this.#deckHeld(["cut_off"]);
+      });
+      return;
+    }
+    const started = new Date().toISOString();
+    this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
+    await this.#alarmBy(Date.parse(started) + deckAttemptMs);
+    let outcome: { deck: OpportunityDeck } | { heldBack: string[] };
+    try {
+      outcome = await this.#makeDeck(owed.data.email);
+    } catch (error) {
+      log.error("onboarding.opportunity_deck_failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      outcome = { heldBack: ["failed"] };
+    }
+    this.ctx.storage.transactionSync(() => {
+      const still = deckOwedSchema.safeParse(
+        this.ctx.storage.kv.get(deckOwedKey)
+      );
+      if (
+        !still.success ||
+        still.data.started !== started ||
+        still.data.mark !== this.purgeMark()
+      ) {
+        return;
+      }
+      this.ctx.storage.kv.delete(deckOwedKey);
+      if ("deck" in outcome) {
+        this.ctx.storage.kv.put(deckKey, outcome.deck);
+        this.ctx.storage.kv.delete(deckHeldKey);
+      } else {
+        this.#deckHeld(outcome.heldBack);
+      }
+    });
   }
 
   /**
@@ -7263,6 +7485,10 @@ export class Onboarding extends DurableObject<Env> {
       await this.#armDrawing();
       await this.#armOpinions();
     }
+    // The deck staff asked for from the admin (#2930's map and every
+    // drawing): a dozen model calls, which may outrun the alarm, so only
+    // once everything people wait on is done and the alarm is set again.
+    await this.deckNext();
   }
 
   /**
@@ -11709,6 +11935,8 @@ export class Onboarding extends DurableObject<Env> {
    * was asked to say in it goes from the cache (`#queueSpokenOf`).
    */
   #erase(person: string): void {
+    // The deck may hold what they told: put together again without them.
+    this.#forgetDeck();
     this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#forgetDrawings(person);

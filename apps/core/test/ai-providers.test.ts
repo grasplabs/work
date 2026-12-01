@@ -1410,6 +1410,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         "transcription: OpenAI, European Union",
         "speech: ElevenLabs, European Union",
         "conversation: ElevenLabs, European Union",
+        "opportunity_map: OpenAI, European Union",
       ]);
     });
   });
