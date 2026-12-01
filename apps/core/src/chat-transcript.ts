@@ -314,9 +314,6 @@ export class ChatTranscript {
     results: new Map(),
   };
 
-  /** The fold under way (`#folded`), one at a time; never rejects. */
-  #folding: Promise<void> = Promise.resolve();
-
   constructor(
     db: DrizzleSqliteDODatabase,
     kv: DurableObjectStorage["kv"],
@@ -443,22 +440,16 @@ export class ChatTranscript {
    * the chat shows now: what was folded before, and what it shows since.
    */
   async #folded(): Promise<Folded> {
-    const before = this.#folding;
-    const folding = (async () => {
-      await before;
-      await this.#each("ascending", { after: this.#fold.through }, (each) => {
+    // Read first, then folded in with no await: pi's entries up to what
+    // was folded never change, so two reads at once fold the same in, and
+    // no read waits on another (one may be part of pi's open, which the
+    // other would wait on).
+    const read = await this.between(this.#fold.through);
+    for (const each of read) {
+      if (each.id > this.#fold.through) {
         fold(this.#fold, each);
-        return true;
-      });
-    })();
-    this.#folding = (async () => {
-      try {
-        await folding;
-      } catch {
-        // The next fold goes on from as far as this one got.
       }
-    })();
-    await folding;
+    }
     return this.#fold;
   }
 

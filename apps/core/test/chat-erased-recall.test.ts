@@ -33,6 +33,7 @@ import { personOfWorkspace } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   codeStep,
+  model,
   pausedReply,
   personalChatsOf,
   refusingCallsOf,
@@ -194,7 +195,7 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
  * read, anything. But pi's own tables (`pi_`) only `withPi`: its entries
  * keep the original by design, as the model's context and what the chat
  * shows drop what an erasure took (agent-conversation.ts
- * `replaceErased`).
+ * `withholdErased`).
  */
 const objectHolds = async (
   stub:
@@ -2324,6 +2325,79 @@ describe("what a chat shows while it reads its transcript", () => {
   );
 
   it(
+    "sends no page the text of a result whose source the Brain said was erased while the chat was still counting it",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const answer = pausedReply(says("Noted."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        answer.reply
+      );
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const tab = await openTab(chats.person.api.chats, chats.chat.id);
+      const frames = holdingFramesWith(marker);
+      const asking = chats.ask("Please look that up.");
+      await frames.held();
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      // The chat finds the erasure, and is still reading which results it
+      // shows as the frame goes out.
+      const counting = { held: false, released: false };
+      // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+      const { resultsOf: readResults } = ChatTranscript.prototype;
+      const spy = vi
+        .spyOn(ChatTranscript.prototype, "resultsOf")
+        .mockImplementation(async function held(
+          this: ChatTranscript,
+          ...args: Parameters<ChatTranscript["resultsOf"]>
+        ) {
+          counting.held = true;
+          while (!counting.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+          return await readResults.apply(this, args);
+        });
+      onTestFinished(() => {
+        counting.released = true;
+        spy.mockRestore();
+      });
+      const opening = chatObjectOf(chats.stub, chats.chat.id).history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      await vi.waitFor(
+        () => {
+          expect(counting.held).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      frames.release();
+      // The step's result goes out as the chat shows it now.
+      await vi.waitFor(
+        () => {
+          expect(
+            tab.shown().some(({ role }) => role === "result")
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      counting.released = true;
+      await opening;
+      answer.release();
+      await asking;
+      await settled(tab);
+
+      expect(tab.received().includes(marker)).toBeFalsy();
+    }
+  );
+
+  it(
     "opens a page on no text of a result whose source was erased while its first frame was being read",
     slow,
     async () => {
@@ -2396,12 +2470,11 @@ describe("what a chat shows while it reads its transcript", () => {
         // Aborting fails the call that aborted: that is the restart.
       }
       await asking;
-      const read = await Promise.race([
-        object()
-          .history(chats.person.userId, Number.MAX_SAFE_INTEGER)
-          .then(({ messages }) => messages),
-        scheduler.wait(15_000).then(() => "hung" as const),
-      ]);
+      // A hang fails the test by its own timeout.
+      const { messages } = await object().history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
       await vi.waitFor(
         async () => {
           await expect(object().activeTurn()).resolves.toBeUndefined();
@@ -2409,10 +2482,66 @@ describe("what a chat shows while it reads its transcript", () => {
         { timeout: 30_000, interval: 100 }
       );
 
-      expect({
-        read: read === "hung" ? "hung" : "read",
-        shown: JSON.stringify(read).includes(marker),
-      }).toStrictEqual({ read: "read", shown: false });
+      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
+    }
+  );
+
+  it(
+    "opens a chat whose turn a deploy cut short after its code read a source erased since, a page's read the first call to reach it",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const cut = pausedReply(says("Still looking."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        cut.reply,
+        says("Done.")
+      );
+      onTestFinished(() => {
+        cut.release();
+      });
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const object = () => chatObjectOf(chats.stub, chats.chat.id);
+      // Sent as a page sends it: nothing waits on the turn, so nothing
+      // reaches the object after the restart before the page's read.
+      await chats.stub.send(chats.chat.id, chats.person.userId, {
+        text: "Please look that up.",
+        model,
+      });
+      await vi.waitFor(
+        () => {
+          expect(chats.provider.requests.length).toBeGreaterThanOrEqual(2);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      try {
+        await runInDurableObject(object(), async (_instance, state) => {
+          // No alarm wakes it first: the page's read is the first call.
+          await state.storage.deleteAlarm();
+          state.abort("Restarted by the test");
+        });
+      } catch {
+        // Aborting fails the call that aborted: that is the restart.
+      }
+      // A hang fails the test by its own timeout.
+      const { messages } = await object().history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(object().activeTurn()).resolves.toBeUndefined();
+        },
+        { timeout: 30_000, interval: 100 }
+      );
+
+      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
     }
   );
 });

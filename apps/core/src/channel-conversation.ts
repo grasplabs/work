@@ -807,18 +807,22 @@ export class ChannelConversation extends ConversationObject {
   /**
    * All the conversation said after what is posted, past a failed question
    * too, where a pass stops (`answersAfter`): whether it said anything, the
-   * memories saved, its last message, and its first question's language.
+   * memories saved, its last message, its first question's language, and
+   * how far the transcript went as the read began.
    */
   async #unposted(): Promise<{
     said: boolean;
     saved: Said["saved"];
     through: number;
     locale: ChannelLocale;
+    upTo: number;
   }> {
     const saved: Said["saved"] = [];
     let said = false;
     let locale: ChannelLocale | undefined;
     let { after } = this.#posted();
+    // How far the transcript went as the read began (`shownUpTo`).
+    const upTo = this.conversation.shownUpTo();
     const last = await this.conversation.transcript.lastId();
     do {
       // oxlint-disable-next-line no-await-in-loop -- a question after the other
@@ -828,7 +832,7 @@ export class ChannelConversation extends ConversationObject {
       saved.push(...part.saved);
       after = part.through;
     } while ((after ?? 0) < last);
-    return { said, saved, through: after, locale };
+    return { said, saved, through: after, locale, upTo };
   }
 
   /** Posts Stephen's line that something went wrong, best effort. */
@@ -866,14 +870,25 @@ export class ChannelConversation extends ConversationObject {
       mark(false, []);
       return;
     }
-    const { saved } = await this.#unposted();
-    const unseen = saved.map(({ memory }) => memory.memory);
-    await this.conversation.work((harness) => {
-      mark(
-        harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
-        unseen
-      );
-    });
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- again only when pi showed more meanwhile
+      const { saved, upTo } = await this.#unposted();
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const marked = await this.conversation.work((harness) => {
+        // What a turn showed meanwhile may hold a memory the read missed.
+        if (this.conversation.shownUpTo() !== upTo) {
+          return false;
+        }
+        mark(
+          harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
+          saved.map(({ memory }) => memory.memory)
+        );
+        return true;
+      });
+      if (marked) {
+        return;
+      }
+    }
   }
 
   /**

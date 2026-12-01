@@ -430,10 +430,17 @@ export class AgentConversation {
 
   /**
    * The runs the last full check of what an erasure took couldn't clear
-   * (`#replaceErased`); `undefined` before one in this object's life
-   * (`#maskedRuns`).
+   * (`withholdErased`); `undefined` before one in this object's life
+   * (`maskedRuns`).
    */
   unchecked: ReadonlySet<string> | undefined;
+
+  /**
+   * The runs a check found resting on a source an erasure took, in this
+   * object's life, from the moment it found them, before the erasure is
+   * counted (`#withholdErasedNow`): an erasure is never undone.
+   */
+  readonly #erasedFound = new Set<string>();
 
   /** A full check asked for by a frame sent before any (`#flush`). */
   checking: Promise<unknown> | undefined;
@@ -1531,11 +1538,12 @@ export class AgentConversation {
       this.deliverAudit();
     }
     // Whatever is unreadable now, newly or not (narrowed first, erased
-    // since; a check that failed before): if erased, what the chat shows of
-    // it goes too. A repeat replaces nothing more, and nothing is asked of
-    // the Brain for a chat whose unreadable sources hold none of its pins.
+    // since; a check that failed before): if erased, what the chat shows
+    // of it is withheld too. A repeat withholds nothing more, and nothing
+    // is asked of the Brain for a chat whose unreadable sources hold none
+    // of its pins.
     if (unreadable.length > 0) {
-      await this.replaceErased(unreadable);
+      await this.withholdErased(unreadable);
     }
     const withheld = new Set(unreadable);
     return new Set(
@@ -1566,19 +1574,19 @@ export class AgentConversation {
    * it showed: its person saw it while they could. Answers the runs the
    * chat may not show as checked: none once found; every run that read
    * anything when the Brain can't be asked, shown withheld in every frame
-   * (`#maskedRuns`) and sent again once a later check clears them. Asked
+   * (`maskedRuns`) and sent again once a later check clears them. Asked
    * again each time: an erasure is never undone, so a repeat finds nothing
    * more. pi's own entries keep the originals at rest, which the model's
    * context no longer holds (chat-agent.ts `withhold`).
    */
-  async replaceErased(
+  async withholdErased(
     sources?: readonly string[]
   ): Promise<ReadonlySet<string>> {
-    const unchecked = await this.#replaceErasedNow(sources);
+    const unchecked = await this.#withholdErasedNow(sources);
     // What its followers were sent withheld: none before the first check
     // in this object's life, as no stored message goes before it (`#flush`).
     const sent = this.unchecked ?? new Set<string>();
-    // What every frame of the chat shows withheld from now on (`#masked`):
+    // What every frame of the chat shows withheld from now on (`maskedRuns`):
     // a full check sets it; one of a few sources only ever adds to it.
     if (sources === undefined) {
       this.unchecked = unchecked;
@@ -1596,11 +1604,16 @@ export class AgentConversation {
 
   /**
    * The runs whose results the chat shows withheld (chat-transcript.ts
-   * `withheldCopy`): those resting on a source an erasure took
-   * (`#erasedCounted`), and those no check cleared yet (`maskedRuns`).
+   * `withheldCopy`): those resting on a source an erasure took, counted
+   * (`#erasedCounted`) or found and about to be (`#erasedFound`), and
+   * those no check cleared yet (`maskedRuns`).
    */
   shownWithheld(): ReadonlySet<string> {
-    return new Set([...this.maskedRuns(), ...this.erasedRuns()]);
+    return new Set([
+      ...this.maskedRuns(),
+      ...this.erasedRuns(),
+      ...this.#erasedFound,
+    ]);
   }
 
   /** The runs resting on a source an erasure took, as counted (`#erasedCounted`). */
@@ -1616,7 +1629,7 @@ export class AgentConversation {
   /**
    * The runs whose stored results every frame of the chat shows withheld
    * (`withheldCopy`), as the last check of what an erasure took left them
-   * (`#replaceErased`): all that read anything until one is made in this
+   * (`withholdErased`): all that read anything until one is made in this
    * object's life, so a frame sent before any check, as after a restart,
    * shows none unchecked.
    */
@@ -1627,8 +1640,8 @@ export class AgentConversation {
     );
   }
 
-  /** `#replaceErased`, without what it keeps of the result for every frame. */
-  async #replaceErasedNow(
+  /** `withholdErased`, without what it keeps of the runs no check cleared. */
+  async #withholdErasedNow(
     sources?: readonly string[]
   ): Promise<ReadonlySet<string>> {
     const rows = this.runs.runSourceRows();
@@ -1659,24 +1672,33 @@ export class AgentConversation {
       // erasure counted and its followers sent them, with no await between:
       // a restart or a failed read before leaves it uncounted, so the next
       // check finds it again and no page keeps the original.
+      // Shown withheld from now on, before anything is awaited: no page
+      // rendered meanwhile shows them (`shownWithheld`).
+      for (const run of runs) {
+        this.#erasedFound.add(run);
+      }
       const counted = new Set(this.#erasedCounted());
       const fresh = new Set([...erased].filter((id) => !counted.has(id)));
-      const replaced = await this.transcript.resultsOf([
+      const freshRuns = [
         ...new Set(
           rows.flatMap(({ runId, sourceId }) =>
             fresh.has(sourceId) ? [runId] : []
           )
         ),
-      ]);
+      ];
+      const withheldNow =
+        freshRuns.length === 0
+          ? []
+          : await this.transcript.resultsOf(freshRuns);
       if (this.erased()) {
         return new Set();
       }
       this.#dropErasedCopies([...erased]);
       // What its answers rest on changed: its followers read it again, and
-      // are sent each result replaced, which a page keeps in place of the
-      // one it had (follow-chat.ts `applyUpdate`).
-      if (replaced.length > 0) {
-        this.#surface.resend?.(replaced);
+      // are sent each result now withheld, which a page keeps in place of
+      // the one it had (follow-chat.ts `applyUpdate`).
+      if (withheldNow.length > 0) {
+        this.#surface.resend?.(withheldNow);
         this.#bump("provenanceVersion");
       }
     }
@@ -1686,12 +1708,12 @@ export class AgentConversation {
   /**
    * Refuses (`agent.erasure_unchecked`) unless what the chat read was just
    * checked against what an erasure took, and what it keeps of that
-   * replaced or dropped (`#replaceErased`): before a held App write it
+   * withheld or dropped (`withholdErased`): before a held App write it
    * keeps, which may quote it, is listed or carried out. Asked again once
    * the Brain answers.
    */
   async #erasureChecked(): Promise<void> {
-    const unchecked = await this.replaceErased();
+    const unchecked = await this.withholdErased();
     if (unchecked.size > 0) {
       throw agentErrors.create("agent.erasure_unchecked");
     }
@@ -2082,7 +2104,10 @@ export class AgentConversation {
     if (this.erasing) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    return this.#current ?? (await this.#harness());
+    // Opened only to show what it holds: no failed open is counted for it,
+    // and no alarm set to try again, so an object that gave up (`#giveUp`)
+    // stays asleep however often a page reads it.
+    return this.#current ?? (await this.#harness(false));
   }
 
   /**
@@ -2091,13 +2116,13 @@ export class AgentConversation {
    * turn a restart cut short set up again and resumed, before the object
    * serves any call. Never once the object is erased: its chat is gone.
    */
-  async #harness(): Promise<ChatHarness> {
+  async #harness(counted = true): Promise<ChatHarness> {
     // Never for a chat this object doesn't hold: pi keeps nothing of one;
     // nor once its erase began, which closed pi for good.
     if (this.erasing || (await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    this.#opened ??= this.#open();
+    this.#opened ??= this.#open(counted);
     try {
       return await this.#opened;
     } catch (error) {
@@ -2115,9 +2140,10 @@ export class AgentConversation {
    * every call to this object behind, and reset it past 30 s. A failure in the block is handed out of it, never
    * thrown in it, which would reset the object and lose what it wrote: the
    * count of failed opens, which the alarm backs off by (`#retry`), and
-   * which only an open that resumed clears.
+   * which only an open that resumed clears. One only to show what pi
+   * holds (not `counted`) counts nothing and sets no alarm of its own.
    */
-  async #open(): Promise<ChatHarness> {
+  async #open(counted: boolean): Promise<ChatHarness> {
     // Never two over one storage: pi writes its last as it closes. Waited
     // for outside the block, and at most `closeMs`: a tool call that never
     // answers holds pi's close, and the object then resets, which ends it.
@@ -2145,13 +2171,16 @@ export class AgentConversation {
         // Counted before it can fail, by a throw or by a reset; and a
         // fallback set first, at the backoff should this open fail too: an
         // object whose open resets it is woken again, later each time.
-        const failed = this.#failedOpens() + 1;
-        const fallback = Date.now() + backoffMs(failed);
-        const current = await this.#ctx.storage.getAlarm();
-        if (current === null || current > fallback) {
-          await this.#ctx.storage.setAlarm(fallback);
+        // Neither for an open only to show what pi holds (`#reader`).
+        if (counted) {
+          const failed = this.#failedOpens() + 1;
+          const fallback = Date.now() + backoffMs(failed);
+          const current = await this.#ctx.storage.getAlarm();
+          if (current === null || current > fallback) {
+            await this.#ctx.storage.setAlarm(fallback);
+          }
+          this.#ctx.storage.kv.put(failedOpensKey, failed);
         }
-        this.#ctx.storage.kv.put(failedOpensKey, failed);
         let harness: ChatHarness | undefined;
         try {
           if (harnessClass === undefined) {

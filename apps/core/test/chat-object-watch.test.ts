@@ -2,14 +2,16 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
+import { ChatTranscript } from "../src/chat-transcript.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
   askIn,
   model,
+  pausedReply,
   personalChatsOf,
   says,
   setObjectEnv,
@@ -443,6 +445,136 @@ describe("a chat followed on its own object", () => {
       } finally {
         await restore();
       }
+    }
+  );
+});
+
+/**
+ * Holds the next call of `method` of the chat's transcript once `armed`
+ * (`ChatTranscript`), before it reads (`before`) or after (`after`), until
+ * `released`. Told by flags, never a promise: the chat's object runs in its
+ * own context.
+ */
+const holdingTranscript = (
+  method: "firstPage" | "frameAfter",
+  when: "before" | "after"
+) => {
+  const flags = { armed: false, held: false, released: false };
+  const wait = async (): Promise<void> => {
+    flags.armed = false;
+    flags.held = true;
+    while (!flags.released) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(10);
+    }
+  };
+  /** `read`, held as `when` says once armed. */
+  const around = <A extends unknown[], R>(
+    read: (this: ChatTranscript, ...args: A) => Promise<R>
+  ) =>
+    async function held(this: ChatTranscript, ...args: A): Promise<R> {
+      if (flags.armed && when === "before") {
+        await wait();
+      }
+      const result = await read.apply(this, args);
+      if (flags.armed && when === "after") {
+        await wait();
+      }
+      return result;
+    };
+  // The methods as they are, read before either is spied on.
+  const { prototype } = ChatTranscript;
+  // oxlint-disable-next-line typescript/unbound-method -- called with its transcript
+  const { firstPage, frameAfter } = prototype;
+  const spy =
+    method === "firstPage"
+      ? vi.spyOn(prototype, "firstPage").mockImplementation(around(firstPage))
+      : vi
+          .spyOn(prototype, "frameAfter")
+          .mockImplementation(around(frameAfter));
+  onTestFinished(() => {
+    flags.released = true;
+    spy.mockRestore();
+  });
+  return flags;
+};
+
+describe("a chat followed on its own object, while it reads", () => {
+  it(
+    "refuses a page's follow as no chat once the chat is erased while its first page is read",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const hold = holdingTranscript("firstPage", "before");
+      hold.armed = true;
+      const following = follow(object, userId);
+      await vi.waitFor(() => {
+        expect(hold.held).toBeTruthy();
+      }, carried);
+      await object.erase();
+      hold.released = true;
+
+      await expect(following).resolves.toStrictEqual({ refused: 404 });
+    }
+  );
+
+  it(
+    "never shows an answer ended without its message, when it ends while a page's next frame is read",
+    slow,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const words = "All of it is in the depot now.";
+      const answer = pausedReply(says(words), 4);
+      const chats = await personalChatsOf(userId, answer.reply);
+      const { chat, ask } = await chats.newChat();
+      const object = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      const asking = ask("Where is it?");
+      const page = await followedChat(object, userId);
+      // Its answer is being written.
+      await vi.waitFor(() => {
+        expect(
+          page.frames.some(({ partial }) => (partial?.text ?? "") !== "")
+        ).toBeTruthy();
+      }, carried);
+      // A frame read for the page, for something else that changed, waits;
+      // the answer ends meanwhile.
+      const hold = holdingTranscript("frameAfter", "after");
+      hold.armed = true;
+      await object.heldChanged(userId);
+      await vi.waitFor(() => {
+        expect(hold.held).toBeTruthy();
+      }, carried);
+      answer.release();
+      await asking;
+      hold.released = true;
+      await vi.waitFor(() => {
+        expect(
+          page
+            .messages()
+            .some((message) => "text" in message && message.text === words)
+        ).toBeTruthy();
+      }, carried);
+
+      // Each frame as the page takes it: once the answer is being written,
+      // either it is, or its message is there.
+      let writing = false;
+      let shown = false;
+      const flickers: number[] = [];
+      for (const [at, frame] of page.frames.entries()) {
+        shown ||= frame.messages.some(
+          (message) => "text" in message && message.text === words
+        );
+        if (frame.partial !== null && frame.partial.text !== "") {
+          writing = true;
+        }
+        if (writing && frame.partial === null && !shown) {
+          flickers.push(at);
+        }
+      }
+      expect(flickers).toStrictEqual([]);
     }
   );
 });
