@@ -694,6 +694,7 @@ export class ChatCodeRuns {
     return this.#db
       .select({ sourceId: chatSources.sourceId })
       .from(chatSources)
+      .orderBy(asc(chatSources.sourceId))
       .all()
       .map(({ sourceId }) => sourceId);
   }

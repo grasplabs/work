@@ -45,7 +45,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 
-import { useDraft } from "../drafts/use-draft.ts";
+import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { formatDateTime } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -324,7 +324,7 @@ export const AppWorkflows = ({
   // The draft a change goes into, followed as builders write it.
   const { draft } = useDraft(
     builds ? { kind: "app", id: app.id } : undefined,
-    0
+    noChatWork
   );
   const [read, setRead] = useState<Loaded<Read>>();
   // Counts the tries, so Try again reads them again.

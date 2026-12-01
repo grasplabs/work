@@ -6,6 +6,7 @@ import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   ChatQuestion,
   ChatUpdate,
+  ChatWork,
   PreviewBundle,
 } from "@grasp-os/shared/chat";
 import type {
@@ -63,6 +64,20 @@ import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
 import type { PreviewWidth } from "./preview-controls.tsx";
+
+/**
+ * What the chat beside the App worked on after its agent's `times`th
+ * write, as its follow sends it (`ChatUpdate.worked`): another list for
+ * each write.
+ */
+const wrote = (times: number): ChatWork[] => [
+  {
+    kind: "app",
+    id: "app-written",
+    updatedAt: new Date(times * 1000).toISOString(),
+    callId: null,
+  },
+];
 
 // An App's workspace against core's `apps` as the page reaches it over
 // RPC (the boundary from the web app), faked: only its builders get it,
@@ -339,7 +354,6 @@ const opened = async (
       return await forApp();
     },
     watch,
-    worked: async () => await Promise.resolve([]),
     connectionRequests: async () => await Promise.resolve([]),
     heldCalls: async () => await Promise.resolve([]),
     models: async () => await Promise.resolve(["openai/gpt-5"]),
@@ -1274,6 +1288,57 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("reads the App's draft again as often for each write of its chat's agent that lands while it is idle, and never for the same work sent again, as after a reconnect", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let reads = 0;
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      // A chat of its own: the tab keeps the last view of each it showed.
+      "chat-idle",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => {
+        reads += 1;
+        return await Promise.resolve(draftOf("invoice-desk"));
+      }
+    );
+    await settled();
+    /** How many reads of the draft `update` (idle) brought. */
+    const readsFor = async (worked: ChatUpdate["worked"]) => {
+      const before = reads;
+      await act(async () => {
+        send?.({
+          messages: [],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          held: 0,
+          ...(worked === undefined ? {} : { worked }),
+        });
+        await Promise.resolve();
+      });
+      await settled();
+      return reads - before;
+    };
+    const opening = await readsFor([]);
+    const first = await readsFor(wrote(1));
+    // The same work again, in a list of its own, as a follow begun again sends it.
+    const again = await readsFor(wrote(1));
+    const second = await readsFor(wrote(2));
+
+    expect({
+      opening,
+      first: first > 0,
+      again,
+      second: second === first,
+    }).toStrictEqual({ opening: 0, first: true, again: 0, second: true });
+  });
+
   it("starts a preview that failed afresh at once when a write came while it started, never waiting for the write after", async () => {
     const held = Promise.withResolvers<boolean>();
     const core = new PreviewingCore("page.not_found", undefined, held.promise);
@@ -1305,7 +1370,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -1786,7 +1851,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -1844,7 +1909,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 0,
+        worked: [],
       });
       await Promise.resolve();
     });
@@ -2133,7 +2198,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -2607,7 +2672,7 @@ describe(AppWorkspace, () => {
         stopped: null,
         cutOff: false,
         held: 0,
-        worked: 1,
+        worked: wrote(1),
       });
       await Promise.resolve();
     });
@@ -2854,7 +2919,7 @@ describe(AppWorkspace, () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
         });
         return await Promise.resolve(watching());
       },
@@ -2942,7 +3007,7 @@ describe(AppWorkspace, () => {
                   stopped: null,
                   cutOff: false,
                   held: 0,
-                  worked: 1,
+                  worked: wrote(1),
                 }
               : {
                   messages: [
@@ -2971,7 +3036,7 @@ describe(AppWorkspace, () => {
                   stopped: null,
                   cutOff: false,
                   held: 0,
-                  worked: 1,
+                  worked: wrote(1),
                 }
           );
           return await Promise.resolve(watching());
@@ -3061,7 +3126,7 @@ describe(AppWorkspace, () => {
       // use it then.
       async (_chat, _after, received) => {
         send = received;
-        received({ ...turn, running: true, worked: 1 });
+        received({ ...turn, running: true, worked: wrote(1) });
         return await Promise.resolve(watching());
       }
     );
@@ -3088,7 +3153,7 @@ describe(AppWorkspace, () => {
         .filter((text) => text !== "");
     const whileWorking = { tip: says(tip), over: over() };
     await act(async () => {
-      send?.({ ...turn, running: false, worked: 2 });
+      send?.({ ...turn, running: false, worked: wrote(2) });
       await Promise.resolve();
     });
     await settled();

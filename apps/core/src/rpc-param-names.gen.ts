@@ -180,7 +180,6 @@ export const rpcParamNames: ParamNames = {
     "unarchive": ["chatId"],
     "watch": ["chatId","after","onUpdate"],
     "watchList": ["onUpdate"],
-    "worked": ["chatId"],
   },
   "ConnectionsRpc": {
     "addAgentDocument": ["agentId","file"],

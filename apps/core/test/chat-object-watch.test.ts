@@ -6,7 +6,9 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
+import { ChatCodeRuns } from "../src/chat-code-runs.ts";
 import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
+import { ChatWorkRecord } from "../src/chat-work.ts";
 import { maxQueuedChat } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
@@ -22,6 +24,7 @@ import {
   testRunOpening,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
+import type { Frame } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
@@ -77,6 +80,12 @@ const resultOf = (run: number, text: string) => ({
     timestamp: Date.now(),
   },
 });
+
+/** What a page's frames last said the chat worked on, without when. */
+const workedIn = (frames: readonly Frame[]) =>
+  frames
+    .findLast(({ worked }) => worked !== undefined)
+    ?.worked?.map(({ kind, id, callId }) => ({ kind, id, callId }));
 
 /** A chat of a person's of its own, asked in once, with its object. */
 const askedChat = async () => {
@@ -299,40 +308,85 @@ describe("a chat followed on its own object", () => {
   );
 
   it(
-    "sends with the messages what the chat shows besides: whether it runs, its provenance once, and the counts a page reads again on",
+    "sends with the messages what the chat shows besides: whether it runs, its provenance and what it worked on whole once and again only as they change, to every page and to one that follows after",
     slow,
     async () => {
       const { userId, object, ask } = await askedChat();
-      const watch = await follow(object, userId);
-      if ("refused" in watch) {
-        throw new Error(`Refused: ${watch.refused}`);
-      }
+      const watch = await followedChat(object, userId);
+      const other = await followedChat(object, userId);
       await vi.waitFor(() => {
         expect(watch.frames.length).toBeGreaterThan(0);
+        expect(other.frames.length).toBeGreaterThan(0);
       }, carried);
       const [first] = watch.frames;
       await ask("And the depot?");
+      const pages = [watch, other];
+      /** Until every page says the chat worked on `listed`, without when. */
+      const told = async (listed: unknown) => {
+        await vi.waitFor(() => {
+          expect(pages.map(({ frames }) => workedIn(frames))).toStrictEqual(
+            pages.map(() => listed)
+          );
+        }, carried);
+      };
+      // Build it made an App: sent with nothing else changing.
+      const app = { kind: "app" as const, id: crypto.randomUUID() };
+      await object.keepMade(userId, app, "plan-1");
+      await told([{ ...app, callId: "plan-1" }]);
+      const madeAt = pages.map(({ frames }) => frames.length);
+      // The agent's code sets out to write it, listed already: nothing to
+      // send. Something else changes, and goes alone.
+      const run = await object.openCodeRun(
+        userId,
+        crypto.randomUUID(),
+        testRunOpening
+      );
+      await object.codeRunOf(userId, run, app);
       await object.heldChanged(userId);
-      await object.draftWritten(userId);
+      await vi.waitFor(() => {
+        expect(pages.map(({ frames }) => frames.at(-1)?.held)).toStrictEqual([
+          1, 1,
+        ]);
+      }, carried);
+      const setOut = pages.map(({ frames }, at) =>
+        frames.slice(madeAt[at]).filter(({ worked }) => worked !== undefined)
+      );
+      // Its write landed: sent once, in the step that wrote it.
+      const heldAt = pages.map(({ frames }) => frames.length);
+      await object.draftWritten(userId, run, app);
+      await told([{ ...app, callId: testRunOpening.toolCallId }]);
+      const landed = pages.map(
+        ({ frames }, at) =>
+          frames.slice(heldAt[at]).filter(({ worked }) => worked !== undefined)
+            .length
+      );
       await object.turnChecking(userId, true);
       await vi.waitFor(() => {
-        expect(watch.frames.at(-1)).toMatchObject({
-          running: false,
-          held: 1,
-          worked: 1,
-          checking: true,
-        });
+        expect(watch.frames.at(-1)).toMatchObject({ checking: true });
+        expect(other.frames.at(-1)).toMatchObject({ checking: true });
       }, carried);
+      const after = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(after.frames.length).toBeGreaterThan(0);
+      }, carried);
+      const made = [{ ...app, callId: testRunOpening.toolCallId }];
 
       expect({
         first: {
           running: first?.running,
           provenance: first?.provenance,
+          worked: first?.worked,
           answeredBuilds: first?.answeredBuilds,
         },
         // A turn over within one flush shows as its end alone.
         answered: watch.messages().at(-1)?.role,
-        // Sent again only when it changed: never after the first here.
+        worked: [workedIn(watch.frames), workedIn(other.frames)],
+        setOut: setOut.map((frames) => frames.length),
+        landed,
+        afterwards: workedIn(after.frames),
+        // Sent again only when it changed: never in the last frame here,
+        // nor the provenance after the first.
+        workedLast: watch.frames.at(-1)?.worked,
         provenanceAgain: watch.frames
           .slice(1)
           .some(({ provenance }) => provenance !== undefined),
@@ -341,11 +395,98 @@ describe("a chat followed on its own object", () => {
         first: {
           running: false,
           provenance: { sources: [] },
+          worked: [],
           answeredBuilds: [],
         },
         answered: "assistant",
+        worked: [made, made],
+        setOut: [0, 0],
+        landed: [1, 1],
+        afterwards: made,
+        workedLast: undefined,
         provenanceAgain: false,
         stranger: "agent.chat_not_found",
+      });
+    }
+  );
+
+  it(
+    "reads what the chat worked on and its provenance once for its followers, never again for updates that change neither",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      // Every read of either from here on, counted. Told by a count: the
+      // object runs in its own context.
+      const reads = { worked: 0, sources: 0 };
+      // oxlint-disable-next-line typescript/unbound-method -- called with its record below
+      const { list } = ChatWorkRecord.prototype;
+      // oxlint-disable-next-line typescript/unbound-method -- called with its runs below
+      const { sources } = ChatCodeRuns.prototype;
+      const listed = vi
+        .spyOn(ChatWorkRecord.prototype, "list")
+        .mockImplementation(function read(this: ChatWorkRecord) {
+          reads.worked += 1;
+          return list.call(this);
+        });
+      const sourced = vi
+        .spyOn(ChatCodeRuns.prototype, "sources")
+        .mockImplementation(function read(this: ChatCodeRuns) {
+          reads.sources += 1;
+          return sources.call(this);
+        });
+      onTestFinished(() => {
+        listed.mockRestore();
+        sourced.mockRestore();
+      });
+      // Five updates in a row that change neither, each one waited for.
+      for (const checking of [true, false, true, false, true]) {
+        const from = page.frames.length;
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await object.turnChecking(userId, checking);
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await vi.waitFor(() => {
+          expect(page.frames.slice(from).at(-1)).toMatchObject({ checking });
+        }, carried);
+      }
+
+      expect(reads).toStrictEqual({ worked: 0, sources: 0 });
+    }
+  );
+
+  it(
+    "reads what the chat worked on from storage again for a follow that begins, as its object keeps it",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      // Kept in its storage by other than its own calls, as a test writing
+      // it straight into the object's SQLite does.
+      const app = crypto.randomUUID();
+      await runInDurableObject(object, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO work (subject_kind, subject_id, turn_id, call_id, at) VALUES ('app', ?, NULL, NULL, ?)",
+          app,
+          Date.now()
+        );
+      });
+      const again = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(again.frames.length).toBeGreaterThan(0);
+      }, carried);
+
+      expect({
+        before: workedIn(page.frames),
+        begun: workedIn(again.frames),
+      }).toStrictEqual({
+        before: [],
+        begun: [{ kind: "app", id: app, callId: null }],
       });
     }
   );

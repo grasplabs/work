@@ -7,7 +7,7 @@ import { work } from "./db/chat/schema.ts";
 
 // What a chat worked on, kept in the chat's own object (db/chat/schema.ts
 // `work`): each App or workflow its agent set out to write, or its Build
-// it made, as it last did. The chat's page lists it (`ChatsApi.worked`),
+// it made, as it last did. The chat's page lists it (`ChatUpdate.worked`),
 // its turn's instruction file names the App it worked on last
 // (chat-turn.ts `lastAppOf`), and its turn's check checks the Apps the
 // turn wrote (agent-builds.ts `turnCheck`).
@@ -48,9 +48,20 @@ export class ChatWorkRecord {
     this.#storage = storage;
   }
 
-  /** Keeps `subject` as the latest the chat worked on, in `in`. */
+  /**
+   * Keeps `subject` as the latest the chat worked on, in `in`, at a time
+   * past every other kept: two writes in the same millisecond still read
+   * as two (`ChatWork.updatedAt`).
+   */
   keep({ kind, id }: Subject, { turnId, callId }: WorkedIn): void {
     this.#storage.transactionSync(() => {
+      const [last] = this.#db
+        .select({ at: work.at })
+        .from(work)
+        .orderBy(desc(work.id))
+        .limit(1)
+        .all();
+      const at = new Date(Math.max(Date.now(), (last?.at.getTime() ?? 0) + 1));
       // Again as the latest: a new row, ordered after every other.
       this.#db
         .delete(work)
@@ -63,7 +74,7 @@ export class ChatWorkRecord {
           subjectId: id,
           turnId,
           callId,
-          at: new Date(),
+          at,
         })
         .run();
       this.#db
@@ -73,6 +84,31 @@ export class ChatWorkRecord {
         )
         .run();
     });
+  }
+
+  /**
+   * `subject` is about to be written in `in`: the turn's from now, so its
+   * check checks it whether or not the chat is told the write landed;
+   * kept, when the chat doesn't list it yet. One it lists already keeps
+   * its place, time and step, which its pages see: it moves once the
+   * write lands (`keep`). Whether it is new to the list.
+   */
+  settingOut(subject: Subject, worked: WorkedIn): boolean {
+    const ofSubject = and(
+      eq(work.subjectKind, subject.kind),
+      eq(work.subjectId, subject.id)
+    );
+    const kept = this.#db
+      .select({ id: work.id })
+      .from(work)
+      .where(ofSubject)
+      .get();
+    if (kept === undefined) {
+      this.keep(subject, worked);
+      return true;
+    }
+    this.#db.update(work).set({ turnId: worked.turnId }).where(ofSubject).run();
+    return false;
   }
 
   /** What the chat worked on, the latest first. */

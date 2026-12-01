@@ -296,7 +296,7 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   stopped: null,
   cutOff: false,
   held: 0,
-  worked: 0,
+  worked: [],
   provenance: { sources: [] },
 });
 
@@ -327,7 +327,7 @@ const answeringWithQueued = async (
     stopped: null,
     cutOff: false,
     held: 0,
-    worked: 0,
+    worked: [],
     provenance: { sources: [] },
   });
   return await Promise.withResolvers<never>().promise;
@@ -396,7 +396,7 @@ const endedAs =
       stopped,
       cutOff,
       held: 0,
-      worked: 0,
+      worked: [],
     });
     return await Promise.withResolvers<never>().promise;
   };
@@ -514,7 +514,7 @@ describe("a chat's own page", () => {
           stopped: null,
           cutOff: false,
           held: 0,
-          worked: 0,
+          worked: [],
         });
         return await Promise.withResolvers<never>().promise;
       },
@@ -669,7 +669,7 @@ describe("a chat's own page", () => {
             stopped: null,
             cutOff: false,
             held: 0,
-            worked: 0,
+            worked: [],
             seenUpTo: 2,
           });
         }

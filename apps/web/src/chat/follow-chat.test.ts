@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -30,8 +30,15 @@ const update = (changes: Partial<ChatUpdate> = {}): ChatUpdate => ({
   stopped: null,
   cutOff: false,
   held: 0,
-  worked: 0,
   ...changes,
+});
+
+/** What the chat worked on, written at `updatedAt`. */
+const work = (updatedAt: string): ChatWork => ({
+  kind: "app",
+  id: "app-desk",
+  updatedAt,
+  callId: "call-1",
 });
 
 describe("a chat as the page shows it", () => {
@@ -143,6 +150,34 @@ describe("a chat as the page shows it", () => {
       older: true,
       builds: [{ kind: "app", id: "app-1" }],
       seenUpTo: 2,
+    });
+  });
+
+  it("keeps the same list of what the chat worked on while it reads the same, a follow begun again included, and takes a changed one", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({ worked: [work("2026-12-01T09:00:00.000Z")] })
+    );
+    const followedAgain = applyUpdate(
+      opened,
+      update({ worked: [work("2026-12-01T09:00:00.000Z")] })
+    );
+    const quiet = applyUpdate(followedAgain, update());
+    const written = applyUpdate(
+      quiet,
+      update({ worked: [work("2026-12-01T09:00:01.000Z")] })
+    );
+
+    expect({
+      kept: followedAgain.worked === opened.worked,
+      quiet: quiet.worked === opened.worked,
+      changed: written.worked === opened.worked,
+      now: written.worked.map(({ updatedAt }) => updatedAt),
+    }).toStrictEqual({
+      kept: true,
+      quiet: true,
+      changed: false,
+      now: ["2026-12-01T09:00:01.000Z"],
     });
   });
 

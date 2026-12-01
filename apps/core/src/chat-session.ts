@@ -1156,8 +1156,7 @@ export class ChatSession extends ConversationObject {
       personId,
       shown.through,
       updates.next(
-        this.#watchState(),
-        () => this.conversation.provenance(),
+        this.#watchState(true),
         this.#render(shown.shown),
         this.#render(first.replaced ?? [])
       )
@@ -1245,11 +1244,17 @@ export class ChatSession extends ConversationObject {
       : { window: await window(), replacedThrough };
   }
 
-  /** The chat as its followers see it now, besides its messages. */
-  #watchState(): ChatState {
+  /**
+   * The chat as its followers see it now, besides its messages: what it
+   * worked on and its provenance as last read (`AgentConversation.workedNow`),
+   * or read from storage again for a follow that begins (`fresh`).
+   */
+  #watchState(fresh = false): ChatState {
     return {
       ...this.conversation.shown,
       output: outputOf(this.conversation.runs.output),
+      worked: this.conversation.workedNow(fresh),
+      provenance: this.conversation.provenance(fresh),
     };
   }
 
@@ -1345,7 +1350,6 @@ export class ChatSession extends ConversationObject {
     // sent with the turn as it is now, so no follower gets a result an
     // erasure counted meanwhile, nor an answer's end without its message.
     const state = this.#watchState();
-    const provenance = () => this.conversation.provenance();
     const updates = new Map<
       WebSocket,
       { update: ChatUpdate; through: number }
@@ -1366,7 +1370,6 @@ export class ChatSession extends ConversationObject {
       const shown = "window" in read ? read.window : read.frame;
       const update = follow.next(
         state,
-        provenance,
         this.#render(shown.shown),
         this.#render(read.replaced ?? [])
       );

@@ -290,7 +290,7 @@ export interface ChatFileInput {
 }
 
 /**
- * What a chat worked on (`ChatsApi.worked`): an App or workflow whose
+ * What a chat worked on (`ChatUpdate.worked`): an App or workflow whose
  * draft its agent wrote, or which its Build it made, when it last did,
  * and in which code step or tool call (`ChatCode.callId`,
  * `ChatToolCall.callId`), or by which plan (`ChatPlanned.callId`), where
@@ -1299,11 +1299,11 @@ export interface ChatUpdate {
    */
   held: number;
   /**
-   * Changes whenever the chat's agent writes an App's draft: read what it
-   * worked on again then (`ChatsApi.worked`). Only a count, from when the
-   * object last started.
+   * What the chat's agent worked on, the most recently first (`ChatWork`):
+   * whole in a follow's first update, and whenever it changes (an App's
+   * draft it wrote landed, a Build it made something); left out otherwise.
    */
-  worked: number;
+  worked?: ChatWork[];
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
    * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
@@ -1664,11 +1664,6 @@ export interface ChatsApi {
    * refused (`agent.plan_needs_connection`), with nothing made.
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
-  /**
-   * What the chat's agent worked on, the most recently written first: each
-   * App or workflow whose draft it wrote (`ChatWork`).
-   */
-  worked: (chatId: string) => Promise<ChatWork[]>;
   /**
    * Stops the agent's work on the chat; `false` when there was none. The
    * questions queued meanwhile (`ChatUpdate.queued`) are dropped,

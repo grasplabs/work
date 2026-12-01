@@ -29,7 +29,6 @@ import type {
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
-  ChatWork,
   HeldAppCall,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
@@ -226,7 +225,6 @@ const chatUpdateSchema = z.looseObject({
   partial: z.looseObject({}).nullable(),
   running: z.boolean(),
   held: z.int().nonnegative(),
-  worked: z.int().nonnegative(),
 });
 
 /**
@@ -972,17 +970,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         ? await editableApp(this.#env, person, id)
         : await requireWorkflowRole(this.#env, person, id, "builder");
     return { kind, id: found.id, name: found.name };
-  }
-
-  async worked(chatId: string): Promise<ChatWork[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          await this.#ownChat(userId, chatId)
-        ).worked(userId)
-    );
   }
 
   /** The person's own chat `chatId`, or refused as if there were none. */

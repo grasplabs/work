@@ -1451,9 +1451,11 @@ export class BuildApi extends RunApi {
     );
     // The chat's thread shows what it worked on, the write among it: the
     // write landed whether or not that tells.
-    await chat.draftWritten(personId).catch((error: unknown) => {
-      log.warn("agent.draft_written_untold", errorFields(error));
-    });
+    await chat
+      .draftWritten(personId, runId, { kind: "app", id: found.id })
+      .catch((error: unknown) => {
+        log.warn("agent.draft_written_untold", errorFields(error));
+      });
     return {
       base: draft.base,
       revision,

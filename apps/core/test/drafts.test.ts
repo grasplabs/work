@@ -24,6 +24,7 @@ import { changesOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { workedOf } from "./chat-follow.ts";
 import { agentWriting, chatWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -203,8 +204,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     ]);
     const draft = await owner.api.drafts.get({ kind: "app", id: app });
     const seen = await other.api.drafts.get({ kind: "app", id: app });
-    const mineWorked = await owner.api.chats.worked(mine.chatId);
-    const theirsWorked = await other.api.chats.worked(theirs.chatId);
+    const mineWorked = await workedOf(owner.api.chats, mine.chatId);
+    const theirsWorked = await workedOf(other.api.chats, theirs.chatId);
 
     expect({
       stale,
@@ -728,7 +729,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         changes,
       })),
       kept: await keptRows(app),
-      worked: await builder.api.chats.worked(chatId),
+      worked: await workedOf(builder.api.chats, chatId),
     }).toStrictEqual({
       draft: { base: version, changed: ["notes.md"] },
       page: true,
@@ -1190,13 +1191,13 @@ describe("an App's draft", { timeout: 180_000 }, () => {
 
     await agentWrites(owner, { app: first, chatId }, "turn-1", "One");
     await agentWrites(owner, { app: other, chatId }, "turn-2", "Other");
-    const worked = await owner.api.chats.worked(chatId);
+    const worked = await workedOf(owner.api.chats, chatId);
 
     expect({
       worked: worked.map(({ kind, id, callId }) => ({ kind, id, callId })),
-      quiet: await owner.api.chats.worked(quiet),
+      quiet: await workedOf(owner.api.chats, quiet),
       someoneElse: await failure(
-        async () => await builder.api.chats.worked(chatId)
+        async () => await workedOf(builder.api.chats, chatId)
       ),
     }).toStrictEqual({
       worked: [
@@ -1232,7 +1233,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     await owner.api.apps.archive(app);
     await owner.api.apps.remove(app);
     const removed = await turnCheck(env, scope, "turn-1");
-    const worked = await owner.api.chats.worked(chatId);
+    const worked = await workedOf(owner.api.chats, chatId);
     const listed = await owner.api.apps.list();
 
     expect({

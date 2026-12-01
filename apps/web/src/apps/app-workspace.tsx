@@ -1,4 +1,5 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
+import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
@@ -1107,7 +1108,10 @@ const useSetUp = ({
  * after (`worked`): during a turn they change at every write, and its end
  * reads anyway.
  */
-const useReadAgainOnceBuilt = (running: boolean, worked: number) => {
+const useReadAgainOnceBuilt = (
+  running: boolean,
+  worked: readonly ChatWork[]
+) => {
   const router = useRouter();
   const seen = useRef({ running, worked });
   useEffect(() => {
