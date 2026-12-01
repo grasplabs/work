@@ -549,9 +549,15 @@ describe("package versions stored for builds", () => {
     };
 
     // One stopped mid-store, one asked for after it, then the next.
-    const stopped = [storedPackagesOf(neverEnds, "app:held", heldLock)];
+    // What each stopped store came to, observed from the start: once let
+    // go, it fails.
+    const stopped = [
+      outcome(storedPackagesOf(neverEnds, "app:held", heldLock)),
+    ];
     await uploading.promise;
-    stopped.push(storedPackagesOf(neverEnds, "app:queued", queuedLock));
+    stopped.push(
+      outcome(storedPackagesOf(neverEnds, "app:queued", queuedLock))
+    );
     const checking = checkStorable(noting, "app:next", nextLock);
     // The next looks up what is stored, then fetches its tarball, all
     // before storage answers a query asked after its own: it has gone on
@@ -567,12 +573,14 @@ describe("package versions stored for builds", () => {
     }
     await checking;
     const stored = await storedPackagesOf(env, "app:next", nextLock);
-    await Promise.allSettled(stopped);
+    const stoppedEnded = await Promise.all(stopped);
 
     expect({
+      stoppedFailed: stoppedEnded.every((how) => how !== "ok"),
       wentOnBeforeTheStoppedEnded: wentOn,
       stored: [...stored.keys()],
     }).toStrictEqual({
+      stoppedFailed: true,
       wentOnBeforeTheStoppedEnded: true,
       stored: [`${next}@1.0.0`],
     });

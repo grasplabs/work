@@ -1777,14 +1777,18 @@ describe("building approved packages", () => {
       ]);
     };
 
-    const stopped = [check(neverEnds), check(neverEnds), check(neverEnds)];
+    // Each observed from the start: once let go, it fails.
+    const stopped = [1, 2, 3].map(async () => await outcome(check(neverEnds)));
     const after = await outcome(check(env));
     for (const reject of downloads) {
       reject(new Error("Let go by the test."));
     }
-    await Promise.allSettled(stopped);
+    const stoppedEnded = await Promise.all(stopped);
 
-    expect(after).toBe("ok");
+    expect({
+      after,
+      stoppedFailed: stoppedEnded.every((how) => how !== "ok"),
+    }).toStrictEqual({ after: "ok", stoppedFailed: true });
   });
 
   it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past what one request downloads, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {

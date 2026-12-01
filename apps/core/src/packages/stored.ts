@@ -183,11 +183,28 @@ const tarballOf = async (
   return tarball;
 };
 
+/** How `work` ended, never thrown: observed as soon as it is asked for. */
+const ended = async (
+  work: Promise<unknown>
+): Promise<{ failed: false } | { failed: true; error: unknown }> => {
+  try {
+    await work;
+    return { failed: false };
+  } catch (error) {
+    return { failed: true, error };
+  }
+};
+
 /** Where a stored blob is streaming to, and the seal referencing it there. */
 interface Upload {
   seal: string;
   writer: WritableStreamDefaultWriter<Uint8Array>;
-  done: Promise<unknown>;
+  /**
+   * How the upload ended, read once the blob is written: observed from
+   * the start, so storage refusing it before then is never an unhandled
+   * rejection.
+   */
+  done: Promise<{ failed: false } | { failed: true; error: unknown }>;
 }
 
 /**
@@ -230,7 +247,7 @@ const storePackage = async (
         seal,
         writer: writable.getWriter(),
         // The very bytes their SHA-256 names, or storage refuses them.
-        done: env.FILES.put(at, readable, { sha256: said.sha256 }),
+        done: ended(env.FILES.put(at, readable, { sha256: said.sha256 })),
       };
     }
   };
@@ -286,7 +303,10 @@ const storePackage = async (
     }
     if (upload !== undefined) {
       await upload.writer.close();
-      await upload.done;
+      const put = await upload.done;
+      if (put.failed) {
+        throw put.error;
+      }
       const row = {
         sealId: upload.seal,
         format: storedPackageFormat,
