@@ -13,6 +13,7 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
 } from "@grasp-os/ui/components/prompt-input";
+import { Stepper } from "@grasp-os/ui/components/stepper";
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
@@ -31,11 +32,20 @@ import { chatPresence } from "../chat/chat-presence.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { FlowCanvas } from "../workflows/canvas/flow-canvas.tsx";
 import { FlowGraph } from "../workflows/canvas/flow-graph.tsx";
-import type { GraphInsertAt } from "../workflows/canvas/flow-graph.tsx";
+import type {
+  GraphInsertAt,
+  PhaseBand,
+  PhaseLook,
+} from "../workflows/canvas/flow-graph.tsx";
 import { FlowOverview } from "../workflows/canvas/flow-overview.tsx";
 import { FlowPhases } from "../workflows/canvas/flow-phases.tsx";
 import { FlowSpine } from "../workflows/canvas/flow-spine.tsx";
 import { FlowTree } from "../workflows/canvas/flow-tree.tsx";
+import {
+  FlowViewport,
+  useFlowView,
+} from "../workflows/canvas/flow-viewport.tsx";
+import type { FlowView } from "../workflows/canvas/flow-viewport.tsx";
 import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
 import {
   samplePhases,
@@ -53,6 +63,8 @@ import { StepPanel } from "../workflows/canvas/step-panel.tsx";
 // a letter (`?c=a`), to choose from.
 
 const styles = stylex.create({
+  // Concept E's controls over its canvas: how phases show, and the filter.
+  controls: { display: "flex", alignItems: "center", gap: space["3"] },
   // Concept B: Grasp's chat on the left, the canvas taking the rest.
   split: { display: "flex", flexGrow: 1, minHeight: 0 },
   chat: {
@@ -237,17 +249,20 @@ const inserted = (
       }));
 
 /** The tabs of concept E's page, each its own address. */
-const ConceptTabs = ({ tab }: { tab: string }) => {
+const ConceptTabs = ({ tab, look }: { tab: string; look: string }) => {
   const { t } = useLingui();
   return (
     <TabsNav aria-label={t`Workflow`}>
       <TabsLink asChild current={tab !== "overview"}>
-        <Link search={{ c: "e" }} to="/workflows/concept">
+        <Link search={{ c: "e", p: Number(look) }} to="/workflows/concept">
           {t`Canvas`}
         </Link>
       </TabsLink>
       <TabsLink asChild current={tab === "overview"}>
-        <Link search={{ c: "e", tab: "overview" }} to="/workflows/concept">
+        <Link
+          search={{ c: "e", p: Number(look), tab: "overview" }}
+          to="/workflows/concept"
+        >
           {t`Overview`}
         </Link>
       </TabsLink>
@@ -255,21 +270,105 @@ const ConceptTabs = ({ tab }: { tab: string }) => {
   );
 };
 
+/** The looks drawn in the drawing itself; the others stand over the canvas. */
+const drawnLooks: ReadonlyMap<string, PhaseLook> = new Map([
+  ["1", "strip"],
+  ["2", "lanes"],
+]);
+
+/** The four ways concept E shows its phases, to compare. */
+const phaseLooks = ["1", "2", "3", "4"] as const;
+
+/** Which phase look shows: a strip of names over the steps, lanes behind them, a filter over the canvas, or steps at its foot. */
+const PhaseLookSwitch = ({ look }: { look: string }) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const names: Record<(typeof phaseLooks)[number], string> = {
+    "1": t`Strip`,
+    "2": t`Lanes`,
+    "3": t`Filter`,
+    "4": t`Steps`,
+  };
+  return (
+    <ToggleGroup
+      aria-label={t`How phases show`}
+      onValueChange={(next) => {
+        const [value] = next;
+        if (value !== undefined) {
+          void navigate({
+            to: "/workflows/concept",
+            search: { c: "e", p: Number(value) },
+          });
+        }
+      }}
+      size="sm"
+      value={[look]}
+    >
+      {phaseLooks.map((each) => (
+        <ToggleGroupItem key={each} value={each}>
+          {names[each]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+};
+
+/** The phase at the middle of the view, by where its steps stand. */
+const phaseAtCentre = (bands: readonly PhaseBand[], flow: FlowView): number => {
+  const width = flow.room?.clientWidth ?? 0;
+  const x = (width / 2 - flow.view.x) / flow.view.scale;
+  let best = 0;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const [at, band] of bands.entries()) {
+    const away =
+      x < band.left ? band.left - x : Math.max(0, x - band.left - band.width);
+    if (away < distance) {
+      distance = away;
+      best = at;
+    }
+  }
+  return best;
+};
+
 /**
- * Concept E: concept A's line, its lines joined card to card, its phases
- * as a strip over it, a step opening beside it to change; and an Overview
- * that explains the workflow to someone opening it. Changes stay in the
- * page's own state.
+ * Concept E: concept A's line, drawn with Damsko's parts, its lines
+ * joined card to card, on a ground that pans and zooms freely; its
+ * phases in one of four looks (`?p=`); a step opening beside it to
+ * change; and an Overview that explains the workflow to someone opening
+ * it. Changes stay in the page's own state.
  */
-const ConceptE = ({ switcher, tab }: { switcher: ReactNode; tab: string }) => {
+const ConceptE = ({
+  switcher,
+  tab,
+  look,
+}: {
+  switcher: ReactNode;
+  tab: string;
+  look: string;
+}) => {
   const { t, i18n } = useLingui();
+  const flow = useFlowView();
   const [tasks, setTasks] = useState<DiagramTask[]>(sampleTasksInOrder);
   const [phases, setPhases] = useState(samplePhases);
   const [settings, setSettings] =
     useState<Record<string, Record<string, string>>>(sampleSettings);
   const [selected, setSelected] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [bands, setBands] = useState<readonly PhaseBand[]>([]);
   const [made, setMade] = useState(0);
   const open = allOf(tasks).find((task) => task.id === selected);
+  // In bands' order, which is the phases' own.
+  const ordered = phases.flatMap(
+    (phase) => bands.find((band) => band.id === phase.id) ?? []
+  );
+  const showPhase = (id: string | null): void => {
+    const band = ordered.find((each) => each.id === id);
+    if (band === undefined) {
+      flow.fit();
+      return;
+    }
+    flow.fitBox(band);
+  };
   const onAdd = (kind: StepKindName, at: GraphInsertAt): void => {
     const id = `new${String(made)}`;
     const task: DiagramTask = {
@@ -302,26 +401,85 @@ const ConceptE = ({ switcher, tab }: { switcher: ReactNode; tab: string }) => {
     }
     setSelected(id);
   };
+  const filter =
+    look === "3" ? (
+      <ToggleGroup
+        aria-label={t`Phase`}
+        onValueChange={(next) => {
+          const [value] = next;
+          const chosen = value === undefined || value === "all" ? null : value;
+          setFocus(chosen);
+          showPhase(chosen);
+        }}
+        size="sm"
+        value={[focus ?? "all"]}
+      >
+        <ToggleGroupItem value="all">{t`All phases`}</ToggleGroupItem>
+        {phases.map((phase) => (
+          <ToggleGroupItem key={phase.id} value={phase.id}>
+            {phase.title}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    ) : null;
+  const rail =
+    look === "4" && ordered.length > 0 ? (
+      <Stepper
+        aria-label={t`Phases`}
+        onValueChange={(index) => {
+          showPhase(ordered[index]?.id ?? null);
+        }}
+        reached={ordered.length - 1}
+        steps={phases.map((phase) => ({ label: phase.title }))}
+        value={phaseAtCentre(ordered, flow)}
+      />
+    ) : undefined;
   return (
     <ItemShell
-      bar={<Bar status={<ConceptTabs tab={tab} />} switcher={switcher} />}
+      bar={
+        <Bar
+          status={<ConceptTabs look={look} tab={tab} />}
+          switcher={switcher}
+        />
+      }
     >
       {tab === "overview" ? (
         <FlowOverview />
       ) : (
-        <FlowCanvas label={t`Client onboarding`}>
+        <FlowViewport
+          flow={flow}
+          foot={rail}
+          label={t`Client onboarding`}
+          top={
+            <span {...stylex.props(styles.controls)}>
+              <PhaseLookSwitch look={look} />
+              {filter}
+            </span>
+          }
+        >
           <FlowGraph
+            focus={look === "3" ? focus : null}
+            look={drawnLooks.get(look) ?? "none"}
             onAdd={onAdd}
+            onBands={setBands}
             onSelect={(task) => {
-              setSelected(task.id === selected ? null : task.id);
+              const next = task.id === selected ? null : task.id;
+              setSelected(next);
+              if (next !== null) {
+                // Once the panel has taken its room, the step stands in view.
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    flow.reveal(`[data-node="${CSS.escape(next)}"]`);
+                  });
+                });
+              }
             }}
             phases={phases}
             selected={selected}
             starts={starts}
-            states={sampleRun}
             tasks={tasks}
           />
-        </FlowCanvas>
+        </FlowViewport>
       )}
       {tab === "overview" || open === undefined ? null : (
         <StepPanel
@@ -359,14 +517,20 @@ const ConceptE = ({ switcher, tab }: { switcher: ReactNode; tab: string }) => {
 };
 
 const ConceptPage = () => {
-  const { c, tab } = Route.useSearch();
+  const { c, tab, p } = Route.useSearch();
   const { t, i18n } = useLingui();
   const onAdd = (kind: keyof typeof stepKinds): void => {
     toast(i18n._(stepKinds[kind].add));
   };
   const switcher = <Switcher concept={c} />;
   if (c === "e") {
-    return <ConceptE switcher={switcher} tab={tab ?? "canvas"} />;
+    return (
+      <ConceptE
+        look={String(p ?? 1)}
+        switcher={switcher}
+        tab={tab ?? "canvas"}
+      />
+    );
   }
   if (c === "b") {
     return (
@@ -435,6 +599,8 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
   validateSearch: (search: Record<string, unknown>) => ({
     c: typeof search.c === "string" ? search.c : "a",
     ...(typeof search.tab === "string" ? { tab: search.tab } : {}),
+    // A number, as the router reads `?p=3`.
+    ...(typeof search.p === "number" ? { p: search.p } : {}),
   }),
   component: ConceptPage,
 });

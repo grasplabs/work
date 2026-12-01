@@ -1,0 +1,439 @@
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  ButtonGroup,
+  ButtonGroupText,
+} from "@grasp-os/ui/components/button-group";
+import {
+  Icon,
+  Maximize2Icon,
+  MinusIcon,
+  PlusIcon,
+} from "@grasp-os/ui/lib/icons";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
+
+import { formatPercent } from "../../format.ts";
+
+// Concept E's ground (concept/workflow-canvas only): a field the drawing
+// moves on freely, as a design tool's canvas does. Press and drag
+// anywhere moves the view both ways, with no scrollbars to fight it
+// (a drag that starts on a step moves the view too, and is not taken as
+// a press); two fingers on a trackpad pan; a pinch, or the wheel with
+// Ctrl or Cmd, zooms round the pointer; Space and drag pans over
+// anything. It zooms from 10%, where a whole workflow fits, to 200%.
+// The keys: + and - zoom, 0 fits. The app has no canvas of its own yet,
+// and AI Elements' Canvas is React Flow's, which the app does not carry:
+// this is the least of it, written for the concept.
+
+/** Where the view stands: the drawing's offset in the room and its scale. */
+export interface View {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** A box in the drawing's own pixels. */
+export interface DrawnBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const MIN = 0.1;
+const MAX = 2;
+/** The room kept round what is fitted, in pixels each way. */
+const MARGIN = 48;
+/** How far the pointer moves before a press becomes a drag. */
+const SLOP = 4;
+/** The dots' pitch, as the other canvases draw them; it stays at every zoom, so a far view stays calm. */
+const PITCH = 16;
+
+const clamp = (scale: number): number => Math.min(Math.max(scale, MIN), MAX);
+
+const place = stylex.create({
+  view: (x: number, y: number, scale: number) => ({
+    transform: `translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`,
+  }),
+  dots: (x: number, y: number, pitch: number) => ({
+    backgroundPosition: `${String(x)}px ${String(y)}px`,
+    backgroundSize: `${String(pitch)}px ${String(pitch)}px`,
+  }),
+});
+
+const styles = stylex.create({
+  canvas: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    minWidth: 0,
+  },
+  room: {
+    position: "relative",
+    flexGrow: 1,
+    minHeight: 0,
+    overflow: "hidden",
+    cursor: "grab",
+    touchAction: "none",
+    userSelect: "none",
+    backgroundColor: colors.muted,
+    backgroundImage: `radial-gradient(circle at center, ${colors.border} 1px, transparent 1.4px)`,
+  },
+  dragging: { cursor: "grabbing" },
+  drawing: {
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInlineStart: 0,
+    width: "max-content",
+    transformOrigin: "0 0",
+  },
+  // What stands over the ground: its controls, at its corners.
+  top: {
+    position: "absolute",
+    insetBlockStart: space["4"],
+    insetInline: space["4"],
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    pointerEvents: "none",
+  },
+  foot: {
+    position: "absolute",
+    insetInline: space["4"],
+    insetBlockEnd: space["4"],
+    display: "grid",
+    gridTemplateColumns: "1fr auto 1fr",
+    alignItems: "center",
+    gap: space["3"],
+    pointerEvents: "none",
+  },
+  part: { pointerEvents: "auto", justifySelf: "start" },
+});
+
+/** Takes a click that ends a drag, so it presses nothing. */
+const swallow = (click: MouseEvent): void => {
+  click.stopPropagation();
+  click.preventDefault();
+};
+
+/** Whether a key press belongs to a field or a menu, not to the canvas. */
+const typing = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    target.closest("input, textarea, select, [role='menu']") !== null);
+
+/** The view, the room and the drawing it moves, and the ways to move it. */
+export const useFlowView = () => {
+  const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
+  const [room, setRoom] = useState<HTMLDivElement | null>(null);
+  const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
+  const [placed, setPlaced] = useState(false);
+  /** Shows `box` whole, centred, at no more than `most`. */
+  const fitBox = (box: DrawnBox, most = 1): void => {
+    if (room === null) {
+      return;
+    }
+    const width = room.clientWidth;
+    const height = room.clientHeight;
+    const scale = clamp(
+      Math.min(
+        (width - MARGIN * 2) / Math.max(box.width, 1),
+        (height - MARGIN * 2) / Math.max(box.height, 1),
+        most
+      )
+    );
+    setView({
+      scale,
+      x: (width - box.width * scale) / 2 - box.left * scale,
+      y: (height - box.height * scale) / 2 - box.top * scale,
+    });
+  };
+  /** The whole drawing, at no more than 100%. */
+  const fit = (): void => {
+    if (drawing !== null) {
+      fitBox({
+        left: 0,
+        top: 0,
+        width: drawing.offsetWidth,
+        height: drawing.offsetHeight,
+      });
+    }
+  };
+  /** Zooms by `factor` round a point of the room, its middle when none is given. */
+  const zoomAt = (factor: number, at?: { x: number; y: number }): void => {
+    const px = at?.x ?? (room?.clientWidth ?? 0) / 2;
+    const py = at?.y ?? (room?.clientHeight ?? 0) / 2;
+    setView((now) => {
+      const scale = clamp(now.scale * factor);
+      const ratio = scale / now.scale;
+      return {
+        scale,
+        x: px - (px - now.x) * ratio,
+        y: py - (py - now.y) * ratio,
+      };
+    });
+  };
+  /** Moves the view so the first element matching `selector` stands in the room. */
+  const reveal = (selector: string): void => {
+    const element = drawing?.querySelector(selector);
+    if (room === null || element === null || element === undefined) {
+      return;
+    }
+    const frame = room.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const dx =
+      box.left < frame.left + MARGIN
+        ? frame.left + MARGIN - box.left
+        : Math.min(0, frame.right - MARGIN - box.right);
+    const dy =
+      box.top < frame.top + MARGIN
+        ? frame.top + MARGIN - box.top
+        : Math.min(0, frame.bottom - MARGIN - box.bottom);
+    if (dx !== 0 || dy !== 0) {
+      setView((now) => ({ ...now, x: now.x + dx, y: now.y + dy }));
+    }
+  };
+  /** Takes the drawing as it attaches, and places it at first: at 100%, from its start, in the middle of the room's height. */
+  const attach = (element: HTMLDivElement | null): void => {
+    setDrawing(element);
+    const around = element?.parentElement;
+    if (placed || element === null || around === null || around === undefined) {
+      return;
+    }
+    setPlaced(true);
+    setView({
+      scale: 1,
+      x: MARGIN,
+      y: Math.max(MARGIN, (around.clientHeight - element.offsetHeight) / 2),
+    });
+  };
+  return {
+    view,
+    setView,
+    room,
+    setRoom,
+    drawing,
+    attach,
+    fit,
+    fitBox,
+    zoomAt,
+    reveal,
+  };
+};
+
+export type FlowView = ReturnType<typeof useFlowView>;
+
+/** The ground: the drawing, moved and zoomed freely, its controls over it. */
+export const FlowViewport = ({
+  flow,
+  label,
+  children,
+  top,
+  foot,
+}: {
+  flow: FlowView;
+  /** What the drawing is, for a screen reader. */
+  label: string;
+  children: ReactNode;
+  /** Over the ground's top: the canvas's own controls. */
+  top?: ReactNode;
+  /** In the middle of its foot. */
+  foot?: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const { view, setView, room, setRoom, attach, fit, zoomAt } = flow;
+  const [dragging, setDragging] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  // A press in progress: where it last was, and whether it has become a drag.
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+
+  // The wheel: two fingers pan, a pinch or Ctrl/Cmd zooms round the
+  // pointer. Not React's listener: it must be able to keep the page still.
+  useEffect(() => {
+    if (room === null) {
+      return () => {
+        // No room yet.
+      };
+    }
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        const frame = room.getBoundingClientRect();
+        // A pinch sends small steps; a mouse wheel's notch is held to one.
+        const step = Math.max(-50, Math.min(50, event.deltaY));
+        zoomAt(Math.exp(-step * 0.01), {
+          x: event.clientX - frame.left,
+          y: event.clientY - frame.top,
+        });
+        return;
+      }
+      setView((now) => ({
+        ...now,
+        x: now.x - event.deltaX,
+        y: now.y - event.deltaY,
+      }));
+    };
+    room.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      room.removeEventListener("wheel", onWheel);
+    };
+  }, [room, setView, zoomAt]);
+
+  // The keys: + and - zoom, 0 fits, Space held lets a drag pan over anything.
+  useEffect(() => {
+    const onDown = (event: KeyboardEvent): void => {
+      if (typing(event.target) || event.altKey) {
+        return;
+      }
+      if (event.key === " ") {
+        if (event.target === document.body) {
+          event.preventDefault();
+        }
+        setSpaceHeld(true);
+      } else if (event.key === "+" || event.key === "=") {
+        zoomAt(1.25);
+      } else if (event.key === "-") {
+        zoomAt(0.8);
+      } else if (event.key === "0" && !event.ctrlKey && !event.metaKey) {
+        fit();
+      }
+    };
+    const onUp = (event: KeyboardEvent): void => {
+      if (event.key === " ") {
+        setSpaceHeld(false);
+      }
+    };
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+    };
+  }, [fit, zoomAt]);
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0 || !(event.target instanceof HTMLElement)) {
+      return;
+    }
+    // A control other than a step (a +, a menu, a zoom button) keeps its
+    // press, unless Space is held.
+    const control = event.target.closest(
+      "button, a, input, textarea, select, [role='menu']"
+    );
+    const step = event.target.closest("[data-node]");
+    if (control !== null && step === null && !spaceHeld) {
+      return;
+    }
+    press.current = { x: event.clientX, y: event.clientY, moved: false };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    const at = press.current;
+    if (at === null) {
+      return;
+    }
+    const dx = event.clientX - at.x;
+    const dy = event.clientY - at.y;
+    if (!at.moved && Math.hypot(dx, dy) < SLOP) {
+      return;
+    }
+    if (!at.moved) {
+      at.moved = true;
+      setDragging(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    at.x = event.clientX;
+    at.y = event.clientY;
+    setView((now) => ({ ...now, x: now.x + dx, y: now.y + dy }));
+  };
+  const onPointerUp = (): void => {
+    const moved = press.current?.moved ?? false;
+    press.current = null;
+    setDragging(false);
+    if (moved) {
+      // The click that follows a drag is the drag's, not a press on a step.
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => {
+        window.removeEventListener("click", swallow, { capture: true });
+      }, 0);
+    }
+  };
+
+  return (
+    <section aria-label={label} {...stylex.props(styles.canvas)}>
+      <div
+        onPointerCancel={onPointerUp}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        ref={setRoom}
+        {...stylex.props(
+          styles.room,
+          (dragging || spaceHeld) && styles.dragging,
+          place.dots(view.x, view.y, PITCH)
+        )}
+      >
+        <div
+          ref={attach}
+          {...stylex.props(
+            styles.drawing,
+            place.view(view.x, view.y, view.scale)
+          )}
+        >
+          {children}
+        </div>
+      </div>
+      {top === undefined ? null : (
+        <div {...stylex.props(styles.top)}>
+          <span {...stylex.props(styles.part)}>{top}</span>
+        </div>
+      )}
+      <div {...stylex.props(styles.foot)}>
+        <span {...stylex.props(styles.part)}>
+          <ButtonGroup aria-label={t`Zoom`}>
+            <Button
+              aria-label={t`Zoom out`}
+              disabled={view.scale <= MIN}
+              onClick={() => {
+                zoomAt(0.8);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={MinusIcon} />
+            </Button>
+            <ButtonGroupText>{formatPercent(view.scale)}</ButtonGroupText>
+            <Button
+              aria-label={t`Zoom in`}
+              disabled={view.scale >= MAX}
+              onClick={() => {
+                zoomAt(1.25);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={PlusIcon} />
+            </Button>
+            <Button
+              aria-label={t`Fit to view`}
+              onClick={fit}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={Maximize2Icon} />
+            </Button>
+          </ButtonGroup>
+        </span>
+        {foot === undefined ? null : (
+          <span {...stylex.props(styles.part)}>{foot}</span>
+        )}
+        {/* Keeps the foot's middle in the middle. */}
+        <span />
+      </div>
+    </section>
+  );
+};

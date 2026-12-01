@@ -152,58 +152,72 @@ export const sampleSettings: Readonly<Record<string, Record<string, string>>> =
 
 /**
  * Concept E's Overview, in sample figures. Each field names where its real
- * value is read today; `null` where nothing keeps it yet.
+ * value is read today; the description has no source yet.
  */
 export const sampleOverview = {
+  /**
+   * The dev stack's own Client onboarding (`vp run seed`), so the
+   * Overview's links open a real workflow's Runs and Settings there.
+   */
+  workflowId: "2eb1c502-eab6-43c3-b0b2-172ef1a43c32",
+  name: "Client onboarding",
   /** None today: nothing keeps a plain-language description of a workflow. */
   summary:
     "Sets up each new client who applies by email: checks who they are, has Finance approve them, and welcomes them once the contract is signed.",
-  /** The trigger, in words: `trigger-description.ts` over `workflowTriggers`. */
-  starts: "When an email arrives at aanvragen@noordkade.nl",
+  /** Its triggers, in words: `trigger-description.ts` over `workflowTriggers`. */
+  triggers: [
+    {
+      id: "email",
+      words: "When an email arrives at aanvragen@noordkade.nl",
+      kind: "Email",
+    },
+  ],
   /** `WorkflowResource.process` (`business-process.tsx`). */
   process: "o2c",
   /**
-   * The apps it works in: `workflowAppsOf` (`workflow-apps.ts`) over
-   * Integrations, `workflows.byConnection` and the version's bindings.
+   * The connectors it works through: `workflowAppsOf` (`workflow-apps.ts`)
+   * over Integrations, `workflows.byConnection` and the version's
+   * bindings; each by its integration key (`integrationKey`).
    */
-  apps: [
+  connectors: [
     {
-      name: "Outlook",
+      key: "native:microsoft-365",
+      name: "Microsoft 365",
       brand: "microsoft",
-      connected: true,
       account: "aanvragen@noordkade.nl",
+      connected: true,
     },
     {
+      key: "composio:hubspot",
       name: "HubSpot",
       brand: "hubspot",
-      connected: true,
       account: "Noordkade Finance",
+      connected: true,
     },
-    { name: "KvK register", brand: null, connected: false, account: null },
+    {
+      key: "composio:kvk",
+      name: "KvK register",
+      brand: null,
+      account: null,
+      connected: false,
+    },
   ],
   /**
-   * Runs over the last 30 days: `workflows.activity`, its
+   * Its runs over the last 30 days: `workflows.activity`, its
    * `RunActivityWorkflow` row for this workflow (started, completed,
-   * failed, completedAlone); waiting from its runs (`runs-panel.tsx`).
+   * failed, completedAlone).
    */
-  runs: {
-    started: 48,
-    completed: 43,
-    failed: 3,
-    completedAlone: 31,
-    waiting: 2,
-  },
+  runs: { started: 48, completed: 43, failed: 3, completedAlone: 31 },
   /** `workflowResources.members` (`@grasp-os/shared/subject-members`). */
   members: [
-    { type: "team", name: "Finance", role: "user" },
-    { type: "team", name: "Client services", role: "user" },
-    { type: "person", name: "Eva Bakker", role: "builder" },
-    { type: "project", name: "New clients 2027", role: "user" },
+    { type: "person", id: "eva", name: "Eva Bakker", role: "builder" },
+    { type: "team", id: "finance", name: "Finance", role: "user" },
+    { type: "team", id: "services", name: "Client services", role: "user" },
   ],
   /** `WorkflowResource.owner`, named from the organization's members. */
   builtBy: "Sanne de Wit",
-  /** `WorkflowResource.currentVersion`, and that version's publishing (`workflowVersions`). */
-  version: { live: 4, publishedAt: "2026-11-28", publishedBy: "Eva Bakker" },
+  /** `WorkflowResource.currentVersion`. */
+  liveVersion: 4,
   /** `WorkflowResource.createdAt`. */
   createdAt: "2026-10-14",
 } as const;

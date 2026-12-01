@@ -1,7 +1,5 @@
-import type {
-  DiagramTask,
-  TraceState,
-} from "@grasp-os/shared/workflow-diagrams";
+import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -10,19 +8,20 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
+import { Heading } from "@grasp-os/ui/components/heading";
 import {
-  CheckIcon,
-  HourglassIcon,
-  Icon,
-  LoaderIcon,
-  PlusIcon,
-  XIcon,
-  ZapIcon,
-} from "@grasp-os/ui/lib/icons";
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { Text } from "@grasp-os/ui/components/text";
+import { CheckIcon, Icon, PlusIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   colors,
-  font,
+  duration,
   radius,
   size,
   space,
@@ -30,33 +29,26 @@ import {
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import {
-  FlowLabel,
-  FlowMark,
-  FlowNode,
-  FlowNodeContent,
-  FlowNodeHeader,
-  FlowPill,
-} from "./flow-parts.tsx";
-import type { FlowNodeState } from "./flow-parts.tsx";
 import type { FlowPhase } from "./flow-phases.tsx";
 import { addOrder, kindOf, scopeWordOf, stepKinds } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 
 // Concept E (concept/workflow-canvas only): concept A's line, left to
-// right, with every line drawn from where the cards really are. After
-// layout each card's box is measured (as flow-wrap.tsx does) and the
-// lines are SVG paths between those boxes, their corners rounded: a step
-// to the next along the spine; a condition forks into its branches, each
-// labelled ("If true", "Otherwise"), and a branch that goes on rejoins
-// the spine before the next step; a repeat is a bracketed group whose
-// last step returns to its start on an arc under it. Every line carries
-// a + that adds a step there. The phases stand above the drawing as a
-// slim strip, each header over the steps it covers, so the ground
-// itself stays clean.
+// right, drawn with Damsko's parts and every line measured from where
+// the cards really are. Each step is an Item (outline, pressed to open
+// it beside the canvas, `active` while open); after layout each card's
+// box is measured, as flow-wrap.tsx does, and the lines are SVG paths
+// between those boxes, their corners rounded: a step to the next along
+// the spine; a condition forks into its branches, each named on its line
+// by a label Badge, and a branch that goes on rejoins the spine before
+// the next step; a repeat is a bracketed group whose last step returns
+// to its start on an arc under it. Every line carries a + that adds a
+// step there. How the phases show is the concept's to compare
+// (`PhaseLook`): a strip of names over their steps, or lanes behind
+// them; the other two looks stand over the canvas (concept route).
 
 /** Where a new step goes: in the top-level list, or in a step's branch. */
 export interface GraphInsertAt {
@@ -67,23 +59,36 @@ export interface GraphInsertAt {
   index: number;
 }
 
-/** How far a fork's line runs out of its step before it turns. */
+/** How the phases are drawn in the drawing itself: a strip over the steps, lanes behind them, or none. */
+export type PhaseLook = "strip" | "lanes" | "none";
+
+/** The geometry of the lines, in the drawing's own pixels: how far a fork's line runs before it turns. */
 const BEND = 20;
 /** How far below the lowest card a loop's return arc runs. */
 const LOOP_DROP = 28;
 const CORNER = 12;
+/** How far above its line a branch's label stands, clear of the + on it. */
+const LABEL_RISE = 24;
 
 const place = stylex.create({
+  span: (x: number, width: number) => ({ left: x, width }),
   at: (x: number, y: number) => ({ left: x, top: y }),
-  band: (x: number, width: number) => ({ left: x, width }),
+  box: (x: number, y: number, width: number, height: number) => ({
+    left: x,
+    top: y,
+    width,
+    height,
+  }),
 });
 
 const styles = stylex.create({
   wrap: {
     position: "relative",
     width: "max-content",
-    // Room for the phase strip above the steps.
+    // Room for the phases' names over the steps.
     paddingBlockStart: space["16"],
+    paddingBlockEnd: space["8"],
+    paddingInline: space["8"],
   },
   // The steps, left to right, centred on one line.
   row: {
@@ -92,6 +97,9 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space["16"],
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
   },
   // A fork's branches, one above the other, each read left to right; it
   // and what follows it keep more room, for the branch's label and its +.
@@ -104,14 +112,12 @@ const styles = stylex.create({
   },
   afterStack: { marginInlineStart: space["16"] },
   branch: { display: "flex", alignItems: "center", gap: space["16"] },
-  // A card at one width, its sentence wrapping, so the line stays short.
-  card: { display: "flex", width: "15rem" },
   // A repeat: its step and the steps it repeats, bracketed together,
   // with room under them for the arc back.
   group: {
     display: "flex",
     alignItems: "center",
-    gap: `calc(${space["16"]} * 2 + ${space["4"]})`,
+    gap: space["24"],
     paddingInline: space["6"],
     paddingBlockStart: space["6"],
     paddingBlockEnd: space["16"],
@@ -120,7 +126,20 @@ const styles = stylex.create({
     borderColor: colors.borderStrongColor,
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
-    backgroundColor: `color-mix(in oklab, ${colors.foreground} 3%, transparent)`,
+  },
+  // A step at one width, its sentence wrapping, so the line stays short.
+  card: { display: "flex", width: "16rem" },
+  // A step outside the phase looked at: still there, quietly.
+  quiet: {
+    opacity: 0.3,
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  shown: {
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
   },
   // The lines, under the cards, over the whole drawing.
   lines: {
@@ -145,49 +164,41 @@ const styles = stylex.create({
     zIndex: 2,
     transform: "translate(-50%, -50%)",
   },
-  onLineStart: {
+  // A phase's name over its steps (the strip), a bracket under it.
+  strip: {
     position: "absolute",
-    zIndex: 2,
-    transform: "translateY(-50%)",
-  },
-  // The phase strip: each header over its steps, a bracket under it.
-  band: {
-    position: "absolute",
-    insetBlockStart: 0,
+    insetBlockStart: space["4"],
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
   },
-  bandHead: {
+  name: {
     display: "flex",
     alignItems: "baseline",
     gap: space["2"],
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
     whiteSpace: "nowrap",
   },
-  bandName: { fontWeight: font.weightMedium, color: colors.foreground },
   bracket: {
     height: space["2"],
     borderWidth: size.hairline,
-    borderBlockStartWidth: size.hairline,
     borderBlockEndWidth: 0,
     borderStyle: "solid",
-    borderColor: colors.subtleForeground,
+    borderColor: colors.borderStrongColor,
     borderStartStartRadius: radius.sm,
     borderStartEndRadius: radius.sm,
   },
+  // A phase's lane behind its steps, its name at the lane's top.
+  lane: {
+    position: "absolute",
+    boxSizing: "border-box",
+    paddingBlockStart: space["4"],
+    paddingInline: space["5"],
+    backgroundColor: colors.card,
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+    boxShadow: `0 0 0 ${size.hairline} ${colors.border}`,
+  },
 });
-
-/** How a run's trace left a step, as the canvas marks it. */
-const marks: ReadonlyMap<TraceState, { state: FlowNodeState; icon: IconData }> =
-  new Map([
-    ["reached", { state: "done", icon: CheckIcon }],
-    ["failed", { state: "failed", icon: XIcon }],
-    ["waiting", { state: "waiting", icon: HourglassIcon }],
-    ["running", { state: "running", icon: LoaderIcon }],
-  ]);
 
 type EdgeKind = "spine" | "fork" | "merge" | "loop";
 
@@ -225,14 +236,17 @@ interface Box {
 interface Drawn {
   key: string;
   d: string;
-  label?: { text: string; at: Point; start: boolean };
+  label?: { text: string; at: Point };
   add?: { where: GraphInsertAt; at: Point };
 }
 
-interface Band {
+/** Where a phase's steps stand, in the drawing's own pixels. */
+export interface PhaseBand {
   id: string;
   left: number;
+  top: number;
   width: number;
+  height: number;
 }
 
 const num = (value: number): string => String(Math.round(value * 10) / 10);
@@ -299,25 +313,25 @@ const drawnOf = (edge: EdgeSpec, a: Box, b: Box, key: string): Drawn => {
           : {
               text: edge.label,
               at: { x: (a.centre + b.centre) / 2, y },
-              start: false,
             },
     };
   }
   if (edge.kind === "fork" || edge.label !== undefined) {
-    // Out of the step, turning near it, the label just after the turn,
-    // the + just before the next card.
+    // Out of the step, turning near it; on the stretch into the next
+    // card, the label stands just above the line and the + on it.
     const x = a.right + BEND;
+    const middle = (x + b.left) / 2;
     return {
       ...base,
       d: rounded(across(a, b, x)),
       label:
         edge.label === undefined
           ? undefined
-          : { text: edge.label, at: { x: x + 10, y: b.mid }, start: true },
+          : { text: edge.label, at: { x: middle, y: b.mid - LABEL_RISE } },
       add:
         edge.add === undefined
           ? undefined
-          : { where: edge.add, at: { x: b.left - 22, y: b.mid } },
+          : { where: edge.add, at: { x: middle, y: b.mid } },
     };
   }
   if (edge.kind === "merge") {
@@ -380,7 +394,7 @@ const boxesIn = (
 const useLayout = (
   drawing: HTMLElement | null,
   edges: readonly EdgeSpec[]
-): { lines: Drawn[]; bands: Band[] } => {
+): { lines: Drawn[]; bands: PhaseBand[] } => {
   // The lines as last measured for, kept until they change, so the
   // drawing is measured again only then (or when a card changes size,
   // which its own observer catches).
@@ -389,7 +403,10 @@ const useLayout = (
   if (held.shape !== shape) {
     setHeld({ shape, edges });
   }
-  const [layout, setLayout] = useState<{ lines: Drawn[]; bands: Band[] }>({
+  const [layout, setLayout] = useState<{
+    lines: Drawn[];
+    bands: PhaseBand[];
+  }>({
     lines: [],
     bands: [],
   });
@@ -412,7 +429,9 @@ const useLayout = (
       const bands = [...phases].map(([id, boxes]) => {
         const left = Math.min(...boxes.map((box) => box.left));
         const right = Math.max(...boxes.map((box) => box.right));
-        return { id, left, width: right - left };
+        const top = Math.min(...boxes.map((box) => box.top));
+        const bottom = Math.max(...boxes.map((box) => box.bottom));
+        return { id, left, top, width: right - left, height: bottom - top };
       });
       setLayout({ lines, bands });
     };
@@ -470,22 +489,6 @@ const AddOn = ({
     </span>
   );
 };
-
-/** What a drawing of the flow is given. */
-export interface FlowGraphProps {
-  /** The top-level steps, in the order they run. */
-  tasks: readonly DiagramTask[];
-  /** The phases the steps are grouped in, each over its steps. */
-  phases: readonly FlowPhase[];
-  /** What starts it, in words. */
-  starts: ReactNode;
-  /** A run laid over it: how its journal left each step. */
-  states?: ReadonlyMap<string, TraceState>;
-  /** The step open beside the canvas. */
-  selected: string | null;
-  onSelect: (task: DiagramTask) => void;
-  onAdd?: (kind: StepKindName, at: GraphInsertAt) => void;
-}
 
 /** The lines to draw, from the steps alone. */
 const useEdgesOf = () => {
@@ -594,106 +597,189 @@ const useEdgesOf = () => {
   };
 };
 
-/** A step's card: its kind in a word, what it does in a sentence. */
+/** A step's card: what it does in a sentence, its kind under it. */
 const StepCard = ({
   task,
-  states,
   selected,
+  quiet,
   onSelect,
 }: {
   task: DiagramTask;
-  states: ReadonlyMap<string, TraceState> | undefined;
   selected: boolean;
+  quiet: boolean;
   onSelect: (task: DiagramTask) => void;
 }) => {
   const { i18n } = useLingui();
   const kind = kindOf(task);
-  const traced = states?.get(task.id);
-  const mark = traced === undefined ? undefined : marks.get(traced);
-  const sentence = task.label ?? task.detail ?? task.id;
   return (
-    <span data-node={task.id} {...stylex.props(styles.card)}>
-      <FlowNode
-        label={sentence}
-        onSelect={() => {
+    <span
+      data-node={task.id}
+      {...stylex.props(styles.card, quiet ? styles.quiet : styles.shown)}
+    >
+      <Item
+        active={selected}
+        onClick={() => {
           onSelect(task);
         }}
-        selected={selected}
-        state={mark?.state}
-        stateIcon={mark?.icon}
+        size="sm"
+        variant="outline"
       >
-        <FlowNodeHeader mark={<FlowMark icon={kind.icon} tone={kind.tone} />}>
-          {i18n._(kind.word)}
-        </FlowNodeHeader>
-        <FlowNodeContent>{sentence}</FlowNodeContent>
-      </FlowNode>
+        <ItemMedia variant="icon">
+          <Icon icon={kind.icon} />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>{task.label ?? task.detail ?? task.id}</ItemTitle>
+          <ItemDescription>{i18n._(kind.word)}</ItemDescription>
+        </ItemContent>
+      </Item>
     </span>
   );
 };
 
-/** The workflow as one line of measured cards, its phases over it. */
+/** Where it starts or ends: a card of its own, not pressed. */
+const EndCard = ({
+  node,
+  icon,
+  title,
+  kind,
+}: {
+  node: string;
+  icon: IconData;
+  title: ReactNode;
+  kind: string;
+}) => (
+  <span data-node={node} {...stylex.props(styles.card)}>
+    <Item size="sm" variant="outline">
+      <ItemMedia variant="icon">
+        <Icon icon={icon} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{title}</ItemTitle>
+        <ItemDescription>{kind}</ItemDescription>
+      </ItemContent>
+    </Item>
+  </span>
+);
+
+/** A phase's name, its number before it and its count after: in the strip and on a lane. */
+const PhaseName = ({ phase, number }: { phase: FlowPhase; number: number }) => {
+  const { t } = useLingui();
+  const count = phase.steps.length;
+  return (
+    <span {...stylex.props(styles.name)}>
+      <Heading level={3} size="2xs">
+        {t`${number}. ${phase.title}`}
+      </Heading>
+      <Text color="muted" size="sm">
+        {t`${plural(count, { one: "# step", other: "# steps" })}`}
+      </Text>
+    </span>
+  );
+};
+
+/** What a drawing of the flow is given. */
+export interface FlowGraphProps {
+  /** The top-level steps, in the order they run. */
+  tasks: readonly DiagramTask[];
+  /** The phases the steps are grouped in. */
+  phases: readonly FlowPhase[];
+  /** How the phases show in the drawing. */
+  look: PhaseLook;
+  /** The phase looked at: the others' steps go quiet. Null for all. */
+  focus: string | null;
+  /** What starts it, in words. */
+  starts: ReactNode;
+  /** The step open beside the canvas. */
+  selected: string | null;
+  onSelect: (task: DiagramTask) => void;
+  onAdd?: (kind: StepKindName, at: GraphInsertAt) => void;
+  /** Where each phase's steps stand, measured, for whatever moves the view to one. */
+  onBands?: (bands: readonly PhaseBand[]) => void;
+}
+
+/** The workflow as one line of measured cards. */
 export const FlowGraph = ({
   tasks,
   phases,
+  look,
+  focus,
   starts,
-  states,
   selected,
   onSelect,
   onAdd,
+  onBands,
 }: FlowGraphProps) => {
   const { t } = useLingui();
   const edgesOf = useEdgesOf();
   const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
   const { lines, bands } = useLayout(drawing, edgesOf(tasks));
-  // The step opened beside the canvas comes into view, not behind the panel.
-  useEffect(() => {
-    if (drawing === null || selected === null) {
-      return;
-    }
-    drawing
-      .querySelector(`[data-node="${CSS.escape(selected)}"]`)
-      ?.scrollIntoView({
-        block: "nearest",
-        inline: "center",
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-  }, [drawing, selected]);
+  useLayoutEffect(() => {
+    onBands?.(bands);
+  }, [bands, onBands]);
   const phaseOf = new Map(
     phases.flatMap((phase) => phase.steps.map((id) => [id, phase.id]))
   );
-  const card = (task: DiagramTask) => (
+  /** Whether a top-level step, or a step in its branches, is out of the phase looked at. */
+  const quietIn = (top: DiagramTask): boolean =>
+    focus !== null && phaseOf.get(top.id) !== focus;
+  const card = (task: DiagramTask, quiet: boolean) => (
     <StepCard
       onSelect={onSelect}
+      quiet={quiet}
       selected={selected === task.id}
-      states={states}
       task={task}
     />
   );
   const [firstPhase] = phases;
+  // The lanes stand one height, under every phase's steps.
+  const laneTop = Math.min(...bands.map((band) => band.top));
+  const laneBottom = Math.max(...bands.map((band) => band.top + band.height));
+  // The lanes stand under a phase's steps with a little room round them.
+  const laneRoom = 24;
+  const nameRoom = 56;
   return (
     <div ref={setDrawing} {...stylex.props(styles.wrap)}>
-      {bands.map((band) => {
-        const phase = phases.find(({ id }) => id === band.id);
-        if (phase === undefined) {
-          return null;
-        }
-        const count = phase.steps.length;
-        return (
-          <div
-            key={band.id}
-            {...stylex.props(styles.band, place.band(band.left, band.width))}
-          >
-            <span {...stylex.props(styles.bandHead)}>
-              <span>{phases.indexOf(phase) + 1}</span>
-              <span {...stylex.props(styles.bandName)}>{phase.title}</span>
-              <span>{t`${plural(count, { one: "# step", other: "# steps" })}`}</span>
-            </span>
-            <span aria-hidden="true" {...stylex.props(styles.bracket)} />
-          </div>
-        );
-      })}
+      {look === "lanes"
+        ? bands.map((band) => {
+            const phase = phases.find(({ id }) => id === band.id);
+            return phase === undefined ? null : (
+              <div
+                key={band.id}
+                {...stylex.props(
+                  styles.lane,
+                  place.box(
+                    band.left - laneRoom,
+                    laneTop - nameRoom,
+                    band.width + laneRoom * 2,
+                    laneBottom - laneTop + nameRoom + laneRoom
+                  ),
+                  focus !== null && focus !== band.id
+                    ? styles.quiet
+                    : styles.shown
+                )}
+              >
+                <PhaseName number={phases.indexOf(phase) + 1} phase={phase} />
+              </div>
+            );
+          })
+        : null}
+      {look === "strip"
+        ? bands.map((band) => {
+            const phase = phases.find(({ id }) => id === band.id);
+            return phase === undefined ? null : (
+              <div
+                key={band.id}
+                {...stylex.props(
+                  styles.strip,
+                  place.span(band.left, band.width)
+                )}
+              >
+                <PhaseName number={phases.indexOf(phase) + 1} phase={phase} />
+                <span aria-hidden="true" {...stylex.props(styles.bracket)} />
+              </div>
+            );
+          })
+        : null}
       <svg aria-hidden="true" {...stylex.props(styles.lines)}>
         <defs>
           <marker
@@ -721,14 +807,22 @@ export const FlowGraph = ({
         ))}
       </svg>
       <ol aria-label={t`Steps`} {...stylex.props(styles.row)}>
-        <li data-node="start" data-phase={firstPhase?.id}>
-          <FlowPill mark={<FlowMark icon={ZapIcon} tone="info" />}>
-            {starts}
-          </FlowPill>
+        <li data-phase={firstPhase?.id}>
+          <EndCard
+            icon={ZapIcon}
+            kind={t({ message: "Starts it", context: "a workflow's trigger" })}
+            node="start"
+            title={starts}
+          />
         </li>
         {tasks.map((task, index) => {
           const phase = phaseOf.get(task.id);
-          const afterFork = (tasks[index - 1]?.scopes.length ?? 0) > 0;
+          const before = tasks[index - 1];
+          const afterFork =
+            before !== undefined &&
+            before.scopes.length > 0 &&
+            before.kind !== "forEach";
+          const quiet = quietIn(task);
           if (task.kind === "forEach") {
             const inner = task.scopes[0]?.tasks ?? [];
             return (
@@ -738,32 +832,25 @@ export const FlowGraph = ({
                 key={task.id}
                 {...stylex.props(
                   styles.group,
-                  afterFork && tasks[index - 1]?.kind !== "forEach"
-                    ? styles.afterStack
-                    : null
+                  afterFork ? styles.afterStack : null
                 )}
               >
-                {card(task)}
+                {card(task, quiet)}
                 {inner.map((each) => (
-                  <span key={each.id}>{card(each)}</span>
+                  <span key={each.id}>{card(each, quiet)}</span>
                 ))}
               </li>
             );
           }
-          const forks = task.scopes.length > 0;
           return [
             <li
               data-phase={phase}
               key={task.id}
-              {...stylex.props(
-                afterFork && tasks[index - 1]?.kind !== "forEach"
-                  ? styles.afterStack
-                  : null
-              )}
+              {...stylex.props(afterFork ? styles.afterStack : null)}
             >
-              {card(task)}
+              {card(task, quiet)}
             </li>,
-            forks ? (
+            task.scopes.length > 0 ? (
               <li
                 data-phase={phase}
                 key={`${task.id}:branches`}
@@ -775,7 +862,7 @@ export const FlowGraph = ({
                     {...stylex.props(styles.branch)}
                   >
                     {scope.tasks.map((each) => (
-                      <span key={each.id}>{card(each)}</span>
+                      <span key={each.id}>{card(each, quiet)}</span>
                     ))}
                   </div>
                 ))}
@@ -784,7 +871,6 @@ export const FlowGraph = ({
           ];
         })}
         <li
-          data-node="end"
           {...stylex.props(
             (tasks.at(-1)?.scopes.length ?? 0) > 0 &&
               tasks.at(-1)?.kind !== "forEach"
@@ -792,9 +878,12 @@ export const FlowGraph = ({
               : null
           )}
         >
-          <FlowPill mark={<FlowMark icon={CheckIcon} tone="success" />}>
-            {t({ message: "Done", context: "where a workflow ends" })}
-          </FlowPill>
+          <EndCard
+            icon={CheckIcon}
+            kind={t({ message: "Ends it", context: "where a workflow ends" })}
+            node="end"
+            title={t({ message: "Done", context: "where a workflow ends" })}
+          />
         </li>
       </ol>
       {lines.map((line) =>
@@ -802,11 +891,13 @@ export const FlowGraph = ({
           <span
             key={`${line.key}:label`}
             {...stylex.props(
-              line.label.start ? styles.onLineStart : styles.onLine,
+              styles.onLine,
               place.at(line.label.at.x, line.label.at.y)
             )}
           >
-            <FlowLabel>{line.label.text}</FlowLabel>
+            <Badge size="sm" variant="secondary">
+              {line.label.text}
+            </Badge>
           </span>
         )
       )}
