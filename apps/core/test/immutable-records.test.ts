@@ -65,7 +65,6 @@ const tables: readonly ImmutableTable[] = [
       definition: "{}",
       definition_json_hash: "definition",
       profile_version: "1",
-      evaluator_hash: "",
       contract: "{}",
       contract_hash: "contract",
       manifest: "{}",

@@ -262,9 +262,9 @@ export const decisionTimePassed = async (
     { timeout: 10_000, interval: 100 }
   );
   await env.DB.prepare(
-    "UPDATE workflow_decisions SET expires_at = expires_at - ? WHERE run_id = ? OR resource_run_id = ?"
+    "UPDATE workflow_decisions SET expires_at = expires_at - ? WHERE resource_run_id = ?"
   )
-    .bind(ms, run, run)
+    .bind(ms, run)
     .run();
   const found = await runInDurableObject(object, async (_object, durable) => {
     const { sql } = durable.storage;

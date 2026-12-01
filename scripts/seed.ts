@@ -717,8 +717,8 @@ const seedChats = async (
     // oxlint-disable-next-line no-await-in-loop -- one chat at a time
     await confirmAnsweredBy(api, chat);
     // A chat as a page starts one, here by a file attached under its
-    // start (`ChatStart`), taken out again: the transcript is written
-    // into it below.
+    // start (`ChatStart`), which finds the chat's own object to write the
+    // transcript into, and is taken out again.
     const id = crypto.randomUUID();
     const key = crypto.randomUUID();
     // oxlint-disable-next-line no-await-in-loop -- one chat at a time
@@ -728,11 +728,20 @@ const seedChats = async (
       key,
       { key, title: chat.title }
     );
+    const start = now - chat.hoursAgo * 3_600_000;
+    const own = localObject("ChatSession", "files", file.id);
+    try {
+      writeTranscript(own, chat, start);
+    } finally {
+      own.close();
+    }
     // oxlint-disable-next-line no-await-in-loop -- one chat at a time
     await api.chats.removeFile(id, file.id);
     const workspace = localObject("Workspace", "chats", id);
     try {
-      writeTranscript(workspace, id, chat, now);
+      workspace
+        .prepare("UPDATE chats SET created_at = ? WHERE id = ?")
+        .run(start, id);
     } finally {
       workspace.close();
     }

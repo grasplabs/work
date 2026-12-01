@@ -185,7 +185,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "a test run's decisions, deleted with their run",
   },
   "core.app_resource_bindings": { company: "bindings they approved" },
-  "core.workflow_runs": { company: "runs they started (D3)" },
   "core.run_lineage_attempts": { kept: "accounting of a run's attempts" },
   // Spend is recorded by ID: a person's usage is keyed by their user ID,
   // never their name or address.
@@ -465,7 +464,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // with the chat, or with the whole object.
   "workspace.chat_deletes": { erased: "workspace" },
   "workspace.audit_outbox": { erased: "workspace" },
-  "workspace.chat_messages": { erased: "workspace" },
   "workspace.chat_request_keys": { erased: "workspace" },
   // Its person's alone, erased with their workspace. A memory's pin also
   // names other people by ID (its writer, the person whose word it is):
@@ -778,13 +776,7 @@ export const reviewedPersonColumns: Readonly<
   "core.app_workflow_bindings": ["bound_by", "removed_by"],
   // `draft_made_live_by`: who made its live version live, the company's
   // record as its publish's audit event is.
-  "core.apps": [
-    "archived_by",
-    "draft_made_live_by",
-    "owner_id",
-    "removed_by",
-    "status_changed_by",
-  ],
+  "core.apps": ["archived_by", "draft_made_live_by", "owner_id", "removed_by"],
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
@@ -804,7 +796,6 @@ export const reviewedPersonColumns: Readonly<
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [
     "decided_by",
-    "ended_by",
     "requested_by",
     "subject_id",
     "subject_type",
@@ -875,7 +866,6 @@ export const reviewedPersonColumns: Readonly<
     "owner_id",
   ],
   "core.workflow_run_files": ["opened_by"],
-  "core.workflow_runs": ["started_by"],
   "core.workflow_start_receipts": ["principal_id"],
   "dataStore.sdk_cascade_jobs": ["actor", "principal"],
   "dataStore.sdk_file_delete_keys": ["owner_id"],

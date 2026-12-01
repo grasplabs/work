@@ -5,7 +5,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   dependencyDecisionSchema,
   dependencyErrors,
-  packageKey,
 } from "@grasp-os/shared/dependencies";
 import type {
   DependencyFinding,
@@ -279,35 +278,20 @@ export const propose = async (
       id: crypto.randomUUID(),
       subjectType: subject.type,
       subjectId: subject.id,
-      sourceRevision: "",
       graphHash,
-      targets: "[]",
       purpose,
       snapshot: JSON.stringify({ lock, findings, removed }),
-      summary: {
-        direct: Object.entries(lock.direct).map(([name, version]) =>
-          packageKey({ name, version })
-        ),
-        findings: findings.slice(0, 5),
-      },
-      direct: Object.keys(lock.direct).length,
       packages: Object.keys(lock.packages).length,
       findings: findings.length,
-      refused: 0,
-      previous: null,
       status: "pending",
       requestedBy: by.userId,
       requestedVia: by.via ?? null,
       requestedIn: by.via === undefined ? null : [by.via],
       requestedAt: new Date(),
-      policyGeneration: 0,
       decidedBy: null,
       decidedAt: null,
-      decidedGeneration: null,
       reason: null,
-      endedBy: null,
       endedAt: null,
-      endedGeneration: null,
       endedReason: null,
       malwareCheckedAt: null,
       malwareAttemptedAt: null,
@@ -525,7 +509,6 @@ export const decideDependency = async (
         status,
         decidedBy: by.userId,
         decidedAt,
-        decidedGeneration: 0,
         reason: reason ?? null,
         advisories: approved ? [...new Set(known)] : null,
       })

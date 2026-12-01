@@ -518,12 +518,6 @@ export const countedWorks = sqliteTable("counted_works", {
 export const brainTeams = sqliteTable("brain_teams", {
   team: text().primaryKey(),
   dueAt: text("due_at"),
-  /**
-   * When the old brain's records first had any of the team (GRA-1748):
-   * written and read by nothing since the onboarding keeps what it learned
-   * itself. Dropped in a later release (expand, then contract).
-   */
-  sentAt: text("sent_at"),
 });
 
 /**

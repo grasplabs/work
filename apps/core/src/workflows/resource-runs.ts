@@ -248,9 +248,6 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         nextStartAt: sql<null>`NULL`.as("next_start"),
         failureCode: sql<null>`NULL`.as("failure"),
         sharesFencedThrough: sql<number>`0`.as("fenced"),
-        // NULL on every row until GRA-1589 drops the column: an insert
-        // from a select names every column.
-        parentRunId: sql<null>`NULL`.as("parent"),
         rootRunId: sql<string | null>`${run.lineage?.rootRunId ?? null}`.as(
           "root"
         ),

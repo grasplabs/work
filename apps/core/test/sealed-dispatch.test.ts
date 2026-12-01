@@ -141,9 +141,9 @@ const batch = {
 /** The organization's own decisions of run `runId`, and asks audited of it. */
 const organizationsOf = async (runId: string) => {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM workflow_decisions WHERE resource_run_id = ? OR run_id = ?"
+    "SELECT COUNT(*) AS n FROM workflow_decisions WHERE resource_run_id = ?"
   )
-    .bind(runId, runId)
+    .bind(runId)
     .first<{ n: number }>();
   const events = await allEvents();
   return {
