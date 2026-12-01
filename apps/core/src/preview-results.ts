@@ -20,7 +20,7 @@ import { sealedBy } from "./draft-seals.ts";
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that passed
-// the gate: it stands in while a newer change builds, or is refused (the
+// the gate, or the App's version built for its frames: it stands in while a newer change builds, or is refused (the
 // gate's verdict is kept beside it, app-gate.ts), whichever release built
 // it, while its frame is staged. So a release whose gate refuses the draft
 // as it was leaves its last good build running, as a change of the

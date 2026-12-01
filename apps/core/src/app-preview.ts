@@ -599,7 +599,9 @@ export class AppPreview extends DurableObject<Env> {
     // Read as the pass begins: a change of what decides the build while
     // it looks at its frame below makes the pass answer nobody (`drop`).
     const verdict = this.#gate.verdict(revision, approval, base);
-    // The last build that passed, still staged: what stands in for the draft.
+    // The build kept, still staged, of whichever release: the draft's last
+    // that passed, or the App's version built for it (its own pages, or in
+    // place of the draft's, `fallback`). What stands in for the draft.
     const kept = await this.#kept();
     if (
       verdict !== undefined &&
@@ -613,13 +615,11 @@ export class AppPreview extends DurableObject<Env> {
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
     const generation = this.#results.begin();
-    // A refused change whose last good build still stands, as a restart
-    // found it: "fixing" again, built nothing.
-    if (
-      verdict?.outcome === "refused" &&
-      changesAnything(draft) &&
-      kept !== undefined
-    ) {
+    // A refused draft whose last good build still stands, as a restart
+    // found it: "fixing" again, built nothing. A draft that changes
+    // nothing too: a refused version whose pages compiled kept its own
+    // frame (`#gateNow`), found built above.
+    if (verdict?.outcome === "refused" && kept !== undefined) {
       this.#results.fail(revision, refusalOf(verdict.builds), true, generation);
       return undefined;
     }
