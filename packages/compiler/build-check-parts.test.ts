@@ -336,7 +336,22 @@ export const Route = createFileRoute("/lib/")({});
 `,
   "src/routes/links/index.tsx": `import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { thing } from "../../lib/sub/use";
+import {
+  thing,
+} from
+  "../../lib/sub/use";
+import { model } from "../../lib/model-user";
+import type { Wrapped } from "../../types/wrapped";
+
+// Imports of types written every way the parser reads them, and text that
+// only looks like one, which reads nothing.
+type Key = \`key-\${import("../../types/keys").Key}\`;
+const key: Key = "key-c";
+const wrapped: Wrapped = { thing: { name: 2 } };
+const lookalike = "import('../../lib/lookalike')";
+const notes = \`
+/// <reference path="../../lib/lookalike.ts" />
+\`;
 
 const observed: symbol = Symbol.observable;
 const both = new Set([1]).union(new Set([2]));
@@ -347,7 +362,7 @@ const Links = () => (
     <Link search={{ q: 1 }} to="/shapes">Shapes</Link>
     <Link search={{ q: 1 }} to="/declared">Declared</Link>
     <Link search={{ q: 1 }} to="/hoisted">Hoisted</Link>
-    <p>{String(observed)}{both.size}{version}{thing.name}</p>
+    <p>{String(observed)}{both.size}{version}{thing.name}{model.id}{key}{wrapped.thing.name}{lookalike}{notes}</p>
   </nav>
 );
 
@@ -357,6 +372,17 @@ export const Route = createFileRoute("/links/")({ component: Links });
   "src/lib/index.ts": "export interface Thing {\n  name: string;\n}\n",
   "src/lib/sub/use.ts":
     'import type { Thing } from "..";\n\nexport const thing: Thing = { name: 1 };\n',
+  // Declarations of modules, one importing a type of its own.
+  "src/types/model.d.ts": "export interface Model {\n  id: string;\n}\n",
+  "src/types/keys.ts": 'export type Key = "a" | "b";\n',
+  "src/types/wrapped.d.ts":
+    'import type { Thing } from "../lib";\n\nexport interface Wrapped {\n  thing: Thing;\n}\n',
+  // Its only import of a type has a comment before its parenthesis.
+  "src/lib/model-user.ts":
+    'type Model = import /* shared */ ("../types/model").Model;\n\nexport const model: Model = { id: 1 };\n',
+  // A file only text names, which no page reaches.
+  "src/lib/lookalike.ts":
+    'export const lookalike: number = "only a part of its own reads this";\n',
   "src/types/umd.d.ts":
     "export as namespace Umd;\n\nexport declare const version: string;\n",
   // A global script reading a package's global and the UMD global.
@@ -487,6 +513,9 @@ export const Route = createFileRoute("/people/$id")({ loader: ({ params }) => lo
     const files = await checkedFiles(reached);
     const apart = wholeAndParts(files, 1);
     const together = wholeAndParts(files, partCharacters);
+    const links = apart.checks.find(({ part }) =>
+      part.includes("src/routes/links/index.tsx")
+    );
     expect({
       apart: apart.parts,
       together: together.parts,
@@ -495,12 +524,27 @@ export const Route = createFileRoute("/people/$id")({ loader: ({ params }) => lo
       wrongIn: [
         ...new Set(apart.whole.map((each) => each.slice(0, each.indexOf(":")))),
       ],
+      // What the links page imports, every way it is written, and never
+      // what text only looks like an import of.
+      read: [
+        "src/types/model.d.ts",
+        "src/types/keys.ts",
+        "src/types/wrapped.d.ts",
+        "src/lib/index.ts",
+        "src/lib/lookalike.ts",
+      ].map((file) => links?.files[file] !== undefined),
     }).toStrictEqual({
       apart: apart.whole,
       together: apart.whole,
       stubbed: [],
       parts: true,
-      wrongIn: ["src/lib/sub/use.ts", "src/routes/links/index.tsx"],
+      wrongIn: [
+        "src/lib/lookalike.ts",
+        "src/lib/model-user.ts",
+        "src/lib/sub/use.ts",
+        "src/routes/links/index.tsx",
+      ],
+      read: [true, true, true, true, false],
     });
   });
 

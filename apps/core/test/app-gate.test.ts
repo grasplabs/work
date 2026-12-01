@@ -534,7 +534,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
     const builds = countingBuilds();
     let from = builds.mark();
     const kept = await appPreview(env, app).checked(written.revision);
-    const restarted = builds.since(from).pageChecks;
+    const restarted = builds.since(from).previewCompiles;
     from = builds.mark();
     await appPreview(env, app).prepare({ packages: true });
     const again = await appPreview(env, app).checked(written.revision);
@@ -543,7 +543,9 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       kept: kept.outcome,
       restarted,
       again: again.outcome,
-      rebuilt: builds.since(from).pageChecks,
+      // Built again: compiled; its type check's parts are kept by their
+      // files, which didn't change (pages.ts `compiledPreview`).
+      rebuilt: builds.since(from).previewCompiles,
     }).toStrictEqual({
       kept: "passed",
       restarted: 0,
@@ -658,7 +660,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
     expect({
       written: written.gate.outcome,
       again: again.outcome,
-      rebuilt: builds.since(from).pageChecks,
+      rebuilt: builds.since(from).previewCompiles,
     }).toStrictEqual({ written: "refused", again: "refused", rebuilt: 1 });
   });
 
@@ -722,7 +724,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       expect({
         // Answered with what it found, unfinished part and all.
         unfinished,
-        kept: builds.since(from).pageChecks === 0,
+        kept: builds.since(from).previewCompiles === 0,
       }).toStrictEqual(expected);
     }
   );
@@ -763,7 +765,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       written: written.gate.outcome,
       checked: [checked.passed, checked.lint.status],
       // No verdict was kept: the check built it again.
-      rebuilt: builds.since(from).pageChecks,
+      rebuilt: builds.since(from).previewCompiles,
     }).toStrictEqual({
       written: "unchecked",
       checked: [true, "ok"],

@@ -18,7 +18,7 @@ import { isRelative } from "./app-code.ts";
 import { resolveTypeFile } from "./imports.ts";
 import { pagesFolder, routeTreePath } from "./inputs.ts";
 import { child, children, parsed, walk } from "./syntax.ts";
-import type { Node } from "./syntax.ts";
+import type { Node, Parsed } from "./syntax.ts";
 import { isAppDeclaration } from "./type-check.ts";
 
 /**
@@ -50,19 +50,14 @@ interface Scan {
   readonly specifiers: readonly string[];
 }
 
-/** A triple-slash directive naming a file. */
-const referencePath =
-  /^[ \t]*\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*["'](?<path>[^"']+)["']/gmu;
-
 /**
- * A triple-slash directive that adds to every file's types, wherever it is
- * written: a lib, a package's types, or no default lib.
+ * A triple-slash directive, as TypeScript reads one from the text of a
+ * line comment before a file's first statement: the file it names
+ * (`path`), or what it adds to every file's types (a lib, a package's
+ * types, no default lib).
  */
-const referenceGlobal =
-  /^[ \t]*\/\/\/[ \t]*<reference[ \t]+(?:lib|types|no-default-lib)[ \t]*=/mu;
-
-/** Where a file may hold an `import()` or an `import("…")` type. */
-const importCall = /\bimport\s*\(/u;
+const tripleSlash =
+  /^\/\s*<reference\s+(?<kind>path|lib|types|no-default-lib)\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')/u;
 
 /** The statements that make a file a module, as TypeScript reads one. */
 const moduleStatements = new Set([
@@ -89,30 +84,63 @@ const isAmbient = (statement: Node): boolean => {
   );
 };
 
+/** What an `import()` names: a string, or a template without substitutions, as TypeScript resolves both. */
+const importedName = (node: Node | undefined): string | undefined => {
+  const [quasi, ...more] = children(node, "quasis");
+  const cooked = child(quasi, "value")?.cooked;
+  return node?.type === "TemplateLiteral" &&
+    more.length === 0 &&
+    typeof cooked === "string"
+    ? cooked
+    : literalText(node);
+};
+
 /**
- * What `source` names that TypeScript reads, and whether it is a global.
- * A file that doesn't parse is a global naming nothing but its
- * triple-slash paths: its compile fails the build, and diagnostic.ts
+ * What a file's triple-slash directives name (`tripleSlash`), as
+ * TypeScript reads them from its line comments before its first statement
+ * (`first`): the files, and whether one adds to every file's types.
+ */
+const directivesOf = (
+  comments: Parsed["comments"],
+  first: number
+): { paths: string[]; global: boolean } => {
+  const paths: string[] = [];
+  let global = false;
+  for (const { type, value, end } of comments) {
+    const directive =
+      type === "Line" && end <= first
+        ? tripleSlash.exec(value)?.groups
+        : undefined;
+    if (directive?.kind === "path") {
+      const named = directive.double ?? directive.single ?? "";
+      paths.push(isRelative(named) ? named : `./${named}`);
+    } else if (directive !== undefined) {
+      global = true;
+    }
+  }
+  return { paths, global };
+};
+
+/**
+ * What `source` names that TypeScript reads, and whether it is a global,
+ * from its parsed tree and comments alone. A file that doesn't parse is a
+ * global naming nothing: its compile fails the build, and diagnostic.ts
  * `together` drops its own diagnostics.
  */
 const scanned = (path: string, source: string): Scan => {
-  const references = [...source.matchAll(referencePath)].flatMap(
-    ({ groups }) => {
-      const named = groups?.path;
-      if (named === undefined) {
-        return [];
-      }
-      return [isRelative(named) ? named : `./${named}`];
-    }
-  );
   const tree = parsed(path, source);
   if (tree === undefined) {
-    return { global: true, specifiers: references };
+    return { global: true, specifiers: [] };
   }
-  const specifiers = [...references];
+  const body = children(tree.program, "body");
+  const directives = directivesOf(
+    tree.comments,
+    body[0]?.start ?? source.length
+  );
+  const specifiers = directives.paths;
   let module = false;
-  let ambient = referenceGlobal.test(source);
-  for (const statement of children(tree.program, "body")) {
+  let ambient = directives.global;
+  for (const statement of body) {
     module ||= moduleStatements.has(statement.type);
     // `export as namespace X`: the module is the global `X` too.
     ambient ||= statement.type === "TSNamespaceExportDeclaration";
@@ -139,16 +167,14 @@ const scanned = (path: string, source: string): Scan => {
       }
     }
   }
-  if (importCall.test(source)) {
-    walk(tree.program, (node) => {
-      if (node.type === "ImportExpression" || node.type === "TSImportType") {
-        const named = literalText(child(node, "source"));
-        if (named !== undefined) {
-          specifiers.push(named);
-        }
+  walk(tree.program, (node) => {
+    if (node.type === "ImportExpression" || node.type === "TSImportType") {
+      const named = importedName(child(node, "source"));
+      if (named !== undefined) {
+        specifiers.push(named);
       }
-    });
-  }
+    }
+  });
   return { global: ambient || !module, specifiers };
 };
 
