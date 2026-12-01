@@ -598,3 +598,111 @@ describe("a tool with no spec to hold it to", () => {
     ]);
   });
 });
+
+describe("a tool named by the vendor's operation names, derived from its spec", () => {
+  const names = new Map<string, string | null>([
+    [
+      "POST /gmail/v1/users/{userId}/messages/send",
+      "gmail.users.messages.send",
+    ],
+    [
+      "POST /gmail/v1/users/{userId}/messages/{id}/modify",
+      "gmail.users.messages.modify",
+    ],
+    ["POST /users/{user}/sendMail", "users.user.sendMail"],
+    [
+      "POST /users/{user}/messages/{message}/createReply",
+      "users.user.messages.message.createReply",
+    ],
+    ["POST /deals/{id}/merge", "merge"],
+    ["POST /deals/{id}/followers", "addDealFollower"],
+    ["POST /users/{user}/messages", "users.CreateMessages"],
+    ["POST /calendar/v3/calendars/{calendar}/events", "calendar.events.insert"],
+    ["GET /deals/{id}/summary", "deals.summary"],
+    ["POST /send", "send"],
+    ["GET /deals/{id}", null],
+  ]);
+  const tools = [
+    tool(
+      "gmail.users.messages.send",
+      "POST /gmail/v1/users/{userId}/messages/send"
+    ),
+    tool(
+      "gmail.users.messages.modify",
+      "POST /gmail/v1/users/{userId}/messages/{id}/modify"
+    ),
+    tool("users.sendMail", "POST /users/{user}/sendMail"),
+    tool(
+      "users.messages.createReply",
+      "POST /users/{user}/messages/{message}/createReply"
+    ),
+    tool("deals.merge", "POST /deals/{id}/merge"),
+    tool("deals.followers.create", "POST /deals/{id}/followers"),
+    tool("users.messages.create", "POST /users/{user}/messages"),
+    tool(
+      "calendar.calendars.events.create",
+      "POST /calendar/v3/calendars/{calendar}/events"
+    ),
+    tool("deals.summary", "GET /deals/{id}/summary"),
+    tool("send.create", "POST /send"),
+    tool("deals.get", "GET /deals/{id}"),
+  ];
+  /** The problems of `checked`, with the names of their routes alone. */
+  const named = (checked: MirrorTool[]) =>
+    checkMirror(
+      checked,
+      undefined,
+      new Map(
+        [...names].filter(([route]) =>
+          checked.some(({ routes }) => routes.includes(route))
+        )
+      )
+    ).map((problem) => `${problem.tool}: ${problem.message}`);
+
+  it("takes a route's last literal as its action where the vendor names the operation by it, and else names it as without them", () => {
+    expect(named(tools)).toStrictEqual([]);
+  });
+
+  it("refuses the name the route has without them", () => {
+    expect(
+      named([
+        tool(
+          "gmail.users.messages.send.create",
+          "POST /gmail/v1/users/{userId}/messages/send"
+        ),
+        tool("users.sendMail.create", "POST /users/{user}/sendMail"),
+        tool("deals.summary.summary", "GET /deals/{id}/summary"),
+        tool("deals.followers", "POST /deals/{id}/followers"),
+      ])
+    ).toStrictEqual([
+      "gmail.users.messages.send.create: POST /gmail/v1/users/{userId}/messages/send is named gmail.users.messages.send.",
+      "users.sendMail.create: POST /users/{user}/sendMail is named users.sendMail.",
+      "deals.summary.summary: GET /deals/{id}/summary is named deals.summary.",
+      "deals.followers: POST /deals/{id}/followers is named deals.followers.create.",
+    ]);
+  });
+
+  it("refuses names that don't say what a tool's route is named, or say it of a route no tool has", () => {
+    const fewer = new Map(names);
+    fewer.delete("POST /users/{user}/sendMail");
+    expect({
+      missing: checkMirror(tools, undefined, fewer),
+      unused: checkMirror(tools.slice(1), undefined, names),
+    }).toStrictEqual({
+      missing: [
+        {
+          tool: "users.sendMail",
+          message:
+            "The vendor's operation names don't say what POST /users/{user}/sendMail is named: derive them again from the vendor's spec.",
+        },
+      ],
+      unused: [
+        {
+          tool: "POST /gmail/v1/users/{userId}/messages/send",
+          message:
+            "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
+        },
+      ],
+    });
+  });
+});

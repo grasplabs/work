@@ -32,6 +32,7 @@ import type {
 } from "@grasp-os/compiler/connector";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
 import { checkMirror } from "@grasp-os/compiler/mirror";
+import type { OperationNames } from "@grasp-os/compiler/mirror";
 import { readSpec } from "@grasp-os/compiler/openapi";
 import type { Spec } from "@grasp-os/compiler/openapi";
 import {
@@ -133,11 +134,33 @@ const specBeside = async (
   return spec;
 };
 
+const operationNamesSchema = z.strictObject({
+  sources: z.array(z.url()).min(1),
+  operations: z.record(z.string(), z.string().nullable()),
+});
+
+/**
+ * The vendor's operation names for a connector's routes, from the file
+ * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * derives it from the vendor's spec at `sources`, if it has one.
+ */
+const operationNamesBeside = (entry: string): OperationNames | undefined => {
+  const file = path.join(path.dirname(entry), "operations.json");
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const { operations } = operationNamesSchema.parse(
+    JSON.parse(readFileSync(file, "utf-8"))
+  );
+  return new Map(Object.entries(operations));
+};
+
 /**
  * Holds a connector written on `sdkConnector` to the mirror rule
  * (GRA-2319): each tool named from its route, and where it declares its
- * vendor's spec, each argument and answer field as the spec has it. The
- * build fails on any tool that breaks it.
+ * vendor's spec, each argument and answer field as the spec has it; or
+ * else, where the vendor's operation names are beside it, each tool named
+ * from its route as they say. The build fails on any tool that breaks it.
  */
 const checkMirrorOf = async (
   entry: string,
@@ -147,6 +170,13 @@ const checkMirrorOf = async (
     declaration.openapi === undefined
       ? undefined
       : await specBeside(entry, declaration.openapi);
+  const names = operationNamesBeside(entry);
+  // The spec names its operations: names beside it would say it twice.
+  if (spec !== undefined && names !== undefined) {
+    throw new Error(
+      `${entry} is held to its vendor's spec, which names its operations: keep no operations.json beside it`
+    );
+  }
   // Held to a spec, it calls the API the spec describes, nowhere else.
   if (
     spec !== undefined &&
@@ -164,7 +194,8 @@ const checkMirrorOf = async (
       args: each.args,
       returns: each.returns,
     })),
-    spec
+    spec,
+    names
   );
   if (problems.length > 0) {
     const lines = problems.map(({ tool, message }) => `${tool}: ${message}`);

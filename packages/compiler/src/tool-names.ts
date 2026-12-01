@@ -16,6 +16,16 @@ import { httpMethods } from "@grasp-os/runtime/connector";
 //   for GET on an item, `create` for POST on a collection, `update` for
 //   PATCH or PUT on an item. No route is a DELETE. A route ends on an item
 //   when its last segment is a parameter.
+// - Where the vendor's spec names the operation by the route's last
+//   literal, that literal is no collection but the operation: it is the
+//   action, and the literals before it are the family. Its operation name
+//   is the literal, or ends in it after a dot. Google names
+//   `/gmail/v1/users/{userId}/messages/send` `gmail.users.messages.send`
+//   and Graph names `/users/{id}/sendMail` `users.user.sendMail`, so they
+//   are `gmail.users.messages.send` and `users.sendMail`. Without a spec, a
+//   POST there can't be told from a create (`POST /deals/{id}/followers`),
+//   and is one. Only the literal names the tool, never the rest of the
+//   vendor's name, which no rule reads alike across vendors.
 // - Any other route takes the vendor's operation name as its action. So do
 //   two operations that would otherwise take the same name (PATCH and PUT
 //   on one item), which only a spec can say.
@@ -154,6 +164,20 @@ export const readRoute = (route: string): DeclaredRoute | undefined => {
   };
 };
 
+/**
+ * The route a tool is named from, of the `routes` it declares: its one
+ * write, if it has one, else the read it declares first. Undefined where
+ * it declares no route that can be read.
+ */
+export const primaryRoute = (routes: readonly string[]): string | undefined => {
+  const readable = routes.filter((route) => readRoute(route) !== undefined);
+  const write = readable.find((route) => {
+    const method = readRoute(route)?.method;
+    return method !== "GET" && method !== "HEAD";
+  });
+  return write ?? readable[0];
+};
+
 /** What a route's name is made from, or why no name follows from it. */
 export type RouteName =
   | {
@@ -166,8 +190,14 @@ export type RouteName =
 /**
  * The family and the standard action of a route. `pages` says whether the
  * route answers a page, which makes GET on a collection `list`.
+ * `operation` is the vendor's name for it, where its spec gives one: the
+ * route's last literal is its action where that names it.
  */
-export const routeName = (route: Route, pages: boolean): RouteName => {
+export const routeName = (
+  route: Route,
+  pages: boolean,
+  operation?: string
+): RouteName => {
   const family = route.segments.flatMap((segment) =>
     segment.kind === "literal" && !isVersion(segment.text) ? [segment.text] : []
   );
@@ -181,7 +211,16 @@ export const routeName = (route: Route, pages: boolean): RouteName => {
       problem: `The segment ${JSON.stringify(unnamed)} of ${route.path} can't be part of a tool's name.`,
     };
   }
-  const item = rest.at(-1)?.kind === "parameter";
+  const last = rest.at(-1);
+  if (
+    last?.kind === "literal" &&
+    !isVersion(last.text) &&
+    family.length > 1 &&
+    (operation === last.text || operation?.endsWith(`.${last.text}`) === true)
+  ) {
+    return { family: family.slice(0, -1).join("."), action: last.text };
+  }
+  const item = last?.kind === "parameter";
   const { method } = route;
   let action: string | undefined;
   if (item) {

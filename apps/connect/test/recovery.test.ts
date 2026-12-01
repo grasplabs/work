@@ -86,7 +86,7 @@ const tagOf = (body: unknown): string | undefined => {
 const send = async (connection: Connection, key: string) =>
   await call(
     connection,
-    "users.sendMail.create",
+    "users.sendMail",
     {
       mailbox: email.mailbox,
       message: {

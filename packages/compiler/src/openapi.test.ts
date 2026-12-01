@@ -731,6 +731,32 @@ describe("a spec as tools", () => {
     }).toStrictEqual({ tools: [], skipped: ["PUT /deals/{id}/merge"] });
   });
 
+  it("names an operation by its route's last literal where the vendor's name for it ends in that literal", async () => {
+    const answer = ok({ type: "object", properties: {} });
+    const spec = await readSpec(
+      specText({
+        "/deals/{id}/merge": {
+          parameters: [idParameter],
+          post: { operationId: "deals.deal.merge", responses: answer },
+        },
+        "/deals/{id}/archive": {
+          parameters: [idParameter],
+          post: { operationId: "archive", responses: answer },
+        },
+        "/deals/{id}/followers": {
+          parameters: [idParameter],
+          post: { operationId: "addDealFollower", responses: answer },
+        },
+      }),
+      url
+    );
+    expect(spec.operations.map((tool) => tool.name)).toStrictEqual([
+      "deals.merge",
+      "deals.archive",
+      "deals.followers.create",
+    ]);
+  });
+
   it("names two operations that would share a name by the vendor's operation names", async () => {
     const spec = await readSpec(
       specText({

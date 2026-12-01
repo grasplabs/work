@@ -73,6 +73,9 @@ const generated = [
   "**/tools.gen.ts",
   "**/openapi.yaml",
   "**/openapi.json",
+  // A connector's vendor operation names, as derived from the vendor's
+  // spec (scripts/connector-operations.ts).
+  "**/operations.json",
   // A connector's recorded vendor answers, as a recording run writes them
   // (apps/connect/test/fixture-recorder.ts).
   "**/fixtures.json",

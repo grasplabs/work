@@ -51,7 +51,7 @@ describe("generated connector contracts", () => {
 
   it("check what the connector's input schema checks", () => {
     const send = read(
-      microsoft365.manifest.actions["users.sendMail.create"]?.contract.input
+      microsoft365.manifest.actions["users.sendMail"]?.contract.input
     );
     const message = {
       subject: "Launch",

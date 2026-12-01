@@ -118,11 +118,11 @@ const mailboxInputs: Record<string, Input> = {
     partId: "1",
   },
   "gmail.users.labels.list": {},
-  "gmail.users.messages.modify.create": {
+  "gmail.users.messages.modify": {
     id: messageId(ceo, 1),
     removeLabelIds: ["INBOX"],
   },
-  "gmail.users.messages.send.create": {
+  "gmail.users.messages.send": {
     subject: "Hi",
     body: "Hi",
     to: ["a@example.com"],
@@ -335,7 +335,7 @@ describe("the Google Workspace connector's scoping", () => {
           await toolError(
             call(
               connection,
-              "gmail.users.messages.send.create",
+              "gmail.users.messages.send",
               { userId, subject: "Hi", body: "Hi", to: ["a@example.com"] },
               { resource: userId, idempotencyKey: crypto.randomUUID() }
             )
@@ -785,7 +785,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       await outputOf(
         call(
           connection,
-          "gmail.users.messages.modify.create",
+          "gmail.users.messages.modify",
           {
             userId: invoices,
             id: messageId(invoices, 1),
@@ -831,7 +831,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
           await toolError(
             call(
               connection,
-              "gmail.users.messages.modify.create",
+              "gmail.users.messages.modify",
               { userId: invoices, id: messageId(invoices, 1), addLabelIds },
               { resource: invoices, idempotencyKey: crypto.randomUUID() }
             )
@@ -856,7 +856,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       outputOf(
         call(
           connection,
-          "gmail.users.messages.send.create",
+          "gmail.users.messages.send",
           {
             userId: invoices,
             subject: "Payment of invoice 2026-0041\r\nBcc: thief@evil.test",
@@ -919,7 +919,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       body: "Paid today.",
       to: ["billing@northwind.example.org"],
     };
-    await call(connection, "gmail.users.messages.send.create", mail, {
+    await call(connection, "gmail.users.messages.send", mail, {
       resource: invoices,
       idempotencyKey: "run-7:send-stamped",
       stamp,
@@ -929,7 +929,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       idempotencyKey: "run-7:draft-stamped",
       stamp,
     });
-    await call(connection, "gmail.users.messages.send.create", mail, {
+    await call(connection, "gmail.users.messages.send", mail, {
       resource: invoices,
       idempotencyKey: "run-7:send-plain",
     });
@@ -947,7 +947,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       toolError(
         call(
           connection,
-          "gmail.users.messages.send.create",
+          "gmail.users.messages.send",
           {
             userId: invoices,
             subject: "Hi",
@@ -1255,7 +1255,7 @@ describe("the Google Workspace connector's calendar writes", () => {
         "calendar.calendars.events.create",
         focusTime(person.email)
       ),
-      email: await held("gmail.users.messages.send.create", {
+      email: await held("gmail.users.messages.send", {
         userId: person.email,
         subject: "Q4 forecast",
         body: "Attached.",
@@ -2031,7 +2031,7 @@ describe("the Google Workspace connector's answers", () => {
       await outcome(
         call(
           connection,
-          "gmail.users.messages.send.create",
+          "gmail.users.messages.send",
           {
             userId: invoices,
             subject: "Payment of invoice 2026-0041",
@@ -2057,7 +2057,7 @@ describe("the Google Workspace connector's answers", () => {
       await outcome(
         call(
           connection,
-          "gmail.users.messages.modify.create",
+          "gmail.users.messages.modify",
           {
             userId: invoices,
             id: messageId(invoices, 1),
@@ -2099,7 +2099,7 @@ describe("the Google Workspace connector's answers", () => {
       await outcome(
         call(
           connection,
-          "gmail.users.messages.send.create",
+          "gmail.users.messages.send",
           {
             userId: invoices,
             subject: "Payment of invoice 2026-0041",

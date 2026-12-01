@@ -155,8 +155,8 @@ interface MailSend {
 
 /** Microsoft 365's send, as Graph's sendMail takes its message. */
 const graphSend: MailSend = {
-  contract: "microsoft-365.users.sendMail@1",
-  tool: "users.sendMail.create",
+  contract: "microsoft-365.users@1",
+  tool: "users.sendMail",
   args: (from, to, subject) => ({
     mailbox: from,
     message: {
@@ -169,8 +169,8 @@ const graphSend: MailSend = {
 
 /** Gmail's send, named as Google names it. */
 const gmailSend: MailSend = {
-  contract: "google-workspace.gmail.users.messages.send@1",
-  tool: "gmail.users.messages.send.create",
+  contract: "google-workspace.gmail.users.messages@1",
+  tool: "gmail.users.messages.send",
   args: (from, to, subject) => ({
     userId: from,
     to: [to],
@@ -358,7 +358,7 @@ const watchingWorkflow = async (
       connectionId: watched.id,
       ...(named === undefined ? {} : { resource: named }),
     },
-    actions: ["users.sendMail.create"],
+    actions: ["users.sendMail"],
     binding: `MAIL_${unique().toUpperCase()}`,
   });
   await admin.api.workflowResources.approveBinding(workflow, {
@@ -366,7 +366,7 @@ const watchingWorkflow = async (
     target: {
       kind: "connector",
       permissionId,
-      contract: "microsoft-365.users.sendMail@1",
+      contract: "microsoft-365.users@1",
     },
     reviewed: { version: 1 },
   });

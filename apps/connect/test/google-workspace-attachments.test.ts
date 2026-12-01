@@ -44,7 +44,7 @@ const send = async (
   connection: Connection,
   files: readonly Attached[],
   key: string,
-  action = "gmail.users.messages.send.create"
+  action = "gmail.users.messages.send"
 ) =>
   await call(connection, action, mail(files), {
     resource: invoices,
@@ -211,20 +211,20 @@ describe("a Gmail write that attaches files", () => {
     const other = await attach("b.txt", "text/plain", "beta");
     const outcomes = [
       await outcome(
-        call(connection, "gmail.users.messages.send.create", mail([file]), {
+        call(connection, "gmail.users.messages.send", mail([file]), {
           resource: invoices,
           idempotencyKey: "run-3:none",
         })
       ),
       await outcome(
-        call(connection, "gmail.users.messages.send.create", mail([file]), {
+        call(connection, "gmail.users.messages.send", mail([file]), {
           resource: invoices,
           idempotencyKey: "run-3:extra",
           attachments: bytesOf([file, other]),
         })
       ),
       await outcome(
-        call(connection, "gmail.users.messages.send.create", mail([file]), {
+        call(connection, "gmail.users.messages.send", mail([file]), {
           resource: invoices,
           idempotencyKey: "run-3:other",
           attachments: { [file.entry.sha256]: other.bytes },

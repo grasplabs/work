@@ -644,7 +644,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       await outputOf(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           { mailbox: own, message: messageId(own, 1), destinationId },
           { resource: own, idempotencyKey }
         )
@@ -692,7 +692,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       await toolError(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           { mailbox: own, message: messageId(own, 1), destinationId },
           { resource: own, idempotencyKey: crypto.randomUUID() }
         )
@@ -751,7 +751,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       toolError(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           {
             mailbox: own,
             message: messageId(own, 1),
@@ -770,7 +770,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       await outcome(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           { mailbox: own, message: messageId(own, 1), destinationId },
           { resource: own, idempotencyKey: crypto.randomUUID() }
         )
@@ -811,7 +811,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       await outcome(
         call(
           connection,
-          "users.messages.move.create",
+          "users.messages.move",
           {
             mailbox: own,
             message: messageId(own, 1),
@@ -1036,7 +1036,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       outputOf(
         call(
           connection,
-          "users.sendMail.create",
+          "users.sendMail",
           {
             mailbox: invoices,
             message: {
@@ -1088,7 +1088,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
     };
     const { mailbox, ...message } = mail;
     const sent = { mailbox, message };
-    await call(connection, "users.sendMail.create", sent, {
+    await call(connection, "users.sendMail", sent, {
       resource: invoices,
       idempotencyKey: "run-7:send-stamped",
       stamp,
@@ -1098,7 +1098,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       idempotencyKey: "run-7:draft-stamped",
       stamp,
     });
-    await call(connection, "users.sendMail.create", sent, {
+    await call(connection, "users.sendMail", sent, {
       resource: invoices,
       idempotencyKey: "run-7:send-plain",
     });
@@ -1189,7 +1189,7 @@ describe("the Microsoft 365 connector's reply drafts", () => {
     ]);
     // Its only write makes a draft: no call of it can send.
     expect(
-      manifest.actions["users.messages.createReply.create"]?.routes
+      manifest.actions["users.messages.createReply"]?.routes
         .filter(({ method }) => method !== "GET")
         .map(({ path }) => path)
     ).toStrictEqual(["/v1.0/users/{mailbox}/messages/{message}/createReply"]);

@@ -107,7 +107,7 @@ export const mailboxInputs: Record<string, Input> = {
     message: messageId(ceo, 1),
     attachment: pdfAttachmentId,
   },
-  "users.sendMail.create": {
+  "users.sendMail": {
     message: {
       subject: "Hi",
       body: { content: "Hi" },
@@ -119,13 +119,13 @@ export const mailboxInputs: Record<string, Input> = {
     body: { content: "Hi" },
     toRecipients: recipientsOf("a@example.com"),
   },
-  "users.messages.createReply.create": {
+  "users.messages.createReply": {
     message: messageId(ceo, 1),
     subject: "RE: Hi",
     comment: "Hi",
     toRecipients: recipientsOf("billing@northwind.example.org"),
   },
-  "users.messages.move.create": {
+  "users.messages.move": {
     message: messageId(ceo, 1),
     destinationId: "archive",
   },
@@ -258,7 +258,7 @@ export const draftReply = async (
   input: Input,
   idempotencyKey: string
 ) =>
-  await call(connection, "users.messages.createReply.create", input, {
+  await call(connection, "users.messages.createReply", input, {
     resource: invoices,
     idempotencyKey,
   });

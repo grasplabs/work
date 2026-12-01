@@ -167,7 +167,7 @@ const mailFrom = async (
     { run, stepKey: `step-${unique()}` },
     {
       connectionId,
-      action: "users.sendMail.create",
+      action: "users.sendMail",
       input: {
         mailbox,
         message: {
@@ -960,15 +960,15 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const before = await listenersOf(env);
     const refused = {
       otherConnection: await ask(other, ["users.messages.list"]),
-      otherAction: await ask(shared, ["users.sendMail.create"]),
-      more: await ask(shared, ["users.messages.list", "users.sendMail.create"]),
+      otherAction: await ask(shared, ["users.sendMail"]),
+      more: await ask(shared, ["users.messages.list", "users.sendMail"]),
     };
     const own = await ask(shared, ["users.messages.list"]);
     const after = await listenersOf(env);
     // A grant it can no longer use (another action than its event reads):
     // connect listens there no more.
     await env.DB.prepare(
-      "UPDATE permissions SET actions = '[\"users.sendMail.create\"]' WHERE subject_type = 'trigger' AND subject_id = ?"
+      "UPDATE permissions SET actions = '[\"users.sendMail\"]' WHERE subject_type = 'trigger' AND subject_id = ?"
     )
       .bind(trigger.id)
       .run();

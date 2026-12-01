@@ -127,7 +127,7 @@ export const outlookActions = [
   "users.messages.list",
   "users.messages.get",
   "users.messages.create",
-  "users.messages.createReply.create",
+  "users.messages.createReply",
 ];
 
 /** What her agent may do in her own OneDrive: read it. */
@@ -601,7 +601,7 @@ export const setUpStephenCompany = async (
     });
   }
   // On Microsoft 365, Reach others too: the tool rules class Graph's drafts
-  // (users.messages.create, users.messages.createReply.create) as reaching
+  // (users.messages.create, users.messages.createReply) as reaching
   // whom they address, and the cases have Lisa draft mail. Her agent is
   // granted no send, so it still sends nothing.
   const classes: readonly (

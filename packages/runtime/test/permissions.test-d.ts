@@ -38,8 +38,8 @@ const { action } = serverModule(
   defineApp({ name: "Mail", permissions: { connections: [mail] } })
 );
 const gmail = permission.connection("gmail", {
-  contract: "google-workspace.gmail.users.messages.send@1",
-  actions: ["create"],
+  contract: "google-workspace.gmail.users.messages@1",
+  actions: ["send"],
 });
 const labels = permission.connection("labels", {
   contract: "google-workspace.gmail.users.labels@1",
@@ -51,7 +51,7 @@ expectTypeOf<"google-workspace.drive.files@1">().toExtend<ConnectorContract>();
 expectTypeOf<"microsoft-365.users.messages@1">().toExtend<ConnectorContract>();
 expectTypeOf<"grasp.mail@1">().not.toExtend<ConnectorContract>();
 expectTypeOf<ConnectorAction<"microsoft-365.users.messages@1">>().toEqualTypeOf<
-  "create" | "get" | "list" | "update"
+  "create" | "createReply" | "get" | "list" | "move" | "update"
 >();
 
 declare const ctx: ActionCtx<typeof mail | typeof gmail | typeof labels>;
@@ -86,7 +86,7 @@ expectTypeOf(listed.next).toEqualTypeOf<string | null>();
 expectTypeOf(listed.items[0]?.subject).toEqualTypeOf<
   string | null | undefined
 >();
-const gmailSent = await ctx.connections.gmail.create({
+const gmailSent = await ctx.connections.gmail.send({
   userId: "me",
   subject: "Hello",
   body: "Hi.",

@@ -147,7 +147,7 @@ describe.runIf(smoke.success)("Google Workspace, live", () => {
         .parse(
           await run(
             id,
-            "gmail.users.messages.modify.create",
+            "gmail.users.messages.modify",
             { ...message, addLabelIds: ["STARRED"] },
             mailbox,
             `${key}:star`
@@ -156,7 +156,7 @@ describe.runIf(smoke.success)("Google Workspace, live", () => {
       expect(starred.labelIds).toContain("STARRED");
       await run(
         id,
-        "gmail.users.messages.modify.create",
+        "gmail.users.messages.modify",
         { ...message, removeLabelIds: ["STARRED"] },
         mailbox,
         `${key}:unstar`

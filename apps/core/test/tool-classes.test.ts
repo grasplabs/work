@@ -145,7 +145,7 @@ const chatCalling = async (
         const tried = async (action, input) => { try { const { pending } = await env.connections.call("MAIL", action, input); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox)} }),
-          send: await tried("users.sendMail.create", { mailbox: ${JSON.stringify(mailbox)}, message: { toRecipients: [{ emailAddress: { address: "ben@acme.test" } }], subject: ${JSON.stringify(subject)}, body: { content: "Attached." } } }),
+          send: await tried("users.sendMail", { mailbox: ${JSON.stringify(mailbox)}, message: { toRecipients: [{ emailAddress: { address: "ben@acme.test" } }], subject: ${JSON.stringify(subject)}, body: { content: "Attached." } } }),
         };
       };`
     ),
@@ -154,7 +154,7 @@ const chatCalling = async (
   await requestGranted(idp, admin, {
     subject: chat.agent,
     object: { type: "connection", connectionId },
-    actions: ["users.messages.list", "users.sendMail.create"],
+    actions: ["users.messages.list", "users.sendMail"],
     binding: "MAIL",
   });
   return {
@@ -243,14 +243,14 @@ const chatSending = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => { try { const { pending } = await env.connections.call("MAIL", "gmail.users.messages.send.create", ${JSON.stringify(mail)}); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
+      `export default async (self, env) => { try { const { pending } = await env.connections.call("MAIL", "gmail.users.messages.send", ${JSON.stringify(mail)}); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
     ),
     says("Done.")
   );
   await requestGranted(idp, admin, {
     subject: chat.agent,
     object: { type: "connection", connectionId },
-    actions: ["gmail.users.messages.send.create"],
+    actions: ["gmail.users.messages.send"],
     binding: "MAIL",
   });
   await askSettled(chat, "Send Ben the invoice.");
@@ -270,7 +270,7 @@ const onByDefault = new Set(
 // person's own, and nothing that reaches anyone else. A tool moving into
 // one of these classes, by what its manifest says it reaches, needs a
 // review here: for some, such as Google's
-// gmail.users.messages.send.create (a token that may change mail may send
+// gmail.users.messages.send (a token that may change mail may send
 // it too), the class is the only guard.
 describe("the native tools on by default", () => {
   it("are exactly the reviewed ones, each checked as a class on for everyone until an admin changes it", () => {
@@ -295,7 +295,7 @@ describe("the native tools on by default", () => {
         "google gmail.users.messages.attachments.get",
         "google gmail.users.messages.get",
         "google gmail.users.messages.list",
-        "google gmail.users.messages.modify.create",
+        "google gmail.users.messages.modify",
         "google upload.drive.files.create",
         "microsoft me.calendarView.list",
         "microsoft me.drive.root.content.upload",
@@ -313,7 +313,7 @@ describe("the native tools on by default", () => {
         "microsoft users.messages.attachments.get",
         "microsoft users.messages.get",
         "microsoft users.messages.list",
-        "microsoft users.messages.move.create",
+        "microsoft users.messages.move",
         "microsoft users.messages.update",
       ],
     });
@@ -345,9 +345,7 @@ describe("the classes a company turned on", setUpTime, () => {
     );
     const calls = await connectCalls(id);
     expect({
-      sends: calls.filter(
-        ({ detail }) => detail.action === "users.sendMail.create"
-      ),
+      sends: calls.filter(({ detail }) => detail.action === "users.sendMail"),
       sent: await sentWith(chat.subject),
     }).toStrictEqual({ sends: [], sent: [] });
   });
@@ -363,7 +361,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const calls = await connectCalls(id);
     expect(
       calls.filter(
-        ({ detail }) => detail.action === "gmail.users.messages.send.create"
+        ({ detail }) => detail.action === "gmail.users.messages.send"
       )
     ).toStrictEqual([]);
   });

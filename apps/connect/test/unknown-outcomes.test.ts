@@ -74,7 +74,7 @@ const writes = () =>
   );
 
 const send = async (connection: Connection, key: string, input: Input = sent) =>
-  await call(connection, "users.sendMail.create", input, {
+  await call(connection, "users.sendMail", input, {
     resource: invoices,
     idempotencyKey: key,
   });
@@ -195,7 +195,7 @@ describe("a call of unknown outcome", () => {
     const listed = await exports.default.listUnknownOutcomes(connection.person);
     const one = await exports.default.unknownOutcome({
       person: connection.person,
-      key: keyOf(connection, "users.sendMail.create", "run-1:send"),
+      key: keyOf(connection, "users.sendMail", "run-1:send"),
     });
     expect({
       lost,
@@ -210,7 +210,7 @@ describe("a call of unknown outcome", () => {
       lost: "connect.outcome_unknown",
       listed: [
         {
-          key: keyOf(connection, "users.sendMail.create", "run-1:send"),
+          key: keyOf(connection, "users.sendMail", "run-1:send"),
           resource: invoices,
           description: { title: "Send an email" },
           input: JSON.stringify(sent),
@@ -265,7 +265,7 @@ describe("a call of unknown outcome", () => {
         {
           onBehalfOf: connection.person.userId,
           connectionId: connection.id,
-          action: "users.sendMail.create",
+          action: "users.sendMail",
           title: "Send an email",
           resource: invoices,
         },
@@ -305,7 +305,7 @@ describe("a call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-2:send"));
-    const key = keyOf(connection, "users.sendMail.create", "run-2:send");
+    const key = keyOf(connection, "users.sendMail", "run-2:send");
     await resolve(connection.person, key, "happened");
     expect({
       repeats: [
@@ -347,7 +347,7 @@ describe("a call of unknown outcome", () => {
     await outcome(send(connection, "run-3:send"));
     await resolve(
       connection.person,
-      keyOf(connection, "users.sendMail.create", "run-3:send"),
+      keyOf(connection, "users.sendMail", "run-3:send"),
       "not_happened"
     );
     const other = await outcome(
@@ -389,7 +389,7 @@ describe("a call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-4:send"));
-    const key = keyOf(connection, "users.sendMail.create", "run-4:send");
+    const key = keyOf(connection, "users.sendMail", "run-4:send");
     const owner = agentFor(connection.person.userId);
     const stranger = someone();
     const refused = {
@@ -437,7 +437,7 @@ describe("a call of unknown outcome", () => {
           {
             connectionId: connection.id,
             resource: invoices,
-            action: "users.sendMail.create",
+            action: "users.sendMail",
             input: sent,
             idempotencyKey: "run-4:send",
           },
@@ -454,7 +454,7 @@ describe("a call of unknown outcome", () => {
         exports.default.heldOutcome({
           connectionId: connection.id,
           resource: invoices,
-          action: "users.sendMail.create",
+          action: "users.sendMail",
           idempotencyKey: "run-4:send",
           capability: await resolutionCapability(key, "not_happened", owner),
         })
@@ -618,7 +618,7 @@ describe("a native connector's call of unknown outcome", () => {
     // Any later claim sweeps it, as it sweeps expired answers.
     await outcome(send(connection, "chat-2:send"));
     const after = await exports.default.listUnknownOutcomes(connection.person);
-    const key = keyOf(connection, "users.sendMail.create", "chat-1:send");
+    const key = keyOf(connection, "users.sendMail", "chat-1:send");
     expect({
       before: before.map(({ input }) => input),
       after: after.map(({ input }) => input),
@@ -648,7 +648,7 @@ describe("a native connector's call of unknown outcome", () => {
         {
           connectionId: connection.id,
           resource: invoices,
-          action: "users.sendMail.create",
+          action: "users.sendMail",
           input: sent,
           idempotencyKey: "run-10:send",
         },
@@ -658,7 +658,7 @@ describe("a native connector's call of unknown outcome", () => {
     const [listed] = await exports.default.listUnknownOutcomes(
       connection.person
     );
-    const key = keyOf(connection, "users.sendMail.create", "run-10:send");
+    const key = keyOf(connection, "users.sendMail", "run-10:send");
     const appKey = { ...key, subject: app.subject };
     const resolveAs = async (authority: Authority, signed: Signed) =>
       await outcome(
@@ -695,12 +695,12 @@ describe("a native connector's call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-11:send"));
-    const key = keyOf(connection, "users.sendMail.create", "run-11:send");
+    const key = keyOf(connection, "users.sendMail", "run-11:send");
     const owner = agentFor(connection.person.userId);
     const never = await outcome(
       resolve(
         connection.person,
-        keyOf(connection, "users.sendMail.create", "run-11:never"),
+        keyOf(connection, "users.sendMail", "run-11:never"),
         "happened"
       )
     );
@@ -770,7 +770,7 @@ describe("two resolutions that it didn't happen, at once", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-12:send"));
-    const key = keyOf(connection, "users.sendMail.create", "run-12:send");
+    const key = keyOf(connection, "users.sendMail", "run-12:send");
     // Both read, and signed for, the claim the person was shown.
     const shown = await claimOf(key);
     const capabilities = await Promise.all([

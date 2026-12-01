@@ -59,7 +59,7 @@ const withPattern = (schema: unknown, pattern: string): unknown =>
 describe("a native operation's schemas", () => {
   it("are confirmed only when exactly a native action's, under its own tool", async () => {
     const { contract } = declaredOf("users.messages.attachments.get");
-    const send = declaredOf("users.sendMail.create");
+    const send = declaredOf("users.sendMail");
     expect({
       exact: await confirm(
         "users.messages.attachments.get",
@@ -72,7 +72,7 @@ describe("a native operation's schemas", () => {
         reordered(contract.output)
       ),
       write: await confirm(
-        "users.sendMail.create",
+        "users.sendMail",
         send.contract.input,
         send.contract.output
       ),
@@ -98,7 +98,7 @@ describe("a native operation's schemas", () => {
         )
       ),
       otherTool: await outcome(
-        confirm("users.sendMail.create", contract.input, contract.output)
+        confirm("users.sendMail", contract.input, contract.output)
       ),
       composio: await outcome(
         confirm("HUBSPOT_LIST_CONTACTS", { type: "object" }, { type: "object" })
@@ -128,7 +128,7 @@ describe("a native operation's schemas", () => {
       },
       // A write that attaches files says so (GRA-887).
       write: {
-        contract: "microsoft-365.users.sendMail@1",
+        contract: "microsoft-365.users@1",
         readOnly: false,
         takesFiles: true,
       },

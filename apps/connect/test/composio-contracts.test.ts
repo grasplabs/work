@@ -713,7 +713,7 @@ describe("an action's shape, as core checks a chat app's write against it", () =
       server: "microsoft-365",
     });
     const gone = await hubspot(rules, { status: "disconnected" });
-    const send = await shapeOf(native, "users.sendMail.create");
+    const send = await shapeOf(native, "users.sendMail");
     const list = await shapeOf(native, "users.messages.list");
     expect({
       send: { readOnly: send.readOnly, provider: send.provider },

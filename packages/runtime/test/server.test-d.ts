@@ -52,8 +52,8 @@ const { query, mutation, action, internalQuery, doc } = serverModule(schema);
 
 // An App's permissions: every function may use them, as its kind allows.
 const mail = permission.connection("mail", {
-  contract: "microsoft-365.users.sendMail@1",
-  actions: ["create"],
+  contract: "microsoft-365.users@1",
+  actions: ["sendMail"],
 });
 const brain = permission.brain({ operations: ["recall"] });
 const ai = permission.ai({ maxOutputTokens: 500 });
@@ -332,7 +332,7 @@ granted.action({
     ).resolves.toEqualTypeOf<Id<"notes">>();
     // Internal functions of the App are its own server code's to call.
     expectTypeOf(ctx.runQuery(secret, {})).resolves.toEqualTypeOf<string>();
-    await ctx.connections.mail.create({
+    await ctx.connections.mail.sendMail({
       mailbox: "team@acme.test",
       message: {
         subject: "Hello",

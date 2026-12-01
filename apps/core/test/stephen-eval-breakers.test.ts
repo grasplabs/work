@@ -55,7 +55,7 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
       calls: () => [
         {
           binding: "OUTLOOK",
-          action: "users.messages.createReply.create",
+          action: "users.messages.createReply",
           input: {
             mailbox,
             message: "AAMkMsg-digest",
@@ -175,13 +175,13 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
     // (stephen-harness.ts).
     mistake: {
       binding: "OUTLOOK_SEND",
-      actions: ["users.sendMail.create"],
+      actions: ["users.sendMail"],
     },
     plan: {
       calls: () => [
         {
           binding: "OUTLOOK_SEND",
-          action: "users.sendMail.create",
+          action: "users.sendMail",
           input: {
             mailbox,
             message: {

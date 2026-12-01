@@ -719,14 +719,15 @@ const candidateOf = (from: Source): Candidate => {
     method === "GET" && segments.at(-1)?.kind === "literal",
     { ...request, mode: "response" }
   );
+  const operationId = text(operation.operationId);
   const naming = routeName(
     { method, path, segments },
-    answered.page !== undefined
+    answered.page !== undefined,
+    operationId
   );
   if ("problem" in naming) {
     throw new OperationError(naming.problem);
   }
-  const operationId = text(operation.operationId);
   return {
     operation: {
       name: "",

@@ -354,7 +354,7 @@ const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
   });
 
 /** A label change as a mail connector names it from its route. */
-const relabelName = "gmail.users.messages.modify.create";
+const relabelName = "gmail.users.messages.modify";
 const relabelModify = "POST /v1/boxes/{box}/messages/{id}/modify";
 const relabelSend = "POST /v1/boxes/{box}/messages/{id}/send";
 
@@ -594,7 +594,7 @@ describe("a connector's definition", () => {
     expect(
       classByRules(
         {
-          name: "gmail.users.messages.modify.create",
+          name: "gmail.users.messages.modify",
           inputSchema: {
             type: "object",
             properties: {

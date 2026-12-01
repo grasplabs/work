@@ -603,7 +603,7 @@ describe("Google Workspace", () => {
     // Google with a grant that lacks gmail.modify: its class is off.
     expect(
       toolClassOf(
-        manifest.actions["gmail.users.messages.modify.create"] ?? {
+        manifest.actions["gmail.users.messages.modify"] ?? {
           readOnly: true,
           reach: "others",
         }

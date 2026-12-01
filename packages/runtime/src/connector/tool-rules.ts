@@ -1128,8 +1128,7 @@ const writesConversation = (
  * to `paths`: a server's tool has none. A declared mail tool's mailbox
  * is no one a change acts on (`withoutMailbox`), and one that mails no one
  * writes no conversation: it sorts its mailbox's mail
- * (`gmail.users.messages.modify.create`, as a POST is named), whatever its
- * name's words.
+ * (`gmail.users.messages.modify`), whatever its name's words.
  */
 const findingsOf = (
   name: string,

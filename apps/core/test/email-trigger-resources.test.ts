@@ -231,7 +231,7 @@ const stampOf = async (
     { run, stepKey: `step-${unique()}` },
     {
       connectionId,
-      action: "users.sendMail.create",
+      action: "users.sendMail",
       input: {
         mailbox,
         message: {

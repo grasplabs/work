@@ -53,7 +53,7 @@ const addressesOf = (values: readonly (Address | undefined)[]): Set<string> =>
 
 /** A mailbox's reply drafts, by name, named from their route. */
 export const mailReplyTools = {
-  "users.messages.createReply.create": tool({
+  "users.messages.createReply": tool({
     description:
       "Creates a draft reply to one message of a mailbox, in its conversation, for a person to review and send from Outlook; it never sends. toRecipients is the message's sender (or its reply-to address); with replyAll, toRecipients and ccRecipients may also hold the message's other recipients. The comment goes above the quoted message.",
     readOnly: false,
