@@ -95,7 +95,6 @@ import { chatRefOf } from "./chat-ref.ts";
 import type { ChatSession } from "./chat-session.ts";
 import type { ChatTranscript } from "./chat-transcript.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
-import { callObject, workspace } from "./durable-objects.ts";
 import {
   carryOutDecided,
   declinedBy,
@@ -109,6 +108,7 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AgentModel } from "./models.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
 import { sessionHost } from "./sandboxed.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
@@ -193,6 +193,17 @@ export interface ChatHost {
    * before it waits is kept.
    */
   parked: (step: string) => void;
+  /**
+   * A settled turn's capture for the Brain, with when the transcript kept
+   * its answer: delivered at least once, so a retried call or a retire
+   * that failed delivers it again. Throws to be delivered again.
+   */
+  captured: (
+    capture: TurnCapture & {
+      /** When the chat's own object kept the answer, in ms. */
+      answeredAt: number;
+    }
+  ) => Promise<void>;
   /**
    * How the turn's waiting step stands changed (`ChatHarness.heldStep`):
    * the chat's followers read it again (`ChatUpdate.held`).
@@ -1463,9 +1474,13 @@ export class ChatHarness {
    * refused (`agent.busy`) while one is unsettled, here or as a restart
    * left it, before anything is touched; one for the same turn, as its
    * Workspace makes when a call breaks, answers as the first does.
+   * `taken` is called once pi has its question (`#take`).
    */
-  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
-    const end = this.#follow(request);
+  async run(
+    request: TurnRequest,
+    taken?: () => void
+  ): Promise<TurnEnd | TurnWaiting> {
+    const end = this.#follow(request, taken);
     // Or until its code step waits on its person, which may be days: the
     // caller has that at once, and the turn goes on here once they decide
     // (`#follow`), holding no call meanwhile.
@@ -1506,7 +1521,7 @@ export class ChatHarness {
    * the caller: it goes on, and settles, with nobody waiting on it, and a
    * restart takes it up again (`resume`).
    */
-  async #follow(request: TurnRequest): Promise<TurnEnd> {
+  async #follow(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -1522,7 +1537,7 @@ export class ChatHarness {
     this.#opening = { turnId: request.turnId, opened };
     const end = (async () => {
       try {
-        return await this.#take(request);
+        return await this.#take(request, taken);
       } finally {
         this.#taking = undefined;
         // However it ended: a question queued meanwhile is asked on its own.
@@ -1599,9 +1614,11 @@ export class ChatHarness {
    * Takes `request`'s turn: its question once (a retry with the same turn
    * finds it and only waits), then waits until its runs end (`#ended`),
    * settles it (`#settle`), and keeps everything in the chat's transcript.
+   * `taken` is called once its question is in pi, kept.
    */
-  async #take(request: TurnRequest): Promise<TurnEnd> {
+  async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const submission = await this.#question(request);
+    taken?.();
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
     // queued into it: one sent meanwhile is asked on its own.
@@ -2708,11 +2725,6 @@ export class ChatHarness {
     return page.items[0];
   }
 
-  /** The chat's Workspace. */
-  #workspace(scope: TurnRequest["scope"]) {
-    return workspace(this.#env, scope.workspaceId);
-  }
-
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */
   async #guard(scope: TurnRequest["scope"]) {
     return await this.#host.own.turnGuard(scope.personId);
@@ -2756,7 +2768,11 @@ export class ChatHarness {
     let logged: Promise<void> = Promise.resolve();
     return {
       env,
-      apis: apisFor(request.shared, request.context.builds === true),
+      apis: apisFor(
+        request.shared,
+        request.context.builds === true,
+        isChannelWorkspace(scope.workspaceId)
+      ),
       scope,
       runs: {
         open: async (opening) =>
@@ -3137,7 +3153,7 @@ export class ChatHarness {
     if (before === undefined || request === undefined) {
       return;
     }
-    const { scope, turnId } = request;
+    const { turnId } = request;
     // What holds of the turn is decided before the copy: a turn settled
     // already, or one nothing waits on whose runs are over, has every
     // entry committed, so the copy below holds its answer before the
@@ -3187,7 +3203,7 @@ export class ChatHarness {
     }
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
-      await this.#deliver(scope, key);
+      await this.#deliver(key);
     }
     // After the copy, so what it said before it waits is kept first.
     this.#showParked();
@@ -3280,7 +3296,7 @@ export class ChatHarness {
    * it again. The Workspace notes it once whatever: one event, by an ID
    * the turn's source gives it (`Workspace.captureTurn`).
    */
-  async #deliver(scope: TurnRequest["scope"], key: string): Promise<void> {
+  async #deliver(key: string): Promise<void> {
     const owed = await this.#harness.snapshot(CaptureDoc, key, context);
     if (owed === undefined) {
       return;
@@ -3290,11 +3306,9 @@ export class ChatHarness {
         ? undefined
         : this.#host.transcript.answeredAt(owed.answerId);
     if (answeredAt !== undefined) {
-      await callObject(async () => {
-        await this.#workspace(scope).captureTurn(scope.chatId, {
-          ...owed,
-          answeredAt: answeredAt.getTime(),
-        });
+      await this.#host.captured({
+        ...owed,
+        answeredAt: answeredAt.getTime(),
       });
     }
     await this.#conversation.commit(async (tx) => {

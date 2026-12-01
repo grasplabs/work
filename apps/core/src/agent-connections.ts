@@ -59,7 +59,7 @@ import type { AskableConnection, AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
 import { connectionOwnersOf, memberOf } from "./connections.ts";
-import { chatSession } from "./durable-objects.ts";
+import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -661,7 +661,7 @@ const checkedForChatApp = async (
   if (shape.readOnly) {
     return shape;
   }
-  const refusal = await chatSession(env, scope).heldWriteRefusal(
+  const refusal = await channelConversation(env, scope).heldWriteRefusal(
     scope.personId,
     input,
     shape.inputs,
@@ -675,8 +675,8 @@ const checkedForChatApp = async (
 
 /**
  * Keeps what a read of a chat platform's chat returned with the chat, that
- * its later writes are traced to, and what it read for the turn's check
- * line. A run that ended since the call began keeps nothing, and the call
+ * its later writes are traced to, and whether it read mail, which a card
+ * of the writes its turn holds warns of. A run that ended since the call began keeps nothing, and the call
  * is refused.
  */
 const keptForChatApp = async (
@@ -685,11 +685,11 @@ const keptForChatApp = async (
   shape: ActionShape,
   output: unknown
 ): Promise<void> => {
-  const kept = await chatSession(env, scope).keepRead(
+  const kept = await channelConversation(env, scope).keepRead(
     scope.personId,
     scope.runId,
     textsOf(output),
-    { read: shape.mail === true ? "mail" : "record", where: shape.provider }
+    shape.mail === true
   );
   if (kept !== "open") {
     throw runRefusal(kept);
@@ -1383,7 +1383,7 @@ export class ConnectionsApi extends RunApi {
       const { id } = result.pending;
       let kept: "open" | "ended" | "revoked" | undefined;
       try {
-        kept = await chatSession(this.env, scope).keepHeld(
+        kept = await conversation(this.env, scope).keepHeld(
           scope.personId,
           scope.runId,
           id

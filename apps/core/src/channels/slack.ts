@@ -31,7 +31,7 @@ import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 
-import { throughConnect } from "./through-connect.ts";
+import { connectSend, throughConnect } from "./through-connect.ts";
 
 /** How far a request's timestamp may be from core's clock. */
 const toleranceSeconds = 5 * 60;
@@ -122,12 +122,6 @@ const slackLogger: Logger = {
   },
 };
 
-/** Sends one of the adapter's requests through connect, as the client's bot. */
-const viaConnect =
-  (env: Env) =>
-  async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-    await env.CONNECT.channelFetch("slack", new Request(input, init));
-
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -138,7 +132,7 @@ const viaConnect =
  * the adapter stream, which Slack's streaming methods would need.
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
-  const send = viaConnect(env);
+  const send = connectSend(env, "slack");
   return new SlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),

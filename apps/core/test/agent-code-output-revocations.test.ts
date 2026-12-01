@@ -1,15 +1,11 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
-  model,
   says,
 } from "./agent-chat.ts";
 import {
@@ -22,6 +18,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { teamsConversationOf, conversationTurn } from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -154,8 +151,7 @@ describe("chat agent code output", () => {
   it("names the chat platform a chat came through in the record of a run it withheld unchecked", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const agentId = chatAgentId;
-    const stub = workspace(env, personalWorkspaceId(userId));
-    const chat = await stub.createChat("Questions", userId, undefined, "teams");
+    const teams = await teamsConversationOf(userId);
     await fakeProvider(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
@@ -164,13 +160,18 @@ describe("chat agent code output", () => {
     );
 
     await withRevocationReads(
-      chatObjectOf(stub, chat.id),
+      teams.object,
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
       },
       async () => {
-        await stub.ask(chat.id, { text: "Log it.", model });
+        await conversationTurn(
+          userId,
+          "Log it.",
+          { kind: "direct" },
+          teams.conversation
+        );
       }
     );
 
@@ -180,7 +181,7 @@ describe("chat agent code output", () => {
         const withheld = events.filter(
           ({ action, detail }) =>
             action === "agent.call" &&
-            detail.chat === chat.id &&
+            detail.chat === teams.chatId &&
             detail.reason === "agent.turn_unchecked"
         );
         expect(withheld.length).toBeGreaterThan(0);

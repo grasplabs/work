@@ -386,6 +386,7 @@ const MemoryOrigin = ({ memory }: { memory: BrainMemoryShown }) => {
   const label = {
     upload: <Trans>From an upload, version {version}</Trans>,
     chat: <Trans>From a chat, version {version}</Trans>,
+    channel: <Trans>From a chat app, version {version}</Trans>,
     run: <Trans>From a workflow run, version {version}</Trans>,
     capture: <Trans>Fetched from a connection, version {version}</Trans>,
     interview: <Trans>From your interview, version {version}</Trans>,

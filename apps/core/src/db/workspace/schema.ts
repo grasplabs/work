@@ -3,7 +3,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
  * Workspace Durable Object SQLite: chats, agent state, and its person's
  * email preferences. Migrates itself on first wake-up after a release.
  */
-import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { sql } from "drizzle-orm";
@@ -42,21 +41,6 @@ export const chats = sqliteTable(
      * only one who reaches it.
      */
     personId: text("person_id").notNull(),
-    /**
-     * Which channel the chat came through: Grasp's own app (`web`), or a
-     * chat platform by its Chat SDK adapter's name (`teams`), which its
-     * agent's audit events then name (`via`). Chats made before it was
-     * kept are `web`: there was no other.
-     */
-    via: text().$type<ChatChannel>().notNull().default("web"),
-    /**
-     * For a chat others share on a chat platform (a group chat, or a
-     * channel's thread), the Chat SDK's thread id: the person's one chat
-     * for it. Null for the person's own chats, a private one on a chat
-     * platform included. Its agent reads only what everyone in it may
-     * (`chat_audiences` in core's database).
-     */
-    thread: text(),
     /**
      * What "Make something" started the chat to make (`ChatMake`): an App
      * or a workflow; null for any other chat. Kept for good, so a reload
@@ -243,8 +227,6 @@ export const chatDeletes = sqliteTable("chat_deletes", {
   person: text({ mode: "json" }).$type<ConnectionPerson>().notNull(),
   /** Who deleted it, as the record names them (`AuditActor`). */
   actor: text({ mode: "json" }).$type<AuditActor>().notNull(),
-  /** Whether it is recorded as `chat.deleted`, or by its action once. */
-  audited: integer({ mode: "boolean" }).notNull(),
   /** The writes connect rejected for it so far, for the record. */
   declined: integer().notNull().default(0),
   /** Tries that failed so far, for the next one's pause. */

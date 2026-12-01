@@ -7,6 +7,7 @@ import type {
   AuditActor,
   AuditDetailValue,
   AuditEntry,
+  AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
@@ -19,6 +20,7 @@ import type {
   ChatToolEvent,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
@@ -42,11 +44,12 @@ import type {
   CodeRunAdmission,
   CodeRunCall,
 } from "./agent-scope.ts";
-import type { CodeRunEnd, TurnContext } from "./agent.ts";
+import type { CodeRunEnd } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
-import { heldWriteRefusal, turnCheckOf } from "./channels/stephen-rules.ts";
-import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
+import { eraseChat } from "./brain-next-origins.ts";
+import { heldWriteRefusal } from "./channels/stephen-rules.ts";
+import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import {
@@ -62,6 +65,7 @@ import type {
   MemoryUsed,
   RunOutput,
 } from "./chat-code-runs.ts";
+import { revokeChatPermissions } from "./chat-connections.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -80,13 +84,11 @@ import type {
   HeldAppCallRow,
   HeldOutcome,
 } from "./chat-held-calls.ts";
-import type { ChannelReply } from "./chat-replies.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript } from "./chat-transcript.ts";
 import type { ChatFacts } from "./chat-transcript.ts";
 import {
   answersAlone,
-  askerOf,
   liveTurnOf,
   mayTakeTurn,
   questionSchema,
@@ -98,7 +100,7 @@ import {
 import type {
   LiveTurn,
   Question,
-  TurnAsker,
+  QueuedAs,
   TurnChat,
   TurnListed,
 } from "./chat-turn.ts";
@@ -110,6 +112,7 @@ import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { workspace } from "./durable-objects.ts";
+import { dropHeldStarts } from "./held-starts.ts";
 import {
   erasedSources,
   readableSources,
@@ -119,6 +122,7 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -260,74 +264,82 @@ let harnessClass: typeof ChatHarness | undefined;
 /**
  * How a chat's turn ended (`ChatSession.run`), with what its runs gathered
  * for it, for its asker (chat-code-runs.ts `gathered`): the calls its code
- * made, what it read for its check line, and what its answers rest on now.
+ * made, and what its answers rest on now.
  */
 export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
   calls: ToolCall[];
-  reads: TurnCheck[];
-  provenance: ChatProvenance;
 };
 
-/** A turn of the chat's asker as it ended, and the mark its chat app's text gave the model. */
+/** A turn of the chat's asker as it ended. */
 export interface TurnOver {
   end: SessionTurnEnd;
-  channel: TurnContext["channel"];
 }
+
+/** What the conversation said after a message of its transcript (`said`), up to message `through`. */
+export type Said = ReturnType<ChatTranscript["answersAfter"]>;
 
 /**
  * What a conversation's object adds around its agent (chat-session.ts):
  * how it is shown and reached. The conversation calls each where the
  * object's own code ran before it was taken out of the object, and in the
- * same order; none may throw unless said.
+ * same order; none may throw unless said. An object leaves out what it has
+ * nothing to do for.
  */
 export interface ConversationSurface {
   /** What its followers are shown changed: they are sent it. */
   changed: () => void;
   /** Its person's list is told where it stands now, after what was told before. */
-  tellList: () => Promise<void>;
+  tellList?: () => Promise<void>;
   /** The transcript kept more, committed (`ChatHost.kept`). */
-  kept: () => void;
+  kept?: () => void;
   /** pi's turn shown as `now`, settled or not, after the conversation kept it (`ChatHost.show`). */
-  settled: () => void;
+  settled?: () => void;
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
-  parked: (step: string) => void;
+  parked?: (step: string) => void;
+  /**
+   * What the conversation is, as the record that holds it says now
+   * (`factsOrNone`): its person, where it came through and its thread;
+   * `undefined` once it holds it no more. May throw: the caller is
+   * refused with why.
+   */
+  factsOf: (
+    ref: ChatRef
+  ) => Promise<Omit<ChatFacts, "privateRead"> | undefined>;
+  /**
+   * A settled turn's capture for the Brain (chat-harness.ts), at least
+   * once: noted once by its source, whoever delivers it again. Throws to
+   * be delivered again.
+   */
+  captured: ChatHost["captured"];
+  /**
+   * The object gave the turn up, as pi couldn't open for a while
+   * (`#giveUp`): whoever showed it running is told it doesn't. Throws to
+   * be told again.
+   */
+  turnLost: () => Promise<void>;
   /** The turn's messages the transcript just kept (`ChatHost.said`). */
-  said: (messages: readonly Message[]) => void;
+  said?: (messages: readonly Message[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
-  carried: (messageId: number, fileIds: readonly string[]) => void;
+  carried?: (messageId: number, fileIds: readonly string[]) => void;
   /** One of the conversation's pictures whole (`ChatHost.picture`). */
-  picture: ChatHost["picture"];
+  picture?: ChatHost["picture"];
   /**
    * Admits a question of `personId`'s before anything of it is kept: the
    * files it carries, or why not (throws).
    */
-  admitQuestion: (
+  admitQuestion?: (
     personId: string,
     fileIds: readonly string[]
   ) => Promise<{ id: string; type: string }[]>;
   /** A call of the conversation's code its followers are sent next. */
-  toolShown: (event: ChatToolEvent) => void;
+  toolShown?: (event: ChatToolEvent) => void;
   /** Messages `ids` read otherwise now: followers sent them again. */
-  resend: (ids: readonly number[]) => void;
-  /** What a connection read of a code run read, for its turn's check line. */
-  read: (check: TurnCheck) => void;
-  /** The turn claimed the conversation, before its list hears it runs. */
-  turnClaimed: () => void;
+  resend?: (ids: readonly number[]) => void;
   /** The turn is under way, its asker told, as it starts. */
-  turnStarted: (
+  turnStarted?: (
     text: string,
     listed: TurnListed,
-    scope: Omit<AgentScope, "runId">,
-    via: ChatChannel
-  ) => void;
-  /**
-   * Where a chat app's turn whose code step waits posts what it says from
-   * then on (chat-session.ts `#keepReply`).
-   */
-  keepReply: (
-    turnId: string,
-    reply: ChannelReply,
-    waited: { step?: string; check?: TurnCheck | null }
+    scope: Omit<AgentScope, "runId">
   ) => void;
   /** When the object must wake for the surface's own chores, if ever. */
   choresAt: () => number | undefined;
@@ -462,38 +474,37 @@ export class AgentConversation {
         }
         // The list first: its call is under way before the page is sent
         // what it marks read (`Workspace.markChatRead`).
-        this.#surface.kept();
+        this.#surface.kept?.();
       },
       carried: (messageId, fileIds) => {
-        this.#surface.carried(messageId, fileIds);
+        this.#surface.carried?.(messageId, fileIds);
       },
       picture: async (fileId, maxBytes) =>
-        await this.#surface.picture(fileId, maxBytes),
+        await this.#surface.picture?.(fileId, maxBytes),
       show: (now) => {
         Object.assign(this.shown, now);
         this.#surface.changed();
-        if (now.partial !== undefined && now.partial !== null) {
-          this.live?.onText?.(now.partial.text);
-        }
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
           this.#ctx.storage.kv.put(runningKey, now.running);
-          void this.#surface.tellList();
+          void this.#surface.tellList?.();
         }
-        // Settled: what a chat app's turn ended in is posted where its reply
-        // is kept.
+        // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
-          this.#surface.settled();
+          this.#surface.settled?.();
         }
       },
       parked: (step) => {
-        this.#surface.parked(step);
+        this.#surface.parked?.(step);
       },
       heldChanged: () => {
         this.#bump("held");
       },
       said: (said) => {
-        this.#surface.said(said);
+        this.#surface.said?.(said);
+      },
+      captured: async (capture) => {
+        await this.#surface.captured(capture);
       },
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
@@ -540,6 +551,25 @@ export class AgentConversation {
   }
 
   /**
+   * The files question of `personId`'s carries, as its surface admits them
+   * (`admitQuestion`): none in a conversation whose surface takes none,
+   * which refuses any. Either way refused once the chat holds its most.
+   */
+  async #admitted(
+    personId: string,
+    fileIds: readonly string[]
+  ): Promise<{ id: string; type: string }[]> {
+    if (this.#surface.admitQuestion !== undefined) {
+      return await this.#surface.admitQuestion(personId, fileIds);
+    }
+    this.requireRoom();
+    if (fileIds.length > 0) {
+      throw agentErrors.create("agent.file_not_found");
+    }
+    return [];
+  }
+
+  /**
    * Refuses what would grow the chat's storage once it holds its most
    * (`chatStoredBytesMax`): the chat stays as it is, readable, and its
    * person is told to start a new one.
@@ -571,6 +601,24 @@ export class AgentConversation {
     ) {
       throw agentErrors.create("agent.chat_not_found");
     }
+  }
+
+  /**
+   * What `personId` asked in the turn that ended with answer `answerId`,
+   * for their own Brain (`ChatTranscript.questionBefore`): skipped as
+   * `deleted` for anyone else's, and for a conversation gone.
+   */
+  async turnForBrain(
+    personId: string,
+    answerId: number
+  ): Promise<
+    | { kind: "question"; question: string }
+    | { kind: "skipped"; reason: "deleted" | "no_text" }
+  > {
+    const facts = await this.factsOrNone();
+    return facts?.personId === personId
+      ? this.transcript.questionBefore(answerId)
+      : { kind: "skipped", reason: "deleted" };
   }
 
   // Writes to an App held in the chat for its person (held-app-calls.ts,
@@ -1092,7 +1140,7 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const event = this.runs.recordToolCall(runId, call);
     if (event !== undefined) {
-      this.#surface.toolShown(event);
+      this.#surface.toolShown?.(event);
     }
   }
 
@@ -1172,8 +1220,15 @@ export class AgentConversation {
     if (used.length === 0) {
       return;
     }
+    const personId = this.transcript.facts?.personId;
+    if (personId === undefined) {
+      return;
+    }
     try {
-      await workspace(this.#env, this.ref().workspaceId).noteMemoryUses(used);
+      // Their own Workspace, wherever the conversation is.
+      await workspace(this.#env, personalWorkspaceId(personId)).noteMemoryUses(
+        used
+      );
     } catch (error) {
       log.warn("chat.memory_uses_untold", {
         chatSession: this.#ctx.id.name,
@@ -1185,9 +1240,11 @@ export class AgentConversation {
   /**
    * Keeps what a connection read of a code run of a chat platform's chat
    * returned (`values`), that the chat's later writes are traced to, and
-   * what it read for its turn's check line (`check`). Why not, and nothing
-   * kept, once the run has ended or a revocation closed it, and while
-   * what an erasure found took is not yet kept from the model (`revoked`):
+   * whether it read `mail`, which the card of a write the turn holds after
+   * warns of (`ChatCodeRuns.heldNow`). Why
+   * not, and nothing kept, once the run has ended or a revocation closed
+   * it, and while what an erasure found took is not yet kept from the
+   * model (`revoked`):
    * a read that may echo it, as a run still under way may, is never kept
    * after the trace was dropped for it (`#dropErasedCopies`).
    */
@@ -1195,7 +1252,7 @@ export class AgentConversation {
     personId: string,
     runId: string,
     values: readonly string[],
-    check: TurnCheck
+    mail: boolean
   ): Promise<CodeRunAdmission["call"]> {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
@@ -1205,8 +1262,7 @@ export class AgentConversation {
     if (this.#erasedUnwithheld()) {
       return "revoked";
     }
-    this.runs.keepRead(runId, values, check);
-    this.#surface.read(check);
+    this.runs.keepRead(runId, values, mail);
     return call;
   }
 
@@ -1490,7 +1546,7 @@ export class AgentConversation {
     // Results its followers were shown withheld, readable again: sent again.
     const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
     if (freed.length > 0) {
-      this.#surface.resend(this.transcript.resultsOf(freed));
+      this.#surface.resend?.(this.transcript.resultsOf(freed));
       this.#surface.changed();
     }
     return unchecked;
@@ -1544,7 +1600,7 @@ export class AgentConversation {
       // are sent each result replaced, which a page keeps in place of the
       // one it had (follow-chat.ts `applyUpdate`).
       if (replaced.length > 0) {
-        this.#surface.resend(replaced);
+        this.#surface.resend?.(replaced);
         this.#bump("provenanceVersion");
       }
     }
@@ -1728,10 +1784,7 @@ export class AgentConversation {
    * from then on.
    */
   async #stillHeld(): Promise<void> {
-    const ref = this.ref();
-    if (
-      (await workspace(this.#env, ref.workspaceId).chatFacts(ref)) === undefined
-    ) {
+    if ((await this.#surface.factsOf(this.ref())) === undefined) {
       this.markDeleting();
       throw agentErrors.create("agent.chat_not_found");
     }
@@ -1751,8 +1804,7 @@ export class AgentConversation {
     }
     const { transcript } = this;
     if (transcript.facts === undefined) {
-      const ref = this.ref();
-      const held = await workspace(this.#env, ref.workspaceId).chatFacts(ref);
+      const held = await this.#surface.factsOf(this.ref());
       if (held === undefined || this.erased()) {
         return undefined;
       }
@@ -1777,6 +1829,24 @@ export class AgentConversation {
       target: { type: "chat", id: chatId },
       detail: { workspace: workspaceId, ...detail },
     });
+  }
+
+  /**
+   * Stores `event` in the conversation's outbox once by its ID, however
+   * often it is kept (an event whose ID its source gives it), and delivers
+   * it.
+   */
+  keepEvent(event: AuditEvent): void {
+    this.#db
+      .insert(auditOutbox)
+      .values({
+        id: event.id,
+        event: JSON.stringify(event),
+        createdAt: new Date(),
+      })
+      .onConflictDoNothing({ target: auditOutbox.id })
+      .run();
+    this.deliverAudit();
   }
 
   /** Stores `entry`'s event in the chat's outbox, in the caller's transaction. */
@@ -2187,9 +2257,10 @@ export class AgentConversation {
    * storage fail pi under it, the turn goes on in pi opened again, found
    * by its ID: its caller waits on, rather than see it fail, for as many
    * failures as an open may fail (`opensMost`). Past that, or when pi
-   * can't open, the caller hears it in our words, never pi's.
+   * can't open, the caller hears it in our words, never pi's. `taken` is
+   * called once pi has its question (`ChatHarness.run`).
    */
-  async run(request: TurnRequest): Promise<SessionTurnEnd> {
+  async run(request: TurnRequest, taken?: () => void): Promise<SessionTurnEnd> {
     // A turn never starts in a chat its object doesn't hold.
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
@@ -2203,12 +2274,11 @@ export class AgentConversation {
         // oxlint-disable-next-line no-await-in-loop -- again only once pi failed
         const end = await this.work(async (harness) => {
           used = harness;
-          return await harness.run(request);
+          return await harness.run(request, taken);
         });
         return {
           ...end,
           ...this.runs.gathered(request.turnId),
-          provenance: this.provenance(),
         };
       } catch (error) {
         // pi drops a Harness storage failed before the failing call returns.
@@ -2223,6 +2293,211 @@ export class AgentConversation {
         });
       }
     }
+  }
+
+  /**
+   * Takes `question`, as `as` (its own ID in its turn, and the page's key),
+   * into the conversation's turn: queued into the one that runs here
+   * (`#queueInto`), or into one a restart or a decision left running in
+   * pi with nobody here waiting (`#queueIntoLeft`); else `start`s a turn
+   * of its own, as it does once the turn it was meant for takes no more.
+   * Nothing is awaited between finding no turn and `start`, which must
+   * claim the conversation at once (`turn`), so of two questions at once
+   * one starts it and the other queues. Whether it was queued.
+   */
+  async takeQuestion(
+    chat: TurnChat,
+    as: QueuedAs,
+    question: Question,
+    start: () => void
+  ): Promise<boolean> {
+    // Whether pi was asked for a turn left running there: once.
+    let askedLeft = false;
+    for (;;) {
+      const { live } = this;
+      if (live === undefined && !askedLeft) {
+        askedLeft = true;
+        // oxlint-disable-next-line no-await-in-loop -- once, see above
+        if ((await this.#queueIntoLeft(chat, as, question)) !== undefined) {
+          return true;
+        }
+        // A turn may have started here meanwhile: looked for again.
+        continue;
+      }
+      if (live === undefined) {
+        start();
+        return false;
+      }
+      if (
+        // oxlint-disable-next-line no-await-in-loop -- once more only when that turn ended meanwhile
+        await this.#queueInto(
+          chat,
+          { id: live.id, underWay: live.underWay.promise },
+          as,
+          question
+        )
+      ) {
+        return true;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await live.ended.promise;
+    }
+  }
+
+  /**
+   * Asks `question` of `chat`'s agent, as `as`: queued into the turn under
+   * way (`takeQuestion`), or a turn of its own, whose question pi has kept
+   * before this resolves; refused (thrown) when it can't start, or fails
+   * before then, a restart included. That turn goes on with nobody
+   * waiting: `ended` hears how it ended (or that its step waits on its
+   * person), or what stopped it after pi had its question. How a chat
+   * and a chat app conversation both take a question (chat-session.ts
+   * `send`, channel-conversation.ts `receive`).
+   */
+  async ask(
+    chat: TurnChat,
+    listed: TurnListed,
+    question: Question,
+    as: QueuedAs,
+    ended: (turnId: string, end: TurnOver | { stopped: unknown }) => void
+  ): Promise<void> {
+    const started = Promise.withResolvers<boolean>();
+    const queued = await this.takeQuestion(chat, as, question, () => {
+      const turnId = crypto.randomUUID();
+      let underWay = false;
+      this.#ctx.waitUntil(
+        (async () => {
+          try {
+            const over = await this.turn(chat, listed, question, {
+              turnId,
+              started: () => {
+                underWay = true;
+                started.resolve(true);
+              },
+              ...(as.key === undefined ? {} : { key: as.key }),
+            });
+            ended(turnId, over);
+          } catch (error) {
+            if (underWay) {
+              ended(turnId, { stopped: error });
+            } else {
+              started.reject(error);
+            }
+          }
+        })()
+      );
+    });
+    if (!queued) {
+      await started.promise;
+    }
+  }
+
+  /**
+   * How the conversation's turn stands, as pi has it: `running` while one
+   * is prepared here or works; `parked` while its step only waits on its
+   * person; `settled` once none is under way and the transcript holds how
+   * it ended (pi says it no longer runs only after its copy, `#sync`).
+   * Opens pi, which, opening, says again how its turn stands.
+   */
+  async settled(): Promise<"running" | "parked" | "settled"> {
+    if (this.live !== undefined) {
+      return "running";
+    }
+    const pi = await this.work((harness) => ({
+      active: harness.activeTurn(),
+      waits: harness.waitsOnPerson(),
+    }));
+    if (pi.waits) {
+      return "parked";
+    }
+    return pi.active === undefined && !this.shown.running
+      ? "settled"
+      : "running";
+  }
+
+  /**
+   * What the conversation said for its person after message `after` of
+   * its transcript (none for its start), up to message `upTo` when given,
+   * else all it holds: its last question's answer whole once its turn is
+   * `ended` (`ChatTranscript.answersAfter`).
+   */
+  said(
+    after: number | undefined,
+    upTo: number | undefined,
+    ended: boolean
+  ): Said {
+    const from = after ?? 0;
+    return this.transcript.answersAfter(
+      from,
+      Math.max(from, upTo ?? this.transcript.lastId),
+      ended
+    );
+  }
+
+  /**
+   * Queues `question`, its person's sent while turn `live` runs, into that
+   * turn (`ChatHarness.queueQuestion`), as Claude Code, Codex and T3 Code
+   * take a message sent while their agent works: shown queued until the
+   * agent takes it as its current step ends, then answered in order, in
+   * the same turn, by the same model; one sent while its step waits on its
+   * person declines what waits. Checked as a question of a turn of its own
+   * is, for what still holds of it (its person, the chat's room, its
+   * files). pi refuses one sent while a turn nobody asked for runs, which
+   * only reads, so never answers in the person's own scope. False when the
+   * turn takes no more.
+   */
+  async #queueInto(
+    chat: TurnChat,
+    live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
+    { id, key }: QueuedAs,
+    question: Question
+  ): Promise<boolean> {
+    const parsed = questionSchema.safeParse(question);
+    if (!parsed.success) {
+      throw agentErrors.create("agent.invalid_question");
+    }
+    const { text, files = [], subject, mentions, built } = parsed.data;
+    if (!(await live.underWay)) {
+      return false;
+    }
+    // Being deleted: its erasure is under way, and it takes no more.
+    if (this.erasing || this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    await mayTakeTurn(this.#env, chat.personId);
+    const carried = await this.#admitted(chat.personId, files);
+    return await this.queueQuestion(live.id, {
+      id,
+      ...(key === undefined ? {} : { key }),
+      text,
+      files: carried,
+      ...(subject === undefined ? {} : { subject }),
+      ...(mentions === undefined ? {} : { mentions }),
+      ...(built === undefined ? {} : { built }),
+    });
+  }
+
+  /**
+   * Queues `question` into the turn that runs in pi though this object
+   * holds none (`live`), as `#queueInto` does. That turn's ID; `undefined`
+   * when there is none, or it takes no more.
+   */
+  async #queueIntoLeft(
+    chat: TurnChat,
+    as: QueuedAs,
+    question: Question
+  ): Promise<string | undefined> {
+    const turnId = await this.activeTurn();
+    if (turnId === undefined || this.live !== undefined) {
+      return undefined;
+    }
+    const queued = await this.#queueInto(
+      chat,
+      { id: turnId, underWay: Promise.resolve(true) },
+      as,
+      question
+    );
+    return queued ? turnId : undefined;
   }
 
   /**
@@ -2332,8 +2607,8 @@ export class AgentConversation {
 
   /**
    * One turn of `chat`'s agent (`ask`), asked by its person there and
-   * then. `started` is called once the turn
-   * is under way: the model admitted, and nothing kept yet. `calls` gets
+   * then. `started` is called once pi has its question, kept: a failure
+   * before that is its asker's to hear (`ask`). `calls` gets
    * each call its code makes, as it ends; `remembered` each memory its
    * agent saved, as it is kept.
    */
@@ -2345,19 +2620,12 @@ export class AgentConversation {
       turnId = crypto.randomUUID(),
       started,
       key,
-      replyTo,
-      ...asker
-    }: TurnAsker & {
+    }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
       started?: () => void;
       /** The page's key for the question, kept with it in its turn. */
       key?: string;
-      /**
-       * Where a chat app's turn posts what it says, should its step wait
-       * on its person (`#keepReply`).
-       */
-      replyTo?: ChannelReply;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -2376,7 +2644,7 @@ export class AgentConversation {
       throw agentErrors.create("agent.busy");
     }
     // Taken before the first await, so a second question waits its turn.
-    const live = liveTurnOf(turnId, askerOf(asker));
+    const live = liveTurnOf(turnId);
     this.live = live;
     this.lastTurn = turnId;
     try {
@@ -2395,10 +2663,7 @@ export class AgentConversation {
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
       // carried, refuses it.
-      const files = await this.#surface.admitQuestion(
-        personId,
-        parsed.data.files ?? []
-      );
+      const files = await this.#admitted(personId, parsed.data.files ?? []);
       // Its person's own skills steer only a turn in their own chat
       // (`AgentScope.ownChat`): never a thread others share.
       const scope = turnScopeOf(chat);
@@ -2441,41 +2706,33 @@ export class AgentConversation {
         ),
       ]);
       // Under way: its list shows it running before its asker hears it
-      // started.
+      // started, once pi has its question (`run`).
       live.started = true;
       live.underWay.resolve(true);
-      // A chat app's turn before it ended, though its end was never told
-      // (`ChatHost.show`): what it ended in is what the chat holds now.
-      this.#surface.turnClaimed();
-      await this.#surface.tellList();
-      started?.();
-      this.#surface.turnStarted(parsed.data.text, listed, scope, via);
-      const end = await this.run({
-        turnId: live.id,
-        sentAt,
-        scope,
-        question: turnQuestion(
-          { ...parsed.data, model: asked },
-          files,
-          listed.make,
-          key
-        ),
-        shared,
-        audience,
-        personal,
-        context,
-      });
-      if (end.outcome === "waiting") {
-        if (replyTo !== undefined) {
-          this.#surface.keepReply(live.id, replyTo, {
-            step: end.step,
-            check: turnCheckOf(end.reads),
-          });
-        }
-      } else if (end.stopped !== undefined) {
+      await this.#surface.tellList?.();
+      this.#surface.turnStarted?.(parsed.data.text, listed, scope);
+      const end = await this.run(
+        {
+          turnId: live.id,
+          sentAt,
+          scope,
+          question: turnQuestion(
+            { ...parsed.data, model: asked },
+            files,
+            listed.make,
+            key
+          ),
+          shared,
+          audience,
+          personal,
+          context,
+        },
+        started
+      );
+      if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
-      return { end, channel: context.channel };
+      return { end };
     } finally {
       await this.endLive(live);
     }
@@ -2525,10 +2782,8 @@ export class AgentConversation {
     live.underWay.resolve(false);
     live.ended.resolve();
     this.live = undefined;
-    // Its asker has each memory saved for it, or it was retired, first.
-    await Promise.allSettled(live.saving);
     if (live.started) {
-      await this.#surface.tellList();
+      await this.#surface.tellList?.();
     }
   }
 
@@ -2558,7 +2813,7 @@ export class AgentConversation {
     );
     const underWay = this.live !== undefined || works;
     if (!underWay) {
-      void this.#surface.tellList();
+      void this.#surface.tellList?.();
     }
     return underWay;
   }
@@ -2736,12 +2991,8 @@ export class AgentConversation {
       // an alarm that tells it again. One attempt, inside the block, with
       // no retry that could land after a later open said the turn runs.
       await this.#ctx.storage.setAlarm(Date.now() + backoffMs(opensMost));
-      const [workspaceId, chatId] = name.split("/");
       try {
-        await workspace(
-          this.#env,
-          workspaceIdSchema.parse(workspaceId)
-        ).turnLost(chatIdSchema.parse(chatId));
+        await this.#surface.turnLost();
       } catch (error) {
         log.error("chat.gave_up_untold", {
           chatSession: name,
@@ -2753,3 +3004,42 @@ export class AgentConversation {
     });
   }
 }
+
+/**
+ * What lives outside a conversation of `person`'s being deleted, as `by`
+ * asked, each step safe to repeat: its turns erased from their own Brain
+ * (`eraseChat`, under `producer`), which also closes it there, so no turn
+ * is handed over after; every write its agent holds declined at connect,
+ * each recorded there, `declined` hearing how many as it goes, so a
+ * repeat counts only what is left; every connection granted or asked for
+ * in it revoked, so none outlives it; and every workflow start its agent
+ * asked them to confirm dropped. What it kept itself is its object's to
+ * erase after.
+ */
+export const deleteOutside = async (
+  env: Env,
+  {
+    ref,
+    person,
+    by,
+    producer,
+  }: {
+    ref: ChatRef;
+    person: ConnectionPerson;
+    by: AuditActor;
+    producer: "chat" | "channel";
+  },
+  declined: (count: number) => void = () => {
+    // Nobody counts them.
+  }
+): Promise<void> => {
+  await eraseChat(env, person.userId, ref.chatId, producer);
+  declined(await env.CONNECT.declineChatActions({ person, ...ref }));
+  await revokeChatPermissions(
+    env,
+    { chat: ref },
+    { userId: person.userId, actor: by },
+    "chat_deleted"
+  );
+  await dropHeldStarts(env, { chat: ref });
+};

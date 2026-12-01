@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
@@ -28,6 +29,7 @@ import { questionText } from "./chat-agent.ts";
 import {
   chatMessageOf,
   planNameOf,
+  savedOf,
   shownBuiltSchema,
 } from "./chat-messages.ts";
 import type { ShownBuilt } from "./chat-messages.ts";
@@ -53,6 +55,20 @@ export const chatFactsSchema = z.strictObject({
 export type ChatFacts = z.infer<typeof chatFactsSchema> & {
   via: ChatChannel;
 };
+
+/** A question's answer after a point in the transcript (`answersAfter`). */
+export interface TranscriptAnswer {
+  /** The question's key, as its asker gave it; null for none. */
+  key: string | null;
+  /** The person's words of the question (`questionText`). */
+  question: string;
+  /** When the question was kept, in ms. */
+  askedAt: number;
+  /** The last words said to it; empty for none. */
+  text: string;
+  /** Whether it has its whole answer: false while the turn still goes on. */
+  ended: boolean;
+}
 
 /** A stored message, kept by this module only, checked as far as its role. */
 const storedMessageSchema = z.custom<Message>(
@@ -257,30 +273,131 @@ export class ChatTranscript {
   }
 
   /**
-   * The words the chat's agent last said after message `after`, up to
-   * message `upTo` when given, trimmed: empty when it said nothing since.
+   * What the chat's agent answered after message `after`, up to message
+   * `upTo`, each question apart (`TranscriptAnswer`): its answer is the
+   * last words said before the next question, so a question queued into a
+   * turn has its own. Words said after `after` before any question there
+   * answer the question before it. The last question's answer counts once
+   * the turn is `ended`; before that only its words so far, when there are
+   * some (a step that waits on its person said them). `unanswered` when
+   * the turn ended with that question given no words, or ended failed or
+   * cut off (its last response's `stopReason`), whose words then count for
+   * none: a question so ended stops it there, `through` its last message,
+   * so its line goes before what was said after it. The memories saved
+   * there too, each with its message, and the last question's key and
+   * when it was kept.
    */
-  saidSince(after: number, upTo?: number): string {
-    const answers = this.#db
-      .select({ message: messages.message })
+  answersAfter(
+    after: number,
+    upTo: number,
+    ended: boolean
+  ): {
+    answers: TranscriptAnswer[];
+    unanswered: boolean;
+    saved: { memory: ChatSavedMemory; id: number }[];
+    through: number;
+    asking: { key: string | null; at: number } | null;
+  } {
+    const asked = {
+      id: messages.id,
+      role: messages.role,
+      message: messages.message,
+      requestKey: messages.requestKey,
+      createdAt: messages.createdAt,
+    };
+    const opening = this.#db
+      .select(asked)
       .from(messages)
-      .where(
-        and(
-          gt(messages.id, after),
-          upTo === undefined ? undefined : lte(messages.id, upTo),
-          eq(messages.role, "assistant")
-        )
-      )
+      .where(and(eq(messages.role, "user"), lte(messages.id, after)))
       .orderBy(desc(messages.id))
+      .get();
+    const rows = this.#db
+      .select(asked)
+      .from(messages)
+      .where(and(gt(messages.id, after), lte(messages.id, upTo)))
+      .orderBy(asc(messages.id))
       .all();
-    for (const { message } of answers) {
-      const said = storedMessageSchema.parse(JSON.parse(message));
-      const text = said.role === "assistant" ? textOf(said).trim() : "";
-      if (text !== "") {
-        return text;
+    type Row = (typeof rows)[number];
+    const groups: {
+      question: Row | undefined;
+      text: string;
+      rows: number;
+      through: number;
+      failed?: boolean;
+    }[] = [{ question: opening, text: "", rows: 0, through: after }];
+    const saved: { memory: ChatSavedMemory; id: number }[] = [];
+    for (const row of rows) {
+      const message = storedMessageSchema.parse(JSON.parse(row.message));
+      if (message.role === "user") {
+        groups.push({ question: row, text: "", rows: 1, through: row.id });
+        continue;
+      }
+      const group = groups.at(-1);
+      if (group === undefined) {
+        continue;
+      }
+      group.rows += 1;
+      group.through = row.id;
+      if (message.role === "assistant") {
+        group.text = textOf(message).trim() || group.text;
+        group.failed =
+          message.stopReason === "error" || message.stopReason === "aborted";
+      } else if (message.role === "toolResult") {
+        const memory = savedOf(message);
+        if (memory !== undefined) {
+          saved.push({ memory, id: row.id });
+        }
       }
     }
-    return "";
+    // The first question whose turn failed ends what goes now: its line
+    // comes before anything said after it.
+    const failed = groups.find(
+      (group, at) => group.failed === true && (at < groups.length - 1 || ended)
+    );
+    if (failed !== undefined) {
+      failed.text = "";
+      groups.splice(groups.indexOf(failed) + 1);
+    }
+    const done = ended || failed !== undefined;
+    const through = failed?.through ?? upTo;
+    const last = groups.length - 1;
+    const trailing = groups[last];
+    const answers = groups.flatMap((group, at): TranscriptAnswer[] => {
+      const over = at < last || done;
+      if (group.rows === 0 || (!over && group.text === "")) {
+        return [];
+      }
+      const said =
+        group.question === undefined
+          ? undefined
+          : storedMessageSchema.parse(JSON.parse(group.question.message));
+      return [
+        {
+          key: group.question?.requestKey ?? null,
+          question: said?.role === "user" ? questionText(said).trim() : "",
+          askedAt: group.question?.createdAt.getTime() ?? Date.now(),
+          text: group.text,
+          ended: over,
+        },
+      ];
+    });
+    return {
+      answers,
+      unanswered:
+        done &&
+        trailing !== undefined &&
+        trailing.rows > 0 &&
+        trailing.text === "",
+      saved: saved.filter(({ id }) => id <= through),
+      through,
+      asking:
+        trailing?.question === undefined
+          ? null
+          : {
+              key: trailing.question.requestKey,
+              at: trailing.question.createdAt.getTime(),
+            },
+    };
   }
 
   /** The ID of the last message the transcript holds, 0 for none. */

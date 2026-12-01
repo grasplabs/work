@@ -85,7 +85,7 @@ import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { appPreview, callObject, chatSession } from "./durable-objects.ts";
+import { appPreview, callObject, conversation } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
@@ -1037,7 +1037,7 @@ export const turnCheck = async (
   turnId: string,
   checked?: string
 ): Promise<TurnCheck | undefined> => {
-  const chat = chatSession(env, scope);
+  const chat = conversation(env, scope);
   let shown = false;
   try {
     const subjects = await chat.turnWorked(scope.personId, turnId);
@@ -1429,7 +1429,7 @@ export class BuildApi extends RunApi {
   ): Promise<DraftWrite> {
     const { env } = this;
     const { workspaceId, chatId, personId, runId } = this.scope;
-    const chat = chatSession(env, { workspaceId, chatId });
+    const chat = conversation(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
     // never what the run's code says. The chat keeps the App as its work
     // as it answers (chat-work.ts).

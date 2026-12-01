@@ -192,7 +192,7 @@ const runIn = async (
   const asked = async (): Promise<void> => {
     try {
       // Each call into the chat's own object through a stub as it runs.
-      entered = await callsInto(chat.stub, chat.chat.id, async () => {
+      entered = await callsInto(chat.id, chat.chat.id, async () => {
         await chat.ask("Use the Notes App.");
       });
     } catch (error) {
@@ -332,7 +332,7 @@ describe(
         entered: wrote.entered,
       }).toStrictEqual({
         titles: { ok: true, value: ["From the agent"] },
-        entered: ["ask"],
+        entered: ["send"],
       });
     });
 

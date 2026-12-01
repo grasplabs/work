@@ -265,6 +265,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
   "CHAT_SESSIONS",
+  // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
+  "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
   // The Brain's store (core's src/brain-next.ts).
   "BRAIN_STORE",

@@ -18,6 +18,7 @@ export { ConnectionBinding } from "./bindings.ts";
 export { ActionInvocation } from "./action-invocation.ts";
 export { ChatState } from "@grasp-os/chat/state";
 export { ChatSession } from "./chat-session.ts";
+export { ChannelConversation } from "./channel-conversation.ts";
 // The Brain's store, registered here: the one import of it in core
 // (src/brain-next.ts reaches it through its contract).
 export { BrainStore } from "./brain-store.ts";

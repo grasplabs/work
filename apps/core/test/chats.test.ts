@@ -2144,14 +2144,19 @@ describe("chats", () => {
     const annAsConnect = await personOf(env, await ann.api.whoami());
     // Deleted the moment a question is taken, before it awaits anything.
     const taken = await runInDurableObject(objectOf(ann), async (instance) => {
-      const asked = instance.ask(chat.id, { text: "Hi.", model });
+      const asked = instance.send(chat.id, ann.userId, { text: "Hi.", model });
       const deleting = outcome(
         instance.deleteChat(chat.id, ann.userId, annAsConnect, by)
       );
-      const answered = await asked;
-      return { deleting: await deleting, answer: answered.answer };
+      await asked;
+      return { deleting: await deleting };
     });
-    expect(taken).toStrictEqual({ deleting: "agent.busy", answer: "Hi." });
+    expect(taken).toStrictEqual({ deleting: "agent.busy" });
+    // Its answer done, as its list shows it.
+    await vi.waitFor(async () => {
+      const listed = await ann.chats.list();
+      expect(listed.find(({ id }) => id === chat.id)?.running).toBeFalsy();
+    });
 
     // A question racing a delete, asked while its writes are being
     // rejected, is refused: nothing is left held once it is gone.
@@ -2364,7 +2369,7 @@ describe("chats", () => {
     // Marked, and the object stopped before its alarm was set.
     await runInDurableObject(kept, async (_instance, state) => {
       state.storage.sql.exec(
-        "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, ?)",
+        "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, ?)",
         id,
         JSON.stringify(annAsConnect),
         JSON.stringify({ type: "person", userId: ann.userId }),
@@ -2459,7 +2464,7 @@ describe("chats", () => {
     const afterOne = await runInDurableObject(kept, async (instance, state) => {
       for (const id of ids) {
         state.storage.sql.exec(
-          "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, 0)",
+          "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, 0)",
           id,
           JSON.stringify(annAsConnect),
           JSON.stringify({ type: "person", userId: ann.userId })

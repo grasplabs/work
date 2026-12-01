@@ -331,10 +331,17 @@ export class BrainAgentApi extends RunApi {
 }
 
 /** The types `env.brain` returns, as the model reads them. */
-const brainTypes = `/** A passage a recall found: the part of it that best answers the question, or all of it (\`whole\`), cited by its source (an upload, a chat, a run, the company's vision from the onboarding's kickoff, the company's teams from its staff list, or what agents read through a shared connection, and its ID), the source's version and the passage's place in it. */
+const brainTypes = `/** A passage a recall found: the part of it that best answers the question, or all of it (\`whole\`), cited by its source (an upload, a chat, a direct message in a chat app, a run, the company's vision from the onboarding's kickoff, the company's teams from its staff list, or what agents read through a shared connection, and its ID), the source's version and the passage's place in it. */
 interface BrainPackItem {
   source: {
-    producer: "upload" | "chat" | "run" | "kickoff" | "roster" | "connected";
+    producer:
+      | "upload"
+      | "chat"
+      | "channel"
+      | "run"
+      | "kickoff"
+      | "roster"
+      | "connected";
     id: string;
   };
   version: number;

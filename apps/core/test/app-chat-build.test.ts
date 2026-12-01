@@ -4,16 +4,17 @@ import { z } from "zod";
 
 import {
   callsInto,
+  askIn,
   chatObjectOf,
   codeResults,
   codeStep,
   model,
   personalChatsOf,
+  returnedOf,
   says,
   toolResults,
   toolStep,
   turnChecks,
-  returnedOf,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -303,7 +304,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     );
     const chat = await startedChat(builder, "App changes");
 
-    await stub.ask(chat.id, {
+    await askIn(stub, chat.id, {
       text: "Build a kanban with four columns.",
       model,
     });
@@ -451,8 +452,8 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     // runs. On Cloudflare each is a request of its own, into the object
     // that runs the turn, after which the turn's calls go one level
     // deeper: a turn whose calls enter it fails once enough of them have.
-    const entered = await callsInto(stub, chat.id, async () => {
-      await stub.ask(chat.id, { text: "Write the notes.", model });
+    const entered = await callsInto(stub.id.name ?? "", chat.id, async () => {
+      await askIn(stub, chat.id, { text: "Write the notes.", model });
     });
 
     const results = await toolResults(stub, chat.id);
@@ -462,6 +463,6 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       // The one call that asked, from the chat's Workspace: none from the
       // turn's tools, its code runs or its model requests, however many.
       entered,
-    }).toStrictEqual({ calls: longTurnCalls, failed: [], entered: ["ask"] });
+    }).toStrictEqual({ calls: longTurnCalls, failed: [], entered: ["send"] });
   });
 });

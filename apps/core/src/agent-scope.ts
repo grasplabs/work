@@ -27,7 +27,7 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
@@ -226,7 +226,7 @@ export const recordSources = async (
    */
   runReads?: readonly string[]
 ): Promise<void> => {
-  const recorded = await chatSession(env, {
+  const recorded = await conversation(env, {
     workspaceId,
     chatId,
   }).recordSources(personId, runId, sources, runReads);
@@ -251,11 +251,10 @@ export const noteOutsideText = async (
   if (told.length === 0) {
     return;
   }
-  const noted = await chatSession(env, { workspaceId, chatId }).noteOutsideText(
-    personId,
-    runId,
-    told
-  );
+  const noted = await conversation(env, {
+    workspaceId,
+    chatId,
+  }).noteOutsideText(personId, runId, told);
   if (noted !== "open") {
     throw runRefusal(noted);
   }
@@ -282,7 +281,7 @@ export const recordRunReads = async (
     at += auditProvenanceMaxItems
   ) {
     // oxlint-disable-next-line no-await-in-loop -- in order, each admitted
-    const recorded = await chatSession(env, {
+    const recorded = await conversation(env, {
       workspaceId,
       chatId,
     }).recordRunReads(
@@ -415,7 +414,7 @@ export const recordToolCall = async (
       .slice(0, toolSummaryEntriesMax)
   );
   try {
-    await chatSession(env, scope).recordToolCall(scope.personId, scope.runId, {
+    await conversation(env, scope).recordToolCall(scope.personId, scope.runId, {
       method,
       target: target ?? null,
       summary,
@@ -504,7 +503,7 @@ const revocationOf = async (
   if (!(await revokedSince(env, scope, openedAt))) {
     return "open";
   }
-  const closed = await chatSession(env, scope).revokeCodeRun(
+  const closed = await conversation(env, scope).revokeCodeRun(
     scope.personId,
     scope.runId
   );
@@ -525,7 +524,7 @@ export const requireOpenRun = async (
   scope: AgentScope,
   method: string
 ): Promise<void> => {
-  const counted = await chatSession(env, scope).callFromCodeRun(
+  const counted = await conversation(env, scope).callFromCodeRun(
     scope.personId,
     scope.runId
   );
@@ -568,7 +567,7 @@ export const admitEffect = async (
   scope: AgentScope,
   method?: string
 ): Promise<void> => {
-  const chat = chatSession(env, scope);
+  const chat = conversation(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "ended" | "revoked" | undefined;
   let record = false;

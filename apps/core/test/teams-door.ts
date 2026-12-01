@@ -1,18 +1,35 @@
 import { decodeThreadId } from "@chat-adapter/teams";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
   createExecutionContext,
+  runDurableObjectAlarm,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, importJWK } from "jose";
 import type { CryptoKey as JoseKey } from "jose";
-import { beforeAll, beforeEach, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
+import { channelThreadOf } from "../src/channel-threads.ts";
+import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import type { ChannelPlace } from "../src/channels/door.ts";
+import { teamsAdapter } from "../src/channels/teams.ts";
+import { channelLocales, say } from "../src/channels/words.ts";
+import { keepAudience } from "../src/chat-audiences.ts";
+import { channelConversation } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
 import {
   botConnectorFailOnceUrl,
+  botConnectorHoldUrl,
   botConnectorMembersUrl,
   botConnectorPostedUrl,
   botConnectorUninstallUrl,
@@ -199,38 +216,8 @@ export const onGroupRoster = async (
   });
 };
 
-/**
- * Posts `activity` to core as Teams would, through the router, and waits
- * for what it does in the background.
- */
-export const post = async (
-  activity: unknown,
-  {
-    path = "/api/channels/teams",
-    authorization,
-    coreEnv = env,
-  }: { path?: string; authorization?: string | null; coreEnv?: Env } = {}
-): Promise<number> => {
-  const headers = new Headers({ "content-type": "application/json" });
-  headers.set(routerSecretHeader, env.ROUTER_SECRET);
-  const bearer =
-    authorization === undefined ? `Bearer ${await signed()}` : authorization;
-  if (bearer !== null) {
-    headers.set("authorization", bearer);
-  }
-  const ctx = createExecutionContext();
-  const response = await worker.fetch(
-    new Request(`https://acme.grasp.test${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(activity),
-    }),
-    coreEnv,
-    ctx
-  );
-  await waitOnExecutionContext(ctx);
-  return response.status;
-};
+/** A direct message, as the door names one. */
+const direct: ChannelPlace = { kind: "direct" };
 
 const reachedSchema = z.object({
   posted: z.array(
@@ -244,6 +231,14 @@ const reachedSchema = z.object({
     })
   ),
   asked: z.array(z.string()),
+  refused: z.array(
+    z.object({
+      conversation: z.string(),
+      holding: z.string(),
+      status: z.number(),
+    })
+  ),
+  held: z.array(z.object({ conversation: z.string(), holding: z.string() })),
 });
 
 /**
@@ -253,7 +248,9 @@ const reachedSchema = z.object({
  */
 export const reached = async (conversation: string) => {
   const response = await providers().fetch(botConnectorPostedUrl);
-  const { posted, asked } = reachedSchema.parse(await response.json());
+  const { posted, asked, refused, held } = reachedSchema.parse(
+    await response.json()
+  );
   const activities = posted
     .filter((each) => each.conversation === conversation)
     .map(({ activity }) => activity);
@@ -265,6 +262,14 @@ export const reached = async (conversation: string) => {
       .filter(({ type }) => type === "message")
       .map(({ text }) => text),
     asked: asked.filter((key) => key.startsWith(`${conversation} `)),
+    /** What Teams failed of the posts there (`failsOnce`), by what each held. */
+    refused: refused
+      .filter((each) => each.conversation === conversation)
+      .map(({ holding }) => holding),
+    /** The posts there Teams holds back now (`holdsBack`), by what each holds. */
+    held: held
+      .filter((each) => each.conversation === conversation)
+      .map(({ holding }) => holding),
   };
 };
 
@@ -276,15 +281,72 @@ export const uninstalledFor = async (person: TeamsPerson): Promise<void> => {
   });
 };
 
-/** Teams fails, once, the next post in `conversation` holding `holding`. */
+/**
+ * Teams fails, once, the next post in `conversation` holding `holding`:
+ * with 502, as it throttles (429), or refusing what it says (400).
+ */
 export const failsOnce = async (
   conversation: string,
-  holding: string
+  holding: string,
+  status: 400 | 429 | 502 = 502
 ): Promise<void> => {
   await providers().fetch(botConnectorFailOnceUrl, {
     method: "POST",
+    body: JSON.stringify({ conversation, holding, status }),
+  });
+};
+
+/** Until Teams refused, once, a post in `conversation` holding `holding` (`failsOnce`). */
+export const refusedIn = async (conversation: string, holding: string) => {
+  await vi.waitFor(
+    async () => {
+      const { refused } = await reached(conversation);
+      expect(refused).toContain(holding);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/**
+ * Until `kept` passes and the conversation `object` holds no turn: its
+ * last turn over there, whatever Teams has been sent.
+ */
+export const turnOverIn = async (
+  object: DurableObjectStub,
+  kept: () => Promise<void>
+) => {
+  await vi.waitFor(
+    async () => {
+      await kept();
+      const live = await runInDurableObject(object, (instance: object) => {
+        const conversation: unknown = Reflect.get(instance, "conversation");
+        return typeof conversation === "object" && conversation !== null
+          ? Reflect.get(conversation, "live") !== undefined
+          : true;
+      });
+      expect(live).toBeFalsy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/**
+ * Teams holds back the next post in `conversation` holding `holding`, as
+ * a slow Teams does, until `letGo` is called.
+ */
+export const holdsBack = async (conversation: string, holding: string) => {
+  await providers().fetch(botConnectorHoldUrl, {
+    method: "POST",
     body: JSON.stringify({ conversation, holding }),
   });
+  return {
+    letGo: async () => {
+      await providers().fetch(botConnectorHoldUrl, {
+        method: "POST",
+        body: JSON.stringify({ conversation }),
+      });
+    },
+  };
 };
 
 /** Sets what Teams' roster says of `person` in their chat. */
@@ -345,3 +407,437 @@ export const memberAnsweredBy = async (
  */
 export const member = async (idp: Idp, ...replies: ProviderReply[]) =>
   await memberAnsweredBy(idp, await fakeProvider(...replies));
+
+/** Stephen's lines for a turn that ended without trying, in any language. */
+const stoppedLines = channelLocales.flatMap((locale) => [
+  say("busy", locale),
+  say("removed", locale),
+]);
+
+/**
+ * Until each of the messages whose requests are `requestIds`
+ * (`<platform>:<message id>`) is as far as it goes without its person: its
+ * request settled (stephen-requests.ts, the last thing a turn does), or,
+ * while its step waits, the card of what it holds (or a line that it
+ * stopped) in what the platform was sent since (`shownSince`). One no
+ * conversation took makes no request, and waits for nothing. Bounded by
+ * the calling test's own time, which a load test sets long: many turns at
+ * once take a while on a busy machine.
+ */
+export const requestsSettled = async (
+  requestIds: readonly string[],
+  shownSince: () => Promise<unknown>
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { results } = await env.DB.prepare(
+        `SELECT outcome FROM stephen_requests WHERE id IN (${requestIds.map(() => "?").join(", ")})`
+      )
+        .bind(...requestIds)
+        .all<{ outcome: string }>();
+      if (results.every(({ outcome }) => outcome !== "stopped")) {
+        return;
+      }
+      const shown = JSON.stringify(await shownSince());
+      if (
+        !shown.includes(cancelAction) &&
+        !stoppedLines.some((line) => shown.includes(line))
+      ) {
+        throw new Error("A conversation is still answering");
+      }
+    },
+    { timeout: 600_000, interval: 20 }
+  );
+};
+
+/**
+ * `requestsSettled` for `messageIds`, handed to their conversation in
+ * Teams' `conversation`, shown in its activities after the first `from`.
+ */
+export const settledIn = async (
+  conversation: string,
+  messageIds: readonly string[],
+  from = 0
+): Promise<void> => {
+  await requestsSettled(
+    messageIds.map((id) => `teams:${id}`),
+    async () => {
+      const { activities } = await reached(conversation);
+      return activities.slice(from);
+    }
+  );
+};
+
+/** Every text a posted activity shows: its own, and its cards'. */
+const textsOf = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap(textsOf);
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Object.entries(value).flatMap(([key, each]) => {
+    if (key !== "text" || typeof each !== "string") {
+      return textsOf(each);
+    }
+    // An empty one (a card's activity has no text of its own) shows nothing.
+    return each === "" ? [] : [each];
+  });
+};
+
+/**
+ * How message `messageId`'s turn in Teams' `conversation` stands once
+ * settled (`settledIn`), as Teams was sent it after its first `from`
+ * activities: `waiting` while its step waits on its person, else whether
+ * it answered; the answer, as the cards labelled as made by AI show it
+ * last (an edit replaces what it edits); and how many activities the
+ * conversation had then.
+ */
+export const turnIn = async (
+  conversation: string,
+  messageId: string,
+  from = 0
+) => {
+  const { results } = await env.DB.prepare(
+    "SELECT outcome FROM stephen_requests WHERE id = ?"
+  )
+    .bind(`teams:${messageId}`)
+    .all<{ outcome: string }>();
+  const { sent } = await reached(conversation);
+  const shown = sent.slice(from).flatMap((each) => {
+    if (each.editOf !== undefined) {
+      return [];
+    }
+    const last = sent.findLast(({ editOf }) => editOf === each.id);
+    return [(last ?? each).activity];
+  });
+  const outcome = results[0]?.outcome ?? "stopped";
+  const answered = ["done", "unanswered", "notPossible"].includes(outcome);
+  const waitsOrFailed = JSON.stringify(shown).includes(confirmAction)
+    ? ("waiting" as const)
+    : ("failed" as const);
+  return {
+    outcome: answered ? ("answered" as const) : waitsOrFailed,
+    answer: shown
+      .filter((activity) =>
+        JSON.stringify(activity).includes("AIGeneratedContent")
+      )
+      .flatMap((activity) => textsOf(activity))
+      .join("\n\n"),
+    posted: sent.length,
+  };
+};
+
+/**
+ * `personId`'s conversation in Teams' `conversation` (their direct message,
+ * the one a person has with the bot, or at `place` a new chat others
+ * share), as its first message makes it (channel-threads.ts): its ref, and
+ * its object.
+ */
+export const teamsConversationOf = async (
+  personId: string,
+  place: ChannelPlace = direct,
+  conversation: string = place.kind === "direct"
+    ? `a:direct-${personId}`
+    : newGroup()
+) => {
+  const adapter = await teamsAdapter(env);
+  const threadId = adapter.encodeThreadId({
+    conversationId: conversation,
+    serviceUrl,
+    conversationType: place.kind === "direct" ? "personal" : "groupChat",
+  });
+  const ref = await channelThreadOf(env, {
+    userId: personId,
+    platform: "teams",
+    threadId,
+    direct: place.kind === "direct",
+  });
+  if (place.kind !== "direct") {
+    // Who is in it now, as the door keeps it before handing a message over.
+    await keepAudience(env, ref, personId, place.audience);
+  }
+  return {
+    ref,
+    chatId: ref.chatId,
+    conversation,
+    threadId,
+    object: channelConversation(env, ref),
+  };
+};
+
+/**
+ * One message `personId` sent in Teams, straight to their conversation for
+ * it (`receive`, its public RPC), in their direct message or, at `place`,
+ * a chat others share: for tests that need only what a turn does, whose
+ * people have no Teams account (the door's own checks are
+ * channels-door.test.ts's). Its ref, its thread, and how it went, as Teams
+ * was sent it (`turnIn`).
+ */
+export const conversationTurn = async (
+  personId: string,
+  text: string,
+  place: ChannelPlace = direct,
+  conversation?: string
+) => {
+  const at = await teamsConversationOf(personId, place, conversation);
+  const messageId = `1729${unique()}`;
+  const { activities } = await reached(at.conversation);
+  const from = activities.length;
+  await at.object.receive({
+    personId,
+    messageId,
+    text,
+    locale: "en",
+    request: true,
+  });
+  await settledIn(at.conversation, [messageId], from);
+  return {
+    ...at,
+    messageId,
+    ...(await turnIn(at.conversation, messageId, from)),
+  };
+};
+
+/**
+ * Posts `activity` to core as Teams would, through the router, and waits
+ * for what it does in the background: the door handed it over, and the
+ * conversation it reached has it. Its status, and how to wait for that
+ * conversation to answer it as far as it goes without its person
+ * (`settledIn`).
+ */
+export const handOver = async (
+  activity: unknown,
+  {
+    path = "/api/channels/teams",
+    authorization,
+    coreEnv = env,
+  }: { path?: string; authorization?: string | null; coreEnv?: Env } = {}
+): Promise<{ status: number; settled: () => Promise<void> }> => {
+  const headers = new Headers({ "content-type": "application/json" });
+  headers.set(routerSecretHeader, env.ROUTER_SECRET);
+  const bearer =
+    authorization === undefined ? `Bearer ${await signed()}` : authorization;
+  if (bearer !== null) {
+    headers.set("authorization", bearer);
+  }
+  const handed = z
+    .object({ id: z.string(), conversation: z.object({ id: z.string() }) })
+    .safeParse(activity).data;
+  const before =
+    handed === undefined ? undefined : await reached(handed.conversation.id);
+  const from = before?.activities.length ?? 0;
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(
+    new Request(`https://acme.grasp.test${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(activity),
+    }),
+    coreEnv,
+    ctx
+  );
+  await waitOnExecutionContext(ctx);
+  return {
+    status: response.status,
+    settled: async () => {
+      if (handed !== undefined) {
+        await settledIn(
+          handed.conversation.id,
+          [handed.id, `${handed.id}:kept`],
+          from
+        );
+      }
+    },
+  };
+};
+
+/**
+ * Posts `activity` to core as Teams would (`handOver`), and waits for the
+ * conversation it reached to answer it as far as it goes without its
+ * person (`settledIn`): its status.
+ */
+export const post = async (
+  activity: unknown,
+  options: Parameters<typeof handOver>[1] = {}
+): Promise<number> => {
+  const { status, settled } = await handOver(activity, options);
+  await settled();
+  return status;
+};
+
+/**
+ * Runs `object`'s alarm with core's clock past the `retryAfter` Teams
+ * answers a throttled post with (bot-connector-fake.ts, 60 s), as waiting
+ * it out would, until `done` holds; then the clock is real again, as
+ * connect's is (a capability core signs ahead of it is refused there).
+ */
+export const retriedUntil = async (
+  object: DurableObjectStub,
+  done: () => Promise<void>
+): Promise<void> => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  // Not `vi.waitFor`, which would read the clock this moves.
+  for (let tries = 1; ; tries += 1) {
+    vi.setSystemTime(Date.now() + 61_000);
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await runDurableObjectAlarm(object);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await done();
+      vi.useRealTimers();
+      return;
+    } catch (error) {
+      if (tries >= 50) {
+        throw error;
+      }
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await scheduler.wait(200);
+  }
+};
+
+/**
+ * One message `member` sent the bot in their Teams direct message, signed
+ * and posted through the door as Teams would (`post`): its conversation's
+ * ref, and how it went, as Teams was sent it (`turnIn`).
+ */
+export const teamsTurn = async (
+  who: { userId: string; teams: TeamsPerson },
+  text: string
+) => {
+  const message = messageFrom(who.teams, { text });
+  const { activities } = await reached(who.teams.conversation);
+  const from = activities.length;
+  await post(message);
+  const { ref } = await teamsConversationOf(
+    who.userId,
+    direct,
+    who.teams.conversation
+  );
+  return {
+    ref,
+    chatId: ref.chatId,
+    conversation: who.teams.conversation,
+    messageId: message.id,
+    ...(await turnIn(who.teams.conversation, message.id, from)),
+  };
+};
+
+/**
+ * Until the turn of `turn`, a message whose step waited, has ended: its
+ * answer, as Teams was sent it after what it showed before.
+ */
+export const conversationAnswered = async (turn: {
+  conversation: string;
+  messageId: string;
+  posted: number;
+}): Promise<string> => {
+  await vi.waitFor(
+    async () => {
+      const { results } = await env.DB.prepare(
+        "SELECT outcome FROM stephen_requests WHERE id = ?"
+      )
+        .bind(`teams:${turn.messageId}`)
+        .all<{ outcome: string }>();
+      if (results[0]?.outcome === "stopped") {
+        throw new Error("Its turn is still under way");
+      }
+    },
+    { timeout: 30_000, interval: 20 }
+  );
+  const { answer } = await turnIn(
+    turn.conversation,
+    turn.messageId,
+    turn.posted
+  );
+  return answer;
+};
+
+/** An object's env, as a test reaches into it. */
+const envOf = (instance: object): object => {
+  const objectEnv: unknown = Reflect.get(instance, "env");
+  if (typeof objectEnv !== "object" || objectEnv === null) {
+    throw new TypeError("The object has no env");
+  }
+  return objectEnv;
+};
+
+/**
+ * Teams takes none of the posts conversation `ref`'s object sends whose
+ * body `holds` picks (every one, by default) until the object restarts,
+ * or the test lets them through: each waits, and `at.reached` is set once
+ * one does (plain memory, read here). `release` lets each through as it
+ * was sent. `restart` restarts the object, as an eviction or a deploy
+ * does, fails what waited, and gives connect back (the objects of a test
+ * share one env): the stub to reach it by after.
+ */
+export const teamsHeldTillRestart = async (
+  ref: ChatRef,
+  holds: (body: string) => boolean = () => true
+) => {
+  const at = { reached: false };
+  const held = Promise.withResolvers<boolean>();
+  const real: unknown = await runInDurableObject(
+    channelConversation(env, ref),
+    (instance) => {
+      const objectEnv = envOf(instance);
+      const connect: unknown = Reflect.get(objectEnv, "CONNECT");
+      if (typeof connect !== "object" || connect === null) {
+        throw new TypeError("The object has no connect");
+      }
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        new Proxy(connect, {
+          get: (target, key): unknown =>
+            key === "channelFetch"
+              ? async (platform: string, request: Request) => {
+                  if (holds(await request.clone().text())) {
+                    at.reached = true;
+                    await held.promise;
+                  }
+                  const send: unknown = Reflect.get(target, key);
+                  if (typeof send !== "function") {
+                    throw new TypeError("Connect has no channelFetch");
+                  }
+                  const sent: unknown = await Reflect.apply(send, target, [
+                    platform,
+                    request,
+                  ]);
+                  return sent;
+                }
+              : Reflect.get(target, key),
+        })
+      );
+      return connect;
+    }
+  );
+  return {
+    at,
+    release: () => {
+      held.resolve(true);
+    },
+    restart: async () => {
+      try {
+        await runInDurableObject(
+          channelConversation(env, ref),
+          (_instance, state) => {
+            state.abort("Restarted by the test");
+          }
+        ).catch(() => {
+          // Aborting fails the call that aborted: that is the restart.
+        });
+      } finally {
+        held.reject(new Error("Restarted"));
+        await runInDurableObject(channelConversation(env, ref), (instance) => {
+          Reflect.set(envOf(instance), "CONNECT", real);
+        });
+      }
+      return channelConversation(env, ref);
+    },
+  };
+};

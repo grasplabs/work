@@ -23,14 +23,13 @@ import { z } from "zod";
 import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
-import type { TurnContext, TurnResult } from "./agent.ts";
+import type { TurnContext } from "./agent.ts";
 import { accountNameOf, memberRole } from "./auth/identity.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
-import { channelText, turnCheckOf } from "./channels/stephen-rules.ts";
-import type { TurnCheck } from "./channels/stephen-rules.ts";
-import type { TurnEnd, TurnRequest, TurnStop } from "./chat-harness.ts";
+import { channelText } from "./channels/stephen-rules.ts";
+import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
@@ -68,17 +67,6 @@ export interface TurnListed {
  */
 export interface LiveTurn {
   id: string;
-  /**
-   * Whether its asker takes each memory its agent saved for the person
-   * (agent-remember.ts), as their notices show them: a chat app's asker,
-   * who posts each with its Undo (channels/remembered.ts), through its
-   * person's object (`Workspace.memorySaved`).
-   */
-  remembers?: true;
-  /** Each memory handed to the asker, settled once its asker has it or it was retired. */
-  saving: Promise<unknown>[];
-  /** Tells a chat platform's asker the answer's text so far. */
-  onText?: (text: string) => unknown;
   /** Whether it got under way: what its person's list shows running. */
   started: boolean;
   /**
@@ -90,51 +78,6 @@ export interface LiveTurn {
   /** Settles once the object holds the turn no more (`#endLive`). */
   ended: PromiseWithResolvers<void>;
 }
-
-/**
- * How often a chat platform is told an answer's text so far: Teams shows
- * an update about once a second, and each is a call back to the door.
- */
-const textEveryMs = 300;
-
-/**
- * `tell`, called with the latest text at most every {@link textEveryMs},
- * and once more at the end of a window that held more: text in between is
- * dropped, as the next call carries all of it.
- */
-export const throttled = (tell: (text: string) => unknown) => {
-  let last = Number.NEGATIVE_INFINITY;
-  let gone = false;
-  let pending: string | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // A caller that went away stops being told; the turn goes on.
-  const send = async (text: string): Promise<void> => {
-    last = Date.now();
-    try {
-      await tell(text);
-    } catch {
-      gone = true;
-    }
-  };
-  return (text: string): void => {
-    if (gone) {
-      return;
-    }
-    const wait = last + textEveryMs - Date.now();
-    if (wait <= 0) {
-      void send(text);
-      return;
-    }
-    pending = text;
-    timer ??= setTimeout(() => {
-      timer = undefined;
-      if (pending !== undefined && !gone) {
-        void send(pending);
-        pending = undefined;
-      }
-    }, wait);
-  };
-};
 
 /**
  * The App chat `chat` worked on last, as its work in its own object names
@@ -152,7 +95,7 @@ const lastAppOf = async (
   if (thread !== null) {
     return null;
   }
-  const [last] = await chatSession(env, ref).worked(personId);
+  const [last] = await conversation(env, ref).worked(personId);
   return last?.kind === "app" ? last.id : null;
 };
 
@@ -271,27 +214,6 @@ export const turnQuestion = (
   ...(built === undefined ? {} : { built }),
 });
 
-/**
- * What an answer may hold, as the person sees it labelled: everything the
- * chat has read from.
- */
-export interface AnswerProvenance {
-  sources: string[];
-}
-
-/** A turn's result, labelled with what it may hold. */
-export type Answer = TurnResult & {
-  provenance: AnswerProvenance;
-  /**
-   * In a chat that came through a chat platform: what the turn read, as a
-   * held write's card says it on its check line (`turnCheckOf`), and the
-   * mark of the text that told the model how to answer there
-   * (`channelText`). Both `null` in Grasp's own app.
-   */
-  check: TurnCheck | null;
-  channelText: string | null;
-};
-
 /** What a turn its guard stopped ends with, as its person reads it. */
 export const turnStopError = (stop: TurnStop): Error => {
   switch (stop) {
@@ -380,66 +302,12 @@ const buildsIn = ({
 export const answersAlone = ({ thread }: { thread: string | null }): boolean =>
   thread === null;
 
-/**
- * A turn's record as its object takes it (`LiveTurn`), not yet under way,
- * gathering for its asker what `gathered` asks for.
- */
-export const liveTurnOf = (
-  id: string,
-  asker: Pick<LiveTurn, "onText" | "remembers">
-): LiveTurn => ({
+/** A turn's record as its object takes it (`LiveTurn`), not yet under way. */
+export const liveTurnOf = (id: string): LiveTurn => ({
   id,
   started: false,
-  ...asker,
-  saving: [],
   underWay: Promise.withResolvers(),
   ended: Promise.withResolvers(),
-});
-
-/**
- * `asker` for a turn's record: the answer's text told at most every
- * {@link textEveryMs} (`throttled`).
- */
-export const askerOf = ({
-  onText,
-  remembers,
-}: TurnAsker): Pick<LiveTurn, "onText" | "remembers"> => ({
-  ...(onText === undefined ? {} : { onText: throttled(onText) }),
-  ...(remembers === undefined ? {} : { remembers }),
-});
-
-/**
- * What an asker of a turn (`ChatSession.ask`) hears as it goes: the
- * answer's text so far, and each memory saved for the person.
- */
-export interface TurnAsker {
-  onText?: (text: string) => unknown;
-  remembers?: true;
-}
-
-/**
- * How a turn's asker hears its end, or that its code step waits on its
- * person: labelled with what it may hold, and, in a chat that came
- * through a chat platform, what it read, as a held write's card says it
- * on its check line, and the mark of the text that told the model how to
- * answer there (`channel`).
- */
-export const answerOf = (
-  end: Pick<TurnEnd, "error"> & {
-    answer: string;
-    outcome: Answer["outcome"];
-    reads: TurnCheck[];
-    provenance: AnswerProvenance;
-  },
-  via: ChatChannel,
-  channel: TurnContext["channel"]
-): Answer => ({
-  outcome: end.outcome,
-  answer: end.answer,
-  ...(end.error === undefined ? {} : { error: end.error }),
-  provenance: end.provenance,
-  check: via === "web" ? null : turnCheckOf(end.reads),
-  channelText: channel?.mark ?? null,
 });
 
 /**

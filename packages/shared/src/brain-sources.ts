@@ -17,7 +17,9 @@ import type {
 import { defineErrorFamily } from "./errors.ts";
 
 /**
- * Who added a source: an upload, a chat, a workflow run, what an agent
+ * Who added a source: an upload, a chat, a conversation in a chat app
+ * (`channel`: their direct message with the assistant in Teams), a
+ * workflow run, what an agent
  * fetched through a connection (`capture`), the person's own interview,
  * a claim five or more of their team made in theirs, a drawing of a
  * team's piece of work from what five or more of its people told, an
@@ -30,6 +32,7 @@ import { defineErrorFamily } from "./errors.ts";
 export type BrainSourceProducer =
   | "upload"
   | "chat"
+  | "channel"
   | "run"
   | "capture"
   | "interview"

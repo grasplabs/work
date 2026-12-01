@@ -13,6 +13,7 @@ import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
 import {
+  askIn,
   codeStep,
   model,
   personalChatsOf,
@@ -37,6 +38,14 @@ const idp = mockIdp();
 /** A member signed in on a connection of their own. */
 const person = async () => await signedInApi(idp, "user");
 type Person = Awaited<ReturnType<typeof person>>;
+
+/**
+ * The column that scopes a table's chat ID: its workspace, or, for a chat
+ * app conversation, its person, whose workspace it is (`channel:<user_id>`,
+ * channel-threads.ts).
+ */
+const scope = (table: string): string =>
+  table === "channel_threads" ? "user_id" : "workspace_id";
 
 /** The columns `create`, a table's or an index's SQL, lists, in order. */
 const columnsIn = (create: string): string[] =>
@@ -204,18 +213,19 @@ describe("a chat outside its Workspace object", () => {
         })),
     ].filter(({ columns }) => columns.includes("chat_id"));
     const byIdAlone = keys.filter(
-      ({ columns }) =>
-        columns[columns.indexOf("chat_id") - 1] !== "workspace_id"
+      ({ table, columns }) =>
+        columns[columns.indexOf("chat_id") - 1] !== scope(table)
     );
     expect({
       tables: naming.map(({ name }) => name).toSorted(),
       withoutWorkspace: naming
-        .filter(({ sql }) => !columnsIn(sql).includes("workspace_id"))
+        .filter(({ name, sql }) => !columnsIn(sql).includes(scope(name)))
         .map(({ name }) => name),
       byIdAlone: byIdAlone.map(({ key }) => key),
     }).toStrictEqual({
       tables: [
         "agent_held_starts",
+        "channel_threads",
         "chat_audiences",
         "chat_turns",
         "chat_workflow_offers",
@@ -356,7 +366,7 @@ describe("a chat outside its Workspace object", () => {
       }),
     ]);
     await chatUnder(ben, chatId);
-    await chats.stub.ask(chatId, { text: "Find the invoice.", model });
+    await askIn(chats.stub, chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
       ben.api.chats.connectionRequests(chatId),
       ann.api.chats.connectionRequests(chatId),

@@ -27,7 +27,7 @@ import type { AgentApi } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
 import {
@@ -177,7 +177,7 @@ export class WorkflowBuildApi extends RunApi {
    */
   readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
     const { workspaceId, chatId, personId, runId } = this.scope;
-    const run = await chatSession(this.env, { workspaceId, chatId }).codeRunOf(
+    const run = await conversation(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
       runId,
       subject

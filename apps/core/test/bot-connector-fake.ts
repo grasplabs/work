@@ -40,9 +40,42 @@ export const botConnectorFake = (bot: {
   const uninstalled = new Set<string>();
   /**
    * Posts Teams fails once, by what their body holds: each one met is
-   * answered 502 and forgotten, so it is never refused twice.
+   * answered with its status (429 as Teams throttles, 400 as it refuses
+   * what a post says, else 502) and
+   * forgotten, so it is never refused twice.
    */
-  const failing: { conversation: string; holding: string }[] = [];
+  const failing: { conversation: string; holding: string; status: number }[] =
+    [];
+  /** The posts Teams failed so (`failing`), in order. */
+  const refused: typeof failing = [];
+  /**
+   * Posts Teams holds back, once, by what their body holds, as a slow
+   * Teams does: each answered only once let go (`letGo`).
+   */
+  const slow: {
+    conversation: string;
+    holding: string;
+    met: boolean;
+    letGo: boolean;
+  }[] = [];
+
+  /** Until a post in `conversation` that `said` (`slow`) is let go. */
+  const heldBack = async (conversation: string, said: string) => {
+    const held = slow.find(
+      (each) =>
+        each.conversation === conversation &&
+        !each.met &&
+        said.includes(each.holding)
+    );
+    if (held === undefined) {
+      return;
+    }
+    held.met = true;
+    while (!held.letGo) {
+      // oxlint-disable-next-line no-await-in-loop -- until let go
+      await scheduler.wait(20);
+    }
+  };
 
   const membersPath =
     /\/v3\/conversations\/(?<conversation>[^/]+)\/members\/(?<member>[^/]+)$/u;
@@ -98,7 +131,24 @@ export const botConnectorFake = (bot: {
         each.conversation === conversation && said.includes(each.holding)
     );
     if (fails !== -1) {
-      failing.splice(fails, 1);
+      const [failed] = failing.splice(fails, 1);
+      if (failed !== undefined) {
+        refused.push(failed);
+      }
+      if (failed?.status === 429) {
+        // Longer than connect waits out itself: passed back to core.
+        return Response.json(
+          { error: { code: "TooManyRequests" } },
+          { status: 429, headers: { "retry-after": "60" } }
+        );
+      }
+      if (failed?.status === 400) {
+        // Refused for what it says, as Teams refuses a card it can't show.
+        return Response.json(
+          { error: { code: "BadArgument", message: "Invalid card." } },
+          { status: 400 }
+        );
+      }
       return Response.json(
         { error: { code: "ServiceError", message: "Try again later." } },
         { status: 502 }
@@ -135,9 +185,9 @@ export const botConnectorFake = (bot: {
     editOf: string,
     body: unknown
   ): Response => {
-    const refused = editsRefused.get(conversation) ?? 0;
-    if (refused > 0) {
-      editsRefused.set(conversation, refused - 1);
+    const refusing = editsRefused.get(conversation) ?? 0;
+    if (refusing > 0) {
+      editsRefused.set(conversation, refusing - 1);
       return Response.json(
         { error: { code: "TooManyRequests" } },
         { status: 429, headers: { "retry-after": "0" } }
@@ -180,7 +230,9 @@ export const botConnectorFake = (bot: {
     }
     const activity = activitiesPath.exec(url.pathname)?.groups;
     if (request.method === "POST" && activity !== undefined) {
-      return post(decoded(activity.conversation), await request.json());
+      const body: unknown = await request.json();
+      await heldBack(decoded(activity.conversation), JSON.stringify(body));
+      return post(decoded(activity.conversation), body);
     }
     const edited = editPath.exec(url.pathname)?.groups;
     if (request.method === "PUT" && edited !== undefined) {
@@ -196,6 +248,25 @@ export const botConnectorFake = (bot: {
   return {
     posted,
     asked,
+    refused,
+    /** The posts held back now (`holdOnce`), by what each holds. */
+    get held() {
+      return slow
+        .filter(({ met, letGo }) => met && !letGo)
+        .map(({ conversation, holding }) => ({ conversation, holding }));
+    },
+    /** Teams holds back, until let go, the next post in `conversation` holding `holding`. */
+    holdOnce: (conversation: string, holding: string) => {
+      slow.push({ conversation, holding, met: false, letGo: false });
+    },
+    /** Teams answers the posts it holds back in `conversation`. */
+    letGo: (conversation: string) => {
+      for (const each of slow) {
+        if (each.conversation === conversation) {
+          each.letGo = true;
+        }
+      }
+    },
     /** Teams refuses the next `count` edits in `conversation`. */
     refuseEdits: (conversation: string, count: number) => {
       editsRefused.set(conversation, count);
@@ -204,9 +275,9 @@ export const botConnectorFake = (bot: {
     uninstall: (conversation: string) => {
       uninstalled.add(conversation);
     },
-    /** Teams fails, once, the next post in `conversation` holding `holding`. */
-    failOnce: (conversation: string, holding: string) => {
-      failing.push({ conversation, holding });
+    /** Teams fails, once, with `status`, the next post in `conversation` holding `holding`. */
+    failOnce: (conversation: string, holding: string, status = 502) => {
+      failing.push({ conversation, holding, status });
     },
     /** Adds to the roster, `<conversation> <user id>` to each member. */
     setMembers: (next: Record<string, unknown>) => {

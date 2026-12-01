@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
+import { askIn, codeStep, model, personalChatsOf, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -56,7 +56,7 @@ describe("the chat for an App", () => {
     const subject = { kind: "app", id: app.id } as const;
     const before = await builder.api.chats.forSubject(subject);
     const { chat: started } = await newChat();
-    await stub.ask(started.id, { text: "Add notes to it.", model });
+    await askIn(stub, started.id, { text: "Add notes to it.", model });
 
     const found = await builder.api.chats.forSubject(subject);
     const again = await builder.api.chats.forSubject(subject);
@@ -92,7 +92,7 @@ describe("the chat for an App", () => {
       says("Written.")
     );
     const { chat } = await newChat();
-    await stub.ask(chat.id, { text: "Add notes to it.", model });
+    await askIn(stub, chat.id, { text: "Add notes to it.", model });
     const subject = { kind: "app", id: app.id } as const;
 
     const mine = await builder.api.chats.forSubject(subject);
@@ -271,7 +271,7 @@ describe("the chat for a workflow", () => {
     const subject = { kind: "workflow", id: made.id } as const;
     const before = await builder.api.chats.forSubject(subject);
     const { chat } = await newChat();
-    await stub.ask(chat.id, { text: "Draft it.", model });
+    await askIn(stub, chat.id, { text: "Draft it.", model });
 
     const after = await builder.api.chats.forSubject(subject);
     expect({

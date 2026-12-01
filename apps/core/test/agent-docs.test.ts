@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  askIn,
   model,
   personalChatsOf,
   says,
@@ -199,7 +200,7 @@ describe("the docs the chat's agent builds from", () => {
     );
     const { chat } = await newChat();
 
-    await stub.ask(chat.id, { text: "Anything on this?", model });
+    await askIn(stub, chat.id, { text: "Anything on this?", model });
 
     const [search] = await toolResults(stub, chat.id);
     expect({

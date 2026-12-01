@@ -16,6 +16,7 @@ import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
 import { chatSession } from "./durable-objects.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
 
 // The typed APIs the agent's code gets in its env (Code Mode). Each is
 // served for one code run of one chat, in that chat's own object, with
@@ -61,7 +62,10 @@ export class ChatApi extends RunApi {
   > {
     const { scope } = this;
     await requireOpenRun(this.env, scope, "chat.files");
-    const files = await chatSession(this.env, scope).files(scope.personId);
+    // A chat app conversation carries no files (`channelChatApi`).
+    const files = isChannelWorkspace(scope.workspaceId)
+      ? []
+      : await chatSession(this.env, scope).files(scope.personId);
     await auditToolCall(this.env, scope, {
       method: "chat.files",
       detail: { files: files.length },
@@ -86,9 +90,10 @@ export class ChatApi extends RunApi {
     const { scope } = this;
     await requireOpenRun(this.env, scope, "chat.readFile");
     const id = fileIdSchema.safeParse(fileId);
-    const file = id.success
-      ? await chatSession(this.env, scope).file(scope.personId, id.data)
-      : undefined;
+    const file =
+      id.success && !isChannelWorkspace(scope.workspaceId)
+        ? await chatSession(this.env, scope).file(scope.personId, id.data)
+        : undefined;
     if (file === undefined) {
       return await auditRefusal(
         this.env,
@@ -143,6 +148,21 @@ chat: {
   }>;
 };`,
   serve: (env, scope) => new ChatApi(env, scope),
+};
+
+/**
+ * The chat API of a conversation in a chat app, which carries no files
+ * (its questions are text alone): its ID, its person and the time now.
+ */
+const channelChatApi: AgentApi = {
+  ...chatApi,
+  summary:
+    "The conversation this code runs in: its ID, the person, and the time now.",
+  declaration: `/** The conversation this code runs in. */
+chat: {
+  /** The conversation's ID, the person it acts for, and the time now (ISO 8601, UTC). */
+  info(): Promise<{ chatId: string; personId: string; now: string }>;
+};`,
 };
 
 /**
@@ -201,14 +221,19 @@ const nonBuildingApis = agentApis.filter(
  * included: every agent reads the Brain, as far as where the turn reads
  * as lets it (brain-recall.ts). Building's only where the turn builds:
  * anyone else's builds are refused, so the APIs, and the tools they
- * bring, would only cost every request.
+ * bring, would only cost every request. In a chat app (`channel`), the
+ * chat API without files, which its questions never carry.
  */
 export const apisFor = (
   shared: boolean,
-  builds: boolean
+  builds: boolean,
+  channel: boolean
 ): readonly AgentApi[] => {
+  let apis: readonly AgentApi[] = builds ? agentApis : nonBuildingApis;
   if (shared) {
-    return sharedApis;
+    apis = sharedApis;
   }
-  return builds ? agentApis : nonBuildingApis;
+  return channel
+    ? apis.map((api) => (api === chatApi ? channelChatApi : api))
+    : apis;
 };

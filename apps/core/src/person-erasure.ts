@@ -41,6 +41,7 @@ import {
   stillDeletingTooLong,
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
+import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
@@ -49,6 +50,7 @@ import {
   erasedSubjects,
   channelAccounts,
   channelConversations,
+  channelThreads,
   channelLinks,
   chatWorkflowOffers,
   invitations,
@@ -78,7 +80,12 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { forgetDirectoryPeople } from "./directory-ties.ts";
-import { appPreview, workspace, inJurisdiction } from "./durable-objects.ts";
+import {
+  appPreview,
+  channelConversation,
+  workspace,
+  inJurisdiction,
+} from "./durable-objects.ts";
 import {
   emailHashOf,
   emailKeyVersion,
@@ -93,6 +100,7 @@ import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
+import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
@@ -541,6 +549,10 @@ const interview: ErasureStep = {
  * whichever area runs first, their notifications, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
  * words: channels/stephen-requests.ts).
+ * Their conversations with the platform's assistant in chat apps
+ * (channel-conversation.ts) each erase what they hold first, refused
+ * while a turn works there (`agent.busy`, asked again later), then their
+ * rows go, with who was in each.
  * Removing them took out their chat accounts, notifications and teams
  * already; this takes them out again, in case any came back since.
  */
@@ -557,6 +569,10 @@ const channels: ErasureStep = {
       .where(eq(personErasures.userId, userId));
     if (erasure === undefined) {
       return;
+    }
+    for (const ref of await channelThreadsOf(env, userId)) {
+      // oxlint-disable-next-line no-await-in-loop -- one conversation at a time
+      await channelConversation(env, ref).eraseFor(userId);
     }
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
@@ -601,6 +617,10 @@ const channels: ErasureStep = {
       db
         .delete(channelConversations)
         .where(eq(channelConversations.userId, userId)),
+      db.delete(channelThreads).where(eq(channelThreads.userId, userId)),
+      db
+        .delete(chatAudiences)
+        .where(eq(chatAudiences.workspaceId, channelWorkspaceId(userId))),
       db
         .delete(chatWorkflowOffers)
         .where(eq(chatWorkflowOffers.userId, userId)),

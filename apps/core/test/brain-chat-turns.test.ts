@@ -34,7 +34,7 @@ import {
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { codeStep, model, says, storedInChat } from "./agent-chat.ts";
+import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
@@ -43,6 +43,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // A person's chat turns in the new Brain (GRA-1805), through the real
 // path: a turn answered in their Workspace, noted from its audit event as
@@ -174,12 +175,13 @@ const endingsFor = async (id: string): Promise<string[]> => {
     );
 };
 
-/** The `chat.turn_noted` events of `personId`'s chats, of chat `chatId` if given. */
+/** The events noting `personId`'s turns for their Brain, of chat `chatId` if given. */
 const notedEvents = async (personId: string, chatId = "") => {
   const logged = await allEvents();
   return logged.filter(
     ({ action, target }) =>
-      action === "chat.turn_noted" &&
+      // A chat app conversation's turns are noted as its own producer's.
+      (action === "chat.turn_noted" || action === "chat.channel_turn_noted") &&
       target?.id.startsWith(`${personId}/${chatId}`) === true
   );
 };
@@ -467,7 +469,8 @@ const chatter = async (...replies: ProviderReply[]) => {
   await fakeProvider(...replies);
   const made = await startedChat(person, "Questions");
   const chatId: ChatId = chatIdSchema.parse(made.id);
-  const ask = async (text: string) => await stub.ask(chatId, { text, model });
+  const ask = async (text: string) =>
+    await askIn(stub, chatId, { text, model });
   return { person, stub, chatId, ask };
 };
 
@@ -646,7 +649,7 @@ describe("a person's chat turn", () => {
     });
     await fakeProvider(says(`On ${topic} the board decided ${marker}.`));
 
-    await stub.ask(made.id, { text: `What about ${topic}?`, model });
+    await askIn(stub, made.id, { text: `What about ${topic}?`, model });
     await expect(keptTextOf(person.userId, topic)).resolves.toBe(
       `What about ${topic}?`
     );
@@ -665,31 +668,20 @@ describe("a person's chat turn", () => {
 
   it("is handed over from their direct message on a chat app as from their chat in Grasp, and never from a thread others share", async () => {
     const marker = word();
-    const { person, stub, chatId, ask } = await chatter(
+    const { person, chatId, ask } = await chatter(
       says(`Direct ${marker}.`),
       says(`Shared ${marker}.`),
       says(`Asked ${marker}.`)
     );
     // Their direct message is their own chat (GRA-1821); a thread others
     // share is not, though its roster holds them alone.
-    const direct = await stub.askThrough(
-      person.userId,
-      "teams",
-      `Direct ${marker}?`,
-      undefined,
-      { kind: "direct" }
-    );
-    await stub.askThrough(
-      person.userId,
-      "slack",
-      `Shared ${marker}?`,
-      undefined,
-      {
-        thread: `C${crypto.randomUUID()}`,
-        kind: "group",
-        audience: { members: [person.userId], outsiders: false },
-      }
-    );
+    const direct = await conversationTurn(person.userId, `Direct ${marker}?`, {
+      kind: "direct",
+    });
+    await conversationTurn(person.userId, `Shared ${marker}?`, {
+      kind: "group",
+      audience: { members: [person.userId], outsiders: false },
+    });
     // A turn of their own chat after them, handed over as ever.
     await ask(`Asked ${marker}?`);
     const both = [direct.chatId, chatId].toSorted(byText);

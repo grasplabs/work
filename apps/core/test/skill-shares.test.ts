@@ -20,6 +20,7 @@ import {
   skillsReachOf,
 } from "../src/brain-skills.ts";
 import type { SkillAt, SkillsReach } from "../src/brain-skills.ts";
+import type { ChannelPlace } from "../src/channels/door.ts";
 import {
   personErasures,
   skillDecisions,
@@ -48,6 +49,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
+import { conversationTurn } from "./teams-door.ts";
 import {
   joinTeam,
   leaveTeam,
@@ -674,13 +676,10 @@ describe("writing and sharing skills", setUpTime, () => {
 
     const group = workspace(env, personalWorkspaceId(author.userId));
     const groupProvider = await fakeProvider(selectsForATender, says("Done."));
-    const { chatId } = await group.askThrough(
+    const { chatId } = await conversationTurn(
       author.userId,
-      "slack",
       "Quote a tender.",
-      undefined,
       {
-        thread: `C-${unique()}`,
         kind: "group",
         audience: { members: [author.userId, other.userId], outsiders: false },
       }
@@ -694,17 +693,14 @@ describe("writing and sharing skills", setUpTime, () => {
      * own skills steer there. A direct message is their own chat, as in
      * Grasp (GRA-1821); a channel is read by all in it.
      */
-    const askedIn = async (
-      platform: string,
-      place: Parameters<typeof group.askThrough>[4]
-    ) => {
+    const askedIn = async (platform: string, place: ChannelPlace) => {
       const provider = await fakeProvider(selectsForATender, says("Done."));
-      const asked = await group.askThrough(
+      // Each platform's direct message is a conversation of its own.
+      const asked = await conversationTurn(
         author.userId,
-        platform,
         "Quote a tender.",
-        undefined,
-        place
+        place,
+        place.kind === "direct" ? `a:${platform}-${author.userId}` : undefined
       );
       return {
         selected: await returnedIn(group, asked.chatId),
@@ -714,7 +710,6 @@ describe("writing and sharing skills", setUpTime, () => {
     const teamsDirect = await askedIn("teams", { kind: "direct" });
     const slackDirect = await askedIn("slack", { kind: "direct" });
     const teamsChannel = await askedIn("teams", {
-      thread: `T-${unique()}`,
       kind: "channel",
       audience: { members: [author.userId, other.userId], outsiders: false },
     });
@@ -1282,13 +1277,10 @@ describe("sharing a skill with a team", setUpTime, () => {
     await own.ask("Quote a tender.");
     const group = workspace(env, personalWorkspaceId(author.userId));
     const groupProvider = await fakeProvider(selectsThis, says("Done."));
-    const { chatId } = await group.askThrough(
+    const { chatId } = await conversationTurn(
       author.userId,
-      "slack",
       "Quote a tender.",
-      undefined,
       {
-        thread: `C-${unique()}`,
         kind: "group",
         audience: {
           members: [author.userId, outsider.userId],
