@@ -1404,6 +1404,16 @@ importers:
         specifier: 'catalog:'
         version: 5.20261113.1
 
+  packages/connectors/sentry:
+    dependencies:
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+
   packages/embed:
     dependencies:
       '@grasp-os/shared':
