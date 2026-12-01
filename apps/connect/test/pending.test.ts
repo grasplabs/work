@@ -56,6 +56,16 @@ const server = fakeMcpServer(serverUrl, [
 
 const audit = auditEvents();
 
+/** What Microsoft 365's `mail.send` says it makes, and where its input holds each value. */
+const showsEmail = {
+  kind: "email",
+  to: ["to"],
+  cc: ["cc"],
+  bcc: ["bcc"],
+  subject: ["subject"],
+  body: ["body"],
+};
+
 /** An agent in chat, acting for `person`. */
 const inChat = (person: ConnectionPerson, agentId = "agent-chat"): Authority =>
   agentFor(person.userId, agentId, "interactive");
@@ -326,8 +336,9 @@ describe("a side effect from chat", () => {
           { input: "body", label: "Body", value: input.body },
         ],
         complete: true,
-        // What it makes, as the tool says: its card shows it as an email.
-        shows: "email",
+        // What it makes, and where its input holds each value, as the tool
+        // says: its card shows it as an email.
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });
@@ -335,6 +346,46 @@ describe("a side effect from chat", () => {
     await expect(
       exports.default.pendingAction({ person: anna, id: held.id })
     ).resolves.toStrictEqual(held);
+  });
+
+  it("describes a held call of a tool written on the SDK with what it shows, where its nested args hold each value", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "sample-company",
+      serverKind: "native",
+      server: "sample-company",
+    });
+    const input = {
+      message: {
+        subject: "Invoice INV-7",
+        body: { content: "The invoice is attached." },
+        toRecipients: [{ emailAddress: { address: "ben@acme.test" } }],
+      },
+    };
+    await hold(inChat(anna), {
+      connectionId,
+      action: "items.send.create",
+      input,
+      idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+    });
+    const held = await heldFor(anna);
+    expect(held.description).toStrictEqual({
+      title: "Send an item",
+      fields: [
+        {
+          input: "message",
+          label: "Message",
+          value: JSON.stringify(input.message, null, 2),
+        },
+      ],
+      complete: true,
+      shows: {
+        kind: "email",
+        to: ["message", "toRecipients", "emailAddress", "address"],
+        subject: ["message", "subject"],
+        body: ["message", "body", "content"],
+      },
+    });
   });
 
   it("says its description is incomplete when the input holds what the tool doesn't show, and shows other values as JSON", async () => {
@@ -377,7 +428,7 @@ describe("a side effect from chat", () => {
           { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
-        shows: "email",
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });

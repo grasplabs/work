@@ -328,7 +328,7 @@ const createTask = defineTool({
   ],
   describe: {
     title: "Add a task to Microsoft To Do",
-    shows: "task",
+    shows: { kind: "task", title: ["title"], due: ["due"], notes: ["note"] },
     fields: [
       { label: "For", input: "mailbox" },
       { label: "List", input: "list" },

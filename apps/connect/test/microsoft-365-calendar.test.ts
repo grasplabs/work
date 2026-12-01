@@ -367,7 +367,16 @@ describe("the Microsoft 365 connector's calendar writes", () => {
           { input: "location", label: "Where", value: "Desk 3" },
         ],
         complete: true,
-        shows: "event",
+        shows: {
+          kind: "event",
+          title: ["subject"],
+          start: ["start"],
+          end: ["end"],
+          startTimeZone: ["timeZone"],
+          endTimeZone: ["timeZone"],
+          location: ["location"],
+          notes: ["body"],
+        },
       },
       sent: [],
     });
