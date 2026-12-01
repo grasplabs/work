@@ -9176,6 +9176,11 @@ msgstr "Laden Sie sie zuerst über die Personenliste ein."
 msgid "Invited"
 msgstr "Eingeladen"
 
+#: src/chat/draft-card.tsx
+msgctxt "an event's guests"
+msgid "Invited"
+msgstr "Eingeladen"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Invited {date}"
 msgstr "Eingeladen am {date}"
@@ -19354,6 +19359,10 @@ msgstr "Zeitfresser"
 #: src/workflows/workflow-triggers.tsx
 msgid "Time zone"
 msgstr "Zeitzone"
+
+#: src/chat/draft-card.tsx
+msgid "Time zone: {zone}"
+msgstr "Zeitzone: {zone}"
 
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx

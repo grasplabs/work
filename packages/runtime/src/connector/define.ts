@@ -1,4 +1,8 @@
-import type { ToolReach } from "@grasp-os/shared/connect";
+import type {
+  ActionShows,
+  InputPath,
+  ToolReach,
+} from "@grasp-os/shared/connect";
 import {
   attachmentLimits,
   attachmentRefsJsonSchema,
@@ -243,11 +247,15 @@ interface WriteTool<
    * How a call reads to the person asked to confirm it: a title ("Send an
    * email") and the args that matter, each under a label, shown exactly as
    * the call holds them. They are told when a call holds more than these
-   * show, so list every arg that changes what it does.
+   * show, so list every arg that changes what it does. `shows`: what the
+   * call makes when a person knows it by its look (an email, an event, a
+   * task), and where its args hold each value, which its card then shows
+   * it as.
    */
   describe?: {
     title: string;
     fields: readonly { label: string; arg: Extract<keyof Args, string> }[];
+    shows?: ActionShows<InputPath<Extract<keyof Args, string>>>;
   };
   /**
    * It attaches files: its `attachments` arg is exactly `attachments`,
@@ -814,7 +822,11 @@ const resultOf = (
 const describeOf = (
   name: string,
   describe:
-    | { title: string; fields: readonly { label: string; arg: string }[] }
+    | {
+        title: string;
+        fields: readonly { label: string; arg: string }[];
+        shows?: ActionShows;
+      }
     | undefined,
   properties: Readonly<Record<string, unknown>>
 ): Pick<ActionManifest, "describe"> => {
@@ -834,6 +846,7 @@ const describeOf = (
     describe: {
       title: describe.title,
       fields: describe.fields.map(({ label, arg }) => ({ label, input: arg })),
+      ...(describe.shows === undefined ? {} : { shows: describe.shows }),
     },
   };
 };

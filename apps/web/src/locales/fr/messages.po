@@ -9176,6 +9176,11 @@ msgstr "Invitez-les d’abord depuis la liste des personnes."
 msgid "Invited"
 msgstr "Invité"
 
+#: src/chat/draft-card.tsx
+msgctxt "an event's guests"
+msgid "Invited"
+msgstr "Invités"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Invited {date}"
 msgstr "Invité le {date}"
@@ -19354,6 +19359,10 @@ msgstr "Pertes de temps"
 #: src/workflows/workflow-triggers.tsx
 msgid "Time zone"
 msgstr "Fuseau horaire"
+
+#: src/chat/draft-card.tsx
+msgid "Time zone: {zone}"
+msgstr "Fuseau horaire : {zone}"
 
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx

@@ -1772,6 +1772,130 @@ describe("what a tool declares of items, files and confirmation", () => {
     ).toThrow("describes only its own input properties");
   });
 
+  it("makes the manifest's card show what a call makes, where its args hold each value, and refuses a place its args hold no text at", () => {
+    const shows = {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      // Lists of lists, read item by item.
+      cc: ["message", "ccGroups"],
+      // A text that may be null: a branch of the union is one.
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    } as const;
+    const send = {
+      description: "Sends a message",
+      readOnly: false,
+      reach: "others",
+      routes: ["POST /v1/messages"],
+      args: {
+        message: v.object({
+          subject: v.string().nullable(),
+          ccGroups: v.array(v.array(v.string())).optional(),
+          // Texts fixed by the tool: a literal, one of several, or of a set.
+          label: v.literal("Follow up"),
+          tone: v.union(v.literal("plain"), v.literal("formal")),
+          priority: v.literal(1),
+          body: v.object({
+            content: v.string(),
+            contentType: v.enum(["text", "html"]),
+          }),
+          toRecipients: v.array(
+            v.object({ emailAddress: v.object({ address: v.string() }) })
+          ),
+        }),
+        saveToSent: v.boolean().optional(),
+      },
+      returns: v.object({ id: v.string() }),
+      handler: async () => await Promise.resolve({ id: "m1" }),
+    } as const;
+    const card = {
+      title: "Send an email",
+      fields: [{ label: "Message", arg: "message" }],
+    } as const;
+    const showing = (subject: readonly string[]) =>
+      withNotes(
+        pastTypes(send, {
+          describe: { ...card, shows: { ...shows, subject } },
+        })
+      );
+    expect(
+      withNotes(tool({ ...send, describe: { ...card, shows } }))().manifest
+        .actions["notes.one"]?.describe
+    ).toStrictEqual({
+      title: "Send an email",
+      fields: [{ label: "Message", input: "message" }],
+      shows,
+    });
+    for (const subject of [
+      ["message", "label"],
+      ["message", "tone"],
+      ["message", "body", "contentType"],
+    ]) {
+      expect(showing(subject)).not.toThrow();
+    }
+    for (const subject of [
+      ["message", "cc"],
+      ["message", "body"],
+      ["message", "toRecipients", "emailAddress"],
+      ["message", "priority"],
+      ["saveToSent"],
+      ["subject"],
+    ]) {
+      expect(showing(subject)).toThrow("shows only texts its own input holds");
+    }
+    // A record names no keys of its own: no text is known to be at one.
+    const { manifest } = withNotes(
+      tool({ ...send, describe: { ...card, shows } })
+    )();
+    const action = manifest.actions["notes.one"];
+    const withInput = (message: unknown) => ({
+      ...manifest,
+      actions: {
+        "notes.one": {
+          ...action,
+          contract: {
+            output: action?.contract.output,
+            input: {
+              type: "object",
+              properties: { message },
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+    });
+    const text = { type: "string" };
+    const record = { type: "object", additionalProperties: text };
+    expect(
+      [
+        withInput({
+          type: "object",
+          properties: {
+            subject: text,
+            body: { type: "object", properties: { content: text } },
+            toRecipients: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  emailAddress: {
+                    type: "object",
+                    properties: { address: text },
+                  },
+                },
+              },
+            },
+            ccGroups: { type: "array", items: { type: "array", items: text } },
+          },
+        }),
+        withInput(record),
+      ].map((each) => connectorManifestSchema.safeParse(each).error?.message)
+    ).toStrictEqual([
+      undefined,
+      expect.stringContaining("shows only texts its own input holds"),
+    ]);
+  });
+
   it("lets only a read answer an item or a file, and only a write take files", () => {
     expect(withNotes(pastTypes(aWrite, { answersItem: true }))).toThrow(
       "Only a read-only action answers an item"

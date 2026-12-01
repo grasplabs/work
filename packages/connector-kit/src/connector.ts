@@ -24,7 +24,11 @@ import type {
   Tool,
   ToolResult,
 } from "@grasp-os/runtime/connector";
-import type { ActionShows, ToolReach } from "@grasp-os/shared/connect";
+import type {
+  ActionShows,
+  InputPath,
+  ToolReach,
+} from "@grasp-os/shared/connect";
 import {
   attachmentRefsSchema,
   attachmentsMatch,
@@ -104,10 +108,10 @@ export interface ToolDefinition<
     /**
      * What the call makes, when a person knows it by its look: an email
      * it sends, an event it puts in a calendar, a task it adds. Its card
-     * then shows it as that thing, read from the input's own properties
-     * (to, subject and body; subject, start and end; title and due).
+     * then shows it as that thing, read from where this says the input
+     * holds each value.
      */
-    shows?: ActionShows;
+    shows?: ActionShows<InputPath<Extract<keyof z.input<Input>, string>>>;
   };
   /**
    * The tool reads a file and answers its content as `contentAs` makes it:

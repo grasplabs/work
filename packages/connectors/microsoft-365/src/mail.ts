@@ -769,7 +769,18 @@ const sendMail = defineTool({
   // claim timeout has passed, and where a delegate's copy lands. The tag
   // is kept on every send, so such a lookup can find it then.
   routes: [post("/sendMail")],
-  describe: { title: "Send an email", fields: draftFields, shows: "email" },
+  describe: {
+    title: "Send an email",
+    fields: draftFields,
+    shows: {
+      kind: "email",
+      to: ["to"],
+      cc: ["cc"],
+      bcc: ["bcc"],
+      subject: ["subject"],
+      body: ["body"],
+    },
+  },
   run: async (input, effect) => {
     const response = await graphFetch(
       graphUrl(`/users/${segment(input.mailbox)}/sendMail`),

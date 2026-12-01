@@ -5,7 +5,10 @@ import type {
   ChatHeldStep,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ActionDescription,
+  PendingAction,
+} from "@grasp-os/shared/connect";
 import {
   agentIdSchema,
   chatIdSchema,
@@ -134,16 +137,47 @@ const email = action({
       { input: "body", label: "Body", value: mailInput.body },
     ],
     complete: true,
-    shows: "email",
+    shows: {
+      kind: "email",
+      to: ["to"],
+      cc: ["cc"],
+      bcc: ["bcc"],
+      subject: ["subject"],
+      body: ["body"],
+    },
   },
 });
 
-/** What a calendar or task tool says of a call of it: that it makes `kind`. */
-const describing = (kind: "task" | "event") => ({
+/**
+ * What a calendar or task tool says of a call of it: that it makes `kind`,
+ * and where its input holds each value.
+ */
+const describing = (kind: "task" | "event"): ActionDescription => ({
   title: kind === "task" ? "Add a task" : "Put an event in your calendar",
   fields: [],
   complete: false,
-  shows: kind,
+  shows:
+    kind === "task"
+      ? { kind, title: ["title"], due: ["due"] }
+      : {
+          kind,
+          title: ["subject"],
+          start: ["start"],
+          end: ["end"],
+          startTimeZone: ["timeZone"],
+          endTimeZone: ["timeZone"],
+          location: ["location"],
+        },
+});
+
+/** What a tool that names no values says of a call of it: what it makes, and where. */
+const declared = (
+  shows: NonNullable<ActionDescription["shows"]>
+): ActionDescription => ({
+  title: "Make it",
+  fields: [],
+  complete: false,
+  shows,
 });
 
 /** A write to an App the chat holds for the person, decided one by one. */
@@ -663,7 +697,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
+  it("show a draft whose day isn't on the calendar, or whose ends carry different offsets, as its row, every value in Details, and an event whose time is as itself, its seconds as written, its year, zone and place named", async () => {
     const event = (id: string, start: string) =>
       action({
         id,
@@ -702,7 +736,9 @@ describe("a step's held calls", () => {
       utc: values.has("2027-01-08T14:00:00Z"),
       // The input's own day, with its year, and wall-clock times, never
       // moved to the reader's zone.
-      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(pageText()),
+      time: /Fri, Jan 8, 2027 · 14:00:30 → 3:00\sPM Time zone: Europe\/Amsterdam/u.test(
+        pageText()
+      ),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
     }).toStrictEqual({
@@ -711,6 +747,160 @@ describe("a step's held calls", () => {
       utc: true,
       time: true,
       place: "Room 4",
+    });
+  });
+
+  it("show an email, an event and a task as themselves, each value read where its tool says its input holds it, nested and in lists", async () => {
+    await shown([
+      action({
+        id: "pending-20",
+        inputHash: "1".repeat(64),
+        action: "users.sendMail.create",
+        input: JSON.stringify({
+          message: {
+            subject: "Invoice INV-7",
+            body: { contentType: "text", content: "The invoice is attached." },
+            toRecipients: ["ben@acme.test", "cleo@acme.test"].map(
+              (address) => ({ emailAddress: { address } })
+            ),
+          },
+        }),
+        description: declared({
+          kind: "email",
+          to: ["message", "toRecipients", "emailAddress", "address"],
+          subject: ["message", "subject"],
+          body: ["message", "body", "content"],
+        }),
+      }),
+      action({
+        id: "pending-21",
+        inputHash: "2".repeat(64),
+        action: "users.events.create",
+        input: JSON.stringify({
+          subject: "Review",
+          start: { dateTime: "2027-01-08T14:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2027-01-08T15:00:00.0000000", timeZone: "UTC" },
+          location: { displayName: "Room 4" },
+          attendees: [{ emailAddress: { address: "dana@acme.test" } }],
+        }),
+        description: declared({
+          kind: "event",
+          title: ["subject"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+          attendees: ["attendees", "emailAddress", "address"],
+          location: ["location", "displayName"],
+        }),
+      }),
+      action({
+        id: "pending-23",
+        inputHash: "4".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Offsite",
+          start: { date: "2027-01-12" },
+          end: { date: "2027-01-14" },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startDay: ["start", "date"],
+          endDay: ["end", "date"],
+        }),
+      }),
+      action({
+        id: "pending-22",
+        inputHash: "3".repeat(64),
+        action: "tasks.insert",
+        input: JSON.stringify({
+          task: { title: "Chase Kestrel", due: "2027-01-11T00:00:00.000Z" },
+        }),
+        description: declared({
+          kind: "task",
+          title: ["task", "title"],
+          due: ["task", "due"],
+        }),
+      }),
+      action({
+        id: "pending-24",
+        inputHash: "5".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Call",
+          start: {
+            dateTime: "2027-01-09T10:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+          end: {
+            dateTime: "2027-01-09T11:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+        }),
+      }),
+    ]);
+
+    const text = pageText();
+    expect({
+      drafts: [...document.querySelectorAll("button")]
+        .map((each) => each.textContent)
+        .filter((words) =>
+          ["Send", "Create event", "Add task"].includes(words)
+        ),
+      recipients: [
+        ...document.querySelectorAll("dl:first-of-type dd > span"),
+      ].map((each) => each.textContent),
+      subject: text.includes("Invoice INV-7"),
+      body: text.includes("The invoice is attached."),
+      // Times that name seconds and their fraction, as written, and the
+      // zone the input names, as that.
+      time: text.includes(
+        "Fri, Jan 8, 2027 · 14:00:00.0000000 → 15:00:00.0000000 Time zone: UTC"
+      ),
+      // Each time beside the offset it carries, the zone named apart.
+      offset: text.includes(
+        "Sat, Jan 9, 2027 · 10:00:00 +01:00 → 11:00:00 +01:00 Time zone: America/New_York"
+      ),
+      place: document.querySelector("[role=img][aria-label=Where]")
+        ?.nextElementSibling?.textContent,
+      invited: [
+        ...(document.querySelector("[role=img][aria-label=Invited]")
+          ?.nextElementSibling?.firstElementChild?.children ?? []),
+      ].map((each) => each.textContent),
+      // Its days as the input writes them, the end day too.
+      allDay: text.includes("Tue, Jan 12, 2027 → Thu, Jan 14, 2027"),
+      task: text.includes("Chase Kestrel"),
+      // Its time as written, beside its day.
+      due: text.includes("Due Jan 11, 2027 00:00:00.000Z"),
+    }).toStrictEqual({
+      drafts: [
+        "Send",
+        "Create event",
+        "Create event",
+        "Add task",
+        "Create event",
+      ],
+      recipients: ["ben@acme.test", "cleo@acme.test"],
+      subject: true,
+      body: true,
+      time: true,
+      offset: true,
+      place: "Room 4",
+      invited: ["dana@acme.test"],
+      allDay: true,
+      task: true,
+      due: true,
     });
   });
 

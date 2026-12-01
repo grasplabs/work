@@ -1874,16 +1874,124 @@ export interface ActionDescription {
    * so: the exact input (`PendingAction.input`) holds more.
    */
   complete: boolean;
-  /** What the call makes, as its tool declares (`ActionShows`): its card shows it as that. */
+  /**
+   * What the call makes, as its tool declares (`ActionShows`): its card
+   * shows it as that. A card reads it with `actionShowsSchema`: connect of
+   * another release may say it otherwise.
+   */
   shows?: ActionShows;
 }
 
 /**
- * What a held call makes, when its tool says a person knows it by its
- * look: an email it sends, an event it puts in a calendar, a task it
- * adds.
+ * Where a value sits in a tool's input, as its tool declares it: the
+ * property names from the input's top, `Top` being its own, each list on
+ * the way read item by item. `["subject"]` is the input's `subject`;
+ * `["message", "toRecipients", "emailAddress", "address"]` the address of
+ * each of its message's recipients.
  */
-export type ActionShows = "email" | "event" | "task";
+export type InputPath<Top extends string = string> = readonly [
+  Top,
+  ...string[],
+];
+
+/**
+ * What a held call makes, when its tool says a person knows it by its
+ * look, and where its input holds each of its values (`InputPath`): an
+ * email it sends, an event it puts in a calendar, a task it adds. Its card
+ * shows it as that thing, read from those values alone, whatever the
+ * vendor names them. What each value means (which is the subject, who is
+ * copied) is trusted to the declaration; the card guarantees only that
+ * every text of a property it shows is on it. Only the values a kind
+ * has several of (`to`, `cc`, `bcc`, `attendees`) are read through lists.
+ */
+export type ActionShows<Path extends readonly string[] = readonly string[]> =
+  | {
+      kind: "email";
+      /** Its addresses, each a text: a list of them, or one in each item of lists. */
+      to: Path;
+      cc?: Path;
+      bcc?: Path;
+      subject: Path;
+      body: Path;
+    }
+  | {
+      kind: "event";
+      title: Path;
+      /**
+       * When it starts and ends: a wall-clock time (`2026-12-04T14:30`,
+       * seconds and their fraction allowed) in the zone its `…TimeZone`
+       * names, a time with its offset (RFC 3339), or, all day, a day
+       * (`2026-12-04`). Both ends are times or both days, in one zone
+       * with one offset. An end day is the input's own, which some
+       * vendors count as the first day after the event.
+       */
+      start: Path;
+      end: Path;
+      /**
+       * Where a vendor that keeps an all-day event's day apart from a time
+       * holds it, a day only: each end of a call holds its time or its
+       * day, never both.
+       */
+      startDay?: Path;
+      endDay?: Path;
+      /** The time zone the input names for `start` (an IANA name), shown apart from any offset its time carries. */
+      startTimeZone?: Path;
+      endTimeZone?: Path;
+      /** The addresses it invites, as an email's `to`. */
+      attendees?: Path;
+      location?: Path;
+      notes?: Path;
+    }
+  | {
+      kind: "task";
+      title: Path;
+      /** The day it is due (`2026-12-07`), or a time on that day as `start` takes one. */
+      due?: Path;
+      notes?: Path;
+    };
+
+/** Most property names in one `InputPath`. */
+const maxInputPath = 16;
+
+const inputPathSchema = z
+  .array(z.string().min(1).max(128))
+  .min(1)
+  .max(maxInputPath)
+  .readonly();
+
+/** An `ActionShows`, as a manifest holds it and a card reads it. */
+export const actionShowsSchema: z.ZodType<ActionShows> = z.discriminatedUnion(
+  "kind",
+  [
+    z.strictObject({
+      kind: z.literal("email"),
+      to: inputPathSchema,
+      cc: inputPathSchema.optional(),
+      bcc: inputPathSchema.optional(),
+      subject: inputPathSchema,
+      body: inputPathSchema,
+    }),
+    z.strictObject({
+      kind: z.literal("event"),
+      title: inputPathSchema,
+      start: inputPathSchema,
+      end: inputPathSchema,
+      startDay: inputPathSchema.optional(),
+      endDay: inputPathSchema.optional(),
+      startTimeZone: inputPathSchema.optional(),
+      endTimeZone: inputPathSchema.optional(),
+      attendees: inputPathSchema.optional(),
+      location: inputPathSchema.optional(),
+      notes: inputPathSchema.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("task"),
+      title: inputPathSchema,
+      due: inputPathSchema.optional(),
+      notes: inputPathSchema.optional(),
+    }),
+  ]
+);
 
 /**
  * Where a held action was held: in Grasp (a chat in Grasp, an App, a
