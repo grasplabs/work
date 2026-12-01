@@ -56,7 +56,7 @@ import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 // rollout's order. How it can fail, each tried below:
 // - a new release never reaching Edge, or reaching clients beyond it;
 // - a move of a channel without its rollout, or leaving the one before
-//   live; a channel an older admin moved left without one;
+//   live;
 // - a promotion deploying a pinned client;
 // - a release skipping a channel, or promoted past one where it halted;
 // - a channel set back to a release that can't read the chats its
@@ -479,7 +479,7 @@ describe("release channels", () => {
     });
   });
 
-  it("starts a rollout with each move of a channel, approved by who moved it, and gives one to a channel an older admin moved", async () => {
+  it("starts a rollout with each move of a channel, approved by who moved it", async () => {
     const first = await placedRelease("feat(core): first");
     const second = await placedRelease("feat(core): second");
     await releaseToEdge(env, [first]);
@@ -488,38 +488,19 @@ describe("release channels", () => {
     await promote(env, staff, { channel: "beta", releaseId: second });
     // Set back by staff: a rollout of its own, approved by them.
     await promote(env, staff, { channel: "edge", releaseId: first });
-    const moved = {
-      edge: await rolloutsOf("edge", [first, second]),
-      beta: await rolloutsOf("beta", [first, second]),
-    };
-    // An older admin moves Beta back with no rollout row.
-    await db
-      .update(channels)
-      .set({ releaseId: first })
-      .where(eq(channels.id, "beta"));
-
-    await rolloutPass(env);
 
     expect({
-      moved,
-      healed: await rolloutsOf("beta", [first, second]),
+      edge: await rolloutsOf("edge", [first, second]),
+      beta: await rolloutsOf("beta", [first, second]),
     }).toStrictEqual({
-      moved: {
-        edge: [
-          { releaseId: first, status: "superseded", startedBy: "system" },
-          { releaseId: second, status: "superseded", startedBy: "system" },
-          { releaseId: first, status: "running", startedBy: staff.email },
-        ],
-        beta: [
-          { releaseId: first, status: "superseded", startedBy: staff.email },
-          { releaseId: second, status: "running", startedBy: staff.email },
-        ],
-      },
-      healed: [
+      edge: [
+        { releaseId: first, status: "superseded", startedBy: "system" },
+        { releaseId: second, status: "superseded", startedBy: "system" },
+        { releaseId: first, status: "running", startedBy: staff.email },
+      ],
+      beta: [
         { releaseId: first, status: "superseded", startedBy: staff.email },
-        { releaseId: second, status: "superseded", startedBy: staff.email },
-        // No client on Beta: done in the pass that started it.
-        { releaseId: first, status: "done", startedBy: "system" },
+        { releaseId: second, status: "running", startedBy: staff.email },
       ],
     });
   });
@@ -978,6 +959,35 @@ describe("release channels", () => {
         },
       ],
       told: 1,
+    });
+  });
+
+  it("stops telling staff a channel is stopped once it moves past its halted rollout", async () => {
+    const first = await placedRelease("feat(core): halts on edge");
+    const client = await live("edge", first);
+    await releaseToEdge(env, [first]);
+    await db
+      .update(rollouts)
+      .set({ status: "halted", haltedReason: "failed" })
+      .where(and(eq(rollouts.channel, "edge"), eq(rollouts.releaseId, first)));
+    const halted = await channelStoppedAt(client.clientId);
+    const next = await placedRelease("feat(core): next on edge");
+    await using runs = followRuns();
+
+    await releaseToEdge(env, [next]);
+    await runs.converge();
+
+    expect({
+      halted,
+      moved: await channelStoppedAt(client.clientId),
+      rollouts: await rolloutsOf("edge", [first, next]),
+    }).toStrictEqual({
+      halted: "failed",
+      moved: null,
+      rollouts: [
+        { releaseId: first, status: "superseded", startedBy: "system" },
+        { releaseId: next, status: "done", startedBy: "system" },
+      ],
     });
   });
 
@@ -1594,14 +1604,9 @@ describe("release channels", () => {
       // On the rollout's channel, so their failures count toward its halt.
       const failing = await waitingClients("edge", `n-${what}-fails`, 3);
       const newer = await placedRelease(`feat(core): after ${what}`);
-      // Right before each write after the pass's first (its self-heal):
-      // the rollout halts, Edge moves on, or a third deploy of it fails.
-      let writes = 0;
+      // Right before each of the pass's writes: the rollout halts, Edge
+      // moves on, or a third deploy of it fails.
       const racing = racingDb(async (database) => {
-        writes += 1;
-        if (writes < 2) {
-          return;
-        }
         const raced = adminDatabase(database);
         if (what === "halted") {
           await raced
