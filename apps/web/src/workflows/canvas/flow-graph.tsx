@@ -4,15 +4,6 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
@@ -21,6 +12,13 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, Icon, PlusIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -88,6 +86,19 @@ const place = stylex.create({
 });
 
 const styles = stylex.create({
+  // The + menu's kinds: their groups in two columns, each a column of its own.
+  addGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    columnGap: space["4"],
+    rowGap: space["3"],
+  },
+  addGroup: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space["1"],
+  },
   wrap: {
     position: "relative",
     width: "max-content",
@@ -220,7 +231,9 @@ export interface EdgeSpec {
 /** Where a line leaves for whatever comes next. */
 interface Outlet {
   key: string;
-  kind: "spine" | "merge";
+  kind: "spine" | "merge" | "fork";
+  /** A fork's line's words: its branch's name. */
+  label?: string;
   add?: GraphInsertAt;
 }
 
@@ -461,8 +474,8 @@ const addGroups: readonly {
 }[] = [
   { label: msg`Do something`, kinds: ["call", "generate", "agent"] },
   { label: msg`Decide`, kinds: ["if", "decide"] },
-  { label: msg`Repeat and wait`, kinds: ["forEach", "wait", "waitForEvent"] },
-  { label: msg`When something fails`, kinds: ["try", "raise"] },
+  { label: msg`Repeat`, kinds: ["forEach", "try"] },
+  { label: msg`Wait and stop`, kinds: ["wait", "waitForEvent", "raise"] },
 ];
 
 /** The + on a line: a short menu of every kind of step, in plain words. */
@@ -476,10 +489,12 @@ export const AddOn = ({
   onAdd: (kind: StepKindName, at: GraphInsertAt) => void;
 }) => {
   const { t, i18n } = useLingui();
+  const [open, setOpen] = useState(false);
   return (
     <span {...stylex.props(styles.onLine, place.at(at.x, at.y))}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      {/* Every kind at once, its groups in two columns: no list to scroll. */}
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger asChild>
           <Button
             aria-label={t`Add a step here`}
             size="icon-xs"
@@ -487,142 +502,44 @@ export const AddOn = ({
           >
             <Icon icon={PlusIcon} />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="center">
-          {/* The kinds in groups a person thinks in, each by its short name. */}
-          {addGroups.map((group, index) => (
-            <DropdownMenuGroup key={group.kinds.join(",")}>
-              {index === 0 ? null : <DropdownMenuSeparator />}
-              <DropdownMenuLabel>{i18n._(group.label)}</DropdownMenuLabel>
-              {group.kinds.map((kind) => (
-                <DropdownMenuItem
-                  icon={stepKinds[kind].icon}
-                  key={kind}
-                  onSelect={() => {
-                    onAdd(kind, where);
-                  }}
-                >
-                  {i18n._(stepKinds[kind].word)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </PopoverTrigger>
+        <PopoverContent>
+          <PopoverHeader>
+            <PopoverTitle>{t`Add a step`}</PopoverTitle>
+          </PopoverHeader>
+          <span {...stylex.props(styles.addGrid)}>
+            {addGroups.map((group) => (
+              <span
+                key={group.kinds.join(",")}
+                {...stylex.props(styles.addGroup)}
+              >
+                <Text color="muted" size="sm">
+                  {i18n._(group.label)}
+                </Text>
+                {group.kinds.map((kind) => (
+                  <Button
+                    key={kind}
+                    onClick={() => {
+                      setOpen(false);
+                      onAdd(kind, where);
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <Icon icon={stepKinds[kind].icon} />
+                    {i18n._(stepKinds[kind].word)}
+                  </Button>
+                ))}
+              </span>
+            ))}
+          </span>
+        </PopoverContent>
+      </Popover>
     </span>
   );
 };
 
 /** The lines to draw, from the steps alone. */
-/** The lines to draw, from the steps alone: the spine, each fork and its way back, each repeat. */
-export const edgesFrom = (
-  tasks: readonly DiagramTask[],
-  words: EdgeWords
-): EdgeSpec[] => {
-  const edges: EdgeSpec[] = [];
-  let outlets: Outlet[] = [
-    {
-      key: "start",
-      kind: "spine",
-      add: { parent: null, scope: 0, index: 0 },
-    },
-  ];
-  const into = (key: string, index: number): void => {
-    for (const outlet of outlets) {
-      edges.push({
-        from: outlet.key,
-        to: key,
-        kind: outlet.kind,
-        add:
-          outlet.kind === "spine"
-            ? { parent: null, scope: 0, index }
-            : outlet.add,
-      });
-    }
-  };
-  /** The lines between a branch's steps, one to the next. */
-  const chain = (
-    parent: DiagramTask,
-    scope: number,
-    inner: readonly DiagramTask[]
-  ): void => {
-    for (const [at, task] of inner.entries()) {
-      const before = inner[at - 1];
-      if (before !== undefined) {
-        edges.push({
-          from: before.id,
-          to: task.id,
-          kind: "spine",
-          add: { parent: parent.id, scope, index: at },
-        });
-      }
-    }
-  };
-  for (const [index, task] of tasks.entries()) {
-    into(task.id, index);
-    if (task.kind === "forEach") {
-      const inner = task.scopes[0]?.tasks ?? [];
-      const [first] = inner;
-      const last = inner.at(-1);
-      if (first !== undefined && last !== undefined) {
-        edges.push({
-          from: task.id,
-          to: first.id,
-          kind: "fork",
-          label: words.branch("each"),
-          add: { parent: task.id, scope: 0, index: 0 },
-        });
-        chain(task, 0, inner);
-        edges.push({
-          from: last.id,
-          to: task.id,
-          kind: "loop",
-          label: words.next,
-        });
-      }
-      outlets = [{ key: `group:${task.id}`, kind: "spine" }];
-    } else if (task.scopes.length > 0) {
-      const next: Outlet[] = [];
-      for (const [scope, branch] of task.scopes.entries()) {
-        const [first] = branch.tasks;
-        const last = branch.tasks.at(-1);
-        if (first === undefined || last === undefined) {
-          continue;
-        }
-        edges.push({
-          from: task.id,
-          to: first.id,
-          kind: "fork",
-          // A way its builder named says its name; else what its kind says.
-          label:
-            branch.name ??
-            (branch.kind === "else"
-              ? words.otherwise
-              : words.branch(branch.kind)),
-          add: { parent: task.id, scope, index: 0 },
-        });
-        chain(task, scope, branch.tasks);
-        // A branch that stops never rejoins.
-        if (last.kind !== "raise") {
-          next.push({
-            key: last.id,
-            kind: "merge",
-            add: { parent: task.id, scope, index: branch.tasks.length },
-          });
-        }
-      }
-      // A step whose branches hold nothing yet goes on from itself.
-      outlets = task.scopes.every((scope) => scope.tasks.length === 0)
-        ? [{ key: task.id, kind: "spine" }]
-        : next;
-    } else {
-      outlets = [{ key: task.id, kind: "spine" }];
-    }
-  }
-  into("end", tasks.length);
-  return edges;
-};
-
 /** The words on the lines: a branch's, the way back of a repeat. */
 export interface EdgeWords {
   branch: (kind: DiagramScope["kind"]) => string;
@@ -630,7 +547,115 @@ export interface EdgeWords {
   next: string;
 }
 
-/** The lines to draw, from the steps alone, in the page's words. */
+/** The lines to draw, from the steps alone: the spine, each fork and its way back, each repeat. */
+export const edgesFrom = (
+  tasks: readonly DiagramTask[],
+  words: EdgeWords
+): EdgeSpec[] => {
+  const edges: EdgeSpec[] = [];
+  /** A line from each of `from` into `to`, the `index`-th step of its row (`parent`'s `scope`). */
+  const into = (
+    from: readonly Outlet[],
+    to: string,
+    parent: string | null,
+    scope: number,
+    index: number
+  ): void => {
+    for (const outlet of from) {
+      edges.push({
+        from: outlet.key,
+        to,
+        kind: outlet.kind === "fork" ? "fork" : outlet.kind,
+        label: outlet.label,
+        add: outlet.kind === "spine" ? { parent, scope, index } : outlet.add,
+      });
+    }
+  };
+  /**
+   * The lines of a row of steps (the main path, a branch, a repeat's
+   * body) at any depth, coming in from `entering`: where they leave it.
+   */
+  const row = (
+    inner: readonly DiagramTask[],
+    parent: string | null,
+    scope: number,
+    entering: readonly Outlet[]
+  ): Outlet[] => {
+    let outlets: Outlet[] = [...entering];
+    for (const [index, task] of inner.entries()) {
+      into(outlets, task.id, parent, scope, index);
+      if (task.kind === "forEach") {
+        const body = task.scopes[0]?.tasks ?? [];
+        const back = row(body, task.id, 0, [
+          {
+            key: task.id,
+            kind: "fork",
+            label: words.branch("each"),
+            add: { parent: task.id, scope: 0, index: 0 },
+          },
+        ]);
+        // Its way back, once: from each step its body ends on, the first labelled.
+        for (const [at, outlet] of back.entries()) {
+          edges.push({
+            from: outlet.key,
+            to: task.id,
+            kind: "loop",
+            ...(at === 0 ? { label: words.next } : {}),
+          });
+        }
+        outlets = [{ key: `group:${task.id}`, kind: "spine" }];
+      } else if (task.scopes.length > 0) {
+        const next: Outlet[] = [];
+        for (const [at, branch] of task.scopes.entries()) {
+          if (branch.tasks.length === 0) {
+            continue;
+          }
+          next.push(
+            ...row(branch.tasks, task.id, at, [
+              {
+                key: task.id,
+                kind: "fork",
+                // A way its builder named says its name; else what its kind says.
+                label:
+                  branch.name ??
+                  (branch.kind === "else"
+                    ? words.otherwise
+                    : words.branch(branch.kind)),
+                add: { parent: task.id, scope: at, index: 0 },
+              },
+            ])
+          );
+        }
+        // A step whose branches hold nothing yet goes on from itself.
+        outlets =
+          next.length === 0 &&
+          task.scopes.every((each) => each.tasks.length === 0)
+            ? [{ key: task.id, kind: "spine" }]
+            : next;
+      } else {
+        // A branch that stops never goes on.
+        outlets =
+          task.kind === "raise" ? [] : [{ key: task.id, kind: "spine" }];
+      }
+    }
+    // Leaving a branch or a body, a line rejoins: a step added there goes at its end.
+    return parent === null
+      ? outlets
+      : outlets.map((outlet) =>
+          outlet.kind === "spine"
+            ? {
+                key: outlet.key,
+                kind: "merge",
+                add: { parent, scope, index: inner.length },
+              }
+            : outlet
+        );
+  };
+  const out = row(tasks, null, 0, [{ key: "start", kind: "spine" }]);
+  into(out, "end", null, 0, tasks.length);
+  return edges;
+};
+
 export const useEdgesOf = () => {
   const { i18n, t } = useLingui();
   const words: EdgeWords = {

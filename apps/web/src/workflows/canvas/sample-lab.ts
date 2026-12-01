@@ -267,6 +267,95 @@ const long: LabSample = {
 };
 
 /**
+ * The stress test, as Grasp's chat would build it from "handle each new
+ * order from the web shop": 25 steps, a condition inside a condition's
+ * branch, a repeat with a condition inside it, a wait, an approval and
+ * two agents, in four phases.
+ */
+const complex: LabSample = {
+  id: "complex",
+  name: "Web shop orders",
+  starts: "When an order comes in from the web shop",
+  tasks: [
+    task("read", "call", "Read the order"),
+    task("customer", "call", "Find the customer in HubSpot"),
+    task("check", "agent", "Check the order for anything odd"),
+    task("business", "if", "It is a business customer", [
+      scope("then", [
+        task("credit", "call", "Look up their credit limit"),
+        task("limit", "if", "The order is within the limit", [
+          scope("then", [task("approveAuto", "call", "Mark it approved")]),
+          scope("else", [
+            task(
+              "approveFinance",
+              "decide",
+              "Ask Finance to approve the order"
+            ),
+          ]),
+        ]),
+      ]),
+      scope("else", [task("pay", "call", "Take the payment")]),
+    ]),
+    task("lines", "forEach", "Go through each order line", [
+      scope("each", [
+        task("stock", "call", "Check the stock"),
+        task("inStock", "if", "It is in stock", [
+          scope("then", [task("reserve", "call", "Reserve the item")]),
+          scope("else", [
+            task("backorder", "call", "Order it from the supplier"),
+          ]),
+        ]),
+      ]),
+    ]),
+    task("pick", "call", "Make the pick list"),
+    task("label", "call", "Book the shipping label"),
+    task("shipped", "waitForEvent", "Wait up to 2 days for the parcel to ship"),
+    task("invoice", "call", "Send the invoice"),
+    task("book", "call", "Book the sale in Exact"),
+    task("mail", "agent", "Write the customer a personal thank-you"),
+    task("send", "call", "Send the thank-you email"),
+    task("review", "call", "Ask for a review in a week"),
+    task("report", "call", "Add the order to the weekly report"),
+  ],
+  phases: [
+    { id: "check", title: "Check", steps: ["read", "customer", "check"] },
+    { id: "pay", title: "Payment", steps: ["business"] },
+    {
+      id: "ship",
+      title: "Shipping",
+      steps: ["lines", "pick", "label", "shipped"],
+    },
+    {
+      id: "close",
+      title: "Wrap-up",
+      steps: ["invoice", "book", "mail", "send", "review", "report"],
+    },
+  ],
+  details: {
+    read: { app: { name: "Shopify", brand: null } },
+    customer: { app: hubspot },
+    check: { uses: ["HubSpot"] },
+    credit: { app: exact },
+    approveFinance: { who: msg`Finance` },
+    pay: { app: { name: "Mollie", brand: null }, missing: true },
+    lines: { over: msg`each order line` },
+    stock: { app: exact },
+    reserve: { app: exact },
+    backorder: { app: exact },
+    pick: { app: exact },
+    label: { app: { name: "Sendcloud", brand: null } },
+    shipped: { waits: msg`2 days` },
+    invoice: { app: exact },
+    book: { app: exact },
+    mail: { uses: ["HubSpot", "Outlook"] },
+    send: { app: outlook },
+    review: { app: { name: "Trustpilot", brand: null } },
+    report: { app: { name: "SharePoint", brand: "microsoft" } },
+  },
+  settings: {},
+};
+
+/**
  * A big one built round an agent: a support inbox where Grasp reads each
  * email, sorts it, answers what it can and hands the rest on, in four
  * phases of 26 steps, with two conditions, a repeat, an approval and a wait.
@@ -512,6 +601,7 @@ export const labSamples: readonly LabSample[] = [
   onboarding,
   bigEmailAgent,
   long,
+  complex,
 ];
 
 /** A step in the page's language, its branches' steps too. */

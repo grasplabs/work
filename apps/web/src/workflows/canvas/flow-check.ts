@@ -40,8 +40,12 @@ const CHAR = 7;
 export const CLEAR = 8;
 /** How far from a turn a mark may stand. */
 const TURN = 12;
-/** How far above a stretch across its label stands, or beside one going down. */
-const RISE = 24;
+/**
+ * How far above a stretch across its label stands, or beside one going
+ * down: clear of its + (half the +, half the label, and a gap of
+ * space-2 between them), so neither stands on the other.
+ */
+const RISE = ADD / 2 + LABEL_H / 2 + CLEAR;
 
 const boxAt = (x: number, y: number, w: number, h: number): Box => ({
   left: x - w / 2,

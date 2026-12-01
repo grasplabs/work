@@ -35,14 +35,12 @@ import {
 import { formatList } from "../../format.ts";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
-import { AddOn, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
+import { AddOn, boxesIn, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
   EDGE_ROOM,
   LANE_HEAD,
   SLOT_H,
-  betterAt100,
-  lanesOf,
   loopRoute,
   place,
   route,
@@ -51,7 +49,6 @@ import {
 } from "./flow-layouts.ts";
 import type {
   LabPhase,
-  LayoutName,
   Placement,
   Point,
   RouteBox,
@@ -63,6 +60,8 @@ import type { SampleRun, StepRunState } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 import { useStepRunWord } from "./step-panel.tsx";
+import { EndShape, StepShape } from "./step-shapes.tsx";
+import type { KindsLook } from "./step-shapes.tsx";
 
 // The layout lab's drawing (concept/workflow-canvas only): concept E's
 // cards placed by one of the layouts in flow-layouts.ts. Each card
@@ -301,7 +300,7 @@ export const linesOf = (
       return [
         {
           ...base,
-          points: loopRoute(a, b, group?.body ?? "across"),
+          points: group === undefined ? [] : loopRoute(a, b, group, group.body),
           back: true,
         },
       ];
@@ -369,53 +368,31 @@ export const drawnWith = (
   return { lines, marks, collisions: collisionsOf(cards, lines, marks) };
 };
 
-/** The layouts Auto weighs: the two made for 100%. */
-const candidates: readonly LayoutName[] = ["fill", "phases"];
-
-/** A layout placed for the room, with its score. */
+/** The workflow placed for the room, with its score. */
 export interface Chosen {
-  name: LayoutName;
   placement: Placement;
   score: Score;
 }
 
-/** Places it as `name` asks, or every way and keeps the best (Auto), each with its score. */
+/** Places the workflow for the room (Phases to the right), with its score. */
 export const chooseLayout = (
-  name: LayoutName | "auto",
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   edges: readonly EdgeSpec[],
-  room: { width: number; height: number },
-  serpentine: boolean
+  room: { width: number; height: number }
 ): Chosen => {
-  const scored = (each: LayoutName): Chosen => {
-    const placement = place(each, tasks, phases, room, serpentine);
-    const { lines, collisions } = drawnWith(placement, edges, (key) =>
-      slotBox(placement, key)
-    );
-    return {
-      name: each,
+  const placement = place(tasks, phases, room);
+  const { lines, collisions } = drawnWith(placement, edges, (key) =>
+    slotBox(placement, key)
+  );
+  return {
+    placement,
+    score: scoreOf(
       placement,
-      score: scoreOf(
-        placement,
-        lines.map((line) => line.points),
-        lines.filter((line) => line.back).length,
-        collisions.length,
-        room
-      ),
-    };
+      lines.map((line) => line.points),
+      collisions.length
+    ),
   };
-  if (name !== "auto") {
-    return scored(name);
-  }
-  let best = scored("fill");
-  for (const each of candidates.slice(1)) {
-    const next = scored(each);
-    if (betterAt100(next.score, best.score)) {
-      best = next;
-    }
-  }
-  return best;
 };
 
 /** The lines, their marks and the collisions, measured from the cards as drawn. */
@@ -787,13 +764,12 @@ export const FlowLab = ({
   tasks,
   phases,
   details,
-  card,
+  kinds,
   starts,
   selected,
   onSelect,
   onAdd,
   onCheck,
-  layout,
   scale,
   laneLook = "tint",
   run,
@@ -802,8 +778,6 @@ export const FlowLab = ({
   run?: SampleRun | undefined;
   /** How a phase's lane looks: a box, a faint band, or a hairline with its name. */
   laneLook?: LaneLook;
-  /** The layout placed: the lanes follow its rows or columns. */
-  layout: LayoutName;
   /** The canvas's zoom, for what the cards say at it. */
   scale: number;
   placement: Placement;
@@ -811,8 +785,8 @@ export const FlowLab = ({
   tasks: readonly DiagramTask[];
   phases: readonly LabPhase[];
   details: Readonly<Record<string, StepDetail>>;
-  /** Which card: 1 the plain one, 2 the one that says more. */
-  card: number;
+  /** How the step kinds look (step-shapes.tsx). */
+  kinds: KindsLook;
   starts: ReactNode;
   selected: string | null;
   onSelect: (task: DiagramTask) => void;
@@ -874,7 +848,7 @@ export const FlowLab = ({
         at2.box(0, 0, placement.width + EDGE * 2, placement.height + TOP + EDGE)
       )}
     >
-      {lanesOf(placement, tasks, phases, layout).map((lane, at) => {
+      {placement.lanes.map((lane, at) => {
         const phase = phases.find(({ id }) => id === lane.phase);
         return (
           <div
@@ -983,46 +957,53 @@ export const FlowLab = ({
       </svg>
       {[...placement.slots].map(([key, slot]) => {
         const task = steps.get(key);
+        // Near, each kind in its own look; far out, every step the card
+        // that says less in larger words (semantic zoom).
+        const look: KindsLook = farOf(scale) === 0 ? kinds : 3;
         let body: ReactNode = null;
-        if (key === "start") {
+        if (key === "start" || key === "end") {
+          const start = key === "start";
+          const kind = start
+            ? t({ message: "Starts it", context: "a workflow's trigger" })
+            : t({ message: "Ends it", context: "where a workflow ends" });
+          const title = start
+            ? starts
+            : t({ message: "Done", context: "where a workflow ends" });
           body = (
-            <LabEndCard
-              far={farOf(scale)}
-              icon={ZapIcon}
-              kind={t({
-                message: "Starts it",
-                context: "a workflow's trigger",
-              })}
-              node="start"
-              title={starts}
-            />
-          );
-        } else if (key === "end") {
-          body = (
-            <LabEndCard
-              far={farOf(scale)}
-              icon={CheckIcon}
-              kind={t({ message: "Ends it", context: "where a workflow ends" })}
-              node="end"
-              title={t({ message: "Done", context: "where a workflow ends" })}
-            />
-          );
-        } else if (task !== undefined && card === 2) {
-          body = (
-            <RichCard
-              detail={details[key]}
-              far={farOf(scale)}
-              ran={ranOf(key)}
-              onSelect={onSelect}
-              selected={selected === key}
-              task={task}
+            <EndShape
+              card={
+                <LabEndCard
+                  far={farOf(scale)}
+                  icon={start ? ZapIcon : CheckIcon}
+                  kind={kind}
+                  node={key}
+                  title={title}
+                />
+              }
+              kind={kind}
+              look={look}
+              node={key}
+              title={title}
             />
           );
         } else if (task !== undefined) {
+          const ran = ranOf(key);
           body = (
-            <StepCard
+            <StepShape
+              card={
+                <RichCard
+                  detail={details[key]}
+                  far={farOf(scale)}
+                  onSelect={onSelect}
+                  ran={ran}
+                  selected={selected === key}
+                  task={task}
+                />
+              }
+              detail={details[key]}
+              look={look}
               onSelect={onSelect}
-              quiet={false}
+              ran={ran}
               selected={selected === key}
               task={task}
             />
