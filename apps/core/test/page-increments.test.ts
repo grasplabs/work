@@ -16,13 +16,13 @@ import { compiledPreview } from "../src/pages.ts";
 import { platformRunner } from "../src/platform-sandbox.ts";
 
 // What a draft's pages build reuses of earlier ones (GRA-958, app-gate.ts
-// and the compiler's increments.ts): each module's transform, kept in the
-// App's object, exactly the set the latest build used; the type check
-// reads every file each build. From its threat model: a build that reuses
-// what doesn't stand for its files (a stale transform, a file whose import
-// changed shape passed), a record kept under another file's key or whose
-// bytes changed, and an incremental build that differs from one from
-// nothing.
+// and the compiler's increments.ts): each module's transform, and what each
+// part of its type check found (the compiler's check-parts.ts), kept in the
+// App's object, exactly the set the latest build used. From its threat
+// model: a build that reuses what doesn't stand for its files (a stale
+// transform, a file whose import changed shape passed, a check of files
+// since changed), a record kept under another file's key or whose bytes
+// changed, and an incremental build that differs from one from nothing.
 
 /** Files of this test's own, so nothing else built them: a page and two components. */
 const appFiles = (badge = "New", tag = crypto.randomUUID()) => ({
@@ -82,11 +82,13 @@ const newApp = (): AppId => appIdSchema.parse(crypto.randomUUID());
  */
 const gated = async (app: AppId, files: Record<string, string>) =>
   await runInDurableObject(appPreview(env, app), async (_object, state) => {
+    const store = new GateStore(state);
     const compiled = await compiledPreview(
       env,
       app,
       files,
-      new GateStore(state).previewRecords()
+      store.previewRecords("module"),
+      store.previewRecords("check")
     );
     return await compiled.check();
   });
@@ -97,14 +99,35 @@ const gated = async (app: AppId, files: Record<string, string>) =>
  */
 const compiled = async (app: AppId, files: Record<string, string>) =>
   await runInDurableObject(appPreview(env, app), async (_object, state) => {
+    const store = new GateStore(state);
     const { built } = await compiledPreview(
       env,
       app,
       files,
-      new GateStore(state).previewRecords()
+      store.previewRecords("module"),
+      store.previewRecords("check")
     );
     return built;
   });
+
+/** How many checks of its type check's parts ran while `build` ran (pages.ts `checkerRun`). */
+const checksOf = async (build: () => Promise<unknown>) => {
+  const info = vi.spyOn(console, "info");
+  try {
+    await build();
+    return info.mock.calls
+      .map(([logged]: unknown[]) => logged)
+      .filter(
+        (logged): logged is Record<string, unknown> =>
+          typeof logged === "object" &&
+          logged !== null &&
+          "event" in logged &&
+          logged.event === "build.type_check"
+      ).length;
+  } finally {
+    info.mockRestore();
+  }
+};
 
 /** A build of `files` from nothing: an App whose object keeps no record. */
 const fromNothing = async (files: Record<string, string>) =>
@@ -603,5 +626,37 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
 
     expect(again).toStrictEqual([{ compiled: 0, reused: 4 }]);
+  });
+
+  it("checks again only the parts of the type check whose files changed, and finds the same as from nothing", async () => {
+    const app = newApp();
+    const tag = crypto.randomUUID();
+    // Two parts: the pages, and the declaration files on their own.
+    const files = {
+      ...appFiles("New", tag),
+      "src/types.d.ts": `// ${tag}\nexport interface Probe {\n  name: string;\n}\n`,
+    };
+    const first = await checksOf(async () => await gated(app, files));
+    const changed = {
+      ...files,
+      "src/components/badge.tsx": appFiles("Fresh", tag)[
+        "src/components/badge.tsx"
+      ],
+    };
+    let built: unknown;
+    const second = await checksOf(async () => {
+      built = await gated(app, changed);
+    });
+    const third = await checksOf(async () => await gated(app, changed));
+    const scratch = await fromNothing(changed);
+
+    expect({ first, second, third, same: built }).toStrictEqual({
+      first: 2,
+      // The pages again: the declarations' part reads no file of theirs
+      // but the route's own, which the badge isn't.
+      second: 1,
+      third: 0,
+      same: scratch,
+    });
   });
 });

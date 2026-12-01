@@ -50,7 +50,9 @@ import { draftServerBuild, savedBuild } from "./save-builds.ts";
 // shows it (draft-storage design §4.1), built in the App's own object
 // (app-preview.ts), once per change: the draft's pages compiled, with
 // every gate the compiler holds them to (imports, the design system's
-// checks, the React Compiler), and type-checked whole; its server code
+// checks, the React Compiler), and type-checked in parts (the compiler's
+// check-parts.ts), each kept by its files so an edit checks again only the
+// parts it changed; its server code
 // type-checked as its seal holds it (`draftServerBuild`); and Ultracite's
 // lint of the TypeScript it changes, whose every error left blocks. Every finding is
 // answered at once, none hiding another (agent-builds.ts
@@ -220,19 +222,19 @@ export class GateStore {
     this.#db = drizzle(ctx.storage);
   }
 
-  /** Its module records as a draft's pages build reuses and keeps them (pages.ts). */
-  previewRecords(): PreviewRecords {
+  /** Its records of `kind` as a draft's pages build reuses and keeps them (pages.ts): its modules', or its type check's parts'. */
+  previewRecords(kind: "module" | "check"): PreviewRecords {
     return {
-      reused: (keys) => this.records("module", keys),
+      reused: (keys) => this.records(kind, keys),
       keep: (keys, made) => {
-        this.keep("module", made, keys);
+        this.keep(kind, made, keys);
       },
     };
   }
 
   /** The records of `kind` kept under `keys`, by key, as their JSON text. */
   records(
-    kind: "module" | "lint",
+    kind: "module" | "lint" | "check",
     keys: readonly string[]
   ): Record<string, string> {
     const wanted = new Map(keys.map((key) => [storedKey(key), key]));
@@ -259,7 +261,7 @@ export class GateStore {
    * every record of that kind under another key: the set a gate used.
    */
   keep(
-    kind: "module" | "lint",
+    kind: "module" | "lint" | "check",
     made: Readonly<Record<string, string>>,
     used?: readonly string[]
   ): void {
@@ -590,7 +592,8 @@ const gatePages = async (
       env,
       app,
       withReferences,
-      store.previewRecords()
+      store.previewRecords("module"),
+      store.previewRecords("check")
     );
     const { built } = compiled;
     // Stopped at a bound: unfinished (`savedBuild`), built again next time.

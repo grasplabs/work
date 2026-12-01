@@ -1,8 +1,9 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
+import { isRelative } from "./app-code.ts";
 import type { ClassSite } from "./classes.ts";
 import type { Diagnostic } from "./diagnostic.ts";
-import { isRelative, resolveRelative, resolveTypeFile } from "./imports.ts";
+import { resolveRelative, resolveTypeFile } from "./imports.ts";
 import { buildFiles, declarationFile, sourceCode } from "./inputs.ts";
 import {
   packageModuleIn,

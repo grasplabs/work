@@ -2,7 +2,12 @@ import { moduleExportNameOf, wholeEntry } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
 import type { Import } from "es-module-lexer/js";
 
-import { appCodeImport, pageImportError, typeImportError } from "./app-code.ts";
+import {
+  appCodeImport,
+  isRelative,
+  pageImportError,
+  typeImportError,
+} from "./app-code.ts";
 import { isTypeOnlyFile, routeTreePath } from "./inputs.ts";
 import {
   appModuleName,
@@ -370,9 +375,6 @@ export const iconsModuleCode = (names: Iterable<string>, kit: Kit): string => {
 
 /** How an import may name an App file: as written, or without its extension. */
 const importSuffixes = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
-
-export const isRelative = (specifier: string): boolean =>
-  specifier.startsWith("./") || specifier.startsWith("../");
 
 /** The App file a relative import names, if there is one. */
 export const resolveRelative = (

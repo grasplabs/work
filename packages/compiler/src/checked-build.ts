@@ -10,7 +10,12 @@ import type { TypeCheckRequest } from "./type-check.ts";
 
 /** What a build's type check checks, and how its diagnostics join the build's. */
 export interface TypeCheckPlan {
-  readonly request: TypeCheckRequest;
+  /**
+   * Its checks, each run on its own (a pages check's parts,
+   * check-parts.ts; one for anything else), whose diagnostics are put
+   * together once each (`withTypeCheck`).
+   */
+  readonly requests: readonly TypeCheckRequest[];
   /** What the build found before the check (compile and import errors). */
   readonly found?: readonly Diagnostic[];
   /** The files the parser refused, and those whose JSX runtime was refused (`together`). */
@@ -41,18 +46,46 @@ export interface Unchecked<Build> {
 const implicitAny: ReadonlySet<string> = new Set(["TS7006", "TS7031"]);
 
 /**
- * `answer`'s build once its type check said `diagnostics`: failed when
- * anything together is an error, every gate's diagnostics in it, none
- * hiding another (`together`); else the build, carrying its warnings
- * where it does.
+ * What a plan's checks said (`found`, each check's in the plan's order),
+ * each diagnostic once: parts that read the same file each say what is
+ * wrong with it, and the globals' problems are every part's.
+ */
+const onceEach = (found: readonly (readonly Diagnostic[])[]): Diagnostic[] => {
+  const seen = new Set<string>();
+  return found.flat().filter((diagnostic) => {
+    const { file, line, column, rule, severity, message, fix } = diagnostic;
+    const key = JSON.stringify([
+      file,
+      line,
+      column,
+      rule,
+      severity,
+      message,
+      fix,
+    ]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+};
+
+/**
+ * `answer`'s build once its type check's checks said `found` (each
+ * check's diagnostics, in the plan's order): failed when anything
+ * together is an error, every gate's diagnostics in it, none hiding
+ * another (`together`); else the build, carrying its warnings where it
+ * does.
  */
 export const withTypeCheck = <Build extends { ok: boolean }>(
   { built, typeCheck }: Unchecked<Build>,
-  diagnostics: readonly Diagnostic[]
+  found: readonly (readonly Diagnostic[])[]
 ): Build | { ok: false; diagnostics: Diagnostic[] } => {
   if (typeCheck === undefined) {
     return built;
   }
+  const diagnostics = onceEach(found);
   const lenient = new Set(typeCheck.lenient);
   const reported =
     typeCheck.reported === undefined ? undefined : new Set(typeCheck.reported);

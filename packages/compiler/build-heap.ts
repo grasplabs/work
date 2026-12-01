@@ -366,15 +366,19 @@ const checkAll = async (
       diagnostics?: Diagnostic[];
     }>;
     const started = performance.now();
-    const checked =
-      unchecked.typeCheck === undefined
-        ? undefined
-        : checker.check(unchecked.typeCheck.request);
+    // Each part one after another, as core checks them.
+    const checked = (unchecked.typeCheck?.requests ?? []).map((request) =>
+      checker.check(request)
+    );
     const checkMs = Math.round(performance.now() - started);
-    // What tsrs's WebAssembly memory held at its peak, beside the heap.
-    const wasm = checked?.memoryBytes ?? 0;
+    // What tsrs's WebAssembly memory held at its peak, the largest part's,
+    // beside the heap.
+    const wasm = Math.max(0, ...checked.map(({ memoryBytes }) => memoryBytes));
     const heap = heapUsed();
-    const built = withTypeCheck(unchecked, checked?.diagnostics ?? []);
+    const built = withTypeCheck(
+      unchecked,
+      checked.map(({ diagnostics }) => diagnostics)
+    );
     const errors = (built.diagnostics ?? []).filter(
       ({ severity }) => severity === "error"
     );
@@ -387,7 +391,8 @@ const checkAll = async (
         wasmMb: megabytes(wasm),
         totalMb: megabytes(heap + wasm),
         checkMs,
-        files: checked?.files ?? 0,
+        parts: checked.length,
+        files: checked.reduce((sum, { files }) => sum + files, 0),
       })
     );
     if (!built.ok || errors.length > 0) {
