@@ -1828,7 +1828,12 @@ export class AgentConversation {
     ];
     for (const [key, { record, tries }] of kept) {
       // oxlint-disable-next-line no-await-in-loop -- one write after another
-      if (await recordTurn(this.#env, record)) {
+      const written = await recordTurn(this.#env, record);
+      // Erased while the write waited: its storage is gone, and stays so.
+      if (this.erased()) {
+        continue;
+      }
+      if (written) {
         this.#ctx.storage.kv.delete(key);
       } else if (tries + 1 >= turnRecordTriesMost) {
         log.error("chat.turn_unrecorded", {

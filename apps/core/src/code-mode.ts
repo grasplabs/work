@@ -48,10 +48,10 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // capability is offered in this release), `env` holds its APIs, each
 // method a call through the capability, and `ctx` is the run's own, with
 // nothing of core's in it. Two modules load: the harness, which core
-// wrote, and the code. The harness's `session` first imports the code
-// (`verify`), so what its module does as it loads (it is untrusted too)
-// runs under the same limits and is told apart from a failure of the
-// function, then calls it.
+// wrote, and the code. The harness's `verify` imports the code, so what
+// its module does as it loads (it is untrusted too) runs under the same
+// limits and is told apart from a failure of the function; `run` then
+// calls it (on-prem both in one `session`).
 //
 // The CPU limit is enforced by Cloudflare's runtime, not by plain workerd:
 // on-prem, without that limit, a run could spin forever, so the agent
@@ -165,7 +165,7 @@ const exportNeeded =
  * Runs in the isolate: takes what it needs of the language first, removes
  * the Cache API and takes over `console`, and only then loads the code,
  * which can't change what the harness already holds. `verify` imports the
- * code and checks its default export; `session` then calls it with
+ * code and checks its default export; `run` then calls it with
  * `(null, env, ctx)`. Both return what was logged so far, from the code's module and
  * function alike. An env name the code wasn't given is refused by name,
  * instead of failing later as `undefined`.
@@ -479,16 +479,12 @@ class Harness extends WorkerEntrypoint {
     }
   }
 
-  // The one call of a run, in a Loader isolate or a sandbox session
-  // (sandbox-session.ts): verify, then run, with the APIs as the call
-  // passes them. Each API is a proxy whose methods go to core through
+  // Calls the function \`verify\` found with the APIs as the call passes
+  // them. Each API is a proxy whose methods go to core through
   // \`bridge\`, by the API's name: what the code may call is what the
-  // API core serves for the run answers. Both outcomes, as JSON.
-  async session(output, names, bridge) {
-    const verified = await this.verify(output);
-    if (code === undefined) {
-      return "[" + stringify(verified) + ",null]";
-    }
+  // API core serves for the run answers. Its outcome.
+  async run(output, names, bridge) {
+    out = output;
     const apis = create(null);
     for (let index = 0; index < names.length; index += 1) {
       const name = names[index];
@@ -524,7 +520,17 @@ class Harness extends WorkerEntrypoint {
         define(apis, name, { value: api, enumerable: true });
       }
     }
-    const ran = await runWith(this.ctx, apis, output);
+    return await runWith(this.ctx, apis, output);
+  }
+
+  // On-prem, one call in a sandbox session (sandbox-session.ts): verify,
+  // then run. Both outcomes, as JSON.
+  async session(output, names, bridge) {
+    const verified = await this.verify(output);
+    if (code === undefined) {
+      return "[" + stringify(verified) + ",null]";
+    }
+    const ran = await this.run(output, names, bridge);
     return "[" + stringify(verified) + "," + stringify(ran) + "]";
   }
 }
@@ -586,7 +592,8 @@ export interface CodeRun {
  * checked, not trusted.
  */
 interface Harness extends WorkerEntrypoint {
-  session: (
+  verify: (output: (line: unknown) => void) => Promise<string>;
+  run: (
     output: (line: unknown) => void,
     names: readonly string[],
     bridge: ApiBridge
@@ -839,7 +846,10 @@ const answerOf = (
   return pair.success ? pair.data : ([undefined, undefined] as const);
 };
 
-/** Both calls, as one session, on a Loader isolate of core's own. */
+/**
+ * Both calls on one Loader isolate of core's own, each its own, so a run
+ * the runtime stops is told apart from code that didn't load.
+ */
 const loaderCalls = (
   loader: WorkerLoader,
   code: string,
@@ -853,19 +863,10 @@ const loaderCalls = (
     limits: { cpuMs: codeLimits.cpuMs, subRequests: codeLimits.subRequests },
   });
   const entry = worker.getEntrypoint<Harness>();
-  const both = (async () =>
-    answerOf(
-      await entry.session(stream, Object.keys(apis), new ApiBridge(apis))
-    ))();
   return {
-    verify: async () => {
-      const [verified] = await both;
-      return verified;
-    },
-    run: async () => {
-      const [, ran] = await both;
-      return ran;
-    },
+    verify: async () => await entry.verify(stream),
+    run: async () =>
+      await entry.run(stream, Object.keys(apis), new ApiBridge(apis)),
   };
 };
 

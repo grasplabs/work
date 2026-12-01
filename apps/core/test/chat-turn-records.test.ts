@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -173,6 +174,74 @@ describe("a chat turn's record", () => {
       "answered",
       "answered",
     ]);
+  });
+
+  it("keeps no record of a chat erased while its record's write waited", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { ask, chat, stub } = await chatOf(userId, says("First."));
+    const object = chatObjectOf(stub, chat.id);
+    const waiting = Promise.withResolvers<boolean>();
+    const held = Promise.withResolvers<boolean>();
+    let attempts = 0;
+    // The record's first write waits until let go, then fails; any other
+    // fails at once.
+    const holding = new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (property === "prepare") {
+          return (query: string) => {
+            if (!query.startsWith('insert into "chat_turns"')) {
+              return target.prepare(query);
+            }
+            attempts += 1;
+            if (attempts > 1) {
+              throw new Error("D1 is out of reach");
+            }
+            waiting.resolve(true);
+            // Whatever runs it, bound or not, waits, then fails.
+            const waits: D1PreparedStatement = new Proxy(
+              target.prepare(query),
+              {
+                get: (statement, name): unknown => {
+                  const own: unknown = Reflect.get(statement, name);
+                  if (typeof own !== "function") {
+                    return own;
+                  }
+                  return name === "bind"
+                    ? () => waits
+                    : async () => {
+                        await held.promise;
+                        throw new Error("D1 is out of reach");
+                      };
+                },
+              }
+            );
+            return waits;
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+    const real = env.DB;
+    await setObjectDb(object, holding);
+    try {
+      await expect(ask("One?")).resolves.toMatchObject({
+        outcome: "answered",
+      });
+      await waiting.promise;
+      await object.erase();
+    } finally {
+      held.resolve(true);
+      await setObjectDb(object, real);
+    }
+
+    // Read after the write that waited has failed: nothing put back.
+    const kept = await runInDurableObject(object, (_instance, state) =>
+      [...state.storage.kv.list({ prefix: "turnRecord:" })].map(([key]) => key)
+    );
+    expect(kept).toStrictEqual([]);
   });
 
   it("records a failed turn with the gateway's code, its first request but no token", async () => {
