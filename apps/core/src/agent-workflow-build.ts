@@ -2,6 +2,7 @@ import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -178,7 +179,8 @@ export class WorkflowBuildApi extends RunApi {
   /**
    * The chat whose agent writes `subject`, with the turn and code step
    * that write, from the run's own record: never what the run's code
-   * says. The chat keeps it as its work as it answers (chat-work.ts).
+   * says. The chat lists it as its work before the write lands
+   * (chat-work.ts).
    */
   readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
     const { workspaceId, chatId, personId, runId } = this.scope;
@@ -189,6 +191,31 @@ export class WorkflowBuildApi extends RunApi {
     );
     return { workspaceId, chatId, ...run };
   };
+
+  /**
+   * `edit`, handed the chat whose agent writes (`#writer`): once it
+   * returns, its write landed, and the chat is told, as of an App's
+   * (agent-builds.ts): the workflow is the latest it worked on, and its
+   * followers are sent so. The write landed whether or not that tells.
+   */
+  async #written<T>(
+    edit: (writer: (subject: Subject) => Promise<ChatWriter>) => Promise<T>
+  ): Promise<T> {
+    let wrote: Subject | undefined;
+    const result = await edit(async (subject) => {
+      wrote = subject;
+      return await this.#writer(subject);
+    });
+    if (wrote !== undefined) {
+      const { workspaceId, chatId, personId, runId } = this.scope;
+      await conversation(this.env, { workspaceId, chatId })
+        .draftWritten(personId, runId, wrote)
+        .catch((error: unknown) => {
+          log.warn("agent.draft_written_untold", errorFields(error));
+        });
+    }
+    return result;
+  }
 
   /**
    * The host catalog's contracts with their terms: what a definition can
@@ -233,12 +260,15 @@ export class WorkflowBuildApi extends RunApi {
         );
         await this.#admit();
         return agentDraft(
-          await editWorkflowDraft(
-            this.env,
-            by,
-            workflow,
-            { revision, source },
-            { chat: this.#writer, admit: this.#admit }
+          await this.#written(
+            async (chat) =>
+              await editWorkflowDraft(
+                this.env,
+                by,
+                workflow,
+                { revision, source },
+                { chat, admit: this.#admit }
+              )
           )
         );
       },
@@ -272,12 +302,15 @@ export class WorkflowBuildApi extends RunApi {
         );
         await this.#admit();
         return agentDraft(
-          await editWorkflowStep(
-            this.env,
-            by,
-            workflow,
-            { revision, edit: operation },
-            { chat: this.#writer, admit: this.#admit }
+          await this.#written(
+            async (chat) =>
+              await editWorkflowStep(
+                this.env,
+                by,
+                workflow,
+                { revision, edit: operation },
+                { chat, admit: this.#admit }
+              )
           )
         );
       },

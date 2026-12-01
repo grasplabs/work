@@ -48,9 +48,20 @@ export class ChatWorkRecord {
     this.#storage = storage;
   }
 
-  /** Keeps `subject` as the latest the chat worked on, in `in`. */
+  /**
+   * Keeps `subject` as the latest the chat worked on, in `in`, at a time
+   * past every other kept: two writes in the same millisecond still read
+   * as two (`ChatWork.updatedAt`).
+   */
   keep({ kind, id }: Subject, { turnId, callId }: WorkedIn): void {
     this.#storage.transactionSync(() => {
+      const [last] = this.#db
+        .select({ at: work.at })
+        .from(work)
+        .orderBy(desc(work.id))
+        .limit(1)
+        .all();
+      const at = new Date(Math.max(Date.now(), (last?.at.getTime() ?? 0) + 1));
       // Again as the latest: a new row, ordered after every other.
       this.#db
         .delete(work)
@@ -63,7 +74,7 @@ export class ChatWorkRecord {
           subjectId: id,
           turnId,
           callId,
-          at: new Date(),
+          at,
         })
         .run();
       this.#db
@@ -76,19 +87,23 @@ export class ChatWorkRecord {
   }
 
   /**
-   * `subject`, kept already, was written now (its write landed): the
-   * latest again, in the turn and step it was kept in. Nothing for one not
-   * kept.
+   * Keeps `subject`, in `in`, unless the chat lists it already: what a
+   * write is about to land on is listed before it does, and moves only
+   * once it landed (`keep`). Whether it was new.
    */
-  wrote({ kind, id }: Subject): void {
+  listed(subject: Subject, worked: WorkedIn): boolean {
     const kept = this.#db
-      .select({ turnId: work.turnId, callId: work.callId })
+      .select({ id: work.id })
       .from(work)
-      .where(and(eq(work.subjectKind, kind), eq(work.subjectId, id)))
+      .where(
+        and(eq(work.subjectKind, subject.kind), eq(work.subjectId, subject.id))
+      )
       .get();
     if (kept !== undefined) {
-      this.keep({ kind, id }, kept);
+      return false;
     }
+    this.keep(subject, worked);
+    return true;
   }
 
   /** What the chat worked on, the latest first. */

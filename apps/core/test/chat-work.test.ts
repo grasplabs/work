@@ -41,9 +41,16 @@ const chatFor = async () => {
       ...testRunOpening,
       toolCallId: callId,
     });
-  /** Run `runId` writes `subject`'s draft: it takes its turn and step. */
-  const writes = async (runId: string, subject: Subject) =>
-    await object().codeRunOf(person.userId, runId, subject);
+  /**
+   * Run `runId` writes `subject`'s draft, as an agent's write goes: what
+   * its checkpoint names first (`codeRunOf`), then the write lands
+   * (`draftWritten`) and takes its turn and step.
+   */
+  const writes = async (runId: string, subject: Subject) => {
+    const run = await object().codeRunOf(person.userId, runId, subject);
+    await object().draftWritten(person.userId, runId, subject);
+    return run;
+  };
   const worked = async () => {
     const work = await object().worked(person.userId);
     return work.map(({ kind, id, callId }) => ({ kind, id, callId }));

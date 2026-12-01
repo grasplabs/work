@@ -40,6 +40,22 @@ export interface ChatState {
   waiting: ModelWait | null;
 }
 
+/**
+ * Each value's JSON, by the value: a flush hands every follower the same
+ * state (chat-session.ts `#watchState`), so each list is written once.
+ */
+const jsonOf = new WeakMap<object, string>();
+
+/** `value`'s JSON, written once for the same value. */
+const json = (value: object): string => {
+  let written = jsonOf.get(value);
+  if (written === undefined) {
+    written = JSON.stringify(value);
+    jsonOf.set(value, written);
+  }
+  return written;
+};
+
 /** A text the watcher has, and the one there is now: what it gains. */
 const gained = (shown: string, now: string): { from: number; added: string } =>
   now.startsWith(shown)
@@ -193,8 +209,8 @@ export class ChatUpdates {
       waiting,
     } = state;
     // Each whole, and only when it isn't what the follower has.
-    const workedNow = JSON.stringify(worked);
-    const provenanceNow = JSON.stringify(provenance);
+    const workedNow = json(worked);
+    const provenanceNow = json(provenance);
     const tools = this.#unsentTools.splice(0);
     const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
     this.#first = {};

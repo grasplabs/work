@@ -1332,12 +1332,13 @@ export class AgentConversation {
   /**
    * The turn and code step of the chat's code run `runId`, from the run's
    * own record, for a write of `subject`'s draft the run makes: what the
-   * draft's checkpoint names, never what the run's code says. Kept as the
-   * chat's work in the same step, before it answers (chat-work.ts), so no
-   * write lands as the chat's that its work doesn't list; only while the
-   * run is open, as its write is admitted only then: a run its stopped
-   * turn left never moves a subject off a later turn that wrote it. Nulls
-   * for a run that isn't there.
+   * draft's checkpoint names, never what the run's code says. Listed as
+   * the chat's work before the write lands, when it isn't yet
+   * (chat-work.ts `listed`), so no write lands as the chat's that its work
+   * doesn't list; moved to the latest once it lands (`draftWritten`).
+   * Only while the run is open, as its write is admitted only then: a run
+   * its stopped turn left never moves a subject off a later turn that
+   * wrote it. Nulls for a run that isn't there.
    */
   async codeRunOf(
     personId: string,
@@ -1346,8 +1347,11 @@ export class AgentConversation {
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
-    if (this.runs.admit(runId).call === "open") {
-      this.#worked.keep(subject, run);
+    if (
+      this.runs.admit(runId).call === "open" &&
+      this.#worked.listed(subject, run)
+    ) {
+      this.#surface.changed();
     }
     return run;
   }
@@ -1364,6 +1368,7 @@ export class AgentConversation {
   ): Promise<void> {
     await this.ownedBy(personId);
     this.#worked.keep(subject, { turnId: null, callId });
+    this.#surface.changed();
   }
 
   /** What the chat worked on, the latest first (chat-turn.ts `lastAppOf`). */
@@ -3122,14 +3127,22 @@ export class AgentConversation {
   }
 
   /**
-   * The chat's agent wrote `subject`'s draft, and the write landed: it is
-   * the latest the chat worked on from now (`ChatWorkRecord.wrote`), and
-   * its followers are sent what it worked on, which reads its draft again.
+   * The chat's agent wrote `subject`'s draft in its code run `runId`, and
+   * the write landed: it is the latest the chat worked on from now, in
+   * that run's turn and step, while the run is open (as `codeRunOf`), and
+   * its followers are sent what it worked on, which reads its draft
+   * again: once a write, as it lands.
    */
-  async draftWritten(personId: string, subject: Subject): Promise<void> {
+  async draftWritten(
+    personId: string,
+    runId: string,
+    subject: Subject
+  ): Promise<void> {
     await this.ownedBy(personId);
-    this.#worked.wrote(subject);
-    this.#surface.changed();
+    if (this.runs.admit(runId).call === "open") {
+      this.#worked.keep(subject, this.runs.codeRunOf(runId));
+      this.#surface.changed();
+    }
   }
 
   /** Whether the chat's turn checks the drafts it wrote now, past its answer. */

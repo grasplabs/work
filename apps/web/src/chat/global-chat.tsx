@@ -224,7 +224,12 @@ const useGlobalChatValue = () => {
     slot,
     subject.about === undefined ? undefined : { subject: subject.about }
   );
-  const builds = useChatBuilds(chatId, view.running, view.worked);
+  // Read once the chat's follow said what it worked on, never before.
+  const builds = useChatBuilds(
+    view.loaded ? chatId : undefined,
+    view.running,
+    view.worked
+  );
   const { summary, retitle } = useChatSummary(chatId, view.running);
   // Core has no such chat (deleted, or not the person's): the next question
   // starts one, and a subject's is found again.

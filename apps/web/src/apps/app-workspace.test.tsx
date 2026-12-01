@@ -354,7 +354,6 @@ const opened = async (
       return await forApp();
     },
     watch,
-    worked: async () => await Promise.resolve([]),
     connectionRequests: async () => await Promise.resolve([]),
     heldCalls: async () => await Promise.resolve([]),
     models: async () => await Promise.resolve(["openai/gpt-5"]),
@@ -1287,6 +1286,57 @@ describe(AppWorkspace, () => {
       ],
       illustrated: [false, false],
     });
+  });
+
+  it("reads the App's draft again as often for each write of its chat's agent that lands while it is idle, and never for the same work sent again, as after a reconnect", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let reads = 0;
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      // A chat of its own: the tab keeps the last view of each it showed.
+      "chat-idle",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => {
+        reads += 1;
+        return await Promise.resolve(draftOf("invoice-desk"));
+      }
+    );
+    await settled();
+    /** How many reads of the draft `update` (idle) brought. */
+    const readsFor = async (worked: ChatUpdate["worked"]) => {
+      const before = reads;
+      await act(async () => {
+        send?.({
+          messages: [],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          held: 0,
+          ...(worked === undefined ? {} : { worked }),
+        });
+        await Promise.resolve();
+      });
+      await settled();
+      return reads - before;
+    };
+    const opening = await readsFor([]);
+    const first = await readsFor(wrote(1));
+    // The same work again, in a list of its own, as a follow begun again sends it.
+    const again = await readsFor(wrote(1));
+    const second = await readsFor(wrote(2));
+
+    expect({
+      opening,
+      first: first > 0,
+      again,
+      second: second === first,
+    }).toStrictEqual({ opening: 0, first: true, again: 0, second: true });
   });
 
   it("starts a preview that failed afresh at once when a write came while it started, never waiting for the write after", async () => {

@@ -318,21 +318,56 @@ describe("a chat followed on its own object", () => {
       }, carried);
       const [first] = watch.frames;
       await ask("And the depot?");
-      // Build it made an App, and the agent's write to it landed.
+      const pages = [watch, other];
+      /** Until every page says the chat worked on `listed`, without when. */
+      const told = async (listed: unknown) => {
+        await vi.waitFor(() => {
+          expect(pages.map(({ frames }) => workedIn(frames))).toStrictEqual(
+            pages.map(() => listed)
+          );
+        }, carried);
+      };
+      // Build it made an App: sent with nothing else changing.
       const app = { kind: "app" as const, id: crypto.randomUUID() };
       await object.keepMade(userId, app, "plan-1");
-      await object.draftWritten(userId, app);
+      await told([{ ...app, callId: "plan-1" }]);
+      const madeAt = pages.map(({ frames }) => frames.length);
+      // The agent's code sets out to write it, listed already: nothing to
+      // send. Something else changes, and goes alone.
+      const run = await object.openCodeRun(
+        userId,
+        crypto.randomUUID(),
+        testRunOpening
+      );
+      await object.codeRunOf(userId, run, app);
       await object.heldChanged(userId);
+      await vi.waitFor(() => {
+        expect(pages.map(({ frames }) => frames.at(-1)?.held)).toStrictEqual([
+          1, 1,
+        ]);
+      }, carried);
+      const setOut = pages.map(({ frames }, at) =>
+        frames.slice(madeAt[at]).filter(({ worked }) => worked !== undefined)
+      );
+      // Its write landed: sent once, in the step that wrote it.
+      const heldAt = pages.map(({ frames }) => frames.length);
+      await object.draftWritten(userId, run, app);
+      await told([{ ...app, callId: testRunOpening.toolCallId }]);
+      const landed = pages.map(
+        ({ frames }, at) =>
+          frames.slice(heldAt[at]).filter(({ worked }) => worked !== undefined)
+            .length
+      );
       await object.turnChecking(userId, true);
       await vi.waitFor(() => {
-        expect(watch.frames.at(-1)).toMatchObject({ held: 1, checking: true });
-        expect(other.frames.at(-1)).toMatchObject({ held: 1, checking: true });
+        expect(watch.frames.at(-1)).toMatchObject({ checking: true });
+        expect(other.frames.at(-1)).toMatchObject({ checking: true });
       }, carried);
       const after = await followedChat(object, userId);
       await vi.waitFor(() => {
         expect(after.frames.length).toBeGreaterThan(0);
       }, carried);
-      const made = [{ ...app, callId: "plan-1" }];
+      const made = [{ ...app, callId: testRunOpening.toolCallId }];
 
       expect({
         first: {
@@ -344,6 +379,8 @@ describe("a chat followed on its own object", () => {
         // A turn over within one flush shows as its end alone.
         answered: watch.messages().at(-1)?.role,
         worked: [workedIn(watch.frames), workedIn(other.frames)],
+        setOut: setOut.map((frames) => frames.length),
+        landed,
         afterwards: workedIn(after.frames),
         // Sent again only when it changed: never in the last frame here,
         // nor the provenance after the first.
@@ -361,6 +398,8 @@ describe("a chat followed on its own object", () => {
         },
         answered: "assistant",
         worked: [made, made],
+        setOut: [0, 0],
+        landed: [1, 1],
         afterwards: made,
         workedLast: undefined,
         provenanceAgain: false,
