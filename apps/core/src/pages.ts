@@ -1024,8 +1024,8 @@ export const pageArtifact = async (
 /**
  * What a frame runs of `build`, pages that built for `profile`: the App's
  * modules and the kit's files their closure reaches, in core's words,
- * with the artifact they are approved and staged by. A preview runs on the preview kit (spec 19.2.1), which
- * its build's closures name.
+ * with the artifact they are approved and staged by. A preview runs on
+ * the preview kit (spec 19.2.1), which its build's closures name.
  */
 export const framedPages = async (
   env: Env,

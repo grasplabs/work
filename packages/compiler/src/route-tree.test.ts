@@ -28,7 +28,8 @@ describe("an App's route tree", () => {
   it("places each page in the tree, whatever shape its file takes", async () => {
     const tree = await routeTree({
       "src/routes/__root.tsx": root,
-      "src/routes/index.tsx": route("/"),
+      // Exports besides its route are the App's own: Grasp reads none.
+      "src/routes/index.tsx": `${route("/")}export const title = "Home";\n`,
       "src/routes/tasks.tsx": route("/tasks"),
       "src/routes/tasks.index.tsx": route("/tasks/"),
       "src/routes/tasks_.new.tsx": route("/tasks_/new"),
