@@ -1600,15 +1600,17 @@ export class AgentConversation {
    * (`#erasedCounted`), and those no check cleared yet (`maskedRuns`).
    */
   shownWithheld(): ReadonlySet<string> {
+    return new Set([...this.maskedRuns(), ...this.erasedRuns()]);
+  }
+
+  /** The runs resting on a source an erasure took, as counted (`#erasedCounted`). */
+  erasedRuns(): ReadonlySet<string> {
     const erased = new Set(this.#erasedCounted());
-    return new Set([
-      ...this.maskedRuns(),
-      ...this.runs
+    return new Set(
+      this.runs
         .runSourceRows()
-        .flatMap(({ runId, sourceId }) =>
-          erased.has(sourceId) ? [runId] : []
-        ),
-    ]);
+        .flatMap(({ runId, sourceId }) => (erased.has(sourceId) ? [runId] : []))
+    );
   }
 
   /**
@@ -1653,11 +1655,11 @@ export class AgentConversation {
       ),
     ];
     if (runs.length > 0 && !this.erased()) {
+      // The results newly withheld (`shownWithheld`) read first, then the
+      // erasure counted and its followers sent them, with no await between:
+      // a restart or a failed read before leaves it uncounted, so the next
+      // check finds it again and no page keeps the original.
       const counted = new Set(this.#erasedCounted());
-      this.#dropErasedCopies([...erased]);
-      // What its answers rest on changed: its followers read it again, and
-      // are sent each result newly withheld (`shownWithheld`), which a page
-      // keeps in place of the one it had (follow-chat.ts `applyUpdate`).
       const fresh = new Set([...erased].filter((id) => !counted.has(id)));
       const replaced = await this.transcript.resultsOf([
         ...new Set(
@@ -1666,6 +1668,13 @@ export class AgentConversation {
           )
         ),
       ]);
+      if (this.erased()) {
+        return new Set();
+      }
+      this.#dropErasedCopies([...erased]);
+      // What its answers rest on changed: its followers read it again, and
+      // are sent each result replaced, which a page keeps in place of the
+      // one it had (follow-chat.ts `applyUpdate`).
       if (replaced.length > 0) {
         this.#surface.resend?.(replaced);
         this.#bump("provenanceVersion");

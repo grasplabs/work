@@ -93,9 +93,19 @@ export interface TranscriptLog {
 /** How many message IDs each entry has room for: a question shows three. */
 const partsPerEntry = 4;
 
-/** The ID of message `part` of the messages entry `entryId` shows. */
-export const messageIdOf = (entryId: number, part: number): number =>
-  entryId * partsPerEntry + part;
+/**
+ * The ID of message `part` of the messages entry `entryId` shows: throws
+ * for a part past the room each entry has, which would take the next
+ * entry's IDs.
+ */
+export const messageIdOf = (entryId: number, part: number): number => {
+  if (!Number.isInteger(part) || part < 0 || part >= partsPerEntry) {
+    throw new RangeError(
+      `An entry shows at most ${partsPerEntry} messages, not ${part + 1}.`
+    );
+  }
+  return entryId * partsPerEntry + part;
+};
 
 /** The entry that shows message `id`. */
 export const entryOfMessage = (id: number): number =>
@@ -212,11 +222,97 @@ interface Shown {
   shown: ShownMessage;
 }
 
+/**
+ * When answer `messageId` was said, in ms, as `log` shows it: when its
+ * response ended (`shownAt`); `undefined` for a message that is no answer.
+ */
+export const answeredAtIn = async (
+  log: TranscriptLog,
+  messageId: number
+): Promise<number | undefined> => {
+  const entryId = entryOfMessage(messageId);
+  const [messages] = await log.shown(
+    { after: entryId - 1, before: entryId + 1, order: "ascending" },
+    1
+  );
+  const shown = messages?.[messageId - messageIdOf(entryId, 0)];
+  return shown?.message.role === "assistant"
+    ? shownAt(shown.message)
+    : undefined;
+};
+
+/**
+ * What reads of the whole chat need, kept in memory as the object runs
+ * and extended from the last message it folded (`through`): pi's entries
+ * up to there never change, so nothing of it is stored again.
+ */
+interface Folded {
+  /** The last message folded; 0 for none. */
+  through: number;
+  /** What the people wrote, a part each (`said`), and whether the last response asked. */
+  said: string[];
+  asked: boolean;
+  /** The last Build it of each thing made (`answeredBuilds`), and the last answer. */
+  builds: Map<string, { made: ChatMade; at: number }>;
+  answered: number;
+  /** The IDs of each run's shown results (`resultsOf`). */
+  results: Map<string, number[]>;
+}
+
+/** `folded` with message `id`, `shown`, folded into it. */
+const fold = (folded: Folded, { id, shown }: Shown): void => {
+  const { message } = shown;
+  if (message.role === "assistant") {
+    folded.answered = id;
+    folded.asked = message.content.some(
+      (part) => part.type === "toolCall" && part.name === "askQuestions"
+    );
+  } else if (message.role === "user") {
+    if (!folded.asked) {
+      folded.said.push(
+        ...(typeof message.content === "string"
+          ? [message.content]
+          : message.content.flatMap((part) =>
+              part.type === "text" ? [part.text] : []
+            ))
+      );
+    }
+    folded.asked = false;
+  }
+  for (const kind of ["app", "workflow"] as const) {
+    const made = shown.built?.[kind];
+    if (made !== undefined) {
+      folded.builds.set(`${kind}:${made.id}`, {
+        made: { kind, id: made.id },
+        at: id,
+      });
+    }
+  }
+  const run = resultRunId(message);
+  if (run !== undefined) {
+    folded.results.set(run, [...(folded.results.get(run) ?? []), id]);
+  }
+  folded.through = id;
+};
+
 /** The transcript of the chat whose object holds `db` and `kv`, read from pi's log. */
 export class ChatTranscript {
   readonly #db: DrizzleSqliteDODatabase;
   readonly #kv: DurableObjectStorage["kv"];
   readonly #log: () => Promise<TranscriptLog>;
+
+  /** What reads of the whole chat need (`#folded`), as far as folded. */
+  readonly #fold: Folded = {
+    through: 0,
+    said: [],
+    asked: false,
+    builds: new Map(),
+    answered: 0,
+    results: new Map(),
+  };
+
+  /** The fold under way (`#folded`), one at a time; never rejects. */
+  #folding: Promise<void> = Promise.resolve();
 
   constructor(
     db: DrizzleSqliteDODatabase,
@@ -266,7 +362,9 @@ export class ChatTranscript {
   async #each(
     order: "ascending" | "descending",
     { after, before }: { after?: number; before?: number },
-    visit: (each: Shown) => boolean
+    visit: (each: Shown) => boolean,
+    /** How many entries a read takes: fewer for a read of one or two. */
+    page = pageEntries
   ): Promise<void> {
     const log = await this.#log();
     const range = {
@@ -277,7 +375,7 @@ export class ChatTranscript {
     };
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- a page after the other
-      const entries = await log.shown(range, pageEntries);
+      const entries = await log.shown(range, page);
       for (const messages of entries) {
         const parts = messages.map((shown, part) => ({
           id: messageIdOf(shown.entryId, part),
@@ -294,7 +392,7 @@ export class ChatTranscript {
         }
       }
       const last = entries.at(-1)?.[0]?.entryId;
-      if (entries.length < pageEntries || last === undefined) {
+      if (entries.length < page || last === undefined) {
         return;
       }
       if (order === "ascending") {
@@ -325,11 +423,40 @@ export class ChatTranscript {
   /** Message `id`, as the chat shows it; `undefined` for none. */
   async #one(id: number): Promise<ShownMessage | undefined> {
     let found: ShownMessage | undefined;
-    await this.#each("ascending", { after: id - 1, before: id + 1 }, (each) => {
-      found = each.shown;
-      return false;
-    });
+    await this.#each(
+      "ascending",
+      { after: id - 1, before: id + 1 },
+      (each) => {
+        found = each.shown;
+        return false;
+      },
+      1
+    );
     return found;
+  }
+
+  /**
+   * What reads of the whole chat need (`Folded`), up to the last message
+   * the chat shows now: what was folded before, and what it shows since.
+   */
+  async #folded(): Promise<Folded> {
+    const before = this.#folding;
+    const folding = (async () => {
+      await before;
+      await this.#each("ascending", { after: this.#fold.through }, (each) => {
+        fold(this.#fold, each);
+        return true;
+      });
+    })();
+    this.#folding = (async () => {
+      try {
+        await folding;
+      } catch {
+        // The next fold goes on from as far as this one got.
+      }
+    })();
+    await folding;
+    return this.#fold;
   }
 
   /**
@@ -362,15 +489,21 @@ export class ChatTranscript {
   async listed(): Promise<ChatListed | undefined> {
     let last: { id: number; at: number } | undefined;
     let answer: number | null = null;
-    // Back from the last: stops at the first answer.
-    await this.#each("descending", {}, ({ id, shown }) => {
-      last ??= { id, at: shownAt(shown.message) };
-      if (shown.message.role !== "assistant") {
-        return true;
-      }
-      answer = id;
-      return false;
-    });
+    // Back from the last: stops at the first answer, most often a step
+    // or two back.
+    await this.#each(
+      "descending",
+      {},
+      ({ id, shown }) => {
+        last ??= { id, at: shownAt(shown.message) };
+        if (shown.message.role !== "assistant") {
+          return true;
+        }
+        answer = id;
+        return false;
+      },
+      4
+    );
     if (last === undefined) {
       return undefined;
     }
@@ -386,10 +519,15 @@ export class ChatTranscript {
   /** The ID of the last message the chat shows, 0 for none. */
   async lastId(): Promise<number> {
     let last = 0;
-    await this.#each("descending", {}, ({ id }) => {
-      last = id;
-      return false;
-    });
+    await this.#each(
+      "descending",
+      {},
+      ({ id }) => {
+        last = id;
+        return false;
+      },
+      1
+    );
     return last;
   }
 
@@ -543,17 +681,10 @@ export class ChatTranscript {
    * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
    * `#keep`): how long each response thought, and what the newest plan
    * among them names the chat. Synchronous, so the sync keeps it in the
-   * transaction that moves how far the chat shows. The ID of the first
-   * message of each entry, by the entry: a question's, before the step
-   * that shows what it recalled.
+   * transaction that moves how far the chat shows.
    */
-  keep(shown: readonly ShownMessage[]): Map<number, number> {
-    const ids = new Map<number, number>();
+  keep(shown: readonly ShownMessage[]): void {
     for (const each of shown) {
-      const id = messageIdOf(each.entryId, 0);
-      if (!ids.has(each.entryId)) {
-        ids.set(each.entryId, id);
-      }
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
@@ -561,7 +692,10 @@ export class ChatTranscript {
       if (each.thinkingMs !== undefined && each.message.role === "assistant") {
         this.#db
           .insert(answers)
-          .values({ messageId: id, thinkingMs: each.thinkingMs })
+          .values({
+            messageId: messageIdOf(each.entryId, 0),
+            thinkingMs: each.thinkingMs,
+          })
           .onConflictDoUpdate({
             target: answers.messageId,
             set: { thinkingMs: each.thinkingMs },
@@ -569,7 +703,6 @@ export class ChatTranscript {
           .run();
       }
     }
-    return ids;
   }
 
   /**
@@ -582,27 +715,7 @@ export class ChatTranscript {
    * person typed while they waited; holding it out only asks more.
    */
   async said(): Promise<string> {
-    const said: string[] = [];
-    let asked = false;
-    await this.#each("ascending", {}, ({ shown: { message } }) => {
-      if (message.role === "assistant") {
-        asked = message.content.some(
-          (part) => part.type === "toolCall" && part.name === "askQuestions"
-        );
-      } else if (message.role === "user") {
-        if (!asked) {
-          said.push(
-            ...(typeof message.content === "string"
-              ? [message.content]
-              : message.content.flatMap((part) =>
-                  part.type === "text" ? [part.text] : []
-                ))
-          );
-        }
-        asked = false;
-      }
-      return true;
-    });
+    const { said } = await this.#folded();
     return said.join("\n");
   }
 
@@ -639,27 +752,11 @@ export class ChatTranscript {
 
   /**
    * What each Build it of the chat made whose turn its agent answered: the
-   * last Build it of each thing made, read from the whole chat.
+   * last Build it of each thing made, of the whole chat.
    */
   async answeredBuilds(): Promise<ChatMade[]> {
-    const last = new Map<string, { made: ChatMade; at: number }>();
-    let answered = 0;
-    await this.#each("ascending", {}, ({ id, shown }) => {
-      if (shown.message.role === "assistant") {
-        answered = id;
-      }
-      for (const kind of ["app", "workflow"] as const) {
-        const made = shown.built?.[kind];
-        if (made !== undefined) {
-          last.set(`${kind}:${made.id}`, {
-            made: { kind, id: made.id },
-            at: id,
-          });
-        }
-      }
-      return true;
-    });
-    return [...last.values()].flatMap(({ made, at }) =>
+    const { builds, answered } = await this.#folded();
+    return [...builds.values()].flatMap(({ made, at }) =>
       answered > at ? [made] : []
     );
   }
@@ -672,8 +769,7 @@ export class ChatTranscript {
 
   /** When answer `id` was said, in ms; `undefined` for a message that is no answer. */
   async answeredAt(id: number): Promise<number | undefined> {
-    const message = await this.message(id);
-    return message?.role === "assistant" ? shownAt(message) : undefined;
+    return await answeredAtIn(await this.#log(), id);
   }
 
   /**
@@ -936,17 +1032,11 @@ export class ChatTranscript {
     });
   }
 
-  /** The IDs of the shown results of `runs`, read from the whole chat. */
+  /** The IDs of the shown results of `runs`, of the whole chat, in order. */
   async resultsOf(runs: readonly string[]): Promise<number[]> {
-    const wanted = new Set(runs);
-    const ids: number[] = [];
-    await this.#each("ascending", {}, ({ id, shown: { message } }) => {
-      const run = resultRunId(message);
-      if (run !== undefined && wanted.has(run)) {
-        ids.push(id);
-      }
-      return true;
-    });
-    return ids;
+    const { results } = await this.#folded();
+    return runs
+      .flatMap((run) => results.get(run) ?? [])
+      .toSorted((a, b) => a - b);
   }
 }

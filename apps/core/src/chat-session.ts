@@ -821,14 +821,14 @@ export class ChatSession extends ConversationObject {
   }
 
   /** Messages `ids` as every frame shows them now (`#withCarried`). */
-  async #shownAgain(ids: readonly number[]): Promise<ChatMessage[]> {
+  async #shownAgain(
+    ids: readonly number[],
+    withheld: ReadonlySet<string>
+  ): Promise<ChatMessage[]> {
     return ids.length === 0
       ? []
       : this.#withCarried(
-          await this.conversation.transcript.shownOnly(
-            ids,
-            this.conversation.shownWithheld()
-          )
+          await this.conversation.transcript.shownOnly(ids, withheld)
         );
   }
 
@@ -837,14 +837,17 @@ export class ChatSession extends ConversationObject {
    * (`ChatTranscript.frameAfter`), as `#withCarried` shows them; the last
    * message it went through, and whether more follow.
    */
-  async #frameAfter(after: number): Promise<{
+  async #frameAfter(
+    after: number,
+    withheld: ReadonlySet<string> = this.conversation.shownWithheld()
+  ): Promise<{
     messages: ChatMessage[];
     through: number;
     more: boolean;
   }> {
     const frame = await this.conversation.transcript.frameAfter(
       after,
-      this.conversation.shownWithheld()
+      withheld
     );
     return { ...frame, messages: this.#withCarried(frame.messages) };
   }
@@ -1102,26 +1105,22 @@ export class ChatSession extends ConversationObject {
       throw error;
     }
     await this.conversation.replaceErased();
+    if (this.conversation.erased()) {
+      return new Response(null, { status: 404 });
+    }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
     // Read from pi's log, with awaits: whatever the chat shows meanwhile
-    // goes in a flush after the accept below (`#changes`).
+    // goes in a flush after the accept below (`#changes`), and what an
+    // erasure withheld meanwhile is sent again (`#withheldSince`).
     const changes = this.#changes;
-    const { transcript } = this.conversation;
-    const page =
-      after.data === null ? await transcript.firstPage(seen.data) : undefined;
-    const from = page?.after ?? after.data ?? 0;
-    const updates = new ChatUpdates(
-      page === undefined
-        ? {}
-        : {
-            older: page.older,
-            seenUpTo: seen.data,
-            answeredBuilds: await transcript.answeredBuilds(),
-          }
+    const withheld = this.conversation.shownWithheld();
+    const { updates, frame } = await this.#firstFrame(
+      after.data,
+      seen.data,
+      withheld
     );
-    // A frame at a time: what doesn't fit follows in the next ones.
-    const frame = await this.#frameAfter(from);
+    // Erased meanwhile.
     if (this.conversation.erased()) {
       return new Response(null, { status: 404 });
     }
@@ -1136,14 +1135,44 @@ export class ChatSession extends ConversationObject {
       updates.next(
         this.#watchState(),
         () => this.conversation.provenance(),
-        () => []
+        () => ({ messages: [], looked: [] })
       )
     );
     this.#follows.set(socket, updates);
-    if (frame.more || this.#changes !== changes) {
+    const again = this.#withheldSince(withheld);
+    if (again) {
+      updates.sendAgain(frame.messages.map(({ id }) => id));
+    }
+    if (frame.more || again || this.#changes !== changes) {
       this.#watchChanged();
     }
     return response;
+  }
+
+  /**
+   * A follow's first frame, after message `after` (none: from the start,
+   * where it opens at what its person hadn't read by `seen`), as `withheld`
+   * stands, with what its first update says once.
+   */
+  async #firstFrame(
+    after: number | null,
+    seen: number | null,
+    withheld: ReadonlySet<string>
+  ) {
+    const { transcript } = this.conversation;
+    const page = after === null ? await transcript.firstPage(seen) : undefined;
+    const updates = new ChatUpdates(
+      page === undefined
+        ? {}
+        : {
+            older: page.older,
+            seenUpTo: seen,
+            answeredBuilds: await transcript.answeredBuilds(),
+          }
+    );
+    // A frame at a time: what doesn't fit follows in the next ones.
+    const frame = await this.#frameAfter(page?.after ?? after ?? 0, withheld);
+    return { updates, frame };
   }
 
   /** The chat as its followers see it now, besides its messages. */
@@ -1209,7 +1238,8 @@ export class ChatSession extends ConversationObject {
       this.ctx.waitUntil(this.conversation.checking);
     }
     // Each follower's frame, and what it is sent again, read first: one
-    // read for followers that got as far.
+    // read for followers that got as far, all as `withheld` stood then.
+    const withheld = this.conversation.shownWithheld();
     const frames = new Map<
       number,
       Promise<{ messages: ChatMessage[]; through: number; more: boolean }>
@@ -1219,16 +1249,20 @@ export class ChatSession extends ConversationObject {
         let frame = frames.get(after);
         if (frame === undefined) {
           frame = checked
-            ? this.#frameAfter(after)
+            ? this.#frameAfter(after, withheld)
             : Promise.resolve({ messages: [], through: after, more: false });
           frames.set(after, frame);
         }
         const follow = this.#followOf(socket);
+        const looked = [...follow.againIds];
         return {
           socket,
           follow,
           frame: await frame,
-          again: await this.#shownAgain(follow.againIds),
+          again: {
+            messages: await this.#shownAgain(looked, withheld),
+            looked,
+          },
         };
       })
     );
@@ -1242,7 +1276,10 @@ export class ChatSession extends ConversationObject {
       const update = follow.next(
         state,
         () => this.conversation.provenance(),
-        (ids) => again.filter(({ id }) => ids.includes(id))
+        (ids) => ({
+          messages: again.messages.filter(({ id }) => ids.includes(id)),
+          looked: again.looked.filter((id) => ids.includes(id)),
+        })
       );
       if (frame.more || follow.againLeft) {
         this.#flushAgain = true;
@@ -1250,6 +1287,21 @@ export class ChatSession extends ConversationObject {
       updates.set(socket, { update, through: frame.through });
     }
     pushChatUpdates(this.ctx, updates);
+    // An erasure found while they were read: what they carried goes again,
+    // as it reads now.
+    if (this.#withheldSince(withheld)) {
+      for (const { follow, frame } of read) {
+        follow.sendAgain(frame.messages.map(({ id }) => id));
+      }
+      this.#flushAgain = true;
+    }
+  }
+
+  /** Whether the chat shows a result withheld that it didn't as `before` stood. */
+  #withheldSince(before: ReadonlySet<string>): boolean {
+    return [...this.conversation.shownWithheld()].some(
+      (run) => !before.has(run)
+    );
   }
 
   /** Socket `socket`'s next update, begun anew for one this object lost track of. */

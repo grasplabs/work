@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, defineDoc, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import type {
   EntryId,
   ToolExecutionApi,
@@ -32,6 +32,7 @@ import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { resultRunId } from "../src/agent.ts";
 import type { ChannelConversation } from "../src/channel-conversation.ts";
 import { questionKind } from "../src/chat-agent.ts";
+import { ShownDoc } from "../src/chat-harness.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
 import type { ChatSession } from "../src/chat-session.ts";
 import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
@@ -60,18 +61,6 @@ import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 // (test/model-provider.ts).
 
 export const model = testModel;
-
-/**
- * The last entry a chat shows, as its sync keeps it (chat-harness.ts
- * `ShownDoc`): the same document, by its kind.
- */
-const shownDoc = defineDoc<{ after: EntryId | null }>({
-  kind: "grasp.copied",
-  version: 1,
-  scope: "session",
-  initial: () => ({ after: null }),
-  checkpointWhen: () => true,
-});
 
 /**
  * Calls one of the chat's tools as pi's tool task does, outside a turn:
@@ -210,22 +199,16 @@ export const transcriptIn = async (
     | DurableObjectStub<ChatSession>
     | DurableObjectStub<ChannelConversation>
 ): Promise<Message[]> =>
-  await runInDurableObject(object, async (instance, state) => {
-    const { transcript: shown } = conversationIn(instance);
+  await runInDurableObject(object, async (instance) => {
+    const kept = conversationIn(instance);
+    const { transcript: shown } = kept;
     if (shown.facts === undefined) {
       return [];
     }
-    const erased = new Set(
-      z.array(z.string()).catch([]).parse(state.storage.kv.get("erasedSources"))
-    );
-    const withheld = new Set(
-      state.storage.sql
-        .exec<{ run: string; source: string }>(
-          "SELECT run_id AS run, source_id AS source FROM run_sources"
-        )
-        .toArray()
-        .flatMap(({ run, source }) => (erased.has(source) ? [run] : []))
-    );
+    // What an erasure took as the chat counted it: not what no check has
+    // cleared yet in this object's life, which a page shows withheld
+    // only until one does (`shownWithheld`).
+    const withheld = kept.erasedRuns();
     const messages: Message[] = [];
     for (const { id } of await shown.shownAfter(0, undefined, new Set())) {
       // oxlint-disable-next-line no-await-in-loop -- in order
@@ -665,7 +648,7 @@ export const storedInChat = async (
             edits: entries.map((target) => ({ target, action: "omit" })),
           });
           // Shown as far as they go (chat-harness.ts `ShownDoc`).
-          const shown = await tx.doc(shownDoc);
+          const shown = await tx.doc(ShownDoc);
           shown.after = unasked.id;
           return kept;
         }, BACKGROUND_CONTEXT);

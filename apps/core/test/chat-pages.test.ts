@@ -113,7 +113,7 @@ const follow = async (
   after: number | null = null
 ) => {
   const updates: ChatUpdate[] = [];
-  await chats.watch(chatId, after, (update) => {
+  const subscription = await chats.watch(chatId, after, (update) => {
     updates.push(update);
   });
   await vi.waitFor(() => {
@@ -122,6 +122,10 @@ const follow = async (
   return {
     updates,
     messages: (): ChatMessage[] => updates.flatMap(({ messages }) => messages),
+    /** Ends the follow, as a page closed. */
+    stop: (): void => {
+      subscription[Symbol.dispose]();
+    },
   };
 };
 
@@ -282,21 +286,24 @@ describe("a long chat read newest page first", () => {
     const chat = await startedChat(ann, "Away");
     await kept(ann, chat.id, 10);
     const opened = await follow(ann.api.chats, chat.id);
-    // Read up to the tenth answer; then sixty turns came while away.
+    // Read up to the tenth answer, the page closed; then sixty turns came
+    // while away.
     await ann.api.chats.markRead(chat.id);
+    const seen = opened.messages();
+    opened.stop();
     await kept(ann, chat.id, 60, { from: 11 });
     const back = await follow(ann.api.chats, chat.id);
 
     expect({
-      first: said(opened.messages()).length,
+      first: said(seen).length,
       seenUpTo: back.updates[0]?.seenUpTo,
-      lastSeen: opened.messages().at(-1)?.id,
+      lastSeen: seen.at(-1)?.id,
       older: back.updates[0]?.older,
       said: said(back.messages()),
     }).toStrictEqual({
       first: 20,
-      seenUpTo: opened.messages().at(-1)?.id,
-      lastSeen: opened.messages().at(-1)?.id,
+      seenUpTo: seen.at(-1)?.id,
+      lastSeen: seen.at(-1)?.id,
       older: true,
       said: turnsSaid(11, 70),
     });

@@ -95,8 +95,8 @@ import {
 import type { ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import type { ChatSession } from "./chat-session.ts";
-import { entryOfMessage, messageIdOf, shownAt } from "./chat-transcript.ts";
-import type { ChatTranscript } from "./chat-transcript.ts";
+import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
 import {
   carryOutDecided,
@@ -261,7 +261,7 @@ export interface TurnRequest {
     /**
      * The key its page sent it with (`ChatQuestion.key`): kept in its
      * entry's data, never in what the model reads, and shown with it
-     * (`TurnMessage.key`), so the page knows its question by it.
+     * (`ShownMessage.key`), so the page knows its question by it.
      */
     key?: string;
   };
@@ -351,22 +351,6 @@ export interface QueuedQuestion {
   mentions?: QuestionMention[];
   built?: QuestionBuilt;
   /** The key its page sent it with, kept as its turn's own question's is. */
-  key?: string;
-}
-
-/** A message for the chat's transcript to keep, with the files a question carries. */
-export interface TurnMessage {
-  /** The chat's entry it shows. */
-  entryId: number;
-  message: Message;
-  files?: string[];
-  /** For the person's Build it: the plan it built and what that made. */
-  built?: ShownBuilt;
-  /** How long a response thought, as its stream showed it. */
-  thinkingMs?: number;
-  /** A question queued into its turn (`ChatHarness.queueQuestion`). */
-  queued?: true;
-  /** The key a question's page sent it with (`TurnRequest["question"].key`). */
   key?: string;
 }
 
@@ -657,8 +641,8 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
  * up to it (`shown`), each judged once it is known whether pi went on
  * after it (`cutAttempt`).
  */
-const ShownDoc = defineDoc<{ after: EntryId | null }>({
-  kind: "grasp.copied",
+export const ShownDoc = defineDoc<{ after: EntryId | null }>({
+  kind: "grasp.shown",
   version: 1,
   scope: "session",
   initial: () => ({ after: null }),
@@ -780,7 +764,7 @@ const recallStepOf = (
   recall: QuestionRecall,
   text: string,
   timestamp: number
-): Omit<TurnMessage, "entryId">[] => [
+): Omit<ShownMessage, "entryId">[] => [
   {
     message: {
       role: "assistant",
@@ -1048,7 +1032,7 @@ const withPlainDiagnostics = (
  * turn's end; a Build it whose turn couldn't start; or none. Only the
  * shapes this code writes: one of another shape shows nothing.
  */
-const shownOf = (entry: EntryRecord): TurnMessage[] => {
+const shownOf = (entry: EntryRecord): ShownMessage[] => {
   const entryId = entry.id;
   if (entry.kind === stoppedKind) {
     const stopped = stoppedDataSchema.safeParse(entry.data);
@@ -1593,7 +1577,7 @@ export class ChatHarness {
       order: "ascending" | "descending";
     },
     limit: number
-  ): Promise<TurnMessage[][]> {
+  ): Promise<ShownMessage[][]> {
     const through = this.#shownThrough;
     const newest =
       through === null
@@ -1602,7 +1586,7 @@ export class ChatHarness {
     if (newest === undefined || (range.after ?? 0) >= newest) {
       return [];
     }
-    const shown: TurnMessage[][] = [];
+    const shown: ShownMessage[][] = [];
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- page after page
@@ -1614,7 +1598,7 @@ export class ChatHarness {
             : { minEntryId: idOf(range.after + 1) }),
           maxEntryId: idOf(newest),
         },
-        Math.min(Math.max(limit, 20), 100),
+        Math.min(Math.max(limit, 4), 100),
         cursor,
         context
       );
@@ -1669,23 +1653,6 @@ export class ChatHarness {
       cursor = page.next;
     } while (cursor !== undefined);
     return false;
-  }
-
-  /**
-   * When the chat said answer `messageId` (chat-transcript.ts
-   * `messageIdOf`): when its response ended, as pi keeps it; `undefined`
-   * for a message that is no answer the chat shows.
-   */
-  async #answeredAt(messageId: number): Promise<number | undefined> {
-    const entryId = entryOfMessage(messageId);
-    const [messages] = await this.shown(
-      { after: entryId - 1, before: entryId + 1, order: "ascending" },
-      1
-    );
-    const shown = messages?.[messageId - messageIdOf(entryId, 0)];
-    return shown?.message.role === "assistant"
-      ? shownAt(shown.message)
-      : undefined;
   }
 
   /**
@@ -3710,7 +3677,7 @@ export class ChatHarness {
     const answeredAt =
       owed.answerId === null
         ? undefined
-        : await this.#answeredAt(owed.answerId);
+        : await answeredAtIn(this, owed.answerId);
     if (answeredAt !== undefined) {
       await this.#host.captured({ ...owed, answeredAt });
     }
@@ -3751,7 +3718,7 @@ export class ChatHarness {
    * it now, as that question's turn would have: by its own key.
    */
   async #keep(
-    shown: readonly TurnMessage[],
+    shown: readonly ShownMessage[],
     through: EntryId | null
   ): Promise<void> {
     await this.#conversation.commit(async (tx) => {
@@ -3760,14 +3727,15 @@ export class ChatHarness {
       let answerId: number | undefined;
       const doc = await tx.doc(ShownDoc);
       doc.after = through;
-      const ids = this.#host.transcript.keep(shown);
+      this.#host.transcript.keep(shown);
       for (const { entryId, files, message } of shown) {
-        const id = ids.get(entryId);
-        if (id !== undefined && message.role === "assistant") {
+        // A response or a question is the first message its entry shows.
+        const id = messageIdOf(entryId, 0);
+        if (message.role === "assistant") {
           answerId = id;
         }
         // Each question's files are its own from now on: never carried again.
-        if (id !== undefined && files !== undefined) {
+        if (files !== undefined) {
           this.#host.carried(id, files);
         }
       }
@@ -3840,7 +3808,7 @@ export class ChatHarness {
     // Kept a question queued into the turn at a time (`queueQuestion`):
     // the answer kept before one is the answer to the question before it,
     // whose capture is owed then (`#keep`).
-    const parts: { shown: TurnMessage[]; through: EntryId | null }[] = [
+    const parts: { shown: ShownMessage[]; through: EntryId | null }[] = [
       { shown: [], through: after },
     ];
     const seen: EntryId[] = [];

@@ -51,8 +51,10 @@ describe("a follower's updates", () => {
     updates.add([question(1, share)], [tool(1024 * 1024 - 1024)]);
     updates.sendAgain([0]);
     /** Message `0` as the chat reads it now. */
-    const read = (ids: readonly number[]) =>
-      ids.includes(0) ? [question(0, share)] : [];
+    const read = (ids: readonly number[]) => ({
+      messages: ids.includes(0) ? [question(0, share)] : [],
+      looked: ids,
+    });
     const first = updates.next(state, () => ({ sources: [] }), read);
     const left = updates.againLeft;
     const second = updates.next(state, () => ({ sources: [] }), read);
