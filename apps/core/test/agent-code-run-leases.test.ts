@@ -291,7 +291,7 @@ describe("chat agent code run leases", () => {
     ]);
   });
 
-  it("closes a run's lease as it ends whatever the revocation read does, and withholds its result when the read fails", async () => {
+  it("closes a run's lease as it ends whatever the revocation read does, and withholds its result as unchecked, never as revoked, when the read fails", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         "export default async () => { console.log('read'); return 'secret'; };"
@@ -310,24 +310,21 @@ describe("chat agent code run leases", () => {
       }
     );
 
+    // Its step an error that says nothing of what it returned.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
       {
         isError: true,
-        text: JSON.stringify({
-          status: "revoked",
-          error: agentErrors.create("agent.run_revoked").message,
-        }),
+        text: agentErrors.create("agent.turn_unchecked").message,
       },
     ]);
+    // Its record says how it ran, never that a permission was revoked.
     const [record] = await runRecords(stub, chat.id);
-    expect(record?.status).toBe("revoked");
+    expect(record?.status).toBe("completed");
     const { call } = await chatObjectOf(stub, chat.id).admitFromCodeRun(
       personId,
       String(record?.id)
     );
-    // Closed, as ended or, once the chat's guard withheld it first, as
-    // revoked: nothing more of it is admitted either way.
-    expect(["ended", "revoked"]).toContain(call);
+    expect(call).toBe("ended");
   });
 
   it("admits nothing a run does while its end reads revocations", async () => {
