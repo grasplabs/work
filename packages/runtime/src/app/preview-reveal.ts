@@ -16,7 +16,7 @@ import type { PreviewApplied } from "./page-bridge.ts";
 
 /** The fade, on Damsko's `--damsko-duration-open` and `--damsko-ease-in-out`. */
 const fade = { duration: 300, easing: "cubic-bezier(0.45, 0, 0.25, 1)" };
-/** Where it starts: what was there from half, what is new from faint and 4 px lower. */
+/** Where it starts, as a share of its own opacity: what was there from half, what is new from faint and 4 px lower. */
 const changedFrom = 0.5;
 const addedFrom = 0.3;
 const rise = "0 4px";
@@ -122,26 +122,31 @@ const reveal = (records: readonly MutationRecord[]): void => {
   if (changed.length > mostChanges) {
     return;
   }
+  // Reads before writes; what isn't laid out has nothing to see fade.
   let area = 0;
-  for (const { element } of changed) {
+  const shown = changed.flatMap(({ element, added }) => {
     const box = element.getBoundingClientRect();
     area +=
       Math.max(0, Math.min(innerWidth, box.right) - Math.max(0, box.left)) *
       Math.max(0, Math.min(innerHeight, box.bottom) - Math.max(0, box.top));
-  }
+    return box.width > 0 && box.height > 0
+      ? [{ element, added, own: Number(getComputedStyle(element).opacity) }]
+      : [];
+  });
   if (area > mostOfFrame * innerWidth * innerHeight) {
     return;
   }
-  for (const { element, added } of changed) {
+  // From a start keyframe to the element's own value: hidden stays hidden.
+  for (const { element, added, own } of shown) {
     running.push(
       element.animate(
-        [{ opacity: added ? addedFrom : changedFrom }, { opacity: 1 }],
+        [{ opacity: own * (added ? addedFrom : changedFrom), offset: 0 }],
         fade
       )
     );
     if (added) {
       running.push(
-        element.animate([{ translate: rise }, { translate: "0 0" }], {
+        element.animate([{ translate: rise, offset: 0 }], {
           ...fade,
           composite: "add",
         })

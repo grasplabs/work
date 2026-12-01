@@ -45,6 +45,21 @@ const arrives = (target: Element) => [
   { target, from: "0px 4px" },
 ];
 
+/** `target`'s opacity at each fifth of its fade, the fade paused at each. */
+const opacities = (target: Element): number[] => {
+  const animations = target.getAnimations();
+  for (const animation of animations) {
+    animation.pause();
+  }
+  return [0, 0.25, 0.5, 0.75, 0.999].map((at) => {
+    for (const animation of animations) {
+      animation.currentTime =
+        at * Number(animation.effect?.getTiming().duration ?? 0);
+    }
+    return Math.round(Number(getComputedStyle(target).opacity) * 100) / 100;
+  });
+};
+
 /** A page with a heading, a list and a table, each in view. */
 const page = () => {
   const first = element("li", { height: "20px" }, "Call Anna");
@@ -268,5 +283,66 @@ describe("a preview's update reveal", () => {
     const start = getComputedStyle(card).translate;
     shown("applied");
     expect(start).toBe("10px 4px");
+  });
+
+  it("fades a new element from faint to whole", async () => {
+    const { main } = page();
+    watch();
+    const card = element(
+      "section",
+      { width: "300px", height: "100px" },
+      "This week"
+    );
+    main.append(card);
+    await fading();
+    const seen = opacities(card);
+    shown("applied");
+    expect({ start: seen[0], end: seen.at(-1) }).toStrictEqual({
+      start: 0.3,
+      end: 1,
+    });
+  });
+
+  it("never shows a new element hidden by its own opacity", async () => {
+    const { main } = page();
+    watch();
+    const menu = element(
+      "div",
+      { width: "200px", height: "100px", opacity: "0" },
+      "Menu"
+    );
+    main.append(menu);
+    await fading();
+    const seen = opacities(menu);
+    shown("applied");
+    expect(seen).toStrictEqual([0, 0, 0, 0, 0]);
+  });
+
+  it("never fades a dimmed element brighter than its own opacity", async () => {
+    const button = element(
+      "button",
+      { width: "80px", height: "32px", opacity: "0.5" },
+      "Send"
+    );
+    const { main } = page();
+    main.append(button);
+    watch();
+    button.textContent = "Sending";
+    await fading();
+    const seen = opacities(button);
+    shown("applied");
+    expect({
+      start: seen[0],
+      brightest: Math.max(...seen),
+    }).toStrictEqual({ start: 0.25, brightest: 0.5 });
+  });
+
+  it("fades nothing that isn't laid out", async () => {
+    const { main } = page();
+    watch();
+    main.append(element("div", { display: "none" }, "Hidden"));
+    const fades = await fading();
+    shown("applied");
+    expect(fades).toStrictEqual([]);
   });
 });
