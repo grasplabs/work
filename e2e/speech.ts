@@ -310,6 +310,21 @@ const readUntil = async (
 };
 
 /**
+ * `readUntil` the step after this one shows (`next`): a step that goes on
+ * by itself, once its line has been read. Shown is enough, as a heading
+ * isn't pressed: on the page's clock it is still while the clock is.
+ */
+export const readInto = async (page: Page, next: Locator): Promise<void> => {
+  await readUntil(
+    page,
+    async () => {
+      await next.waitFor({ state: "visible", timeout: lookMs });
+    },
+    wayOnMs
+  );
+};
+
+/**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
  * inert until then, once the step's line has been read.
  */
