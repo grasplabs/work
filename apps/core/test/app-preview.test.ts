@@ -394,7 +394,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const app = await notesApp(builder);
     const subject = { kind: "app" as const, id: app };
     // What the object that followed an App's draft before kept: a telling
-    // of a revision of the central draft, far past the object's own.
+    // of a revision far past the App's own object's.
     await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
       state.storage.kv.put("told", { seq: 80, revision: 57 });
     });

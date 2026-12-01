@@ -229,7 +229,6 @@ describe("a chat outside its Workspace object", () => {
         "chat_audiences",
         "chat_turns",
         "chat_workflow_offers",
-        "draft_checkpoints",
         "permissions",
         "run_chat_sources",
       ],
