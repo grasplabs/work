@@ -472,8 +472,23 @@ const callSchema = z
   });
 type Call = z.output<typeof callSchema>;
 
-/** One model call. */
-export type ModelCall<Output> = z.input<typeof callSchema> & {
+/**
+ * A call's fields with its model named, or left to the organization's
+ * default by a call that may fall back to it (`mayFallBack`): never one
+ * through a binding, nor an App's or a workflow's, which name the model
+ * they were approved for. A binding says so here; an App's or a
+ * workflow's trigger, which `delegateActorOf` types as any actor, is
+ * refused as an invalid call (`routingOf`).
+ */
+type ModelNamed<Fields> =
+  | (Fields & { model: string })
+  | (Omit<Fields, "model" | "binding"> & {
+      model?: undefined;
+      binding?: undefined;
+    });
+
+/** One model call's fields, its model aside (`ModelCall`). */
+type CallFields<Output> = z.input<typeof callSchema> & {
   /** Where the call works: required, so no caller can leave it out. */
   work: NonNullable<z.input<typeof callSchema>["work"]>;
   /**
@@ -511,6 +526,9 @@ export type ModelCall<Output> = z.input<typeof callSchema> & {
    */
   providerRetries?: boolean;
 };
+
+/** One model call. */
+export type ModelCall<Output> = ModelNamed<CallFields<Output>>;
 
 /** What a call answered. */
 export interface ModelAnswer<Output> {
@@ -1843,7 +1861,7 @@ const connectRouting = async (
  * workflow's own, goes to the model it was approved for, and to no other:
  * its prompt never reaches a provider its approval didn't name.
  */
-const mayFallBack = ({ binding, trigger }: Session): boolean =>
+const mayFallBack = ({ binding, trigger }: Asked): boolean =>
   binding === undefined &&
   trigger.type !== "app" &&
   trigger.type !== "workflow";
@@ -1900,6 +1918,28 @@ const graspRouting = async (
 };
 
 /**
+ * What a call is routed by, read at once: the organization's providers,
+ * from connect, and its AI settings, but for an admin's test, which goes
+ * by the providers alone. Connect's failure is the one told, as when it
+ * was read before the database.
+ */
+const routedBy = async (env: Env, via: Via) => {
+  const [routes, settings] = await Promise.allSettled([
+    routesOrFailed(env),
+    via.kind === "test"
+      ? { choice: null, source: "own" as const }
+      : readAiSettings(env),
+  ]);
+  if (routes.status === "rejected") {
+    throw routes.reason;
+  }
+  if (settings.status === "rejected") {
+    throw settings.reason;
+  }
+  return { routes: routes.value, ...settings.value };
+};
+
+/**
  * Where `asked` goes, as `via` lets it through (`Via`), or its refusal,
  * audited: a model of a provider with no key for it is never routed. One
  * that names none goes to the default (a small call: `smallModelOf`), or
@@ -1910,13 +1950,16 @@ const routingOf = async (
   asked: Asked,
   via: Via
 ): Promise<{ call: Session; ref: ModelRef; routing: Routing }> => {
-  const [routes, { choice, source }] = await Promise.all([
-    routesOrFailed(env),
-    // An admin's test goes by the providers alone.
-    via.kind === "test"
-      ? { choice: null, source: "own" as const }
-      : readAiSettings(env),
-  ]);
+  // Only a call that may fall back may leave its model to the default: an
+  // App's, a workflow's or a binding's that lost its model is no call.
+  if (
+    asked.model === undefined &&
+    via.kind !== "small" &&
+    !mayFallBack(asked)
+  ) {
+    throw modelErrors.create("model.invalid_call");
+  }
+  const { routes, choice, source } = await routedBy(env, via);
   const chosen = usableModels(routes, choice, source);
   const model =
     via.kind === "small"
@@ -2147,21 +2190,26 @@ const troubleError = (
  * What a failed request failed of, which the call's error and the stream's
  * last message each word their own way (`answerCall`,
  * `streamFailureMessage`). Cut off (`stopped`), only what it showed of its
- * provider; else, in order, a refusal of its own (`answerFaultOf`), the
- * provider's rate limit, what it showed of its provider (`troubleOf`), a
- * refusal of the request itself, or none of these (`model.failed`).
+ * provider; else, in order, the provider's rate limit, a refusal of its
+ * own (`fault`, `answerFaultOf`), what it showed of its provider
+ * (`troubleOf`), a refusal of the request itself, or `model.failed`. A
+ * 429 whose words pi also reads as a window too small (`/too many
+ * tokens/`) is a rate limit to a call, waited out, and a window too small
+ * to a stream, which pi compacts for.
  */
 const failedOf = (route: Route, sent: Sent, stopped?: Stopped) => {
   const trouble = troubleOf(route, sent, stopped);
   const retryAfter = stopped === undefined ? sent.rateLimited : undefined;
   const refused = stopped === undefined && sent.failure?.kind === "refused";
+  const fault = stopped === undefined ? answerFaultOf(sent) : undefined;
   const code: ModelErrorCode =
-    (stopped === undefined ? answerFaultOf(sent) : undefined) ??
     (retryAfter === undefined ? undefined : "model.rate_limited") ??
+    fault ??
     (trouble === undefined ? undefined : troubleCodes[trouble]) ??
     (refused ? "model.request_refused" : "model.failed");
   return {
     code,
+    fault,
     trouble,
     retryAfter,
     unbilled: provablyUnbilled(route, sent, stopped),
@@ -2392,7 +2440,7 @@ const callModel = async <Output>(
     signal,
     providerRetries = true,
     ...fields
-  }: ModelCall<Output>,
+  }: CallFields<Output>,
   via: Via = chosenVia
 ): Promise<ModelAnswer<Output>> => {
   const call = parseCall(callSchema, fields);
@@ -2511,11 +2559,11 @@ const streamFailureMessage = (
   if (failure.stopped !== undefined) {
     return failureMessage(failure);
   }
-  const { code, trouble, retryAfter } = failedOf(route, sent);
-  if (code === "model.declined") {
+  const { fault, trouble, retryAfter } = failedOf(route, sent);
+  if (fault === "model.declined") {
     return "The model declined to answer (model.declined).";
   }
-  if (code === "model.context_too_long") {
+  if (fault === "model.context_too_long") {
     return "The prompt is too long for the model's context window (model.context_too_long).";
   }
   if (retryAfter !== undefined) {
@@ -3775,10 +3823,12 @@ export interface AgentModel {
 }
 
 /** An agent loop's session: everything of a call but the conversation. */
-export type AgentSession = z.input<typeof sessionSchema> & {
-  /** Where the loop works: required, as of a call. */
-  work: NonNullable<z.input<typeof sessionSchema>["work"]>;
-};
+export type AgentSession = ModelNamed<
+  z.input<typeof sessionSchema> & {
+    /** Where the loop works: required, as of a call. */
+    work: NonNullable<z.input<typeof sessionSchema>["work"]>;
+  }
+>;
 
 const agentModel = async (
   env: Env,
@@ -3867,7 +3917,7 @@ export const models = (env: Env) => ({
    * fallback to their other, dearer models.
    */
   small: async <Output = undefined>(
-    call: Omit<ModelCall<Output>, "model">
+    call: Omit<CallFields<Output>, "model">
   ): Promise<ModelAnswer<Output>> =>
     await callModel(env, call, { kind: "small" }),
   /**
@@ -3876,7 +3926,7 @@ export const models = (env: Env) => ({
    * metered and audited like any (ai-providers.ts).
    */
   providerTest: async (
-    call: ModelCall<undefined> & { model: string },
+    call: CallFields<undefined> & { model: string },
     provider: ConnectTarget["provider"]
   ): Promise<ModelAnswer<undefined>> =>
     await callModel(env, call, { kind: "test", provider }),

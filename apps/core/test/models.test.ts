@@ -1937,3 +1937,111 @@ describe("what a model request reads before it is sent", () => {
     expect(model).toBe(mistral);
   });
 });
+
+/** What `call` failed with, or `answered`. */
+const outcomeOf = async (call: Promise<unknown>): Promise<unknown> => {
+  try {
+    await call;
+    return "answered";
+  } catch (error) {
+    return error;
+  }
+};
+
+/**
+ * A provider's per-minute token limit, refused as a rate limit (429) in
+ * words pi also reads as a window too small (`too many tokens`).
+ */
+const tokensPerMinute = {
+  status: 429,
+  body: {
+    type: "error",
+    error: {
+      type: "rate_limit_error",
+      message: "Tokens per minute limit exceeded - too many tokens processed.",
+    },
+  },
+  headers: { "retry-after": "60" },
+};
+
+describe("a rate limit in words pi reads as a window too small", () => {
+  beforeEach(makeWork);
+
+  it("fails a call as rate-limited, with the wait asked for, so its caller waits", async () => {
+    const { providerEnv } = await withProvider([tokensPerMinute], {
+      models: [anthropic],
+    });
+
+    const told = await outcomeOf(
+      models(providerEnv).call({
+        model: anthropic,
+        input: "Hello.",
+        // Too soon for the wait, so it is told it.
+        timeoutMs: 10_000,
+        purpose: "chat.turn",
+        trigger: newPerson(),
+        work: work(),
+      })
+    );
+
+    expect(told).toMatchObject({
+      code: "model.rate_limited",
+      details: { retryAfterSeconds: 60 },
+    });
+  });
+
+  it("ends a stream as a window too small, which pi compacts for", async () => {
+    const { providerEnv } = await withProvider([tokensPerMinute], {
+      models: [anthropic],
+    });
+    const agent = await models(providerEnv).agent({
+      model: anthropic,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    const stream = agent.stream(
+      agent.model,
+      normalizeContext({
+        messages: [{ role: "user", content: "Hi.", timestamp: Date.now() }],
+      })
+    );
+
+    await expect(stream.result()).resolves.toMatchObject({
+      stopReason: "error",
+      errorMessage:
+        "The prompt is too long for the model's context window (model.context_too_long).",
+    });
+  });
+});
+
+describe("a call that names no model", () => {
+  beforeEach(makeWork);
+
+  it("is refused as invalid for an App, whose call goes to the model it was approved for only", async () => {
+    const { provider, providerEnv } = await withProvider([answer("Hello.")]);
+    const madeFor = work();
+    if (!("authority" in madeFor) || madeFor.authority.subject.type !== "app") {
+      throw new Error("Expected an App's work");
+    }
+
+    const told = await outcomeOf(
+      models(providerEnv).call({
+        input: "Say hello.",
+        purpose: "chat.turn",
+        trigger: {
+          type: "app",
+          appId: madeFor.authority.subject.appId,
+          part: "server",
+        },
+        work: madeFor,
+      })
+    );
+
+    expect({ told, sent: provider.requests.length }).toMatchObject({
+      told: { code: "model.invalid_call" },
+      sent: 0,
+    });
+  });
+});

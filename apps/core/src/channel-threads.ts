@@ -34,8 +34,8 @@ export interface ChannelThread {
 /**
  * The ref of `thread`'s conversation, made on its first message: of two
  * first messages at once, one row is made and both read it back. One
- * statement: a row already there is "updated" to what it holds, which
- * changes nothing and returns it.
+ * statement: a row already there has `direct`, in no index, set to what
+ * it holds, which changes nothing and returns it.
  */
 export const channelThreadOf = async (
   env: Env,
@@ -54,7 +54,7 @@ export const channelThreadOf = async (
         channelThreads.platform,
         channelThreads.threadId,
       ],
-      set: { chatId: sql`${channelThreads.chatId}` },
+      set: { direct: sql`${channelThreads.direct}` },
     })
     .returning({ chatId: channelThreads.chatId })
     .get();

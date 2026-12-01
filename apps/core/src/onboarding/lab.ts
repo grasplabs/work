@@ -70,7 +70,7 @@ const refusalResponse = (error: unknown, requestId: string): Response => {
   return errorResponse(status, modelErrors.create(code), requestId);
 };
 
-/** One call through the gateway, by the model the deployment named for `role`. */
+/** One call through the gateway, to the organization's default model, whatever `role` it names. */
 const ask = async (
   env: Env,
   person: Identity,

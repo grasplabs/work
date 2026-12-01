@@ -2700,6 +2700,22 @@ export class AgentConversation {
       // What the model reads besides the question, and the model admitted,
       // at once: neither reads the other. A refusal of the context's is
       // said first, as before.
+      // Refuses a model the deployment or its rules don't allow before
+      // anything is kept or shown as started. pi admits it again for its
+      // turn, as it sets up a turn a restart cut short on its own, with
+      // nobody here to admit it; and every request by the rules then. A
+      // question that names none (a chat app's) has the default admitted
+      // first: with no AI provider, nothing of its context is read.
+      const admitting = this.#admitModel(
+        parsed.data.model,
+        parsed.data.effort,
+        authority,
+        work,
+        via
+      );
+      if (parsed.data.model === undefined) {
+        await admitting;
+      }
       const [context, asked] = await allInOrder([
         turnContext(
           this.#env,
@@ -2709,17 +2725,7 @@ export class AgentConversation {
           { shared, personal },
           role
         ),
-        // Refuses a model the deployment or its rules don't allow before
-        // anything is kept or shown as started. pi admits it again for its
-        // turn, as it sets up a turn a restart cut short on its own, with
-        // nobody here to admit it; and every request by the rules then.
-        this.#admitModel(
-          parsed.data.model,
-          parsed.data.effort,
-          authority,
-          work,
-          via
-        ),
+        admitting,
       ]);
       // Under way: its list shows it running before its asker hears it
       // started, once pi has its question (`run`).
