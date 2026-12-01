@@ -12,7 +12,7 @@ import {
   says,
   toolStep,
 } from "./agent-chat.ts";
-import { setObjectDb } from "./agent-code-runs.ts";
+import { withMembershipReads } from "./agent-code-runs.ts";
 import {
   answered,
   ask,
@@ -101,51 +101,12 @@ const keptShown = (tab: Tab): boolean =>
         role === "result" && text.startsWith("Saved as the memory")
     );
 
-/**
- * Has the database of `person`'s chat `chatId`'s own object fail the
- * `failing`th read of a person's membership on its own from now (not one
- * in a batch, as a turn's context reads theirs), as D1 out of reach for a
- * moment does; the rest of its reads as they are. Answers how to put it
- * back.
- */
-const membershipReadFails = async (
-  person: Person,
-  chatId: string,
-  failing: number
-): Promise<() => Promise<void>> => {
-  const stub = chatSession(env, {
+/** The object that runs `person`'s chat `chatId`. */
+const objectOf = (person: Person, chatId: string) =>
+  chatSession(env, {
     workspaceId: personalWorkspaceId(person.userId),
     chatId: chatIdSchema.parse(chatId),
   });
-  const real = env.DB;
-  let reads = 0;
-  const db = new Proxy(real, {
-    get: (target, property) => {
-      if (property === "prepare") {
-        return (query: string) => {
-          if (
-            query.startsWith('select "role" from "members"') &&
-            !(new Error("A read's caller").stack ?? "").includes(".batch")
-          ) {
-            reads += 1;
-            if (reads === failing) {
-              throw new Error("D1 is out of reach for a moment");
-            }
-          }
-          return target.prepare(query);
-        };
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
-  });
-  await setObjectDb(stub, db);
-  return async () => {
-    await setObjectDb(stub, real);
-  };
-};
 
 describe("a turn cut off", slow, () => {
   it("goes on where it stopped once its person continues it: the question sent once, the step's result read, no step run again", async () => {
@@ -319,13 +280,19 @@ describe("a turn cut off", slow, () => {
     await cutOff(tab);
     // The turn's own check of its person, as its setup asks it, can't be
     // read once: the press's own check of them reads first.
-    const back = await membershipReadFails(ann, chatId, 2);
-    let first: string;
-    try {
-      first = await outcome(ann.api.chats.continueTurn(chatId, { model }));
-    } finally {
-      await back();
-    }
+    let first = "";
+    await withMembershipReads(
+      objectOf(ann, chatId),
+      async (read) => {
+        await Promise.resolve();
+        if (read === 2) {
+          throw new Error("D1 is out of reach for a moment");
+        }
+      },
+      async () => {
+        first = await outcome(ann.api.chats.continueTurn(chatId, { model }));
+      }
+    );
     await cutOff(tab);
     const askedBetween = provider.requests.length;
 
