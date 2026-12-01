@@ -1,5 +1,4 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
@@ -619,23 +618,11 @@ export const recallForTurn = async (
   } finally {
     analysis.abort();
   }
-  let closed: Awaited<ReturnType<CodeTurn["runs"]["close"]>>;
-  try {
-    closed = await turn.runs.close(runId, status);
-  } catch (error) {
-    // Whether what it found may be handed over couldn't be checked (its
-    // object recorded why, agent-conversation.ts `#endCodeRun`): nothing
-    // is, and the turn goes on without it, as after any recall that failed.
-    if (agentErrors.codeOf(error) !== "agent.turn_unchecked") {
-      throw error;
-    }
-    const text = describeRun(
-      { status: "threw", error: "The recall couldn't be checked." },
-      []
-    );
-    return { runId, callId, query, status: "threw", text };
-  }
-  const { status: ended, readFrom } = closed;
+  const {
+    status: ended,
+    readFrom,
+    unchecked,
+  } = await turn.runs.close(runId, status);
   // Recorded as done, then revoked before it was handed over: so the log
   // holds what happened, not only the `ok`.
   if (status === "completed" && ended === "revoked") {
@@ -643,7 +630,11 @@ export const recallForTurn = async (
       env,
       scope,
       { method: turnRecallMethod, detail: { run: runId, ...readAs } },
-      { outcome: "failed", reason: "agent.run_revoked" }
+      {
+        outcome: "failed",
+        reason:
+          unchecked === true ? "agent.turn_unchecked" : "agent.run_revoked",
+      }
     );
   }
   const text = describeRun({ status: ended, result, error: failure }, readFrom);

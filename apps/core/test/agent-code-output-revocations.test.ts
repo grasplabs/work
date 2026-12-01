@@ -83,7 +83,7 @@ describe("chat agent code output", () => {
     ).toBeTruthy();
   });
 
-  it("shows nothing of a run whose revocation read fails, hands nothing of it on, and records it as unchecked, never as revoked", async () => {
+  it("shows nothing of a run whose revocation read fails, hands nothing of it on, and records it as unchecked, never as a revocation", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
@@ -106,22 +106,32 @@ describe("chat agent code output", () => {
     const [result] = await codeResults(stub, chat.id);
     expect({
       shown: seen.some(({ output }) => output !== null),
-      // Its step an error that says nothing of what it returned.
+      // Withheld as a revoked run is: nothing of what it returned.
+      statuses: await codeStatuses(stub, chat.id),
       result: {
         isError: result?.isError,
         handedOn: result?.text.includes("secret"),
       },
     }).toStrictEqual({
       shown: false,
+      statuses: ["revoked"],
       result: { isError: true, handedOn: false },
     });
     await vi.waitFor(
       async () => {
-        await expect(
-          refusalsIn(chat.id, "agent.turn_unchecked")
-        ).resolves.toStrictEqual([
-          // The recall before the question, a run of the chat's too, ended
-          // unchecked: recorded as a run's end is.
+        const unchecked = await refusalsIn(chat.id, "agent.turn_unchecked");
+        expect(
+          unchecked.toSorted((a, b) =>
+            String(a.method).localeCompare(String(b.method))
+          )
+        ).toStrictEqual([
+          // The recall before the question, which records its own end too.
+          {
+            method: "brain.recall",
+            outcome: "failed",
+            reason: "agent.turn_unchecked",
+          },
+          // It, a run of the chat's too, and the code step: each run's end.
           {
             method: "executeCode",
             outcome: "failed",

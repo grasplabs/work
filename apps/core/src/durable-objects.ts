@@ -66,6 +66,41 @@ type ChatSessionStub = ReturnType<Env["CHAT_SESSIONS"]["getByName"]>;
 const ownChatKey = Symbol("ownChat");
 
 /**
+ * `namespace`, refusing a stub of the object named `name`: the chat's own,
+ * which its own work reaches in process (`withOwnChat`), never through a
+ * stub. One asked for anyway came through an env made anew from the
+ * object's, which lost what answers in process: refused at once, with
+ * where, rather than let the turn's calls go deeper with each one.
+ */
+const refusingOwn = (namespace: object, name: string): object =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        if (property === "getByName" && args[0] === name) {
+          const error = new Error(
+            "A chat's own work reached its object through a stub."
+          );
+          log.error("chat.own_stub", {
+            chatSession: name,
+            ...errorFields(error),
+          });
+          throw error;
+        }
+        const made: unknown = Reflect.apply(value, target, args);
+        return property === "jurisdiction" &&
+          typeof made === "object" &&
+          made !== null
+          ? refusingOwn(made, name)
+          : made;
+      };
+    },
+  });
+
+/**
  * `env` for the work a chat's object does for its own chat: its turns, the
  * tools and code runs they make, its surface. In it, `chatSession` answers
  * that chat with `own`, the object itself, in process: work done for a
@@ -74,8 +109,10 @@ const ownChatKey = Symbol("ownChat");
  * becomes the object's newest: every call the turn makes after it is
  * counted one deeper, until the runtime's limit on how deep a request may
  * go (32 Worker invocations, https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/#limits)
- * refuses them all. Read through to `env`, so what a test sets in the
- * object's env holds here too.
+ * refuses them all. Its `CHAT_SESSIONS` refuses a stub of the object
+ * itself (`refusingOwn`), so an env made anew from this one fails loudly
+ * instead of calling back in. Read through to `env`, so what a test sets
+ * in the object's env holds here too.
  */
 export const withOwnChat = <E extends object>(
   env: E,
@@ -86,6 +123,14 @@ export const withOwnChat = <E extends object>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   Object.create(env, {
     [ownChatKey]: { value: { name, own } },
+    CHAT_SESSIONS: {
+      get: (): unknown => {
+        const namespace: unknown = Reflect.get(env, "CHAT_SESSIONS");
+        return typeof namespace === "object" && namespace !== null
+          ? refusingOwn(namespace, name)
+          : namespace;
+      },
+    },
   }) as E;
 
 /** The chat's object `env` answers in process (`withOwnChat`), if `name` is its. */

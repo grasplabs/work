@@ -6,13 +6,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { codeRuntime, sourceHash } from "../src/code-mode.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  callsInto,
   chatObjectOf,
+  chatOf,
   codeResults,
   codeStatuses,
   codeStep,
   says,
   setObjectEnv,
   testRunOpening,
+  turnEnded,
 } from "./agent-chat.ts";
 import {
   chatsWith,
@@ -25,7 +28,8 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -291,7 +295,7 @@ describe("chat agent code run leases", () => {
     ]);
   });
 
-  it("closes a run's lease as it ends whatever the revocation read does, and withholds its result as unchecked, never as revoked, when the read fails", async () => {
+  it("closes a run's lease as it ends whatever the revocation read does, and withholds its result when the read fails", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         "export default async () => { console.log('read'); return 'secret'; };"
@@ -310,21 +314,100 @@ describe("chat agent code run leases", () => {
       }
     );
 
-    // Its step an error that says nothing of what it returned.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
       {
         isError: true,
-        text: agentErrors.create("agent.turn_unchecked").message,
+        text: JSON.stringify({
+          status: "revoked",
+          error: agentErrors.create("agent.run_revoked").message,
+        }),
       },
     ]);
-    // Its record says how it ran, never that a permission was revoked.
     const [record] = await runRecords(stub, chat.id);
-    expect(record?.status).toBe("completed");
+    expect(record?.status).toBe("revoked");
     const { call } = await chatObjectOf(stub, chat.id).admitFromCodeRun(
       personId,
       String(record?.id)
     );
-    expect(call).toBe("ended");
+    // Closed, as ended or, once the chat's guard withheld it first, as
+    // revoked: nothing more of it is admitted either way.
+    expect(["ended", "revoked"]).toContain(call);
+  });
+
+  it("declines what a run held for its person when its end can't read revocations, and records the run as unchecked", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => { const { pending } = await env.connections.call("MAIL", "mail.send", { to: "ben@acme.test", subject: "One" }); try { await env.connections.call("MAIL", "mail.search", { query: "hold-reply" }); } catch {} return pending?.id ?? null; };`
+      ),
+      says("Done.")
+    );
+    await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send", "mail.search"],
+      binding: "MAIL",
+    });
+    let failing = false;
+    let entered: string[] = [];
+    await withRevocationReads(
+      chatObjectOf(chat.stub, chat.chat.id),
+      async () => {
+        await Promise.resolve();
+        if (failing) {
+          throw new Error("D1 is down for a moment");
+        }
+      },
+      async () => {
+        // Each call into the chat's own object through a stub meanwhile:
+        // the held call, kept with its run, is kept in process too.
+        entered = await callsInto(chat.stub, chat.chat.id, async () => {
+          const asked = outcome(
+            chat.ask("Send Ben the mail, then find his reply.")
+          );
+          await vi.waitFor(
+            async () => {
+              await expect(mail.holding()).resolves.toBeTruthy();
+            },
+            { timeout: 20_000, interval: 50 }
+          );
+          // The run's end reads revocations, and can't.
+          failing = true;
+          await mail.release();
+          await asked;
+        });
+        await turnEnded(chat);
+      }
+    );
+
+    const waiting = await person.api.pendingActions.list();
+    expect({
+      entered,
+      // Withheld as a revoked run is: nothing of it handed on.
+      statuses: await codeStatuses(chat.stub, chat.chat.id),
+      sent: await mail.did(),
+      // Nothing left waiting for the person with no step behind it.
+      waiting: waiting.map(({ action }) => action),
+    }).toStrictEqual({
+      entered: ["ask"],
+      statuses: ["revoked"],
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+    await vi.waitFor(async () => {
+      await expect(
+        refusalsIn(chat.chat.id, "agent.turn_unchecked")
+      ).resolves.toContainEqual({
+        method: "executeCode",
+        outcome: "failed",
+        reason: "agent.turn_unchecked",
+      });
+    });
   });
 
   it("admits nothing a run does while its end reads revocations", async () => {

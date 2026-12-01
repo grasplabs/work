@@ -701,6 +701,11 @@ export interface CodeRunEnd {
   readFrom: OutsideRead[];
   /** The calls the run had held for its person, as held: its step waits on them. */
   held: string[];
+  /**
+   * Ended `revoked` because whether a permission was revoked couldn't be
+   * read as it ended: withheld the same, though nothing was revoked.
+   */
+  unchecked?: true;
 }
 
 /**

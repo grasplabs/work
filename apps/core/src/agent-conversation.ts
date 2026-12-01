@@ -225,6 +225,13 @@ const auditRetryKey = "auditRetryAt";
 
 /** Where each turn record waits to be written, by its turn's ID (`keepTurnRecord`). */
 const turnRecordPrefix = "turnRecord:";
+
+/**
+ * How often a turn record is tried before it is given up, once each time
+ * the outbox drains: from the alarm alone, backing off as the outbox does
+ * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours.
+ */
+const turnRecordTriesMost = 16;
 const auditTriesKey = "auditTries";
 
 /** The first pause before the outbox is tried again, doubling, and the longest. */
@@ -817,11 +824,12 @@ export class AgentConversation {
 
   /** Ends a code run of the chat's own turn (`endTurnRun`). */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
-    const ended = await this.#endCodeRun(runId, status);
+    const { ended, unchecked } = await this.#endCodeRun(runId, status);
     return {
       status: ended,
       readFrom: ended === "revoked" ? [] : this.runs.readFrom(runId),
       held: this.runs.held(runId),
+      ...(unchecked ? { unchecked } : {}),
     };
   }
 
@@ -846,15 +854,15 @@ export class AgentConversation {
    * on. Then revocations since it opened are read once more, so one its
    * code never called after is still noticed: the run is recorded as
    * revoked (once), and the turn hands on nothing of it. A read that
-   * fails is no revocation, and is never recorded as one: the run's
-   * result is withheld all the same, never trusted unchecked, and the
-   * run ends refused as unchecked (`agent.turn_unchecked`), which its
-   * step hands the model as its error.
+   * fails is no revocation, and is never audited as one: the run ends
+   * the same way, withheld and its held calls declined (`revoked` is how
+   * a run that hands nothing on ends), never trusted unchecked, and its
+   * event says it couldn't be checked (`agent.turn_unchecked`).
    */
   async #endCodeRun(
     runId: string,
     status: CodeRunStatus
-  ): Promise<CodeRunStatus> {
+  ): Promise<{ ended: CodeRunStatus; unchecked: boolean }> {
     // What the run logged before it ended is checked before it closes, as
     // its lines come before its end (chat-harness.ts): a revocation is
     // noticed where the run's own order puts it, however the calls raced.
@@ -869,34 +877,26 @@ export class AgentConversation {
     const admission = this.runs.admit(runId);
     const ended = this.runs.close(runId, status);
     if (admission.call !== "open" || ended === "revoked") {
-      return ended;
+      return { ended, unchecked: false };
     }
     const scope = this.#scope();
     const found = await this.#revokedSince(runId, admission.openedAt);
     if (found === "open") {
-      return ended;
+      return { ended, unchecked: false };
     }
     this.runs.dropOutput(runId);
     this.#surface.changed();
-    if (found === "unchecked") {
-      this.#audited(
-        agentCallEntry(
-          scope,
-          { method: "executeCode" },
-          { outcome: "failed", reason: "agent.turn_unchecked" }
-        )
-      );
-      throw agentErrors.create("agent.turn_unchecked");
-    }
     this.runs.markRevoked(runId, ended);
     this.#audited(
       agentCallEntry(
         scope,
         { method: "executeCode" },
-        { outcome: "refused", reason: "agent.run_revoked" }
+        found === "unchecked"
+          ? { outcome: "failed", reason: "agent.turn_unchecked" }
+          : { outcome: "refused", reason: "agent.run_revoked" }
       )
     );
-    return "revoked";
+    return { ended: "revoked", unchecked: found === "unchecked" };
   }
 
   /**
@@ -1801,26 +1801,44 @@ export class AgentConversation {
    * Keeps `record`, a settled turn's (turn-records.ts), in the object's
    * own storage until core's database has it: written with the outbox's
    * events (`deliverAudit`), and again from the alarm while that database
-   * is out of reach. A record already kept stays as it was.
+   * is out of reach. A record already kept stays as it was; an erased
+   * chat keeps none.
    */
   keepTurnRecord(record: ChatTurn): void {
+    if (this.erased()) {
+      return;
+    }
     const key = `${turnRecordPrefix}${record.id}`;
     if (this.#ctx.storage.kv.get(key) === undefined) {
-      this.#ctx.storage.kv.put(key, record);
+      this.#ctx.storage.kv.put(key, { record, tries: 0 });
     }
     this.deliverAudit();
   }
 
-  /** Writes the turn records the object keeps; how many are left. */
+  /**
+   * Writes the turn records the object keeps; how many are left. One the
+   * database refused `turnRecordTriesMost` times is given up, and logged.
+   */
   async #writeTurnRecords(): Promise<number> {
     let left = 0;
-    for (const [key, record] of this.#ctx.storage.kv.list<ChatTurn>({
-      prefix: turnRecordPrefix,
-    })) {
+    const kept = [
+      ...this.#ctx.storage.kv.list<{ record: ChatTurn; tries: number }>({
+        prefix: turnRecordPrefix,
+      }),
+    ];
+    for (const [key, { record, tries }] of kept) {
       // oxlint-disable-next-line no-await-in-loop -- one write after another
       if (await recordTurn(this.#env, record)) {
         this.#ctx.storage.kv.delete(key);
+      } else if (tries + 1 >= turnRecordTriesMost) {
+        log.error("chat.turn_unrecorded", {
+          chatSession: this.#ctx.id.name,
+          turnId: record.id,
+          tries: tries + 1,
+        });
+        this.#ctx.storage.kv.delete(key);
       } else {
+        this.#ctx.storage.kv.put(key, { record, tries: tries + 1 });
         left += 1;
       }
     }
@@ -1931,9 +1949,9 @@ export class AgentConversation {
    * Opens pi inside `blockConcurrencyWhile`, so no call sees it half open,
    * then sets up the turn a restart cut short and resumes it, before any
    * call reaches pi (each waits on this open, `#harness`). The setup is
-   * after the block, as admitting the turn's model has the gateway read
-   * the chat's state from this object (work-contexts.ts), which the block
-   * would hold back. A failure in the block is handed out of it, never
+   * after the block, as admitting the turn's model reads core's database
+   * and the gateway's routes (models.ts): slow work the block would hold
+   * every call to this object behind, and reset it past 30 s. A failure in the block is handed out of it, never
    * thrown in it, which would reset the object and lose what it wrote: the
    * count of failed opens, which the alarm backs off by (`#retry`), and
    * which only an open that resumed clears.
