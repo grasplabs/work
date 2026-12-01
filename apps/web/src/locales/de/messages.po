@@ -4520,6 +4520,10 @@ msgid "Check a workflow"
 msgstr "Workflow prüfen"
 
 #: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Erneut prüfen"
+
+#: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Prüfen und speichern"
@@ -15379,6 +15383,10 @@ msgstr "Gespeichert, besteht die Prüfung aber noch nicht: Unter Definition steh
 #: src/workflows/definition-editor.tsx
 msgid "Saved."
 msgstr "Gespeichert."
+
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Gespeichert. Es konnte gerade nicht geprüft werden: Prüfen Sie es gleich noch einmal."
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

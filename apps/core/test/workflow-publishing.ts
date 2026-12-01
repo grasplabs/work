@@ -1,3 +1,4 @@
+import { typeCheckerName } from "@grasp-os/compiler";
 import type { LiveVersion } from "@grasp-os/shared/drafts";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
@@ -9,18 +10,20 @@ import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
 
 /**
  * Publishes `definition` as workflow `id`'s next version over `/rpc`, as
- * a person does in Grasp: written into the workflow's draft over the
- * revision read, then the draft published (`drafts.publish`).
+ * a person does in Grasp: saved as the workflow's draft over the revision
+ * read (`workflowResources.edit`), then the draft published
+ * (`drafts.publish`).
  */
 export const publishOverRpc = async (
-  api: Pick<SessionApi, "drafts">,
+  api: Pick<SessionApi, "drafts" | "workflowResources">,
   id: string,
   definition: string
 ): Promise<LiveVersion> => {
   const subject = { kind: "workflow", id } as const;
   const { revision } = await api.drafts.get(subject);
-  const written = await api.drafts.write(subject, revision, {
-    "workflow.json": definition,
+  const written = await api.workflowResources.edit(id, {
+    revision,
+    source: definition,
   });
   return await api.drafts.publish(subject, written.revision);
 };
@@ -72,3 +75,18 @@ export const republish = async (
   );
   return await publish(env, workflowKind, by, id, restored.revision);
 };
+
+/**
+ * Core's Loader with the type checker's isolate unable to start, every
+ * other isolate as it is: the outside system a draft's check needs.
+ */
+export const checkerDown = (loader: Env["LOADER"]): Env["LOADER"] => ({
+  get: (name, code) => {
+    // Its name as the Loader is asked for it, quieted (shared/quiet-loader.ts).
+    if (name?.startsWith(typeCheckerName) === true) {
+      throw new Error("The type checker can't start");
+    }
+    return loader.get(name, code);
+  },
+  load: (code) => loader.load(code),
+});

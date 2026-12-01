@@ -507,6 +507,7 @@ export const rpcParamNames: ParamNames = {
     "define": ["id","input"],
     "delete": ["id"],
     "draft": ["id"],
+    "edit": ["id","input"],
     "files": ["id"],
     "get": ["id"],
     "itemTest": ["id","testId"],

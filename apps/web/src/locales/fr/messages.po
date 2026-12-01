@@ -4520,6 +4520,10 @@ msgid "Check a workflow"
 msgstr "Vérifier un workflow"
 
 #: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Vérifier à nouveau"
+
+#: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Vérifier et enregistrer"
@@ -15379,6 +15383,10 @@ msgstr "Enregistré, mais il ne passe pas encore la vérification : Définition 
 #: src/workflows/definition-editor.tsx
 msgid "Saved."
 msgstr "Enregistré."
+
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Enregistré. Il n’a pas pu être vérifié pour le moment : vérifiez-le à nouveau dans un instant."
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

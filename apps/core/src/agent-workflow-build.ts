@@ -6,6 +6,7 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
   catalogBindingKinds,
+  uncheckedProblemCode,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
 import type {
@@ -119,6 +120,10 @@ const agentDraft = (draft: WorkflowDraft): AgentWorkflowDraft => ({
   source: draft.source,
   problems: draft.problems,
 });
+
+/** A draft's problems, for the audit log: not checked yet is none found. */
+const problemCount = ({ problems }: AgentWorkflowDraft): number =>
+  problems.filter(({ code }) => code !== uncheckedProblemCode).length;
 
 /** A test run, as the agent reads it. */
 type AgentTestRun = Pick<
@@ -240,7 +245,7 @@ export class WorkflowBuildApi extends RunApi {
       (draft) => ({
         workflow: named(workflow),
         revision: draft.revision,
-        problems: draft.problems.length,
+        problems: problemCount(draft),
       })
     );
   }
@@ -279,7 +284,7 @@ export class WorkflowBuildApi extends RunApi {
       (draft) => ({
         workflow: named(workflow),
         revision: draft.revision,
-        problems: draft.problems.length,
+        problems: problemCount(draft),
       })
     );
   }
