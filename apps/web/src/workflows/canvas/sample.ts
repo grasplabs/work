@@ -108,3 +108,102 @@ export const sampleRun: ReadonlyMap<string, TraceState> = new Map([
   ["approve", "reached"],
   ["contract", "waiting"],
 ]);
+
+/** Concept E's steps: the same, in the order its phases read them. */
+export const sampleTasksInOrder: DiagramTask[] = samplePhases.flatMap(
+  ({ steps }) =>
+    steps.flatMap((id) => sampleTasks.filter((each) => each.id === id))
+);
+
+/**
+ * What each step is set to, beyond its title, as the step panel shows it:
+ * in a real workflow, what its definition says (`step-body.ts` reads a
+ * step's body from the draft); here, sample words.
+ */
+export const sampleSettings: Readonly<Record<string, Record<string, string>>> =
+  {
+    read: { app: "Outlook", action: "Read an email" },
+    register: { app: "KvK register", action: "Look up a company" },
+    hasClient: {
+      condition: "The email names a client: a company name or a KvK number",
+    },
+    open: { app: "HubSpot", action: "Create a company" },
+    letter: {
+      instructions:
+        "Write a short, warm welcome letter in the client's language. Name their contact person.",
+    },
+    noClient: {
+      reason: "No client is named in the application, so nothing was set up.",
+    },
+    eachDocument: { items: "Each attachment in the email" },
+    facts: {
+      instructions:
+        "Pull out the company name, KvK number, VAT number and signatory.",
+    },
+    risk: {
+      instructions:
+        "Score the risk from 1 to 5 from the facts and the register.",
+    },
+    approve: { who: "Finance", question: "Do we take this client on?" },
+    contract: { event: "A signed contract comes back", timeout: "5 days" },
+    welcome: { app: "Outlook", action: "Send an email" },
+    kickoff: { app: "Outlook", action: "Book a meeting" },
+  };
+
+/**
+ * Concept E's Overview, in sample figures. Each field names where its real
+ * value is read today; `null` where nothing keeps it yet.
+ */
+export const sampleOverview = {
+  /** None today: nothing keeps a plain-language description of a workflow. */
+  summary:
+    "Sets up each new client who applies by email: checks who they are, has Finance approve them, and welcomes them once the contract is signed.",
+  /** The trigger, in words: `trigger-description.ts` over `workflowTriggers`. */
+  starts: "When an email arrives at aanvragen@noordkade.nl",
+  /** `WorkflowResource.process` (`business-process.tsx`). */
+  process: "o2c",
+  /**
+   * The apps it works in: `workflowAppsOf` (`workflow-apps.ts`) over
+   * Integrations, `workflows.byConnection` and the version's bindings.
+   */
+  apps: [
+    {
+      name: "Outlook",
+      brand: "microsoft",
+      connected: true,
+      account: "aanvragen@noordkade.nl",
+    },
+    {
+      name: "HubSpot",
+      brand: "hubspot",
+      connected: true,
+      account: "Noordkade Finance",
+    },
+    { name: "KvK register", brand: null, connected: false, account: null },
+  ],
+  /**
+   * Runs over the last 30 days: `workflows.activity`, its
+   * `RunActivityWorkflow` row for this workflow (started, completed,
+   * failed, completedAlone); waiting from its runs (`runs-panel.tsx`).
+   */
+  runs: {
+    started: 48,
+    completed: 43,
+    failed: 3,
+    completedAlone: 31,
+    waiting: 2,
+  },
+  /** `workflowResources.members` (`@grasp-os/shared/subject-members`). */
+  members: [
+    { type: "team", name: "Finance", role: "user" },
+    { type: "team", name: "Client services", role: "user" },
+    { type: "person", name: "Eva Bakker", role: "builder" },
+    { type: "project", name: "New clients 2027", role: "user" },
+  ],
+  /** `WorkflowResource.owner`, named from the organization's members. */
+  builtBy: "Sanne de Wit",
+  /** `WorkflowResource.currentVersion`, and that version's publishing (`workflowVersions`). */
+  version: { live: 4, publishedAt: "2026-11-28", publishedBy: "Eva Bakker" },
+  /** `WorkflowResource.createdAt`. */
+  createdAt: "2026-10-14",
+} as const;

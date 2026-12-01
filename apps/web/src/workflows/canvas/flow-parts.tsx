@@ -94,6 +94,10 @@ const styles = stylex.create({
   },
   // A node its run did not reach: present, but quiet.
   quiet: { opacity: 0.45 },
+  // The node open beside the canvas: ringed in the focus colour.
+  selected: {
+    boxShadow: `${shadow.md}, 0 0 0 2px ${colors.ring}`,
+  },
   header: {
     display: "flex",
     alignItems: "center",
@@ -212,6 +216,7 @@ export const FlowNode = ({
   label,
   onSelect,
   quiet = false,
+  selected,
   state,
   stateIcon,
 }: {
@@ -221,6 +226,8 @@ export const FlowNode = ({
   onSelect?: () => void;
   /** Present but not reached: a run laid over the flow passed it by. */
   quiet?: boolean;
+  /** Open beside the canvas: drawn ringed, and said as pressed; left out where nothing opens. */
+  selected?: boolean;
   /** How a run left it. */
   state?: FlowNodeState;
   /** The mark for that state. */
@@ -245,7 +252,13 @@ export const FlowNode = ({
     );
   if (onSelect === undefined) {
     return (
-      <div {...stylex.props(styles.node, quiet && styles.quiet)}>
+      <div
+        {...stylex.props(
+          styles.node,
+          quiet && styles.quiet,
+          selected === true && styles.selected
+        )}
+      >
         {children}
         {mark}
       </div>
@@ -254,9 +267,15 @@ export const FlowNode = ({
   return (
     <button
       aria-label={label}
+      aria-pressed={selected}
       onClick={onSelect}
       type="button"
-      {...stylex.props(styles.node, styles.nodeButton, quiet && styles.quiet)}
+      {...stylex.props(
+        styles.node,
+        styles.nodeButton,
+        quiet && styles.quiet,
+        selected === true && styles.selected
+      )}
     >
       {children}
       {mark}
