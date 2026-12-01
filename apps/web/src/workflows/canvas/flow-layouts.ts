@@ -738,7 +738,7 @@ export const rowLimit = (width: number): number =>
  * and turn down to the next row, less than a join between two steps
  * (GAP_WIDE), which also holds a + and a label.
  */
-const FORK_END = 72;
+const FORK_END = 112;
 
 /** After branches hung below their step: room for their rejoining line, less than across. */
 const GAP_HUNG = 128;
@@ -1009,18 +1009,16 @@ const placeSeatedRows = (
       } else {
         const join = joinOf(from, placed);
         if (from.kind === "fork" && join !== undefined) {
-          // Branches across ending a row: each turns down just past its
-          // lane, the lower one further out, so each line keeps a stretch
-          // of its own for its + before they meet in the gap under the row.
-          for (const [b, branch] of from.branches.entries()) {
-            const last = branch.at(-1);
-            if (last !== undefined) {
-              hints.set(`${last}>${ends(to).first}`, {
-                viaY: gap,
-                viaX: join - GAP_WIDE + 24 * (b + 1),
-              });
-            }
-          }
+          // Branches across ending a row meet at one point just past their
+          // lanes, then turn down together: the upper line comes down to
+          // it, the lower runs into it, so they never cross, and each keeps
+          // a stretch of its own for its +.
+          wrapHint(
+            from,
+            to,
+            { viaY: gap, viaX: join - GAP_WIDE + FORK_END - 16 },
+            hints
+          );
         } else {
           wrapHint(from, to, { viaY: gap, viaX: undefined }, hints);
         }

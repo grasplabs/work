@@ -13,14 +13,24 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
 } from "@grasp-os/ui/components/prompt-input";
+import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+} from "@grasp-os/ui/components/select";
 import { Stepper } from "@grasp-os/ui/components/stepper";
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
-import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import { PlayIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
@@ -557,49 +567,57 @@ const LabControls = ({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <ToggleGroup
-          aria-label={t`Sample`}
-          onValueChange={(next) => {
-            const [value] = next;
-            if (value !== undefined) {
+        <Select
+          items={labSamples.map((each) => ({
+            value: each.id,
+            label: each.name,
+          }))}
+          onValueChange={(value) => {
+            if (value !== null) {
               go({ s: value });
             }
           }}
-          size="sm"
-          value={[lab.s ?? "onboarding"]}
+          value={lab.s ?? "onboarding"}
         >
-          {labSamples.map((each) => (
-            <ToggleGroupItem key={each.id} value={each.id}>
-              {each.name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <ToggleGroup
-          aria-label={t`Step panel`}
-          onValueChange={(next) => {
-            const [value] = next;
-            if (value !== undefined) {
+          <SelectTrigger aria-label={t`Sample`} size="sm" variant="ghost">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+        <Select
+          items={[
+            { value: "dock", label: t`Docked` },
+            { value: "float", label: t`Floating` },
+            { value: "cards", label: t`Cards` },
+          ]}
+          onValueChange={(value) => {
+            if (value !== null) {
               go({ panel: value === "dock" ? undefined : value });
             }
           }}
-          size="sm"
-          value={[panelOf(lab.panel)]}
+          value={panelOf(lab.panel)}
         >
-          <ToggleGroupItem value="dock">{t`Docked`}</ToggleGroupItem>
-          <ToggleGroupItem value="float">{t`Floating`}</ToggleGroupItem>
-          <ToggleGroupItem value="cards">{t`Cards`}</ToggleGroupItem>
-        </ToggleGroup>
+          <SelectTrigger aria-label={t`Step panel`} size="sm" variant="ghost">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
         {collisions === null ? null : (
-          <Badge variant={collisions === 0 ? "success" : "destructive"}>
-            {t`${plural(collisions, { one: "# collision", other: "# collisions" })}`}
-          </Badge>
+          // What the layout came to, on the badge's tooltip: the lab on one line.
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Badge variant={collisions === 0 ? "success" : "destructive"}>
+                {t`${plural(collisions, { one: "# collision", other: "# collisions" })}`}
+              </Badge>
+            </TooltipTrigger>
+            {chosen === undefined || score === undefined ? null : (
+              <TooltipContent>
+                {t`${names[chosen.name]} · ${plural(rows, { one: "# row", other: "# rows" })} · ${formatNumber(score.height)} px tall · ${score.crossings} crossings`}
+              </TooltipContent>
+            )}
+          </Tooltip>
         )}
       </span>
-      {chosen === undefined || score === undefined ? null : (
-        <Text color="muted" size="sm">
-          {t`${names[chosen.name]} · ${plural(rows, { one: "# row", other: "# rows" })} · ${formatNumber(score.height)} px tall · ${score.crossings} crossings`}
-        </Text>
-      )}
     </span>
   );
 };
@@ -634,7 +652,10 @@ const useLab = (
       ? undefined
       : chooseLayout(layout, tasks, phases, edges, room, lab.w === 1);
   // A new layout, sample or room: back to the start, at 100%.
-  const fitKey = `${lab.l ?? ""}|${lab.s ?? ""}|${String(lab.w)}|${chosen?.name ?? ""}|${String(chosen?.placement.width ?? 0)}`;
+  // The room's own width too: a canvas that settles wider or narrower
+  // after its first paint (a band over it, a scrollbar, an emulated
+  // window) starts again, centred in the room it has now.
+  const fitKey = `${lab.l ?? ""}|${lab.s ?? ""}|${String(lab.w)}|${chosen?.name ?? ""}|${String(chosen?.placement.width ?? 0)}|${String(room.width)}`;
   // The latest view, so only a new layout starts again: never a pan, a
   // zoom, or the controls wrapping beside an opened step. Its lanes'
   // top stands under the controls, as far below them as their left edge
