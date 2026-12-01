@@ -430,25 +430,6 @@ export const answerCards = ({
   });
 };
 
-/**
- * An answer still being written, as its card shows it until the answer
- * is whole (answer.ts): its words so far, labelled as made by AI, and the
- * words the card shows of them. Text past what the platform takes is cut.
- */
-export const draftCard = (
-  text: string
-): { posted: PostableCard; shown: string } => {
-  const { text: shown } = fit(text, Number.POSITIVE_INFINITY, {
-    left: outsideBytes,
-  });
-  const card = (
-    <Card>
-      <CardText>{shown}</CardText>
-    </Card>
-  );
-  return { posted: { card: cardOf(card), aiGenerated: true }, shown };
-};
-
 /** One of Stephen's lines on a card of its own. */
 export const lineCard = (line: string): PostableCard => ({
   card: cardOf(
@@ -820,6 +801,12 @@ const groupsOf = (
   return groups;
 };
 
+/** A card of held writes, with the IDs of the writes it shows. */
+const shownOn = (group: HeldWriteView[], card: PostableCard) => ({
+  card,
+  writes: group.map(({ id }) => id),
+});
+
 /**
  * A turn's held writes on as few cards as it takes for each to be decided
  * there, in the order asked: `writes` as held.ts lists them, exactly as
@@ -836,14 +823,18 @@ const groupsOf = (
  * own, with Cancel alone (`tooLong`). Every waiting write has a Cancel.
  * How many cards that is is bounded by what waits: a write held for an
  * App lapses after a day, a connection's at the company's midnight. What
- * the turn read is warned of on the card to confirm.
+ * the turn read is warned of on the card to confirm. Each card comes with
+ * the IDs of the writes it shows.
  */
 export const heldWritesCards = ({
   locale,
   platform,
   writes,
   check,
-}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): PostableCard[] => {
+}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): {
+  card: PostableCard;
+  writes: string[];
+}[] => {
   const confirmable: HeldWriteView[] = [];
   const later: HeldWriteView[] = [];
   const tooLong: HeldWriteView[] = [];
@@ -863,12 +854,15 @@ export const heldWritesCards = ({
     confirmable.length === 0
       ? []
       : [
-          heldWritesCard({
-            locale,
-            platform,
-            writes: confirmable,
-            ...(check === undefined ? {} : { check }),
-          }),
+          shownOn(
+            confirmable,
+            heldWritesCard({
+              locale,
+              platform,
+              writes: confirmable,
+              ...(check === undefined ? {} : { check }),
+            })
+          ),
         ];
   // Each card of later writes shown whole; each of those too long named in
   // one press (one always fits).
@@ -876,7 +870,10 @@ export const heldWritesCards = ({
     later,
     (group) => laidOut({ locale, platform, writes: group }).whole
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    )
   );
   const tooLongCards = groupsOf(
     tooLong,
@@ -884,7 +881,10 @@ export const heldWritesCards = ({
       group.length <= maxWritesOnCard &&
       pressOfWrites(group).length <= buttonValueChars
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    )
   );
   return [...first, ...laterCards, ...tooLongCards];
 };

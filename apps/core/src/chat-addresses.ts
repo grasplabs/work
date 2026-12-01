@@ -3,7 +3,7 @@ import { hostOf } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { AgentScope } from "./agent-scope.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 
 // The web addresses a chat's call may visit unasked (connect's call.ts
 // `visitsOf`): connect holds a read of a remote server whose input names
@@ -81,5 +81,5 @@ export const typedAddressesOf = async (
   const addresses = webAddressesIn(input);
   return addresses.length === 0
     ? undefined
-    : await chatSession(env, scope).typedAddresses(scope.personId, addresses);
+    : await conversation(env, scope).typedAddresses(scope.personId, addresses);
 };

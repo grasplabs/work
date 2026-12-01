@@ -71,7 +71,6 @@ import { z } from "zod";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
-  centralDraftTables,
   sdkResourceBindings,
   projectItems,
   workflowResourceLifecycles,
@@ -94,6 +93,7 @@ import {
   rowsOf,
 } from "./sharing.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
+import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
   buildOf,
   buildSummary,
@@ -1214,7 +1214,9 @@ const inspectDefinition = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  parsed: unknown = parsedJson(definition)
+  parsed: unknown = parsedJson(definition),
+  /** Its Apps' functions as `by` may use them, when read already. */
+  read?: PermittedFunctions
 ): Promise<
   | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
@@ -1274,11 +1276,9 @@ const inspectDefinition = async (
     });
   }
   bindings.sort((a, b) => (a.alias < b.alias ? -1 : 1));
-  const permitted = await permittedFunctionsOf(
-    env,
-    by,
-    checked.document.permissions?.apps
-  );
+  const permitted =
+    read ??
+    (await permittedFunctionsOf(env, by, checked.document.permissions?.apps));
   const unoffered = appFunctionProblems(checked, permitted);
   if (unoffered.length > 0) {
     return { ok: false, problems: unoffered };
@@ -1795,10 +1795,6 @@ const buildVersion = async (
         definition,
         definitionJsonHash: definitionHash,
         profileVersion: definitionFormat,
-        // The column is NOT NULL with no default, and a core still serving
-        // during a rollout writes it, so it stays until GRA-1605 drops it:
-        // empty, since no evaluator is pinned.
-        evaluatorHash: "",
         contract: contractText,
         contractHash,
         manifest,
@@ -1961,9 +1957,18 @@ export const definitionProblems = async (
   by: Acting | undefined,
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
-  whose: string
+  whose: string,
+  /** Its Apps' functions as `by` may use them, when read already. */
+  permitted?: PermittedFunctions
 ): Promise<WorkflowDefinitionProblem[]> => {
-  const inspected = await inspectDefinition(env, by, definition, whose);
+  const inspected = await inspectDefinition(
+    env,
+    by,
+    definition,
+    whose,
+    undefined,
+    permitted
+  );
   return inspected.ok ? [] : inspected.problems;
 };
 
@@ -2412,18 +2417,6 @@ const deletedOnce = async (
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
     // Its draft is its object's, erased once this lands (`eraseDraft`).
-    // RELEASE WINDOW (contract: the release that drops these tables): a
-    // draft a Worker of a release before kept here goes now, as it may
-    // hold a sensitive parameter's default.
-    ...centralDraftTables.map((table) =>
-      db.delete(table).where(
-        and(
-          eq(table.subjectKind, "workflow"),
-          sql`${table.subjectId} IN (SELECT id
-              FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
-        )
-      )
-    ),
     // Out of every project, filed or shared: a deleted workflow takes no
     // project's room (projects.ts).
     db.delete(projectItems).where(

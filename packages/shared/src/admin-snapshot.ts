@@ -121,7 +121,7 @@ export const adminInterviewSchema = z.object({
   /**
    * Of the facts kept in, those the person chose to share with their team
    * as how they work (GRA-1987); the rest are only counted anonymously.
-   * Missing from a core older than this field (expand, then contract).
+   * Missing from a core older than this field.
    */
   shared: count.optional(),
   /** From 1 to 5, when they gave one: it is theirs to give or not. */

@@ -25,7 +25,7 @@ import {
   opportunityDismissals,
   opportunityProposals,
 } from "./db/core/schema.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { models } from "./models.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store.ts";
@@ -313,9 +313,7 @@ const propose = async (
     .from(apps)
     .where(isNull(apps.removedAt));
   const text = drawingText(drawing);
-  const model = modelForRole(await modelSettings(env), "careful");
   const { output } = await models(env).call({
-    model,
     purpose: "opportunities.propose",
     trigger: { type: "system" },
     work: { platform: "opportunities" },

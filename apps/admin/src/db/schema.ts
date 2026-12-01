@@ -3,9 +3,13 @@
  * account (live Worker versions, secrets) is read from that account; the
  * token that reaches client accounts lives in Secrets Store, never here
  * (threat model R17).
+ *
+ * Unmarked server-only on purpose: the browser's build refuses `src/db/**`
+ * already (vite.config.ts, server-only-check.ts), and drizzle-kit loads
+ * this module, which can't resolve the marker. So it imports nothing
+ * marked either.
  */
 
-import "@tanstack/react-start/server-only";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -17,7 +21,6 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { alertChannelIds } from "../alerts/alert-channels.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -42,24 +45,6 @@ export const releases = sqliteTable("releases", {
    */
   bundleDeletedAt: timestamp("bundle_deleted_at"),
 });
-
-/**
- * Which blobs each published release named, for the bundle deletion the
- * admin no longer does. Neither read nor written: kept only for the admin
- * before, which writes it in the minutes it still runs after a deploy,
- * and dropped in the release after (expand, then contract).
- */
-export const releaseBlobs = sqliteTable(
-  "release_blobs",
-  {
-    releaseId: text("release_id").notNull(),
-    blobKey: text("blob_key").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.releaseId, table.blobKey] }),
-    index("release_blobs_blob_idx").on(table.blobKey),
-  ]
-);
 
 /**
  * A published release the import has tried and not imported yet, and when
@@ -741,6 +726,15 @@ export const clientWatch = sqliteTable("client_watch", {
   /** `WatchedSignals` (src/clients/watch.ts), as JSON. */
   signals: text().notNull(),
 });
+
+/**
+ * Where the admin alerts staff (src/alerts/alert.ts): mail through
+ * Cloudflare's Email Sending, and a Discord channel through its webhook.
+ * Defined here, beside the table that stores them, for the alerts'
+ * modules alike; pages take only the type.
+ */
+export const alertChannelIds = ["mail", "discord"] as const;
+export type AlertChannel = (typeof alertChannelIds)[number];
 
 /**
  * Whether each alert channel is on (src/alerts/alert.ts), as staff set it

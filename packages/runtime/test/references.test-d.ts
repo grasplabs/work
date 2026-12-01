@@ -1,10 +1,13 @@
-// Compile-time guarantees of the references the host generates (spec 7.3,
-// 8, 32.1), checked against the Notes fixture's generated modules: what a
-// browser calls with them infers each function's arguments, return,
-// kind, visibility and progress from its function's own code, without a
-// cast or a generic argument, and to exactly the types the server's own
-// definitions infer. This file is type-checked by `vp check` and never
-// run: every `@ts-expect-error` below must stay an error.
+// Compile-time guarantees of the references and data model the host
+// generates (spec 7.3, 8, 32.1), checked against the Notes fixture's
+// generated modules: what a browser calls with them infers each
+// function's arguments, return, kind, visibility and progress, written
+// from its descriptors where it declares `returns` and from its own code
+// otherwise, without a cast or a generic argument, and to exactly the
+// types the server's own definitions infer; a record's type is exactly
+// what a read of its table answers. This file is type-checked by
+// `vp check` and never run: every `@ts-expect-error` below must stay an
+// error.
 import { expectTypeOf } from "vite-plus/test";
 
 import type {
@@ -15,18 +18,28 @@ import type {
   ProgressOf,
   FunctionReturn,
 } from "../src/app/index.ts";
+import type { Doc as SdkDoc } from "../src/app/server.ts";
+import type {
+  Doc,
+  Id as RecordId,
+  TableNames,
+} from "./notes/.grasp/dataModel.ts";
 import type { workflows } from "./notes/server/_generated/api.ts";
 import { api, permissions } from "./notes/server/_generated/api.ts";
+import type { Doc as ServerDoc } from "./notes/server/_generated/dataModel.ts";
 import { internal } from "./notes/server/_generated/internal.ts";
 import type {
+  count,
   create,
   exportAll,
   get,
   list,
   remove,
+  setSummary,
   tally,
   update,
 } from "./notes/server/notes.ts";
+import type schema from "./notes/server/schema.ts";
 
 // What a browser's call signatures look like: one public reference of the
 // right kind, with its arguments, answering its return. The real hooks
@@ -78,6 +91,40 @@ expectTypeOf<FunctionReturn<typeof api.notes.tally>>().toEqualTypeOf<
 expectTypeOf<FunctionArgs<typeof api.notes.exportAll>>().toEqualTypeOf<
   FunctionArgs<typeof exportAll>
 >();
+expectTypeOf<FunctionArgs<typeof api.notes.get>>().toEqualTypeOf<
+  FunctionArgs<typeof get>
+>();
+expectTypeOf<FunctionArgs<typeof api.notes.setSummary>>().toEqualTypeOf<
+  FunctionArgs<typeof setSummary>
+>();
+expectTypeOf<FunctionReturn<typeof api.notes.setSummary>>().toEqualTypeOf<
+  FunctionReturn<typeof setSummary>
+>();
+expectTypeOf<FunctionArgs<typeof internal.notes.count>>().toEqualTypeOf<
+  FunctionArgs<typeof count>
+>();
+expectTypeOf<FunctionReturn<typeof internal.notes.count>>().toEqualTypeOf<
+  FunctionReturn<typeof count>
+>();
+
+// A page's record of a table is exactly what a read of it answers, and
+// what server code's data model says.
+expectTypeOf<Doc<"notes">>().toEqualTypeOf<
+  SdkDoc<(typeof schema)["tables"]["notes"], "notes">
+>();
+expectTypeOf<Doc<"notes">>().toEqualTypeOf<ServerDoc<"notes">>();
+
+// A record of a table a generic names keeps that table's ID, so code
+// written for any table (a list's row, a lookup by ID) is checked.
+export const idOf = <Table extends TableNames>(
+  record: Doc<Table>
+): RecordId<Table> => record._id;
+export const findById = <Table extends TableNames>(
+  records: readonly Doc<Table>[],
+  id: RecordId<Table>
+): Doc<Table> | undefined => records.find((record) => record._id === id);
+// @ts-expect-error a record's ID is never another table's
+export const otherId = (record: Doc<"notes">): RecordId<never> => record._id;
 
 // A reference holds its name alone: no kind, which its hook says, nor
 // descriptors, which the page's build brings.

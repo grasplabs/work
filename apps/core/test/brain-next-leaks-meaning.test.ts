@@ -59,8 +59,6 @@ import {
 } from "./brain-next-leaks-harness.ts";
 import type { Finding } from "./brain-next-leaks-harness.ts";
 import {
-  asIfOlderLate,
-  asIfOlderVersion,
   caughtUp,
   companyMemorySurfaces,
   contestedInRecall,
@@ -1874,119 +1872,6 @@ describe(
           (surface) => textOf(before[surface]) !== textOf(after[surface])
         )
       ).toStrictEqual([]);
-    });
-
-    it("gives no reader a memory current once the catch-up judges what an older release's version and late memory left, an unfinished pass's included, and every reader alike before", async () => {
-      const readers = await outReaders();
-      const group = `team:${readers.team}`;
-      const hiddenGroup = `team:${readers.hiddenTeam}`;
-      const [versionWorld, versionTwin] = worldAndTwin();
-      const [lateWorld, lateTwin] = worldAndTwin();
-      const [passWorld, passTwin] = worldAndTwin();
-      // An older release's version: the second, on the twins.
-      await outWorldOf(readers, [
-        { world: versionWorld, hidden: true },
-        { world: versionTwin, hidden: false },
-      ]);
-      for (const each of [versionWorld, versionTwin]) {
-        // oxlint-disable-next-line no-await-in-loop -- one world at a time
-        await asIfOlderVersion(each, 1);
-      }
-      // An older release's late memories on the first version.
-      await lateWorlds(readers, lateWorld, lateTwin);
-      for (const each of [lateWorld, lateTwin]) {
-        for (const name of Object.keys(each.memories)) {
-          // oxlint-disable-next-line no-await-in-loop -- one memory at a time
-          await asIfOlderLate(each, name);
-        }
-      }
-      // A pass under way past the second version's first memory, then an
-      // older release's late memory on the first: behind the pass's place.
-      const pass = [passWorld, passTwin];
-      const eachOf = async (write: (world: OutWorld) => Promise<void>) => {
-        for (const world of pass) {
-          // oxlint-disable-next-line no-await-in-loop -- a step at a time
-          await write(world);
-        }
-      };
-      await eachOf(async (each) => {
-        await version(
-          each,
-          textHolding(each.depot, "out", "keep"),
-          readers.teamReaders
-        );
-      });
-      await eachOf(async (each) => {
-        await remember(each, group, 1, { keep: "keep" });
-      });
-      await eachOf(async (each) => {
-        await version(
-          each,
-          `${textHolding(each.depot, "out", "keep")} Revised.`,
-          readers.teamReaders
-        );
-      });
-      await eachOf(async (each) => {
-        await remember(each, group, 2, { "keep on the second": "keep" });
-      });
-      await eachOf(async (each) => {
-        await remember(each, group, 2, { "keep after": "keep" });
-      });
-      await eachOf(async (each) => {
-        await version(
-          each,
-          textHolding(each.depot, "keep"),
-          readers.teamReaders
-        );
-        await midPass(each, "keep on the second", 2);
-      });
-      await eachOf(async (each) => {
-        await remember(each, group, 1, { out: "out" });
-        await asIfOlderLate(each, "out");
-      });
-      await remember(passWorld, hiddenGroup, 1, { "hidden out": "out" });
-      await remember(passWorld, hiddenGroup, 1, { "hidden keep": "keep" });
-      await asIfOlderLate(passWorld, "hidden out");
-      await asIfOlderLate(passWorld, "hidden keep");
-      const cases = {
-        "an older release's version": [versionWorld, versionTwin, 2],
-        "an older release's late memory": [lateWorld, lateTwin, 2],
-        "a late memory behind an unfinished pass": [passWorld, passTwin, 3],
-      } as const;
-      const outcomes = async () => {
-        const read: Record<string, Awaited<ReturnType<typeof outcomeOf>>> = {};
-        for (const [name, [world, twin, versions]] of Object.entries(cases)) {
-          // oxlint-disable-next-line no-await-in-loop -- one case at a time
-          read[name] = await outcomeOf(readers, world, twin, versions);
-        }
-        return read;
-      };
-      const before = await outcomes();
-      const ticks = await caughtUp(
-        ...Object.values(cases).flatMap(([w, t]) => [w, t])
-      );
-      const after = await outcomes();
-
-      expect({
-        // Until its source is judged, a memory out reads current for
-        // every reader alike: the twin rule holds, nothing more.
-        before: Object.fromEntries(
-          Object.entries(before).map(([name, outcome]) => [
-            name,
-            outcome.reader.unlikeTwin,
-          ])
-        ),
-        caughtUp: ticks > 0,
-        after,
-      }).toStrictEqual({
-        before: Object.fromEntries(
-          Object.keys(cases).map((name) => [name, []])
-        ),
-        caughtUp: true,
-        after: Object.fromEntries(
-          Object.keys(cases).map((name) => [name, outcomeOnceOut])
-        ),
-      });
     });
 
     it("judges again after new word rules, a judged source and one part-way through a pass both, and after `memories` is made anew, for every reader alike", async () => {

@@ -30,7 +30,8 @@ export type BrainFound = "exact" | "words" | "stop words" | "meaning";
 
 /**
  * A passage of a pack, cited by its source (what kind of thing added it,
- * `producer`: an upload, a chat, a run, the company's vision from the
+ * `producer`: an upload, a chat, a person's direct message with the
+ * assistant in a chat app (`channel`), a run, the company's vision from the
  * onboarding's kickoff, the company's teams from its staff list, or what
  * agents read through a shared connection (`connected`), and its `id`), the
  * source's version and the passage's place in it, from 0: the part that
@@ -41,6 +42,7 @@ export interface BrainPackItem {
     readonly producer:
       | "upload"
       | "chat"
+      | "channel"
       | "run"
       | "kickoff"
       | "roster"

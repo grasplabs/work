@@ -113,7 +113,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("takes a write of its pages while its server code doesn't build, on the references it last built, its calls saying why", async () => {
+  it("keeps the last build that passed while its server code doesn't build, the write's update refused, its calls saying why", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
     await previewLease(builder, app);
@@ -131,7 +131,9 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       },
       revision
     );
-    const update = await builder.api.apps.preview.update(app, broken, {});
+    const update = await refusalOf(
+      builder.api.apps.preview.update(app, broken, {})
+    );
     const titles = outcome(
       await previewCall(
         builder,
@@ -142,13 +144,9 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
         })
       )
     );
-    expect({
-      refreshed: "refresh" in update && update.refresh.revision,
-      serverUnbuilt: "refresh" in update && update.refresh.serverUnbuilt,
-      titles,
-    }).toStrictEqual({
-      refreshed: broken,
-      serverUnbuilt: true,
+    expect({ update, titles }).toStrictEqual({
+      // Its gate refused it: the frame keeps what it shows, and hears why.
+      update: "page.build_failed",
       titles: "version.build_failed",
     });
   });
@@ -265,13 +263,14 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     const store = inJurisdiction(env, env.DATA_STORES).getByName(
       storeIdSchema.parse(storeId)
     );
-    const preferencesOf = async (who: string): Promise<number> =>
+    // An import of each staged and never landed: its values are theirs.
+    const stagedOf = async (who: string): Promise<number> =>
       await runInDurableObject(
         store,
         (_instance, state) =>
           state.storage.sql
             .exec<{ count: number }>(
-              "SELECT count(*) AS count FROM sdk_preferences WHERE person_id = ?",
+              "SELECT count(*) AS count FROM sdk_import_rows WHERE principal = ?",
               who
             )
             .one().count
@@ -279,8 +278,10 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await runInDurableObject(store, (_instance, state) => {
       for (const who of [person.userId, other.userId]) {
         state.storage.sql.exec(
-          "INSERT INTO sdk_preferences (person_id, revision, value_json, updated_at) VALUES (?, 1, '{}', ?)",
+          "INSERT INTO sdk_import_rows (import_id, position, principal, table_name, record_id, value_json, staged_at) VALUES (?, 0, ?, 'notes', ?, '{\"title\":\"Staged\"}', ?)",
+          `import-${who}`,
           who,
+          `record-${who}`,
           Date.now()
         );
       }
@@ -288,8 +289,8 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await admin.api.members.remove(person.userId);
     await admin.api.members.erase(person.userId, String(person.person.name));
     expect({
-      theirs: await preferencesOf(person.userId),
-      others: await preferencesOf(other.userId),
+      theirs: await stagedOf(person.userId),
+      others: await stagedOf(other.userId),
     }).toStrictEqual({ theirs: 0, others: 1 });
   });
 

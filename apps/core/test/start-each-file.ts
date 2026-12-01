@@ -64,8 +64,12 @@ await Promise.all([
   import("@earendil-works/pi-ai/api/openai-completions"),
   // auth/auth.ts
   import("@better-auth/sso"),
-  // channels/teams.ts
-  import("../src/channels/teams-adapter.ts"),
+  // channels/teams.ts, through it, which keeps what it loaded: no object
+  // then imports it as it posts
+  (async () => {
+    const { teamsAdapter } = await import("../src/channels/teams.ts");
+    await teamsAdapter(env);
+  })(),
   // entry.ts, clock.ts, agent-workflows.ts
   import("../src/channels/door.ts"),
   import("../src/channels/answer.ts"),

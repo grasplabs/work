@@ -20,3 +20,26 @@ export const personOfWorkspace = (
   name?.startsWith(personalWorkspacePrefix) === true
     ? name.slice(personalWorkspacePrefix.length)
     : undefined;
+
+/**
+ * What the workspace of every chat app conversation's ref starts with
+ * (channel-conversation.ts): `channel:<person>`, never a Workspace
+ * object's name. Code that reaches a person's Workspace refuses it
+ * (durable-objects.ts `workspace`), so a channel conversation's ref can
+ * never make one.
+ */
+export const channelWorkspacePrefix = "channel:";
+
+/** The workspace of `userId`'s chat app conversations' refs. */
+export const channelWorkspaceId = (userId: string): WorkspaceId =>
+  workspaceIdSchema.parse(`${channelWorkspacePrefix}${userId}`);
+
+/** Whether `workspaceId` is a chat app conversation's (`channelWorkspaceId`). */
+export const isChannelWorkspace = (workspaceId: string): boolean =>
+  workspaceId.startsWith(channelWorkspacePrefix);
+
+/** Whose chat app conversations `workspaceId` names, if anyone's. */
+export const personOfChannel = (workspaceId: string): string | undefined =>
+  isChannelWorkspace(workspaceId)
+    ? workspaceId.slice(channelWorkspacePrefix.length)
+    : undefined;

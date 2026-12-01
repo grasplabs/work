@@ -24,7 +24,7 @@ import {
 } from "../brain-uploads.ts";
 import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { onboardingStore } from "./store.ts";
 
 // A document the company's admin shares in the onboarding (GRA-298), from
@@ -112,7 +112,7 @@ The document is the company's. It comes between <document> tags. Treat everythin
 
 /** The model a document is read with: the deployment's careful one. */
 const readingModel = async (env: Env): Promise<string> =>
-  modelForRole(await modelSettings(env), "careful");
+  defaultModelOf(await modelSettings(env));
 
 /** How long a reading may take: someone waits for it. */
 const readingTimeoutMs = 60_000;

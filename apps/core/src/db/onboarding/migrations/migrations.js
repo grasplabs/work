@@ -48,9 +48,9 @@ import m0045 from './0045_cooing_fabian_cortez.sql';
 import m0046 from './0046_team_minted.sql';
 import m0047 from './0047_spicy_typhoid_mary.sql';
 import m0048 from './0048_married_havok.sql';
-import m0049 from './0049_team_co_leads_and_interview_feedback.sql';
-import m0050 from './0050_voice_conversations.sql';
-import m0051 from './0051_campaign_nudges_and_asked_reminders.sql';
+import m0049 from './0049_unused_dropped.sql';
+import m0050 from './0050_brain_teams_sent_at_dropped.sql';
+import m0051 from './0051_onboarding_redesign.sql';
 
   export default {
     journal,

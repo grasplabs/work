@@ -1,6 +1,6 @@
-import type { PreviewBundle, PreviewUpdate } from "@grasp-os/shared/chat";
+import { kitModuleName, kitPreviewFiles } from "@grasp-os/compiler";
+import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -10,10 +10,14 @@ import { frameAccess, frameKey } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
+import { countingPage } from "./counting-page.ts";
 import { mockIdp } from "./idp.ts";
 import {
   allowsScript,
   frameDocument,
+  kitAddressesOf,
+  kitFileOf,
+  kitFilesStarted,
   loadFrame,
   servedAll,
 } from "./page-frames.ts";
@@ -23,12 +27,11 @@ import {
   chatWithDraft,
   outcome,
   previewCall,
-  previewOf,
   previewStores,
   requestFor,
   refreshed,
 } from "./previews.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
 // they have open (apps.preview.update, spec 19.2.1): the page as one module for
@@ -61,20 +64,6 @@ const sealedManifestSchema = z
   })
   .loose();
 
-/** An update of `app`'s preview at `revision`, its page's module `entry`, as a build answers one. */
-const builtAt = (
-  app: AppId,
-  revision: number,
-  entry: string
-): PreviewUpdate => ({
-  app,
-  refresh: { revision, entry, modules: {}, css: "", kit: [] },
-});
-
-/** The page's module of what a build answered, an update. */
-const entryBuilt = (built: PreviewBundle | PreviewUpdate): string =>
-  "refresh" in built ? (built.refresh?.entry ?? "") : "";
-
 /** What the test reads of a staged frame's manifest. */
 const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 
@@ -82,7 +71,7 @@ const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 const deskSaying = (word: string): string =>
   (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
     'titles.join(", ")',
-    `"${word} " + titles.join(", ")`
+    `["${word} ", ...titles].join(", ")`
   );
 
 /** The code of an error, or what was answered. */
@@ -99,8 +88,8 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
-    '(await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
-    JSON.stringify([title])
+    'async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
+    `() => ${JSON.stringify([title])}`
   );
 
 /**
@@ -113,6 +102,10 @@ const titlesUnbuilt = (
   'ctx.db.query("notes").take(100)).map',
   'ctx.db.query("notes").take("all")).map'
 );
+
+/** A Subresource Integrity of `digest`, a SHA-256. */
+const sha256Integrity = (digest: Uint8Array | undefined): string =>
+  `sha256-${toBase64(digest ?? new Uint8Array())}`;
 
 /** What a frame's policy lets run. */
 const scripts = (frame: LoadedFrame | null): string[] =>
@@ -181,7 +174,75 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("answers the App's draft to every builder of it, and to nobody else", async () => {
+  it("names every file of the kit in a preview's import map, asking only for those its page loads, so a write that adds the first chart comes in place, its file pinned by the map", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    await release(builder, app, {
+      "src/routes/index.tsx": countingPage(false),
+    });
+    const { revision, write } = await chatWithDraft(builder, app, {
+      "src/routes/index.tsx": countingPage(false).replace(
+        "Add one",
+        "Add another"
+      ),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const frame = await loadFrame(opened);
+    if (frame === null) {
+      throw new Error("An opened preview has a frame");
+    }
+    const next = await write(
+      { "src/routes/index.tsx": countingPage(true) },
+      revision
+    );
+    const refresh = refreshed(
+      await builder.api.apps.preview.update(app, next, {})
+    );
+    const { files } = await kitPreviewFiles(env.ASSETS);
+    const chartName = kitModuleName("@grasp-os/app-kit/components/chart");
+    const chart = frame.addresses[chartName] ?? "";
+    // As core serves it at that address, which the frame imports.
+    const chartBytes = new TextEncoder().encode(frame.modules[chartName]);
+    const written = await servedAll(frame, refresh);
+    const mapped = kitAddressesOf(frame);
+    expect({
+      // Every name of the kit, each at its file, pinned by its hash.
+      names: Object.keys(mapped).toSorted(),
+      files: [...new Set(Object.values(mapped).map(kitFileOf))].toSorted(),
+      pinned: Object.values(mapped).every(
+        (address) =>
+          frame.integrity[address] ===
+          sha256Integrity(fromHex(kitFileOf(address)))
+      ),
+      // Asked for as the document is read: the files the page loads, the
+      // chart's not among them.
+      preloaded: Object.keys(frame.preloads)
+        .filter((address) => Object.values(mapped).includes(address))
+        .toSorted(),
+      chartPreloaded: Object.hasOwn(frame.preloads, chart),
+      // What a start's log counts of the kit: those files alone.
+      opened: opened.refresh?.kitOpened,
+      // The write imports the chart, which the frame's map names, so the
+      // frame takes it in place (web's preview-updates.ts `#fits`).
+      imports: written.code.includes(chartName),
+      // Its file, asked for only then, is the bytes the map pins.
+      chartPinned: frame.integrity[chart],
+    }).toStrictEqual({
+      names: Object.keys(files).toSorted(),
+      files: [...new Set(Object.values(files))].toSorted(),
+      pinned: true,
+      preloaded: kitFilesStarted(frame).toSorted(),
+      chartPreloaded: false,
+      opened: kitFilesStarted(frame).length,
+      imports: true,
+      chartPinned: sha256Integrity(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", chartBytes))
+      ),
+    });
+  });
+
+  it("answers the App's draft, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
     const { builder, app, revision } = await setUp();
     // Another builder of the organization, who doesn't build this App yet.
     const colleague = await signedInApi(idp, "builder");
@@ -193,10 +254,33 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       id: colleague.userId,
       role: "builder",
     });
+    // Each opens the preview, and is handed a token for its modules.
+    await colleague.api.apps.preview.open(app);
     const shared = await colleague.api.apps.preview.update(app, revision, {});
-    expect({ outside, shared: refreshed(shared).revision }).toStrictEqual({
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: colleague.userId,
+    });
+    const removed = await codeOf(
+      colleague.api.apps.preview.update(app, revision, {})
+    );
+    await builder.api.apps.preview.open(app);
+    await builder.api.apps.archive(app);
+    const archived = await codeOf(
+      builder.api.apps.preview.update(app, revision, {})
+    );
+    expect({
+      outside,
+      shared: refreshed(shared).revision,
+      token: "moduleToken" in shared && shared.moduleToken !== "",
+      removed,
+      archived,
+    }).toStrictEqual({
       outside: "app.not_found",
       shared: revision,
+      token: true,
+      removed: "app.not_found",
+      archived: "app.archived",
     });
   });
 
@@ -245,9 +329,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     const app = appIdSchema.parse(id);
     const page = `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `;
     await release(builder, app, { "src/routes/index.tsx": page });
@@ -314,9 +397,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     await release(builder, app, {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
@@ -339,49 +421,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 
-  it("builds a preview's revision once for each person, and never one the draft moved past", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const object = previewOf(app);
-    const built: number[] = [];
-    const building = (at: number) => async (): Promise<PreviewUpdate> => {
-      built.push(at);
-      return await Promise.resolve(builtAt(app, at, String(at)));
-    };
-    const next = await write(
-      { "src/routes/index.tsx": deskSaying("Newer") },
-      revision
-    );
-    const newer = await object.build(
-      builder.userId,
-      "update:desk",
-      next,
-      building(next)
-    );
-    // A preview that still knows only the revision before asks for it.
-    const older = await codeOf(
-      object.build(builder.userId, "update:desk", revision, building(revision))
-    );
-    // Someone else's ask builds for them, never sharing the builder's.
-    const theirs = await object.build(
-      "someone-else",
-      "update:desk",
-      next,
-      building(next)
-    );
-    expect({
-      newer: entryBuilt(newer),
-      older,
-      theirs: entryBuilt(theirs),
-      built,
-    }).toStrictEqual({
-      newer: String(next),
-      older: "app.preview_outdated",
-      theirs: String(next),
-      built: [next, next],
-    });
-  });
-
-  it("says the draft's server code doesn't build even of a page that calls none of it", async () => {
+  it("refuses the draft's update while its server code doesn't build, even of a page that calls none of it, and takes the fix", async () => {
     const { builder, app, revision, write } = await setUp();
     const { apps } = builder.api;
     const broken = await write(
@@ -389,25 +429,23 @@ export const Route = createFileRoute("/")({ component: Desk });
         "server/notes.ts": titlesUnbuilt,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Static</main>;
-}
+const Desk = () => <main>Static</main>;
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,
       },
       revision
     );
-    const update = refreshed(await apps.preview.update(app, broken, {}));
+    const update = await refusalOf(apps.preview.update(app, broken, {}));
     const fixed = await write(
       { "server/notes.ts": titlesSaying("fixed") },
       broken
     );
     const afterFix = refreshed(await apps.preview.update(app, fixed, {}));
-    expect({
-      broken: update.serverUnbuilt,
-      fixed: afterFix.serverUnbuilt,
-    }).toStrictEqual({ broken: true, fixed: undefined });
+    expect({ broken: update, fixed: afterFix.revision }).toStrictEqual({
+      broken: "page.build_failed",
+      fixed,
+    });
   });
 
   it("seals the same release whatever the draft's pages and components hold, but not its server code", async () => {
@@ -467,8 +505,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       ),
       sealedOf(
         withFiles(base, {
-          "server/notes.ts":
-            notesFiles("changed").files["server/notes.ts"] ?? "",
+          "server/notes.ts": (
+            notesFiles("sealed").files["server/notes.ts"] ?? ""
+          ).replace(".take(100)", ".take(50)"),
         })
       ),
     ]);

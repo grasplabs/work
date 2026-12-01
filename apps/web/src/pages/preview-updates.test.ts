@@ -1,5 +1,4 @@
 import type { PreviewApplied, PreviewLoad } from "@grasp-os/runtime/page";
-import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import type {
   PreviewAt,
@@ -12,7 +11,7 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PreviewUpdates } from "./preview-updates.ts";
-import type { PreviewHealth } from "./preview-updates.ts";
+import type { PreviewHealth, PreviewReset } from "./preview-updates.ts";
 
 // The page handing the App's preview its draft's writes (preview-updates.ts):
 // what can go wrong is the frame shown another App's module, a stale one,
@@ -25,6 +24,9 @@ import type { PreviewHealth } from "./preview-updates.ts";
 
 const app = appIdSchema.parse("a".repeat(32));
 const other = appIdSchema.parse("b".repeat(32));
+
+/** The token of the preview's modules the frame opened with, as core makes one. */
+const opening = "1800000000000.opening";
 
 /**
  * The page at `revision`, as core answers it: its module at `desk`, the
@@ -51,6 +53,7 @@ const refreshAt = (
   modules: { [desk]: bytes, [part]: bytes },
   css: "",
   kit,
+  kitOpened: kit.length,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -84,13 +87,19 @@ const following = (
   const askedFor: number[] = [];
   // The App's version the frame said it shows, with each ask.
   const showing: (number | undefined)[] = [];
+  // The token the frame was handed each version under.
+  const tokens: string[] = [];
+  // Why the frame started afresh, each time.
+  const why: PreviewReset[] = [];
   const seen = {
     handed: handedOver,
     health: healths,
     moved,
     askedFor,
     showing,
+    tokens,
     resets: 0,
+    why,
     asked: 0,
   };
   const updates = new PreviewUpdates(
@@ -114,17 +123,19 @@ const following = (
       health: (health) => {
         seen.health.push(health);
       },
-      reset: () => {
+      reset: (reason) => {
         seen.resets += 1;
+        seen.why.push(reason);
       },
       moved: (at) => {
         seen.moved.push(at);
       },
     },
-    { fallback, behind }
+    { token: opening, fallback, behind }
   );
-  const toFrame = async ({ entry, visit }: PreviewLoad) => {
+  const toFrame = async ({ entry, visit, token }: PreviewLoad) => {
     await Promise.resolve();
+    seen.tokens.push(token);
     const version = versions.get(entry);
     if (version === undefined) {
       return "refused";
@@ -143,9 +154,9 @@ const following = (
 };
 
 const answered =
-  (refresh: PreviewRefresh, of = app) =>
+  (refresh: PreviewRefresh, of = app, moduleToken = opening) =>
   async (): Promise<PreviewUpdate> =>
-    await Promise.resolve({ app: of, refresh });
+    await Promise.resolve({ app: of, refresh, moduleToken });
 
 /** The revisions handed, in turn. */
 const revisionsOf = (handed: Handed[]): number[] =>
@@ -169,6 +180,35 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     ]);
   });
 
+  it("hands the frame each version under the token core answered it with, in place: a fresh one, past the first's life, a new visit", async () => {
+    const { updates, seen, toFrame } = following([
+      answered(refreshAt(2)),
+      answered(refreshAt(3), app, "1800003600000.later"),
+    ]);
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    updates.revise(3);
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2, 3]);
+    });
+    expect({
+      handed: seen.handed,
+      tokens: seen.tokens,
+      resets: seen.resets,
+    }).toStrictEqual({
+      handed: [
+        { revision: 2, visit: 0, evaluated: ["desk-2"] },
+        // Every module at an address of the new token's.
+        { revision: 3, visit: 1, evaluated: ["desk-3", "part"] },
+      ],
+      tokens: [opening, "1800003600000.later"],
+      resets: 0,
+    });
+  });
+
   it("says it shows an earlier build while a newer revision is on its way, and no more once that shows, or once there is none to show", async () => {
     const building = Promise.withResolvers<PreviewUpdate>();
     const { updates, seen, toFrame } = following([
@@ -183,7 +223,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       expect(seen.askedFor).toStrictEqual([2]);
     });
     const whileBuilding = [...seen.health];
-    building.resolve({ app, refresh: refreshAt(2) });
+    building.resolve({ app, refresh: refreshAt(2), moduleToken: opening });
     await vi.waitFor(() => {
       expect(seen.moved).toStrictEqual([2]);
     });
@@ -200,7 +240,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     });
   });
 
-  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit, or the same code on a kit of other bytes", async () => {
+  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when that is on another release's kit", async () => {
     const { updates, seen, toFrame } = following(
       [answered(refreshAt(1, { desk: "desk-rebuilt" }))],
       undefined,
@@ -211,21 +251,8 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     await vi.waitFor(() => {
       expect(seen.handed).toHaveLength(1);
     });
-    const kitChanged = following(
-      [
-        answered(
-          refreshAt(1, {
-            desk: "desk-rebuilt",
-            kit: ["react.js", "kit~other.js"],
-          })
-        ),
-      ],
-      undefined,
-      { behind: true }
-    );
-    kitChanged.updates.follow(kitChanged.toFrame);
-    // A release of the kit: the same App code, on a kit module of the
-    // same name holding other bytes, so at another address.
+    // A release of the kit: the same App code, on a kit file of the same
+    // names holding other bytes, so at another address.
     const kitReleased = following(
       [answered(refreshAt(1, { kit: ["react-released.js"] }))],
       undefined,
@@ -233,9 +260,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     );
     kitReleased.updates.follow(kitReleased.toFrame);
     await vi.waitFor(() => {
-      expect([kitChanged.seen.resets, kitReleased.seen.resets]).toStrictEqual([
-        1, 1,
-      ]);
+      expect(kitReleased.seen.resets).toBe(1);
     });
 
     expect({
@@ -243,10 +268,6 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       askedFor: seen.askedFor,
       handed: seen.handed,
       health: seen.health,
-      kitChanged: {
-        askedFor: kitChanged.seen.askedFor,
-        handed: kitChanged.seen.handed,
-      },
       kitReleased: {
         askedFor: kitReleased.seen.askedFor,
         handed: kitReleased.seen.handed,
@@ -256,7 +277,6 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       askedFor: [1],
       handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
       health: ["working"],
-      kitChanged: { askedFor: [1], handed: [] },
       kitReleased: { askedFor: [1], handed: [] },
     });
   });
@@ -375,7 +395,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     updates.revise(3);
     updates.revise(4);
     updates.revise(5);
-    slow.resolve({ app, refresh: refreshAt(2) });
+    slow.resolve({ app, refresh: refreshAt(2), moduleToken: opening });
     await vi.waitFor(() => {
       expect(seen.moved).toStrictEqual([2, 5]);
     });
@@ -470,54 +490,6 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       ],
       health: ["behind", "fixing", "working"],
     });
-  });
-
-  it("says the problem is being fixed while the draft's server code doesn't build, showing each write of its pages meanwhile, until its server code builds", async () => {
-    const { updates, seen, toFrame } = following([
-      // Its server code doesn't build, and no server code did before.
-      async () =>
-        await Promise.reject(
-          versionErrors.create("version.build_failed", { reason: "x" })
-        ),
-      // A write of its pages, on the last server code that built.
-      answered({ ...refreshAt(3), serverUnbuilt: true }),
-      // Its server code builds again.
-      answered(refreshAt(4)),
-    ]);
-    updates.follow(toFrame);
-    updates.revise(2);
-    await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["behind", "fixing"]);
-    });
-    updates.revise(3);
-    await vi.waitFor(() => {
-      expect(seen.moved).toStrictEqual([3]);
-    });
-    const whileUnbuilt = [...seen.health];
-    updates.revise(4);
-    await vi.waitFor(() => {
-      expect(seen.moved).toStrictEqual([3, 4]);
-    });
-
-    expect({
-      whileUnbuilt,
-      handed: revisionsOf(seen.handed),
-      health: seen.health,
-    }).toStrictEqual({
-      whileUnbuilt: ["behind", "fixing"],
-      handed: [3, 4],
-      health: ["behind", "fixing", "working"],
-    });
-  });
-
-  it("opens being fixed on a build of the last server code that built, in place of the draft's: a problem reported then is nothing new", () => {
-    const { seen, updates } = following([], () => "applied", {
-      opened: { ...refreshAt(1), serverUnbuilt: true },
-    });
-    updates.problem();
-    updates.close();
-
-    expect(seen.health).toStrictEqual([]);
   });
 
   it("keeps the App's version shown in place of a draft that didn't build being fixed, its calls on that version's own code, until a write of the draft shows", async () => {
@@ -682,11 +654,12 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
   });
 
   it("starts the frame afresh for an update it can't load as it is", async () => {
-    const newKit = following([
-      answered(refreshAt(2, { kit: ["react.js", "kit~chart.js"] })),
+    // On another release's kit, which the frame's import map doesn't name.
+    const kitReleased = following([
+      answered(refreshAt(2, { kit: ["react-released.js"] })),
     ]);
-    newKit.updates.follow(newKit.toFrame);
-    newKit.updates.revise(2);
+    kitReleased.updates.follow(kitReleased.toFrame);
+    kitReleased.updates.revise(2);
     const tooLarge = following([
       answered(refreshAt(2, { bytes: platformLimits.previewResetBytes })),
     ]);
@@ -699,21 +672,30 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     refreshGaveUp.updates.revise(2);
     await vi.waitFor(() => {
       expect(
-        [newKit, tooLarge, refreshGaveUp].map(({ seen }) => seen.resets)
+        [kitReleased, tooLarge, refreshGaveUp].map(({ seen }) => seen.resets)
       ).toStrictEqual([1, 1, 1]);
     });
     expect(
-      [newKit, tooLarge, refreshGaveUp].map(({ seen }) =>
-        revisionsOf(seen.handed)
-      )
-    ).toStrictEqual([[], [], [2]]);
+      [kitReleased, tooLarge, refreshGaveUp].map(({ seen }) => ({
+        handed: revisionsOf(seen.handed),
+        why: seen.why,
+      }))
+    ).toStrictEqual([
+      { handed: [], why: ["changed"] },
+      // Past what one frame takes, which the page says.
+      { handed: [], why: ["full"] },
+      { handed: [2], why: ["changed"] },
+    ]);
   });
 
-  it("counts every version a frame took toward its reset, those that failed to render and the version swapped back for each, not only those it took", async () => {
-    const revisions = Array.from({ length: 64 }, (_, at) => at + 2);
+  it("counts what every version a frame took evaluated toward its reset, those that failed to render and the version swapped back for each, not only those it took", async () => {
+    // Each module an eighth of what one frame may evaluate.
+    const bytes = platformLimits.previewResetBytes / 8;
+    const revisions = Array.from({ length: 8 }, (_, at) => at + 2);
     const { updates, seen, toFrame } = following(
-      revisions.map((revision) => answered(refreshAt(revision))),
-      ({ revision }) => (revision === 1 ? "applied" : "broken")
+      revisions.map((revision) => answered(refreshAt(revision, { bytes }))),
+      ({ revision }) => (revision === 1 ? "applied" : "broken"),
+      { opened: refreshAt(1, { bytes }) }
     );
     updates.follow(toFrame);
     for (const revision of revisions) {
@@ -730,12 +712,132 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
         ).toBeTruthy();
       });
     }
-    // Each broken write and the version swapped back for it: two a write,
-    // so the frame starts afresh before it took more than one frame may.
-    const failedWrites = Math.floor(platformLimits.previewResetRevisions / 2);
+    // Opened on two modules; each broken write evaluates its page's
+    // module, and the version swapped back, code the frame left, both of
+    // its modules anew: three more a write, so the frame starts afresh
+    // on the third, past eight.
     expect({
       resets: seen.resets,
-      handed: seen.handed.length,
-    }).toStrictEqual({ resets: 1, handed: 2 * failedWrites });
+      handed: seen.handed,
+    }).toStrictEqual({
+      resets: 1,
+      handed: [
+        { revision: 2, visit: 0, evaluated: ["desk-2"] },
+        { revision: 1, visit: 1, evaluated: ["desk-1", "part"] },
+        { revision: 3, visit: 1, evaluated: ["desk-3"] },
+        { revision: 1, visit: 2, evaluated: ["desk-1", "part"] },
+      ],
+    });
+    expect(seen.why).toStrictEqual(["full"]);
+  });
+
+  it("starts the frame afresh, saying why, once it evaluated code of as many versions as one frame takes, a version that evaluates nothing new not counted", async () => {
+    const limit = platformLimits.previewResetRevisions;
+    // A write of server code alone between each two: the same modules,
+    // which the frame evaluated already.
+    const revisions = Array.from({ length: 2 * limit + 2 }, (_, at) => at + 2);
+    const { updates, seen, toFrame } = following(
+      revisions.map((revision) =>
+        answered(
+          refreshAt(revision, {
+            desk: `desk-${Math.ceil(revision / 2)}`,
+          })
+        )
+      )
+    );
+    updates.follow(toFrame);
+    for (const revision of revisions) {
+      updates.revise(revision);
+      // oxlint-disable-next-line no-await-in-loop -- one write after another
+      await vi.waitFor(
+        () => {
+          expect(
+            seen.moved.at(-1) === revision || seen.resets > 0
+          ).toBeTruthy();
+        },
+        { interval: 1 }
+      );
+      if (seen.resets > 0) {
+        break;
+      }
+    }
+    // Opened on desk-1, which counts nothing; desk-2 to desk-513 each
+    // evaluated once, of two writes each, desk-514 past what one frame
+    // takes.
+    expect({
+      evaluating: seen.handed.filter(({ evaluated }) => evaluated.length > 0)
+        .length,
+      why: seen.why,
+    }).toStrictEqual({ evaluating: limit, why: ["full"] });
+  });
+
+  it("starts the frame afresh, never sitting on a problem, when an undo to code it ran comes under a new token and doesn't evaluate", async () => {
+    const { updates, seen, toFrame } = following(
+      [
+        answered(refreshAt(2)),
+        // Back to the page it opened on, past its first token's life.
+        answered(refreshAt(3, { desk: "desk-1" }), app, "1800003600000.later"),
+      ],
+      ({ visit }) => (visit === 0 ? "applied" : "failed")
+    );
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    updates.revise(3);
+    await vi.waitFor(() => {
+      expect(seen.resets).toBe(1);
+    });
+    expect({
+      handed: seen.handed,
+      why: seen.why,
+      health: seen.health,
+    }).toStrictEqual({
+      handed: [
+        { revision: 2, visit: 0, evaluated: ["desk-2"] },
+        { revision: 3, visit: 1, evaluated: ["desk-1", "part"] },
+      ],
+      why: ["changed"],
+      health: ["behind", "working", "behind"],
+    });
+  });
+
+  it("keeps the frame, the problem being fixed, when code a write changed doesn't evaluate", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(2))],
+      ({ revision }) => (revision === 2 ? "failed" : "applied")
+    );
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
+    });
+    expect({ handed: seen.handed, resets: seen.resets }).toStrictEqual({
+      handed: [{ revision: 2, visit: 0, evaluated: ["desk-2"] }],
+      resets: 0,
+    });
+  });
+
+  it("starts the frame afresh when a new token's visit doesn't evaluate, as a module no write changed may not run twice, and the browser keeps its error at the address", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(2), app, "1800003600000.later")],
+      ({ visit }) => (visit === 0 ? "applied" : "failed")
+    );
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.resets).toBe(1);
+    });
+    expect({
+      handed: seen.handed,
+      why: seen.why,
+      health: seen.health,
+    }).toStrictEqual({
+      handed: [{ revision: 2, visit: 1, evaluated: ["desk-2", "part"] }],
+      why: ["changed"],
+      // Never stuck on a problem nobody can fix.
+      health: ["behind"],
+    });
   });
 });

@@ -211,17 +211,3 @@ export const channelText = async (): Promise<ChannelText> => ({
   text: chatAppText,
   mark: await sha256Hex(chatAppText),
 });
-
-/**
- * What a held write's card says was read in its turn, as its check line
- * shows it: mail, or a company's record, and in which system (its
- * provider). Mail first: a card shows the one that asks most care.
- */
-export interface TurnCheck {
-  read: "mail" | "record";
-  where: string;
-}
-
-/** Of what a turn read, what its check line shows; `null` for nothing read. */
-export const turnCheckOf = (reads: readonly TurnCheck[]): TurnCheck | null =>
-  reads.find(({ read }) => read === "mail") ?? reads[0] ?? null;

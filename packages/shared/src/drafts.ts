@@ -189,8 +189,9 @@ export interface DraftsApi {
    * into the draft over `revision`, the one the person read, as their own
    * checkpoint; refused with `draft.conflict` once anyone wrote since. An
    * App's TypeScript is fixed and formatted as the lint does safely, and
-   * its definition changes only through `apps.define`; a workflow's draft
-   * is its one file, `workflow.json`, written whole. For builders.
+   * its definition changes only through `apps.define`. An App's alone: a
+   * workflow's draft is written with `workflowResources.edit`
+   * (`draft.invalid` here). For builders.
    */
   write: (
     subject: Subject,
@@ -282,6 +283,4 @@ export const draftErrors = defineErrorFamily({
     "Someone else changed the draft at the same time. Read it again and retry.",
   "draft.empty": "The draft has no changes to publish.",
   "draft.checkpoint_not_found": "The draft has no such checkpoint.",
-  "draft.unavailable":
-    "The draft can't be reached for a moment while Grasp updates. Try again.",
 });

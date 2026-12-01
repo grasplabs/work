@@ -34,8 +34,8 @@
  *   a time limit: the caller gets a code, logs it and tries again later.
  */
 import "@tanstack/react-start/server-only";
+import type { AlertChannel } from "../db/schema.ts";
 import { ifStored, storeSecret } from "../deploy/context.ts";
-import type { AlertChannel } from "./alert-channels.ts";
 import { discordPostsOf } from "./discord.ts";
 import type { AlertMessage } from "./message.ts";
 

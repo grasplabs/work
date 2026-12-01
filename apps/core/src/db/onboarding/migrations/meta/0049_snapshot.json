@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6b2843a8-8469-49ce-be7f-ee7485df2a12",
+  "id": "df48e3d9-01b1-46f0-b92c-37b7267446ab",
   "prevId": "d866ecd1-eacf-4856-a24c-7c596f4baf2f",
   "tables": {
     "approvals": {
@@ -423,13 +423,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "parent": {
-          "name": "parent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -633,13 +626,6 @@
         "answer": {
           "name": "answer",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "check_mark": {
-          "name": "check_mark",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -968,13 +954,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'{}'"
-        },
-        "feedback": {
-          "name": "feedback",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -1169,13 +1148,6 @@
         },
         "reminded_at": {
           "name": "reminded_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "key_mark": {
-          "name": "key_mark",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2198,45 +2170,6 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "team_co_leads": {
-      "name": "team_co_leads",
-      "columns": {
-        "team": {
-          "name": "team",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "person": {
-          "name": "person",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "team_co_leads_team_person_pk": {
-          "columns": [
-            "team",
-            "person"
-          ],
-          "name": "team_co_leads_team_person_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

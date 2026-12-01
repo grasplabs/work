@@ -22,7 +22,8 @@ export const isolationFiles: TestApp = testApp(
     },
   },
   {
-    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk";
+    "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined -- what the isolation tests run, as they wrote it */
+import { AppError, v } from "@grasp-os/sdk";
 import { action, mutation, query } from "@server/_generated/server";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -255,6 +255,23 @@ export const packageLimits = {
   unpackedBytes: 256 * 1024 * 1024,
   /** What a build holds of them, together: their JavaScript and JSON. */
   codeBytes: 40 * 1024 * 1024,
+  /**
+   * What one entry's build may load, in modules and in bytes of code,
+   * counted as esbuild asks for each: esbuild parses every module a build
+   * reaches, kept or not, in memory that grows with each module and each
+   * byte. Measured with the builder's own code, esbuild's memory at both
+   * limits (1,000 modules, 3 MB) is about 82 MB; at 1,000 modules of 0.5
+   * MB, 48 MB; at a few modules of 3 MB, 43 MB. Beside it the builder
+   * holds some 12 MB of heap and the graph's code: a build at both limits
+   * leaves some 14 MB of the isolate's 128 while its graph holds 20 MB of
+   * code, none when it holds all `codeBytes` allows. Every package measured that built
+   * taken whole still does: @mui/material (886 modules, 2.1 MB, 77.5 MB
+   * of memory), three (2 MB), recharts (1.8 MB), zod, date-fns,
+   * lodash-es. lucide-react taken whole (1,862 modules, 130 to 141 MB)
+   * did not, and is refused.
+   */
+  entryModules: 1000,
+  entryBytes: 3 * 1024 * 1024,
 } as const;
 
 /**
@@ -389,6 +406,45 @@ export const graspLockHash = async ({
   ...graph
 }: GraspLock): Promise<string> => await sha256Hex(canonicalJson(graph));
 
+/**
+ * What an App's code takes of each approved entry it imports, by entry,
+ * sorted: the names it imports or re-exports by name, `default`, and `*`
+ * where it takes the entry whole (`import * as`, `export *`, `import()`),
+ * as no name says what it reads, and `entryLoads` where the code imports
+ * it for what it does as it loads. One nobody imports isn't listed. The
+ * builder builds each entry down to these, as the bundler's tree shaking
+ * does for an App bundled whole.
+ */
+export type PackageImports = Readonly<Record<string, readonly string[]>>;
+
+/** What `PackageImports` names for a whole entry: every name. */
+export const wholeEntry = "*";
+
+/**
+ * What `PackageImports` holds for an entry the code imports for what it
+ * does as it loads (`import "x"`, `import {} from "x"`, `export {} from
+ * "x"`), whatever names it takes besides: its side effects then run. A
+ * lone surrogate, which no import or export can name, as a module's
+ * names are well-formed Unicode (ECMA-262, IsStringWellFormedUnicode).
+ */
+export const entryLoads = "\uD800";
+
+/**
+ * The text of a name an import or export statement takes or gives, as an
+ * ESTree `ModuleExportName` holds it: an identifier's name, or a string's
+ * value (`export { a as "b" }`); undefined for any other node.
+ */
+export const moduleExportNameOf = (node: unknown): string | undefined => {
+  if (typeof node !== "object" || node === null) {
+    return undefined;
+  }
+  const name: unknown =
+    Reflect.get(node, "type") === "Literal"
+      ? Reflect.get(node, "value")
+      : Reflect.get(node, "name");
+  return typeof name === "string" ? name : undefined;
+};
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;
@@ -405,6 +461,8 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
+    commonJs: z.array(packageEntrySchema),
   }),
   z.strictObject({
     ok: z.literal(false),

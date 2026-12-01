@@ -136,7 +136,7 @@ describe("a chat's transcript in its own object", () => {
 });
 
 describe("what a chat is, in its own object", () => {
-  it("learns its agent from its person's object, and keeps a private read for good once set", async () => {
+  it("learns what it is from its person's object, and keeps a private read for good once set", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId);
     const object = objectOf(chat);
@@ -164,10 +164,28 @@ describe("what a chat is, in its own object", () => {
     });
   });
 
-  // For up to 15 minutes after a deploy, a chat's object of this release
-  // may ask its person's object of the release before, which has no
-  // `chatFacts`: every call is refused with why, nothing is kept, and the
-  // chat answers once that object is of this release too.
+  it("takes what it kept in a format it doesn't read again, marked as a private read, and goes on answering", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Hello."), says("Still here."));
+    await chat.ask("Hi?");
+    const object = objectOf(chat);
+    const kept = await runInDurableObject(object, (_instance, state) => {
+      const facts = state.storage.kv.get<Record<string, unknown>>("chat");
+      state.storage.kv.put("chat", { ...facts, gone: "a field no more" });
+      return facts;
+    });
+    const again = await chat.ask("Are you there?");
+    expect({
+      kept: kept?.privateRead,
+      answer: again.answer,
+      privateRead: await object.isPrivateRead(),
+    }).toStrictEqual({
+      kept: false,
+      answer: "Still here.",
+      privateRead: true,
+    });
+  });
+
   it("refuses every call while its person's object can't say what the chat is, keeping nothing, and answers once it can", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId, says("Here."));
@@ -231,9 +249,8 @@ describe("what a chat is, in its own object", () => {
     });
   });
 
-  // A chat its person's object no longer holds (one the release before
-  // made in the minutes of a deploy, which this release's migration ends
-  // with every older one): its own object refuses it as no such chat.
+  // A chat its person's object no longer holds: its own object refuses it
+  // as no such chat.
   it("is no chat at all to its own object once its person's object no longer holds it", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId, says("Here."));

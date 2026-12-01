@@ -130,17 +130,15 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   and its schema is applied only by the definition of that hash
 //   (app-schema.ts).
 // - A row that holds no definition: the column is nullable only as it
-//   was added (expand, then contract), and every version is written with
-//   one. Read anyway, it is an invalid definition (`readStored`), refused
-//   as any other is.
+//   was added, and every version is written with one. Read anyway, it is
+//   an invalid definition (`readStored`), refused as any other is.
 // - The App's draft and a version made live meanwhile both change the
 //   definition: the draft keeps its own copy (drafts.ts), and is
 //   published only over the version it is based on while that is live
 //   (publish.ts, `publish`), else refused as a conflict.
 
 export type AppRow = typeof apps.$inferSelect;
-/** A version as this release writes it: never the previous release's `screens`. */
-export type VersionRow = Omit<typeof appVersions.$inferSelect, "screens">;
+export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
 const storedTreeSchema = z.record(z.string(), z.string());
@@ -941,10 +939,6 @@ export const createApp = async (
     liveLabel: null,
     archivedAt: null,
     archivedBy: null,
-    pendingVersion: null,
-    status: "draft",
-    statusChangedAt: null,
-    statusChangedBy: null,
     createdAt: new Date(),
     link: null,
     removedAt: null,
@@ -1222,18 +1216,12 @@ export const commitDraft = async (
     version,
     parent,
     tree,
-    // Its code's hash: its tree's, the whole of its code.
-    code: tree,
     definition: stored.definition.text,
     definitionHash: stored.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -1676,9 +1664,6 @@ export const activateVersion = async (
             .set({
               currentVersion: number,
               liveLabel: label,
-              // Kept for one release: the release before reads whether an
-              // App is open to its people from it (schema.ts).
-              status: "published",
             })
             .where(
               and(

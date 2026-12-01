@@ -1,15 +1,11 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
-  model,
   says,
 } from "./agent-chat.ts";
 import {
@@ -22,6 +18,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { teamsConversationOf, conversationTurn } from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -83,7 +80,7 @@ describe("chat agent code output", () => {
     ).toBeTruthy();
   });
 
-  it("shows nothing of a run whose revocation read fails, and records why", async () => {
+  it("shows nothing of a run whose revocation read fails, hands nothing of it on, and records it as unchecked, never as a revocation", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
@@ -103,38 +100,58 @@ describe("chat agent code output", () => {
       }
     );
 
-    expect(seen.some(({ output }) => output !== null)).toBeFalsy();
-    await expect(codeStatuses(stub, chat.id)).resolves.toStrictEqual([
-      "revoked",
-    ]);
+    const [result] = await codeResults(stub, chat.id);
+    expect({
+      shown: seen.some(({ output }) => output !== null),
+      // Withheld as a revoked run is: nothing of what it returned.
+      statuses: await codeStatuses(stub, chat.id),
+      result: {
+        isError: result?.isError,
+        handedOn: result?.text.includes("secret"),
+      },
+    }).toStrictEqual({
+      shown: false,
+      statuses: ["revoked"],
+      result: { isError: true, handedOn: false },
+    });
     await vi.waitFor(
       async () => {
-        await expect(
-          refusalsIn(chat.id, "agent.revocation_read_failed")
-        ).resolves.toStrictEqual([
-          // The recall before the question, a run of the chat's too, ended
-          // unchecked: recorded as a run's end is.
+        const unchecked = await refusalsIn(chat.id, "agent.turn_unchecked");
+        expect(
+          unchecked.toSorted((a, b) =>
+            String(a.method).localeCompare(String(b.method))
+          )
+        ).toStrictEqual([
+          // The recall before the question, which records its own end too.
+          {
+            method: "brain.recall",
+            outcome: "failed",
+            reason: "agent.turn_unchecked",
+          },
+          // It, a run of the chat's too, and the code step: each run's end.
           {
             method: "executeCode",
-            outcome: "refused",
-            reason: "agent.revocation_read_failed",
+            outcome: "failed",
+            reason: "agent.turn_unchecked",
           },
           {
-            method: "output",
-            outcome: "refused",
-            reason: "agent.revocation_read_failed",
+            method: "executeCode",
+            outcome: "failed",
+            reason: "agent.turn_unchecked",
           },
         ]);
       },
       { timeout: 10_000, interval: 100 }
     );
+    await expect(
+      refusalsIn(chat.id, "agent.run_revoked")
+    ).resolves.toStrictEqual([]);
   });
 
-  it("names the chat platform a chat came through in the record of a run's output it withheld", async () => {
+  it("names the chat platform a chat came through in the record of a run it withheld unchecked", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const agentId = chatAgentId;
-    const stub = workspace(env, personalWorkspaceId(userId));
-    const chat = await stub.createChat("Questions", userId, undefined, "teams");
+    const teams = await teamsConversationOf(userId);
     await fakeProvider(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
@@ -143,31 +160,43 @@ describe("chat agent code output", () => {
     );
 
     await withRevocationReads(
-      chatObjectOf(stub, chat.id),
+      teams.object,
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
       },
       async () => {
-        await stub.ask(chat.id, { text: "Log it.", model });
+        await conversationTurn(
+          userId,
+          "Log it.",
+          { kind: "direct" },
+          teams.conversation
+        );
       }
     );
 
     await vi.waitFor(
       async () => {
         const events = await allEvents();
+        const withheld = events.filter(
+          ({ action, detail }) =>
+            action === "agent.call" &&
+            detail.chat === teams.chatId &&
+            detail.reason === "agent.turn_unchecked"
+        );
+        expect(withheld.length).toBeGreaterThan(0);
         expect(
-          events
-            .filter(
-              ({ action, detail }) =>
-                action === "agent.call" &&
-                detail.chat === chat.id &&
-                detail.method === "output"
-            )
-            .map(({ actor }) => actor)
-        ).toStrictEqual([
-          { type: "agent", agentId, onBehalfOf: userId, via: "teams" },
-        ]);
+          new Set(withheld.map(({ actor }) => JSON.stringify(actor)))
+        ).toStrictEqual(
+          new Set([
+            JSON.stringify({
+              type: "agent",
+              agentId,
+              onBehalfOf: userId,
+              via: "teams",
+            }),
+          ])
+        );
       },
       { timeout: 10_000, interval: 100 }
     );

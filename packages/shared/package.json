@@ -117,7 +117,6 @@
     "./ids": "./src/ids.ts",
     "./instruction-files": "./src/instruction-files.ts",
     "./json": "./src/json.ts",
-    "./knowledge-signals": "./src/knowledge-signals.ts",
     "./lazy": "./src/lazy.ts",
     "./log": "./src/log.ts",
     "./lowered-limit": "./src/lowered-limit.ts",

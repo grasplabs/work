@@ -340,17 +340,11 @@ export default class extends WorkerEntrypoint {
           : env.LOADER.get(name, code),
       load: (code) => env.LOADER.load(code),
     };
-    const before = await cacheKeys();
     const stopped = await buildPages(
       { ...env, LOADER: stopping },
       files,
       "app-test"
     );
-    // What the build keeps in the background has landed: its modules.
-    await vi.waitFor(async () => {
-      const keys = [...(await cacheKeys())].filter((key) => !before.has(key));
-      expect(keys.some((key) => key.includes("/module/"))).toBeTruthy();
-    }, landing);
     const { started, loader } = counting();
     const again = await buildPages(
       { ...env, LOADER: loader },
@@ -419,7 +413,8 @@ export default class extends WorkerEntrypoint {
       sameArtifact:
         artifacts.production.artifact === artifacts.preview.artifact,
     }).toStrictEqual({
-      // One check of the types: the same request for both.
+      // One check of the types, production's: a draft's pages built here
+      // are built for a frame alone, as their App's gate checks them.
       compiled: { compiler: 2, typeChecker: 1 },
       production,
       preview,

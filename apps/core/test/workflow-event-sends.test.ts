@@ -374,10 +374,10 @@ const fixture = async (
   await env.DB.batch([
     env.DB.prepare(
       // Published: Bob, who only uses it, sees no draft (app-status.ts).
-      "INSERT INTO apps (id, name, description, owner_id, status, created_at) VALUES (?, 'Jobs', '', ?, 'published', ?)"
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Jobs', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"

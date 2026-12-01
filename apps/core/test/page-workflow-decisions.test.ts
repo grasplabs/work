@@ -23,7 +23,6 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { withPageReferences } from "../src/page-references.ts";
@@ -50,6 +49,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { savedVerdict } from "./draft-verdicts.ts";
 import {
   contractOf,
   controlCommand,
@@ -1004,7 +1004,7 @@ describe(
       // A chat pin of its run the check can't read: it throws, refusing
       // nothing, so the run is checked alone and withheld.
       await env.DB.prepare(
-        "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, 'brain-grant', '', '', '', ?)"
+        "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, 'unchecked-pin', '', '', '', ?)"
       )
         .bind(unchecked.runId, starter.userId)
         .run();
@@ -2017,13 +2017,17 @@ describe(
 
     it("type a draft's pages from the App's own declaration, bound or not, and fail a page's type check on a decision it doesn't declare", async () => {
       const { fixture } = await boundApp();
+      /**
+       * The errors of the draft's pages as its gate builds them, once its
+       * owner saved the page reading `key` into it.
+       */
       const draftErrors = async (key: string) => {
-        const drafted = await withDraftReferences(
-          env,
-          fixture.app,
-          files(pageOf(key)).files
-        );
-        return await pageErrors(fixture, drafted.files);
+        const { builds } = await savedVerdict(fixture.app, fixture.owner, {
+          "src/routes/index.tsx": pageOf(key),
+        });
+        return builds.pages.diagnostics
+          .filter(({ severity }) => severity === "error")
+          .map(({ file, line, message }) => `${file}:${line}: ${message}`);
       };
       const bound = await draftErrors("approval");
       const missing = await draftErrors("missing");

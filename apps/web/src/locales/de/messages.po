@@ -4551,6 +4551,11 @@ msgstr "Chat"
 msgid "Chat accounts, invitations and notifications"
 msgstr "Chat-Konten, Einladungen und Benachrichtigungen"
 
+#: src/brain/sources-page.tsx
+msgctxt "a source of the Brain"
+msgid "Chat app"
+msgstr "Chat-App"
+
 #: src/settings/chat-accounts.tsx
 msgid "Chat apps"
 msgstr "Chat-Apps"
@@ -4597,6 +4602,10 @@ msgstr "Vorschlag prüfen"
 msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Workflow prüfen"
+
+#: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Erneut prüfen"
 
 #: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
@@ -8056,6 +8065,10 @@ msgstr "Von {from}"
 #: src/agents/agent-share.tsx
 msgid "From {from} · {job}"
 msgstr "Von {from} · {job}"
+
+#: src/brain/memories-page.tsx
+msgid "From a chat app, version {version}"
+msgstr "Aus einer Chat-App, Version {version}"
 
 #: src/brain/memories-page.tsx
 msgid "From a chat, version {version}"
@@ -15672,6 +15685,10 @@ msgstr "Gespeichert, besteht die Prüfung aber noch nicht: Unter Definition steh
 msgid "Saved."
 msgstr "Gespeichert."
 
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Gespeichert. Es konnte gerade nicht geprüft werden: Prüfen Sie es gleich noch einmal."
+
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
@@ -18468,6 +18485,10 @@ msgstr "Die Statistiken der Plattform"
 msgid "The preview didn't start"
 msgstr "Die Vorschau ist nicht gestartet"
 
+#: src/pages/page-frame.tsx
+msgid "The preview started again to stay fast after many changes."
+msgstr "Die Vorschau wurde neu gestartet, damit sie nach vielen Änderungen schnell bleibt."
+
 #: src/inbox/items.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "Der Anbieter hat den Zugriff verweigert, deshalb starten deine Auslöser dort nichts Neues. Melde dich erneut bei der Verbindung an oder bitte die Person, die sie verwaltet, den Zugriff wiederherzustellen. Grasp fragt einmal täglich erneut nach."
@@ -20721,16 +20742,6 @@ msgstr "Was diese Entscheidung fragt, wird zurückgehalten. Sie können sie dahe
 #: src/interview/api.ts
 msgid "What this interview is for has changed. Read it again before you go on."
 msgstr "Wofür dieses Interview ist, hat sich geändert. Lies es noch einmal, bevor du weitermachst."
-
-#: src/chat/held-writes.tsx
-#: src/inbox/item-detail.tsx
-msgid "What this would send can't be shown right now, so you can only decline it for now. Try again in a moment."
-msgstr "Was dies senden würde, kann gerade nicht angezeigt werden, daher können Sie es vorerst nur ablehnen. Versuchen Sie es gleich noch einmal."
-
-#: src/chat/held-writes.tsx
-#: src/inbox/item-detail.tsx
-msgid "What this would send is withheld: the run that asked for it may no longer read what it read, so you can only decline it."
-msgstr "Was dies senden würde, wird zurückgehalten: Der Lauf, der es angefordert hat, darf das Gelesene nicht mehr lesen, daher können Sie es nur ablehnen."
 
 #: src/agents/agent-wakes.tsx
 msgid "What to ask it each time"

@@ -1,0 +1,46 @@
+Sets the most memory tsrs's module may grow to, 90 MiB, with a link
+argument beside its stack's (crates/tsrs_wasm/build.rs). This file is
+the notice that the line was added (Apache-2.0, section 4): build.sh
+applies it to tsrs's source at the pinned commit, after tsrs's own
+module has been built unchanged and compared with npm's, and before
+ours is built. The release ships it beside tsrs.wasm.
+
+Why: an isolate has 128 MB for its heap and its WebAssembly memory
+together, and Cloudflare counts a WebAssembly memory at its whole size.
+Without a maximum, a check that needs more memory grows until Cloudflare
+ends the isolate, somewhere between 128 and about 280 MB (measured,
+November 2026), with every check in it. With one, memory.grow fails
+past it, Rust's allocator says "memory allocation of <n> bytes failed"
+and the module traps; tsrs's JavaScript host catches the trap, the
+isolate goes on, and the check answers a plain finding
+(src/type-check.ts). The same on Cloudflare, on-prem and locally.
+
+90 MiB (94.4 MB) leaves room under 128 MB for the most the checker's
+JavaScript side was measured to take on Cloudflare (November 2026):
+29.7 to 30.7 MB, with the largest request measured (4.2 MB). That side
+grows with the request: 12 to 18 MB for a request of a few KB, 18 to 27
+MB for 0.9 to 1.5 MB. A check stopped just under 90 MiB with the
+largest request counts at most 94.4 + 30.7 = 125.1 MB, about 3 MB under
+128; just under 94 MiB (98.6 MB), the ceiling before, it would count
+126.3 to 129.3 MB. Measured on Cloudflare, each check's memory the same
+in local workerd to 0.1 MB, without the descriptors of the release's
+functions, which pages checks don't read: a 200-file App takes 54.3 MB,
+the largest part of a 2,000-file App 50.3 MB and the same part of a
+type-heavy one 69.3 MB, which Cloudflare counted at 96.3 to 97.3 MB in
+all, so all fit; a 2,000-file App checked whole doesn't, which only
+checks in parts will take.
+
+On a new tsrs: if this no longer applies, see how build.rs passes the
+stack's size to the linker now, and add this line beside it again.
+
+diff --git a/crates/tsrs_wasm/build.rs b/crates/tsrs_wasm/build.rs
+index 17ed07c4..7b95aea9 100644
+--- a/crates/tsrs_wasm/build.rs
++++ b/crates/tsrs_wasm/build.rs
+@@ -14,5 +14,6 @@ fn main() {
+             .and_then(|v| v.parse::<u64>().ok())
+             .unwrap_or(STACK_SIZE);
+         println!("cargo:rustc-cdylib-link-arg=-zstack-size={size}");
++        println!("cargo:rustc-cdylib-link-arg=--max-memory={}", 90 << 20);
+     }
+ }

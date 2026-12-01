@@ -64,7 +64,7 @@ const idp = mockIdp();
 /**
  * The read of the organization's chosen models, as the gateway routes a
  * call, after the call was authorized and before the ledger admits its
- * request (ai-model-choice.ts, `readModelChoice`).
+ * request (ai-model-choice.ts, `readAiSettings`).
  */
 const modelChoiceRead = /from "org_settings"/iu;
 
@@ -443,7 +443,7 @@ describe("model calls", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
       ).bind(app, ada.userId, Date.now()),
     ]);
     const appGrant = await startOf(
@@ -533,7 +533,7 @@ describe("model calls", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
         "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"

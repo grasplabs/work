@@ -2143,6 +2143,41 @@
       "when": 1796016633043,
       "tag": "0305_app_draft_erasures",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "6",
+      "when": 1796061077157,
+      "tag": "0306_central_drafts_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "6",
+      "when": 1796089442955,
+      "tag": "0307_drop_restricted_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 308,
+      "version": "6",
+      "when": 1796091757756,
+      "tag": "0308_unused_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "6",
+      "when": 1796097006926,
+      "tag": "0309_channel_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "6",
+      "when": 1796101268971,
+      "tag": "0310_trigger_bound_columns_dropped",
+      "breakpoints": true
     }
   ]
 }

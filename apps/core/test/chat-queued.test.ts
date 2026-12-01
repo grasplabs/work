@@ -9,7 +9,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { ChatSession } from "../src/chat-session.ts";
+import { AgentConversation } from "../src/agent-conversation.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { chatOf, model, pausedReply, says, transcript } from "./agent-chat.ts";
@@ -224,11 +225,11 @@ describe("a question sent while the agent answers", slow, () => {
     // flags, never a promise: the chat's object runs in its own context.
     const germanyCall = { reached: false, held: true };
     // oxlint-disable-next-line typescript/unbound-method -- called with its object below
-    const queueing = ChatSession.prototype.queueQuestion;
+    const queueing = AgentConversation.prototype.queueQuestion;
     const queueQuestion = vi
-      .spyOn(ChatSession.prototype, "queueQuestion")
+      .spyOn(AgentConversation.prototype, "queueQuestion")
       .mockImplementation(async function queueQuestion(
-        this: ChatSession,
+        this: AgentConversation,
         turnId,
         question
       ) {
@@ -467,16 +468,15 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
-        via: chat.via,
+        via: "web",
       },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     const queued = { id: "question-b", text: "Second?", files: [] };
     try {
@@ -552,16 +552,15 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
-        via: chat.via,
+        via: "web",
       },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     try {
       void session()

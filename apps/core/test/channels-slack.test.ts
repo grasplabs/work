@@ -58,6 +58,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
+  requestsSettled,
   messageFrom as teamsMessageFrom,
   post as postToTeams,
   reached,
@@ -129,6 +130,25 @@ interface Sent {
   caught?: boolean;
 }
 
+const callSchema = z.array(
+  z.object({
+    method: z.string(),
+    fields: z.record(z.string(), z.unknown()),
+    authorized: z.boolean(),
+  })
+);
+
+/** Every call Slack was sent. */
+const slackSawAll = async () => {
+  const response = await providers().fetch(slackPostedUrl);
+  return callSchema.parse(await response.json());
+};
+
+const slackSawIn = async (channel: string) => {
+  const all = await slackSawAll();
+  return all.filter(({ fields }) => fields.channel === channel);
+};
+
 /**
  * Posts `payload` to the door as Slack would, signed unless `signed` says
  * otherwise, and waits for what it does in the background: its status,
@@ -154,6 +174,14 @@ const post = async (
       await signature(signed.body ?? body, timestamp, signed.secret)
     );
   }
+  // A message handed to its conversation, answered in its own time: what
+  // its channel was sent before it, read before the door has it, as the
+  // turn may post its card before the door's own work ends.
+  const asked = z
+    .object({ event: z.object({ ts: z.string(), channel: z.string() }) })
+    .safeParse(payload).data?.event;
+  const before =
+    caught || asked === undefined ? undefined : await slackSawIn(asked.channel);
   const handed: ChannelMessage[] = [];
   const ctx = createExecutionContext();
   const response = await channelResponse(
@@ -177,6 +205,12 @@ const post = async (
   );
   const text = await response.text();
   await waitOnExecutionContext(ctx);
+  if (asked !== undefined && before !== undefined) {
+    await requestsSettled([`slack:${asked.ts}`], async () => {
+      const now = await slackSawIn(asked.channel);
+      return now.slice(before.length);
+    });
+  }
   return { status: response.status, text, handed };
 };
 
@@ -266,22 +300,7 @@ const linkedPerson = async () => {
   return { userId, slackUser, api };
 };
 
-const callSchema = z.array(
-  z.object({
-    method: z.string(),
-    fields: z.record(z.string(), z.unknown()),
-    authorized: z.boolean(),
-  })
-);
-
 /** What reached Slack for `channel`. */
-const slackSawIn = async (channel: string) => {
-  const response = await providers().fetch(slackPostedUrl);
-  return callSchema
-    .parse(await response.json())
-    .filter(({ fields }) => fields.channel === channel);
-};
-
 const refused = { status: 401, text: "Unauthorized", handed: [] };
 
 /** A word no other text holds. */
@@ -618,7 +637,8 @@ describe("a linked person's question in Slack", () => {
 
     const [conversation] = await chatIdsOf(
       workspace(env, personalWorkspaceId(userId)),
-      userId
+      userId,
+      "slack"
     );
     if (conversation === undefined) {
       throw new Error("Expected the Slack conversation to be kept");

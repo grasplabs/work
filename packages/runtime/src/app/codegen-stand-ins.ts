@@ -1,3 +1,4 @@
+import { pageFunctionsExport } from "./codegen-api.ts";
 import { generatedPaths } from "./codegen-contracts.ts";
 import { banner } from "./codegen-render.ts";
 
@@ -68,6 +69,9 @@ export const symbolicModules = (): Record<string, string> => {
     [generatedPaths.api]: `${standInImport}${prelude}${standInTree}\nexport const api = ${symbolicTree} as unknown as StandIn;\nexport const workflows: any = Object.freeze({});\nexport const permissions: any = Object.freeze({});\n`,
     // No function to describe: a page built on stand-ins makes no form of
     // one, and is never passed.
-    [generatedPaths.functions]: `${banner}export const functions = {};\n`,
+    [generatedPaths.functions]: `${banner}export const ${pageFunctionsExport} = {};\n`,
+    // No schema's descriptors yet to write records from: any table's
+    // record passes, as any reference does.
+    [generatedPaths.pageDataModel]: `${banner}import type { Id as SdkId } from "@grasp-os/sdk";\n\nexport type TableNames = string;\nexport type Id<Table extends TableNames> = SdkId<Table>;\nexport type Doc<_Table extends TableNames> = any;\n`,
   };
 };

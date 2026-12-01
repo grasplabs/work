@@ -45,8 +45,7 @@ import {
   graspAiAvailable,
   graspAiOf,
   isConnectedModel,
-  readAiSource,
-  readModelChoice,
+  readAiSettings,
   readStoredChoice,
 } from "./ai-model-choice.ts";
 import { drainConnectOutboxSoon } from "./audit-drains.ts";
@@ -249,12 +248,11 @@ const graspListed = (
 
 /** The organization's providers, as its admins see them. */
 const listing = async (env: Env): Promise<AiProvidersListing> => {
-  const [keys, health, choice, routes, source, month] = await Promise.all([
+  const [keys, health, { choice, source }, routes, month] = await Promise.all([
     env.CONNECT.aiProviderKeys(),
     providerHealthOf(env),
-    readModelChoice(env),
+    readAiSettings(env),
     env.CONNECT.aiProviderRoutes(),
-    readAiSource(env),
     graspAiMonth(env, spendMonth(env)),
   ]);
   return {

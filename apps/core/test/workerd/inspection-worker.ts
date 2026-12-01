@@ -47,6 +47,10 @@ const apps: Record<string, string> = {
   busyStartup: "for (;;) {} export default { name: 'busy' };",
   throws:
     "export default { get name() { throw new Error('a broken registration'); } };",
+  // Throws with where it was in its message, as a refusal that crossed
+  // from the sandbox host carries it.
+  throwsWithStack:
+    "export default { get name() { throw new Error(new Error('a broken registration').stack); } };",
   // Its inspection answers nothing: the App's code replaces the method it's
   // asked through, reaching the inspection module by its name.
   notText: `import * as inspection from "grasp-inspect.js";
@@ -60,11 +64,23 @@ type Outcome =
   | { status: "refused"; code: string; message: string }
   | { status: "unavailable"; message: string };
 
-const inspect = async (env: SandboxedEnv, app: string): Promise<Outcome> => {
+/** A source map that doesn't read as one: base64 of text that isn't JSON. */
+const brokenMap = `data:application/json;charset=utf-8;base64,${btoa("not a map")}`;
+
+const inspect = async (
+  env: SandboxedEnv,
+  app: string,
+  /** Whether the App's module comes with a map that doesn't read. */
+  broken: boolean
+): Promise<Outcome> => {
+  const entry = appModuleName(serverEntryPath);
   try {
     const text = await inspected(
       env,
-      { [appModuleName(serverEntryPath)]: apps[app] ?? "" },
+      {
+        modules: { [entry]: apps[app] ?? "" },
+        maps: broken ? { [entry]: brokenMap } : {},
+      },
       { [kitModuleName("@grasp-os/runtime/host")]: runner }
     );
     return { status: "inspected", text };
@@ -178,7 +194,8 @@ export default {
       const unbound = searchParams.has("unbound");
       const outcome = await inspect(
         unbound ? { ...env, SANDBOX_HOST: undefined } : env,
-        searchParams.get("app") ?? ""
+        searchParams.get("app") ?? "",
+        searchParams.has("brokenMap")
       );
       return Response.json({ ...outcome, ms: Date.now() - started });
     }

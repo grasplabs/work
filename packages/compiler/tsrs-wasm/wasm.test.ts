@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { NodeModule } from "../pinned-wasm.ts";
 import {
+  checkMemoryCeiling,
   diagnosticsOfRun,
   kitTypesOf,
   typeCheck,
@@ -24,8 +25,9 @@ import { tsrsVersion } from "./release.ts";
 import { tsrsWasm } from "./wasm.ts";
 
 // The module the type checker runs (build.sh: tsrs's own build with a
-// smaller stack and smaller arena chunks) against the one tsrs publishes in the package of the
-// catalog's version, whose JavaScript host runs both.
+// smaller stack and the patches of patches/) against the one tsrs
+// publishes in the package of the catalog's version, whose JavaScript host
+// runs both.
 
 const ours = await tsrsWasm();
 const theirs = new Uint8Array(
@@ -78,8 +80,8 @@ const stackOf = (bytes: Uint8Array): number => {
   throw new Error("no stack pointer");
 };
 
-/** The memory an instance of `module` starts with: its stack and its data. */
-const initialMemory = (module: WebAssembly.Module): number => {
+/** The memory of a fresh instance of `module`, run nothing. */
+const freshMemory = (module: WebAssembly.Module): WebAssembly.Memory => {
   const imports: Record<string, Record<string, () => number>> = {};
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     imports[from] = { ...imports[from], [name]: () => 0 };
@@ -89,7 +91,37 @@ const initialMemory = (module: WebAssembly.Module): number => {
   if (!(exported instanceof WebAssembly.Memory)) {
     throw new TypeError("no memory");
   }
-  return exported.buffer.byteLength;
+  return exported;
+};
+
+/** The memory an instance of `module` starts with: its stack and its data. */
+const initialMemory = (module: WebAssembly.Module): number =>
+  freshMemory(module).buffer.byteLength;
+
+/** A WebAssembly page, in bytes. */
+const page = 64 * 1024;
+
+/**
+ * Whether `module`'s memory reaches `bytes`, growing to it unless it
+ * starts past it (tsrs's own module, with its 80 MiB stack, starts past
+ * 90 MiB), and then grows by one page more.
+ */
+const growth = (module: WebAssembly.Module, bytes: number) => {
+  const memory = freshMemory(module);
+  const grows = (pages: number): boolean => {
+    try {
+      memory.grow(pages);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    to:
+      memory.buffer.byteLength >= bytes ||
+      grows((bytes - memory.buffer.byteLength) / page),
+    past: grows(1),
+  };
 };
 
 /** What `tsc` says to `args` with no files, on `module`. */
@@ -107,6 +139,30 @@ const said = (module: WebAssembly.Module, args: string[]): string => {
 /** `1+1+…`: a left-deep tree, one level of every recursive walk per term. */
 const sum = (terms: number): string =>
   `export const sum = ${Array.from({ length: terms }, () => "1").join("+")};\n`;
+
+/**
+ * Pages whose types take more memory than a check may use: each a map
+ * from 90,000 keys of its own to themselves (just under TypeScript's
+ * 100,000 members of a union), about 17 MiB each.
+ */
+const tooHeavy = (pages: number): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: pages }, (_, at) => [
+      `src/routes/keys-${at}.ts`,
+      `type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+export type Key${at} = \`k${at}_\${Digit}\${Digit}\${Digit}\${Digit}\${Exclude<Digit, "0">}\`;
+export type Keys${at} = { [K in Key${at}]: K };
+export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
+`,
+    ])
+  );
+
+/** The finding of a check that needed more room than a check has, of `files` under `folder`. */
+const tooHeavyFinding = (folder: string, files: string) => ({
+  rule: "limits",
+  severity: "error",
+  message: `The type check of ${folder} (${files}) needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. Split the pages, or simplify the types they share.`,
+});
 
 /** A generated entity's field `k`: its type, and a value of it. */
 const fieldType = (k: number) =>
@@ -128,7 +184,7 @@ const fieldValue = (k: number) =>
 
 /**
  * A program of `modules` modules whose checking takes the checker's arena
- * past 15 MiB, where our module's chunks (patches/max-chunk.patch: 8 MiB)
+ * past 7 MiB, where our module's chunks (patches/max-chunk.patch: 4 MiB)
  * part from tsrs's own (doubling to 64 MiB): entities of 30 fields, each
  * expanded by a recursive mapped type and a template-literal union of 240
  * keys. Deterministic, so its memory is the same on every run.
@@ -213,20 +269,31 @@ describe("tsrs.wasm", () => {
     expect(version).toBe(said(theirsModule, ["--version"]));
   });
 
-  it("has a stack of 8 MiB for its 80, and starts with that much less memory", () => {
-    expect([stackOf(ours), stackOf(theirs)]).toStrictEqual([8 * mib, 80 * mib]);
+  it("has a stack of 4 MiB for its 80 and a table of source texts of 128 KiB for its 8 MiB, and starts with that much less memory", () => {
+    expect([stackOf(ours), stackOf(theirs)]).toStrictEqual([4 * mib, 80 * mib]);
     expect(initialMemory(theirsModule) - initialMemory(oursModule)).toBe(
-      72 * mib
+      76 * mib + 8 * mib - 128 * 1024
     );
   });
 
-  it("checks a program past 15 MiB of arena as tsrs's own module does, in at least 16 MiB less memory", () => {
-    // Below 15 MiB of arena (chunks of 1, 2, 4 and 8 MiB) the two modules
+  it("grows its memory to the checker's ceiling, 90 MiB, and no further, where tsrs's own grows on", () => {
+    expect({
+      ours: growth(oursModule, checkMemoryCeiling),
+      theirs: growth(theirsModule, checkMemoryCeiling),
+    }).toStrictEqual({
+      ours: { to: true, past: false },
+      theirs: { to: true, past: true },
+    });
+  });
+
+  it("checks a program past 7 MiB of arena as tsrs's own module does, in at least 16 MiB less memory", () => {
+    // Below 7 MiB of arena (chunks of 1, 2 and 4 MiB) the two modules
     // take the same chunks, so only a program past it runs the capped
-    // path: this one takes 50.8 MiB past the module's initial memory with
-    // ours and 74.8 MiB with tsrs's own, which takes a chunk of 32 MiB
-    // where ours takes 8 (November 2026). Should a new tsrs end nearer,
-    // see whether the patch still applies to where chunks are sized.
+    // path: this one takes 46.8 MiB past the module's initial memory
+    // with ours and 74.8 MiB with tsrs's own, which takes a chunk of 32
+    // MiB where ours takes 4 (November 2026). Should a new tsrs end
+    // nearer, see whether the patch still applies to where chunks are
+    // sized.
     const files = arenaHeavy(250);
     const grown = (module: WebAssembly.Module) => {
       const run = typeCheck(
@@ -265,7 +332,55 @@ describe("tsrs.wasm", () => {
     );
   });
 
-  it("checks the deepest code an isolate lets through within an eighth of its stack", () => {
+  it("checks more files than its table of source texts has slots as tsrs's own module does", () => {
+    // 17,000 files and TypeScript's libraries: past the 16,384 slots
+    // (patches/source-texts.patch), so the last files read, `last.ts`
+    // among them, keep their identifiers' text themselves.
+    const files: Record<string, string> = Object.fromEntries(
+      Array.from({ length: 17_000 }, (_, at) => [
+        `src/values/value-${at}.ts`,
+        `export const value${at}: number = ${at};\n`,
+      ])
+    );
+    files["src/last.ts"] =
+      "export const wrong: string = 1;\nexport const missing = notDefinedAnywhere;\n";
+    const run = typeCheck(
+      oursModule,
+      kitTypesOf({}, {}),
+      typeCheckRequest(files)
+    );
+    expect(run.files).toBeGreaterThan(16_384);
+    expect(run.diagnostics).toStrictEqual(checked(theirsModule, files));
+    expect(
+      run.diagnostics.map(({ file, rule, message }) => [file, rule, message])
+    ).toStrictEqual([
+      [
+        "src/last.ts",
+        "TS2322",
+        "Type 'number' is not assignable to type 'string'.",
+      ],
+      ["src/last.ts", "TS2304", "Cannot find name 'notDefinedAnywhere'."],
+    ]);
+  });
+
+  it("stops a check that needs more memory than one may use with the App's limit, and checks the next as before", () => {
+    const heavy = tooHeavy(8);
+    const stopped = typeCheck(
+      oursModule,
+      kitTypesOf({}, {}),
+      typeCheckRequest(heavy)
+    );
+    expect(stopped.diagnostics).toStrictEqual([
+      tooHeavyFinding("src/routes/", "8 files and what they import"),
+    ]);
+    expect(stopped.memoryBytes).toBeLessThanOrEqual(checkMemoryCeiling);
+    // tsrs's own module, which grows on, passes the same pages.
+    expect(checked(theirsModule, heavy)).toStrictEqual([]);
+    // The same module checks the next as ever.
+    expect(checked(oursModule, tooHeavy(2))).toStrictEqual([]);
+  });
+
+  it("checks the deepest code an isolate lets through within a quarter of its stack", () => {
     // 1,000 terms is about as deep as V8's own stack (about 1 MB, an
     // isolate's) lets a check go: 1,500 run it out.
     const deepest = { "src/sum.ts": sum(1000) };
@@ -276,6 +391,7 @@ describe("tsrs.wasm", () => {
   it("stops past V8's stack with the plain build error, never a pass", () => {
     const [stopped, ...rest] = checked(oursModule, { "src/sum.ts": sum(5000) });
     expect(rest).toStrictEqual([]);
+    expect(stopped?.rule).toBe("check");
     expect(stopped?.message).toMatch(
       /^The type check stopped before it finished: error: tsrs\.wasm trapped \(RangeError: Maximum call stack size exceeded\).*Simplify the App's types/u
     );
@@ -284,7 +400,7 @@ describe("tsrs.wasm", () => {
   it("stops past its own stack with the plain build error, never a pass", async () => {
     // Only an engine stack far deeper than an isolate's reaches the
     // module's own: a worker of 256 MB, as tsrs's own tests run it. 20,000
-    // terms take about 16 MB of it.
+    // terms take about 16 MB of it, past the module's 4 MiB.
     const files = {
       "/src/sum.ts": sum(20_000),
       "/tsconfig.json": JSON.stringify({
@@ -297,13 +413,13 @@ describe("tsrs.wasm", () => {
       import(workerData.core).then(({ makeRequest, memoryFileSystem, runTsc }) => {
         const decoder = new TextDecoder();
         let stderr = "";
-        const { exitCode, reply } = runTsc(
+        const { exitCode, reply, memoryBytes } = runTsc(
           new WebAssembly.Module(workerData.bytes),
           makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
           memoryFileSystem(workerData.files),
           { stderr: (chunk) => { stderr += decoder.decode(chunk); } }
         );
-        parentPort.postMessage({ exitCode, reply, stderr });
+        parentPort.postMessage({ exitCode, reply, stderr, memoryBytes });
       });`,
       {
         eval: true,
@@ -322,6 +438,7 @@ describe("tsrs.wasm", () => {
         exitCode: z.number(),
         reply: z.instanceof(Uint8Array),
         stderr: z.string(),
+        memoryBytes: z.number(),
       })
       .parse(z.tuple([z.unknown()]).parse(received)[0]);
     expect(run.stderr).toContain(
@@ -333,6 +450,7 @@ describe("tsrs.wasm", () => {
       root: "/node_modules/",
     });
     expect(rest).toStrictEqual([]);
+    expect(stopped?.rule).toBe("check");
     expect(stopped?.message).toMatch(
       /^The type check stopped before it finished: error: tsrs\.wasm trapped \(RuntimeError: memory access out of bounds\).*Simplify the App's types/u
     );

@@ -23,15 +23,16 @@ import { turnRecallBudget } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,
+  askIn,
   chatObjectOf,
   codeResults,
   codeStep,
   model,
   personalChatsOf,
-  says,
-  toolStep,
   returnedOf,
   returnedText,
+  says,
+  toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -51,6 +52,7 @@ import {
 } from "./notes-app.ts";
 import { leave } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // What a chat writes for others once it used something only its person
 // may read (GRA-1843, private-reads.ts, held-app-calls.ts), through real
@@ -505,7 +507,7 @@ describe("what a chat writes for others once it used something only its person m
         const chat = await stub.createChat("Questions", builder.userId);
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
-        await stub.ask(chat.id, {
+        await askIn(stub, chat.id, {
           text: `Add a note about the ${word()} keys.`,
           model,
         });
@@ -667,7 +669,7 @@ describe("what a chat writes for others once it used something only its person m
         name: "notes.md",
         bytes: new TextEncoder().encode(`# Mine ${unique()}`),
       });
-      await chats.stub.ask(chat.id, {
+      await askIn(chats.stub, chat.id, {
         text: `Note what my ${word()} file says.`,
         model,
         files: [file.id],
@@ -928,14 +930,11 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       const { person, chats, titles } = notes;
       await ownSource(person.userId, `Depot ${depot} opens at seven.`);
-      const { chatId } = await chats.stub.askThrough(
+      const { chatId, object: direct } = await conversationTurn(
         person.userId,
-        "teams",
         `When does depot ${depot} open? Note it.`,
-        undefined,
         { kind: "direct" }
       );
-      const direct = chatObjectOf(chats.stub, chatId);
       const [held] = await direct.heldAppCalls(
         person.userId,
         "teams",

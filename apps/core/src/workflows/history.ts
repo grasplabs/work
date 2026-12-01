@@ -49,19 +49,16 @@ import { waitKeyOf, waitStepPrefix } from "./host.ts";
 // given to another step): its attempts, a retry's included, are entries
 // of it, numbered from 1; a replay journals nothing, so it adds none, and
 // an attempt whose answer came after another took over records no
-// outcome. A step whose side effect connect held ends as held, and runs
-// again once the person decided, in steps of core's own
-// (`$grasp:wait:<key>:held:<round>:…`, or `:unknown:`, host.ts), as is a
-// step sleeping out the wait its call named (`:throttled:`): those runs are told as
-// more attempts of the step that was held, numbered on from its own, and
-// the waits between them as `blocked` waits of it (`outcome_unknown` for
-// an unknown outcome's, which its person resolves), while its held end is
-// no completion. A sealed run's step its catch's retry policy runs again
+// outcome. A step sleeping out the wait its call named runs again in
+// steps of core's own (`$grasp:wait:<key>:throttled:<round>:…`, host.ts):
+// those runs are told as more attempts of the step, numbered on from its
+// own, and the sleeps between them as `blocked` waits of it, while its
+// end that named the wait (its throttled end) is no completion. A sealed run's step its catch's retry policy runs again
 // (`$grasp:wait:<key>:retry:<round>:…`) is told so too: each round's run
 // more attempts of the step, a round's failure the retry follows as
 // `retrying`, and the backoff before it as a `timer` wait of the step; a
-// round's own held rounds are the step's as well. Core's other steps (named `$…`: the parameters, a
-// decision's bookkeeping, a held effect's checks) are left out. A
+// round's own throttled rounds are the step's as well. Core's other steps (named `$…`: the parameters, a
+// decision's bookkeeping) are left out. A
 // decision's wait is a wait of kind `decision` with the decision's ID;
 // what the decision itself became (answered, timed out) is the decision's
 // own record, read where decisions are. An event the engine can't read
@@ -80,19 +77,18 @@ const maxMessage = 1000;
 const stepFailedText = workflowErrors.create("workflow.step_failed").message;
 
 /**
- * One of core's steps of a round of a step (host.ts, `waitStep`): a held
- * step's run again, a wait between them or a check of it; a step's sleep
- * through the wait its call named, or its run again after (`throttled`,
- * told as a held round is); or a retry's decision, backoff or run again.
+ * One of core's steps of a round of a step (host.ts, `waitStep`): a step's
+ * sleep through the wait its call named, or its run again after
+ * (`throttled`); or a retry's decision, backoff or run again.
  */
 const roundStep =
-  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>held|unknown|throttled|retry):(?<round>[1-9]\d*)(?::(?<rest>.+))?$/u;
+  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>throttled|retry):(?<round>[1-9]\d*)(?::(?<rest>.+))?$/u;
 
 /** A step of a round, as `roundStep` reads its name. */
 interface RoundName {
   /** The key of the step it is a round of (`waitKeyOf`). */
   key: string;
-  kind: "held" | "unknown" | "retry";
+  kind: "throttled" | "retry";
   round: number;
   /** What follows its round: none for a throttled round's sleep. */
   rest: string;
@@ -103,8 +99,7 @@ const roundOf = (name: string): RoundName | undefined => {
   if (parts?.key === undefined || parts.round === undefined) {
     return undefined;
   }
-  const kind =
-    parts.kind === "retry" || parts.kind === "unknown" ? parts.kind : "held";
+  const kind = parts.kind === "retry" ? "retry" : "throttled";
   return {
     key: parts.key,
     kind,
@@ -117,7 +112,7 @@ const roundOf = (name: string): RoundName | undefined => {
 interface RoundedStep {
   ordinal: number;
   name: string;
-  /** Its key (`waitKeyOf`), which its own held rounds go by. */
+  /** Its key (`waitKeyOf`), which its own rounds go by. */
   key: string;
   /** Its own attempts. */
   attempts: number;
@@ -138,14 +133,14 @@ interface Context {
   taskOf: (engineStep: string) => string | null;
   /**
    * The run's steps run again, by the key core's steps of their rounds
-   * name them by: their own, and each retry's run's (whose held rounds
-   * are the step's too).
+   * name them by: their own, and each retry's run's (whose throttled
+   * rounds are the step's too).
    */
   roundedByKey: ReadonlyMap<string, RoundedStep>;
   /** The same, by the step's own ordinal. */
   roundedByOrdinal: ReadonlyMap<number, RoundedStep>;
-  /** Each held round there is (`<key>:<round>`), of an unknown outcome too. */
-  heldRounds: ReadonlySet<string>;
+  /** Each throttled round there is (`<key>:<round>`). */
+  throttledRounds: ReadonlySet<string>;
   /** The key of each retry's run, by its ordinal (`waitKeyOf`). */
   retryKeys: ReadonlyMap<number, string>;
 }
@@ -251,8 +246,8 @@ interface Told {
 interface AsStep extends Told {
   /** What its attempts are numbered on from. */
   offset: number;
-  /** Its completion ended as held, so it is no completion. */
-  held: boolean;
+  /** Its completion named a wait (throttled), so it is no completion. */
+  throttled: boolean;
   /** A retry runs it again after its failure, so it is no failure. */
   retried: boolean;
 }
@@ -281,12 +276,12 @@ const stepOf = (
     };
   }
   const state = attemptStates[record.type];
-  // The step's last failure is told once, as the step's; a held end is
-  // the start of a wait, told by the wait.
+  // The step's last failure is told once, as the step's; a throttled end
+  // is the start of a wait, told by the wait.
   if (
     state === undefined ||
     record.final ||
-    (state === "completed" && as.held)
+    (state === "completed" && as.throttled)
   ) {
     return undefined;
   }
@@ -347,7 +342,7 @@ const waitOf = (
  * Whether a retry of `rounded` runs after its run at `ordinal`: told from
  * the retry's backoff or its run. While its decision is still being made
  * (or after one with no backoff, until its run starts), the round reads
- * as failed, as a held step's completion reads until its hold is
+ * as failed, as a throttled step's completion reads until its sleep is
  * journaled; the decision's own record can't tell, as it records no
  * retry it declined differently.
  */
@@ -390,15 +385,22 @@ const coreStepOf = (
         offset += attempts;
       }
     }
-    // A retry's run is held in rounds of its own key, a held round's in
-    // the next round of its step's.
-    const held =
+    // A retry's run is throttled in rounds of its own key, a throttled
+    // round's in the next round of its step's.
+    const throttled =
       round.kind === "retry"
-        ? context.heldRounds.has(`${context.retryKeys.get(step.ordinal)}:1`)
-        : context.heldRounds.has(`${round.key}:${round.round + 1}`);
+        ? context.throttledRounds.has(
+            `${context.retryKeys.get(step.ordinal)}:1`
+          )
+        : context.throttledRounds.has(`${round.key}:${round.round + 1}`);
     return stepOf(
       record,
-      { ...told, offset, held, retried: retriedAfter(rounded, step.ordinal) },
+      {
+        ...told,
+        offset,
+        throttled,
+        retried: retriedAfter(rounded, step.ordinal),
+      },
       context
     );
   }
@@ -412,14 +414,12 @@ const coreStepOf = (
         })
       : undefined;
   }
-  // Its waits for the person: event waits their decision wakes, with
-  // checks between (host.ts, `#waitWhileHeld`), and an unknown outcome's
-  // first sleep.
-  if (step.kind === "sleep" || step.kind === "waitForEvent") {
+  // Its sleep through the wait its call named.
+  if (step.kind === "sleep") {
     return waitOf(record, {
       taskId: told.taskId,
       waitId: told.stepId,
-      waitKind: round.kind === "unknown" ? "outcome_unknown" : "blocked",
+      waitKind: "blocked",
     });
   }
   return undefined;
@@ -462,8 +462,9 @@ const entryOf = (
       {
         ...told,
         offset: 0,
-        held:
-          rounded !== undefined && context.heldRounds.has(`${rounded.key}:1`),
+        throttled:
+          rounded !== undefined &&
+          context.throttledRounds.has(`${rounded.key}:1`),
         retried: rounded !== undefined && retriedAfter(rounded, step.ordinal),
       },
       context
@@ -483,10 +484,10 @@ const entryOf = (
 
 type RunStub = ReturnType<typeof runObjectOf>;
 
-/** Core's wait steps, a held step's runs again among them. */
+/** Core's wait steps, a throttled step's runs again among them. */
 const coreWaits: StepIdentitiesQuery = { kind: null, prefix: waitStepPrefix };
 
-/** Every `do` step, to find which a held step's runs again are of. */
+/** Every `do` step, to find which a throttled step's runs again are of. */
 const doSteps: StepIdentitiesQuery = { kind: "do", prefix: null };
 
 /** How a read's records are told: `Context`'s own parts but the person's. */
@@ -496,7 +497,7 @@ type Rounds = Omit<Context, keyof HistoryTelling>;
 const noRounds: Rounds = {
   roundedByKey: new Map(),
   roundedByOrdinal: new Map(),
-  heldRounds: new Set(),
+  throttledRounds: new Set(),
   retryKeys: new Map(),
 };
 
@@ -507,7 +508,7 @@ const anyRounds = (waits: readonly StepIdentity[]): boolean =>
 /**
  * The steps of `steps` run again in rounds core's wait steps `waits` tell
  * of, by the key core named their rounds by (`waitKeyOf`): a step's own,
- * and each of its retries' runs', whose held rounds are its too.
+ * and each of its retries' runs', whose throttled rounds are its too.
  */
 const roundsOf = async (
   waits: readonly StepIdentity[],
@@ -538,8 +539,9 @@ const roundsOf = async (
       }
     }
   }
-  // A retry's run goes by its step's key; a held round's by the key of
-  // what it held, a retry's run's included, so retries come first.
+  // A retry's run goes by its step's key; a throttled round's by the key
+  // of the step it runs again, a retry's run's included, so retries come
+  // first.
   const retryKeys = new Map<number, string>();
   const ordered = rounds.toSorted(
     (a, b) => Number(b.kind === "retry") - Number(a.kind === "retry")
@@ -565,7 +567,7 @@ const roundsOf = async (
   return {
     roundedByKey,
     roundedByOrdinal,
-    heldRounds: new Set(
+    throttledRounds: new Set(
       rounds.flatMap(({ key, kind, round }) =>
         kind === "retry" ? [] : [`${key}:${round}`]
       )
@@ -577,8 +579,8 @@ const roundsOf = async (
 /**
  * One read of the run's history after `after`, with the steps run again it
  * is told against, both of one moment: the engine reads the page and the
- * steps asked for in one synchronous turn (`history`). A step held
- * between two separate reads would otherwise show its held end as a
+ * steps asked for in one synchronous turn (`history`). A step throttled
+ * between two separate reads would otherwise show its throttled end as a
  * completion. Core's wait steps come with every read; every `do` step
  * only for a run whose waits show a step was run again, read again then
  * with its page, so the two still stand together.

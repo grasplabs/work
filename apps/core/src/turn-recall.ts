@@ -36,7 +36,7 @@ import type { Reads } from "./brain-search.ts";
 import { questionText } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { models } from "./models.ts";
 
 // The recall before a chat's question (GRA-1732), from the Brain
 // (brain-next.ts), as the person whose chat it is. The question is
@@ -216,7 +216,6 @@ const analyse = async (
   try {
     const authority = chatAuthority(scope);
     const { output } = await models(env).call({
-      model: modelForRole(await modelSettings(env), "quick"),
       system: analysisInstructions,
       input,
       schema: analysisSchema,
@@ -618,7 +617,11 @@ export const recallForTurn = async (
   } finally {
     analysis.abort();
   }
-  const { status: ended, readFrom } = await turn.runs.close(runId, status);
+  const {
+    status: ended,
+    readFrom,
+    unchecked,
+  } = await turn.runs.close(runId, status);
   // Recorded as done, then revoked before it was handed over: so the log
   // holds what happened, not only the `ok`.
   if (status === "completed" && ended === "revoked") {
@@ -626,7 +629,11 @@ export const recallForTurn = async (
       env,
       scope,
       { method: turnRecallMethod, detail: { run: runId, ...readAs } },
-      { outcome: "failed", reason: "agent.run_revoked" }
+      {
+        outcome: "failed",
+        reason:
+          unchecked === true ? "agent.turn_unchecked" : "agent.run_revoked",
+      }
     );
   }
   const text = describeRun({ status: ended, result, error: failure }, readFrom);

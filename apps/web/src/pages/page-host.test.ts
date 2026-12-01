@@ -917,6 +917,9 @@ describe("a preview's frame as its draft changes", () => {
 // answering `apps.preview.update`, the first breaking as it is asked for
 // revision 2, as a socket that drops does.
 
+/** The token of the preview's modules, as core hands it. */
+const moduleToken = "1800000000000.modules";
+
 /** The draft's pages at `revision`, as core answers them. */
 const pagesAt = (revision: number): PreviewRefresh => ({
   revision,
@@ -924,6 +927,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
   modules: { [`desk-${revision}`]: 10 },
   css: "",
   kit: [],
+  kitOpened: 0,
 });
 
 /** The tab's connection to core as Ada, the first dropping on its first update. */
@@ -940,7 +944,7 @@ const droppingOnce = () => {
             broke();
             throw new Error("Peer closed WebSocket: 1006");
           }
-          return { app, refresh: pagesAt(revision) };
+          return { app, refresh: pagesAt(revision), moduleToken };
         },
       },
     },
@@ -978,11 +982,16 @@ describe("a preview on the tab's connection", () => {
               lease: "lease",
               revision: 1,
               refresh: pagesAt(1),
+              moduleToken,
             });
           },
           update: async (app: string, revision: number) => {
             asked.push(`${revision} on ${connection}`);
-            return await Promise.resolve({ app, refresh: pagesAt(revision) });
+            return await Promise.resolve({
+              app,
+              refresh: pagesAt(revision),
+              moduleToken,
+            });
           },
         },
       },
@@ -1051,6 +1060,7 @@ describe("a preview whose connection drops as the draft's last write comes", () 
       lease: "lease",
       revision: 1,
       refresh: pagesAt(1),
+      moduleToken,
     };
     const { source } = previewPage(
       { app: bundle.app },

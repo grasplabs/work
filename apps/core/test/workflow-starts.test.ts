@@ -233,7 +233,7 @@ const request = (version: unknown = 1, who: unknown = "Ada") => ({
 const appOwnedBy = async (owner: Person): Promise<string> => {
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO apps (id, name, description, owner_id, status, created_at) VALUES (?, 'App', '', ?, 'published', ?)"
+    "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
   )
     .bind(id, owner.userId, Date.now())
     .run();
@@ -255,7 +255,7 @@ const appVersion = async (
   version: number
 ): Promise<void> => {
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at) VALUES (?, ?, 'tree', 0, ?, '', ?)"
+    "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, ?, 'tree', 0, ?, ?)"
   )
     .bind(app, version, author.userId, Date.now())
     .run();

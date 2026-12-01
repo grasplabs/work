@@ -97,13 +97,13 @@ export const teams = sqliteTable("teams", {
    * members' team, so a team deleted in Settings never comes back under
    * its old id, with what was shared with it. Every row this code writes
    * sets it (true only for an id core made, false for a members' team's).
-   * The default, minted, is for rows written before this column (or by an
-   * older release after a rollback): they keep their ids and what hangs on
-   * them, and an id the list has made a team of before is still refused, in
-   * the statement that makes one (`retired_team_ids`). Such a release
-   * stored whatever team id the admin's request sent: its web only ever
-   * sent the list's own (`t-<name>`), never a members' team's, but a
-   * request made by hand could have (GRA-2055).
+   * The default, minted, is for rows written before this column: they
+   * keep their ids and what hangs on them, and an id the list has made a
+   * team of before is still refused, in the statement that makes one
+   * (`retired_team_ids`). Such a row holds whatever team id the admin's
+   * request sent: its web only ever sent the list's own (`t-<name>`),
+   * never a members' team's, but a request made by hand could have
+   * (GRA-2055).
    */
   minted: integer({ mode: "boolean" }).notNull().default(true),
   /**
@@ -167,12 +167,6 @@ export const links = sqliteTable("links", {
   sentAt: text("sent_at").notNull(),
   openedAt: text("opened_at"),
   remindedAt: text("reminded_at"),
-  /**
-   * No longer read or written: a link belongs to an account now
-   * (`account`), not to a device. Dropped in a later release, as a
-   * schema contracts only after the code that read it is gone.
-   */
-  keyMark: text("key_mark"),
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
@@ -464,12 +458,6 @@ export const documents = sqliteTable("documents", {
    * then contract.
    */
   answer: text(),
-  /**
-   * No longer written or read since GRA-1889 (a reading waited here to be
-   * checked against Knowledge's erasures while the file was Knowledge's).
-   * Dropped in a later release: expand, then contract.
-   */
-  checkMark: integer("check_mark"),
 });
 
 /**
@@ -573,12 +561,6 @@ export const countedWorks = sqliteTable("counted_works", {
 export const brainTeams = sqliteTable("brain_teams", {
   team: text().primaryKey(),
   dueAt: text("due_at"),
-  /**
-   * When the old brain's records first had any of the team (GRA-1748):
-   * written and read by nothing since the onboarding keeps what it learned
-   * itself. Dropped in a later release (expand, then contract).
-   */
-  sentAt: text("sent_at"),
 });
 
 /**
@@ -595,12 +577,6 @@ export const brainSent = sqliteTable(
     type: text().notNull(),
     team: text().notNull(),
     person: text().notNull(),
-    /**
-     * The old brain's workflow a drawing belonged to (GRA-1748): written
-     * and read by nothing since the onboarding keeps its drawings itself.
-     * Dropped in a later release (expand, then contract).
-     */
-    parent: text(),
   },
   (table) => [
     primaryKey({ columns: [table.record, table.person] }),

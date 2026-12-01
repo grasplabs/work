@@ -129,7 +129,11 @@ export type PageState =
    * newest change is on its way: it comes in place once built.
    */
   | { status: "behind" }
-  | { status: "updated" }
+  /**
+   * Another version to show, or the App's preview starting afresh: `full`
+   * once its frame took what one frame takes (preview-updates.ts).
+   */
+  | { status: "updated"; full?: true }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -1604,8 +1608,7 @@ export const previewPage = (
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
-        const opened = bundle.refresh;
-        if (opened === undefined || revisions === undefined) {
+        if (bundle.refresh === undefined || revisions === undefined) {
           const target = previewTarget(link, bundle, location);
           cleanups.push(target.close);
           return { target };
@@ -1613,7 +1616,7 @@ export const previewPage = (
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
           bundle.app,
-          opened,
+          bundle.refresh,
           {
             // What the frame shows: the App's version, if one. Asked
             // again on the connection made after one that dropped:
@@ -1634,14 +1637,19 @@ export const previewPage = (
                 onState(healthOf());
               }
             },
-            reset: () => {
-              onState({ status: "updated" });
+            reset: (why) => {
+              onState(
+                why === "full"
+                  ? { status: "updated", full: true }
+                  : { status: "updated" }
+              );
             },
             moved: (next) => {
               moves.to?.(next);
             },
           },
           {
+            token: bundle.moduleToken,
             fallback: bundle.fallback === true,
             behind: bundle.behind === true,
           }
@@ -1673,7 +1681,7 @@ export const previewPage = (
         revisions.listener = (next) => {
           updates.revise(next);
         };
-        updates.revise(revisions.latest ?? opened.revision);
+        updates.revise(revisions.latest ?? bundle.refresh.revision);
         cleanups.push(() => {
           revisions.listener = undefined;
           updates.close();
@@ -1705,7 +1713,7 @@ const reportStart = async (
       ...(refresh === undefined
         ? {}
         : {
-            modules: Object.keys(refresh.modules).length + refresh.kit.length,
+            modules: Object.keys(refresh.modules).length + refresh.kitOpened,
           }),
       ...(cold === true ? { cold } : {}),
     });

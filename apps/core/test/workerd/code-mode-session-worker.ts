@@ -6,7 +6,6 @@ import {
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 
 import { requestText } from "../../src/app-requests.ts";
 import { codeRuntime, describeRun, runCode } from "../../src/code-mode.ts";
@@ -77,9 +76,17 @@ const noStore = new Proxy(
   }
 );
 
-/** An API the code is given, as core gives its APIs: a loopback stub. */
-export class Caps extends WorkerEntrypoint<StandInEnv, { runId: string }> {
-  // oxlint-disable-next-line class-methods-use-this -- an RPC method, called on the entrypoint
+/** An API the code is given, served here as core serves its APIs (`RunApi`). */
+class Caps {
+  readonly #env: StandInEnv;
+  readonly #runId: string;
+
+  constructor(env: StandInEnv, runId: string) {
+    this.#env = env;
+    this.#runId = runId;
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
   async double(value: number): Promise<number> {
     calls += 1;
     await scheduler.wait(1);
@@ -87,7 +94,7 @@ export class Caps extends WorkerEntrypoint<StandInEnv, { runId: string }> {
   }
 
   /** As `AppsApi.call` takes an App call: its request, a stream of JSON. */
-  // oxlint-disable-next-line class-methods-use-this -- an RPC method, called on the entrypoint
+  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
   async call(_app: unknown, request: unknown): Promise<unknown> {
     const parsed: unknown = JSON.parse(await requestText(request));
     return parsed;
@@ -98,9 +105,9 @@ export class Caps extends WorkerEntrypoint<StandInEnv, { runId: string }> {
    * a child of the calling run's session.
    */
   async callsFunction(): Promise<unknown> {
-    const parentSession = runSessionOf(this.ctx.props.runId);
+    const parentSession = runSessionOf(this.#runId);
     const result = await hostFunctionCall(
-      { manifest, run: releaseRunner(this.env, release, "app-jobs") },
+      { manifest, run: releaseRunner(this.#env, release, "app-jobs") },
       {
         principal: "person-stand-in",
         actor: { type: "person", userId: "person-stand-in" },
@@ -177,25 +184,6 @@ const cases: Record<
   },
 };
 
-/** Whether `value` is a stub a loaded Worker can be given in its env. */
-const isFetcher = (value: unknown): value is Fetcher =>
-  (typeof value === "object" || typeof value === "function") &&
-  value !== null &&
-  "fetch" in value;
-
-/** A loopback stub of {@link Caps}, as core makes its APIs' stubs. */
-const api = (runId: string): Fetcher => {
-  const make: unknown = Reflect.get(exports, "Caps");
-  const stub: unknown =
-    typeof make === "function"
-      ? Reflect.apply(make, exports, [{ props: { runId } }])
-      : undefined;
-  if (!isFetcher(stub)) {
-    throw new TypeError("This Worker exports no Caps");
-  }
-  return stub;
-};
-
 export default {
   async fetch(request, env) {
     const { pathname, searchParams } = new URL(request.url);
@@ -219,7 +207,7 @@ export default {
     const run = await runCode(
       env.LOADER,
       chosen.code,
-      { apps: api(runId) },
+      { apps: new Caps(env, runId) },
       {
         sessionKey: runId,
         sandbox: () =>

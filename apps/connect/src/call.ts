@@ -27,9 +27,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
-import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requirePointedResource } from "./app-pointers.ts";
@@ -42,7 +40,6 @@ import {
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
-import { connections } from "./db/schema.ts";
 import {
   httpConfigOf,
   httpServer,
@@ -55,7 +52,6 @@ import {
   hashCall,
   idempotencyStore,
   keptOf,
-  originOf,
   recoveryWaitMs,
   replay,
   scopeOf,
@@ -261,11 +257,6 @@ export interface CallProgress extends Repeat {
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
   recovery?: RecoveryMode;
-  /**
-   * Set once its connection is found: a native connector's, whose call of
-   * unknown outcome a run waits on for its person to resolve.
-   */
-  native?: boolean;
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
   /**
@@ -457,22 +448,12 @@ const visitsOf = (
  * (`interactive`) waits for them to confirm it on a view of the exact
  * input (R7), a read that visits a web address too (`visitsOf`). A
  * workflow run's side effects come from reviewed code or pass a decision,
- * and run. The held action a person just confirmed (`held`) runs. Every
- * side effect of a turn nobody was there for (`unattended`) is held,
- * whoever makes it.
- *
- * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
- * core a release behind still signs a call of a context in the retired
- * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
- * deploy: held, as that release expects, so nothing it holds back goes
- * out unconfirmed meanwhile. This release's core never signs it.
+ * and run. The held action a person just confirmed (`held`) runs.
  */
 const mustHold = (
-  { restricted, unattended, authority }: CapabilityClaims,
+  { authority }: CapabilityClaims,
   held: HeldAction | undefined
-): boolean =>
-  held === undefined &&
-  (restricted === true || unattended || authority.mode === "interactive");
+): boolean => held === undefined && authority.mode === "interactive";
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -679,62 +660,18 @@ const requireRecoverable = (
 };
 
 /**
- * Whether the call of unknown outcome `row` records would be recovered by
- * the same call made again now, as `requireRecoverable` lets one through:
- * its native action recovers, the build that claimed it serves it, nobody
- * must confirm it, and its last claim is past the claim timeout. A run's
- * step that got its unknown outcome waits for its person's resolution
- * only while it isn't (outcomes.ts `unresolvedUnder`).
- */
-export const recoverableNow = async (env: Env, row: Row): Promise<boolean> => {
-  const origin = originOf(row);
-  const connection = await drizzle(env.DB)
-    .select()
-    .from(connections)
-    .where(eq(connections.id, row.connectionId))
-    .get();
-  if (connection?.serverKind !== "native" || origin === null) {
-    return false;
-  }
-  let native: ReturnType<typeof nativeAction>;
-  try {
-    native = nativeAction(connection, row.action);
-  } catch {
-    // Not served by this release: nothing recovers it.
-    return false;
-  }
-  try {
-    requireRecoverable(row, {
-      recovery: native.declared.recovery,
-      release: await nativeRelease(native.connector),
-      mustConfirm: origin.restricted || origin.mode === "interactive",
-    });
-  } catch {
-    return false;
-  }
-  return true;
-};
-
-/**
  * Refuses a tool that isn't a read for work that may only read
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
  * because it would visit a web address (`visitsOf`) is still a read, and
- * waits for its person. Refuses a side effect of a turn nobody was there for
- * (`unattended`) that carries no end for what is held.
+ * waits for its person.
  */
 const requireAllowedEffect = (
-  { readOnly, unattended, heldUntil }: CapabilityClaims,
-  tool: McpTool,
-  sideEffect: boolean
+  { readOnly }: CapabilityClaims,
+  tool: McpTool
 ): void => {
   if (readOnly && !tool.readOnly) {
     throw connectErrors.create("connect.read_only");
-  }
-  // What nobody was there to ask for ends with the company's day: one
-  // signed without an end is refused, never held for good.
-  if (sideEffect && unattended && heldUntil === undefined) {
-    throw connectErrors.create("connect.invalid");
   }
 };
 
@@ -1126,9 +1063,8 @@ export const requireHeldFiles = async (
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
  * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`), or of a turn nobody was there for, is
- * held for the person instead (`pending`), unless it is the held action
- * `held` they just confirmed.
+ * web address too, `visitsOf`) is held for the person instead
+ * (`pending`), unless it is the held action `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */
@@ -1141,7 +1077,6 @@ export const carryOut = async (
 ): Promise<CallDone> => {
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
-  progress.native = connection.serverKind === "native";
   progress.provider = connection.provider;
   const { input } = call;
   // MCP tools take an object of arguments.
@@ -1176,7 +1111,7 @@ export const carryOut = async (
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
-  requireAllowedEffect(claims, tool, sideEffect);
+  requireAllowedEffect(claims, tool);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);
   requirePointedResource(claims, connection, call.action, input);
@@ -1189,22 +1124,16 @@ export const carryOut = async (
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
     // which would be held anew instead.
-    const mustConfirm = mustHold(claims, held);
-    if (mustConfirm && store !== undefined) {
-      // Refused for that: kept on the row, so a run waiting on it isn't
-      // told it may be recovered now (`recoverableNow`), and run again,
-      // only to be refused again.
-      await store.requireConfirmation();
-    }
     requireRecoverable(recovering, {
       recovery: sideEffect ? recovery : "none",
       release,
-      mustConfirm,
+      mustConfirm: mustHold(claims, held),
     });
   }
   if (sideEffect && mustHold(claims, held)) {
-    // A workflow run's key is its step's and never made by connect:
-    // without one its side effect is refused, not held.
+    // A call no person is there for (`unattended`) brings its own key,
+    // never one connect makes: without one its side effect is refused,
+    // not held.
     if (idempotencyKey === null && authority.mode !== "interactive") {
       throw connectErrors.create("connect.idempotency_key_required");
     }

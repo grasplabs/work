@@ -7111,7 +7111,6 @@ export class Onboarding extends DurableObject<Env> {
     mapped: string[];
     links: Omit<
       typeof links.$inferSelect,
-      | "keyMark"
       | "version"
       | "ledTeam"
       | "takenAt"

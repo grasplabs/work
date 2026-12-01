@@ -28,7 +28,7 @@ import {
 } from "./ids.ts";
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
-import type { CodeSubject, WorkContext } from "./permissions.ts";
+import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -125,9 +125,7 @@ export interface ConnectResult {
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
    * finds the same held action while it waits, and is held as a new one
-   * once that is decided. A workflow run's call is never
-   * answered so: it fails with `connect.held`, and core waits for the
-   * person's decision before running the step again.
+   * once that is decided.
    */
   pending?: PendingReference;
 }
@@ -1910,8 +1908,8 @@ export const heldInSchema = z.enum(["grasp", "chat_app"]);
 export type HeldIn = z.infer<typeof heldInSchema>;
 
 /**
- * Why a held action's or an unknown outcome's input isn't shown
- * (`PendingAction.withheld`): `revoked` once the run that made the call
+ * Why an unknown outcome's input isn't shown (`UnknownOutcome.withheld`):
+ * `revoked` once the run that made the call
  * may no longer read what it read; `unchecked` while that can't be checked
  * (Grasp can't reach what it needs right now), until a later read shows
  * it.
@@ -1950,8 +1948,8 @@ export interface PendingAction {
   appVersion: number | null;
   /** Asked for with the person there, or by a workflow run. */
   mode: "interactive" | "workflow";
-  /** The chat, App or run it came from. */
-  context: WorkContext;
+  /** The chat or App it came from (`heldContextSchema`). */
+  context: HeldContext;
   /**
    * Only as core lists it, what to warn the person of before they confirm
    * it: `privateRead`, it comes from a chat that read what only its person
@@ -1990,22 +1988,14 @@ export interface PendingAction {
   idempotencyKey: string;
   /**
    * The exact input it runs with once confirmed, as JSON text: there for
-   * the person to see, whatever `description` shows; empty while
-   * `withheld`.
+   * the person to see, whatever `description` shows.
    */
   input: string;
   /**
    * SHA-256 of its resource and input: confirming names it, so only what
-   * the person was shown runs. Empty while `withheld`.
+   * the person was shown runs.
    */
   inputHash: string;
-  /**
-   * Present when its input isn't shown (no `description`, `input`,
-   * `inputHash` or `attachments` with it), its run having read what it may
-   * no longer read, or that not checked: it can't be confirmed, only
-   * declined, which sends nothing.
-   */
-  withheld?: InputWithheld;
   /**
    * The files it attaches, each by name, type, size and digest (GRA-887):
    * only a native action that takes files has any. Confirming it needs
@@ -2021,11 +2011,6 @@ export interface PendingAction {
    * until it is decided.
    */
   endsAt?: string;
-  /**
-   * Asked for by a turn nobody was there for (an agent woken by a
-   * schedule or an event): what shows it says so. Absent otherwise.
-   */
-  unattended?: true;
   /**
    * The App's approved resource binding it came through, as it served then
    * (`HeldBinding`); null for any other call; `unreadable` when what connect
@@ -2164,18 +2149,6 @@ export const refuseConfirmationSchema = z.strictObject({
     .max(64),
 });
 export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
-
-/** The held side effects of one workflow run's step, by the step's key. */
-export const pendingKeySchema = z.strictObject({
-  onBehalfOf: identifierSchema,
-  idempotencyKey: identifierSchema,
-  /**
-   * Count a call of unknown outcome connect could recover now as waiting
-   * too: past a hold's deadline, nothing is recovered on its own.
-   */
-  orRecoverable: z.literal(true).optional(),
-});
-export type PendingKey = z.input<typeof pendingKeySchema>;
 
 /**
  * The held actions waiting for a signed-in person, over `/rpc`: only
@@ -2822,14 +2795,9 @@ export interface ConnectApi
    */
   heldOutcome: (request: HeldOutcomeRequest) => Promise<HeldOutcome>;
   /**
-   * Drops a workflow run's held action whose run has ended, found when its
-   * person came to confirm it.
-   */
-  dropForEndedRun: (request: HeldRequest) => Promise<void>;
-  /**
-   * Drops every held action of the workflow runs `runs`, which have ended
-   * for their retention (core's src/workflows/retention.ts): nothing may
-   * keep their inputs past it. Dropping again drops nothing.
+   * Drops the inputs connect keeps of the calls of unknown outcome of the
+   * workflow runs `runs`, which have ended for their retention (core's
+   * src/workflows/retention.ts). Dropping again drops nothing.
    */
   dropForEndedRuns: (request: EndedRuns) => Promise<void>;
   /**
@@ -2857,13 +2825,6 @@ export interface ConnectApi
    * chat being deleted): how many it declined.
    */
   declineChatActions: (request: DeclineChatActions) => Promise<number>;
-  /**
-   * Whether any side effect with idempotency key `idempotencyKey`, acting
-   * for `onBehalfOf`, still waits for that person: held for them, or of
-   * unknown outcome, unresolved and not recoverable now. A workflow run
-   * waits before running a step whose side effect was held again.
-   */
-  anyPending: (request: PendingKey) => Promise<boolean>;
   /**
    * The calls of unknown outcome that acted for `person`, newest first (at
    * most 200 a page, the next `before` the last one's cursor), those
@@ -3218,8 +3179,6 @@ export const connectErrors = defineErrorFamily({
     "A call with this idempotency key is still running. Try again shortly.",
   "connect.outcome_unknown":
     "A call with this idempotency key was interrupted after it was sent, so it may or may not have taken effect. It won't be sent again blindly: where its connector can find what it did, or can't do it twice, trying again later (after `retryAfterSeconds`, when given) recovers it; otherwise check the outside system to see whether it did.",
-  "connect.outcome_unknown_unresolved":
-    "A call of this step was interrupted after it was sent, so it may or may not have taken effect, and the person it acted for didn't say what became of it in time: the step stopped waiting. It's still theirs to resolve.",
   "connect.resolved_done":
     "A call with this idempotency key was interrupted after it was sent, and the person it acted for said it took effect: it won't be sent again, and what it returned isn't known.",
   "connect.resolved_not_done":
@@ -3237,10 +3196,6 @@ export const connectErrors = defineErrorFamily({
     "This isn't the action you were shown, so nothing was done. Look at it again.",
   "connect.files_changed":
     "The files this action attaches aren't the ones you were shown (a file was deleted, or isn't the same), so nothing was done.",
-  "connect.held":
-    "This action waits for the person it acts for to confirm it. Try again once they have.",
-  "connect.run_ended":
-    "The workflow run this action was held for has ended, so it was dropped and won't run.",
   "connect.declined":
     "The person this action acts for declined it, or it was dropped when its connection or person went, so it won't run.",
   "connect.connection_changed":

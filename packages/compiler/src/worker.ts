@@ -15,7 +15,9 @@
  * the CSS for the classes in the App's sources and in the kit modules it
  * loads.
  */
+import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { parse as parseImports } from "es-module-lexer/js";
 import { compile } from "tailwindcss";
 
 import kit from "#kit";
@@ -50,6 +52,7 @@ import {
   importError,
   codeImportError,
   typeFileError,
+  PackageImportError,
   rewriteAppCodeImports,
   rewriteCodeImports,
   generatedWorkflowCode,
@@ -62,15 +65,23 @@ import {
 } from "./imports.ts";
 import type { CodeKind, ImportSite, ModuleImports } from "./imports.ts";
 import {
+  entryDigests,
+  lookupsOf,
   moduleKeys,
   moduleRecordOf,
   noIncrements,
   pageSources,
+  recordText,
+  resolutionsOf,
+  resolvedAlike,
 } from "./increments.ts";
 import type {
   BuildMetrics,
+  FreshRecords,
   Handed,
   IncrementalBuild,
+  Lookup,
+  Lookups,
   ModuleRecord,
 } from "./increments.ts";
 import { apiCallsOf, exportedFunctionsOf, indexReadsOf } from "./index-uses.ts";
@@ -83,6 +94,7 @@ import {
   generatedWorkflowErrors,
   isDesignLinted,
   isTypeOnlyFile,
+  pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
 import {
@@ -111,7 +123,7 @@ import type { Location } from "./refusals.ts";
 import { routeTree } from "./route-tree.ts";
 import type { RouteTree, SurfaceManifest } from "./route-tree.ts";
 import { callbackParameters, readsStandIns } from "./stand-ins.ts";
-import { directivesIn, referenceError } from "./steering.ts";
+import { directivesIn, referencedPath, referenceError } from "./steering.ts";
 import type { DirectiveSite } from "./steering.ts";
 import { parsed } from "./syntax.ts";
 import { appCodeTarget, pageTarget, typeCheckRequest } from "./type-check.ts";
@@ -241,6 +253,57 @@ const referenceErrors = (
       : [problem("imports", message, directiveAt(path, site))];
   });
 
+/** The names among `set`, once each, in order. */
+const namesIn = (set: ReadonlySet<string | undefined>): string[] =>
+  [...set].filter((name) => name !== undefined).toSorted();
+
+/**
+ * The names the compile of `path` looks up in its build (increments.ts
+ * `resolutionsOf`): each module its source names (`imports`, type-only
+ * ones too), each one the code its transform made imports (`code`, which
+ * also names the JSX runtime a `@jsxImportSource` comment picks), and the
+ * file each `/// <reference path>` among `directives` names. Once each, in
+ * order, so the same names are the same list.
+ */
+const lookedUp = (
+  path: string,
+  code: string,
+  imports: readonly ImportSite[],
+  directives: readonly DirectiveSite[]
+): Lookup[] => {
+  const [compiled] = parseImports(code);
+  const specifiers = new Set([
+    ...imports.map(({ specifier }) => specifier),
+    ...compiled.map(({ specifier }) => specifier ?? undefined),
+  ]);
+  const references = new Set(
+    directives.map(({ directive }) => referencedPath(directive, path))
+  );
+  return [
+    ...namesIn(specifiers).map((name) => ["import", name] as const),
+    ...namesIn(references).map((name) => ["reference", name] as const),
+  ];
+};
+
+/**
+ * An import of a package `file` makes that its module refused
+ * (`PackageImportError`), where the source first imports a value of it.
+ */
+const packageImportProblem = (
+  file: string,
+  { message, specifier }: PackageImportError,
+  imports: readonly ImportSite[]
+): Diagnostic => {
+  const line = imports.find(
+    (site) => site.specifier === specifier && site.typeOnly !== true
+  )?.line;
+  return problem(
+    "imports",
+    message,
+    line === undefined ? { file } : { file, line }
+  );
+};
+
 /**
  * Compiles one App file, with what it imports, or says why it can't be:
  * with `refresh`, for a preview, instrumented for React Fast Refresh. A
@@ -268,6 +331,7 @@ const compileFile = (
       imported: ModuleImports;
       calls: string[];
       classes: ClassSite[];
+      looked: Lookup[];
     }
   | { errors: Diagnostic[]; calls: string[] } => {
   const transformed = compileReact(path, source, { refresh });
@@ -311,11 +375,19 @@ const compileFile = (
     kit: new Set(),
     icons: new Set(),
   };
+  const looked = lookedUp(path, transformed.code, imports, directives);
   try {
-    const code = rewriteImports(transformed.code, path, files, kit, imported);
+    const code = rewriteImports(
+      transformed.code,
+      path,
+      files,
+      kit,
+      imported,
+      bundled
+    );
     const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
     if (!refresh) {
-      return { code, imported, calls, classes };
+      return { code, imported, calls, classes, looked };
     }
     imported.kit.add(kitModuleName(previewRefresh));
     return {
@@ -323,8 +395,12 @@ const compileFile = (
       imported,
       calls,
       classes,
+      looked,
     };
   } catch (error) {
+    if (error instanceof PackageImportError) {
+      return { errors: [packageImportProblem(path, error, imports)], calls };
+    }
     // An import only the compiled code makes, refused: its JSX runtime.
     untyped.add(path);
     return {
@@ -370,28 +446,21 @@ const declarationImportErrors = (
 
 /**
  * The transform of the page source `path`, as a build keeps it, or why
- * it can't be (`compileFile`), in a build whose modules are `known` and
- * whose types may name `typeFiles`.
+ * it can't be (`compileFile`), in a build that answers what it looks up
+ * as `lookups` do.
  */
 const transformSource = (
   path: string,
   source: string,
-  {
-    known,
-    typeFiles,
-    bundled,
-  }: {
-    known: ReadonlySet<string>;
-    typeFiles: ReadonlySet<string>;
-    bundled?: BundledPackages;
-  },
+  lookups: Lookups,
   flags: { unparsed: Set<string>; untyped: Set<string> },
   preview: boolean
 ): { record: ModuleRecord } | { errors: Diagnostic[]; calls: string[] } => {
+  const { known, typeFiles, bundled } = lookups;
   const result = compileFile(
     path,
     source,
-    { files: known, typeFiles, bundled },
+    { files: known, typeFiles, ...(bundled === undefined ? {} : { bundled }) },
     flags,
     preview
   );
@@ -405,13 +474,17 @@ const transformSource = (
       app: [...result.imported.app],
       kit: [...result.imported.kit],
       icons: [...result.imported.icons],
-      // The references' and the route tree's classes are the host's.
+      // The references', the release's functions' and the route tree's
+      // classes are the host's.
       candidates:
-        path === pageReferences.path || path === routeTreePath
+        path === pageReferences.path ||
+        path === pageFunctions.path ||
+        path === routeTreePath
           ? []
           : extractCandidates(source),
       calls: result.calls,
       classes: result.classes,
+      resolved: resolutionsOf(path, result.looked, lookups),
     },
   };
 };
@@ -477,19 +550,26 @@ const pageClosure = (
 };
 
 /**
- * What the classes `records` write break, by the design system's checks
- * (classes.ts), every file looked through in one build.
+ * Adds to `errors` what the classes `records` write break, by the design
+ * system's checks (classes.ts), every file looked through in one build:
+ * each on its own, never spread into one call, as an App can hold more
+ * findings than a call takes arguments.
  */
-const classErrors = async (
-  records: readonly ModuleRecord[]
-): Promise<Diagnostic[]> => {
+const addClassErrors = async (
+  records: readonly ModuleRecord[],
+  errors: Diagnostic[]
+): Promise<void> => {
   const looked = new Set<string>();
-  const found: Diagnostic[] = [];
   for (const record of records) {
     // oxlint-disable-next-line no-await-in-loop -- the design system loads once, then each is quick
-    found.push(...(await classProblems(record.path, record.classes, looked)));
+    for (const found of await classProblems(
+      record.path,
+      record.classes,
+      looked
+    )) {
+      errors.push(found);
+    }
   }
-  return found;
 };
 
 /**
@@ -540,10 +620,60 @@ const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
   Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
- * The type check of the App's pages against the kit's types, which core
- * runs in the checker's isolate (checked-build.ts): `buildPages`' last
- * gate, beside its compile and import checks.
+ * A record as core handed it: its JSON text, parsed here as it is used,
+ * so the records of an App never sit parsed all at once; anything that
+ * doesn't parse is no record.
  */
+const recordOf = (handed: unknown): unknown => {
+  if (typeof handed !== "string") {
+    return handed;
+  }
+  try {
+    const record: unknown = JSON.parse(handed);
+    return record;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The record of `path`'s transform `reuse` hands under `key`, if this
+ * build may reuse it: one of a page in a build that compiles it as
+ * written (`kept`), one handed over under another key, shaped otherwise,
+ * or made in a build that answered a name it looked up otherwise (its
+ * imports resolve otherwise now), is not.
+ */
+const reusable = (
+  reuse: Handed,
+  key: string,
+  path: string,
+  lookups: Lookups,
+  /** Whether this build reuses and keeps `path`'s transform at all. */
+  kept: (path: string) => boolean
+): ModuleRecord | undefined => {
+  const record = kept(path)
+    ? moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path)
+    : undefined;
+  return record !== undefined && resolvedAlike(record, lookups)
+    ? record
+    : undefined;
+};
+
+/**
+ * Hands `record`, made now under `key`, back for core to keep, when this
+ * build keeps its file's transform at all (`kept`).
+ */
+const keepFresh = (
+  fresh: FreshRecords,
+  key: string,
+  record: ModuleRecord,
+  kept: (path: string) => boolean
+): void => {
+  if (kept(record.path)) {
+    fresh.modules[key] = { path: record.path, text: recordText(record) };
+  }
+};
+
 /**
  * Adds each approved package's module (`packages`) to a pages build's
  * `modules` and `imports`, pointed at the kit's React: what a page
@@ -628,6 +758,11 @@ const withFunctions = (
         source: `${tree.source}\nexport { functions } from "../${pageFunctions.path}";\n`,
       };
 
+/**
+ * The type check of the App's pages against the kit's types, which core
+ * runs in the checker's isolate (checked-build.ts): `buildPages`' last
+ * gate, beside its compile and import checks.
+ */
 const pagesCheck = (
   app: Record<string, string>,
   {
@@ -641,7 +776,11 @@ const pagesCheck = (
   }
 ): TypeCheckPlan => ({
   request: typeCheckRequest(
-    app,
+    // The release's functions as what their module exports: the route
+    // tree hands them on, and their descriptors are data no type reads.
+    Object.hasOwn(app, pageFunctions.path)
+      ? { ...app, [pageFunctions.path]: pageFunctionsDeclaration }
+      : app,
     pagesTarget,
     Object.keys(app).filter((path) => isTypeOnlyFile(path))
   ),
@@ -663,17 +802,19 @@ const pagesCheck = (
  * instrumented for React Fast Refresh, and what a page loads of the kit
  * is the preview kit's. Every gate is the same.
  *
- * Without `checks`, for a preview's frame only (`preview-frame`), the
- * type check and the class checks don't run: they hold up nothing the
- * frame needs, and the agent hears them from its own check of the draft
- * (`preview-pages`, which has them). Neither is a boundary: what a
- * file may import is held at its compile, which runs either way, and the
- * frame's sandbox and policy hold whatever the code does.
+ * With `frame`, what a frame alone runs (`preview-frame`): no class checks
+ * and no type check. A checkpoint or a version opened read-only is shown
+ * as it was written, whatever today's checks say of it, and what stands in
+ * for a refused draft is the App's version, which passed its checks once;
+ * neither is a verdict, so neither waits for one. Neither is a boundary:
+ * what a file may import is held at its compile, which runs either way,
+ * and the frame's sandbox and policy hold whatever the code does.
  *
  * With `reuse`, what earlier builds kept (increments.ts): a module's
- * transform, only where its key says it stands for what this build would
- * make. What it makes now it hands back (`fresh`) for core to keep, with
- * how much it reused (`metrics`).
+ * transform, as core keeps it (its JSON text, parsed only as it is used),
+ * only where its key says it stands for what this build would make. What
+ * it makes now it hands back (`fresh`) for core to keep, with how much it
+ * reused (`metrics`).
  *
  * Its type check is core's to run, in the checker's isolate: the build
  * says what it checks (`Unchecked`), and core puts the two together
@@ -683,11 +824,11 @@ export const buildPagesIncrementally = async (
   files: Record<string, string>,
   {
     preview = false,
-    checks = true,
+    frame = false,
     reuse = noIncrements(),
-  }: { preview?: boolean; checks?: boolean; reuse?: Handed } = {}
+  }: { preview?: boolean; frame?: boolean; reuse?: Handed } = {}
 ): Promise<IncrementalBuild<Unchecked<PageBuild>>> => {
-  const fresh = noIncrements();
+  const fresh: FreshRecords = { modules: {} };
   const metrics: BuildMetrics = { compiled: 0, reused: 0 };
   const done = (
     built: PageBuild,
@@ -713,11 +854,19 @@ export const buildPagesIncrementally = async (
   }
   // The pages as the generator left them (`RouteTree.routes`): what the
   // tree routes is what compiles. Each is kept under the key of the file
-  // as written (`moduleKeys`): the generator's correction is a function of
-  // the file's path and source, so the file pins down what compiles, as
-  // core works the keys out (`pageIncrementKeys`).
+  // as written (`moduleKeys`): once the generator builds the tree, what it
+  // makes of a page (its route id, `createLazyFileRoute` for a lazy one,
+  // the router's import it adds) is a function of the page's path and
+  // source alone, so the file pins down what compiles, as core works the
+  // keys out (`pageIncrementKeys`). When it refuses the tree, over any
+  // page, it rewrites none (`routes` is empty), and each page compiles as
+  // written: so in such a build no page is reused or kept (`asWritten`),
+  // and what a page compiles to never depends on another file.
   const tree = withFunctions(await routeTree(app), app);
   const routed = { ...app, ...tree.routes };
+  const asWritten = (path: string): boolean =>
+    tree.source === undefined && path.startsWith(pagesFolder);
+  const kept = (path: string): boolean => !asWritten(path);
   // Only pages, components and the references they import are
   // compiled, whatever else is passed: what isn't is refused above, and
   // kept out should that ever miss it. Declarations are only types.
@@ -731,7 +880,6 @@ export const buildPagesIncrementally = async (
   const typeFiles = new Set(typed);
   const modules: Record<string, string> = {};
   const imports = new Map<string, ModuleImports>();
-  const candidates: string[] = [];
   const calls: Record<string, string[]> = {};
   const records: ModuleRecord[] = [];
   const errors: Diagnostic[] = [];
@@ -739,10 +887,9 @@ export const buildPagesIncrementally = async (
   const unparsed = new Set<string>();
   // The files whose JSX runtime was refused, whose types are its guesses.
   const untyped = new Set<string>();
-  const keyed = await moduleKeys(
-    { sources, known: paths, typeFiles: typed },
-    preview
-  );
+  const entries = await entryDigests(approved);
+  const lookups = lookupsOf(known, typeFiles, approved, entries);
+  const keyed = await moduleKeys(sources, preview);
   const take = (record: ModuleRecord): void => {
     const name = appModuleName(record.path);
     modules[name] = record.code;
@@ -751,7 +898,6 @@ export const buildPagesIncrementally = async (
       kit: new Set(record.kit),
       icons: new Set(record.icons),
     });
-    candidates.push(...record.candidates);
     if (record.calls.length > 0) {
       calls[record.path] = record.calls;
     }
@@ -759,23 +905,23 @@ export const buildPagesIncrementally = async (
   };
   for (const [path, source, key] of keyed) {
     // A transform is reused only under the key this build works out for
-    // it: one handed over under another, or shaped otherwise, is not.
-    const kept = moduleRecordOf(ownRecord(reuse.modules, key), path);
-    if (kept !== undefined) {
-      take(kept);
+    // it (`reusable`), and a page's only from the generator's rewrite.
+    const reused = reusable(reuse, key, path, lookups, kept);
+    if (reused !== undefined) {
+      take(reused);
       metrics.reused += 1;
       continue;
     }
     const result = transformSource(
       path,
       routed[path] ?? source,
-      { known, typeFiles, bundled: approved },
+      lookups,
       { unparsed, untyped },
       preview
     );
     if ("record" in result) {
       take(result.record);
-      fresh.modules[key] = result.record;
+      keepFresh(fresh, key, result.record, kept);
       metrics.compiled += 1;
     } else {
       errors.push(...result.errors);
@@ -793,7 +939,12 @@ export const buildPagesIncrementally = async (
     const compiledTree = transformSource(
       routeTreePath,
       tree.source,
-      { known: new Set([...known, routeTreePath]), typeFiles },
+      lookupsOf(
+        new Set([...known, routeTreePath]),
+        typeFiles,
+        approved,
+        entries
+      ),
       { unparsed, untyped },
       preview
     );
@@ -804,9 +955,9 @@ export const buildPagesIncrementally = async (
     }
   }
   // The design system's checks of every class the pages write, beside
-  // the type check, which a preview's frame skips too (`checks`).
-  if (checks) {
-    errors.push(...(await classErrors(records)));
+  // the type check, which a frame alone skips too (`frame`).
+  if (!frame) {
+    await addClassErrors(records, errors);
   }
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's
@@ -820,10 +971,11 @@ export const buildPagesIncrementally = async (
   }
   // The type check runs whatever the compile found, so one build names
   // everything there is to fix; only what says a compile error again is
-  // left out (`together`). A preview's frame skips it (`checks`): its
-  // compile errors still fail it.
-  const typeCheck = checks
-    ? pagesCheck(
+  // left out (`together`). A frame alone has none (`frame`): its compile
+  // errors still fail it.
+  const typeCheck = frame
+    ? undefined
+    : pagesCheck(
         {
           ...(tree.source === undefined
             ? routed
@@ -831,8 +983,7 @@ export const buildPagesIncrementally = async (
           ...packageDeclarations(packageEntriesOf(bundled)),
         },
         { found: errors, unparsed, untyped }
-      )
-    : undefined;
+      );
   errors.push(...addPackageModules(packages, modules, imports));
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
@@ -842,7 +993,12 @@ export const buildPagesIncrementally = async (
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
-  const css = await buildCss(candidates, kitModules);
+  // Each record's own, never spread into one call: a file within the
+  // App's limits can hold more candidates than a call takes arguments.
+  const css = await buildCss(
+    records.flatMap((record) => record.candidates),
+    kitModules
+  );
   return done(
     {
       ok: true,
@@ -863,10 +1019,10 @@ export const buildPages = async (
   files: Record<string, string>,
   {
     preview = false,
-    checks = true,
-  }: { preview?: boolean; checks?: boolean } = {}
+    frame = false,
+  }: { preview?: boolean; frame?: boolean } = {}
 ): Promise<Unchecked<PageBuild>> => {
-  const { built } = await buildPagesIncrementally(files, { preview, checks });
+  const { built } = await buildPagesIncrementally(files, { preview, frame });
   return built;
 };
 
@@ -980,6 +1136,13 @@ export type AppCodeBuild =
   | {
       ok: true;
       modules: Record<string, string>;
+      /**
+       * Each of its own modules' source map, as a `data:` URL, by flat
+       * name: kept beside the modules, never in them, so the isolates that
+       * load the modules don't hold them. Read only to place an error in
+       * the App's files (core's app-inspection.ts).
+       */
+      maps: Record<string, string>;
       /** The indexes its functions read (index-uses.ts). */
       indexReads?: IndexRead[];
       /**
@@ -1028,7 +1191,7 @@ const compileAppCodeFile = (
   functions: string[] = [],
   /** The App's approved packages, for why one of them didn't build for its server. */
   bundled?: BundledPackages
-): { code: string } | { errors: Diagnostic[] } => {
+): { code: string; map?: string } | { errors: Diagnostic[] } => {
   // With its source map, so a stack trace of the module is read back to
   // the line of the file to fix (core's app-inspection.ts).
   const transformed = stripTypes(path, source, { sourceMap: true });
@@ -1087,13 +1250,14 @@ const compileAppCodeFile = (
   }
   try {
     // Pointing imports elsewhere changes no line, so the map holds.
-    const code = rewriteAppCodeImports(compiled, path, files);
-    return {
-      code: map === undefined ? code : `${code}\n//# sourceMappingURL=${map}\n`,
-    };
+    return { code: rewriteAppCodeImports(compiled, path, files, bundled), map };
   } catch (error) {
     return {
-      errors: [problem("imports", messageOf(error), { file: path })],
+      errors: [
+        error instanceof PackageImportError
+          ? packageImportProblem(path, error, imports)
+          : problem("imports", messageOf(error), { file: path }),
+      ],
     };
   }
 };
@@ -1136,6 +1300,7 @@ const buildAppCodeNoting = (
   const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
+  const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   // Only server code becomes a module, whatever else is passed: what isn't
   // is refused above, and never compiled, should that check ever miss it.
@@ -1171,12 +1336,21 @@ const buildAppCodeNoting = (
     );
     if ("code" in result) {
       modules[name] = result.code;
+      if (result.map !== undefined) {
+        maps[name] = result.map;
+      }
     } else {
       errors.push(...result.errors);
     }
   }
   if (errors.length === 0) {
-    return { ok: true, modules, indexReads, functions: functions.toSorted() };
+    return {
+      ok: true,
+      modules,
+      maps,
+      indexReads,
+      functions: functions.toSorted(),
+    };
   }
   // A server file that doesn't parse, or isn't compiled as its name is
   // another's, hides what it exports: then none.
@@ -1240,11 +1414,11 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
   // The App's approved packages, bundled by core for its isolate, which
   // has no network: each loads as a module of the build, by flat name.
-  const packages = packageModulesByName(
-    bundledPackagesOf(files[packageModulesFile])
-  );
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
+  const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   for (const [path, source] of Object.entries(code)) {
     if (appCodeKind(path) === "test") {
@@ -1253,10 +1427,16 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
         source,
         known,
         new Set(),
-        new Set(Object.keys(files))
+        new Set(Object.keys(files)),
+        [],
+        [],
+        approved
       );
       if ("code" in result) {
         modules[appModuleName(path)] = result.code;
+        if (result.map !== undefined) {
+          maps[appModuleName(path)] = result.map;
+        }
       } else {
         errors.push(...result.errors);
       }
@@ -1264,7 +1444,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   }
   return errors.length > 0
     ? { ok: false, diagnostics: errors }
-    : { ok: true, modules };
+    : { ok: true, modules, maps };
 };
 
 /**
@@ -1360,11 +1540,12 @@ const targetBuilds: {
   // A chat's draft (spec 19.2.1): every gate of `pages`, instrumented
   // for React Fast Refresh, on the preview kit.
   "preview-pages": async (files) => await buildPages(files, { preview: true }),
-  // What a preview's frame runs, and each of its updates: built as
-  // `preview-pages` is, without the type check and lint that would
-  // hold it up (`buildPagesIncrementally`).
+  // What a frame alone runs of a preview that is no verdict (a checkpoint
+  // or a version opened read-only, the version standing in for a refused
+  // draft): built as `preview-pages` is, without the class checks and the
+  // type check (`buildPagesIncrementally`).
   "preview-frame": async (files) =>
-    await buildPages(files, { preview: true, checks: false }),
+    await buildPages(files, { preview: true, frame: true }),
   app: checkAppCode,
   "app-tests": (files) => ({ built: buildAppTests(files) }),
   "generated-workflow": buildGeneratedWorkflow,
@@ -1411,11 +1592,13 @@ const knownTarget = <Target extends string>(
   return target as Target;
 };
 
-/** The targets built reusing earlier builds' parts, and how each builds. */
+/**
+ * The targets built reusing earlier builds' parts, and how each builds:
+ * a draft's pages, which its App's gate builds at every change (core's
+ * app-gate.ts). A version's are built whole, once, as it is sealed.
+ */
 const incrementalTargets = {
-  pages: { preview: false, checks: true },
-  "preview-pages": { preview: true, checks: true },
-  "preview-frame": { preview: true, checks: false },
+  "preview-pages": { preview: true },
 } as const;
 
 /** What `buildIncrementally` builds. */
@@ -1465,11 +1648,11 @@ export default class AppCompiler extends WorkerEntrypoint {
   }
 
   /**
-   * Builds the pages (`target`: `pages`, or a preview's) from `files`
-   * as `build` does, every gate the same, reusing what earlier builds
-   * kept (`reuse`, increments.ts) where its key says it is what this
-   * build would make; with what it makes now, for core to keep, and how
-   * much it reused.
+   * Builds a draft's pages (`target`: `preview-pages`) from `files` as
+   * `build` does, every gate the same, reusing what earlier builds kept
+   * (`reuse`, increments.ts: each record's JSON text) where its key says
+   * it is what this build would make; with what it makes now, for core to
+   * keep, and how much it reused.
    */
   async buildIncrementally(
     target: IncrementalTarget,

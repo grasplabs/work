@@ -324,7 +324,6 @@ export const openDecision = async (
   const now = Date.now();
   const row: DecisionRow = {
     id: crypto.randomUUID(),
-    runId: null,
     resourceRunId: run.runId,
     step: request.step,
     deciders: request.from,

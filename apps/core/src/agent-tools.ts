@@ -24,11 +24,13 @@ import { formats } from "@earendil-works/pi-schema/formats";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
 import type { definitionToolNames } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { env, exports } from "cloudflare:workers";
 import { z } from "zod";
 
+import { BuildApi } from "./agent-builds.ts";
+import { ConnectionsApi } from "./agent-connections.ts";
 import type { DedicatedToolName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import { WorkflowBuildApi } from "./agent-workflow-build.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import { maxDefinitionOperations } from "./app-definition.ts";
 import { searchBrainFor } from "./brain-search.ts";
@@ -76,27 +78,34 @@ type Know = (path: string, hash: string) => void;
 
 /** What a tool runs on: the turn's APIs, whom it acts for, and its runs. */
 export interface ToolDeps {
+  /** The chat's object's env, which serves the APIs a call makes (`AgentApi.serve`). */
+  env: Env;
   apis: readonly AgentApi[];
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
 }
 
+/** One call of a tool: its run's scope, and the env that serves its APIs. */
+interface ToolCall {
+  env: Env;
+  scope: AgentScope;
+}
+
 /**
  * One call of a tool, run as a code run is: opened with its record (the
- * call's input as its source), its stub's calls answering only while it
- * is open, and closed however it ends. What it returned reaches the model
+ * call's input as its source), its APIs answering only while it is open, and closed however it ends. What it returned reaches the model
  * as a code run's result does (`describeRun`: redacted, within the same
  * budget), or, as text it read nothing from outside for, as that text
  * (`describeText`); what it threw, as its error. A call a revocation
  * closed hands on nothing.
  */
 const callAs = async (
-  { scope, runs }: ToolDeps,
+  { env, scope, runs }: ToolDeps,
   toolCallId: string,
   tool: string,
   input: unknown,
   signal: AbortSignal | undefined,
-  call: (scope: AgentScope, guard: () => void, know: Know) => Promise<unknown>
+  call: (run: ToolCall, guard: () => void, know: Know) => Promise<unknown>
 ) => {
   const source = JSON.stringify({ tool, input });
   const runId = await runs.open({
@@ -127,7 +136,7 @@ const callAs = async (
   };
   try {
     guard();
-    value = await call({ ...scope, runId }, guard, know);
+    value = await call({ env, scope: { ...scope, runId } }, guard, know);
     status = "completed";
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
@@ -323,8 +332,11 @@ const functionParameter = (description: string) =>
   str({ minLength: 1, maxLength: 512, description });
 
 /** The definition change `operation` of `app`, as `env.build.define` makes it. */
-const define = async (scope: AgentScope, app: string, operation: unknown) =>
-  await exports.BuildApi({ props: scope }).define(app, operation);
+const define = async (
+  { env, scope }: ToolCall,
+  app: string,
+  operation: unknown
+) => await new BuildApi(env, scope).define(app, operation);
 
 /** One of the tools here, as `dedicatedTools` makes it for a turn. */
 interface Definition<P extends Schema> {
@@ -345,7 +357,7 @@ interface Definition<P extends Schema> {
    */
   executionMode?: "parallel";
   run: (
-    scope: AgentScope,
+    call: ToolCall,
     input: Static<P>,
     /** Throws once the turn was stopped: called before each later API call. */
     guard: () => void,
@@ -409,7 +421,7 @@ const tool = <P extends Schema>({ api, run, ...definition }: Definition<P>) => {
           definition.name,
           input,
           abortSignal,
-          async (scope, guard, know) => await run(scope, input, guard, know)
+          async (called, guard, know) => await run(called, input, guard, know)
         );
       },
     });
@@ -418,21 +430,22 @@ const tool = <P extends Schema>({ api, run, ...definition }: Definition<P>) => {
 };
 
 /** The App's draft of `app`, as `env.build.files` gives it. */
-const draftOf = async (scope: AgentScope, app: string) =>
-  await exports.BuildApi({ props: scope }).files(app);
+const draftOf = async ({ env, scope }: ToolCall, app: string) =>
+  await new BuildApi(env, scope).files(app);
 
 /**
  * The file at `path` of the draft of `app`, read alone (`env.build.file`),
  * or a refusal saying what there is.
  */
 const fileOf = async (
-  scope: AgentScope,
+  { env, scope }: ToolCall,
   app: string,
   path: string
 ): Promise<{ content: string; revision: number }> => {
-  const { content, revision, paths } = await exports
-    .BuildApi({ props: scope })
-    .file(app, path);
+  const { content, revision, paths } = await new BuildApi(env, scope).file(
+    app,
+    path
+  );
   if (content === null) {
     const there = paths ?? [];
     throw new Error(
@@ -744,8 +757,8 @@ const definitions = (known: Map<string, string>) => {
         fromLine: opt(int({ minimum: 1 })),
         toLine: opt(int({ minimum: 1 })),
       }),
-      run: async (scope, { app, path, fromLine, toLine }, _guard, know) => {
-        const { content } = await fileOf(scope, app, path);
+      run: async (call, { app, path, fromLine, toLine }, _guard, know) => {
+        const { content } = await fileOf(call, app, path);
         const hash = await sha256Hex(content);
         known.set(fileKey(app, path), hash);
         know(path, hash);
@@ -765,7 +778,7 @@ const definitions = (known: Map<string, string>) => {
           description: "Each file's whole text, by its path in the App.",
         },
       }),
-      run: async (scope, { app, files }, _guard, know) => {
+      run: async (call, { app, files }, _guard, know) => {
         // Whole files, created or replaced as given, over the draft as it is
         // now. A file the draft changes is replaced only once this chat has
         // read or written it, as editFile asks, and one it knows only while
@@ -773,7 +786,7 @@ const definitions = (known: Map<string, string>) => {
         // another builder's change to it, which a blind replace would lose.
         // One as the version the draft is over has it loses nothing: that
         // version keeps it.
-        const draft = await draftOf(scope, app);
+        const draft = await draftOf(call, app);
         const paths = Object.keys(files);
         const unread = paths.filter(
           (path) =>
@@ -785,9 +798,10 @@ const definitions = (known: Map<string, string>) => {
           );
         }
         await requireAsKnown(app, draft.files, paths);
-        const { saved, ...written } = await exports
-          .BuildApi({ props: scope })
-          .write(app, files, { revision: draft.revision });
+        const { saved, ...written } = await new BuildApi(
+          call.env,
+          call.scope
+        ).write(app, files, { revision: draft.revision });
         knowSaved(app, paths, saved, know);
         return written;
       },
@@ -807,13 +821,13 @@ const definitions = (known: Map<string, string>) => {
           description: "The text to put in its place.",
         }),
       }),
-      run: async (scope, { app, path, oldText, newText }, guard, know) => {
+      run: async (call, { app, path, oldText, newText }, guard, know) => {
         if (!known.has(fileKey(app, path))) {
           throw new Error(
             `Read ${path} with readFile before you edit it: you haven't read it in this chat.`
           );
         }
-        const { content, revision } = await fileOf(scope, app, path);
+        const { content, revision } = await fileOf(call, app, path);
         await requireAsKnown(app, { [path]: content }, [path]);
         const found = occurrences(content, oldText);
         if (found !== 1) {
@@ -827,13 +841,14 @@ const definitions = (known: Map<string, string>) => {
         // Only over the revision just read: another's write, a discard or a
         // restore since refuses the edit rather than writing the old file
         // over it.
-        const { saved, ...written } = await exports
-          .BuildApi({ props: scope })
-          .write(
-            app,
-            { [path]: content.replace(oldText, () => newText) },
-            { revision }
-          );
+        const { saved, ...written } = await new BuildApi(
+          call.env,
+          call.scope
+        ).write(
+          app,
+          { [path]: content.replace(oldText, () => newText) },
+          { revision }
+        );
         knowSaved(app, [path], saved, know);
         return written;
       },
@@ -847,8 +862,8 @@ const definitions = (known: Map<string, string>) => {
           app: appParameter,
           ...definitionOperations[op].parameters,
         }),
-        run: async (scope, { app, ...input }) =>
-          await define(scope, app, { op, ...input }),
+        run: async (call, { app, ...input }) =>
+          await define(call, app, { op, ...input }),
       })
     ),
     tool({
@@ -866,7 +881,7 @@ const definitions = (known: Map<string, string>) => {
           { minItems: 1, maxItems: maxDefinitionOperations }
         ),
       }),
-      run: async (scope, { app, changes }) => await define(scope, app, changes),
+      run: async (call, { app, changes }) => await define(call, app, changes),
     }),
     tool({
       name: "searchFiles",
@@ -888,8 +903,8 @@ const definitions = (known: Map<string, string>) => {
           })
         ),
       }),
-      run: async (scope, { app, text, path }) => {
-        const { files } = await draftOf(scope, app);
+      run: async (call, { app, text, path }) => {
+        const { files } = await draftOf(call, app);
         return linesWith(files, text.toLowerCase(), path);
       },
     }),
@@ -906,8 +921,8 @@ const definitions = (known: Map<string, string>) => {
           description: "The question, in words.",
         }),
       }),
-      run: async (scope, { question }) =>
-        await searchBrainFor(env, scope, question),
+      run: async (call, { question }) =>
+        await searchBrainFor(call.env, call.scope, question),
     }),
     tool({
       name: "requestConnection",
@@ -930,8 +945,8 @@ const definitions = (known: Map<string, string>) => {
         binding: str({ minLength: 1, maxLength: 64 }),
         reason: str({ minLength: 1, maxLength: 500 }),
       }),
-      run: async (scope, ask) =>
-        await exports.ConnectionsApi({ props: scope }).request(ask),
+      run: async (call, ask) =>
+        await new ConnectionsApi(call.env, call.scope).request(ask),
     }),
     tool({
       name: "editWorkflow",
@@ -950,10 +965,12 @@ const definitions = (known: Map<string, string>) => {
           description: "The whole workflow.json.",
         }),
       }),
-      run: async (scope, { workflow, revision, source }) =>
-        await exports
-          .WorkflowBuildApi({ props: scope })
-          .write(workflow, source, { revision }),
+      run: async (call, { workflow, revision, source }) =>
+        await new WorkflowBuildApi(call.env, call.scope).write(
+          workflow,
+          source,
+          { revision }
+        ),
     }),
   ];
 };

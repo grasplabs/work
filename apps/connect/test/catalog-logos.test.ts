@@ -88,6 +88,7 @@ describe("a catalog entry's logo", () => {
       // too, have none: the web draws theirs.
       "connector:linear": null,
       "connector:notion": null,
+      "connector:sentry": null,
       "connector:sample-tracker": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),
       "composio:linear": catalogLogoUrl("composio", "linear"),

@@ -478,6 +478,12 @@ describe("the catalog", () => {
         auth: "managed",
       },
       {
+        entry: "connector:sentry",
+        description: null,
+        group: "Other",
+        auth: "managed",
+      },
+      {
         entry: "composio:hubspot",
         description:
           "HubSpot is a CRM platform for marketing, sales and service.",
@@ -851,6 +857,7 @@ describe("offering catalog entries", () => {
         "google:false",
         "linear:true",
         "notion:true",
+        "sentry:true",
         "hubspot:false",
         "acme_erp:true",
         "acme_crm:true",
@@ -864,6 +871,7 @@ describe("offering catalog entries", () => {
         "native:microsoft",
         "connector:linear",
         "connector:notion",
+        "connector:sentry",
         "composio:acme_erp",
         "composio:acme_crm",
         "composio:mail",
@@ -965,6 +973,7 @@ describe("offering catalog entries", () => {
       "native:google",
       "connector:linear",
       "connector:notion",
+      "connector:sentry",
       "composio:hubspot",
       "composio:acme_erp",
       "composio:acme_crm",

@@ -55,6 +55,7 @@ import {
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
 import { serverSdkImports } from "./src/app-code.ts";
+import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
@@ -1248,13 +1249,21 @@ const kitOptions = {
 };
 
 /**
- * tsrs, the checker App code is checked with (type-check.ts), which every
- * build-time check and emit of the kit runs on too: its WebAssembly, as
- * pinned (tsrs-wasm/: tsrs's own build with a smaller stack and smaller
- * arena chunks), compiled once.
+ * tsrs, the checker App code is checked with (type-check.ts): its
+ * WebAssembly as pinned (tsrs-wasm/: tsrs's own build with a smaller
+ * stack and small patches), which a release ships.
  */
 const tsrsBytes = await tsrsWasm();
-const tsrsModule = new NodeModule(tsrsBytes);
+/**
+ * The same tsrs as its package ships it, compiled once, which every
+ * build-time check and emit of the kit runs on: they read the kit's
+ * sources whole, here in Node, and need more memory than the pinned
+ * module lets one check of an App take (tsrs-wasm/patches/max-memory.patch).
+ * Both check alike (tsrs-wasm/wasm.test.ts).
+ */
+const tsrsModule = new NodeModule(
+  readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
+);
 /** What a release ships beside it: what it changes, tsrs's NOTICE and LICENSE. */
 const tsrsNotice = tsrsWasmNotice();
 
@@ -2505,7 +2514,7 @@ const buildAppCompiler = async (
     [compilerAssets.kit]: kitJson,
     [compilerAssets.kitFiles]: JSON.stringify(kitFiles),
     [compilerAssets.kitPreviewFiles]: JSON.stringify(kitPreviewFiles),
-    ...kitChunkFiles(kitBuild, previewKitBuild),
+    ...(await withBrotliTwins(kitChunkFiles(kitBuild, previewKitBuild))),
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.packageBuilder]: packageBuilder,

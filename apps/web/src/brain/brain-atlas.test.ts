@@ -83,7 +83,6 @@ describe(atlasOf, () => {
         id: `g-${team.id}`,
         name: team.name,
         teamIds: [team.id],
-        confirmed: true,
       })),
     };
     const many = groupsOf(five);
@@ -94,7 +93,6 @@ describe(atlasOf, () => {
           id: "g",
           name: "Front office",
           teamIds: ["team-service", "team-gone"],
-          confirmed: true,
         },
       ],
     };
@@ -115,7 +113,6 @@ describe(atlasOf, () => {
         id: "g",
         name: "Front office",
         teamIds: ["team-service"],
-        confirmed: true,
       },
     });
   });

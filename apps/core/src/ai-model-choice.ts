@@ -10,7 +10,7 @@ import type {
   AiSource,
 } from "@grasp-os/shared/ai-providers";
 import { log } from "@grasp-os/shared/log";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -35,6 +35,27 @@ export const aiRoutesOf = async (
   env: Pick<Env, "CONNECT">
 ): Promise<AiProviderRoutes> => await env.CONNECT.aiProviderRoutes();
 
+/** `value`, stored as JSON, as `schema` reads it; none when it no longer parses. */
+const storedAs = <Output>(
+  value: string,
+  schema: z.ZodType<Output>
+): Output | undefined => {
+  try {
+    return schema.safeParse(JSON.parse(value)).data;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The models stored as `value`, checked again as read: none when it no longer parses. */
+const storedChoiceOf = (value: string): AiModelChoiceNow | null => {
+  const choice = storedAs(value, aiModelChoiceNowSchema);
+  if (choice === undefined) {
+    log.warn("ai_models.unreadable", {});
+  }
+  return choice ?? null;
+};
+
 /**
  * The models the organization's admins chose, and the stored value they
  * were read from, for a write that only lands while it is still that
@@ -47,32 +68,10 @@ export const readStoredChoice = async (
     .select({ value: orgSettings.value })
     .from(orgSettings)
     .where(eq(orgSettings.kind, aiModelsKind));
-  if (row === undefined) {
-    return null;
-  }
-  let value: unknown = undefined;
-  try {
-    value = JSON.parse(row.value);
-  } catch {
-    value = undefined;
-  }
-  const parsed = aiModelChoiceNowSchema.safeParse(value);
-  if (!parsed.success) {
-    log.warn("ai_models.unreadable", {});
-    return null;
-  }
-  return { value: row.value, choice: parsed.data };
-};
-
-/**
- * The models the organization's admins chose, as stored, checked again as
- * read: none until they chose, or when it no longer parses.
- */
-export const readModelChoice = async (
-  env: Pick<Env, "DB">
-): Promise<AiModelChoiceNow | null> => {
-  const stored = await readStoredChoice(env);
-  return stored?.choice ?? null;
+  const choice = row === undefined ? null : storedChoiceOf(row.value);
+  return row === undefined || choice === null
+    ? null
+    : { value: row.value, choice };
 };
 
 /** The setting's kind in `org_settings` for whose key the organization's AI runs on. */
@@ -81,31 +80,32 @@ export const aiSourceKind = "ai_source";
 const storedSourceSchema = z.strictObject({ source: aiSourceSchema });
 
 /**
- * Whose key the organization's AI runs on: its own until its admins chose
- * Grasp's AI, and its own again when what is stored no longer parses.
- * Never Grasp's key by default or by mistake: Grasp pays for every call
- * on it.
+ * The models the organization's admins chose (none until they chose, or
+ * when it no longer parses) and whose key its AI runs on, in one query.
+ * Its AI runs on its own key until its admins chose Grasp's AI, and on its
+ * own again when what is stored no longer parses: never Grasp's key by
+ * default or by mistake, as Grasp pays for every call on it.
  */
-export const readAiSource = async (env: Pick<Env, "DB">): Promise<AiSource> => {
-  const [row] = await drizzle(env.DB)
-    .select({ value: orgSettings.value })
+export const readAiSettings = async (
+  env: Pick<Env, "DB">
+): Promise<{ choice: AiModelChoiceNow | null; source: AiSource }> => {
+  const rows = await drizzle(env.DB)
+    .select({ kind: orgSettings.kind, value: orgSettings.value })
     .from(orgSettings)
-    .where(eq(orgSettings.kind, aiSourceKind));
-  if (row === undefined) {
-    return "own";
-  }
-  let value: unknown = undefined;
-  try {
-    value = JSON.parse(row.value);
-  } catch {
-    value = undefined;
-  }
-  const parsed = storedSourceSchema.safeParse(value);
-  if (!parsed.success) {
+    .where(inArray(orgSettings.kind, [aiModelsKind, aiSourceKind]));
+  const valueOf = (kind: string) =>
+    rows.find((row) => row.kind === kind)?.value;
+  const choice = valueOf(aiModelsKind);
+  const source = valueOf(aiSourceKind);
+  const stored =
+    source === undefined ? undefined : storedAs(source, storedSourceSchema);
+  if (source !== undefined && stored === undefined) {
     log.warn("ai_source.unreadable", {});
-    return "own";
   }
-  return parsed.data.source;
+  return {
+    choice: choice === undefined ? null : storedChoiceOf(choice),
+    source: stored?.source ?? "own",
+  };
 };
 
 /** Grasp's AI on this deployment: its first model whose provider Grasp has a key for here; none without one. */

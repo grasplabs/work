@@ -33,7 +33,7 @@ import { z } from "zod";
 
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -516,7 +516,7 @@ export const transcriptOf = async (
 
 /** The model the kickoff is read with: the deployment's careful one. */
 const readingModel = async (env: Env): Promise<string> =>
-  modelForRole(await modelSettings(env), "careful");
+  defaultModelOf(await modelSettings(env));
 
 /** How long a reading may take: a long conversation, read once. */
 const readingTimeoutMs = 120_000;

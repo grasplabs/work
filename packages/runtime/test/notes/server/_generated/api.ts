@@ -14,16 +14,16 @@ const frozen = <Value>(value: Value): Value => {
 
 export const api: {
   readonly notes: {
-    readonly create: FunctionReferenceFromExport<typeof import("../notes.ts").create>;
-    readonly exportAll: FunctionReferenceFromExport<typeof import("../notes.ts").exportAll>;
-    readonly get: FunctionReferenceFromExport<typeof import("../notes.ts").get>;
-    readonly list: FunctionReferenceFromExport<typeof import("../notes.ts").list>;
-    readonly remove: FunctionReferenceFromExport<typeof import("../notes.ts").remove>;
-    readonly setSummary: FunctionReferenceFromExport<typeof import("../notes.ts").setSummary>;
+    readonly create: FunctionReference<"mutation", "public", { body?: string; title: string }, Id<"notes">>;
+    readonly exportAll: FunctionReference<"action", "public", { format: "csv" | "json" }, string, { done: number }>;
+    readonly get: FunctionReference<"query", "public", { id: Id<"notes"> }, { _createdAt: number; _id: Id<"notes">; _ownerId: string; _updatedAt: number; body: string; summary: string | null; title: string } | null>;
+    readonly list: FunctionReference<"query", "public", { pagination: { cursor?: string | null; endCursor?: string | null; pageSize?: number } }, ({ hasMore: false; items: Array<{ _createdAt: number; _id: Id<"notes">; _ownerId: string; _updatedAt: number; body: string; summary: string | null; title: string }>; nextCursor: null; splitCursor?: string }) | ({ hasMore: true; items: Array<{ _createdAt: number; _id: Id<"notes">; _ownerId: string; _updatedAt: number; body: string; summary: string | null; title: string }>; nextCursor: string; splitCursor?: string })>;
+    readonly remove: FunctionReference<"mutation", "public", { id: Id<"notes"> }, null>;
+    readonly setSummary: FunctionReference<"mutation", "public", { id: Id<"notes">; summary: string }, null>;
     readonly tallied: FunctionReferenceFromExport<typeof import("../notes.ts").tallied>;
-    readonly tally: FunctionReferenceFromExport<typeof import("../notes.ts").tally>;
+    readonly tally: FunctionReference<"action", "public", Record<never, never>, number>;
     readonly titles: FunctionReferenceFromExport<typeof import("../notes.ts").titles>;
-    readonly update: FunctionReferenceFromExport<typeof import("../notes.ts").update>;
+    readonly update: FunctionReference<"mutation", "public", { body?: string; id: Id<"notes">; title?: string }, { _createdAt: number; _id: Id<"notes">; _ownerId: string; _updatedAt: number; body: string; summary: string | null; title: string }>;
   };
 } = frozen({
   notes: {

@@ -18,12 +18,13 @@ import oxcParse from "#oxc-parse";
  * an instance of its own (`answer`).
  */
 
-/** The language a text is parsed as: JavaScript in a module, or TypeScript. */
-export type Language = "js" | "ts";
+/** The language a text is parsed as: JavaScript in a module, or TypeScript, with JSX or without. */
+export type Language = "js" | "ts" | "tsx";
 
 const fileNames: Record<Language, string> = {
   js: "input.mjs",
   ts: "input.ts",
+  tsx: "input.tsx",
 };
 
 const call = z.custom<(...args: number[]) => number>(

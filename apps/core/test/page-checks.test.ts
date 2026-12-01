@@ -156,6 +156,10 @@ const designLint = async (
   };
 };
 
+/** A component `name` of 99,000 classes Tailwind doesn't know, in under 200,000 characters. */
+const unknownClassesFile = (name: string): string =>
+  `export const ${name} = () => <p className="${"q ".repeat(99_000)}">x</p>;\n`;
+
 /** What a checked build of `files`' pages says of their classes (the compiler's classes.ts). */
 const classChecks = async (
   files: Record<string, string>
@@ -441,10 +445,12 @@ export const Route = createFileRoute("/writer")({ component: Writer });
 });
 
 // The design system's checks of a page's classes, in its build's Tailwind
-// step (packages/compiler/src/classes.ts): they fail the checked builds,
-// as the type check does, never the preview's frame.
+// step (packages/compiler/src/classes.ts): they fail every checked build,
+// as the type check does, a draft's gate too (app-gate.ts), never what a
+// frame alone runs: a checkpoint or a version opened read-only, shown as
+// it was whatever today's checks say of it.
 describe("the design system's class checks", { timeout: 60_000 }, () => {
-  it("fails the checked builds of a restyled kit component, never the preview's frame", async () => {
+  it("fails the checked builds of a restyled kit component, never a frame's", async () => {
     const files = app(
       withLine(
         `<Button size="sm">`,
@@ -452,22 +458,19 @@ describe("the design system's class checks", { timeout: 60_000 }, () => {
       )
     );
 
-    const [built, checked, framed] = await Promise.all([
+    const [built, framed] = await Promise.all([
       buildPages(env, files, "app-test"),
       buildPages(env, files, "app-test", { profile: "preview" }),
-      buildPages(env, files, "app-test", { profile: "preview", checks: false }),
     ]);
 
     expect({
       built: built.ok,
-      checked: checked.ok,
       framed: framed.ok,
       found: built.diagnostics
         .filter(({ rule }) => isDesignRule(rule))
         .map(({ file, rule }) => `${file} ${rule}`),
     }).toStrictEqual({
       built: false,
-      checked: false,
       framed: true,
       found: ["src/routes/index.tsx design/no-restyle"],
     });
@@ -555,7 +558,7 @@ export const Tone = ({ on }: { on: boolean }) => (
     ]);
   });
 
-  it("reports a thousand unknown classes within a build's time, suggesting for the first few", async () => {
+  it("reports a thousand unknown classes within a build's time, the first hundred each where it is, suggesting for the first few", async () => {
     const classes = Array.from(
       { length: 1000 },
       (_, index) => `zz-unknown-${index}`
@@ -578,10 +581,60 @@ export const Tone = ({ on }: { on: boolean }) => (
       lookedFor:
         checked.diagnostics.filter(({ message }) =>
           message.includes("Fix the spelling")
-        ).length >= 980,
+        ).length >= 80,
+      more: checked.diagnostics.at(-1)?.message.startsWith("And 900 more "),
       // A thousand looks took minutes; the call's CPU time stopped it.
       fast: ms < 30_000,
-    }).toStrictEqual({ ok: false, unknown: 1000, lookedFor: true, fast: true });
+    }).toStrictEqual({
+      ok: false,
+      unknown: 101,
+      lookedFor: true,
+      more: true,
+      fast: true,
+    });
+  });
+
+  it("builds a page whose file is as long as one may be, every word of it a class candidate", async () => {
+    // 99,000 words in a file of under 200,000 characters, the App's limit
+    // for one: about 300,000 candidates, more than one call takes as
+    // arguments.
+    const built = await buildPages(
+      env,
+      app({
+        "src/components/words.tsx": `export const words = "${"a ".repeat(99_000)}";\n`,
+      }),
+      "app-test"
+    );
+
+    expect(built).toMatchObject({ ok: true, diagnostics: [] });
+  });
+
+  it("fails two files as long as one may be, each of nothing but unknown classes, naming the first hundred of each and counting the rest", async () => {
+    // 99,000 classes in a file of under 200,000 characters, the App's
+    // limit for one: twice more findings than one call takes as arguments.
+    const checked = await classChecks(
+      app({
+        "src/components/one.tsx": unknownClassesFile("One"),
+        "src/components/two.tsx": unknownClassesFile("Two"),
+      })
+    );
+
+    expect(
+      ["src/components/one.tsx", "src/components/two.tsx"].map((file) => {
+        const found = checked.diagnostics.filter(
+          (problem) =>
+            problem.file === file &&
+            problem.rule === "design/no-unknown-classes"
+        );
+        return { count: found.length, last: found.at(-1)?.message };
+      })
+    ).toStrictEqual(
+      Array.from({ length: 2 }, () => ({
+        count: 101,
+        last: "And 98900 more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.",
+      }))
+    );
+    expect(checked.ok).toBeFalsy();
   });
 
   it("fails a raw colour and an arbitrary value, naming the theme's colours and the scale", async () => {

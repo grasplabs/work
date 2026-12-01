@@ -12,9 +12,11 @@ import {
   brainVersionRead,
 } from "../src/history-access.ts";
 import {
+  askIn,
   chatObjectOf,
   chatOf,
   codeStep,
+  model,
   pausedReply,
   says,
   setObjectEnv,
@@ -428,10 +430,14 @@ describe("a check of what the chat read that fails", setUpTime, () => {
     await ask("When does the route plan depart?");
     await unreadable(stub, chat.id, -1, await readablePin());
     const before = provider.requests.length;
+    // Its person's page, which is shown why it was refused.
+    const page = await followedChat(chatObjectOf(stub, chat.id), userId);
     const back = await brainAway(stub, chat.id);
     let refused: string;
     try {
-      refused = await outcome(ask("And now?"));
+      refused = await outcome(
+        askIn(stub, chat.id, { text: "And now?", model }, page)
+      );
     } finally {
       await back();
     }
@@ -544,10 +550,14 @@ describe("a check of what the chat read that fails", setUpTime, () => {
       await ask("When does the route plan depart?");
       await unreadable(stub, chat.id, -1, reader.pin());
       const before = provider.requests.length;
+      // Its person's page, which is shown why it was refused.
+      const page = await followedChat(chatObjectOf(stub, chat.id), userId);
       const back = await setObjectEnv(chatObjectOf(stub, chat.id), reader.away);
       let refused: string;
       try {
-        refused = await outcome(ask("And now?"));
+        refused = await outcome(
+          askIn(stub, chat.id, { text: "And now?", model }, page)
+        );
       } finally {
         await back();
       }

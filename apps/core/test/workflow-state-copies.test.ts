@@ -752,7 +752,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     // A pin of the chat behind its run the check can't read: it throws,
     // refusing nothing.
     await env.DB.prepare(
-      "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, 'brain-grant', '', '', '', ?)"
+      "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, 'unchecked-pin', '', '', '', ?)"
     )
       .bind(runId, ada.userId)
       .run();

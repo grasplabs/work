@@ -94,6 +94,8 @@ import type {
 
 /** What a chat's turn runs with: the tools' APIs, whom they act for, and its guards. */
 export interface ChatAgent {
+  /** The chat's object's env, which serves the turn's APIs (`AgentApi.serve`). */
+  env: Env;
   apis: readonly AgentApi[];
   /** What the model reads besides the instructions: memory, skills, channel, App. */
   context: TurnContext;
@@ -858,7 +860,7 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
  * request and compaction.
  */
 export const chatAgent = (agent: ChatAgent): Extension => {
-  const { apis, scope, runs, assets } = agent;
+  const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
   // A chat "Make something" started counts its questions before a plan.
@@ -873,7 +875,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
-    ...dedicatedTools({ apis, scope, runs }, agent.history),
+    ...dedicatedTools({ env, apis, scope, runs }, agent.history),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
     ...(agent.remember === undefined ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's

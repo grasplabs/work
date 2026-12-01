@@ -12,15 +12,10 @@ import { describe, expect, it } from "vite-plus/test";
 const leftOpen = new Set([
   "access_revocations",
   "notifications",
-  "app_statistics",
-  "app_statistic_steps",
   "improvement_signals",
-  "dependency_admission_refusals",
   "run_lineage_accounts",
   "workflow_resource_run_controls",
   "sdk_release_pins",
-  "sdk_release_tombstones",
-  "dependency_approvers",
   // What a response used is recorded after it, even for an App removed
   // meanwhile: the provider billed it (src/model-usage.ts).
   "model_usage",

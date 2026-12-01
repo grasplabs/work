@@ -1,4 +1,4 @@
-import { WorkerEntrypoint, env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 
 import {
   codeLimits,
@@ -17,9 +17,9 @@ import type { CodeRun } from "../../src/code-mode.ts";
 /** Calls the capability took, across every case. */
 let calls = 0;
 
-/** A capability the code is given, as core gives its APIs: a loopback stub. */
-export class Caps extends WorkerEntrypoint {
-  // oxlint-disable-next-line class-methods-use-this -- an RPC method, called on the entrypoint
+/** An API the code is given, served here as core serves its APIs (`RunApi`). */
+class Caps {
+  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
   async double(value: number): Promise<number> {
     calls += 1;
     await scheduler.wait(1);
@@ -69,25 +69,6 @@ const cases: Record<string, Case> = {
   },
 };
 
-/** Whether `value` is a stub a loaded Worker can be given in its env. */
-const isFetcher = (value: unknown): value is Fetcher =>
-  (typeof value === "object" || typeof value === "function") &&
-  value !== null &&
-  "fetch" in value;
-
-/** A loopback stub of {@link Caps}, as core makes its APIs' stubs. */
-const capability = (): Fetcher => {
-  const make: unknown = Reflect.get(exports, "Caps");
-  if (typeof make !== "function") {
-    throw new TypeError("This Worker exports no Caps");
-  }
-  const stub: unknown = Reflect.apply(make, exports, [{}]);
-  if (!isFetcher(stub)) {
-    throw new TypeError("Caps gave no stub");
-  }
-  return stub;
-};
-
 /** One case: how it ended, what the model would read, what streamed. */
 const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const cancel = new AbortController();
@@ -101,7 +82,7 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const run: CodeRun = await runCode(
     env.LOADER,
     code,
-    { caps: capability() },
+    { caps: new Caps() },
     {
       signal: cancel.signal,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),

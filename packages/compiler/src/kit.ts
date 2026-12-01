@@ -221,15 +221,15 @@ export const iconFactory = "lucide-react";
 /**
  * The types of an App's tables (`Doc`, `Id`, `TableNames`), which its
  * pages import with `import type`, as Convex's pages import theirs, and
- * which every build of them generates from the App's schema
- * (`buildFiles`): types alone, erased as each page compiles, so a page
- * gets no server code from them. The schema and `values.ts` they come
- * from are read by the type check, never compiled.
+ * which the host generates beside the references, from the schema's
+ * descriptors as plain types: types alone, erased as each page
+ * compiles, so a page gets no server code from them. Server code's own
+ * (`@server/_generated/dataModel` in `server/_generated/`, with
+ * `DataModel`) is the schema's, whatever imports it.
  */
 export const pageDataModel = {
   specifier: "@server/_generated/dataModel",
-  path: "server/_generated/dataModel.ts",
-  reads: ["server/schema.ts", "values.ts"],
+  path: ".grasp/dataModel.ts",
 } as const;
 
 /**
@@ -315,8 +315,8 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
  * Where core hands an App's page or server build its approved packages,
  * each entry already bundled for where it runs (packages/build.ts in
  * core), as JSON `{ graphHash, modules: { [entry]: code }, refused: {
- * [entry]: reasons } }`: never an App file, and part of what the build
- * is cached by, as every file is.
+ * [entry]: reasons }, commonJs: [entry] }`: never an App file, and part
+ * of what the build is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
 
@@ -339,6 +339,11 @@ export interface BundledPackages {
   modules: Record<string, string>;
   /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
   refused: Record<string, string[]>;
+  /**
+   * The entries whose module stands in for a CommonJS one, as the
+   * package builder said: its `"*"` export is the entry's namespace.
+   */
+  commonJs: ReadonlySet<string>;
 }
 
 /** Why approved entries didn't build, by entry: none when none or unreadable. */
@@ -406,10 +411,16 @@ export const bundledPackagesOf = (
   const entries = Object.entries(modules).filter(
     (entry): entry is [string, string] => typeof entry[1] === "string"
   );
+  const commonJs: unknown = Reflect.get(value, "commonJs");
   return {
     graphHash,
     modules: Object.fromEntries(entries),
     refused: refusedOf(Reflect.get(value, "refused")),
+    commonJs: new Set(
+      Array.isArray(commonJs)
+        ? commonJs.filter((entry) => typeof entry === "string")
+        : []
+    ),
   };
 };
 

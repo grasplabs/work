@@ -2,11 +2,14 @@
 # Builds tsrs.wasm, the type checker's module (src/type-check.ts), from
 # tsrs's own source with tsrs's own build, changed in two ways only: its
 # shadow stack, a build setting (`stack_size` below; upstream's is
-# 80 MiB), and the largest chunk its arena takes at once on wasm32, a
-# one-line patch of its source (patches/max-chunk.patch, which says why).
+# 80 MiB), and the small patches of its source in patches/, each of which
+# says what it changes and why: the largest chunk its arena takes at once
+# on wasm32 (max-chunk.patch), the most memory the module may grow to
+# (max-memory.patch), and the size of a table of source texts on wasm32
+# (source-texts.patch).
 # `build.sh <out dir>` writes tsrs.wasm there, with tsrs's LICENSE and
-# NOTICE (Apache-2.0), as its npm package ships them, and the patch. Run
-# by the Build tsrs WASM workflow, which publishes the four; installs and builds only
+# NOTICE (Apache-2.0), as its npm package ships them, and the patches. Run
+# by the Build tsrs WASM workflow, which publishes them; installs and builds only
 # download tsrs.wasm (wasm.ts), and CI's wasm job builds it again and
 # compares. Needs git, rustup, Node.js, curl, jq and openssl.
 #
@@ -18,12 +21,12 @@
 # profile, the target and the flags and runs wasm-opt; binaryen 133's
 # wasm-opt, as tsrs's release job installs it; TypeScript's version
 # stamped as that job stamps it (TSRS_TS_VERSION); the stack size; and
-# the patch.
+# the patches.
 # It first builds tsrs's module exactly as tsrs releases it and, on the
 # machine tsrs's release job builds on (Linux x86_64), fails unless that
 # is the npm package's tsrs.wasm byte for byte, checked against the
-# lockfile's integrity, before the patch touches the source: so the
-# module shipped differs from upstream's in the stack size and the patch
+# lockfile's integrity, before the patches touch the source: so the
+# module shipped differs from upstream's in the stack size and the patches
 # alone. Elsewhere (a Mac) the code's layout differs, so only the Linux
 # build is the published one.
 #
@@ -33,28 +36,27 @@
 # Renovate bumps the catalog, and CI fails until pin.json's `tsrs` is the
 # commit of tsrs's tag `v<version>`; a push of that runs the Build tsrs
 # WASM workflow, which publishes the build, and pin.json's `sha256` is
-# then the one it prints. Should the patch no longer apply to the new
-# source, the build says so: see what tsrs's
-# crates/tsrs_core/src/arena.rs does with `MAX_CHUNK` on wasm32 now, and
-# make the patch again against it, or delete it if tsrs caps chunks as
-# low itself.
+# then the one it prints. Should a patch no longer apply to the new
+# source, the build says which: its own text says what to look for in
+# tsrs's source now, to make it again against it or delete it.
 #
-# Back to tsrs's own module (once it ships a small stack and small arena
-# chunks, or settings for them): delete this folder, its workflow and
-# action and CI's step, and read `@tsrs/wasm/tsrs.wasm` in build.ts
-# again.
+# Back to tsrs's own module (once it ships settings for all of these):
+# delete this folder, its workflow and action and CI's step, and read
+# `@tsrs/wasm/tsrs.wasm` for the release in build.ts.
 set -euo pipefail
 
-# The shadow stack: 8 MiB. Measured in workerd (November 2026): every
-# App in the repo 20 to 50 KB, a type-heavy App at the platform's limits
-# 171 KB, whole projects as large as apps/web 243 KB (34 times under
-# it), the deepest code an isolate lets through 809 KB (a ternary nested
-# 2,000 deep; 10 times under it). Past that depth V8's own stack, about
-# 1 MB, runs out first, and the check stops with a plain build error.
+# The shadow stack: 4 MiB. Measured in workerd (November 2026): every
+# App in the repo 20 to 50 KB, an ERP-shaped App at the most one App
+# holds 30 KB, a type-heavy one 171 KB, whole projects as large as
+# apps/web 243 KB (17 times under it), the deepest code an isolate lets
+# through 809 KB (a ternary nested 2,000 deep; 5 times under it). Past
+# that depth V8's own stack, about 1 MB, runs out first, and the check
+# stops with a plain build error that isn't kept, so the next build
+# checks again (src/type-check.ts), as it does should this one run out.
 # Upstream's 80 MiB matches native tsrs on 100,000-term expressions,
 # which only run on a 256 MB engine stack (its notes/wasm-build.md); an
 # isolate is charged for all of it, untouched or not.
-stack_size=$((8 << 20))
+stack_size=$((4 << 20))
 
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$1"
@@ -133,11 +135,12 @@ if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] && [ "$upstream" != "$published"
   exit 1
 fi
 echo "tsrs's own build: $upstream; @tsrs/wasm $version's tsrs.wasm: $published"
-# Ours: the same, with the patch and the stack.
-if ! git apply "$here/patches/max-chunk.patch"; then
-  echo "patches/max-chunk.patch no longer applies to tsrs $version: see what crates/tsrs_core/src/arena.rs does with MAX_CHUNK on wasm32 now, and make the patch again against it (or delete it if tsrs caps chunks as low itself)" >&2
-  exit 1
-fi
+# Ours: the same, with the patches and the stack.
+for patch in "$here"/patches/*.patch; do
+  if ! git apply "$patch"; then
+    echo "patches/$(basename "$patch") no longer applies to tsrs $version: its own text says what it changes; make it again against the new source, or delete it if tsrs does the same itself" >&2
+    exit 1
+  fi
+done
 TSRS_WASM_STACK_SIZE="$stack_size" OUT="$out/tsrs.wasm" tools/wasm/build.sh
-cp LICENSE NOTICE "$out/"
-cp "$here/patches/max-chunk.patch" "$out/"
+cp LICENSE NOTICE "$here"/patches/*.patch "$out/"

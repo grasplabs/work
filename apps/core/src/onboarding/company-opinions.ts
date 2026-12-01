@@ -4,7 +4,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
 import {
   backingOf,
@@ -313,7 +313,7 @@ export const teamCandidates = async (
         .filter((line) => line.person === person)
         .map(({ label, text }) => ({ id: label, text })),
     }));
-  const model = modelForRole(await modelSettings(checks.env), "careful");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const clean = cleanerOf(brief.names, brief.teamNames);
   const written = new Map<string, { text: string; lines: string[] }>();
   // As few calls as fit the model's window, a team's lines split between
@@ -637,7 +637,7 @@ export const companyOpinions = async (
       ...brief.candidates.map(({ text }) => text),
     ].map(sameWords)
   );
-  const model = modelForRole(await modelSettings(checks.env), "careful");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const opinionsOf = await mergedOpinions(
     checks,
     model,

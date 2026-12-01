@@ -6,6 +6,7 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
   catalogBindingKinds,
+  uncheckedProblemCode,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
 import type {
@@ -18,17 +19,16 @@ import {
   reservedStepIds,
   workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { buildingAs } from "./agent-builds.ts";
 import { asPerson } from "./agent-person.ts";
-import { admitEffect } from "./agent-scope.ts";
-import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import { admitEffect, RunApi } from "./agent-scope.ts";
+import type { AgentApi } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
 import {
@@ -121,6 +121,10 @@ const agentDraft = (draft: WorkflowDraft): AgentWorkflowDraft => ({
   problems: draft.problems,
 });
 
+/** A draft's problems, for the audit log: not checked yet is none found. */
+const problemCount = ({ problems }: AgentWorkflowDraft): number =>
+  problems.filter(({ code }) => code !== uncheckedProblemCode).length;
+
 /** A test run, as the agent reads it. */
 type AgentTestRun = Pick<
   WorkflowCandidateRun,
@@ -141,7 +145,7 @@ const named = (value: unknown): string | null =>
 const overSchema = z.strictObject({ revision: z.int().min(0) });
 
 /** Building independent workflows, as a chat's code does it. */
-export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
+export class WorkflowBuildApi extends RunApi {
   /**
    * Runs one call as the chat's person, with the agent as the audit log's
    * actor for what it changes (`buildingAs`).
@@ -152,7 +156,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
     detail?: (result: T) => Record<string, AuditDetailValue>
   ): Promise<T> {
     const { env } = this;
-    const scope = this.ctx.props;
+    const { scope } = this;
     return await asPerson(env, scope, {
       method: `workflowBuild.${method}`,
       read: async (person) => await run(await buildingAs(env, scope, person)),
@@ -168,7 +172,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * before it starts is the cheap early refusal.
    */
   readonly #admit = async (): Promise<void> => {
-    await admitEffect(this.env, this.ctx.props);
+    await admitEffect(this.env, this.scope);
   };
 
   /**
@@ -177,8 +181,8 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * says. The chat keeps it as its work as it answers (chat-work.ts).
    */
   readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
-    const { workspaceId, chatId, personId, runId } = this.ctx.props;
-    const run = await chatSession(this.env, { workspaceId, chatId }).codeRunOf(
+    const { workspaceId, chatId, personId, runId } = this.scope;
+    const run = await conversation(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
       runId,
       subject
@@ -241,7 +245,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
       (draft) => ({
         workflow: named(workflow),
         revision: draft.revision,
-        problems: draft.problems.length,
+        problems: problemCount(draft),
       })
     );
   }
@@ -280,7 +284,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
       (draft) => ({
         workflow: named(workflow),
         revision: draft.revision,
-        problems: draft.problems.length,
+        problems: problemCount(draft),
       })
     );
   }
@@ -581,5 +585,5 @@ export const workflowBuildApi: AgentApi = {
   get declaration() {
     return workflowBuildDeclaration();
   },
-  stub: (scope) => exports.WorkflowBuildApi({ props: scope }),
+  serve: (env, scope) => new WorkflowBuildApi(env, scope),
 };

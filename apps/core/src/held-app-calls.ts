@@ -19,9 +19,12 @@ import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import {
+  channelWorkspaceId,
+  personalWorkspaceId,
+} from "./personal-workspace.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
@@ -105,7 +108,7 @@ export const holdAppCall = async (
   kind: string
 ): Promise<Held> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
-  const held = await chatSession(env, scope).holdAppCall(
+  const held = await conversation(env, scope).holdAppCall(
     scope.personId,
     {
       agentId: scope.agentId,
@@ -123,16 +126,29 @@ export const holdAppCall = async (
 };
 
 /**
- * The object of `userId`'s own chat `chatId`, as their page or card names
- * it: refused as no such chat for anything that isn't a chat's ID.
+ * Where `userId`'s conversations that came through `via` are: their chats
+ * in Grasp, or their chat app conversations (channel-conversation.ts).
  */
-const ownChat = (env: Env, userId: string, chatId: unknown) => {
+const workspaceOf = (userId: string, via: ChatChannel) =>
+  via === "web" ? personalWorkspaceId(userId) : channelWorkspaceId(userId);
+
+/**
+ * The object of `userId`'s own conversation `chatId` that came through
+ * `via`, as their page or card names it: refused as no such chat for
+ * anything that isn't a chat's ID.
+ */
+const ownChat = (
+  env: Env,
+  userId: string,
+  chatId: unknown,
+  via: ChatChannel
+) => {
   const id = chatIdSchema.safeParse(chatId);
   if (!id.success) {
     throw agentErrors.create("agent.chat_not_found");
   }
-  return chatSession(env, {
-    workspaceId: personalWorkspaceId(userId),
+  return conversation(env, {
+    workspaceId: workspaceOf(userId, via),
     chatId: id.data,
   });
 };
@@ -174,7 +190,7 @@ export const heldAppCallsOf = async (
   via: ChatChannel,
   after?: unknown
 ): Promise<HeldAppCall[]> => {
-  const rows = await ownChat(env, person.userId, chatId).heldAppCalls(
+  const rows = await ownChat(env, person.userId, chatId, via).heldAppCalls(
     person.userId,
     via,
     Date.now(),
@@ -203,10 +219,11 @@ const memberNow = async (
 const runConfirmed = async (
   env: Env,
   person: Member,
-  row: HeldAppCallRow
+  row: HeldAppCallRow,
+  via: ChatChannel
 ): Promise<FunctionAnswer> => {
   const scope = {
-    workspaceId: personalWorkspaceId(person.userId),
+    workspaceId: workspaceOf(person.userId, via),
     chatId: chatIdSchema.parse(row.chatId),
     agentId: row.agentId,
     personId: person.userId,
@@ -259,7 +276,7 @@ export const confirmHeldAppCall = async (
   requestHash: string
 ): Promise<void> => {
   const person = await memberNow(env, identity);
-  const chat = ownChat(env, person.userId, chatId);
+  const chat = ownChat(env, person.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
     person.userId,
     via,
@@ -269,7 +286,7 @@ export const confirmHeldAppCall = async (
   );
   let ok = false;
   try {
-    const { result } = await runConfirmed(env, person, row);
+    const { result } = await runConfirmed(env, person, row, via);
     ({ ok } = result);
     if (!result.ok) {
       throw agentErrors.create("agent.held_call_failed", {
@@ -303,7 +320,7 @@ export const declineHeldAppCall = async (
   { chatId, via }: { chatId: string; via: ChatChannel },
   id: string
 ): Promise<void> => {
-  const chat = ownChat(env, identity.userId, chatId);
+  const chat = ownChat(env, identity.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
     identity.userId,
     via,

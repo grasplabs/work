@@ -337,7 +337,10 @@ export const shownAt = ({
  * `PageBundle` is for a running App (`apps.preview.open`): at the draft's
  * revision instead of a version, with the names of the draft's pages.
  */
-export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
+export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
+
+/** What every open of a preview answers (`PreviewBundle`). */
+interface PreviewOpened extends Omit<PageBundle, "version" | "lease"> {
   /**
    * The draft's revision the build it opens on is of, which may be behind
    * the draft's newest while that one builds (the frame takes it as an
@@ -355,12 +358,6 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
    * now; one opened read-only has none, and calls nothing.
    */
   lease?: string;
-  /**
-   * The pages' modules, as the frame opened them: what later updates
-   * are measured against (`PreviewUpdate`). Only for the draft as it is
-   * now; a checkpoint opened read-only never updates.
-   */
-  refresh?: PreviewRefresh;
   /**
    * The draft's newest change has no page that builds: the frame opened on
    * what stands in for it, the last build of the draft that built (an
@@ -384,6 +381,28 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
   cold?: true;
 }
 
+/** An open of the draft as it is now, which follows its writes (`PreviewBundle`). */
+interface PreviewFollowing {
+  /**
+   * The pages' modules, as the frame opened them: what later updates
+   * are measured against (`PreviewUpdate`).
+   */
+  refresh: PreviewRefresh;
+  /**
+   * The token its frame's document names its modules with (core's
+   * page-frame.ts `previewModuleToken`): what the frame imports an update
+   * under until core hands it a fresh one with an update
+   * (`PreviewUpdate`).
+   */
+  moduleToken: string;
+}
+
+/** An open of a checkpoint or a version, read-only: it never updates (`PreviewBundle`). */
+interface PreviewFixed {
+  refresh?: never;
+  moduleToken?: never;
+}
+
 /**
  * An App's draft's pages at one revision, for the preview's frame to
  * import and swap in with React Fast Refresh: their route tree's module's
@@ -400,24 +419,20 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's files it loads, each by the hash of its bytes: an update
-   * that needs one the frame didn't load, another release's included,
-   * can't come in through Refresh, as the frame's import map is fixed
-   * once it loaded.
+   * The kit's files its frame's import map names, every file of the kit
+   * it was built on, each by the hash of its bytes: an update on another
+   * release's kit can't come in through Refresh, as the frame's import
+   * map is fixed once it loaded.
    */
   kit: string[];
+  /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
+  kitOpened: number;
   /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.
    */
   appVersion?: number;
-  /**
-   * The draft's server code at `revision` doesn't build: its pages are
-   * built against, and calls, the last server code of the preview that
-   * did (or the App's latest version), and the problem is being fixed.
-   */
-  serverUnbuilt?: true;
 }
 
 /**
@@ -434,14 +449,17 @@ export type PreviewShown = z.infer<typeof previewShownSchema>;
 
 /**
  * What `apps.preview.update` answers an open frame: a build of its
- * pages to swap in (`refresh`); that the build it shows is still the
+ * pages to swap in (`refresh`), with a token for its modules the frame
+ * imports it under (`moduleToken`, short-lived, fresh as its window
+ * turns: a frame open past its first token's life takes it in place
+ * all the same); that the build it shows is still the
  * one to show (`unchanged`); or that the one to show is one it can't swap
  * in, another version of the App (`restart`), which it opens afresh on,
  * at the route it showed, as a published App's page does on a new
  * version.
  */
 export type PreviewUpdate =
-  | { app: AppId; refresh: PreviewRefresh }
+  | { app: AppId; refresh: PreviewRefresh; moduleToken: string }
   | { app: AppId; unchanged: true }
   | { app: AppId; restart: true };
 

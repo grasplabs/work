@@ -75,10 +75,10 @@ export class DraftFollowers {
    * A page of the person `request` names follows the draft: core's
    * Worker's socket, which names the last telling the page took (`after`,
    * none for a page that just read the draft), and is told the latest at
-   * once if it is newer (unless `told` is false: held, told nothing).
+   * once if it is newer.
    * Past `watchersPerPerson` of theirs, their oldest page stops following.
    */
-  follow(request: Request, { told: telling = true } = {}): Response {
+  follow(request: Request): Response {
     const url = new URL(request.url);
     const personId = url.searchParams.get("person");
     const after = Number(url.searchParams.get("after") ?? "0");
@@ -96,7 +96,7 @@ export class DraftFollowers {
       watchersPerPerson
     );
     const { socket, response } = acceptWatcher(this.#ctx, { personId });
-    const told = telling ? this.#told() : undefined;
+    const told = this.#told();
     if (told !== undefined && told.seq > after) {
       sendFrame(socket, told);
     }

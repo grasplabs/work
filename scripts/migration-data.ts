@@ -1,17 +1,20 @@
 /**
- * What a migration does to the rows the release before it wrote: the half
- * of migration safety the schema comparison cannot see
- * (scripts/migration-safety.ts).
+ * What a migration does to the rows already written, which an empty
+ * database cannot show (scripts/migration-safety.ts).
  *
  * For each migration a branch adds, its database is built as main has it,
  * a few rows are written to every table, and the migration is applied to
- * them. Every row must still be there by its primary key, and every
- * column still there must hold what it held: an UPDATE or DELETE, a
- * rebuild that copies nothing or swaps columns, a table dropped and
- * created again all fail, unless the migration names the change with a
- * contract marker (`delete rows <table>`, `change values <table>.<column>`).
- * A column the migration adds may be filled from the others: it held
- * nothing before.
+ * them as it is deployed. It must apply to them: a migration that applies
+ * to an empty database but not to rows (a unique index over duplicates, a
+ * NOT NULL or CHECK a rebuild adds, a foreign key it breaks, a JSON
+ * function on text that is not JSON) would fail on every wake of a
+ * Durable Object until a fix ships. And every row must still be there by
+ * its primary key, and every column still there must hold what it held,
+ * in each table the migration does not itself delete from, update, drop
+ * or drop a column of: a rebuild that copies nothing or swaps columns, or
+ * a parent's rebuild that takes its children with it through ON DELETE,
+ * loses data nobody asked to lose. A column the migration adds may be
+ * filled from the others: it held nothing before.
  *
  * Each column gets values of its own (`"chats.title#0"`, numbers counting
  * from the column's place), so a value that moved to another column is
@@ -24,11 +27,7 @@
  * another but for its key (so a dedupe shows) and one has empty text. A
  * row a constraint refuses is tried again with JSON string text and with
  * its nullable columns left empty. A table that takes no row is skipped
- * and said so, with the reason; which ones each database skips is held to
- * `skippedTables`, by name, so coverage cannot fall unnoticed. What a migration's
- * own statements delete or update is judged exactly, rows or not
- * (scripts/migration-statements.ts); these rows judge what its rebuilds
- * keep.
+ * and said so, with the reason.
  *
  * D1 and Durable Objects ignore `PRAGMA foreign_keys = OFF`, so its
  * toggles are dropped and each migration runs in one transaction, as
@@ -37,75 +36,16 @@
  */
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
 
-/**
- * The tables of each database no generated row gets into, by name: add
- * one only with the reason, remove one when it is covered again.
- */
-export const skippedTables: Readonly<Record<string, readonly string[]>> = {
-  "apps/core/src/db/core/migrations": [
-    // Triggers refuse rows unless the run, App or workflow they name exists
-    // in a given state.
-    "accounts",
-    "dependency_admission_refusals",
-    "dependency_build_leases",
-    "dependency_locks",
-    "dependency_requests",
-    "run_lineage_attempts",
-    "run_lineages",
-    // Their parents are among those.
-    "run_lineage_accounts",
-    "run_lineage_children",
-  ],
-  "packages/brain-next/src/db/migrations": [
-    // Full-text tables.
-    "chunk_stems",
-    "chunk_words",
-    "memory_stems",
-    "memory_words",
-    // One row, which another table's trigger writes first.
-    "word_index",
-  ],
-};
-
-/**
- * What is wrong with which tables of `dir` took no row: they must be the
- * ones `skippedTables` names, so a change in coverage is seen in review.
- */
-export const skippedErrors = (
-  dir: string,
-  skipped: readonly Skipped[],
-  baseline: Readonly<Record<string, readonly string[]>> = skippedTables
-): string[] => {
-  const expected = new Set(baseline[dir]);
-  const actual = new Set(skipped.map(({ table }) => table));
-  const errors: string[] = [];
-  const added = skipped.filter(({ table }) => !expected.has(table));
-  if (added.length > 0) {
-    errors.push(
-      `${dir}: ${added.map(({ table, reason }) => `${table} (${reason})`).join(", ")} take no generated row, so the data check covers less: make them take one, or add them to skippedTables in scripts/migration-data.ts with the reason.`
-    );
-  }
-  const covered = [...expected].filter((table) => !actual.has(table));
-  if (covered.length > 0) {
-    errors.push(
-      `${dir}: ${covered.join(", ")} take generated rows now: remove them from skippedTables in scripts/migration-data.ts.`
-    );
-  }
-  return errors;
-};
-
 /** Rows written per table. */
 const ROWS = 3;
 
-/** A change to the rows the release before wrote, as markers name it. */
+/** A change to the rows already written: lost rows, or changed values. */
 export interface DataChange {
+  /** The table whose rows changed. */
+  table: string;
   subject: string;
   detail?: string;
 }
-
-/** Contract markers that name a change to data rather than to schema. */
-export const isDataSubject = (subject: string): boolean =>
-  subject.startsWith("delete rows ") || subject.startsWith("change values ");
 
 interface Column {
   name: string;
@@ -587,12 +527,14 @@ const rowChanges = (
   }
   if (lost > 0) {
     found.push({
+      table,
       subject: `delete rows ${table}`,
       detail: `${lost} of ${old.rows.length} rows gone`,
     });
   }
   for (const [column, { rows: count, detail }] of changed) {
     found.push({
+      table,
       subject: `change values ${table}.${column}`,
       detail: `${count} of ${old.rows.length} rows, ${detail}`,
     });

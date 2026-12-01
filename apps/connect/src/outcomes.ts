@@ -7,7 +7,6 @@ import {
 import {
   connectErrors,
   connectionPersonSchema,
-  pendingKeySchema,
   refuseResolutionSchema,
   resolveOutcomeSchema,
   unknownOutcomeCursorSchema,
@@ -37,7 +36,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { connectionFor, recoverableNow } from "./call.ts";
+import { connectionFor } from "./call.ts";
 import { connections, idempotentCalls } from "./db/schema.ts";
 import { requireDecision } from "./decisions.ts";
 import {
@@ -533,46 +532,4 @@ export const resolveOutcome = async (
     );
     throw connectErrors.create("connect.outcome_not_found");
   }
-};
-
-/**
- * Whether a call under idempotency key `idempotencyKey`, acting for
- * `onBehalfOf`, is of unknown outcome, unresolved, and wouldn't be
- * recovered by the same call made again now (`recoverableNow`): a run's
- * step that got its unknown outcome waits while one is. Only a native
- * connector's: a Composio tool's error, whose text nobody is shown yet,
- * fails the step (GRA-560), though it stays listed for its person.
- */
-export const unresolvedUnder = async (
-  env: Env,
-  request: unknown
-): Promise<boolean> => {
-  const parsed = pendingKeySchema.safeParse(request);
-  if (!parsed.success) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const rows = await drizzle(env.DB)
-    .select({ row: idempotentCalls })
-    .from(idempotentCalls)
-    .innerJoin(connections, eq(connections.id, idempotentCalls.connectionId))
-    .where(
-      and(
-        eq(idempotentCalls.onBehalfOf, parsed.data.onBehalfOf),
-        eq(idempotentCalls.idempotencyKey, parsed.data.idempotencyKey),
-        eq(connections.serverKind, "native"),
-        unknownNow(Date.now())
-      )
-    );
-  if (parsed.data.orRecoverable === true) {
-    return rows.length > 0;
-  }
-  // Every one under the step's key: a step makes few calls, each its own
-  // row, and the first that waits for its person settles it.
-  for (const { row } of rows) {
-    // oxlint-disable-next-line no-await-in-loop -- stops at the first
-    if (!(await recoverableNow(env, row))) {
-      return true;
-    }
-  }
-  return false;
 };

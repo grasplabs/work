@@ -1,15 +1,22 @@
-import { typeCheckerName } from "@grasp-os/compiler";
+import {
+  isGeneratedPath,
+  startAppCompiler,
+  typeCheckerName,
+} from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
+import type { AppManifest } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { loadBuiltinRelease } from "../src/builtins.ts";
-import { inspectDraft, withDraftReferences } from "../src/draft-references.ts";
+import { inspectDraft, withReferencesFrom } from "../src/draft-references.ts";
 import { buildPages, checkAppCode } from "../src/pages.ts";
+import { callStub } from "../src/sandboxed.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
 // hold the checker to what the platform's previous one (TypeScript 6's
@@ -19,8 +26,31 @@ import { buildPages, checkAppCode } from "../src/pages.ts";
 // file of its own so its lines don't move as the blueprint changes. A mistake that passes is the failure to
 // prevent; one refused that passed before blocks a builder.
 
-/** The tests' built-in's files with the modules the host generates for them, as a seal and a draft's check have them. */
-const blueprintApp = async (): Promise<{
+/**
+ * What the server code of `files` registers, inspected as the seal
+ * inspects it (`inspectDraft`): what the references a page builds with
+ * and the server code's generated modules come from.
+ */
+const manifestOf = async (
+  app: AppId,
+  files: Readonly<Record<string, string>>
+): Promise<AppManifest> => {
+  const inspected = await inspectDraft(env, app, files);
+  if (!("manifest" in inspected)) {
+    throw inspected.failed;
+  }
+  return inspected.manifest;
+};
+
+/**
+ * The tests' built-in's files, with `added` (server code among them),
+ * with the references its pages build with, generated from what its
+ * server code registers (`withReferencesFrom`), as the gate generates
+ * them from its seal's.
+ */
+const blueprintApp = async (
+  added: Readonly<Record<string, string>> = {}
+): Promise<{
   app: AppId;
   files: Record<string, string>;
 }> => {
@@ -31,13 +61,14 @@ const blueprintApp = async (): Promise<{
     throw new Error("The global setup didn't embed the tests' built-in");
   }
   const app = appIdSchema.parse(crypto.randomUUID());
-  const { files, standIn } = await withDraftReferences(env, app, {
-    ...blueprint.files,
-  });
-  if (standIn) {
-    throw new Error(`The server code of ${id} doesn't register`);
-  }
-  return { app, files };
+  const files = { ...blueprint.files, ...added };
+  return {
+    app,
+    files: await withReferencesFrom(
+      files,
+      async () => await manifestOf(app, files)
+    ),
+  };
 };
 
 /** `files`' server code with the modules a seal generates for it. */
@@ -45,13 +76,15 @@ const sealedServer = async (
   app: AppId,
   files: Record<string, string>
 ): Promise<Record<string, string>> => {
-  const inspected = await inspectDraft(env, app, files);
-  if (!("manifest" in inspected)) {
-    throw inspected.failed;
-  }
+  const code = Object.fromEntries(
+    Object.entries(files).filter(([path]) => !isGeneratedPath(path))
+  );
   return {
-    ...files,
-    ...(await generateModules(inspected.manifest, serverFunctionsIn(files))),
+    ...code,
+    ...(await generateModules(
+      await manifestOf(app, code),
+      serverFunctionsIn(code)
+    )),
   };
 };
 
@@ -139,6 +172,229 @@ const serverMistakes: Record<string, string> = {
 };
 
 /**
+ * Server functions the calls below name: a nullable record, a union, and
+ * one that declares no `returns`, which answers what its handler does.
+ */
+const callCases = `import { v } from "@grasp-os/sdk";
+import { doc, query } from "@server/_generated/server";
+
+export const one = query({
+  args: { id: v.id("greetings") },
+  returns: doc("greetings").nullable(),
+  handler: async (ctx, args) => await ctx.db.get("greetings", args.id),
+});
+
+export const shape = query({
+  args: { wide: v.boolean().default(false) },
+  returns: v.union(
+    v.object({ kind: v.literal("narrow"), size: v.number() }),
+    v.object({ kind: v.literal("wide"), label: v.string().optional() })
+  ),
+  handler: (_ctx, args) =>
+    args.wide ? { kind: "wide" as const } : { kind: "narrow" as const, size: 1 },
+});
+
+export const untyped = query({
+  args: { name: v.string() },
+  handler: (_ctx, args) => ({ name: args.name, length: args.name.length }),
+});
+`;
+
+/** A page's calls of the App's functions and uses of its records, each mistake in a component of its own. */
+const callMistakes: Record<string, string> = {
+  "server/cases.ts": callCases,
+  // A helper for any table, as Convex Apps write one.
+  "server/lookups.ts": `import type { Doc, Id, QueryCtx, TableNames } from "@server/_generated/server";
+
+export const getOrThrow = async <Table extends TableNames>(
+  ctx: QueryCtx,
+  table: Table,
+  id: Id<Table>
+): Promise<Doc<Table>> => {
+  const record = await ctx.db.get(table, id);
+  if (record === null) {
+    throw new Error(\`No record \${id} in \${table}\`);
+  }
+  return record;
+};
+`,
+  // Rows of any table, handing a row's ID on as that table's.
+  "src/components/c-rows.tsx": `import type { Doc, Id, TableNames } from "@server/_generated/dataModel";
+
+export const rowKey = <Table extends TableNames>(row: Doc<Table>): Id<Table> => row._id;
+
+export const Rows = <Table extends TableNames>({
+  rows,
+  onPick,
+}: {
+  rows: Doc<Table>[];
+  onPick: (id: Id<Table>) => void;
+}) => (
+  <ul>
+    {rows.map((row) => (
+      <li key={rowKey(row)}>
+        <button onClick={() => onPick(row._id)} type="button">
+          {row._createdAt}
+        </button>
+      </li>
+    ))}
+  </ul>
+);
+`,
+  "src/components/c-fine.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import type { Doc, Id } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
+
+export const useFine = (id: Id<"greetings">) => {
+  const one: Doc<"greetings"> | null | undefined = useQuery(api.cases.one, { id });
+  const shape = useQuery(api.cases.shape, {});
+  const size = shape?.kind === "narrow" ? shape.size : shape?.label?.length;
+  const untyped = useQuery(api.cases.untyped, { name: "x" });
+  const page = useQuery(api.greeted.list, { pagination: {} });
+  return [one?.name, size, untyped?.length, page?.items[0]?._id];
+};
+`,
+  "src/components/c-argument.tsx": `import { useMutation } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => {
+  const hello = useMutation(api.greetings.hello);
+  return hello({ nme: "x" });
+};
+`,
+  "src/components/c-argument-type.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => useQuery(api.cases.one, { id: 42 });
+`,
+  "src/components/c-result.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import type { Id } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
+
+export const useWrong = (id: Id<"greetings">) => {
+  const name: number | undefined = useQuery(api.cases.one, { id })?.name;
+  return name;
+};
+`,
+  "src/components/c-nullable.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import type { Id } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
+
+export const useWrong = (id: Id<"greetings">) => {
+  const one = useQuery(api.cases.one, { id });
+  return one === undefined ? "" : one.name;
+};
+`,
+  "src/components/c-union.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => useQuery(api.cases.shape, { wide: true })?.size;
+`,
+  "src/components/c-paginated.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => {
+  const page = useQuery(api.greeted.list, { pagination: { pageSize: "50" } });
+  return page?.items[0]?.nope;
+};
+`,
+  "src/components/c-untyped.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => {
+  const length: string | undefined = useQuery(api.cases.untyped, { name: "x" })?.length;
+  return [length, useQuery(api.cases.untyped, { nme: "x" })];
+};
+`,
+  "src/components/c-doc.tsx": `import type { Doc } from "@server/_generated/dataModel";
+
+export const rename = (record: Doc<"greetings">): number => {
+  record._id = record._id;
+  record.name = "renamed";
+  return record.name;
+};
+
+export type Nope = Doc<"nope">;
+`,
+};
+
+/**
+ * A data model as heavy as a schema's types get: an enum of 50, a union
+ * of shapes, an object nested deep, a record and money, with a function
+ * that answers its records and a page that names them, and mistakes.
+ */
+const heavyModel: Record<string, string> = {
+  "server/schema.ts": `import { defineSchema, defineTable, v } from "@grasp-os/sdk";
+
+const status = v.enum([${Array.from({ length: 50 }, (_, at) => `"s${at}"`).join(", ")}]);
+
+const kind = v.union(${Array.from(
+    { length: 8 },
+    (_, at) =>
+      `v.object({ type: v.literal("k${at}"), a${at}: v.number(), b${at}: v.string().optional() })`
+  ).join(", ")});
+
+const deep = v.object({ leaf: v.string().nullable() });
+${Array.from({ length: 6 }, (_, at) => `const level${at} = v.object({ inner: ${at === 0 ? "deep" : `level${at - 1}`}, at${at}: v.number() });`).join("\n")}
+
+export default defineSchema({
+  greetings: defineTable({
+    name: v.string().min(1).max(200),
+  }).access({ read: "appMembers", write: "appMembers" }),
+  heavy: defineTable({
+    title: v.string(),
+    status,
+    kind,
+    nested: level5,
+    tags: v.array(v.object({ label: v.string(), weight: v.number().default(1) })),
+    extra: v.record(v.string()),
+    price: v.money().nullable(),
+    note: v.string().optional(),
+  }).access({ read: "appMembers", write: "appMembers" }),
+});
+`,
+  "server/heavy.ts": `import { v } from "@grasp-os/sdk";
+import { doc, query } from "@server/_generated/server";
+
+export const all = query({
+  args: { status: v.enum([${Array.from({ length: 50 }, (_, at) => `"s${at}"`).join(", ")}]).optional() },
+  returns: v.array(doc("heavy")),
+  handler: async (ctx) => await ctx.db.query("heavy").take(10),
+});
+`,
+  "src/components/h-fine.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import type { Doc } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
+
+export const useFine = (): Doc<"heavy">[] | undefined => useQuery(api.heavy.all, { status: "s7" });
+
+export const depth = (record: Doc<"heavy">): string | null =>
+  record.nested.inner.inner.inner.inner.inner.inner.leaf;
+
+export const sizeOf = (record: Doc<"heavy">): number =>
+  record.kind.type === "k3" ? record.kind.a3 : record.tags.length;
+`,
+  "src/components/h-status.tsx": `import type { Doc } from "@server/_generated/dataModel";
+
+export const wrong: Doc<"heavy">["status"] = "s50";
+`,
+  "src/components/h-kind.tsx": `import type { Doc } from "@server/_generated/dataModel";
+
+export const wrong = (record: Doc<"heavy">): number => record.kind.a3;
+`,
+  "src/components/h-deep.tsx": `import type { Doc } from "@server/_generated/dataModel";
+
+export const wrong = (record: Doc<"heavy">): string =>
+  record.nested.inner.inner.inner.inner.inner.inner.leaf;
+`,
+  "src/components/h-call.tsx": `import { useQuery } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+
+export const useWrong = () => useQuery(api.heavy.all, { status: "s99" })?.[0]?.price?.cents;
+`,
+};
+
+/**
  * What TypeScript 6's compiler API said of each corpus, the platform's
  * check before tsrs (recorded 2026-11-04 on #1939's type chunks): every
  * error, by file, line, column and code. Messages aren't held: TypeScript
@@ -179,6 +435,37 @@ const said: Record<string, string[]> = {
     "server/m-react.ts:1:32 TS2307 error",
     "server/m-returns.ts:4:76 TS2322 error",
     "server/m-undefined.ts:1:45 TS18048 error",
+  ],
+};
+
+/**
+ * What the check said of the calls and records above
+ * (`callMistakes`, `heavyModel`) when every reference was typed from its
+ * function's code and the data model from the schema's types (recorded
+ * 2026-11-30 on main, fd0c3ab82): typed from their descriptors, the
+ * pages are checked as they were.
+ */
+const before: Record<string, string[]> = {
+  calls: [
+    "src/components/c-argument-type.tsx:4:57 TS2322 error",
+    "src/components/c-argument.tsx:6:18 TS2561 error",
+    "src/components/c-doc.tsx:4:10 TS2540 error",
+    "src/components/c-doc.tsx:6:3 TS2322 error",
+    "src/components/c-doc.tsx:9:24 TS2344 error",
+    "src/components/c-nullable.tsx:7:35 TS18047 error",
+    "src/components/c-paginated.tsx:5:59 TS2322 error",
+    "src/components/c-paginated.tsx:6:26 TS2339 error",
+    "src/components/c-result.tsx:6:9 TS2322 error",
+    "src/components/c-union.tsx:4:74 TS2339 error",
+    "src/components/c-untyped.tsx:5:9 TS2322 error",
+    "src/components/c-untyped.tsx:6:49 TS2561 error",
+  ],
+  heavy: [
+    "src/components/h-call.tsx:4:57 TS2322 error",
+    "src/components/h-call.tsx:4:87 TS2339 error",
+    "src/components/h-deep.tsx:4:3 TS2322 error",
+    "src/components/h-kind.tsx:3:68 TS2339 error",
+    "src/components/h-status.tsx:3:14 TS2322 error",
   ],
 };
 
@@ -268,6 +555,79 @@ describe(
       ]);
     });
 
+    it("checks a page's calls of the App's functions and uses of its records as it did", async () => {
+      const { app, files } = await blueprintApp(callMistakes);
+      const built = await buildPages(env, files, app);
+      expect(typeDiagnostics(built)).toStrictEqual(before.calls);
+    });
+
+    it("passes server code that names a record of any table", async () => {
+      const { app, files } = await blueprintApp(callMistakes);
+      const server = await checkAppCode(
+        env,
+        await sealedServer(app, files),
+        app
+      );
+      expect(typeDiagnostics(server)).toStrictEqual([]);
+    });
+
+    it.each([
+      [
+        "a declaration file at the App's root, which pages read too",
+        {
+          "types.d.ts":
+            'import type { DataModel } from "@server/_generated/dataModel";\n\nexport type Tables = keyof DataModel;\n',
+          "src/components/d-tables.tsx":
+            'import type { Tables } from "../../types";\nimport { api } from "@server/_generated/api";\n\nexport const table: Tables = "greetings";\nexport const hello = api.greetings.hello;\n',
+        },
+        ["types.d.ts:1:15 TS2305"],
+      ],
+      [
+        "a page, through the module as a namespace",
+        {
+          "src/components/d-tables.tsx":
+            'import type * as model from "@server/_generated/dataModel";\nimport { api } from "@server/_generated/api";\n\nexport type Tables = keyof model.DataModel;\nexport const hello = api.greetings.hello;\n',
+        },
+        ["src/components/d-tables.tsx:4:34 TS2694"],
+      ],
+      [
+        "a page's module that re-exports it",
+        {
+          "src/lib/model.ts":
+            'export type { DataModel } from "@server/_generated/dataModel";\n',
+          "src/components/d-tables.tsx":
+            'import type { DataModel } from "../lib/model";\nimport { api } from "@server/_generated/api";\n\nexport type Tables = keyof DataModel;\nexport const hello = api.greetings.hello;\n',
+        },
+        ["src/lib/model.ts:1:15 TS2305"],
+      ],
+    ])(
+      "tells %s that names DataModel what a page uses instead",
+      async (_case, added, where) => {
+        const { app, files } = await blueprintApp(added);
+        const built = await buildPages(env, files, app);
+        const told = (built.diagnostics ?? []).filter(({ rule }) =>
+          rule.startsWith("TS")
+        );
+        expect({
+          where: told.map(
+            ({ file, line, column, rule }) =>
+              `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}`
+          ),
+          told: told.every(({ message }) =>
+            message.includes(
+              'name a record with Doc<"table">, an ID with Id<"table">'
+            )
+          ),
+        }).toStrictEqual({ where, told: true });
+      }
+    );
+
+    it("checks a page's uses of a heavy data model as it did", async () => {
+      const { app, files } = await blueprintApp(heavyModel);
+      const built = await buildPages(env, files, app);
+      expect(typeDiagnostics(built)).toStrictEqual(before.heavy);
+    });
+
     it("refuses every triple-slash directive in a page's files but a reference path to one of the App's, however it is written", async () => {
       // TypeScript reads a directive's tag and attributes in any case and
       // order, so a gate that matched one spelling let the others reach
@@ -315,6 +675,64 @@ describe(
         )
       );
       expect(found).toStrictEqual(was);
+    });
+  }
+);
+
+describe(
+  "the release's functions in a pages check",
+  { timeout: 120_000 },
+  () => {
+    it("reads what their module exports, never their descriptors, and types a page's import of them as their module does", async () => {
+      // A page may not import them (only the route tree hands them on), but
+      // the check still types such an import, as the module itself would.
+      const { app, files } = await blueprintApp({
+        "src/components/m-functions.tsx":
+          'import { functions } from "../../.grasp/functions.ts";\n\nexport const wrong: string = functions;\n',
+      });
+      const descriptors = /JSON\.parse\((?<data>".+")\);/su.exec(
+        files[".grasp/functions.ts"] ?? ""
+      )?.groups?.data;
+      const { request } = z
+        .object({
+          typeCheck: z.object({
+            request: z.object({
+              files: z.record(z.string(), z.instanceof(Uint8Array)),
+            }),
+          }),
+        })
+        .parse(
+          await callStub(
+            startAppCompiler(env.LOADER, env.ASSETS, app),
+            "build",
+            ["pages", files]
+          )
+        ).typeCheck;
+      const decoder = new TextDecoder();
+      const built = await buildPages(env, files, app);
+
+      expect(descriptors).toContain("greetings.hello");
+      expect({
+        functions: Object.hasOwn(request.files, ".grasp/functions.ts"),
+        descriptors: Object.values(request.files).some((bytes) =>
+          decoder.decode(bytes).includes(descriptors ?? "")
+        ),
+      }).toStrictEqual({ functions: true, descriptors: false });
+      const found = built.diagnostics.filter(
+        ({ file }) => file === "src/components/m-functions.tsx"
+      );
+      expect({
+        rules: found.map(({ line, rule }) => `${line ?? 0} ${rule}`).toSorted(),
+        typed: found
+          .filter(({ rule }) => rule === "TS2322")
+          .map(
+            ({ line, column, message }) =>
+              `${line ?? 0}:${column ?? 0} ${message}`
+          ),
+      }).toStrictEqual({
+        rules: ["1 imports", "3 TS2322"],
+        typed: ["3:14 Type 'unknown' is not assignable to type 'string'."],
+      });
     });
   }
 );

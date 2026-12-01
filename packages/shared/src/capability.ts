@@ -112,29 +112,11 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * RELEASE WINDOW (contract #2926: remove the field, and connect's holding by
-   * it). The retired restricted mode (GRA-1940): a core a release behind
-   * still signs it for up to 15 minutes after a deploy, and an unknown
-   * field would make its capability invalid; connect holds such a call's
-   * side effects as that release expects (call.ts `mustHold`). This
-   * release's core never signs it, and a connect a release behind reads
-   * it as false when it is left out.
-   */
-  restricted: z.boolean().optional(),
-  /**
    * The call comes from work that may only read (an App call through an
    * export marked `read`): connect refuses every side effect of it, before
    * holding or running one. Only the capability says it.
    */
   readOnly: z.boolean().default(false),
-  /**
-   * The call comes from a turn nobody asked for there and then: an agent
-   * woken by a schedule or an event, with no person in the chat. Connect
-   * holds every side effect of it for its person, whatever else the
-   * capability says, and only with an end (`heldUntil`), so what nobody
-   * answers ends with the company's day. Only the capability says it.
-   */
-  unattended: z.boolean().default(false),
   /**
    * The call's input holds a value core keeps from people: a workflow's
    * sensitive parameter, put in as a binding argument. Connect keeps none
@@ -221,7 +203,6 @@ export interface CapabilityCall {
 export interface CapabilityScope extends CapabilityCall {
   /** The caller may only read: signed, not compared. */
   readOnly?: boolean | undefined;
-  unattended?: boolean | undefined;
   /** The call's input holds a sensitive value: signed, not compared. */
   sensitive?: boolean | undefined;
   /** What core checks again when a held call is confirmed: signed. */
@@ -297,7 +278,6 @@ export const signCapability = async (
     action: scope.action,
     idempotencyKey: scope.idempotencyKey ?? null,
     readOnly: scope.readOnly === true,
-    ...(scope.unattended === true ? { unattended: true } : {}),
     sensitive: scope.sensitive === true,
     origin: scope.origin,
     ...(scope.context === undefined ? {} : { context: scope.context }),

@@ -1,9 +1,7 @@
-import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatChannel,
   ChatFile,
   ChatMessage,
   ChatPictureType,
@@ -14,17 +12,15 @@ import type {
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
-import type { ConversationSurface, TurnOver } from "./agent-conversation.ts";
+import type { ConversationSurface } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
-import { channelText, turnCheckOf } from "./channels/stephen-rules.ts";
-import type { TurnCheck } from "./channels/stephen-rules.ts";
+import { doublingMs } from "./backoff.ts";
 import { outputOf } from "./chat-code-runs.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
@@ -34,10 +30,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
-import type { QueuedQuestion } from "./chat-harness.ts";
-import { savedOf, withFiles } from "./chat-messages.ts";
-import { ChatReplies } from "./chat-replies.ts";
-import type { ChannelReply } from "./chat-replies.ts";
+import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
   acceptChatWatcher,
@@ -48,33 +41,15 @@ import {
 } from "./chat-sockets.ts";
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
-import {
-  answerOf,
-  askerOf,
-  liveTurnOf,
-  mayTakeTurn,
-  proposedTitle,
-  questionSchema,
-  stopReason,
-  turnStopError,
-} from "./chat-turn.ts";
-import type {
-  Answer,
-  LiveTurn,
-  Question,
-  QueuedAs,
-  TurnAsker,
-  TurnChat,
-  TurnListed,
-} from "./chat-turn.ts";
+import { proposedTitle, stopReason } from "./chat-turn.ts";
+import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { workspace } from "./durable-objects.ts";
+import { ConversationObject } from "./conversation-object.ts";
+import { callObject, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
-import { retireUnseen } from "./unseen-memories.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in
@@ -119,10 +94,6 @@ const listTriesKey = "listTries";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
-/** The pause before try `tries` of what failed in a row (the list, a reply). */
-const retryPauseOf = (tries: number): number =>
-  Math.min(listRetryMs * 2 ** (tries - 1), listRetryMostMs);
-
 /**
  * A message's position as a watch names it in its socket's address: a
  * message ID, or none (an empty or missing value).
@@ -157,20 +128,7 @@ const toolsShown = (events: readonly ChatToolEvent[]): ChatToolEvent[] => {
   return kept.toReversed();
 };
 
-/**
- * What the asker of a turn that ended as `end` is handed (`ask`): its
- * answer, labelled, with the calls its code made, as its chat's object
- * kept them for it.
- */
-const handedOf = (
-  { end, channel }: TurnOver,
-  via: ChatChannel
-): { answer: Answer; calls: ToolCall[] } => ({
-  answer: answerOf(end, via, channel),
-  calls: end.calls,
-});
-
-export class ChatSession extends DurableObject<Env> {
+export class ChatSession extends ConversationObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** The records of the chat's files (chat-file-records.ts). */
@@ -189,16 +147,19 @@ export class ChatSession extends DurableObject<Env> {
       this.#tellList();
       this.#watchChanged();
     },
-    settled: () => {
-      this.#postReply();
+    // A settled turn, a step that waits and what a turn said are shown
+    // from the transcript and the step, as the page reads them.
+    factsOf: async (ref) =>
+      await workspace(this.ownEnv, ref.workspaceId).chatFacts(ref),
+    captured: async (capture) => {
+      const { workspaceId, chatId } = this.conversation.ref();
+      await callObject(async () => {
+        await workspace(this.ownEnv, workspaceId).captureTurn(chatId, capture);
+      });
     },
-    parked: (step) => {
-      this.#parked(step);
-    },
-    said: (said) => {
-      for (const message of said) {
-        this.#saved(message);
-      }
+    turnLost: async () => {
+      const { workspaceId, chatId } = this.conversation.ref();
+      await workspace(this.ownEnv, workspaceId).turnLost(chatId);
     },
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);
@@ -212,51 +173,18 @@ export class ChatSession extends DurableObject<Env> {
     resend: (ids) => {
       this.#resendReplaced(ids);
     },
-    read: (check) => {
-      this.#replies.read(check);
+    turnStarted: (text, listed, scope) => {
+      this.#nameChat(text, listed.title, scope);
     },
-    // A chat app's turn before it ended, though its end was never told
-    // (`ChatHost.show`): what it ended in is what the chat holds now.
-    turnClaimed: () => {
-      this.#postReply();
-    },
-    turnStarted: (text, listed, scope, via) => {
-      if (via === "web") {
-        this.#nameChat(text, listed.title, scope);
-      }
-    },
-    keepReply: (turnId, reply, waited) => {
-      this.#keepReply(turnId, reply, waited);
-    },
-    choresAt: () => {
-      const times = [this.#listRetryAt(), this.#replies.nextRetry()].filter(
-        (at) => at !== undefined
-      );
-      return times.length === 0 ? undefined : Math.min(...times);
-    },
+    choresAt: () => this.#listRetryAt(),
     chores: async () => {
       const listRetry = this.#listRetryAt();
       if (listRetry !== undefined && listRetry <= Date.now()) {
         await this.#tellListNow();
       }
-      for (const { turnId, step } of this.#replies.due(Date.now())) {
-        // oxlint-disable-next-line no-await-in-loop -- one post after another
-        await this.#post({ turnId, step });
-      }
     },
     erasing: async () => {
-      // The memories a chat app's turn saved after its step waited, kept for
-      // notices nobody will post now (`#saved`): retired, as unseen.
-      const { facts } = this.#conversation.transcript;
-      if (facts !== undefined) {
-        await retireUnseen(
-          this.env,
-          facts.personId,
-          "no_asker",
-          this.#replies.remembered().map(({ memory }) => memory)
-        );
-      }
-      await eraseChatFiles(this.env, this.#conversation.ref());
+      await eraseChatFiles(this.ownEnv, this.conversation.ref());
     },
     ended: () => {
       endChatWatches(this.ctx);
@@ -264,17 +192,11 @@ export class ChatSession extends DurableObject<Env> {
   };
 
   /** The chat's agent and what it keeps (agent-conversation.ts). */
-  readonly #conversation = new AgentConversation(
+  protected readonly conversation = new AgentConversation(
     this.ctx,
-    this.env,
+    this.ownEnv,
     this.#surface
   );
-
-  /** Each `ask` this object answers now, by its turn's ID (`ask`). */
-  readonly #asking = new Map<
-    string,
-    Promise<{ answer: Answer; calls: ToolCall[] }>
-  >();
 
   /**
    * Each follower's next update, by its socket, as far as this object
@@ -294,13 +216,7 @@ export class ChatSession extends DurableObject<Env> {
   /** The calls a press took: Build it, Make it, Change it (chat-taken-calls.ts). */
   readonly #taken = new ChatTakenCalls(
     this.ctx.storage.kv,
-    this.#conversation.transcript
-  );
-
-  /** Where a chat app's turn that waited posts what it says (chat-replies.ts). */
-  readonly #replies = new ChatReplies(
-    this.ctx.storage.kv,
-    this.#conversation.transcript
+    this.conversation.transcript
   );
 
   /**
@@ -319,14 +235,14 @@ export class ChatSession extends DurableObject<Env> {
     card: FileCard,
     key?: string
   ): Promise<{ id: string; ready?: ChatFile }> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const now = Date.now();
     const stale = this.#files.sweepable(now);
     for (const id of stale) {
       // oxlint-disable-next-line no-await-in-loop -- few, and rare
-      await deleteChatFile(this.env, this.#conversation.ref(), id);
+      await deleteChatFile(this.ownEnv, this.conversation.ref(), id);
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     this.#files.drop(stale);
     // No await from here on: of two calls with one key, one begins the file.
     const kept = key === undefined ? undefined : this.#attachedWith(key, now);
@@ -345,7 +261,7 @@ export class ChatSession extends DurableObject<Env> {
       const ready = this.#files.card(kept);
       return ready === undefined ? { id: kept } : { id: kept, ready };
     }
-    this.#conversation.requireRoom();
+    this.conversation.requireRoom();
     return this.ctx.storage.transactionSync(() => {
       const id = this.#files.begin(card, now);
       if (id === undefined) {
@@ -370,7 +286,7 @@ export class ChatSession extends DurableObject<Env> {
     personId: string,
     key: string
   ): Promise<ChatFile | undefined> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const kept = this.#attachedWith(key, Date.now());
     return kept === undefined ? undefined : this.#files.card(kept);
   }
@@ -398,11 +314,11 @@ export class ChatSession extends DurableObject<Env> {
     personId: string,
     fileIds: readonly string[]
   ): Promise<{ id: string; type: string }[]> {
-    this.#conversation.requireRoom();
+    this.conversation.requireRoom();
     if (fileIds.length === 0) {
       return [];
     }
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     return this.#files.unsent(fileIds);
   }
 
@@ -416,7 +332,7 @@ export class ChatSession extends DurableObject<Env> {
     fileId: string,
     by: AuditActor
   ): Promise<ChatFile> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const kept = this.#files.get(fileId);
     if (kept === undefined) {
       throw agentErrors.create("agent.file_not_found");
@@ -424,14 +340,14 @@ export class ChatSession extends DurableObject<Env> {
     // Checked again for one ready already: its bytes are answered only as
     // its record names them.
     if (
-      !(await storedAs(this.env, this.#conversation.ref(), fileId, {
+      !(await storedAs(this.ownEnv, this.conversation.ref(), fileId, {
         bytes: kept.storedBytes,
         sha256: kept.sha256,
       }))
     ) {
       throw agentErrors.create("agent.file_not_found");
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     // Audited only by the call that made it ready: one removed meanwhile
     // was never attached, and one a call made ready meanwhile is that
     // call's.
@@ -440,7 +356,7 @@ export class ChatSession extends DurableObject<Env> {
       if (ready === undefined) {
         return { card: this.#files.card(fileId), attached: false };
       }
-      this.#conversation.outbox(by, "chat.file_attached", {
+      this.conversation.outbox(by, "chat.file_attached", {
         file: fileId,
         type: kept.type,
         bytes: kept.bytes,
@@ -448,7 +364,7 @@ export class ChatSession extends DurableObject<Env> {
       return { card: ready, attached: true };
     });
     if (attached) {
-      this.#conversation.deliverAudit();
+      this.conversation.deliverAudit();
     }
     if (card === undefined) {
       throw agentErrors.create("agent.file_not_found");
@@ -470,20 +386,20 @@ export class ChatSession extends DurableObject<Env> {
     fileId: string,
     by: AuditActor
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // pi's turn, or a question being prepared that may carry it, which
     // holds the turn from before its first await (`#turn`).
     if (
       (await this.activeTurn()) !== undefined ||
-      this.#conversation.live !== undefined
+      this.conversation.live !== undefined
     ) {
       throw agentErrors.create("agent.busy");
     }
-    this.#conversation.stillHere();
+    this.conversation.stillHere();
     const removed = this.ctx.storage.transactionSync(() => {
       const marked = this.#files.remove(fileId);
       if (marked === true) {
-        this.#conversation.outbox(by, "chat.file_removed", { file: fileId });
+        this.conversation.outbox(by, "chat.file_removed", { file: fileId });
       }
       return marked;
     });
@@ -491,9 +407,9 @@ export class ChatSession extends DurableObject<Env> {
       throw agentErrors.create("agent.file_not_found");
     }
     if (removed) {
-      this.#conversation.deliverAudit();
+      this.conversation.deliverAudit();
     }
-    await deleteChatFile(this.env, this.#conversation.ref(), fileId);
+    await deleteChatFile(this.ownEnv, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
   }
 
@@ -506,13 +422,13 @@ export class ChatSession extends DurableObject<Env> {
     messageId: number | null,
     query: string
   ): Promise<ChatSearchSnippet | null> {
-    if ((await this.#conversation.factsOrNone()) === undefined) {
+    if ((await this.conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
     const message =
       messageId === null
         ? undefined
-        : this.#conversation.transcript.message(messageId);
+        : this.conversation.transcript.message(messageId);
     return message === undefined ? null : snippetOf(saidOf(message), query);
   }
 
@@ -543,7 +459,7 @@ export class ChatSession extends DurableObject<Env> {
     tool: TakenTool,
     callId: string
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     this.#taken.release(tool, callId);
   }
 
@@ -557,35 +473,14 @@ export class ChatSession extends DurableObject<Env> {
     callId: unknown,
     notFound: "agent.plan_not_found"
   ): Promise<Taken> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     if (
-      this.#conversation.live !== undefined ||
+      this.conversation.live !== undefined ||
       (await this.activeTurn()) !== undefined
     ) {
       throw agentErrors.create("agent.busy");
     }
     return this.#taken.take(tool, callId, notFound);
-  }
-
-  /**
-   * What `personId` asked in the turn of their chat that ended with
-   * answer `answerId`, for their own Brain (`ChatTranscript.questionBefore`),
-   * as their Workspace hands it over once it found the chat still one
-   * whose turns go there (workspace.ts `turnForBrain`): skipped as
-   * `deleted` for a chat gone or someone else's.
-   */
-  async turnForBrain(
-    personId: string,
-    answerId: number
-  ): Promise<
-    | { kind: "question"; question: string }
-    | { kind: "skipped"; reason: "deleted" | "no_text" }
-  > {
-    const facts = await this.#conversation.factsOrNone();
-    if (facts?.personId !== personId) {
-      return { kind: "skipped", reason: "deleted" };
-    }
-    return this.#conversation.transcript.questionBefore(answerId);
   }
 
   /**
@@ -595,7 +490,7 @@ export class ChatSession extends DurableObject<Env> {
   async files(
     personId: string
   ): Promise<(ChatFile & { question: number | null })[]> {
-    await this.#conversation.ownedBy(personId);
+    await this.conversation.ownedBy(personId);
     return this.#files.list();
   }
 
@@ -607,14 +502,14 @@ export class ChatSession extends DurableObject<Env> {
     personId: string,
     fileId: string
   ): Promise<(ChatFile & { text: string }) | undefined> {
-    await this.#conversation.ownedBy(personId);
+    await this.conversation.ownedBy(personId);
     const card = this.#files.card(fileId);
     if (card === undefined || isChatPictureType(card.type)) {
       return card === undefined ? undefined : { ...card, text: "" };
     }
     const bytes = await readChatFile(
-      this.env,
-      this.#conversation.ref(),
+      this.ownEnv,
+      this.conversation.ref(),
       fileId
     );
     return bytes === null
@@ -640,8 +535,8 @@ export class ChatSession extends DurableObject<Env> {
       return undefined;
     }
     const bytes = await readChatFile(
-      this.env,
-      this.#conversation.ref(),
+      this.ownEnv,
+      this.conversation.ref(),
       fileId
     );
     return bytes === null ? undefined : { type, bytes };
@@ -657,7 +552,7 @@ export class ChatSession extends DurableObject<Env> {
     fileId: string
   ): Promise<ChatPictureType | undefined> {
     try {
-      await this.#conversation.ownChat(personId);
+      await this.conversation.ownChat(personId);
     } catch {
       return undefined;
     }
@@ -675,70 +570,18 @@ export class ChatSession extends DurableObject<Env> {
     rating: ChatRating | null,
     by: AuditActor
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const rated = this.ctx.storage.transactionSync(() => {
-      if (!this.#conversation.transcript.rate(messageId, rating)) {
+      if (!this.conversation.transcript.rate(messageId, rating)) {
         return false;
       }
-      this.#conversation.outbox(by, "chat.answer_rated", {});
+      this.conversation.outbox(by, "chat.answer_rated", {});
       return true;
     });
     if (!rated) {
       throw agentErrors.create("agent.invalid_request");
     }
-    this.#conversation.deliverAudit();
-  }
-
-  /**
-   * A memory the chat's agent saved (`message`, a call of `remember`), for
-   * the asker of the live turn who shows its notice; or, in a chat app's
-   * turn that went on after its step waited, for its notice after what
-   * the turn ends in (`#postReply`). In a chat app's conversation with
-   * nobody to post it (the turn was cut short, or its result came after
-   * the turn ended), nobody ever will: retired (unseen-memories.ts).
-   * Grasp's own chat shows it from the message.
-   */
-  #saved(message: Message): void {
-    const saved = message.role === "toolResult" ? savedOf(message) : undefined;
-    const { facts } = this.#conversation.transcript;
-    if (saved === undefined || facts === undefined) {
-      return;
-    }
-    const { live } = this.#conversation;
-    if (live?.remembers === true) {
-      // To its asker through its person's object as it is now, never back
-      // through the asker's own call, which a restart of that object
-      // leaves running a moment with nobody to return to: retired as
-      // nobody's once no ask there waits on this turn.
-      const { workspaceId } = this.#conversation.ref();
-      const told = (async () => {
-        let taken = false;
-        try {
-          taken = await workspace(this.env, workspaceId).memorySaved(
-            live.id,
-            saved
-          );
-        } catch (error) {
-          log.warn("chat.memory_untold", {
-            chatSession: this.ctx.id.name,
-            ...errorFields(error),
-          });
-        }
-        if (!taken) {
-          await retireUnseen(this.env, facts.personId, "no_asker", [
-            saved.memory,
-          ]);
-        }
-      })();
-      live.saving.push(told);
-      this.ctx.waitUntil(told);
-    } else if (this.#replies.remember(saved)) {
-      // Its notice follows what the turn that waited ends in (`#postReply`).
-    } else if (facts.via !== "web") {
-      this.ctx.waitUntil(
-        retireUnseen(this.env, facts.personId, "no_asker", [saved.memory])
-      );
-    }
+    this.conversation.deliverAudit();
   }
 
   /**
@@ -765,7 +608,7 @@ export class ChatSession extends DurableObject<Env> {
    * that changed.
    */
   async #tellListNow(): Promise<void> {
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const listed = transcript.listed();
     const told = z.int().safeParse(this.ctx.storage.kv.get(listedKey));
     let through = told.success ? told.data : 0;
@@ -785,8 +628,8 @@ export class ChatSession extends DurableObject<Env> {
     const turnNowTold =
       titled === undefined ? turn : { ...turn, title: titled };
     try {
-      const ref = this.#conversation.ref();
-      const person = workspace(this.env, ref.workspaceId);
+      const ref = this.conversation.ref();
+      const person = workspace(this.ownEnv, ref.workspaceId);
       for (;;) {
         const page = newer
           ? transcript.saidAfter(through)
@@ -794,7 +637,7 @@ export class ChatSession extends DurableObject<Env> {
         // oxlint-disable-next-line no-await-in-loop -- a page after the other
         await person.chatChanged(ref, listed ?? null, page.said, turnNowTold);
         // Erased meanwhile: refused into the catch, which keeps nothing.
-        this.#conversation.stillHere();
+        this.conversation.stillHere();
         this.ctx.storage.kv.put(turnToldKey, turnNow);
         if (
           listed === undefined ||
@@ -838,15 +681,18 @@ export class ChatSession extends DurableObject<Env> {
 
   /** Has the alarm tell the list again, later each time a tell fails in a row. */
   async #tellListLater(): Promise<void> {
-    if (this.#conversation.erased()) {
+    if (this.conversation.erased()) {
       return;
     }
     const kept = z.int().safeParse(this.ctx.storage.kv.get(listTriesKey));
     const tries = (kept.success ? kept.data : 0) + 1;
     this.ctx.storage.kv.put(listTriesKey, tries);
-    this.ctx.storage.kv.put(listRetryKey, Date.now() + retryPauseOf(tries));
+    this.ctx.storage.kv.put(
+      listRetryKey,
+      Date.now() + doublingMs(listRetryMs, tries, listRetryMostMs)
+    );
     try {
-      await this.#conversation.armChores();
+      await this.conversation.armChores();
     } catch {
       // Told again with the next message kept.
     }
@@ -858,12 +704,12 @@ export class ChatSession extends DurableObject<Env> {
    * it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
-    return this.#conversation.transcript.facts === undefined
+    return this.conversation.transcript.facts === undefined
       ? undefined
       : {
           running:
-            this.#conversation.live?.started === true ||
-            this.#conversation.shown.running,
+            this.conversation.live?.started === true ||
+            this.conversation.shown.running,
         };
   }
 
@@ -882,12 +728,12 @@ export class ChatSession extends DurableObject<Env> {
     personId: string,
     readUpTo: number | null
   ): Promise<{ messages: ChatMessage[]; older: boolean }> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // What an erasure took is replaced before anything of the chat is shown.
-    await this.#conversation.replaceErased();
+    await this.conversation.replaceErased();
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const { after, older } = transcript.firstPage(readUpTo);
     return { messages: this.#frameAfter(after).messages, older };
   }
@@ -904,9 +750,9 @@ export class ChatSession extends DurableObject<Env> {
     if (!upTo.success) {
       throw agentErrors.create("agent.invalid_request");
     }
-    await this.#conversation.ownChat(personId);
-    await this.#conversation.replaceErased();
-    const { transcript } = this.#conversation;
+    await this.conversation.ownChat(personId);
+    await this.conversation.replaceErased();
+    const { transcript } = this.conversation;
     const { after, older } = transcript.pageBefore(upTo.data);
     return { messages: this.#shownAfter(after, upTo.data), older };
   }
@@ -918,15 +764,15 @@ export class ChatSession extends DurableObject<Env> {
    */
   async #checkForFollowers(): Promise<void> {
     try {
-      await this.#conversation.replaceErased();
+      await this.conversation.replaceErased();
     } catch (error) {
       log.warn("chat.follow_unchecked", {
         chatSession: this.ctx.id.name,
         ...errorFields(error),
       });
-      this.#conversation.unchecked ??= this.#conversation.maskedRuns();
+      this.conversation.unchecked ??= this.conversation.maskedRuns();
     } finally {
-      this.#conversation.checking = undefined;
+      this.conversation.checking = undefined;
     }
     this.#watchChanged();
   }
@@ -959,7 +805,7 @@ export class ChatSession extends DurableObject<Env> {
     through: number;
     more: boolean;
   } {
-    const end = this.#conversation.transcript.frameEnd(after);
+    const end = this.conversation.transcript.frameEnd(after);
     return {
       messages: this.#shownAfter(after, end),
       through: end === undefined ? after : end - 1,
@@ -980,8 +826,8 @@ export class ChatSession extends DurableObject<Env> {
     only?: readonly number[]
   ): ChatMessage[] {
     const carried = this.#files.carriedAfter(after, before);
-    return this.#conversation.transcript
-      .shownAfter(after, before, this.#conversation.maskedRuns(), only)
+    return this.conversation.transcript
+      .shownAfter(after, before, this.conversation.maskedRuns(), only)
       .flatMap((message) => {
         const shown = withFiles(message, carried);
         return shown === undefined ? [] : [shown];
@@ -1002,9 +848,9 @@ export class ChatSession extends DurableObject<Env> {
       stopped,
     }: { text: string; built: QuestionBuilt; stopped: string }
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const { plan, app, workflow } = built;
-    this.#conversation.transcript.keepAlone(
+    this.conversation.transcript.keepAlone(
       { role: "user", content: text, timestamp: Date.now() },
       {
         plan,
@@ -1012,7 +858,7 @@ export class ChatSession extends DurableObject<Env> {
         ...(workflow === undefined ? {} : { workflow }),
       }
     );
-    this.#conversation.shown.stopped = stopped;
+    this.conversation.shown.stopped = stopped;
     this.#tellList();
     this.#watchChanged();
     try {
@@ -1027,296 +873,8 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * Asks the chat's agent `question` for `personId`, the chat's person,
-   * and waits for its answer and the calls its code made: what its
-   * Workspace hands over (workspace.ts `ask`, `askThrough`), with what its
-   * list keeps of the chat (`listed`), as turn `turnId`. Its `asker`
-   * hears the answer's text so far,
-   * at most every `textEveryMs`, and each memory saved for the person.
-   * Asked again with the same `turnId`, as its Workspace asks when the
-   * way here broke (a restart of this object included), it waits for that
-   * turn's end rather than ask again (`ChatHarness.rejoin`). Answers
-   * `waiting` once the turn's code step waits on its person: with
-   * `replyTo`, a chat app's conversation, what the turn says from then on
-   * is posted there (`#keepReply`), and a question asked there while it
-   * waits is queued into it (`#queuedIntoWaiting`).
-   */
-  async ask(
-    personId: string,
-    listed: TurnListed,
-    question: Question,
-    {
-      turnId,
-      replyTo,
-      ...asker
-    }: TurnAsker & {
-      turnId: string;
-      replyTo?: ChannelReply;
-    }
-  ): Promise<{ answer: Answer; calls: ToolCall[] }> {
-    const chat = await this.#conversation.turnChat(personId);
-    // Asked again while this object still has it, being prepared or under
-    // way: this asker waits for that turn's end, and hears it from now on.
-    const asking = this.#asking.get(turnId);
-    if (asking !== undefined) {
-      if (this.#conversation.live?.id === turnId) {
-        Object.assign(this.#conversation.live, askerOf(asker));
-      }
-      return await asking;
-    }
-    const turn = (async () => {
-      const rejoined = await this.#rejoined(chat, turnId, asker, replyTo);
-      if (rejoined !== undefined) {
-        return handedOf(rejoined, chat.via);
-      }
-      const queued =
-        replyTo === undefined
-          ? undefined
-          : await this.#queuedIntoWaiting(chat, turnId, question, replyTo);
-      return (
-        queued ??
-        handedOf(
-          await this.#conversation.turn(chat, listed, question, {
-            turnId,
-            ...asker,
-            ...(replyTo === undefined ? {} : { replyTo }),
-          }),
-          chat.via
-        )
-      );
-    })();
-    this.#asking.set(turnId, turn);
-    try {
-      return await turn;
-    } finally {
-      if (this.#asking.get(turnId) === turn) {
-        this.#asking.delete(turnId);
-      }
-    }
-  }
-
-  /**
-   * Turn `turnId` to its end, when the chat holds it already: its asker
-   * asked again as the way here broke. Told what the turn does as it goes
-   * on, as the first ask was. None when the chat holds no such turn, or
-   * takes another one here now (which `#turn` refuses).
-   */
-  async #rejoined(
-    chat: TurnChat,
-    turnId: string,
-    asker: TurnAsker,
-    replyTo: ChannelReply | undefined
-  ): Promise<TurnOver | undefined> {
-    if (
-      !(await this.#conversation.work(
-        async (harness) => await harness.holds(turnId)
-      ))
-    ) {
-      return undefined;
-    }
-    const taking = this.#conversation.live;
-    if (taking !== undefined && taking.id !== turnId) {
-      return undefined;
-    }
-    // The first ask's record went with a restart: this asker hears it now.
-    const live = taking ?? liveTurnOf(turnId, askerOf(asker));
-    this.#conversation.live = live;
-    this.#conversation.lastTurn = turnId;
-    try {
-      const end = await this.#conversation.work(
-        async (harness) => await harness.rejoin(turnId)
-      );
-      if (end === undefined) {
-        return undefined;
-      }
-      // Where what it says is posted from now on.
-      if (end.outcome === "waiting" && replyTo !== undefined) {
-        this.#keepReply(turnId, replyTo, {
-          step: end.step,
-          check: turnCheckOf(this.#conversation.runs.gathered(turnId).reads),
-        });
-      }
-      if (end.outcome !== "waiting" && end.stopped !== undefined) {
-        throw turnStopError(end.stopped);
-      }
-      return {
-        end: {
-          ...end,
-          ...this.#conversation.runs.gathered(turnId),
-          provenance: this.#conversation.provenance(),
-        },
-        channel: chat.via === "web" ? undefined : await channelText(),
-      };
-    } finally {
-      if (taking === undefined) {
-        await this.#conversation.endLive(live);
-      }
-    }
-  }
-
-  /**
-   * `question`, asked in a chat app's conversation `replyTo` while the
-   * chat's turn there goes on with nobody waiting on it (its code step
-   * waited on its person): queued into that turn as its own ID `turnId`,
-   * which declines what still waits with it and answers it, posting what
-   * it says there (`#keepReply`). None when no such turn takes it.
-   */
-  async #queuedIntoWaiting(
-    chat: TurnChat,
-    turnId: string,
-    question: Question,
-    replyTo: ChannelReply
-  ): Promise<{ answer: Answer; calls: ToolCall[] } | undefined> {
-    if (this.#conversation.live !== undefined) {
-      return undefined;
-    }
-    const waiting = await this.#queueIntoLeft(
-      chat,
-      { id: turnId, key: undefined },
-      question
-    );
-    if (waiting === undefined) {
-      return undefined;
-    }
-    // The reply of the turn it was queued into, which answers it.
-    this.#keepReply(waiting, replyTo, {});
-    return {
-      answer: {
-        outcome: "waiting",
-        answer: "",
-        provenance: this.#conversation.provenance(),
-        check: null,
-        channelText: null,
-      },
-      calls: [],
-    };
-  }
-
-  /**
-   * Keeps where the chat app's turn `turnId`, whose code step waits on
-   * its person, posts what it says from then on (`ChatReplies.keep`),
-   * with `step`, the step whose card was posted, and `check`, what the
-   * turn read so far: posted now should the turn have ended meanwhile.
-   */
-  #keepReply(
-    turnId: string,
-    reply: ChannelReply,
-    waited: { step?: string; check?: TurnCheck | null }
-  ): void {
-    if (this.#conversation.erased()) {
-      return;
-    }
-    this.#replies.keep(turnId, reply, waited);
-    if (!this.#conversation.shown.running) {
-      this.#postReply();
-    }
-  }
-
-  /**
-   * The turn's code step `step` waits on its person (`ChatHost.parked`):
-   * in a chat app's chat whose turn nobody here waits on (it went on after
-   * an earlier step waited), what it said since and the card of the
-   * writes it held go to their conversation, once a step. A step its
-   * asker waits on is theirs to post (channels/answer.ts `answerOne`).
-   */
-  #parked(step: string): void {
-    const turnId =
-      this.#conversation.live !== undefined ||
-      this.#conversation.erasing ||
-      this.#conversation.erased()
-        ? undefined
-        : this.#replies.owes(step);
-    if (turnId !== undefined) {
-      this.ctx.waitUntil(this.#post({ turnId, step }));
-    }
-  }
-
-  /**
-   * Posts what the chat app's turn that waited ended in where its reply
-   * is kept (`ChatReplies.take`), at most once.
-   */
-  #postReply(): void {
-    const turnId = this.#replies.ended();
-    if (turnId !== undefined) {
-      this.ctx.waitUntil(this.#post({ turnId }));
-    }
-  }
-
-  /**
-   * Posts in the conversation where turn `turnId`'s reply is kept: what
-   * the turn ended in once it ended (`postReply`), with what the agent
-   * said since it last posted there up to that end, else with `step`,
-   * that step's card and what the agent said before it (`postParked`),
-   * which the alarm posts again should Teams not take it
-   * (`ChatReplies.later`), later each time. A turn's reply is its own: a
-   * post for one that is gone, posted already, posts nothing; nor does
-   * any for a chat being erased. Never rejects.
-   */
-  async #post(sent: { turnId: string; step?: string }): Promise<void> {
-    const { turnId, step } = sent;
-    const { facts } = this.#conversation.transcript;
-    if (facts === undefined || this.#conversation.erased()) {
-      return;
-    }
-    const posting = {
-      platform: facts.via,
-      userId: facts.personId,
-      chat: this.#conversation.ref(),
-    };
-    try {
-      const { postParked, postReply } = await import("./channels/answer.ts");
-      if (this.#conversation.erased()) {
-        return;
-      }
-      const ended = this.#replies.take(turnId);
-      if (ended !== undefined) {
-        await postReply(this.env, {
-          ...ended,
-          ...posting,
-          text: this.#conversation.transcript.saidSince(
-            ended.after,
-            ended.upTo
-          ),
-        });
-        return;
-      }
-      if (step === undefined) {
-        return;
-      }
-      const parked = this.#replies.parked(turnId, step);
-      if (parked === undefined) {
-        return;
-      }
-      const through = this.#conversation.transcript.lastId;
-      const posted = await postParked(this.env, {
-        ...parked,
-        ...posting,
-        text: this.#conversation.transcript.saidSince(parked.after),
-      });
-      if (this.#conversation.erased()) {
-        return;
-      }
-      // Marked posted only once its card went up: the alarm posts one
-      // Teams didn't take again, so its person can still decide there.
-      if (posted) {
-        this.#replies.cardPosted(turnId, step, through);
-        return;
-      }
-      this.#replies.saidThrough(turnId, through);
-      this.#replies.later(turnId, step, Date.now(), retryPauseOf);
-      await this.#conversation.armChores();
-    } catch (error) {
-      log.warn("chat.reply_unposted", {
-        chatSession: this.ctx.id.name,
-        ...errorFields(error),
-      });
-    }
-  }
-
-  /**
-   * Asks `personId`'s own chat's agent `question` (`ask`), and resolves
-   * once the turn is under way; refused as `ask` refuses one that can't
-   * start. The turn goes on with nobody waiting: its messages go to the
+   * Asks `personId`'s own chat's agent `question`, and resolves once pi
+   * has it (`ask`); refused when it can't start or fails before then. The turn goes on with nobody waiting: its messages go to the
    * chat's followers as they come, and why it stopped, if it stopped
    * short of an answer (`ChatUpdate.stopped`). With the page's `key`,
    * the question's ID in its turn (workspace.ts `send` keeps the key).
@@ -1327,11 +885,23 @@ export class ChatSession extends DurableObject<Env> {
     question: Question,
     key?: string
   ): Promise<void> {
-    await this.#conversation.ownChat(personId);
-    const chat = await this.#conversation.turnChat(personId);
-    const started = Promise.withResolvers<boolean>();
-    void this.#takeQuestion(chat, listed, question, started, key);
-    await started.promise;
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    // Its own ID in its turn: the same however often it is sent there, as
+    // the page's key is.
+    const as = { id: key ?? crypto.randomUUID(), key };
+    await this.conversation.ask(chat, listed, question, as, (turnId, end) => {
+      // Why one under way stopped short, shown only while no later turn
+      // took the chat, as one may have as this one ended (`#endLive`):
+      // that one's stop is the chat's now.
+      if ("stopped" in end && this.conversation.lastTurn === turnId) {
+        this.conversation.shown.stopped = stopReason(
+          chat.ref.chatId,
+          end.stopped
+        );
+        this.#watchChanged();
+      }
+    });
   }
 
   /**
@@ -1342,11 +912,11 @@ export class ChatSession extends DurableObject<Env> {
    * it (workspace.ts `sentBefore`).
    */
   async questionStands(personId: string, at: number): Promise<boolean> {
-    await this.#conversation.ownChat(personId);
-    if (this.#conversation.live !== undefined) {
+    await this.conversation.ownChat(personId);
+    if (this.conversation.live !== undefined) {
       return true;
     }
-    const listed = this.#conversation.transcript.listed();
+    const listed = this.conversation.transcript.listed();
     return (
       (listed !== undefined && listed.lastAt >= at) ||
       (await this.activeTurn()) !== undefined
@@ -1363,10 +933,10 @@ export class ChatSession extends DurableObject<Env> {
    * again.
    */
   async cancel(personId: string): Promise<ChatStopped | false> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
-    const turnId = (await this.activeTurn()) ?? this.#conversation.live?.id;
+    const turnId = (await this.activeTurn()) ?? this.conversation.live?.id;
     if (turnId === undefined) {
       return false;
     }
@@ -1379,12 +949,12 @@ export class ChatSession extends DurableObject<Env> {
    * written; nothing when no turn runs, or none is queued.
    */
   async sendNow(personId: string): Promise<void> {
-    await this.#conversation.ownChat(personId);
+    await this.conversation.ownChat(personId);
     const turnId = await this.activeTurn();
     if (turnId === undefined) {
       return;
     }
-    await this.#conversation.work(async (harness) => {
+    await this.conversation.work(async (harness) => {
       await harness.sendNow(turnId);
     });
   }
@@ -1405,7 +975,7 @@ export class ChatSession extends DurableObject<Env> {
     scope: Omit<AgentScope, "runId">
   ): void {
     if (
-      this.#conversation.transcript.listed() !== undefined ||
+      this.conversation.transcript.listed() !== undefined ||
       title !== seedTitleOf(question)
     ) {
       return;
@@ -1413,12 +983,12 @@ export class ChatSession extends DurableObject<Env> {
     this.ctx.waitUntil(
       (async () => {
         try {
-          const proposed = await proposedTitle(this.env, scope, question);
+          const proposed = await proposedTitle(this.ownEnv, scope, question);
           if (proposed === undefined) {
             return;
           }
           // Told as the rest of the list is, again until it is.
-          if (this.#conversation.erased()) {
+          if (this.conversation.erased()) {
             return;
           }
           this.ctx.storage.kv.put(titledKey, proposed);
@@ -1429,178 +999,6 @@ export class ChatSession extends DurableObject<Env> {
         }
       })()
     );
-  }
-
-  /**
-   * Takes the question `send` was asked, and tells `started` once it is
-   * taken, or why it wasn't: queued into the chat's turn while one runs
-   * here (`#queueInto`), or into the one a restart left running in pi
-   * (`#queueIntoLeft`), else asked in a turn of its own (`#sentTurn`), as
-   * it is once the turn it was meant for takes no more. Whether a turn
-   * runs is decided with nothing awaited before the new one claims the
-   * chat, so of two questions at once one starts it and the other queues.
-   */
-  async #takeQuestion(
-    chat: TurnChat,
-    listed: TurnListed,
-    question: Question,
-    started: PromiseWithResolvers<boolean>,
-    /** The page's key for it (`send`): its ID in the turn too, where given. */
-    key: string | undefined
-  ): Promise<void> {
-    // The question's own ID in its turn: the same however often it is sent
-    // there, as the page's key is.
-    const id = key ?? crypto.randomUUID();
-    // Whether pi was asked for a turn a restart left running there: once.
-    let askedLeft = false;
-    try {
-      for (;;) {
-        const { live } = this.#conversation;
-        if (live === undefined && !askedLeft) {
-          askedLeft = true;
-          // oxlint-disable-next-line no-await-in-loop -- once, see above
-          const left = await this.#queueIntoLeft(chat, { id, key }, question);
-          if (left !== undefined) {
-            started.resolve(true);
-            return;
-          }
-          // A turn may have started here meanwhile: looked for again.
-          continue;
-        }
-        if (live === undefined) {
-          this.ctx.waitUntil(
-            this.#sentTurn(chat, listed, question, started, key)
-          );
-          return;
-        }
-        if (
-          // oxlint-disable-next-line no-await-in-loop -- once more only when that turn ended meanwhile
-          await this.#queueInto(
-            chat,
-            { id: live.id, underWay: live.underWay.promise },
-            { id, key },
-            question
-          )
-        ) {
-          started.resolve(true);
-          return;
-        }
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await live.ended.promise;
-      }
-    } catch (error) {
-      started.reject(error);
-    }
-  }
-
-  /**
-   * Queues `question`, a person's question to their chat's agent sent
-   * while its turn `live` runs, into that turn (`ChatHarness.queueQuestion`),
-   * as Claude Code, Codex and T3 Code take a message sent while their
-   * agent works: shown queued until the agent takes it as its current step
-   * ends, then answered in order, in the same turn, by the same model.
-   * Checked as a question of a turn of its own is, for what still holds of
-   * it (its person, the chat's room, its files). pi refuses one sent while
-   * a turn nobody asked for runs, which only reads, so never answers in
-   * the person's own scope. False when the turn takes no more.
-   */
-  async #queueInto(
-    chat: TurnChat,
-    live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
-    /** Its own ID in the turn, and the page's key, which goes with it. */
-    { id, key }: QueuedAs,
-    question: Question
-  ): Promise<boolean> {
-    const parsed = questionSchema.safeParse(question);
-    if (!parsed.success) {
-      throw agentErrors.create("agent.invalid_question");
-    }
-    const { text, files = [], subject, mentions, built } = parsed.data;
-    if (!(await live.underWay)) {
-      return false;
-    }
-    // Being deleted: its erasure is under way, and it takes no more.
-    if (this.#conversation.erasing || this.#conversation.erased()) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    // Its person still a member, checked as a turn's is; the chat with
-    // room as it admits the question (`#admitQuestion`).
-    await mayTakeTurn(this.env, chat.personId);
-    const carried = await this.#admitQuestion(chat.personId, files);
-    const queued: QueuedQuestion = {
-      id,
-      ...(key === undefined ? {} : { key }),
-      text,
-      files: carried,
-      ...(subject === undefined ? {} : { subject }),
-      ...(mentions === undefined ? {} : { mentions }),
-      ...(built === undefined ? {} : { built }),
-    };
-    return await this.queueQuestion(live.id, queued);
-  }
-
-  /**
-   * Queues `question` into the chat's turn that runs in pi though this
-   * object holds none (`#live`): one a restart left there, which goes on
-   * answering. As `#queueInto` does, the turn under way. That turn's ID;
-   * `undefined` when there is none, or it takes no more: the question is
-   * then asked in a turn of its own, refused while that one settles
-   * (`agent.busy`), as before.
-   */
-  async #queueIntoLeft(
-    chat: TurnChat,
-    as: QueuedAs,
-    question: Question
-  ): Promise<string | undefined> {
-    const turnId = await this.activeTurn();
-    if (turnId === undefined || this.#conversation.live !== undefined) {
-      return undefined;
-    }
-    const queued = await this.#queueInto(
-      chat,
-      { id: turnId, underWay: Promise.resolve(true) },
-      as,
-      question
-    );
-    return queued ? turnId : undefined;
-  }
-
-  /**
-   * The turn `send` started: `started` resolves once it is under way, or
-   * rejects with why it couldn't start. Why one under way stopped short
-   * goes to the chat's followers.
-   */
-  async #sentTurn(
-    chat: TurnChat,
-    listed: TurnListed,
-    question: Question,
-    started: PromiseWithResolvers<boolean>,
-    /** The page's key for the question (`send`). */
-    key: string | undefined
-  ): Promise<void> {
-    let underWay = false;
-    const turnId = crypto.randomUUID();
-    try {
-      await this.#conversation.turn(chat, listed, question, {
-        turnId,
-        started: () => {
-          underWay = true;
-          started.resolve(true);
-        },
-        ...(key === undefined ? {} : { key }),
-      });
-    } catch (error) {
-      if (!underWay) {
-        started.reject(error);
-        return;
-      }
-      // Shown only while no later turn took the chat, as one may have as
-      // this one ended (`#endLive`): that one's stop is the chat's now.
-      if (this.#conversation.lastTurn === turnId) {
-        this.#conversation.shown.stopped = stopReason(chat.ref.chatId, error);
-        this.#watchChanged();
-      }
-    }
   }
 
   /**
@@ -1626,22 +1024,22 @@ export class ChatSession extends DurableObject<Env> {
       return new Response(null, { status: 400 });
     }
     try {
-      await this.#conversation.ownChat(personId);
+      await this.conversation.ownChat(personId);
     } catch (error) {
       if (agentErrors.codeOf(error) === "agent.chat_not_found") {
         return new Response(null, { status: 404 });
       }
       throw error;
     }
-    await this.#conversation.replaceErased();
-    if (this.#conversation.erased()) {
+    await this.conversation.replaceErased();
+    if (this.conversation.erased()) {
       return new Response(null, { status: 404 });
     }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
     // Read with no await after the accept below: a message kept meanwhile
     // is in this read or pushed after it.
-    const { transcript } = this.#conversation;
+    const { transcript } = this.conversation;
     const page =
       after.data === null ? transcript.firstPage(seen.data) : undefined;
     const from = page?.after ?? after.data ?? 0;
@@ -1658,7 +1056,7 @@ export class ChatSession extends DurableObject<Env> {
     const frame = this.#frameAfter(from);
     updates.add(
       frame.messages,
-      toolsShown(this.#conversation.runs.toolEvents())
+      toolsShown(this.conversation.runs.toolEvents())
     );
     const { socket, response } = acceptChatWatcher(
       this.ctx,
@@ -1666,7 +1064,7 @@ export class ChatSession extends DurableObject<Env> {
       frame.through,
       updates.next(
         this.#watchState(),
-        () => this.#conversation.provenance(),
+        () => this.conversation.provenance(),
         this.#shownAgain
       )
     );
@@ -1680,8 +1078,8 @@ export class ChatSession extends DurableObject<Env> {
   /** The chat as its followers see it now, besides its messages. */
   #watchState(): ChatState {
     return {
-      ...this.#conversation.shown,
-      output: outputOf(this.#conversation.runs.output),
+      ...this.conversation.shown,
+      output: outputOf(this.conversation.runs.output),
     };
   }
 
@@ -1719,10 +1117,10 @@ export class ChatSession extends DurableObject<Env> {
     // restart) none is sent stored messages, only what the turn shows now:
     // one is made first, and the flush after it sends them as it left them
     // (`#maskedRuns`).
-    const checked = this.#conversation.unchecked !== undefined;
-    if (!checked && this.#conversation.checking === undefined) {
-      this.#conversation.checking = this.#checkForFollowers();
-      this.ctx.waitUntil(this.#conversation.checking);
+    const checked = this.conversation.unchecked !== undefined;
+    if (!checked && this.conversation.checking === undefined) {
+      this.conversation.checking = this.#checkForFollowers();
+      this.ctx.waitUntil(this.conversation.checking);
     }
     const state = this.#watchState();
     pushChatUpdates(this.ctx, (socket, after) => {
@@ -1733,7 +1131,7 @@ export class ChatSession extends DurableObject<Env> {
       updates.add(frame.messages);
       const update = updates.next(
         state,
-        () => this.#conversation.provenance(),
+        () => this.conversation.provenance(),
         this.#shownAgain
       );
       if (frame.more || updates.againLeft) {
@@ -1782,203 +1180,83 @@ export class ChatSession extends DurableObject<Env> {
   // over RPC is what this class declares, never the conversation's other
   // members.
 
-  async holdAppCall(...args: Parameters<AgentConversation["holdAppCall"]>) {
-    return await this.#conversation.holdAppCall(...args);
-  }
-
-  async heldAppCalls(...args: Parameters<AgentConversation["heldAppCalls"]>) {
-    return await this.#conversation.heldAppCalls(...args);
-  }
-
-  async decideHeldAppCall(
-    ...args: Parameters<AgentConversation["decideHeldAppCall"]>
-  ) {
-    return await this.#conversation.decideHeldAppCall(...args);
-  }
-
-  async heldAppCallDecided(
-    ...args: Parameters<AgentConversation["heldAppCallDecided"]>
-  ) {
-    await this.#conversation.heldAppCallDecided(...args);
-  }
-
   async openCodeRun(...args: Parameters<AgentConversation["openCodeRun"]>) {
-    return await this.#conversation.openCodeRun(...args);
+    return await this.conversation.openCodeRun(...args);
   }
 
   async closeCodeRun(...args: Parameters<AgentConversation["closeCodeRun"]>) {
-    return await this.#conversation.closeCodeRun(...args);
+    return await this.conversation.closeCodeRun(...args);
   }
 
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {
-    return await this.#conversation.endTurnRun(...args);
-  }
-
-  async keepHeld(...args: Parameters<AgentConversation["keepHeld"]>) {
-    return await this.#conversation.keepHeld(...args);
+    return await this.conversation.endTurnRun(...args);
   }
 
   async codeRunOutput(...args: Parameters<AgentConversation["codeRunOutput"]>) {
-    await this.#conversation.codeRunOutput(...args);
+    await this.conversation.codeRunOutput(...args);
   }
 
   async runOutput(...args: Parameters<AgentConversation["runOutput"]>) {
-    return await this.#conversation.runOutput(...args);
-  }
-
-  async revokeCodeRun(...args: Parameters<AgentConversation["revokeCodeRun"]>) {
-    return await this.#conversation.revokeCodeRun(...args);
-  }
-
-  async recordToolCall(
-    ...args: Parameters<AgentConversation["recordToolCall"]>
-  ) {
-    await this.#conversation.recordToolCall(...args);
-  }
-
-  async admitFromCodeRun(
-    ...args: Parameters<AgentConversation["admitFromCodeRun"]>
-  ) {
-    return await this.#conversation.admitFromCodeRun(...args);
-  }
-
-  async callFromCodeRun(
-    ...args: Parameters<AgentConversation["callFromCodeRun"]>
-  ) {
-    return await this.#conversation.callFromCodeRun(...args);
-  }
-
-  async recordSources(...args: Parameters<AgentConversation["recordSources"]>) {
-    return await this.#conversation.recordSources(...args);
-  }
-
-  async recordRunReads(
-    ...args: Parameters<AgentConversation["recordRunReads"]>
-  ) {
-    return await this.#conversation.recordRunReads(...args);
-  }
-
-  async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
-    return await this.#conversation.keepRead(...args);
-  }
-
-  async noteOutsideText(
-    ...args: Parameters<AgentConversation["noteOutsideText"]>
-  ) {
-    return await this.#conversation.noteOutsideText(...args);
-  }
-
-  async codeRunOf(...args: Parameters<AgentConversation["codeRunOf"]>) {
-    return await this.#conversation.codeRunOf(...args);
+    return await this.conversation.runOutput(...args);
   }
 
   async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {
-    await this.#conversation.keepMade(...args);
-  }
-
-  async worked(...args: Parameters<AgentConversation["worked"]>) {
-    return await this.#conversation.worked(...args);
-  }
-
-  async turnWorked(...args: Parameters<AgentConversation["turnWorked"]>) {
-    return await this.#conversation.turnWorked(...args);
-  }
-
-  async heldSourcesOf(...args: Parameters<AgentConversation["heldSourcesOf"]>) {
-    return await this.#conversation.heldSourcesOf(...args);
+    await this.conversation.keepMade(...args);
   }
 
   codeRunRetention(...args: Parameters<AgentConversation["codeRunRetention"]>) {
-    return this.#conversation.codeRunRetention(...args);
+    return this.conversation.codeRunRetention(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {
-    return await this.#conversation.turnGuard(...args);
-  }
-
-  async heldWriteRefusal(
-    ...args: Parameters<AgentConversation["heldWriteRefusal"]>
-  ) {
-    return await this.#conversation.heldWriteRefusal(...args);
-  }
-
-  async typedAddresses(
-    ...args: Parameters<AgentConversation["typedAddresses"]>
-  ) {
-    return await this.#conversation.typedAddresses(...args);
-  }
-
-  async holdsChat(...args: Parameters<AgentConversation["holdsChat"]>) {
-    return await this.#conversation.holdsChat(...args);
-  }
-
-  async isPrivateRead(...args: Parameters<AgentConversation["isPrivateRead"]>) {
-    return await this.#conversation.isPrivateRead(...args);
-  }
-
-  async markPrivateRead(
-    ...args: Parameters<AgentConversation["markPrivateRead"]>
-  ) {
-    return await this.#conversation.markPrivateRead(...args);
+    return await this.conversation.turnGuard(...args);
   }
 
   markDeleting(...args: Parameters<AgentConversation["markDeleting"]>) {
-    this.#conversation.markDeleting(...args);
+    this.conversation.markDeleting(...args);
   }
 
   async run(...args: Parameters<AgentConversation["run"]>) {
-    return await this.#conversation.run(...args);
+    return await this.conversation.run(...args);
   }
 
   async queueQuestion(...args: Parameters<AgentConversation["queueQuestion"]>) {
-    return await this.#conversation.queueQuestion(...args);
+    return await this.conversation.queueQuestion(...args);
   }
 
   async note(...args: Parameters<AgentConversation["note"]>) {
-    await this.#conversation.note(...args);
+    await this.conversation.note(...args);
   }
 
   async decide(...args: Parameters<AgentConversation["decide"]>) {
-    return await this.#conversation.decide(...args);
-  }
-
-  async heldDecided(...args: Parameters<AgentConversation["heldDecided"]>) {
-    await this.#conversation.heldDecided(...args);
+    return await this.conversation.decide(...args);
   }
 
   async heldStep(...args: Parameters<AgentConversation["heldStep"]>) {
-    return await this.#conversation.heldStep(...args);
+    return await this.conversation.heldStep(...args);
   }
 
   async activeTurn(...args: Parameters<AgentConversation["activeTurn"]>) {
-    return await this.#conversation.activeTurn(...args);
+    return await this.conversation.activeTurn(...args);
   }
 
   async turnUnderWay(...args: Parameters<AgentConversation["turnUnderWay"]>) {
-    return await this.#conversation.turnUnderWay(...args);
+    return await this.conversation.turnUnderWay(...args);
   }
 
   async abort(...args: Parameters<AgentConversation["abort"]>) {
-    return await this.#conversation.abort(...args);
+    return await this.conversation.abort(...args);
   }
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {
-    await this.#conversation.erase(...args);
+    await this.conversation.erase(...args);
   }
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {
-    await this.#conversation.heldChanged(...args);
-  }
-
-  async draftWritten(...args: Parameters<AgentConversation["draftWritten"]>) {
-    await this.#conversation.draftWritten(...args);
-  }
-
-  async turnChecking(...args: Parameters<AgentConversation["turnChecking"]>) {
-    await this.#conversation.turnChecking(...args);
+    await this.conversation.heldChanged(...args);
   }
 
   override async alarm(): Promise<void> {
-    await this.#conversation.alarm();
+    await this.conversation.alarm();
   }
 }

@@ -937,7 +937,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuse to delete in Settings a team the confirmed list names, though a draft since leaves it out; and never make it again under its id once older code deleted it", async () => {
+  it("refuse to delete in Settings a team the confirmed list names, though a draft since leaves it out; and never make it again under its id once it was deleted all the same", async () => {
     const admin = await signedInApi(idp, "admin");
     const tag = unique();
     const marker = markerWord();
@@ -967,8 +967,8 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     const refused = await callAuth("/organization/remove-team", admin.session, {
       teamId: board,
     });
-    // Code of a release before this one deletes it all the same; then a
-    // rename in Settings makes the confirmed list's teams again.
+    // Deleted all the same, past Settings; then a rename in Settings makes
+    // the confirmed list's teams again.
     await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(board).run();
     await callAuth("/organization/update-team", admin.session, {
       teamId: ids[0],

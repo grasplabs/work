@@ -14,12 +14,9 @@ import type { MemoryCaller } from "./brain-memories.ts";
 export type UnseenCause =
   /** The platform refused its card (channels/remembered.ts). */
   | "card_refused"
-  /** Its turn threw after the save (workspace.ts, `askThrough`). */
-  | "turn_threw"
   /**
-   * Its turn's result reached the chat's transcript with nobody waiting
-   * to post it: the turn was cut short, or its result came after it
-   * ended (chat-session.ts `#saved`).
+   * Its turn's notices were never posted: the conversation was erased or
+   * forgotten first (channel-conversation.ts `erasing`).
    */
   | "no_asker";
 

@@ -36,7 +36,10 @@ const made = async (
     const name = `overview-${crypto.randomUUID().slice(0, 8)}`;
     const { id } = await api.workflowResources.create(name, undefined, title);
     const subject = { kind: "workflow", id } as const;
-    const draft = await api.drafts.write(subject, 0, { "workflow.json": text });
+    const draft = await api.workflowResources.edit(id, {
+      revision: 0,
+      source: text,
+    });
     if (live) {
       await api.drafts.publish(subject, draft.revision);
       await api.workflowResources.start(id, {

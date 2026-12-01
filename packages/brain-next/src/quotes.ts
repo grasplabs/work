@@ -46,8 +46,8 @@ import { sequenceOf } from "./words.ts";
 // judged: they rested on the current version), and the out memories whose
 // quote's first word pair the new text holds (`memory_outs.pair`), never
 // the source's other out memories nor any other source's. When the
-// version it replaces is not the one judged (a store before this, a
-// restore, a release rolled back, new word rules) it judges every memory
+// version it replaces is not the one judged (a restore, new word rules)
+// it judges every memory
 // of the source once instead. The work follows the distinct quotes it
 // judges (each once, against the one text), and what it holds in memory
 // is that text indexed and one row at a time. No count of rows decides

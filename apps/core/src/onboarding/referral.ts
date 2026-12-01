@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models.ts";
 import type { Took } from "./store.ts";
 
 // When someone says the work they were asked about isn't theirs (GRA-1285):
@@ -91,7 +91,7 @@ export const referralOf = async (
   brief: ReferralBrief,
   count: (took: Took) => void
 ): Promise<ReferralFound> => {
-  const model = modelForRole(await modelSettings(env), "careful");
+  const model = defaultModelOf(await modelSettings(env));
   const { output, usage } = await models(env).call({
     model,
     purpose: "onboarding.drawing",

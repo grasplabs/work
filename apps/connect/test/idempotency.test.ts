@@ -250,13 +250,7 @@ describe("a side effect", () => {
       details =
         error instanceof Error ? Reflect.get(error, "details") : undefined;
     }
-    expect({
-      details: details ?? null,
-      pending: await exports.default.anyPending({
-        onBehalfOf: anna.onBehalfOf,
-        idempotencyKey: "run-2:send",
-      }),
-    }).toStrictEqual({ details: null, pending: false });
+    expect(details ?? null).toBeNull();
   });
 
   it("that may have run before its answer was lost is never sent again", async () => {

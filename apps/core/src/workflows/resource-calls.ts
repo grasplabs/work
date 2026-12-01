@@ -702,9 +702,8 @@ const callConnector = async (
   // keeps the read made last (connection-capture.ts `Read`).
   const readAt = new Date();
   if (result.pending !== undefined) {
-    // Connect answers a workflow's held side effect with `connect.held`,
-    // whose decision the run waits for (host.ts), never with a held
-    // answer: never a success.
+    // Connect never holds a workflow run's side effect: a held answer is
+    // never a success.
     throw workflowResourceErrors.create("workflow.call_denied");
   }
   let output: unknown;

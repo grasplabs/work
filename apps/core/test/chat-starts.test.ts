@@ -16,6 +16,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { openRpc, outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
+import { teamsConversationOf } from "./teams-door.ts";
 
 // A chat the page names itself, which the question that starts it makes
 // (`ChatQuestion.start`), as T3 Code and the AI SDK's chat template name
@@ -266,17 +267,12 @@ describe("a chat a page starts", () => {
     const deleted = await startedChat(ben, "Ben's deleted");
     await ben.api.chats.remove(deleted.id);
     // A chat core named itself (a chat app's conversation, a wake-up's).
-    const corenamed = await objectOf(ben).createChat(
-      "Ben in Teams",
-      ben.userId,
-      undefined,
-      "teams"
-    );
+    const corenamed = await teamsConversationOf(ben.userId);
     // Ann reads none of them: each as an ID nobody has, or no ID at all.
     const reads = {
       bens: await outcome(ann.api.chats.summary(shared)),
       deleted: await outcome(ann.api.chats.summary(deleted.id)),
-      corenamed: await outcome(ann.api.chats.summary(corenamed.id)),
+      corenamed: await outcome(ann.api.chats.summary(corenamed.chatId)),
       nobodys: await outcome(ann.api.chats.summary(crypto.randomUUID())),
       notAnId: await outcome(ann.api.chats.summary("not-a-uuid")),
     };

@@ -26,6 +26,7 @@ import {
   installBuiltinBlueprint,
   removeBuiltinBlueprint,
 } from "../src/app-blueprints.ts";
+import { draftOf } from "../src/app-drafted.ts";
 import { startAppBinding } from "../src/app-workflow-bindings.ts";
 import { blueprintsDigestText } from "../src/builtin-digest.ts";
 import {
@@ -35,10 +36,9 @@ import {
   loadBuiltinRelease,
 } from "../src/builtins.ts";
 import type { Release } from "../src/builtins.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
-import { buildPages } from "../src/pages.ts";
 import { appOf } from "./app-definitions.ts";
 import { commitApp, grantReviewed, racingDb } from "./apps.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -415,22 +415,23 @@ describe("the built-in blueprints", () => {
       });
       // It becomes current, as its creator makes it.
       await makeLive(env, await builder.api.whoami(), created.app.id, 1);
-      // Its pages pass the compiler's checks, with the references they
-      // import (`@server/_generated/api`), as they do when saved and opened.
+      // Its draft, which changes nothing, passes the App's gate: its pages
+      // the compiler's checks, with the references they import
+      // (`@server/_generated/api`), as its preview opens them.
+      const { revision } = await draftOf(env, created.app.id);
+      const verdict = await gateVerdict(created.app.id, revision);
+      const pages = Object.keys(blueprint.files).some((path) =>
+        path.startsWith("src/routes/")
+      );
       if (
-        Object.keys(blueprint.files).some((path) =>
-          path.startsWith("src/routes/")
-        )
+        verdict.outcome !== "passed" ||
+        (pages &&
+          (verdict.builds.pages.status !== "ok" ||
+            verdict.builds.pages.diagnostics.length > 0))
       ) {
-        const { files } = await withDraftReferences(env, created.app.id, {
-          ...blueprint.files,
-        });
-        const pages = await buildPages(env, files, created.app.id);
-        if (!pages.ok || pages.diagnostics.length > 0) {
-          throw new Error(
-            `The pages of ${blueprint.id} don't pass: ${JSON.stringify(pages.diagnostics)}`
-          );
-        }
+        throw new Error(
+          `The draft of ${blueprint.id} doesn't pass: ${JSON.stringify(verdict.builds)}`
+        );
       }
     }
   );
@@ -1502,7 +1503,7 @@ describe("the built-in blueprints", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Hello', '', 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 1, 'grasp', 'From the release', 0, 1)"
+        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 1, 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare("DELETE FROM blueprints WHERE id = 'hello'"),
     ]);

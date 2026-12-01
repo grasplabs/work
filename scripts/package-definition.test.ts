@@ -165,6 +165,7 @@ describe(
       }).toStrictEqual({
         app: [
           "app/.grasp/contracts.json",
+          "app/.grasp/dataModel.ts",
           "app/.grasp/functions.ts",
           "app/grasp.config.ts",
           "app/server/_generated/api.ts",

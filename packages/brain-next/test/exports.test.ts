@@ -3461,7 +3461,7 @@ describe("exports and restores", () => {
       expect(statements).toStrictEqual(["Acme said it was written"]);
     });
 
-    it("fails a restore an older release started, whose parts hold no count of memories, rather than finish it without them (threat 10)", async () => {
+    it("fails a restore whose parts hold no count of memories, rather than finish it without them (threat 10)", async () => {
       await putBack(shared(), emptyShared);
       const group = `team:${unique()}`;
       const source = `test:${unique()}`;
@@ -3470,8 +3470,7 @@ describe("exports and restores", () => {
       await settled(shared(), id);
       await putBack(shared(), emptyShared);
       await shared().startRestore(id, "test");
-      // As the older release left it, restoring: its parts recorded with
-      // no count of memories.
+      // Restoring, its parts recorded with no count of memories.
       await inStore((sql) => {
         sql.exec(
           "UPDATE export_parts SET memories = NULL WHERE export = ?",
@@ -3493,7 +3492,7 @@ describe("exports and restores", () => {
       }).toStrictEqual({ state: "failed", versions: 0 });
     });
 
-    it("fails an export an older release started, which takes no memories, rather than finish it as whole (threat 10)", async () => {
+    it("fails an export written with no stamp or bound of change keys, rather than finish it as whole without memories (threat 10)", async () => {
       await putBack(shared(), emptyShared);
       const group = `team:${unique()}`;
       const source = `test:${unique()}`;
@@ -3505,8 +3504,7 @@ describe("exports and restores", () => {
         memories: [drawn(source, "Acme said words")],
       });
       const { id } = await shared().startExport("test");
-      // As the older release left it: written, with no stamp or bound of
-      // change keys.
+      // Written, with no stamp or bound of change keys.
       await inStore((sql) => {
         sql.exec(
           "UPDATE exports SET stamp = NULL, changes_up_to = NULL WHERE id = ?",

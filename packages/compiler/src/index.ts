@@ -16,6 +16,7 @@ import type { SharedRun, Turns } from "@grasp-os/shared/shared-runs";
 
 import { version } from "#version";
 
+import { brotliTwinPath } from "./brotli.ts";
 import type TypeChecker from "./checker.ts";
 import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
@@ -23,6 +24,7 @@ import type PackageBuilder from "./packages/worker.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
 
+export { unbrotli } from "./brotli.ts";
 export { isDesignRule } from "./diagnostic.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
@@ -63,11 +65,12 @@ export {
 export {
   appCodeLimitErrors,
   buildFiles,
-  importsReferences,
+  importsGenerated,
   isGeneratedPath,
   isLintedCode,
   isPageFile,
   limitErrors,
+  sourceCode,
   generatedWorkflowEntry,
   generatedWorkflowErrors,
 } from "./inputs.ts";
@@ -93,8 +96,8 @@ export {
 } from "./increments.ts";
 export type {
   BuildMetrics,
+  FreshRecords,
   IncrementalBuild,
-  Increments,
   LintRecord,
   ModuleRecord,
 } from "./increments.ts";
@@ -289,6 +292,12 @@ export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>
 export const kitPreviewFiles = async (assets: Fetcher): Promise<KitFiles> =>
   await readFiles(assets, compilerAssets.kitPreviewFiles);
 
+/** This release's compiler file at `path`, as its static assets answer. */
+const releaseFile = async (assets: Fetcher, path: string): Promise<Response> =>
+  await assets.fetch(
+    `https://assets${compilerAssets.directory(version)}/${path}`
+  );
+
 /**
  * The code of the kit's file `file` (`KitFiles`), either kit's, as this
  * release has it among the static assets; undefined when it has no such
@@ -298,15 +307,35 @@ export const kitFileCode = async (
   assets: Fetcher,
   file: string
 ): Promise<ArrayBuffer | undefined> => {
-  const response = await assets.fetch(
-    `https://assets${compilerAssets.directory(version)}/${kitFilePath(file)}`
-  );
+  const response = await releaseFile(assets, kitFilePath(file));
   const contentType = response.headers.get("content-type") ?? "";
   if (!(response.ok && contentType.includes("javascript"))) {
     await response.body?.cancel();
     return undefined;
   }
   return await response.arrayBuffer();
+};
+
+/**
+ * The kit's file `file` as the release compressed it with Brotli
+ * (brotli.ts), beside its code: null when the release has none, which the
+ * static assets answer with the frontend's page, as HTML, or a 404;
+ * undefined when they failed to answer. Its extension names no type, so
+ * it is served with none (Wrangler's) or as `application/octet-stream`
+ * (the admin's upload, on-prem's assets Worker): core checks its bytes
+ * before it serves them.
+ */
+export const kitFileBrotli = async (
+  assets: Fetcher,
+  file: string
+): Promise<ArrayBuffer | null | undefined> => {
+  const response = await releaseFile(assets, brotliTwinPath(kitFilePath(file)));
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.ok && !contentType.startsWith("text/html")) {
+    return await response.arrayBuffer();
+  }
+  await response.body?.cancel();
+  return response.ok || response.status === 404 ? null : undefined;
 };
 
 /**

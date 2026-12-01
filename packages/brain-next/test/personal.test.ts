@@ -2350,8 +2350,8 @@ describe("a group in a person's own store", () => {
     });
   });
 
-  // An entry an older release wrote has no mark: it replays as its key's
-  // alone, as it always did.
+  // An entry without the mark replays as its key's alone, as a key's
+  // entry does.
   it("replays a group's entry without the mark as its key's alone", async () => {
     await add(own(), "Before the group", theirs());
     const group = newGroup();

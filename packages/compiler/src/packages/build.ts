@@ -24,17 +24,37 @@
  *   stops past `packageLimits.unpackedBytes` for the whole graph; only
  *   the JavaScript and JSON a build reads are held, at most
  *   `packageLimits.codeBytes`, and the rest is read past.
+ * - Holding the builder's CPU or stack with its own metadata: a
+ *   `sideEffects` pattern is matched as an automaton, in time linear in
+ *   the path for each pattern, never by a backtracking regular
+ *   expression (`globMatches`); following an entry's re-exports reads
+ *   each module once, stops at a cycle, and refuses a chain deeper than
+ *   `maxReexportDepth`, as that entry's refusal.
+ * - Code left out that runs: a module counts as free of side effects
+ *   only where the package.json nearest it says so (`sideEffectsByFolder`);
+ *   one that can't be read, has no such field, or holds a pattern that
+ *   can't be placed in its folder says its files have them. A name is
+ *   re-exported straight from where it is defined only when every module
+ *   it passes through on the way is free of them, exactly what the
+ *   bundler would leave out anyway. What a package says of itself can
+ *   make its own code wrong, as it would in any bundler, never reach
+ *   past it.
  *
  * What the code does once it runs is bounded where it runs: a page's
  * sandbox, or an App's server isolate.
  */
-import { entryPackage, packageLimits } from "@grasp-os/shared/packages";
+import {
+  entryLoads,
+  entryPackage,
+  packageLimits,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackageImports,
   PackageTarball,
 } from "@grasp-os/shared/packages";
-import { parse as parseCommonJs } from "cjs-module-lexer";
 import { parse as parseModule } from "es-module-lexer/js";
 import type {
   ImportKind,
@@ -175,13 +195,15 @@ type BrowserMap = ReadonlyMap<string, string | false>;
 
 /**
  * One package's code, by path within it, the paths of its other files
- * (read past, never held), its package.json and its `browser` map.
+ * (read past, never held), its package.json, its `browser` map, and which
+ * of its files its `sideEffects` says have none.
  */
 interface Unpacked {
   files: Map<string, Uint8Array>;
   others: Set<string>;
   manifest: Record<string, unknown>;
   browser: BrowserMap;
+  sideEffectFree: (file: string) => boolean;
 }
 
 /** A path within a package, normalised, or undefined if it would leave it. */
@@ -227,6 +249,204 @@ const browserMapOf = (manifest: Record<string, unknown>): BrowserMap => {
 };
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+
+/**
+ * One step of a `sideEffects` pattern, as esbuild reads the pattern
+ * (`globstarToEscapedRegexp` in its resolver): a character as it is; `?`
+ * any one character; `*` any within one segment; a segment of `**` any
+ * whole segments, or the rest of the path.
+ */
+type GlobStep =
+  | { kind: "char"; char: string }
+  | { kind: "any" }
+  | { kind: "segment" }
+  | { kind: "segments" };
+
+/** `glob`'s steps, as esbuild turns the pattern into a regular expression. */
+const globSteps = (pattern: string): GlobStep[] => {
+  // oxlint-disable-next-line typescript/no-misused-spread -- whole code points, as Go's regexp reads a pattern
+  const glob = [...pattern];
+  const steps: GlobStep[] = [];
+  for (let at = 0; at < glob.length; at += 1) {
+    const char = glob[at] ?? "";
+    if (char === "?") {
+      steps.push({ kind: "any" });
+    } else if (char === "*") {
+      const from = at;
+      while (glob[at + 1] === "*") {
+        at += 1;
+      }
+      const before = glob[from - 1];
+      const after = glob[at + 1];
+      if (
+        at > from &&
+        (before === undefined || before === "/") &&
+        (after === undefined || after === "/")
+      ) {
+        steps.push({ kind: "segments" });
+        // Past the segment's slash too.
+        at += 1;
+      } else {
+        steps.push({ kind: "segment" });
+      }
+    } else {
+      steps.push({ kind: "char", char });
+    }
+  }
+  return steps;
+};
+
+/**
+ * Whether `path` matches the pattern of `steps` whole: the language of
+ * esbuild's regular expression for it, matched as its Go regexp (RE2)
+ * does, in time linear in the path. JavaScript's regular expressions
+ * backtrack, and a pattern of many stars took them close to a minute on
+ * one name of 60 characters,
+ * so this runs the pattern as an automaton over the set of steps it may
+ * be at, one character at a time: at most twice as many as it has steps.
+ * State `2i` is at step `i`; `2i + 1` is within a segment a `**` step
+ * matches, which ends at a slash or at the end of the path.
+ */
+const globMatches = (steps: readonly GlobStep[], file: string): boolean => {
+  const end = steps.length * 2;
+  // oxlint-disable-next-line typescript/no-misused-spread -- whole code points, as Go's regexp reads a path
+  const path = [...file];
+  /** `states` with every state each reaches matching nothing, `atEnd` of the path. */
+  const closed = (states: Iterable<number>, atEnd: boolean): Set<number> => {
+    const reached = new Set<number>();
+    const pending = [...states];
+    for (
+      let state = pending.pop();
+      state !== undefined;
+      state = pending.pop()
+    ) {
+      if (!reached.has(state)) {
+        reached.add(state);
+        const step = steps[Math.floor(state / 2)];
+        const inSegment = state % 2 === 1;
+        if (
+          (!inSegment &&
+            (step?.kind === "segment" || step?.kind === "segments")) ||
+          (inSegment && atEnd)
+        ) {
+          pending.push(Math.floor(state / 2) * 2 + 2);
+        }
+      }
+    }
+    return reached;
+  };
+  let states = closed([0], path.length === 0);
+  for (let at = 0; at < path.length && states.size > 0; at += 1) {
+    const char = path[at] ?? "";
+    const next: number[] = [];
+    for (const state of states) {
+      const step = steps[Math.floor(state / 2)];
+      const here = Math.floor(state / 2) * 2;
+      if (state % 2 === 1 || step?.kind === "segments") {
+        next.push(char === "/" ? here : here + 1);
+      } else if (step?.kind === "segment") {
+        if (char !== "/") {
+          next.push(here);
+        }
+      } else if (
+        // Go's `.`, which `?` is, matches anything but a line break.
+        (step?.kind === "any" && char !== "\n") ||
+        (step?.kind === "char" && step.char === char)
+      ) {
+        next.push(here + 2);
+      }
+    }
+    states = closed(next, at === path.length - 1);
+  }
+  return states.has(end);
+};
+
+/**
+ * Which files under a package.json (by their paths below its folder) its
+ * `sideEffects` says have no side effects, as esbuild reads the field
+ * when it resolves files itself: `false`, all of them; a list, those no
+ * pattern matches, a pattern without a slash matching the name in any
+ * folder, one with a leading slash from the folder, as esbuild joins it
+ * to the folder's path. Anything else, or a pattern this can't place in
+ * the folder, says every file has them. A plugin that resolves must say
+ * so for each module (`OnResolveResult.sideEffects`): otherwise every
+ * module counts as having them, and a build keeps every module it
+ * reaches, used or not.
+ */
+const sideEffectFreeOf = (
+  manifest: Record<string, unknown>
+): ((path: string) => boolean) => {
+  const field = manifest.sideEffects;
+  if (field === false) {
+    return () => true;
+  }
+  if (!Array.isArray(field)) {
+    return () => false;
+  }
+  const patterns: GlobStep[][] = [];
+  for (const pattern of field) {
+    // What isn't a string, esbuild passes over.
+    if (typeof pattern === "string") {
+      const joined = (pattern.includes("/") ? pattern : `**/${pattern}`)
+        .replaceAll("\\", "/")
+        .replace(/^\/+/u, "");
+      const path = withinPackage(joined);
+      if (path === undefined) {
+        return () => false;
+      }
+      patterns.push(globSteps(path));
+    }
+  }
+  return (path) => !patterns.some((steps) => globMatches(steps, path));
+};
+
+/**
+ * Which files of a package have no side effects, by the `sideEffects` of
+ * the package.json nearest each file, as esbuild reads it (the enclosing
+ * package.json of the file's folder), and webpack: a folder's own
+ * package.json (`dist/esm/package.json` saying only `"type": "module"`)
+ * stands for its files whatever the package's says, and one without the
+ * field, or that can't be read, says they have them. Each is read as the
+ * package is unpacked, before a build loads any file.
+ */
+const sideEffectsByFolder = (
+  files: ReadonlyMap<string, Uint8Array>,
+  manifest: Record<string, unknown>
+): ((file: string) => boolean) => {
+  const folders = new Map<string, (path: string) => boolean>([
+    ["", sideEffectFreeOf(manifest)],
+  ]);
+  for (const [path, bytes] of files) {
+    if (path.endsWith("/package.json")) {
+      let nested: unknown;
+      try {
+        nested = JSON.parse(utf8.decode(bytes));
+      } catch {
+        nested = undefined;
+      }
+      folders.set(
+        path.slice(0, -"/package.json".length),
+        typeof nested === "object" && nested !== null && !Array.isArray(nested)
+          ? sideEffectFreeOf({ ...nested })
+          : () => false
+      );
+    }
+  }
+  return (file) => {
+    for (
+      let slash = file.lastIndexOf("/");
+      slash > 0;
+      slash = file.lastIndexOf("/", slash - 1)
+    ) {
+      const folder = file.slice(0, slash);
+      const free = folders.get(folder);
+      if (free !== undefined) {
+        return free(file.slice(slash + 1));
+      }
+    }
+    return folders.get("")?.(file) === true;
+  };
+};
 
 /** Why a build stops, in words the person who asked for it reads. */
 class RefusedError extends Error {
@@ -339,7 +559,13 @@ const unpack = async (
     throw new RefusedError(`${key}: its package.json can't be read.`);
   }
   const read: Record<string, unknown> = { ...manifest };
-  return { files, others, manifest: read, browser: browserMapOf(read) };
+  return {
+    files,
+    others,
+    manifest: read,
+    browser: browserMapOf(read),
+    sideEffectFree: sideEffectsByFolder(files, read),
+  };
 };
 
 /** The first file of `path`'s candidates a package has. */
@@ -410,10 +636,15 @@ interface Located {
   file: string;
 }
 
-const located = ({ key, file }: Located): OnResolveResult => ({
+/** Module `at`, and whether its package says it has no side effects. */
+const located = (
+  { key, file }: Located,
+  sideEffectFree: boolean
+): OnResolveResult => ({
   path: `${key}/${file}`,
   namespace: "pkg",
   pluginData: { key, file } satisfies Located,
+  ...(sideEffectFree ? { sideEffects: false } : {}),
 });
 
 const refused = (text: string): OnResolveResult => ({ errors: [{ text }] });
@@ -429,6 +660,13 @@ const isLocated = (value: unknown): value is Located =>
 /** What a file is once the last build loaded it: still there, no longer held. */
 const loaded = new Uint8Array();
 
+/**
+ * What the plugin stops a build with once it has loaded more modules or
+ * bytes than one entry's build may (`packageLimits`): the build is then
+ * refused for what the App takes of the entry (`tooLarge`).
+ */
+const pastLimits = "The build loads more than a build holds.";
+
 /** How the lock's plugin resolves an import of `path` from `from`. */
 type Resolve = (
   path: string,
@@ -438,16 +676,32 @@ type Resolve = (
 
 /**
  * The plugin that resolves and loads every module of a build from the
- * lock's packages alone (see the top of this file), and how it resolves.
+ * lock's packages alone (see the top of this file), how it resolves, and
+ * the specifier the module standing in for an entry imports a module it
+ * located by.
  */
 const lockPlugin = (
   lock: GraspLock,
   packages: ReadonlyMap<string, Unpacked>,
   target: PackageTarget,
   /** Whether this build is the last to read the files: it lets each go once loaded. */
-  last: boolean
-): { plugin: Plugin; resolve: Resolve } => {
+  release: { readonly files: boolean }
+): {
+  plugin: Plugin;
+  resolve: Resolve;
+  specifierOf: (at: Located) => string;
+} => {
   const conditions = conditionsOf[target];
+  const locatedIn = (at: Located): OnResolveResult =>
+    located(at, packages.get(at.key)?.sideEffectFree(at.file) === true);
+  // What the module standing in for an entry imports by the module itself,
+  // past the entry's re-exports: a name no package's import can have.
+  const standIns = new Map<string, Located>();
+  const specifierOf = (at: Located): string => {
+    const specifier = `\0${at.key}/${at.file}`;
+    standIns.set(specifier, at);
+    return specifier;
+  };
   /** Package `name` as `from` depends on it, or as the lock's direct one. */
   const dependency = (name: string, from?: Located): string | undefined => {
     const edges =
@@ -538,7 +792,7 @@ const lockPlugin = (
     }
     const file = path === undefined ? undefined : fileOf(pkg, path);
     if (file !== undefined) {
-      return located({ key, file });
+      return locatedIn({ key, file });
     }
     // A file a build never reads: unpacking read past it.
     if (path === undefined || !pkg.others.has(path)) {
@@ -691,6 +945,25 @@ const lockPlugin = (
   const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
+      // The modules this build loads, and their bytes, counted as esbuild
+      // asks for each, before it reads any: `setup` runs once a build.
+      const counted = new Set<string>();
+      let size = 0;
+      const past = (): boolean =>
+        counted.size > packageLimits.entryModules ||
+        size > packageLimits.entryBytes;
+      const count = (result: OnResolveResult): OnResolveResult => {
+        const at: unknown = result.pluginData;
+        if (result.namespace !== "pkg" || !isLocated(at)) {
+          return result;
+        }
+        const id = `${at.key}/${at.file}`;
+        if (!counted.has(id)) {
+          counted.add(id);
+          size += packages.get(at.key)?.files.get(at.file)?.byteLength ?? 0;
+        }
+        return past() ? { errors: [{ text: pastLimits }] } : result;
+      };
       on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
         path,
         external: true,
@@ -699,14 +972,19 @@ const lockPlugin = (
         { filter: anything },
         ({ path, pluginData, kind, importer }) => {
           const from = isLocated(pluginData) ? pluginData : undefined;
+          const standIn =
+            importer === "<stdin>" ? standIns.get(path) : undefined;
+          if (standIn !== undefined) {
+            return count(locatedIn(standIn));
+          }
           // The entry, or what the module standing in for it imports: the
           // App's own dependency.
           if (kind === "entry-point" || importer === "<stdin>") {
-            return resolve(path, undefined, kind);
+            return count(resolve(path, undefined, kind));
           }
           return from === undefined
             ? refused(`Nothing imports ${path}.`)
-            : resolve(path, from, kind);
+            : count(resolve(path, from, kind));
         }
       );
       // The kit's React, as CommonJS requires it: its named exports.
@@ -739,8 +1017,12 @@ const lockPlugin = (
             errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
         }
+        // Asked for before the build went past them: nothing more is read.
+        if (past()) {
+          return { errors: [{ text: pastLimits }] };
+        }
         // esbuild loads each file once a build, and holds what it loaded.
-        if (last) {
+        if (release.files) {
           files.set(pluginData.file, loaded);
         }
         // Its imports are resolved from where it is.
@@ -752,20 +1034,14 @@ const lockPlugin = (
       });
     },
   };
-  return { plugin, resolve };
+  return { plugin, resolve, specifierOf };
 };
 
-/**
- * The names Node's lexer finds exported by the CommonJS module `at`
- * resolves to, and by the modules it re-exports: undefined when it is an
- * ES module, JSON, or nothing of a package's.
- */
-const commonJsNames = (
+/** Module `at`'s source, if it is a package's JavaScript the build holds. */
+const sourceOf = (
   at: OnResolveResult,
-  resolve: Resolve,
-  packages: ReadonlyMap<string, Unpacked>,
-  seen: Set<string>
-): Set<string> | undefined => {
+  packages: ReadonlyMap<string, Unpacked>
+): { located: Located; source: string } | undefined => {
   const where: unknown = at.pluginData;
   if (
     at.namespace !== "pkg" ||
@@ -774,70 +1050,358 @@ const commonJsNames = (
   ) {
     return undefined;
   }
-  const id = `${where.key}/${where.file}`;
   const bytes = packages.get(where.key)?.files.get(where.file);
-  if (bytes === undefined || seen.has(id)) {
-    return undefined;
-  }
-  seen.add(id);
-  let found: { exports: string[]; reexports: string[] };
   try {
-    const source = utf8.decode(bytes);
-    if (parseModule(source)[3]) {
-      return undefined;
-    }
-    found = parseCommonJs(source);
+    return bytes === undefined
+      ? undefined
+      : { located: where, source: utf8.decode(bytes) };
   } catch {
     return undefined;
   }
-  const names = new Set(found.exports);
-  for (const reexported of found.reexports) {
-    for (const name of commonJsNames(
-      resolve(reexported, where, "require-call"),
-      resolve,
-      packages,
-      seen
-    ) ?? []) {
-      names.add(name);
-    }
+};
+
+/** Whether `source` is an ES module: it has `import` or `export` syntax. */
+const isModule = (source: string): boolean => {
+  try {
+    return parseModule(source)[3];
+  } catch {
+    // What doesn't lex is left to esbuild, which says why.
+    return true;
   }
-  return names;
 };
 
 /**
- * What stands in for `entry` when its module is CommonJS: an ES module
- * exporting each name Node's lexer finds, as Node gives an ES module
- * that imports a CommonJS one (nodejs.org/api/esm.html, "CommonJS
- * namespaces"). A module compiled from an ES module (`__esModule`) that
- * has a `default` export gives that, whatever its value, `null`
- * included; any other gives `module.exports`, as bundlers do. A page or an App's
- * server imports a package by name from a module of its own, which a
- * CommonJS module's `export default` alone would leave without them.
- * Undefined for an ES module, which is built as it is.
+ * Where a name an ES module exports is defined: the module and the name
+ * there; whether it is re-exported through any module on the way, the
+ * first module's own included; and whether every one of those is free of
+ * side effects by its package.
  */
-const commonJsEntry = (
+interface Origin {
+  at: Located;
+  name: string;
+  passes: boolean;
+  passedFree: boolean;
+}
+
+/**
+ * What resolving a name an ES module exports comes to (`resolveExport`):
+ * where it is defined; `null`, no export of that name; `ambiguous`, two
+ * `export *` giving it from different modules, which the module system
+ * makes no export, and an import of it an error; or `unknown`, where a
+ * module on the way can't be read (CommonJS, JSON, outside the build).
+ */
+type Resolution = Origin | null | "ambiguous" | "unknown";
+
+/** A module's export statements, as es-module-lexer reads them, types left out. */
+type Statements = ReturnType<typeof parseModule>[1];
+
+/**
+ * The most modules a name is followed through, one re-exporting the
+ * next: far past any package's barrel, and what keeps the walk's stack
+ * bounded wherever it runs.
+ */
+const maxReexportDepth = 64;
+
+const sameOrigin = (one: Origin, other: Origin): boolean =>
+  one.name === other.name &&
+  one.at.key === other.at.key &&
+  one.at.file === other.at.file;
+
+/**
+ * A resolver of the names ES module `start` (the entry `entry`) exports,
+ * one name at a time, as the module system resolves them
+ * (ResolveExport, ECMA-262 16.2.1.6.3): following re-exports by name and
+ * `export *` from each module's own export statements (es-module-lexer),
+ * a module and name already on the way to it giving nothing (a cycle),
+ * and a name two stars give from different modules ambiguous. Next.js
+ * reads a package's barrel the same way (`optimizePackageImports`). Each
+ * name is resolved on its own, so nothing found while a cycle was open
+ * stands for another name. A chain of re-exports deeper than
+ * `maxReexportDepth` is refused.
+ */
+const exportResolver = (
   entry: string,
+  start: Located,
   resolve: Resolve,
   packages: ReadonlyMap<string, Unpacked>
-): string | undefined => {
-  const names = commonJsNames(
-    resolve(entry, undefined, "entry-point"),
-    resolve,
-    packages,
-    new Set()
+): ((name: string) => Resolution) => {
+  // Each module's export statements, read once; undefined for one this
+  // can't read.
+  const exportsByModule = new Map<string, Statements | undefined>();
+  const statementsOf = (at: Located) => {
+    const id = `${at.key}/${at.file}`;
+    if (!exportsByModule.has(id)) {
+      const read = sourceOf(
+        { namespace: "pkg", pluginData: at satisfies Located },
+        packages
+      );
+      exportsByModule.set(
+        id,
+        read === undefined || !isModule(read.source)
+          ? undefined
+          : parseModule(read.source)[1].filter((each) => !each.typeOnly)
+      );
+    }
+    return exportsByModule.get(id);
+  };
+  /** The module `from` names in `at`, if it is one of the build's. */
+  const moduleOf = (from: string, at: Located): Located | undefined => {
+    const resolved = resolve(from, at, "import-statement");
+    return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
+      ? resolved.pluginData
+      : undefined;
+  };
+  const resolveIn = (
+    at: Located,
+    name: string,
+    seen: Set<string>,
+    depth: number
+  ): Resolution => {
+    const id = `${at.key}/${at.file}\0${name}`;
+    if (seen.has(id)) {
+      return null;
+    }
+    seen.add(id);
+    if (depth > maxReexportDepth) {
+      throw new RefusedError(
+        `${entry} re-exports its names through more than ${maxReexportDepth} modules, one after another: more than a build follows.`
+      );
+    }
+    const statements = statementsOf(at);
+    if (statements === undefined) {
+      return "unknown";
+    }
+    const free = packages.get(at.key)?.sideEffectFree(at.file) === true;
+    const here: Origin = { at, name, passes: false, passedFree: true };
+    // oxlint-disable-next-line no-use-before-define -- each resolves through the other
+    const own = byName(at, here, statements, seen, depth);
+    const found =
+      own ??
+      // oxlint-disable-next-line no-use-before-define -- as above
+      (name === "default" ? null : starred(at, name, statements, seen, depth));
+    // Found past `at`: re-exported through it on the way.
+    return found === here || typeof found !== "object" || found === null
+      ? found
+      : { ...found, passes: true, passedFree: found.passedFree && free };
+  };
+  /**
+   * What `at` exports as `here.name` by a statement of its own, if one
+   * does: `here` for a name it defines, a namespace (`export * as ns`),
+   * or a module this can't follow, as far as this reads.
+   */
+  const byName = (
+    at: Located,
+    here: Origin,
+    statements: Statements,
+    seen: Set<string>,
+    depth: number
+  ): Resolution | undefined => {
+    const { name } = here;
+    const own = statements.find(
+      (each) => each.type !== "reexport-all" && each.name === name
+    );
+    if (own === undefined) {
+      return undefined;
+    }
+    const inner =
+      own.type === "reexport" && own.importName !== null
+        ? moduleOf(own.from, at)
+        : undefined;
+    if (inner === undefined || own.type !== "reexport") {
+      return here;
+    }
+    const found = resolveIn(inner, own.importName ?? name, seen, depth + 1);
+    return found === "unknown" ? here : found;
+  };
+  /** What the `export *` of `at` give as `name`: one module's, or none. */
+  const starred = (
+    at: Located,
+    name: string,
+    statements: Statements,
+    seen: Set<string>,
+    depth: number
+  ): Resolution => {
+    let given: Origin | null = null;
+    let unknown = false;
+    for (const each of statements) {
+      if (each.type === "reexport-all") {
+        const inner = moduleOf(each.from, at);
+        const found =
+          inner === undefined
+            ? "unknown"
+            : resolveIn(inner, name, seen, depth + 1);
+        if (found === "ambiguous") {
+          return found;
+        }
+        if (found === "unknown") {
+          unknown = true;
+        } else if (found !== null) {
+          if (given === null) {
+            given = found;
+          } else if (!sameOrigin(given, found)) {
+            return "ambiguous";
+          }
+        }
+      }
+    }
+    // A star this can't read may give the name too, from elsewhere.
+    return unknown ? "unknown" : given;
+  };
+  return (name) => resolveIn(start, name, new Set(), 0);
+};
+
+const quoted = (text: string): string => JSON.stringify(text);
+
+/**
+ * What stands in for the CommonJS entry `entry`, exporting what the App
+ * takes of it (`names`), each read off its `module.exports` as the App's
+ * module runs, which is how Vite's dev server gives an ES module that
+ * imports a CommonJS one its names (`interopNamedImports`): a name exists
+ * once the code runs, whether or not a lexer finds it there. A name it
+ * doesn't have is `undefined`, as in Vite: nothing refuses it before it
+ * runs. Its default is the default a module compiled from an ES module
+ * (`__esModule`) has, whatever its value, `null` included, else
+ * `module.exports`, a compiled module without one included, as Node
+ * gives it (Vite gives that one `undefined`). Its whole
+ * (`*`) is the namespace Vite's interop helper makes: `module.exports`
+ * for a compiled module, else its own properties and itself as
+ * `default`; the compiler points an `import * as` and an `import()` of
+ * the entry at it.
+ */
+const commonJsFacade = (entry: string, names: readonly string[]): string => {
+  const named = names.filter(
+    (name) => name !== "default" && name !== wholeEntry && name !== entryLoads
   );
-  if (names === undefined) {
-    return undefined;
-  }
-  const named = [...names].filter((name) => name !== "default").toSorted();
   return [
-    `const entry = require(${JSON.stringify(entry)});`,
-    'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;',
+    `const entry = require(${quoted(entry)});`,
+    ...(names.includes("default")
+      ? [
+          'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;',
+        ]
+      : []),
     ...named.map(
-      (name, at) => `const e${at} = entry?.[${JSON.stringify(name)}];`
+      (name, at) =>
+        `const e${at} = entry?.[${quoted(name)}];\nexport { e${at} as ${quoted(name)} };`
     ),
-    `export { ${named.map((name, at) => `e${at} as ${JSON.stringify(name)}`).join(", ")} };`,
+    ...(names.includes(wholeEntry)
+      ? [
+          `const whole = entry?.__esModule ? entry : { ...(typeof entry === "function" || (typeof entry === "object" && entry !== null && !Array.isArray(entry)) ? entry : {}), default: entry };\nexport { whole as ${quoted(wholeEntry)} };`,
+        ]
+      : []),
   ].join("\n");
+};
+
+/**
+ * What stands in for the ES module entry `entry`, re-exporting what the
+ * App takes of it by name (`names`), so the bundler's tree shaking leaves
+ * out the rest. Each name is re-exported from the module that defines it
+ * where every module it passes through on the way is free of side effects
+ * by its package (`sideEffects`): those the bundler would leave out of the
+ * build anyway, so it never reads the others they name (the barrel files
+ * of icon sets name thousands). A name the entry surely doesn't export is
+ * left out: the compiler refuses an import of it, where the App's code
+ * imports it. One that is ambiguous, or that this can't follow for sure,
+ * is re-exported from the entry, for the bundler to resolve. Where the
+ * App imports the entry for what it does as it loads (`entryLoads`), it
+ * imports it so, whatever else it takes; else, taking only names it
+ * surely lacks, it is empty, so a misspelt name is refused as one rather
+ * than read with the whole entry.
+ */
+const moduleFacade = (
+  entry: string,
+  names: readonly string[],
+  start: Located,
+  resolve: Resolve,
+  specifierOf: (at: Located) => string,
+  packages: ReadonlyMap<string, Unpacked>
+): string => {
+  const resolveExport = exportResolver(entry, start, resolve, packages);
+  const lines = names.flatMap((name) => {
+    if (name === entryLoads) {
+      return [`import ${quoted(entry)};`];
+    }
+    const origin = resolveExport(name);
+    if (origin === null) {
+      return [];
+    }
+    // Ambiguous, or not known for sure: never guessed, but left to the
+    // bundler, from the entry itself, whose answer stands.
+    return [
+      typeof origin === "object" && origin.passes && origin.passedFree
+        ? `export { ${quoted(origin.name)} as ${quoted(name)} } from ${quoted(specifierOf(origin.at))};`
+        : `export { ${quoted(name)} } from ${quoted(entry)};`,
+    ];
+  });
+  return lines.join("\n");
+};
+
+/**
+ * What a build of an entry starts from (esbuild's options), and whether
+ * it is a module standing in for an ES module entry by name (`narrowed`),
+ * or for a CommonJS one (`commonJs`).
+ */
+interface Start {
+  options:
+    | { entryPoints: string[] }
+    | { stdin: { contents: string; loader: "js" } };
+  narrowed: boolean;
+  commonJs: boolean;
+}
+
+/**
+ * What a build of `entry` starts from, given what the App takes of it
+ * (`names`): the entry itself when it takes it whole and it is an ES
+ * module; otherwise a module standing in for it, exporting just that.
+ */
+const startOf = (
+  entry: string,
+  names: readonly string[],
+  resolve: Resolve,
+  specifierOf: (at: Located) => string,
+  packages: ReadonlyMap<string, Unpacked>
+): Start => {
+  const read = sourceOf(resolve(entry, undefined, "entry-point"), packages);
+  if (read !== undefined && !isModule(read.source)) {
+    return {
+      options: {
+        stdin: { contents: commonJsFacade(entry, names), loader: "js" },
+      },
+      narrowed: false,
+      commonJs: true,
+    };
+  }
+  return names.includes(wholeEntry) || read === undefined
+    ? { options: { entryPoints: [entry] }, narrowed: false, commonJs: false }
+    : {
+        options: {
+          stdin: {
+            contents: moduleFacade(
+              entry,
+              names,
+              read.located,
+              resolve,
+              specifierOf,
+              packages
+            ),
+            loader: "js",
+          },
+        },
+        narrowed: true,
+        commonJs: false,
+      };
+};
+
+/**
+ * Why a build of `entry` stopped past `packageLimits`, by what the App
+ * takes of it (`names`): taken whole, it is to take names instead; taken
+ * by name, those names led to the whole entry (one it lacks, a barrel
+ * with side effects, CommonJS on the way, a name the entry defines).
+ */
+const tooLarge = (entry: string, names: readonly string[]): string => {
+  const limits = `more than ${packageLimits.entryModules} modules or ${megabytes(packageLimits.entryBytes)} of code, more than a build holds`;
+  return names.includes(wholeEntry)
+    ? `${entry}, taken whole, reaches ${limits}: import the names you use from it rather than the whole package (import { a, b } from, never import * as, export * or import()).`
+    : `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: ${limits}. Check that each name exists in it, or import from a subpath of the package.`;
 };
 
 /** esbuild, started once per isolate on the module it was loaded with. */
@@ -853,21 +1417,33 @@ const isMessage = (item: unknown): item is Message =>
   "text" in item &&
   typeof item.text === "string";
 
-const refusalsOf = (messages: readonly Message[]): string[] =>
+const refusalsOf = (messages: readonly Pick<Message, "text">[]): string[] =>
   [...new Set(messages.map(({ text }) => text.slice(0, refusalLength)))].slice(
     0,
     maxRefusals
   );
 
+/** esbuild's messages, if `error` is a build failing with them. */
+const messagesOf = (error: unknown): Message[] | undefined => {
+  const errors: unknown =
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "errors")
+      : undefined;
+  return Array.isArray(errors) ? errors.filter(isMessage) : undefined;
+};
+
 /**
- * Builds each entry of `lock` into one self-contained ES module, from the
- * tarballs core checked against it, each taken as it is unpacked: none
- * is held once its code is, so give each only as it is asked for.
+ * Builds each entry of `lock` the App's code imports into one
+ * self-contained ES module, down to what it takes of it (`imports`), from
+ * the tarballs core checked against it, each taken as it is unpacked:
+ * none is held once its code is, so give each only as it is asked for. An
+ * entry it doesn't import is an empty module.
  */
 export const buildLock = async (
   lock: GraspLock,
   tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
   target: PackageTarget,
+  imports: PackageImports,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
   started ??= initialize({ wasmModule, worker: false });
@@ -888,25 +1464,34 @@ export const buildLock = async (
     }
     throw error;
   }
+  const takenOf = (entry: string): readonly string[] | undefined =>
+    Object.hasOwn(imports, entry) ? imports[entry] : undefined;
+  const lastBuilt = lock.entries.findLast(
+    (entry) => takenOf(entry) !== undefined
+  );
   const modules: Record<string, string> = {};
   // Each entry on its own: one that can't run here (a page's chart in an
   // isolate, say) leaves the others, and says why.
   const unbuilt: Record<string, string[]> = {};
-  for (const [at, entry] of lock.entries.entries()) {
-    try {
-      const { plugin, resolve } = lockPlugin(
-        lock,
-        packages,
-        target,
-        at === lock.entries.length - 1
-      );
-      const commonJs = commonJsEntry(entry, resolve, packages);
-      // One entry at a time: esbuild's memory is the isolate's.
-      // oxlint-disable-next-line no-await-in-loop
-      const result = await build({
-        ...(commonJs === undefined
-          ? { entryPoints: [entry] }
-          : { stdin: { contents: commonJs, loader: "js" } }),
+  // Which built modules stand in for a CommonJS entry: their `"*"` export
+  // is its namespace, whatever an ES module may call one of its names.
+  const commonJs: string[] = [];
+  for (const entry of lock.entries) {
+    const names = takenOf(entry);
+    if (names === undefined) {
+      modules[entry] = "";
+      continue;
+    }
+    const release = { files: false };
+    const { plugin, resolve, specifierOf } = lockPlugin(
+      lock,
+      packages,
+      target,
+      release
+    );
+    const bundled = async (from: Start) =>
+      await build({
+        ...from.options,
         bundle: true,
         format: "esm",
         platform: "neutral",
@@ -921,18 +1506,58 @@ export const buildLock = async (
         define: { "process.env.NODE_ENV": '"production"' },
         plugins: [plugin],
       });
+    try {
+      const start = startOf(entry, names, resolve, specifierOf, packages);
+      // A module standing in for an ES module entry may be built again
+      // whole (below): only a build that can't be lets the files go.
+      release.files = entry === lastBuilt && !start.narrowed;
+      let result: Awaited<ReturnType<typeof bundled>>;
+      try {
+        // One entry at a time: esbuild's memory is the isolate's.
+        // oxlint-disable-next-line no-await-in-loop
+        result = await bundled(start);
+      } catch (error) {
+        // A name the module standing in for the entry re-exports that the
+        // entry doesn't have, where its exports couldn't all be read: the
+        // entry whole, whose exports the compiler holds the App's imports to.
+        const messages = messagesOf(error);
+        if (
+          !start.narrowed ||
+          messages === undefined ||
+          !messages.every(({ location }) => location?.file === "<stdin>") ||
+          messages.some(({ text }) => text === pastLimits)
+        ) {
+          throw error;
+        }
+        release.files = entry === lastBuilt;
+        // oxlint-disable-next-line no-await-in-loop
+        result = await bundled({
+          options: { entryPoints: [entry] },
+          narrowed: false,
+          commonJs: false,
+        });
+      }
       modules[entry] = result.outputFiles[0]?.text ?? "";
+      if (start.commonJs) {
+        commonJs.push(entry);
+      }
     } catch (error) {
-      // esbuild fails a build with its messages; anything else is thrown on.
-      const errors: unknown =
-        typeof error === "object" && error !== null
-          ? Reflect.get(error, "errors")
-          : undefined;
-      if (!Array.isArray(errors)) {
+      // esbuild fails a build with its messages, among them the plugin's
+      // past the limits, and following the entry's re-exports with a
+      // refusal; anything else is thrown on.
+      const messages =
+        error instanceof RefusedError
+          ? [{ text: error.message }]
+          : messagesOf(error);
+      if (messages === undefined) {
         throw error;
       }
-      unbuilt[entry] = refusalsOf(errors.filter(isMessage));
+      unbuilt[entry] = refusalsOf(
+        messages.some(({ text }) => text === pastLimits)
+          ? [{ text: tooLarge(entry, names) }]
+          : messages
+      );
     }
   }
-  return { ok: true, modules, refused: unbuilt };
+  return { ok: true, modules, refused: unbuilt, commonJs };
 };

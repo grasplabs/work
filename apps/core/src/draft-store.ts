@@ -74,12 +74,11 @@ import { ObjectOutbox } from "./object-outbox.ts";
  *
  * A draft never written is over the version live, or, while none is,
  * the version its subject was made with: read so, never begun, so a
- * subject made before the store held its draft reads the same. A
- * caller of the release before sends no `madeWith`: none, then.
+ * subject made before the store held its draft reads the same.
  */
 export interface Live {
   version: number | null;
-  madeWith?: number | null;
+  madeWith: number | null;
   generation: number;
   fromRevision: number | null;
   by: Who | null;
@@ -202,6 +201,10 @@ const erasedKey = "draft.erased";
 
 /** Whether `key` is where a store keeps that it was erased (`erase`). */
 export const isDraftErasure = (key: string): boolean => key === erasedKey;
+
+/** Whether the store in `storage` was erased (`erase`): nothing is written for it again. */
+export const draftErased = (storage: DurableObjectStorage): boolean =>
+  storage.kv.get(erasedKey) === true;
 
 /** How often `#follow` reads the draft again after a change meanwhile. */
 const followTries = 3;
@@ -821,6 +824,11 @@ export class DraftStore {
    */
   stored(): DraftState {
     return this.#state();
+  }
+
+  /** The draft as its builders see it, as stored now, with no fence (`stored`). */
+  storedMeta(): DraftMeta {
+    return this.#meta();
   }
 
   /**
@@ -1530,7 +1538,7 @@ export class DraftStore {
     }
     const row = this.#row();
     // A draft never written is over what `live` says it reads as.
-    const unwritten = live.version ?? live.madeWith ?? null;
+    const unwritten = live.version ?? live.madeWith;
     if (row === undefined) {
       return this.#started(live, unwritten);
     }

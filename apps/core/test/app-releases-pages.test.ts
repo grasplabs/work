@@ -1,14 +1,19 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
+import { withReferencesText } from "../src/draft-references.ts";
+import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
 import { buildPages } from "../src/pages.ts";
-import { withFiles } from "./app-definitions.ts";
+import { sourceParts, withFiles } from "./app-definitions.ts";
+import type { TestSource } from "./app-definitions.ts";
 import {
   errorsOf,
   notesFiles,
   pageShowingProps,
   saidSchema,
 } from "./app-releases-harness.ts";
+import { appWith } from "./sealed-apps.ts";
 
 // Sealing an App's release (spec 8, 16) through the real compiler, Loader
 // isolates, R2 and D1: what a seal pins, that what it pins can't change
@@ -16,6 +21,30 @@ import {
 // or run something else. Running a sealed release is
 // app-functions.test.ts. Gone with App workflows: the types an App's own
 // workflow may name, as its build reads them.
+
+/**
+ * `files`, the notes App's server code with pages of a test's own, as a
+ * draft's pages build has them (app-gate.ts): with the references the
+ * release its draft seals to generates, the data model's types among
+ * them. A seal reads no page, so the notes App's own draft seals to it.
+ */
+const drafted = async (files: TestSource): Promise<Record<string, string>> => {
+  const { app } = await appWith(notesFiles());
+  const sealed = await draftRelease(env, app, await draftOf(env, app));
+  if (sealed === null) {
+    throw new Error("The notes App's draft holds nothing");
+  }
+  const { files: own } = sourceParts(files);
+  const pages = Object.fromEntries(
+    Object.entries(own).flatMap(([path, text]) =>
+      text === null ? [] : [[path, text]]
+    )
+  );
+  return await withReferencesText(
+    pages,
+    async () => (await releaseReferences(sealed, pages)) ?? undefined
+  );
+};
 
 describe("pages", { timeout: 120_000 }, () => {
   it("import a component kept in a folder whose name has a dot", async () => {
@@ -416,8 +445,9 @@ export const Route = createFileRoute("/")({ component: Notes });
     async (_case, line, refused) => {
       const build = await buildPages(
         env,
-        withFiles(notesFiles(), {
-          "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+        await drafted(
+          withFiles(notesFiles(), {
+            "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 ${line}
 
 export const titleOf = (note: Doc<"notes">): string => note.title;
@@ -429,7 +459,8 @@ function Notes() {
 
 export const Route = createFileRoute("/")({ component: Notes });
 `,
-        }).files,
+          }).files
+        ),
         "app-test"
       );
       expect({
@@ -442,8 +473,9 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("type-check a page's use of the data model against the App's own tables", async () => {
     const build = await buildPages(
       env,
-      withFiles(notesFiles(), {
-        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+      await drafted(
+        withFiles(notesFiles(), {
+          "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import type { Doc } from "@server/_generated/dataModel";
 
 export const stray: Doc<"tasks"> | undefined = undefined;
@@ -454,7 +486,8 @@ function Notes() {
 
 export const Route = createFileRoute("/")({ component: Notes });
 `,
-      }).files,
+        }).files
+      ),
       "app-test"
     );
     expect({

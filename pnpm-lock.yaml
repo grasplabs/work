@@ -223,9 +223,6 @@ catalogs:
     chat:
       specifier: 4.43.0
       version: 4.43.0
-    cjs-module-lexer:
-      specifier: 2.3.0
-      version: 2.3.0
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
@@ -1263,9 +1260,6 @@ importers:
       '@tybys/wasm-util':
         specifier: 'catalog:'
         version: 0.10.4
-      cjs-module-lexer:
-        specifier: 'catalog:'
-        version: 2.3.0
       es-module-lexer:
         specifier: 'catalog:'
         version: 3.0.4
@@ -1395,6 +1389,16 @@ importers:
         version: 5.20261113.1
 
   packages/connectors/notion:
+    dependencies:
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+
+  packages/connectors/sentry:
     dependencies:
       '@grasp-os/sdk':
         specifier: workspace:*
@@ -6913,9 +6917,6 @@ packages:
 
   cjs-module-lexer@1.2.3:
     resolution: {integrity: sha512-0TNiGstbQmCFwt4akjjBg5pLRTSyj/PkWQ1ZoO2zntmg9yLqSRxwEa4iCfQLGjqhiqBfOJa7W/E8wfGrTDmlZQ==}
-
-  cjs-module-lexer@2.3.0:
-    resolution: {integrity: sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==}
 
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
@@ -16313,8 +16314,6 @@ snapshots:
   citty@0.2.2: {}
 
   cjs-module-lexer@1.2.3: {}
-
-  cjs-module-lexer@2.3.0: {}
 
   class-variance-authority@0.7.1:
     dependencies:

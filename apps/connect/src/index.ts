@@ -186,14 +186,11 @@ import {
   refuseResolution,
   resolveOutcome,
   unknownOutcomeFor,
-  unresolvedUnder,
 } from "./outcomes.ts";
 import {
-  anyPending,
   auditRefusedDecision,
   callOf,
   decidedCallOf,
-  dropForEndedRun,
   dropForBinding,
   dropForEndedRuns,
   dropForRemovedApp,
@@ -310,20 +307,9 @@ const statedOf = ({
 const detailsOf = (error: unknown): ErrorPayload["details"] =>
   isExpectedError(error) ? error.details : undefined;
 
-/**
- * `connect.outcome_unknown`, with `details`: a native connector's marked
- * as waiting for its person to resolve it (`awaitsResolution`), so a
- * workflow run waits on it. A Composio tool's error, whose text nobody is
- * shown yet, fails the run's step instead.
- */
-const unknownOutcome = (
-  progress: CallProgress,
-  details?: ErrorPayload["details"]
-): Error =>
-  connectErrors.create(
-    "connect.outcome_unknown",
-    progress.native === true ? { ...details, awaitsResolution: true } : details
-  );
+/** `connect.outcome_unknown`, with `details`. */
+const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
+  connectErrors.create("connect.outcome_unknown", details);
 
 const codeOf = (error: unknown): string | undefined =>
   connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
@@ -910,10 +896,6 @@ export default class Connect
     return outcome;
   }
 
-  async dropForEndedRun(request: unknown): Promise<void> {
-    await dropForEndedRun(this.env, request);
-  }
-
   async dropForEndedRuns(request: unknown): Promise<void> {
     await dropForEndedRuns(this.env, request);
   }
@@ -928,13 +910,6 @@ export default class Connect
 
   async dropStaleBinding(request: unknown): Promise<void> {
     await dropStaleBinding(this.env, request);
-  }
-
-  async anyPending(request: unknown): Promise<boolean> {
-    return (
-      (await anyPending(this.env, request)) ||
-      (await unresolvedUnder(this.env, request))
-    );
   }
 
   // Calls of unknown outcome (src/outcomes.ts). Core names the person from
@@ -1125,7 +1100,7 @@ export default class Connect
         http: progress.http,
       });
       throw reason === "connect.outcome_unknown"
-        ? unknownOutcome(progress, lost ? undefined : detailsOf(error))
+        ? unknownOutcome(lost ? undefined : detailsOf(error))
         : error;
     }
     // Nothing is returned, or stored for a repeat, that the audit log
@@ -1166,7 +1141,7 @@ export default class Connect
       });
       // Sent, unrecorded: as any lost answer, a native one waits for its
       // person to resolve it.
-      throw unknownOutcome(progress);
+      throw unknownOutcome();
     }
     if (done.failed) {
       throw connectErrors.create("connect.action_failed", {
@@ -1177,18 +1152,6 @@ export default class Connect
       return done.keep === undefined
         ? done.result
         : { ...done.result, keep: done.keep };
-    }
-    // A run's step can't carry on with an answer that says "held": it ends
-    // as held, and core waits for the person's decision before running it
-    // again under the same key (workflows/host.ts), which then finds the
-    // answer, or `connect.declined`.
-    // RELEASE WINDOW (contract #2926: what a run's held call feeds goes;
-    // this answer stays for a call signed as a run's). Nothing may change
-    // the run-held path until then.
-    if (claims.authority.mode === "workflow") {
-      throw connectErrors.create("connect.held", {
-        pendingActionId: done.pending.id,
-      });
     }
     return { ...done.result, pending: done.pending };
   }

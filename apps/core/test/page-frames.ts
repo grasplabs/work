@@ -69,6 +69,8 @@ export const policyOf = (response: Response): Map<string, string[]> => {
 const importMapPattern = /<script type="importmap">(?<json>.*?)<\/script>/su;
 const pagePattern =
   /<script type="application\/json" id="page">(?<json>.*?)<\/script>/su;
+const preloadPattern =
+  /<link rel="modulepreload" href="(?<href>[^"]+)" integrity="(?<integrity>[^"]+)" \/>/gu;
 const inlineScriptPattern =
   /<script(?<attributes>[^>]*)>(?<text>.*?)<\/script>/gsu;
 
@@ -99,6 +101,8 @@ export interface LoadedFrame {
   addresses: Record<string, string>;
   /** The import map's Subresource Integrity, by address. */
   integrity: Record<string, string>;
+  /** What the document asks for as it is read (`modulepreload`): each address's integrity. */
+  preloads: Record<string, string>;
   /** The hash sources of the scripts a browser would run inline in it. */
   inline: string[];
 }
@@ -217,13 +221,21 @@ export const loadFrame = async (
       )
     ),
   };
-  const modules = Object.fromEntries(
+  // Each address once: a kit file holds many names (a preview's import
+  // map names every file of the kit).
+  const served = new Map(
     await Promise.all(
-      Object.entries(addresses).map(async ([name, address]) => {
-        const served = await routed(pathOf(address));
-        return [name, await served.text()] as const;
+      [...new Set(Object.values(addresses))].map(async (address) => {
+        const module = await routed(pathOf(address));
+        return [address, await module.text()] as const;
       })
     )
+  );
+  const modules = Object.fromEntries(
+    Object.entries(addresses).map(([name, address]) => [
+      name,
+      served.get(address) ?? "",
+    ])
   );
   const inline = await Promise.all(
     [...html.matchAll(inlineScriptPattern)]
@@ -245,6 +257,12 @@ export const loadFrame = async (
     modules,
     addresses,
     integrity,
+    preloads: Object.fromEntries(
+      Array.from(html.matchAll(preloadPattern), ({ groups }) => [
+        groups?.href ?? "",
+        groups?.integrity ?? "",
+      ])
+    ),
     inline,
   };
 };
@@ -314,6 +332,36 @@ export const kitAddressesOf = ({
   Object.fromEntries(
     Object.entries(addresses).filter(([name]) => !name.startsWith("app~"))
   );
+
+/**
+ * The addresses of the kit's files `frame` loads as it starts: those its
+ * runtime and its App modules import, and those these import, statically
+ * (an `import()` asks for its file only once it runs).
+ */
+export const kitFilesStarted = (frame: LoadedFrame): string[] => {
+  const kit = kitAddressesOf(frame);
+  const reached = new Set<string>();
+  const follow = (code: string): void => {
+    const [imports] = parse(code);
+    for (const { specifier, type } of imports) {
+      const address =
+        typeof specifier === "string" ? kit[specifier] : undefined;
+      if (
+        type !== "dynamic" &&
+        address !== undefined &&
+        !reached.has(address)
+      ) {
+        reached.add(address);
+        follow(frame.modules[specifier ?? ""] ?? "");
+      }
+    }
+  };
+  follow(`import "${frame.page.runtime}";`);
+  for (const name of appModulesOf(frame)) {
+    follow(frame.modules[name] ?? "");
+  }
+  return [...reached];
+};
 
 /**
  * Whether `frame`'s policy lets a browser load the script at `address`,

@@ -1,6 +1,9 @@
+import { definitionText } from "@grasp-os/runtime/definition";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import type { Release } from "../src/app-releases.ts";
 import { reviewDraft } from "../src/app-review.ts";
 import {
@@ -13,9 +16,10 @@ import {
 } from "../src/migration-run.ts";
 import type { TransformRow } from "../src/migration-run.ts";
 import { SandboxUnavailableError } from "../src/sandboxed.ts";
-import { testApp, withFiles } from "./app-definitions.ts";
+import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TableSpec, TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
@@ -441,6 +445,50 @@ describe("an explicit migration", { timeout: 120_000 }, () => {
     expect(release.app.migrations["derive-category"]).toMatchObject({
       table: "derive_category",
       toSchema: release.manifest.schemaHash,
+    });
+  });
+
+  it("refuses a draft through its gate while a migration's toSchema isn't the schema's, naming the migration and the hash to set", async () => {
+    const fixture = await appWith(baseFiles(Object.keys(handlers)));
+    const base = await seal(fixture);
+    const stale = filesTo(handlers, base.manifest.schemaHash, placeholder);
+    // The hash its seal names, as a commit of the same code is refused.
+    await commitDefined(env, fixture.owner, fixture.app, stale);
+    const refused = await refusalOf(async () => await seal(fixture, 2));
+    // The same code written into the App's draft, as its builder saves it.
+    const { files, definition } = sourceParts(stale);
+    const read = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      read.revision,
+      {
+        changes: { ...files },
+        ...(definition === undefined
+          ? {}
+          : { definition: definitionText(definition) }),
+      },
+      { by: fixture.owner, detail: { files: Object.keys(files).length } }
+    );
+    const { outcome, builds } = await gateVerdict(
+      fixture.app,
+      written.revision,
+      written.gate
+    );
+    const { migration } = z
+      .object({ migration: z.string() })
+      .parse(refused.details);
+
+    expect({
+      outcome,
+      server: builds.server.diagnostics.map(({ message }) => message),
+    }).toStrictEqual({
+      outcome: "refused",
+      server: [
+        expect.stringContaining(
+          `Migration \`${migration}\`: set its toSchema to "${namedSchema(refused.details)}".`
+        ),
+      ],
     });
   });
 
