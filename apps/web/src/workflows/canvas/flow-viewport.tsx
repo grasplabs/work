@@ -281,10 +281,11 @@ export const useFlowView = () => {
     });
   };
   /**
-   * Moves the view the least it must so the elements `selectors` match all
-   * stand in the room, the first (a step) above all: when they cannot all
-   * stand in it at this zoom, the first does, and as many of the rest as
-   * the least move brings in. Nothing is zoomed.
+   * Moves the view the least it must so the first element `selectors`
+   * match (a step) stands whole in the room: down, with the rest beside
+   * it where they fit; across only when it does not stand in the room
+   * across, so a step already in view across moves only up or down.
+   * Nothing is zoomed.
    */
   const reveal = (...selectors: string[]): void => {
     if (room === null || drawing === null) {
@@ -299,13 +300,24 @@ export const useFlowView = () => {
       return;
     }
     const frame = room.getBoundingClientRect();
-    const dx = shift(
-      Math.min(...boxes.map((box) => box.left)),
-      Math.max(...boxes.map((box) => box.right)),
-      [first.left, first.right],
-      frame.left + MARGIN,
-      frame.right - MARGIN
-    );
+    // Across: only when the step does not stand whole in the room, and
+    // then the least move that brings it in with a card's start on the
+    // room's edge, so no card is cut there.
+    const from = frame.left + MARGIN;
+    const to = frame.right - MARGIN;
+    const inside = (dx: number): boolean =>
+      first.left + dx >= from && first.right + dx <= to;
+    const starts = [
+      ...drawing.querySelectorAll("[data-node]:not([data-node^='group:'])"),
+    ].map((card) => card.getBoundingClientRect().left);
+    const dx = inside(0)
+      ? 0
+      : (starts
+          .map((left) => from - left)
+          .filter(inside)
+          .toSorted((a, b) => Math.abs(a) - Math.abs(b))[0] ??
+        shift(first.left, first.right, [first.left, first.right], from, to));
+    // Down: the step and the others with it where they fit, else the step.
     const dy = shift(
       Math.min(...boxes.map((box) => box.top)),
       Math.max(...boxes.map((box) => box.bottom)),

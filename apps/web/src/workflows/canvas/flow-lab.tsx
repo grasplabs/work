@@ -58,8 +58,8 @@ import type {
   Score,
 } from "./flow-layouts.ts";
 import { wordsOf } from "./sample-lab.ts";
-import type { StepDetail } from "./sample-lab.ts";
-import type { SampleRun } from "./sample-runs.ts";
+import type { Words, StepDetail } from "./sample-lab.ts";
+import type { SampleRun, StepRunState } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 import { useStepRunWord } from "./step-panel.tsx";
@@ -170,6 +170,23 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   nameMiddle: { transform: "translateY(-50%)" },
+  // A step a run failed at or waits on, ringed in its status's colour
+  // round the card's own corner (as Damsko's Attachment rings a failed
+  // file with destructiveBorder): seen at a glance, the card's height
+  // kept. Done stays quiet.
+  ring: { borderRadius: radius.xl, cornerShape: radius.shape },
+  // A repeat's name, at its band's top, in from its edge as a lane's name is.
+  loopName: {
+    position: "absolute",
+    insetBlockStart: space["1"],
+    insetInlineStart: space["5"],
+  },
+  ringFailed: {
+    boxShadow: `0 0 0 ${size.ringWidth} ${colors.destructiveBorder}`,
+  },
+  ringWaiting: {
+    boxShadow: `0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.warning} 60%, transparent)`,
+  },
   // A step's state in a run, as a small mark on its tile's corner, so
   // the card keeps its height.
   tile: { position: "relative", display: "flex" },
@@ -505,6 +522,50 @@ export const useCardLine = () => {
   };
 };
 
+/** A repeat's quiet name in its band ("Voor elke bijlage"), so the bracket reads as one. */
+const LoopName = ({ over }: { over: Words | undefined }) => {
+  const { t } = useLingui();
+  if (over === undefined) {
+    return null;
+  }
+  const what = wordsOf(over);
+  return (
+    <span {...stylex.props(styles.loopName)}>
+      <Text color="muted" size="sm">
+        {t`For ${what}`}
+      </Text>
+    </span>
+  );
+};
+
+/** A card's ring in a run: its status's colour for a step it failed at or waits on; none else. */
+const ringOf = (state: StepRunState | undefined) => {
+  if (state === "failed") {
+    return styles.ringFailed;
+  }
+  return state === "waiting" ? styles.ringWaiting : null;
+};
+
+/** A step's tile, with its state in a run as a dot on its corner. */
+const StateTile = ({
+  icon,
+  tinted,
+  ran,
+}: {
+  icon: IconData;
+  tinted: boolean;
+  ran: { word: string; variant: BadgeVariant } | undefined;
+}) => (
+  <span {...stylex.props(styles.tile)}>
+    <IconTile icon={icon} size="sm" variant={tinted ? "tinted" : "default"} />
+    {ran === undefined ? null : (
+      <span title={ran.word} {...stylex.props(styles.stateMark)}>
+        <Badge dot variant={ran.variant} />
+      </span>
+    )}
+  </span>
+);
+
 /** A card's fact line: what it does, or in a run a repeat's kind and how far it came ("Herhalen, 3 van 3"). */
 const FactWords = ({
   task,
@@ -544,7 +605,12 @@ const RichCard = ({
   ran,
 }: {
   /** How it went in the run looked at: a mark on its tile, and for a repeat how far it came. */
-  ran?: { word: string; variant: BadgeVariant; items?: string } | null;
+  ran?: {
+    word: string;
+    variant: BadgeVariant;
+    items?: string;
+    state: StepRunState;
+  } | null;
   task: DiagramTask;
   detail: StepDetail | undefined;
   selected: boolean;
@@ -578,7 +644,10 @@ const RichCard = ({
     );
   }
   return (
-    <span data-node={task.id} {...stylex.props(styles.card)}>
+    <span
+      data-node={task.id}
+      {...stylex.props(styles.card, styles.ring, ringOf(ran?.state))}
+    >
       <Item
         active={selected}
         onClick={() => {
@@ -588,18 +657,7 @@ const RichCard = ({
         variant="outline"
       >
         <ItemMedia align="center">
-          <span {...stylex.props(styles.tile)}>
-            <IconTile
-              icon={kind.icon}
-              size="sm"
-              variant={shapes ? "tinted" : "default"}
-            />
-            {ran === undefined || ran === null ? null : (
-              <span title={ran.word} {...stylex.props(styles.stateMark)}>
-                <Badge dot variant={ran.variant} />
-              </span>
-            )}
-          </span>
+          <StateTile icon={kind.icon} ran={ran ?? undefined} tinted={shapes} />
         </ItemMedia>
         <ItemContent>
           {/* Zoomed out, the card says less in larger words (semantic
@@ -799,6 +857,7 @@ export const FlowLab = ({
     }
     const word = stepWord(step.state);
     return {
+      state: step.state,
       word: word.word,
       variant: word.variant,
       ...(step.total === undefined
@@ -854,7 +913,9 @@ export const FlowLab = ({
               group.height
             )
           )}
-        />
+        >
+          <LoopName over={details[key.replace(/^group:/u, "")]?.over} />
+        </div>
       ))}
       <svg aria-hidden="true" {...stylex.props(styles.lines)}>
         <defs>

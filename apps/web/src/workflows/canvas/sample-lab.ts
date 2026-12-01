@@ -7,6 +7,7 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import type { LabPhase } from "./flow-layouts.ts";
+import { say } from "./sample-words.ts";
 import { samplePhases, sampleSettings, sampleTasksInOrder } from "./sample.ts";
 
 // The layout lab's samples (concept/workflow-canvas only): the same
@@ -466,6 +467,70 @@ export const labSamples: readonly LabSample[] = [
   long,
 ];
 
-/** A sample by its id, Client onboarding for any other. */
+/** A step in the page's language, its branches' steps too. */
+const saidTask = (each: DiagramTask): DiagramTask => ({
+  ...each,
+  label: each.label === null ? null : say(each.label),
+  scopes: each.scopes.map((inner) => ({
+    ...inner,
+    tasks: inner.tasks.map(saidTask),
+  })),
+});
+
+/** Every value of a record in the page's language. */
+const saidValues = (
+  values: Readonly<Record<string, string>>
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, say(value)])
+  );
+
+/** An agent's settings in the page's language. */
+const saidAgent = (agent: AgentSpec): AgentSpec => ({
+  ...agent,
+  reads: agent.reads.map((each) => ({
+    from: say(each.from),
+    what: say(each.what),
+  })),
+  answers: agent.answers.map((each) => ({
+    name: say(each.name),
+    what: say(each.what),
+  })),
+  uses: agent.uses.map((each) => ({ app: each.app, what: say(each.what) })),
+  runs: agent.runs.map((each) => ({ ...each, what: say(each.what) })),
+});
+
+/** A sample in the page's language, built when a page shows it. */
+const said = (sample: LabSample): LabSample => ({
+  ...sample,
+  name: say(sample.name),
+  starts: say(sample.starts),
+  tasks: sample.tasks.map(saidTask),
+  phases: sample.phases.map((phase) => ({
+    ...phase,
+    title: say(phase.title),
+  })),
+  settings: Object.fromEntries(
+    Object.entries(sample.settings).map(([id, values]) => [
+      id,
+      saidValues(values),
+    ])
+  ),
+  ...(sample.agents === undefined
+    ? {}
+    : {
+        agents: Object.fromEntries(
+          Object.entries(sample.agents).map(([id, agent]) => [
+            id,
+            saidAgent(agent),
+          ])
+        ),
+      }),
+});
+
+/** A sample by its id, in the page's language; Client onboarding for any other. */
 export const labSampleOf = (id: string | undefined): LabSample =>
-  labSamples.find((sample) => sample.id === id) ?? onboarding;
+  said(labSamples.find((sample) => sample.id === id) ?? onboarding);
+
+/** A sample's name in the page's language. */
+export const sampleNameOf = (sample: LabSample): string => say(sample.name);

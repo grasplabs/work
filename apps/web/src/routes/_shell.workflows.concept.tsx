@@ -74,6 +74,7 @@ import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
 import {
   labSampleOf,
   labSamples,
+  sampleNameOf,
   wordsOf,
 } from "../workflows/canvas/sample-lab.ts";
 import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
@@ -374,7 +375,9 @@ const neighboursOf = (
 const useRunFocus = (
   run: SampleRun | undefined,
   open: (id: string) => void,
-  flow: FlowView
+  flow: FlowView,
+  /** Counts the canvas's starts: the step is brought in after each, once the drawing stands. */
+  started: number
 ): void => {
   const latest = useRef({ open, flow });
   useEffect(() => {
@@ -386,23 +389,27 @@ const useRunFocus = (
     ) ?? [];
   const waiting = how?.state === "waiting";
   const id = run?.id;
+  // The room settles its height after it starts (the chat's bar takes
+  // the foot): the step is brought in again in the room it ends with.
+  const { height } = flow.size;
   useEffect(() => {
-    if (id === undefined || key === undefined) {
-      return () => {
-        // Nothing to show.
-      };
+    // Not before the canvas has started in a room it has measured.
+    if (
+      id === undefined ||
+      key === undefined ||
+      started === 0 ||
+      height === 0
+    ) {
+      return;
     }
-    const timer = setTimeout(() => {
-      if (waiting) {
-        latest.current.open(key);
-      } else {
-        latest.current.flow.reveal(`[data-node="${CSS.escape(key)}"]`);
-      }
-    }, 200);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [id, key, waiting]);
+    // The canvas has started and been drawn where it opens: the step is
+    // brought in from there.
+    if (waiting) {
+      latest.current.open(key);
+    } else {
+      latest.current.flow.reveal(`[data-node="${CSS.escape(key)}"]`);
+    }
+  }, [id, key, waiting, started, height]);
 };
 
 /** A sample's runs, and the one the address asks to show, if any. */
@@ -680,7 +687,7 @@ const LabControls = ({
         <Select
           items={labSamples.map((each) => ({
             value: each.id,
-            label: each.name,
+            label: sampleNameOf(each),
           }))}
           onValueChange={(value) => {
             if (value !== null) {
@@ -774,12 +781,17 @@ const useLab = (
   // and right of them.
   const drawn = (chosen?.placement.width ?? 0) + EDGE_ROOM * 2;
   const left = Math.max(0, (room.width - drawn) / 2);
+  // How many times the canvas has started: what waits for the drawing to
+  // stand where it opens (a run's step brought into view) follows it.
+  const [started, setStarted] = useState(0);
   const startNow = useRef(() => {
     flow.start(Math.max(flow.inset, START) - EDGE_ROOM, left);
+    setStarted((count) => count + 1);
   });
   useEffect(() => {
     startNow.current = () => {
       flow.start(Math.max(flow.inset, START) - EDGE_ROOM, left);
+      setStarted((count) => count + 1);
     };
   });
   useEffect(() => {
@@ -794,7 +806,7 @@ const useLab = (
       cancelAnimationFrame(frame);
     };
   }, [fitKey]);
-  return { layout, edges, chosen };
+  return { layout, edges, chosen, started };
 };
 
 /**
@@ -918,7 +930,7 @@ const ConceptE = ({
   const floating = seat === "float" ? open : undefined;
   const docked = seat === "float" ? undefined : open;
   const lineOf = useCardLine();
-  const { layout, edges, chosen } = useLab(
+  const { layout, edges, chosen, started } = useLab(
     lab,
     tasks,
     phases,
@@ -967,11 +979,17 @@ const ConceptE = ({
     shownRun,
     (id) => {
       const step = every.find((each) => each.id === id);
-      if (step !== undefined && step.id !== selected) {
+      if (step === undefined) {
+        return;
+      }
+      if (step.id === selected) {
+        flow.reveal(`[data-node="${CSS.escape(step.id)}"]`);
+      } else {
         onSelectStep(step);
       }
     },
-    flow
+    flow,
+    started
   );
   // In bands' order, which is the phases' own.
   const ordered = phases.flatMap(
