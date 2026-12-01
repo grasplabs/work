@@ -1,5 +1,7 @@
 import { SaxesParser } from "saxes";
 
+import { ToolError } from "./server.ts";
+
 // XML read as XML 1.0 with namespaces, strictly (saxes), for a connector
 // that reads a vendor's XML (a Word document's parts).
 
@@ -47,8 +49,9 @@ const maxDepth = 128;
  * in document order, as events: so however deep it nests, it can't
  * exhaust the stack. An element that closes itself (`<w:tab/>`) opens and
  * closes. A DTD is refused, so no entity one declares is ever expanded
- * or fetched. Throws on anything that isn't well-formed, or nests past
- * 128 elements.
+ * or fetched. Throws a `ToolError`: `invalid` on anything that isn't
+ * well-formed or has a DTD, `too_large` on XML nesting past 128 elements.
+ * What `open`, `close` and `text` throw is thrown on as it is.
  */
 export const readXml = (
   xml: string,
@@ -57,15 +60,21 @@ export const readXml = (
   const parser = new SaxesParser({ xmlns: true, position: false });
   let depth = 0;
   parser.on("doctype", () => {
-    parser.fail("this XML has a DTD");
+    throw new ToolError("This XML has a DTD, which isn't read", {
+      code: "invalid",
+    });
   });
-  parser.on("error", (error) => {
-    throw error;
+  parser.on("error", ({ message }) => {
+    throw new ToolError(`This isn't well-formed XML: ${message}`, {
+      code: "invalid",
+    });
   });
   parser.on("opentag", (tag) => {
     depth += 1;
     if (depth > maxDepth) {
-      parser.fail("this XML nests too deep to read");
+      throw new ToolError("This XML nests too deep to read", {
+        code: "too_large",
+      });
     }
     open(tag);
   });

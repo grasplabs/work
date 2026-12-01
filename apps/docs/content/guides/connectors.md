@@ -347,11 +347,12 @@ export const putFile = tool({
 
 ## Standard formats
 
-A connector that reads HTML, XML or a zip archive a vendor sends, such as a page's markup or a Word document, reads it with `@grasp-os/sdk/connector/formats`, never with code of its own. It is an entry apart from `@grasp-os/sdk/connector`, so only a connector that imports it carries its parsers.
+A connector that reads HTML, XML or a zip archive a vendor sends, such as a page's markup or a Word document, reads it with `@grasp-os/sdk/connector/formats`, never with code of its own. It is an entry apart from `@grasp-os/sdk/connector`, so only a connector that imports it carries its parsers; one that does carries all three, whichever readers it uses.
 
-- `readHtml(html)` builds the tree a browser builds, mending what a browser mends. Each node is an element (`tagName`, `attrs`, `childNodes`), a text (`value`) or a comment, and an element whose `namespaceURI` isn't `htmlNamespace` is a drawing's (SVG) or a formula's (MathML). Markup nested deeper than a browser allows (512 elements), or that would build more elements and attributes than it has characters, is refused with a `ToolError` (`too_large`).
-- `readXml(xml, { open, close, text })` reads XML 1.0 with namespaces, strictly, as events in document order: each element as it opens and closes, with its `uri`, `local` name and `attributes`, and each text. It throws on XML that isn't well-formed, has a DTD, or nests past 128 elements.
-- `unzip(bytes, wanted)` unzips the entries `wanted` asks for, by each one's `name` and `size` unzipped. A deflated entry is never unzipped past the size the archive gives it, so wanting only entries of a size you can hold bounds what reading a file takes. `zip(files)` writes an archive of files by path, and the same files always zip to the same bytes.
+- `readHtml(html)` builds the tree a browser builds, mending what a browser mends. Each node is an element (`tagName`, `attrs`, `childNodes`), a text (`value`), a comment or a document type, and an element whose `namespaceURI` isn't `htmlNamespace` is a drawing's (SVG) or a formula's (MathML). Markup nested deeper than a browser allows (512 elements), or that would build more elements and attributes than it has characters, is refused with a `ToolError` (`too_large`).
+- `readXml(xml, { open, close, text })` reads XML 1.0 with namespaces, strictly, as events in document order: each element as it opens and closes, with its `uri`, `local` name and `attributes`, and each text. XML that isn't well-formed or has a DTD is refused with a `ToolError` (`invalid`), and XML nesting past 128 elements with one (`too_large`).
+- `unzip(bytes, wanted)` unzips the entries `wanted` asks for, by each one's `name` and `size` unzipped, as the archive gives it. A deflated entry is unzipped into that size and no further, whatever it holds, and the entries asked for may come to 32 MiB together: past that, `unzip` refuses with a `ToolError` (`too_large`) before unzipping more. That bounds the memory, not the time: every entry asked for is inflated through all of its compressed bytes, which the isolate's CPU limit ends. Anything that isn't a zip archive is refused with a `ToolError` (`invalid`).
+- `zip(files)` writes an archive of files by path, and the same files always zip to the same bytes.
 
 ## Mail
 

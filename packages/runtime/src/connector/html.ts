@@ -11,7 +11,7 @@ import { ToolError } from "./server.ts";
 /** An HTML document's tree, as `readHtml` builds it. */
 export type HtmlDocument = DefaultTreeAdapterTypes.Document;
 
-/** A node of an HTML tree: an element, a text, a comment. */
+/** A node of an HTML tree: an element, a text, a comment, a document type. */
 export type HtmlNode = DefaultTreeAdapterTypes.ChildNode;
 
 /** An element of an HTML tree. */
