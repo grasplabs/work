@@ -20,9 +20,10 @@ import { previewAccessMs } from "./page-frame.ts";
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that passed
-// the gate, or the App's version a draft that changes nothing shows: it stands in while
-// a newer change builds, or is refused (the gate's verdict is kept beside
-// it, app-gate.ts), whichever release built it, until a newer one replaces
+// the gate, or the App's version a draft that changes nothing shows: it
+// stands in while a newer change builds, or is refused (the gate's verdict
+// is kept beside it, app-gate.ts), whichever release built it, until a
+// newer one replaces
 // it; no age takes it (page-frame.ts `heldMark`). The builds it replaced,
 // and those staged that it never was, are noted to delete (`letGo`): what
 // of them no other build names, once no frame handed one can still load
@@ -35,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 3;
+export const previewResultFormat = 4;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -268,19 +269,23 @@ export class PreviewResults<Said> {
 
   /**
    * What decides a build changed while the draft's revision didn't (its
-   * approved packages, one revoked as malware among them): nothing built
-   * or failed before stands for it any more, so no frame is handed a
-   * build that bundles what is no longer approved, and the next build
-   * builds the draft again: one under way builds once more after it, so
-   * the asks it overtook are answered by that build.
+   * approved packages): nothing failed or under way stands for it any
+   * more, and the next build builds the draft again: one under way builds
+   * once more after it, so the asks it overtook are answered by that
+   * build. The build kept stays: it is checked still approved every time
+   * it is handed out (app-preview.ts `#kept`).
    */
   drop(): void {
     if (this.#running !== undefined) {
       this.#again = true;
     }
     this.#generation += 1;
-    this.#replace();
     this.#failed = undefined;
+  }
+
+  /** Lets go of the build kept: it bundles what is no longer approved. */
+  letGoKept(): void {
+    this.#replace();
   }
 
   /** Why the draft at `revision` didn't build, if it was tried and didn't. */

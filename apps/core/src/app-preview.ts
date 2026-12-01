@@ -888,9 +888,10 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * Forgets every build and verdict of the draft: what decides them (the
-   * App's approved packages) changed under the same revision. A build
-   * under way keeps nothing, and the draft is built again after it.
+   * Forgets every verdict of the draft: what decides them (the App's
+   * approved packages) changed under the same revision. A build under way
+   * keeps nothing, and the draft is built again after it; the build kept
+   * stays while it is still approved (`#kept`).
    */
   #dropBuilt(): void {
     this.#results.drop();
@@ -1251,12 +1252,12 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`, at any age), and every package graph it bundles still
-   * approved, as its frame's document checks (`bundlesRevoked`). Every
-   * way a kept build leaves this object reads it here. One that bundles a
-   * graph revoked since, though no revocation reached this object (its
-   * prepare lost on the way), is dropped, so the draft is built again,
-   * and nothing of it is handed out meanwhile.
+   * still staged (`frameStaged`, at any age), and every package graph it
+   * bundles still approved, as its frame's document checks
+   * (`bundlesRevoked`). Every way a kept build leaves this object reads it
+   * here. One that bundles a graph no longer approved (revoked, or
+   * replaced by a newer approval) is let go of, so the draft is built
+   * again, and nothing of it is handed out meanwhile.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
@@ -1267,6 +1268,7 @@ export class AppPreview extends DurableObject<Env> {
       return undefined;
     }
     if (await bundlesRevoked(this.env, kept.graphs)) {
+      this.#results.letGoKept();
       this.#dropBuilt();
       return undefined;
     }
@@ -1282,13 +1284,22 @@ export class AppPreview extends DurableObject<Env> {
    * draft's next change builds with this release. Only with no build kept
    * at all (none made yet, or one whose frame went) does the open wait,
    * for the same `prepare` a change runs: then it answers that build or
-   * why it failed. Nothing is built here otherwise;
-   * a newer change nobody is building (the object restarted under it) is
-   * built meanwhile.
+   * why it failed. Nothing is built here otherwise; a newer change nobody
+   * is building (the object restarted under it) is built meanwhile.
    */
   async opened(): Promise<PreviewOpened> {
     this.#reports.opened();
-    const { revision } = this.#stored();
+    const draft = this.#stored();
+    const { revision } = draft;
+    // A refusal of this release's a restart forgot: noted again by a pass,
+    // which builds nothing for it (`#prepareNow`).
+    if (
+      changesAnything(draft) &&
+      this.#results.failure(revision) === undefined &&
+      this.#gate.refused(revision)
+    ) {
+      await this.prepare();
+    }
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
       const kept = await this.#kept();

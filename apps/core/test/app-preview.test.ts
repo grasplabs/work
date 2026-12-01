@@ -1874,6 +1874,69 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("keeps the last good build running while a refused draft's packages are approved, the rebuild refused all the same", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await apps.preview.open(app);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // A package approved for the App, which the draft's error is not about.
+    await approvedFor(builder, app, [await chartPackage()]);
+    await previewOf(app).prepare();
+    const approved = await apps.preview.open(app);
+
+    expect({
+      frame: approved.artifact === good.artifact,
+      fallback: approved.fallback,
+    }).toStrictEqual({ frame: true, fallback: true });
+  });
+
+  it("opens nothing of a build kept in an older format: built again once", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    // A release before kept the App's version in the draft's place.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, format: 3, fallback: true });
+    });
+    const opened = await apps.preview.open(app);
+
+    expect(opened.cold).toBeTruthy();
+  });
+
+  it("is still fixing once restarted on a build of the release before that this release refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await apps.preview.open(app);
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await passedByTheReleaseBefore(app, refused);
+    // This release's gate runs as the draft is checked, and refuses it.
+    const checked = await previewOf(app).checked(refused);
+    await evictDurableObject(previewOf(app));
+    const opened = await apps.preview.open(app);
+
+    expect({
+      checked: checked.outcome,
+      frame: opened.artifact === good.artifact,
+      fallback: opened.fallback,
+    }).toStrictEqual({ checked: "refused", frame: true, fallback: true });
+  });
+
   it("keeps the last build that built running while the newest doesn't build, says why to a frame that asks for it, and takes the next that builds", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

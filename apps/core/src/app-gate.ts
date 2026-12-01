@@ -359,6 +359,19 @@ export class GateStore {
     });
   }
 
+  /** Whether this toolchain's gate refused the draft at `revision`. */
+  refused(revision: number): boolean {
+    const row = this.#db
+      .select({
+        outcome: gateResults.outcome,
+        toolchain: gateResults.toolchain,
+      })
+      .from(gateResults)
+      .where(eq(gateResults.revision, revision))
+      .get();
+    return row?.outcome === "refused" && row.toolchain === sealedBy;
+  }
+
   /**
    * Forgets every verdict: what decides one changed under the same
    * revision (the App's approved packages), so the draft is built again.
