@@ -1,9 +1,4 @@
-import { waitingOf } from "@grasp-os/shared/chat";
-import type {
-  ChatMessage,
-  ChatWaitingKinds,
-  ChatWaits,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -48,14 +43,6 @@ export const pendingCard = (
   return last.planned === undefined
     ? undefined
     : { kind: "planned", callId: last.planned.callId };
-};
-
-/** The plan that waits in `waits`, with what it misses (`ChatWaitingKinds.plan`), when core could read it. */
-export const waitingPlan = (
-  waits: ChatWaits | undefined
-): ChatWaitingKinds["plan"] | undefined => {
-  const read = waits && waitingOf(waits, "plan");
-  return read !== undefined && "found" in read ? read.found[0] : undefined;
 };
 
 /** A card the chat proposes: its title, the line that nothing is made yet, what it holds, and the press while it waits. */

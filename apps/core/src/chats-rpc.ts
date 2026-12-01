@@ -6,6 +6,7 @@ import {
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
+  unmetNeeds,
 } from "@grasp-os/shared/chat";
 import type {
   ChatBuild,
@@ -44,7 +45,7 @@ import { z } from "zod";
 import { createFromBlueprint } from "./app-blueprints.ts";
 import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
-import { decideInChat, planUnmet } from "./chat-connections.ts";
+import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
@@ -933,8 +934,14 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * them.
    */
   async #requireNeeds(person: Identity, plan: ChatPlan): Promise<void> {
-    const unmet = await planUnmet(this.#env, person, plan);
-    if (unmet.length > 0) {
+    const listed = await this.#env.CONNECT.listConnections(
+      await personOf(this.#env, person)
+    );
+    const usable = listed.filter(
+      ({ scope, ownerUserId }) =>
+        scope === "shared" || ownerUserId === person.userId
+    );
+    if (unmetNeeds(plan, usable).length > 0) {
       throw agentErrors.create("agent.plan_needs_connection");
     }
   }

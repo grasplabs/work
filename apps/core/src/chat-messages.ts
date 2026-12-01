@@ -173,9 +173,7 @@ export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
  * The plan a response proposed (`proposePlan`), as the tool took it: its
  * first call the tool took; none when it proposed none.
  */
-export const plannedOf = (
-  message: AssistantMessage
-): ChatPlanned | undefined => {
+const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
   for (const part of message.content) {
     if (part.type === "toolCall" && part.name === "proposePlan") {
       const plan = chatPlanSchema.safeParse(part.arguments);

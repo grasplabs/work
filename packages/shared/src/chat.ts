@@ -1212,8 +1212,6 @@ export interface ChatWaitingKinds {
   step: ChatHeldStep;
   action: PendingAction;
   appWrite: HeldAppCall;
-  /** The plan the chat's last reply proposed, while its turn is over: the connections it misses. */
-  plan: { messageId: number; callId: string; unmet: ChatPlanNeed[] };
   start: HeldStart;
 }
 

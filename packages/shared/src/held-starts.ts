@@ -9,8 +9,8 @@ import type { Json } from "./json.ts";
 export interface HeldStart {
   id: string;
   /**
-   * The independent workflow and its name: confirming starts its version
-   * live then.
+   * The independent workflow, and what it is called where people read it
+   * (`workflowLabel`): confirming starts its version live then.
    */
   workflow: string;
   workflowName: string;

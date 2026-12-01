@@ -9,6 +9,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   coreStartKeyPrefix,
+  workflowLabel,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
 import {
@@ -336,7 +337,8 @@ export const heldStartsOf = async (
   const listed = drizzle(env.DB)
     .select({
       row: agentHeldStarts,
-      workflowName: workflowResources.name,
+      name: workflowResources.name,
+      title: workflowResources.title,
     })
     .from(agentHeldStarts)
     .innerJoin(
@@ -346,10 +348,10 @@ export const heldStartsOf = async (
     .where(waitsFor(by, chat))
     .orderBy(asc(agentHeldStarts.createdAt));
   const rows = await (page === undefined ? listed : listed.limit(page));
-  return rows.map(({ row, workflowName }) => ({
+  return rows.map(({ row, name, title }) => ({
     id: row.id,
     workflow: row.workflowResourceId,
-    workflowName,
+    workflowName: workflowLabel({ name, title }),
     args: inputOf(row),
     argsHash: row.inputHash,
     chatId: row.chatId,

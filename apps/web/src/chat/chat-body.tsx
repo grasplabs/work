@@ -22,7 +22,7 @@ import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import type { GlobalChat } from "./global-chat.tsx";
-import { pendingCard, waitingPlan } from "./make-card.tsx";
+import { pendingCard } from "./make-card.tsx";
 import {
   ModelsUnavailableNotice,
   unavailableText,
@@ -271,7 +271,6 @@ export const ChatConversation = ({
           model: composer.model,
           effort: composer.effort,
           onChangePlan: focusBox,
-          plan: waitingPlan(view.waits),
         }}
       >
         {failure === undefined && stopped === null ? null : (

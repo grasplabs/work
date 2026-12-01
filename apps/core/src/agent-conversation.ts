@@ -543,11 +543,9 @@ export class AgentConversation {
         if (now.cutOff !== undefined) {
           this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
         }
-        // Settled: what it ended in is the surface's to show, and what
-        // waits is read again for the plan its last reply may propose.
+        // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
           this.#surface.settled?.();
-          this.#bump("held");
         }
       },
       parked: (step) => {

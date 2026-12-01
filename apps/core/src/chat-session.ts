@@ -30,7 +30,7 @@ import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { doublingMs } from "./backoff.ts";
 import { outputOf } from "./chat-code-runs.ts";
-import { chatRequests, planUnmet } from "./chat-connections.ts";
+import { chatRequests } from "./chat-connections.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
 import {
@@ -40,7 +40,7 @@ import {
   storedAs,
 } from "./chat-file-store.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
-import { plannedOf, withFiles } from "./chat-messages.ts";
+import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
   acceptChatWatcher,
@@ -1317,15 +1317,9 @@ export class ChatSession extends ConversationObject {
         try {
           const read = { at: held, ...(await this.#waitsRead()) };
           Object.assign(waits, { value: read, reading: undefined });
-          // A plan's missing connections tell core nothing once connected
-          // (in Connections, another tab): read again as a failure is.
-          const failed =
-            read.refused.some(
-              ({ stop }) => !stop.code.startsWith("permission.")
-            ) ||
-            read.waiting.some(
-              (each) => each.kind === "plan" && each.item.unmet.length > 0
-            );
+          const failed = read.refused.some(
+            ({ stop }) => !stop.code.startsWith("permission.")
+          );
           const { marks } = this.conversation;
           const due = marks.of(waitsDestination);
           if (!failed) {
@@ -1404,19 +1398,6 @@ export class ChatSession extends ConversationObject {
         const requests = await chatPackageRequests(env, ref);
         return requests.map((item) => ({ kind: "packages", item }));
       },
-      plan: async () => {
-        const last = await conversation.transcript.lastSaid();
-        const planned =
-          last?.message.role === "assistant" && !conversation.shown.running
-            ? plannedOf(last.message)
-            : undefined;
-        if (last === undefined || planned === undefined) {
-          return [];
-        }
-        const unmet = await planUnmet(env, await identity(), planned);
-        const item = { messageId: last.id, callId: planned.callId, unmet };
-        return [{ kind: "plan", item }];
-      },
       start: async () => {
         const person = await identity();
         // A page, as of held App writes.
@@ -1432,7 +1413,6 @@ export class ChatSession extends ConversationObject {
       "appWrite",
       "connection",
       "packages",
-      "plan",
       "start",
     ];
     const waits = this.#waits;
