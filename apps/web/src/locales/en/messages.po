@@ -15705,10 +15705,6 @@ msgstr "Sam, like everyone who uses the App, can change any record in {table}."
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, like everyone who uses the App, sees every record in {table}."
 
-#: src/connections/connect-dialog.tsx
-msgid "Sample: Calendly's tools as Composio lists them."
-msgstr "Sample: Calendly's tools as Composio lists them."
-
 #: src/settings/backdrop-settings.tsx
 msgid "Sand"
 msgstr "Sand"
