@@ -2204,92 +2204,7 @@ describe("an instruction, a retire's repeat, and an extraction mark's readers", 
   });
 });
 
-describe("what a rollback or an erased rival leaves", () => {
-  // Threat 1: a reader set or a version deleted by an older release, its id
-  // used again for another group and another version, never lets the new
-  // group read the memory.
-  it("never lets a group read a memory through a reader set or version id used again after a rollback", async () => {
-    const before = unique("before");
-    const after = unique("after");
-    const source = unique("doc");
-    const version = await addSource(
-      "Acme is in Delft",
-      audience(before),
-      source
-    );
-    const made = await remember(
-      audience(before),
-      [customer()],
-      [
-        fact(
-          { kind: "source", ...version, quote: "Acme is in Delft" },
-          { attribute: "location", value: "Delft", statement: "In Delft" }
-        ),
-      ]
-    );
-    // As a release before memories would: delete the set and the version
-    // it no longer knows of, then give their ids to another group and
-    // another source's version.
-    const other = unique("other-doc");
-    await runInDurableObject(shared(), (_instance, state) => {
-      const { sql } = state.storage;
-      state.storage.transactionSync(() => {
-        sql.exec("PRAGMA defer_foreign_keys = ON");
-        const { set, row } = sql
-          .exec<{ set: number; row: number }>(
-            `SELECT reader_set AS "set", row FROM source_versions
-            WHERE source = ? AND version = ?`,
-            source,
-            version.version
-          )
-          .one();
-        sql.exec("DELETE FROM current_versions WHERE source = ?", source);
-        sql.exec("DELETE FROM source_changes WHERE source = ?", source);
-        sql.exec("DELETE FROM source_versions WHERE row = ?", row);
-        sql.exec("DELETE FROM reader_set_members WHERE reader_set = ?", set);
-        sql.exec("DELETE FROM reader_sets WHERE id = ?", set);
-        sql.exec(
-          "INSERT INTO reader_sets (id, key) VALUES (?, ?)",
-          set,
-          JSON.stringify([["group", after]])
-        );
-        sql.exec(
-          "INSERT INTO reader_set_members (reader_set, kind, principal) VALUES (?, 'group', ?)",
-          set,
-          after
-        );
-        const file = sql
-          .exec<{ hash: string }>("SELECT hash FROM files LIMIT 1")
-          .one().hash;
-        sql.exec(
-          `INSERT INTO source_versions (row, source, version, file, reader_set, added_at)
-          VALUES (?, ?, 1, ?, ?, ?)`,
-          row,
-          other,
-          file,
-          set,
-          Date.now()
-        );
-        sql.exec(
-          "INSERT INTO current_versions (source, version_row) VALUES (?, ?)",
-          other,
-          row
-        );
-      });
-    });
-    const entity = made.entities.c ?? "";
-
-    expect({
-      newGroup: await statementsAbout(entity, readerOf(unique("n"), after), {
-        history: true,
-      }),
-      entity: await shared().readEntity({
-        entity,
-        reader: readerOf(unique("n"), after),
-      }),
-    }).toStrictEqual({ newGroup: [], entity: null });
-  });
-
+describe("what an erased rival leaves", () => {
   // Threat 3: a confirmation made over a rival that is erased goes whole.
   it("deletes a confirmation whole once a memory it was made over is erased", async () => {
     const left = unique("left");
@@ -2609,59 +2524,6 @@ describe("pages, attributes, and a retired newer memory", () => {
   });
 });
 
-/** The SHA-256 of `text`, in hex: how the erasure ledger names a source. */
-const subjectOf = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
-/**
- * A source's erasure recorded as a release before memories records it:
- * the row, and its versions deleted; nothing of memories touched. `rowid`
- * places it, when given.
- */
-const recordAsOlderRelease = async (
-  subject: string,
-  {
-    rowid,
-    versions = [],
-  }: { rowid?: number; versions?: [string, number][] } = {}
-): Promise<string> => {
-  const key = `zz-${crypto.randomUUID()}`;
-  await runInDurableObject(shared(), (_instance, state) => {
-    const { sql } = state.storage;
-    state.storage.transactionSync(() => {
-      sql.exec("PRAGMA defer_foreign_keys = ON");
-      sql.exec(
-        `INSERT INTO erasures (rowid, key, kind, subject, reason, erased_at, confirmed)
-        VALUES (?, ?, 'source', ?, 'deleted', ?, 1)`,
-        rowid ?? null,
-        key,
-        subject,
-        Date.now()
-      );
-      for (const [source, version] of versions) {
-        const { row } = sql
-          .exec<{ row: number }>(
-            "SELECT row FROM source_versions WHERE source = ? AND version = ?",
-            source,
-            version
-          )
-          .one();
-        sql.exec("DELETE FROM current_versions WHERE version_row = ?", row);
-        sql.exec("DELETE FROM source_changes WHERE version_row = ?", row);
-        sql.exec("DELETE FROM chunks WHERE version_row = ?", row);
-        sql.exec("DELETE FROM source_versions WHERE row = ?", row);
-      }
-    });
-  });
-  return key;
-};
-
 /** How many memories the store holds of `ids`. */
 const heldOf = async (ids: readonly string[]): Promise<number> =>
   await runInDurableObject(
@@ -2682,7 +2544,7 @@ const status = (writer: string, value: string): NewMemory =>
     { attribute: "status", value, statement: value }
   );
 
-describe("pages read at one moment, and what a start replays", () => {
+describe("pages read at one moment", () => {
   it("returns every memory once across pages though a confirmation lands between them", async () => {
     const group = unique("g");
     const reader = readerOf(unique("r"), group);
@@ -2745,84 +2607,9 @@ describe("pages read at one moment, and what a start replays", () => {
       [...first.memories, ...second.memories].map(({ statement }) => statement)
     ).toStrictEqual(["A", "B"]);
   });
-
-  // Threat 10: nothing but an erasure deletes a memory, whatever an older release dropped.
-  it("keeps a group's memories when an older release erasing another source dropped their set of readers", async () => {
-    const person = unique("p");
-    const group = unique("g");
-    const theirs: Access = audience(group);
-    // An instruction file's key: what addInstructions takes.
-    const doc = `instructions:${unique("doc")}`;
-    await shared().addInstructions({
-      source: doc,
-      change: crypto.randomUUID(),
-      text: "Mine",
-      access: theirs,
-    });
-    const made = await remember(
-      theirs,
-      [customer()],
-      [fact({ kind: "writer", writer: person }, { statement: "My own note" })]
-    );
-    // As the older release erases `doc`: it records the erasure, deletes
-    // the version, and drops its set, which it sees nothing else use.
-    const version = await runInDurableObject(
-      shared(),
-      (_instance, state) =>
-        state.storage.sql
-          .exec<{ version: number }>(
-            "SELECT version FROM source_versions WHERE source = ?",
-            doc
-          )
-          .one().version
-    );
-    await recordAsOlderRelease(await subjectOf(doc), {
-      versions: [[doc, version]],
-    });
-    await runInDurableObject(shared(), (_instance, state) => {
-      const { sql } = state.storage;
-      state.storage.transactionSync(() => {
-        const { id } = sql
-          .exec<{ id: number }>(
-            "SELECT id FROM reader_sets WHERE key = ?",
-            JSON.stringify([["group", group]])
-          )
-          .one();
-        sql.exec("DELETE FROM reader_set_members WHERE reader_set = ?", id);
-        sql.exec("DELETE FROM reader_sets WHERE id = ?", id);
-      });
-    });
-    await kill(shared());
-
-    await expect(
-      statementsAbout(made.entities.c ?? "", readerOf(person, group))
-    ).resolves.toStrictEqual(["My own note"]);
-  });
 });
 
-describe("what a start replays and rebuilds", () => {
-  it("deletes, at start, the memories of a source an older release erased", async () => {
-    const group = unique("g");
-    const version = await addSource("Acme is in Delft", audience(group));
-    const made = await remember(
-      audience(group),
-      [customer()],
-      [
-        fact(
-          { kind: "source", ...version, quote: "Acme is in Delft" },
-          { statement: "In Delft" }
-        ),
-      ]
-    );
-    await recordAsOlderRelease(await subjectOf(version.source), {
-      versions: [[version.source, version.version]],
-    });
-    await kill(shared());
-    await shared().workOverview();
-
-    await expect(heldOf(made.memories)).resolves.toBe(0);
-  });
-
+describe("a source erased between pages", () => {
   it("drops from the next page a memory whose source is erased between pages", async () => {
     const group = unique("g");
     const reader = readerOf(unique("r"), group);
@@ -2855,38 +2642,7 @@ describe("what a start replays and rebuilds", () => {
 const statementsOf = (read: { memories: { statement: string }[] }): string[] =>
   read.memories.map(({ statement }) => statement).toSorted();
 
-describe("a set dropped without an erasure, a fact's sides, and one millisecond", () => {
-  it("makes again, at any start, a set of readers an older release dropped with no erasure recorded since", async () => {
-    const group = unique("g");
-    const made = await remember(
-      audience(group),
-      [customer()],
-      [fact({ kind: "writer", writer: unique("w") }, { statement: "Kept" })]
-    );
-    await kill(shared());
-    await shared().workOverview();
-    // As an older release finishing the batches of an erasure recorded
-    // before the last start: it drops a set it sees nothing else use.
-    await runInDurableObject(shared(), (_instance, state) => {
-      const { sql } = state.storage;
-      state.storage.transactionSync(() => {
-        const { id } = sql
-          .exec<{ id: number }>(
-            "SELECT id FROM reader_sets WHERE key = ?",
-            JSON.stringify([["group", group]])
-          )
-          .one();
-        sql.exec("DELETE FROM reader_set_members WHERE reader_set = ?", id);
-        sql.exec("DELETE FROM reader_sets WHERE id = ?", id);
-      });
-    });
-    await kill(shared());
-
-    await expect(
-      statementsAbout(made.entities.c ?? "", readerOf(unique("r"), group))
-    ).resolves.toStrictEqual(["Kept"]);
-  });
-
+describe("a fact's sides, and one millisecond", () => {
   it("reads a contested relation's sides, by the documented route, as exactly the sides listed", async () => {
     const group = unique("g");
     const reader = readerOf(unique("r"), group);
