@@ -45,10 +45,13 @@ export const viewOf = (
   locale: ChannelLocale
 ): HeldWriteView => {
   const { description, input: exact } = held;
+  const ends =
+    held.endsAt === undefined ? {} : { endsAt: Date.parse(held.endsAt) };
   if (description?.complete === true) {
     return {
       id: held.id,
       inputHash: held.inputHash,
+      ...ends,
       title: description.title,
       values: description.fields.map(({ label, value }) => ({
         label,
@@ -73,6 +76,7 @@ export const viewOf = (
   return {
     id: held.id,
     inputHash: held.inputHash,
+    ...ends,
     title:
       held.visits === undefined
         ? (description?.title ?? held.action)
@@ -98,6 +102,7 @@ export const appViewOf = (
   id: call.id,
   inputHash: call.requestHash,
   chatId,
+  endsAt: Date.parse(call.expiresAt),
   title: say("heldAppWrite", locale, {
     function: call.function,
     app: call.appName ?? call.appId,

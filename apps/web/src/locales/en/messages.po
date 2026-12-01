@@ -8087,13 +8087,10 @@ msgstr "Grasp asks what it should do, one question at a time."
 msgid "Grasp can be reached"
 msgstr "Grasp can be reached"
 
-#: src/chat/global-chat.tsx
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/interview/api.ts
 #: src/load-from-core.tsx
-#: src/routes/_shell.tsx
-#: src/routes/decisions.$decision.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
 msgstr "Grasp can't be reached right now. Try again in a moment."
@@ -8174,6 +8171,11 @@ msgstr "Grasp is still working on it."
 #: src/drafts/share-with-team.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp is still working on it…"
+
+#: src/core.ts
+#: src/load-from-core.tsx
+msgid "Grasp is taking longer than usual. Try again in a moment."
+msgstr "Grasp is taking longer than usual. Try again in a moment."
 
 #: src/brain/own-export.tsx
 msgid "Grasp is writing your export. It takes a minute or two; it shows here as soon as it is ready, and you can leave this page meanwhile."
@@ -21387,6 +21389,10 @@ msgstr "Your instructions"
 #: src/chat/failure.ts
 msgid "Your organization doesn't allow this model. Pick another one."
 msgstr "Your organization doesn't allow this model. Pick another one."
+
+#: src/chat/failure.ts
+msgid "Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider."
+msgstr "Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider."
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"

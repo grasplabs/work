@@ -36,6 +36,7 @@ import {
   waitingOf,
 } from "./teams-press.ts";
 import type { Turn } from "./teams-press.ts";
+import { connectDb } from "./test-env.ts";
 
 // A press on a Teams card of held writes (src/channels/press.ts), D2: "a
 // verified Teams press confirms exactly the held writes on its card,
@@ -52,6 +53,10 @@ const idp = mockIdp();
 watched();
 
 const setUpTime = { timeout: 90_000 };
+
+/** When the first of `writes` lapses, as connect holds them: what their card carries. */
+const endOf = (writes: readonly { endsAt?: string }[]): number =>
+  Math.min(...writes.map(({ endsAt }) => Date.parse(endsAt ?? "")));
 
 /**
  * A member whose Teams turn read their mail, or, given `reads`, only with
@@ -141,6 +146,7 @@ const heldMails = async (
     cardId: card.id,
     card: { id: card.id, json: JSON.stringify(card.activity) },
     press,
+    endsAt: endOf(writes),
   };
 };
 
@@ -189,6 +195,23 @@ const pressOnCard = (
   replyToId: card.id,
   value: { actionId, value: valueIn(card, actionId) },
 });
+
+/** The last edit of `turn`'s card, as JSON; empty for none. */
+const lastEditOf = async (turn: Turn): Promise<string> => {
+  const edits = await editsOf(turn);
+  return edits.at(-1) ?? "";
+};
+
+/**
+ * Held write `id`'s day ends now, as the company's midnight passing does,
+ * before connect's clock declines it.
+ */
+const dayEnded = async (id: string | undefined): Promise<void> => {
+  await connectDb()
+    .prepare("UPDATE pending_actions SET ends_at = ? WHERE id = ?")
+    .bind(Date.now() - 1, id ?? "")
+    .run();
+};
 
 /** `line` as a card's JSON holds it. */
 const inJson = (line: string): string => JSON.stringify(line).slice(1, -1);
@@ -281,6 +304,83 @@ describe("a press that mustn't run anything", setUpTime, () => {
       // Nothing of the card ran: its first write still waits.
       stillHeld: [elsewhere.press[0]?.id],
       said: [say("changedSince", "en"), say("changedSince", "en")],
+    });
+  });
+
+  it("[GRA-700 P?] a card Confirmed after the day its writes were asked on ended runs nothing and ends as expired, and its Cancel still declines what waits", async () => {
+    const confirmed = await heldTurn(idp);
+    const cancelled = await heldTurn(idp);
+    // A test can't wait out a day: the card's own press, its end passed.
+    const lapsed = async (turn: Turn, actionId: string) => {
+      const { sent } = await reached(turn.person.teams.conversation);
+      const card = sent.find(({ id }) => id === turn.cardId);
+      const carried = pressOf(
+        valueIn({ json: JSON.stringify(card?.activity) }, actionId)
+      );
+      await post({
+        ...pressOn(turn.person.teams, turn),
+        value: {
+          actionId,
+          value: JSON.stringify({ ...carried, endsAt: Date.now() - 1 }),
+        },
+      });
+      return carried;
+    };
+    const carried = await lapsed(confirmed, confirmAction);
+    // Its card ended: a second press runs nothing either.
+    await lapsed(confirmed, confirmAction);
+    await lapsed(cancelled, cancelAction);
+    const edits = await editsOf(confirmed);
+    const cancelledCard = await lastEditOf(cancelled);
+    expect({
+      endsAt: carried?.endsAt,
+      mail: await mailOf(confirmed.mail),
+      card: [
+        edits.at(-1)?.includes(inJson(say("expired", "en"))),
+        edits.at(-1)?.includes(confirmAction),
+      ],
+      said: await linesAfterCard(confirmed),
+      declined: await waitingOf(cancelled.person),
+      cancelledCard: cancelledCard.includes(inJson(say("cancelled", "en"))),
+    }).toStrictEqual({
+      // When the first of its writes lapses, as connect holds them.
+      endsAt: endOf(await heldFor(confirmed.person, "chat_app")),
+      mail: { calls: 0, to: [] },
+      card: [true, false],
+      said: [say("alreadyAnswered", "en")],
+      declined: [],
+      cancelledCard: true,
+    });
+  });
+
+  it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing: the card says it expired when nothing on it ran, else that it stopped there", async () => {
+    const first = await heldTurn(idp);
+    const second = await heldTurn(idp);
+    await dayEnded(first.press[0]?.id);
+    await dayEnded(second.press[1]?.id);
+    await post(pressOn(first.person.teams, first));
+    await post(pressOn(second.person.teams, second));
+    const [firstCard, secondCard] = [
+      await lastEditOf(first),
+      await lastEditOf(second),
+    ];
+    expect({
+      mail: [await mailOf(first.mail), await mailOf(second.mail)],
+      first: [
+        firstCard.includes(inJson(say("expired", "en"))),
+        firstCard.includes(inJson(say("stopped", "en"))),
+      ],
+      second: [
+        secondCard.includes(inJson(say("expired", "en"))),
+        secondCard.includes(inJson(say("stopped", "en"))),
+      ],
+    }).toStrictEqual({
+      mail: [
+        { calls: 0, to: [] },
+        { calls: 1, to: ["ben@acme.test"] },
+      ],
+      first: [true, false],
+      second: [false, true],
     });
   });
 
@@ -413,7 +513,11 @@ describe("the person's own press", setUpTime, () => {
         // The pressed card, with no buttons, warns no more.
         said: [true, false, false],
         more: 0,
-        offered: { writes: turn.press, check: { read: "mail" } },
+        offered: {
+          writes: turn.press,
+          check: { read: "mail" },
+          endsAt: turn.endsAt,
+        },
         warns: true,
         failedTools: 0,
       },
@@ -561,7 +665,7 @@ describe("the person's own press", setUpTime, () => {
     }).toStrictEqual({
       mail: false,
       record: false,
-      press: { writes: turn.press },
+      press: { writes: turn.press, endsAt: turn.endsAt },
     });
   });
 

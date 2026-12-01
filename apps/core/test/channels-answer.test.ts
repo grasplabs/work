@@ -176,6 +176,18 @@ describe("a member's question", setUpTime, () => {
   });
 });
 
+/** A file shared in a private chat, as Teams sends one. */
+const leaveFile = {
+  contentType: "application/vnd.microsoft.teams.file.download.info",
+  contentUrl: "https://acme.sharepoint.test/leave.pdf",
+  name: "leave.pdf",
+  content: {
+    downloadUrl: "https://acme.sharepoint.test/leave.pdf",
+    uniqueId: "leave",
+    fileType: "pdf",
+  },
+};
+
 describe("a turn that can't answer", setUpTime, () => {
   it("ends in Stephen's line, in the language the question was asked in", async () => {
     const { teams } = await member(idp, {
@@ -214,6 +226,39 @@ describe("a turn that can't answer", setUpTime, () => {
     });
   });
 
+  it("ends in the line that the AI model is busy when the AI provider keeps limiting requests", async () => {
+    const limited = {
+      status: 429,
+      errorType: "rate_limit_error",
+      headers: { "retry-after": "1" },
+    };
+    // Refused for its rate, the provider's SDK retries and all.
+    const { teams } = await member(idp, limited, limited, limited);
+
+    await post(messageFrom(teams, { text: "What's on tomorrow?" }));
+
+    const { lines } = await reached(teams.conversation);
+    expect(lines.filter((line) => line !== undefined)).toStrictEqual([
+      say("busy", "en"),
+    ]);
+  });
+
+  it("ends in the line that the company's AI account reached its limit, never that the model is busy, when the AI provider's account has no credit left", async () => {
+    // OpenAI's refusal for an account out of credit: a 429, never a wait
+    // that passes.
+    const { teams } = await member(idp, {
+      status: 429,
+      errorType: "insufficient_quota",
+    });
+
+    await post(messageFrom(teams, { text: "What's on tomorrow?" }));
+
+    const { lines } = await reached(teams.conversation);
+    expect(lines.filter((line) => line !== undefined)).toStrictEqual([
+      say("accountLimit", "en"),
+    ]);
+  });
+
   it("asks for text when a message has none", async () => {
     const { teams, provider } = await member(idp);
 
@@ -224,6 +269,51 @@ describe("a turn that can't answer", setUpTime, () => {
       "I can only read text for now. Type your question, and I'll answer it.",
     ]);
     expect(provider.requests).toHaveLength(0);
+  });
+
+  it("says it can't read a file, alone or before it answers what the message with it says", async () => {
+    const answer = `Leave lasts sixteen weeks ${unique()}.`;
+    const { teams } = await member(idp, says(answer));
+    await post(messageFrom(teams, { text: "", attachments: [leaveFile] }));
+    await post(
+      messageFrom(teams, {
+        text: "How long is parental leave?",
+        attachments: [leaveFile],
+      })
+    );
+
+    const { activities } = await reached(teams.conversation);
+    const said = activities
+      .filter(({ type }) => type === "message")
+      .map((activity) => JSON.stringify(activity))
+      .flatMap((activity) => {
+        if (activity.includes(answer)) {
+          return ["answer"];
+        }
+        return activity.includes(say("filesUnread", "en")) ? ["file"] : [];
+      });
+    expect(said).toStrictEqual(["file", "file", "answer"]);
+  });
+
+  it("answers what a message with a file says though Teams refused the line about the file", async () => {
+    const answer = `Leave lasts sixteen weeks ${unique()}.`;
+    const { teams } = await member(idp, says(answer));
+    await failsOnce(teams.conversation, say("filesUnread", "en"), 400);
+
+    await post(
+      messageFrom(teams, {
+        text: "How long is parental leave?",
+        attachments: [leaveFile],
+      })
+    );
+
+    const { activities, refused } = await reached(teams.conversation);
+    expect({
+      refused,
+      answered: activities.some((activity) =>
+        JSON.stringify(activity).includes(answer)
+      ),
+    }).toStrictEqual({ refused: [say("filesUnread", "en")], answered: true });
   });
 });
 
