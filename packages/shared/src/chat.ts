@@ -1252,6 +1252,12 @@ export interface ChatUpdate {
    */
   stopped: string | null;
   /**
+   * Whether the chat's last turn ended short of an answer, failed or cut
+   * off, and not by its person's stop: `continueTurn` picks it up from
+   * what it did. False while a turn runs.
+   */
+  cutOff: boolean;
+  /**
    * Changes whenever something of the chat waits for the person, or no
    * longer does: a write its agent had held for them to confirm, or a
    * connection or packages it asked for (`connectionRequests`,
@@ -1564,6 +1570,18 @@ export interface ChatsApi {
    * is made, so the page follows it at once.
    */
   send: (chatId: string, question: ChatQuestion) => Promise<void>;
+  /**
+   * Picks up the chat's last turn where it was cut off (`ChatUpdate.cutOff`),
+   * with `model` at `effort`: the agent goes on from what it did, asked
+   * nothing new, and the answer streams to `watch` as a question's does.
+   * Resolves once the agent has taken it. Refused while it works
+   * (`agent.busy`), and when the last turn wasn't cut off
+   * (`agent.nothing_to_continue`).
+   */
+  continueTurn: (
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ) => Promise<void>;
   /**
    * Stops the answer being written and has the agent take the questions
    * queued meanwhile at once (`ChatUpdate.queued`); nothing when none is.

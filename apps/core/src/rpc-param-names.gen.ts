@@ -152,6 +152,7 @@ export const rpcParamNames: ParamNames = {
     "cancel": ["chatId"],
     "confirmHeldCall": ["chatId","id","requestHash"],
     "connectionRequests": ["chatId"],
+    "continueTurn": ["chatId","model"],
     "decide": ["chatId","step","decisions"],
     "declineHeldCall": ["chatId","id"],
     "denyConnection": ["chatId","id"],

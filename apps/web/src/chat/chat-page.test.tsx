@@ -174,6 +174,13 @@ const opened = async (
       asked.push(`sendNow ${chatId}`);
       await Promise.resolve();
     },
+    continueTurn: async (
+      chatId: string,
+      model: Pick<ChatQuestion, "model" | "effort">
+    ) => {
+      asked.push(`continueTurn ${chatId} ${model.model}`);
+      await Promise.resolve();
+    },
     watch,
     summary,
   };
@@ -286,6 +293,7 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   running: true,
   queued,
   stopped: null,
+  cutOff: false,
   held: 0,
   worked: 0,
   provenance: { sources: [] },
@@ -316,6 +324,7 @@ const answeringWithQueued = async (
     running: true,
     queued: [{ id: "7", text: "Germany?" }],
     stopped: null,
+    cutOff: false,
     held: 0,
     worked: 0,
     provenance: { sources: [] },
@@ -342,6 +351,74 @@ const message = (id: number, role: "user" | "assistant"): ChatMessage =>
         end: "done",
         at: "2026-11-01T08:01:00.000Z",
       };
+
+/**
+ * A watch that sends France? and an answer that ended as `reply` says,
+ * the turn cut off or not as core says (`cutOff`), with why core stopped
+ * it (`stopped`), then holds.
+ */
+const endedAs =
+  (
+    reply: Partial<ChatMessage>,
+    cutOff: boolean,
+    stopped: string | null = null
+  ) =>
+  async (
+    _chatId: string,
+    _after: number | null,
+    onUpdate: (update: ChatUpdate) => void
+  ): Promise<never> => {
+    await Promise.resolve();
+    onUpdate({
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: "France?",
+          at: "2026-11-01T08:00:00.000Z",
+        },
+        // SAFETY: an answer as core sends it, ended as the test says.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-11-01T08:01:00.000Z",
+          ...reply,
+        } as ChatMessage,
+      ],
+      partial: null,
+      running: false,
+      stopped,
+      cutOff,
+      held: 0,
+      worked: 0,
+    });
+    return await Promise.withResolvers<never>().promise;
+  };
+
+/**
+ * What the thread says of how the chat's last answer ended, and the ways
+ * on it offers there, by their names.
+ */
+const endingShown = async () => {
+  await vi.waitFor(async () => {
+    await settled();
+    expect(document.querySelector("article")).not.toBeNull();
+  });
+  const answer = [...document.querySelectorAll("article")].at(-1);
+  return {
+    said: [...(answer?.querySelectorAll('[role="alert"]') ?? [])].map((alert) =>
+      wordsOf(alert)
+    ),
+    ways: [...(answer?.querySelectorAll("button") ?? [])]
+      .map((button) => button.getAttribute("aria-label") ?? wordsOf(button))
+      .filter((name) => ["Continue", "Try again", "Ask again"].includes(name)),
+  };
+};
 
 /** Whether the page shows the thread's skeleton, and which questions it shows. */
 const shows = () => ({
@@ -434,6 +511,7 @@ describe("a chat's own page", () => {
           partial: null,
           running: false,
           stopped: null,
+          cutOff: false,
           held: 0,
           worked: 0,
         });
@@ -588,6 +666,7 @@ describe("a chat's own page", () => {
             partial: null,
             running: false,
             stopped: null,
+            cutOff: false,
             held: 0,
             worked: 0,
             seenUpTo: 2,
@@ -750,6 +829,103 @@ describe("a chat's own page", () => {
     expect({ asked, box: box()?.textContent }).toStrictEqual({
       asked: ["cancel chat-a"],
       box: "Germany?",
+    });
+  });
+
+  it("says an answer cut off was, with Continue, which picks its turn up with the model chosen in the box", async () => {
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      endedAs({ end: "failed", failure: "model.failed" }, true)
+    );
+    const shown = await endingShown();
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+
+    expect({ shown, asked }).toStrictEqual({
+      shown: { said: ["The answer was cut off."], ways: ["Continue"] },
+      asked: ["continueTurn chat-a openai/gpt-5"],
+    });
+  });
+
+  it("says why core stopped a turn mid-step, after the thread, with Continue and no Ask again; that it was cut off where core says nothing more", async () => {
+    // The turn's step was under way when core stopped it: no answer failed.
+    const midStep: Partial<ChatMessage> = {
+      text: "Let me look.",
+      code: [{ callId: "call-1", code: "export default async () => 1;" }],
+    };
+    const overdue =
+      "This answer ran for too long without ending, so it was stopped. Ask again.";
+    const shownFor = async (stopped: string | null) => {
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        endedAs(midStep, true, stopped)
+      );
+      const inAnswer = await endingShown();
+      const said = [...document.querySelectorAll('[role="alert"]')]
+        .map((alert) => wordsOf(alert))
+        .filter((words) =>
+          [overdue, "The answer was cut off."].includes(words)
+        );
+      act(() => {
+        buttonNamed("Continue")?.click();
+      });
+      await settled();
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      return { inAnswer, said, asked };
+    };
+
+    expect({
+      overdue: await shownFor(overdue),
+      unsaid: await shownFor(null),
+    }).toStrictEqual({
+      overdue: {
+        inAnswer: { said: [], ways: [] },
+        said: [overdue],
+        asked: ["continueTurn chat-a openai/gpt-5"],
+      },
+      unsaid: {
+        inAnswer: { said: [], ways: [] },
+        said: ["The answer was cut off."],
+        asked: ["continueTurn chat-a openai/gpt-5"],
+      },
+    });
+  });
+
+  it("says nothing is cut off under an answer its person stopped, and keeps a rate limit's own words", async () => {
+    await opened(
+      "chat-a",
+      undefined,
+      endedAs({ text: "Par", end: "cancelled" }, false)
+    );
+    const stopped = await endingShown();
+    act(() => {
+      root?.unmount();
+    });
+    await settled();
+    document.body.replaceChildren();
+    await opened(
+      "chat-a",
+      undefined,
+      endedAs({ end: "failed", failure: "model.rate_limited" }, true)
+    );
+    const rateLimited = await endingShown();
+
+    expect({ stopped, rateLimited }).toStrictEqual({
+      stopped: { said: [], ways: ["Ask again"] },
+      rateLimited: {
+        said: [
+          "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+        ],
+        ways: ["Try again"],
+      },
     });
   });
 

@@ -1303,6 +1303,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: true,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -1783,6 +1784,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -1840,6 +1842,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 0,
       });
@@ -2132,6 +2135,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -2603,6 +2607,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: true,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -2849,6 +2854,7 @@ describe(AppWorkspace, () => {
           partial: null,
           running: true,
           stopped: null,
+          cutOff: false,
           held: 0,
           worked: 0,
         });
@@ -2936,6 +2942,7 @@ describe(AppWorkspace, () => {
                   partial: null,
                   running: false,
                   stopped: null,
+                  cutOff: false,
                   held: 0,
                   worked: 1,
                 }
@@ -2964,6 +2971,7 @@ describe(AppWorkspace, () => {
                   partial: null,
                   running: false,
                   stopped: null,
+                  cutOff: false,
                   held: 0,
                   worked: 1,
                 }
@@ -3040,7 +3048,13 @@ describe(AppWorkspace, () => {
     const core = new PreviewingCore();
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;
-    const turn = { messages: [], partial: null, stopped: null, held: 0 };
+    const turn = {
+      messages: [],
+      partial: null,
+      stopped: null,
+      cutOff: false,
+      held: 0,
+    };
     await opened(
       fakeApps().apps,
       identityOf(false),

@@ -219,6 +219,13 @@ const storageFailuresKey = "storageFailures";
 const runningKey = "running";
 
 /**
+ * Whether its last turn ended cut off as pi last showed it
+ * (`ChatHost.show`), kept through a restart as `runningKey` is: the page
+ * offers Continue for it before pi is opened again.
+ */
+const cutOffKey = "cutOff";
+
+/**
  * Kept once its person's object marked the chat deleted (`markDeleting`),
  * until the erase that follows takes everything.
  */
@@ -275,6 +282,15 @@ export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
 export interface TurnOver {
   end: SessionTurnEnd;
 }
+
+/**
+ * Hears how turn `turnId` ended (`TurnOver`), or what stopped it after pi
+ * had it (`ask`, `continueTurn`).
+ */
+export type TurnEnded = (
+  turnId: string,
+  end: TurnOver | { stopped: unknown }
+) => void;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
 export type Said = ReturnType<ChatTranscript["answersAfter"]>;
@@ -440,6 +456,7 @@ export class AgentConversation {
       queued: [],
       waiting: null,
       stopped: null,
+      cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: 0,
       worked: 0,
       provenanceVersion: 0,
@@ -489,6 +506,9 @@ export class AgentConversation {
         if (now.running !== undefined) {
           this.#ctx.storage.kv.put(runningKey, now.running);
           void this.#surface.tellList?.();
+        }
+        if (now.cutOff !== undefined) {
+          this.#ctx.storage.kv.put(cutOffKey, now.cutOff);
         }
         // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
@@ -2375,37 +2395,91 @@ export class AgentConversation {
     listed: TurnListed,
     question: Question,
     as: QueuedAs,
-    ended: (turnId: string, end: TurnOver | { stopped: unknown }) => void
+    ended: TurnEnded
   ): Promise<void> {
     const started = Promise.withResolvers<boolean>();
     const queued = await this.takeQuestion(chat, as, question, () => {
-      const turnId = crypto.randomUUID();
-      let underWay = false;
-      this.#ctx.waitUntil(
-        (async () => {
-          try {
-            const over = await this.turn(chat, listed, question, {
-              turnId,
-              started: () => {
-                underWay = true;
-                started.resolve(true);
-              },
-              ...(as.key === undefined ? {} : { key: as.key }),
-            });
-            ended(turnId, over);
-          } catch (error) {
-            if (underWay) {
-              ended(turnId, { stopped: error });
-            } else {
-              started.reject(error);
-            }
-          }
-        })()
+      this.#begin(
+        chat,
+        listed,
+        question,
+        as.key === undefined ? {} : { key: as.key },
+        started,
+        ended
       );
     });
     if (!queued) {
       await started.promise;
     }
+  }
+
+  /**
+   * Picks up `chat`'s last turn where it was cut off (chat-harness.ts
+   * `cutOffIn`), with `model` at its effort: a turn of its own, as `ask`
+   * starts one, that asks nothing new, its person's last question the one
+   * it goes on from. Never queued, as pi never queues a continue: refused
+   * while a turn is under way, or when the last wasn't cut off.
+   */
+  async continueTurn(
+    chat: TurnChat,
+    listed: TurnListed,
+    model: Pick<Question, "model" | "effort">,
+    ended: TurnEnded
+  ): Promise<void> {
+    const text = this.transcript.lastQuestion();
+    if (text === undefined) {
+      throw agentErrors.create("agent.nothing_to_continue");
+    }
+    const started = Promise.withResolvers<boolean>();
+    this.#begin(
+      chat,
+      listed,
+      { ...model, text },
+      { continues: true },
+      started,
+      ended
+    );
+    await started.promise;
+  }
+
+  /**
+   * Starts a turn of `chat`'s own (`turn`), claimed at once, which goes on
+   * with nobody waiting: `started` settles once pi has it, or with why it
+   * couldn't start, a restart included; `ended` hears how it ended (or
+   * that its step waits on its person), or what stopped it after pi had
+   * it.
+   */
+  #begin(
+    chat: TurnChat,
+    listed: TurnListed,
+    question: Question,
+    options: { key?: string; continues?: true },
+    started: PromiseWithResolvers<boolean>,
+    ended: TurnEnded
+  ): void {
+    const turnId = crypto.randomUUID();
+    let underWay = false;
+    this.#ctx.waitUntil(
+      (async () => {
+        try {
+          const over = await this.turn(chat, listed, question, {
+            turnId,
+            started: () => {
+              underWay = true;
+              started.resolve(true);
+            },
+            ...options,
+          });
+          ended(turnId, over);
+        } catch (error) {
+          if (underWay) {
+            ended(turnId, { stopped: error });
+          } else {
+            started.reject(error);
+          }
+        }
+      })()
+    );
   }
 
   /**
@@ -2623,10 +2697,11 @@ export class AgentConversation {
 
   /**
    * One turn of `chat`'s agent (`ask`), asked by its person there and
-   * then. `started` is called once pi has its question, kept: a failure
-   * before that is its asker's to hear (`ask`). `calls` gets
-   * each call its code makes, as it ends; `remembered` each memory its
-   * agent saved, as it is kept.
+   * then, or one that picks the last up where it was cut off
+   * (`continues`, `continueTurn`). `started` is called once pi has its
+   * question, kept: a failure before that is its asker's to hear (`ask`).
+   * `calls` gets each call its code makes, as it ends; `remembered` each
+   * memory its agent saved, as it is kept.
    */
   async turn(
     chat: TurnChat,
@@ -2636,12 +2711,15 @@ export class AgentConversation {
       turnId = crypto.randomUUID(),
       started,
       key,
+      continues = false,
     }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
       started?: () => void;
       /** The page's key for the question, kept with it in its turn. */
       key?: string;
+      /** It continues the last turn (`TurnRequest.continues`). */
+      continues?: boolean;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -2668,10 +2746,17 @@ export class AgentConversation {
       // and refused in this order, as one after another would be.
       const [, role] = await allInOrder([
         // Refused while pi has a turn under way: one a restart left there,
-        // which pi refuses again as it claims the turn.
+        // which pi refuses again as it claims the turn. A continue only of
+        // a turn cut off, which pi checks again as it claims it.
         (async () => {
           if ((await this.activeTurn()) !== undefined) {
             throw agentErrors.create("agent.busy");
+          }
+          if (
+            continues &&
+            !(await this.work(async (harness) => await harness.cutOff()))
+          ) {
+            throw agentErrors.create("agent.nothing_to_continue");
           }
         })(),
         mayTakeTurn(this.#env, personId),
@@ -2744,6 +2829,7 @@ export class AgentConversation {
             listed.make,
             key
           ),
+          ...(continues ? { continues: {} } : {}),
           shared,
           audience,
           personal,

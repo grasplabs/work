@@ -675,10 +675,35 @@ export class ChatTranscript {
     if (this.answeredAt(answerId) === undefined) {
       return { kind: "skipped", reason: "deleted" };
     }
+    const question = this.#questionBefore(answerId);
+    return question === undefined
+      ? { kind: "skipped", reason: "no_text" }
+      : { kind: "question", question };
+  }
+
+  /**
+   * The person's words of the chat's last question (`questionText`): what
+   * a turn that continues it goes on from. None before any, or for one
+   * of no words.
+   */
+  lastQuestion(): string | undefined {
+    return this.#questionBefore();
+  }
+
+  /**
+   * The person's words of the last question before message `before` (of
+   * all, without it), trimmed; none for none, or one of no words.
+   */
+  #questionBefore(before?: number): string | undefined {
     const row = this.#db
       .select({ message: messages.message })
       .from(messages)
-      .where(and(eq(messages.role, "user"), lt(messages.id, answerId)))
+      .where(
+        and(
+          eq(messages.role, "user"),
+          before === undefined ? undefined : lt(messages.id, before)
+        )
+      )
       .orderBy(desc(messages.id))
       .get();
     const asked =
@@ -686,9 +711,7 @@ export class ChatTranscript {
         ? undefined
         : storedMessageSchema.parse(JSON.parse(row.message));
     const question = asked?.role === "user" ? questionText(asked).trim() : "";
-    return question === ""
-      ? { kind: "skipped", reason: "no_text" }
-      : { kind: "question", question };
+    return question === "" ? undefined : question;
   }
 
   /**

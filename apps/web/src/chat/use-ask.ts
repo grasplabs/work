@@ -627,6 +627,24 @@ export const useAsk = (
       await session.chats.sendNow(id);
     });
   };
+  /**
+   * Picks up chat `id`'s last turn where it was cut off, with the model and
+   * effort chosen now: one at a time, as a question goes, so a second press
+   * takes nothing twice.
+   */
+  const continueTurn = async (id: string): Promise<void> => {
+    if (sending.current) {
+      return;
+    }
+    sending.current = true;
+    await run(async (session) => {
+      await session.chats.continueTurn(id, {
+        model,
+        ...(effort === undefined ? {} : { effort }),
+      });
+    });
+    sending.current = false;
+  };
   return {
     composer: {
       text,
@@ -683,5 +701,6 @@ export const useAsk = (
      */
     box,
     sendNow,
+    continueTurn,
   };
 };

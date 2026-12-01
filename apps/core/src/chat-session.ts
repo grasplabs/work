@@ -11,12 +11,13 @@ import type {
   ChatStopped,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
-import type { ConversationSurface } from "./agent-conversation.ts";
+import type { ConversationSurface, TurnEnded } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
@@ -43,7 +44,7 @@ import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
-import { proposedTitle, stopReason } from "./chat-turn.ts";
+import { proposedTitle, turnStopReason } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
@@ -890,18 +891,49 @@ export class ChatSession extends ConversationObject {
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
     const as = { id: key ?? crypto.randomUUID(), key };
-    await this.conversation.ask(chat, listed, question, as, (turnId, end) => {
-      // Why one under way stopped short, shown only while no later turn
-      // took the chat, as one may have as this one ended (`#endLive`):
-      // that one's stop is the chat's now.
+    await this.conversation.ask(
+      chat,
+      listed,
+      question,
+      as,
+      this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
+   * Picks up `personId`'s own chat's last turn where it was cut off, with
+   * `model` at its effort (`AgentConversation.continueTurn`): resolves
+   * once pi has it, as `send` does, and goes on as a question's turn does.
+   */
+  async continueTurn(
+    personId: string,
+    listed: TurnListed,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    await this.conversation.continueTurn(
+      chat,
+      listed,
+      model,
+      this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
+   * How a turn of chat `chatId` that ended is shown: why one under way
+   * stopped short, where that says something its person can act on
+   * (`turnStopReason`; else the page says it was cut off), only while no
+   * later turn took the chat, as one may have as this one ended
+   * (`#endLive`): that one's stop is the chat's now.
+   */
+  #turnEnded(chatId: ChatId): TurnEnded {
+    return (turnId, end) => {
       if ("stopped" in end && this.conversation.lastTurn === turnId) {
-        this.conversation.shown.stopped = stopReason(
-          chat.ref.chatId,
-          end.stopped
-        );
+        this.conversation.shown.stopped = turnStopReason(chatId, end.stopped);
         this.#watchChanged();
       }
-    });
+    };
   }
 
   /**

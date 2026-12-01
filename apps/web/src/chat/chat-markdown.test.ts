@@ -104,7 +104,7 @@ describe(chatMarkdown, () => {
       [
         "# Pay",
         "**You:**\n\na",
-        "**Grasp:**\n\nThe model couldn't answer. Try again.",
+        "**Grasp:**\n\nThe answer was cut off.",
         "**You:**\n\nb",
         "**Grasp:**\n\nHalf\n\nThe model used up its output limit before it finished. Ask it to continue.",
         "**You:**\n\nc",
