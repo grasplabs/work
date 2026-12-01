@@ -2,11 +2,10 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import type { WorkflowRunStatus } from "@grasp-os/shared/workflow-resources";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 
 import { asPerson } from "./agent-person.ts";
-import { admitEffect } from "./agent-scope.ts";
-import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import { admitEffect, RunApi } from "./agent-scope.ts";
+import type { AgentApi } from "./agent-scope.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import type { AskableWorkflow } from "./channels/askable-workflows.ts";
 import { holdStart } from "./held-starts.ts";
@@ -103,17 +102,17 @@ export interface AgentResourceRun {
 }
 
 /** Workflows, as a chat's code reads them. */
-export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
+export class WorkflowsApi extends RunApi {
   /**
    * The workflows the person could start whose owners let people ask
    * Stephen for them, with the input each takes.
    */
   async askable(): Promise<AskableWorkflow[]> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       allowed: () => true,
       method: "workflows.askable",
       read: async (person) => {
-        const { via } = this.ctx.props;
+        const { via } = this.scope;
         // Offered only on a chat app's card: elsewhere there is none.
         if (via === undefined || via === "web") {
           return [];
@@ -130,7 +129,7 @@ export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
    * is `independentRuns`.
    */
   async independent(): Promise<AgentIndependentWorkflow[]> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       allowed: () => true,
       method: "workflows.independent",
       read: async (person, permissions) => {
@@ -153,7 +152,7 @@ export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
     workflow: unknown,
     input: unknown
   ): Promise<{ offer: string; workflow: string }> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       allowed: () => true,
       action: "write",
       method: "workflows.offer",
@@ -161,13 +160,7 @@ export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
         // The offer's card brings the Chat SDK, which core loads when first
         // used, not as it starts (GRA-1349).
         const { offerStart } = await import("./channels/workflow-offers.ts");
-        return await offerStart(
-          this.env,
-          this.ctx.props,
-          person,
-          workflow,
-          input
-        );
+        return await offerStart(this.env, this.scope, person, workflow, input);
       },
       detail: (offered) => ({ workflow: offered.workflow }),
     });
@@ -178,7 +171,7 @@ export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
    * builders, a user's own for a user, as the person reads them.
    */
   async independentRuns(workflow: unknown): Promise<AgentResourceRun[]> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       allowed: followsWorkflow(workflow),
       method: "workflows.independentRuns",
       read: async (person) => {
@@ -211,14 +204,14 @@ export class WorkflowsApi extends WorkerEntrypoint<Env, AgentScope> {
     input: unknown,
     key: unknown
   ): Promise<AgentStart> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       // Its own `start` grant on the workflow is read as the start is
       // decided, held and admitted (workflow-starts.ts).
       allowed: () => true,
       action: "write",
       method: "workflows.start",
       read: async (person) => {
-        const scope = this.ctx.props;
+        const { scope } = this;
         if (scope.via !== undefined && scope.via !== "web") {
           throw workflowResourceErrors.create("workflow.start_offer_only");
         }
@@ -302,5 +295,5 @@ export const workflowsApi: AgentApi = {
   summary:
     "The workflows this chat may follow, and their runs. Offering a start starts nothing until the person presses it; starting one yourself waits for the person to confirm it in Grasp.",
   declaration: workflowsDeclaration,
-  stub: (scope) => exports.WorkflowsApi({ props: scope }),
+  serve: (env, scope) => new WorkflowsApi(env, scope),
 };

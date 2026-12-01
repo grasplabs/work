@@ -112,7 +112,6 @@ import type { AgentModel } from "./models.ts";
 import { sessionHost } from "./sandboxed.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
-import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
 // A chat's turns on pi-durable (GRA-1529), in the chat's own object
@@ -150,6 +149,8 @@ export interface ChatHost {
   arm: (wake: Wake) => void;
   /** Keeps the host up until `work` settles: work no call waits on. */
   waitUntil: (work: Promise<unknown>) => void;
+  /** Keeps a settled turn's record until core's database has it (turn-records.ts). */
+  keepTurnRecord: (record: ChatTurn) => void;
   /**
    * The chat's transcript as its person reads it (chat-transcript.ts),
    * which the copy keeps in the transaction of its own cursor.
@@ -281,6 +282,7 @@ export interface TurnCapture extends JsonObject {
 export type TurnStop =
   | "history_revoked"
   | "history_unchecked"
+  | "unchecked"
   | "person_inactive"
   | "unreadable"
   | "overdue"
@@ -1037,6 +1039,10 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "agent.history_unchecked": {
       return "history_unchecked";
+    }
+    case "agent.turn_unchecked":
+    case "agent.erasure_unchecked": {
+      return "unchecked";
     }
     case "permission.person_inactive": {
       return "person_inactive";
@@ -1835,8 +1841,8 @@ export class ChatHarness {
   }
 
   /**
-   * Writes the record of turn `settled`, done now, once, in the background
-   * (turn-records.ts): its times from when its question reached the
+   * Keeps the record of turn `settled`, done now, once, in the background,
+   * for the host to write (turn-records.ts): its times from when its question reached the
    * Workspace (`sentAt`), as this object saw them (`Pace`), none for one a
    * restart cut short; what its requests used, as the gateway charged
    * them; and what its entries say (`#factsOf`). A turn an earlier release
@@ -1851,8 +1857,7 @@ export class ChatHarness {
     this.#host.waitUntil(
       (async () => {
         const facts = await this.#factsOf(turnId, upTo);
-        await recordTurn(
-          this.#env,
+        this.#host.keepTurnRecord(
           recordOf(
             { request, end, pace: seen ?? paceOf(turnId, true) },
             sentAt,
@@ -2750,6 +2755,7 @@ export class ChatHarness {
     /** The lines the turn's runs logged, one after another. */
     let logged: Promise<void> = Promise.resolve();
     return {
+      env,
       apis: apisFor(request.shared, request.context.builds === true),
       scope,
       runs: {

@@ -723,6 +723,8 @@ export interface CodeRuns {
 
 /** What a turn runs code with. */
 export interface CodeTurn {
+  /** The chat's object's env, which serves each run's APIs (`AgentApi.serve`). */
+  env: Env;
   apis: readonly AgentApi[];
   /** Whom and where the code acts for; each run adds its own ID. */
   scope: Omit<AgentScope, "runId">;
@@ -757,7 +759,15 @@ export interface HeldSteps {
  * handed on, as it may rest on what was revoked.
  */
 const runOpen = async (
-  { apis, scope, runs, loader, sandbox, codeTimeoutMs }: CodeTurn,
+  {
+    env: objectEnv,
+    apis,
+    scope,
+    runs,
+    loader,
+    sandbox,
+    codeTimeoutMs,
+  }: CodeTurn,
   toolCallId: string,
   code: string,
   signal: AbortSignal | undefined,
@@ -777,7 +787,7 @@ const runOpen = async (
   });
   await opened(runId);
   const env = Object.fromEntries(
-    apis.map((api) => [api.name, api.stub({ ...scope, runId })])
+    apis.map((api) => [api.name, api.serve(objectEnv, { ...scope, runId })])
   );
   // `runCode` never throws; should anything else, the run still closes.
   let ran: CodeRunStatus = "crashed";

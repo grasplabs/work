@@ -18,13 +18,12 @@ import {
   reservedStepIds,
   workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { buildingAs } from "./agent-builds.ts";
 import { asPerson } from "./agent-person.ts";
-import { admitEffect } from "./agent-scope.ts";
-import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import { admitEffect, RunApi } from "./agent-scope.ts";
+import type { AgentApi } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
@@ -141,7 +140,7 @@ const named = (value: unknown): string | null =>
 const overSchema = z.strictObject({ revision: z.int().min(0) });
 
 /** Building independent workflows, as a chat's code does it. */
-export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
+export class WorkflowBuildApi extends RunApi {
   /**
    * Runs one call as the chat's person, with the agent as the audit log's
    * actor for what it changes (`buildingAs`).
@@ -152,7 +151,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
     detail?: (result: T) => Record<string, AuditDetailValue>
   ): Promise<T> {
     const { env } = this;
-    const scope = this.ctx.props;
+    const { scope } = this;
     return await asPerson(env, scope, {
       method: `workflowBuild.${method}`,
       read: async (person) => await run(await buildingAs(env, scope, person)),
@@ -168,7 +167,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * before it starts is the cheap early refusal.
    */
   readonly #admit = async (): Promise<void> => {
-    await admitEffect(this.env, this.ctx.props);
+    await admitEffect(this.env, this.scope);
   };
 
   /**
@@ -177,7 +176,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * says. The chat keeps it as its work as it answers (chat-work.ts).
    */
   readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
-    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const { workspaceId, chatId, personId, runId } = this.scope;
     const run = await chatSession(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
       runId,
@@ -581,5 +580,5 @@ export const workflowBuildApi: AgentApi = {
   get declaration() {
     return workflowBuildDeclaration();
   },
-  stub: (scope) => exports.WorkflowBuildApi({ props: scope }),
+  serve: (env, scope) => new WorkflowBuildApi(env, scope),
 };

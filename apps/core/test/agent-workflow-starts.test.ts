@@ -1,9 +1,10 @@
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AgentScope } from "../src/agent-scope.ts";
+import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
@@ -97,7 +98,7 @@ const chatOf = async (
       runId,
       ...(via === undefined ? {} : { via }),
     };
-    return exports.WorkflowsApi({ props: scope });
+    return new WorkflowsApi(env, scope);
   };
   return { chatId, workflows: await inRun(), inRun };
 };

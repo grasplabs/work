@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatTurnPurpose } from "../src/model-spend.ts";
@@ -9,6 +10,7 @@ import {
   pausedReply,
   says,
 } from "./agent-chat.ts";
+import { setObjectDb } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -123,6 +125,54 @@ describe("a chat turn's record", () => {
       },
     ]);
     expect(charged.cacheReadTokens).toBe(150);
+  });
+
+  it("keeps the record of a turn that settled while core's database refused it, and writes it with the next", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { ask, chat, stub } = await chatOf(
+      userId,
+      says("First."),
+      says("Second.")
+    );
+    const object = chatObjectOf(stub, chat.id);
+    let refused = 0;
+    // Only the turn's record: the rest of the database answers.
+    const refusing = new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (property === "prepare") {
+          return (query: string) => {
+            if (query.startsWith('insert into "chat_turns"')) {
+              refused += 1;
+              throw new Error("D1 is out of reach");
+            }
+            return target.prepare(query);
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+    const real = env.DB;
+    await setObjectDb(object, refusing);
+    try {
+      await expect(ask("One?")).resolves.toMatchObject({
+        outcome: "answered",
+      });
+      await vi.waitFor(() => {
+        expect(refused).toBeGreaterThan(0);
+      });
+    } finally {
+      await setObjectDb(object, real);
+    }
+    await expect(ask("Two?")).resolves.toMatchObject({ outcome: "answered" });
+
+    const turns = await turnRecordsOf(chat.id, 2);
+    expect(turns.map(({ outcome }) => outcome)).toStrictEqual([
+      "answered",
+      "answered",
+    ]);
   });
 
   it("records a failed turn with the gateway's code, its first request but no token", async () => {

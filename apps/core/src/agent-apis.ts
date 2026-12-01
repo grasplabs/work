@@ -1,23 +1,27 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { appsApi } from "./agent-apps.ts";
 import { brainAgentApi } from "./agent-brain.ts";
 import { buildApi } from "./agent-builds.ts";
 import { connectionsApi } from "./agent-connections.ts";
-import { auditRefusal, auditToolCall, requireOpenRun } from "./agent-scope.ts";
-import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import {
+  auditRefusal,
+  auditToolCall,
+  requireOpenRun,
+  RunApi,
+} from "./agent-scope.ts";
+import type { AgentApi } from "./agent-scope.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
 import { chatSession } from "./durable-objects.ts";
 
-// The typed APIs the agent's code gets in its env (Code Mode). Each is a
-// loopback entrypoint of core whose props core sets for one code run of one
-// chat (agent-scope.ts), so the code can call it but never say who it acts
-// for. The model sees each API as a TypeScript declaration and writes code
-// against it.
+// The typed APIs the agent's code gets in its env (Code Mode). Each is
+// served for one code run of one chat, in that chat's own object, with
+// whom it acts for set by core (agent-scope.ts `RunApi`), so the code can
+// call it but never say who it acts for. The model sees each API as a
+// TypeScript declaration and writes code against it.
 //
 // An API that reaches a person's data acts as the chat's agent on behalf
 // of the chat's person (`chatAuthority`), under the agent's permissions
@@ -33,11 +37,11 @@ import { chatSession } from "./durable-objects.ts";
 const fileIdSchema = z.uuid();
 
 /** The chat the code runs in, for the code: `await env.chat.info()`. */
-export class ChatApi extends WorkerEntrypoint<Env, AgentScope> {
+export class ChatApi extends RunApi {
   /** The chat, the person it acts for, and the time now. */
   async info(): Promise<{ chatId: string; personId: string; now: string }> {
-    await requireOpenRun(this.env, this.ctx.props, "chat.info");
-    const { chatId, personId } = this.ctx.props;
+    await requireOpenRun(this.env, this.scope, "chat.info");
+    const { chatId, personId } = this.scope;
     return { chatId, personId, now: new Date().toISOString() };
   }
 
@@ -55,7 +59,7 @@ export class ChatApi extends WorkerEntrypoint<Env, AgentScope> {
       question: number | null;
     }[]
   > {
-    const scope = this.ctx.props;
+    const { scope } = this;
     await requireOpenRun(this.env, scope, "chat.files");
     const files = await chatSession(this.env, scope).files(scope.personId);
     await auditToolCall(this.env, scope, {
@@ -79,7 +83,7 @@ export class ChatApi extends WorkerEntrypoint<Env, AgentScope> {
   async readFile(
     fileId: unknown
   ): Promise<{ name: string; type: string; text: string }> {
-    const scope = this.ctx.props;
+    const { scope } = this;
     await requireOpenRun(this.env, scope, "chat.readFile");
     const id = fileIdSchema.safeParse(fileId);
     const file = id.success
@@ -138,7 +142,7 @@ chat: {
     text: string;
   }>;
 };`,
-  stub: (scope) => exports.ChatApi({ props: scope }),
+  serve: (env, scope) => new ChatApi(env, scope),
 };
 
 /**

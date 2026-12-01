@@ -86,6 +86,9 @@ export const agentErrors = defineErrorFamily({
     "This turn read something its chat can no longer read, so it stopped. Ask again to go on without it.",
   "agent.history_unchecked":
     "What this chat read couldn't be checked just now, so nothing more was sent. Ask again in a moment.",
+  // A check of what the turn may use couldn't run (its database out of
+  // reach): told apart from a "no", worded as an unplanned failure was.
+  "agent.turn_unchecked": "Something went wrong.",
   "agent.erasure_unchecked":
     "What this chat read can't be checked against what was erased right now. Try again in a moment.",
   "agent.turn_overdue":

@@ -3,11 +3,15 @@ import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { asPerson, readDenied } from "./agent-person.ts";
-import { admitEffect, chatAuthority, recordRunReads } from "./agent-scope.ts";
+import {
+  admitEffect,
+  chatAuthority,
+  recordRunReads,
+  RunApi,
+} from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
@@ -75,10 +79,10 @@ const markIfReadsPrivate = async (
 };
 
 /** Apps, as a chat's code reads them. */
-export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
+export class AppsApi extends RunApi {
   /** The Apps the person has a role in, oldest first. */
   async list(): Promise<App[]> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       method: "apps.list",
       read: async (person) => await listApps(this.env, person),
       detail: (listed) => ({ apps: listed.length }),
@@ -87,7 +91,7 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
 
   /** An App's files at `version`, or at its latest: for its builders. */
   async files(app: unknown, version?: unknown): Promise<AppFiles> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       method: "apps.files",
       read: async (person) => {
         const files = await readFiles(this.env, person, app, version);
@@ -118,7 +122,7 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
    */
   async call(app: unknown, request: unknown): Promise<FunctionAnswer | Held> {
     const id = appIdSchema.safeParse(app);
-    const scope = this.ctx.props;
+    const { scope } = this;
     let kind: string | null = null;
     let heldId: string | null = null;
     return await asPerson(this.env, scope, {
@@ -276,14 +280,14 @@ export class AppsApi extends WorkerEntrypoint<Env, AgentScope> {
     read: Parameters<typeof appRead>[0],
     app: unknown
   ): Promise<void> {
-    await recordRunReads(this.env, this.ctx.props, [
+    await recordRunReads(this.env, this.scope, [
       appRead(read, appIdSchema.parse(app)),
     ]);
   }
 
   /** An App's versions, newest first: for its builders. */
   async versions(app: unknown, before?: unknown): Promise<AppVersion[]> {
-    return await asPerson(this.env, this.ctx.props, {
+    return await asPerson(this.env, this.scope, {
       method: "apps.versions",
       read: async (person) => {
         const listed = await listVersions(this.env, person, app, before);
@@ -358,5 +362,5 @@ export const appsApi: AgentApi = {
   summary:
     "The company's Apps the person has a role in, and the code of those they build.",
   declaration: appsDeclaration,
-  stub: (scope) => exports.AppsApi({ props: scope }),
+  serve: (env, scope) => new AppsApi(env, scope),
 };

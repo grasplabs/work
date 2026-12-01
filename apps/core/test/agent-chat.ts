@@ -8,16 +8,22 @@ import type {
 import type { Schema, Static } from "@earendil-works/pi-schema";
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
+import {
+  chatIdSchema,
+  chatKeyOf,
+  workspaceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { BuildApi } from "../src/agent-builds.ts";
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -681,6 +687,70 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   };
 };
 
+/**
+ * `namespace`, noting in `entered` each call made into the object named
+ * `name` through a stub of it: the method called. A call an object makes
+ * in process, never through a stub, is not one.
+ */
+const noting = (namespace: object, name: string, entered: string[]): object =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        const made: unknown = Reflect.apply(value, target, args);
+        if (typeof made !== "object" || made === null) {
+          return made;
+        }
+        if (property === "jurisdiction") {
+          return noting(made, name, entered);
+        }
+        if (property !== "getByName" || args[0] !== name) {
+          return made;
+        }
+        return new Proxy(made, {
+          get: (stub, method): unknown => {
+            const own: unknown = Reflect.get(stub, method);
+            return typeof own !== "function" || typeof method !== "string"
+              ? own
+              : (...called: unknown[]): unknown => {
+                  entered.push(method);
+                  return Reflect.apply(own, stub, called);
+                };
+          },
+        });
+      };
+    },
+  });
+
+/**
+ * Runs `during`, and answers each call made meanwhile into chat `chatId`'s
+ * own object through a stub of it, by its method, in order: from its
+ * Workspace, and from anything else, the chat's own turn included.
+ */
+export const callsInto = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  during: () => Promise<unknown>
+): Promise<string[]> => {
+  const entered: string[] = [];
+  const name = chatKeyOf({
+    workspaceId: workspaceIdSchema.parse(stub.id.name),
+    chatId: chatIdSchema.parse(chatId),
+  });
+  const restore = await setObjectEnv(chatObjectOf(stub, chatId), {
+    CHAT_SESSIONS: noting(env.CHAT_SESSIONS, name, entered),
+  });
+  try {
+    await during();
+  } finally {
+    await restore();
+  }
+  return entered;
+};
+
 /** Whether what a chat's object told its list (`TurnTold`) says a turn runs. */
 const toldRunning = (turn: unknown): boolean =>
   typeof turn === "object" &&
@@ -799,7 +869,7 @@ export const buildingApisIn = async (
     runId: await openTestRun(chat.stub, chatId, chat.personId),
   };
   return {
-    build: exports.BuildApi({ props: scope }),
-    workflowBuild: exports.WorkflowBuildApi({ props: scope }),
+    build: new BuildApi(env, scope),
+    workflowBuild: new WorkflowBuildApi(env, scope),
   };
 };

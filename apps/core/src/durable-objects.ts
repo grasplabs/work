@@ -59,14 +59,67 @@ export const draftFollowed = (
     ? appPreview(env, appIdSchema.parse(subject.id))
     : draftWatch(env, subject);
 
+/** A stub of a chat's own object, as `chatSession` answers it. */
+type ChatSessionStub = ReturnType<Env["CHAT_SESSIONS"]["getByName"]>;
+
+/** Where an env made by `withOwnChat` keeps its chat's object. */
+const ownChatKey = Symbol("ownChat");
+
+/**
+ * `env` for the work a chat's object does for its own chat: its turns, the
+ * tools and code runs they make, its surface. In it, `chatSession` answers
+ * that chat with `own`, the object itself, in process: work done for a
+ * turn never calls into the object that runs it through a stub. On
+ * Cloudflare such a call is a request of its own, into the object, and
+ * becomes the object's newest: every call the turn makes after it is
+ * counted one deeper, until the runtime's limit on how deep a request may
+ * go (32 Worker invocations, https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/#limits)
+ * refuses them all. Read through to `env`, so what a test sets in the
+ * object's env holds here too.
+ */
+export const withOwnChat = <E extends object>(
+  env: E,
+  name: string,
+  own: object
+): E =>
+  // SAFETY: an object made from `env` reads every binding of it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  Object.create(env, {
+    [ownChatKey]: { value: { name, own } },
+  }) as E;
+
+/** The chat's object `env` answers in process (`withOwnChat`), if `name` is its. */
+const ownChatOf = (env: object, name: string): ChatSessionStub | undefined => {
+  const own: unknown = Reflect.get(env, ownChatKey);
+  if (
+    typeof own !== "object" ||
+    own === null ||
+    Reflect.get(own, "name") !== name
+  ) {
+    return undefined;
+  }
+  // SAFETY: `withOwnChat` keeps the object itself, whose methods its
+  // callers call and await as they would its stub's: every answer is plain
+  // data either way.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return Reflect.get(own, "own") as ChatSessionStub;
+};
+
 /**
  * A chat's own object (chat-session.ts): its agent's turns, named by the
- * chat's ref (`chatKeyOf`), never its ID alone.
+ * chat's ref (`chatKeyOf`), never its ID alone. Within that object's own
+ * work (`withOwnChat`), the object itself.
  */
 export const chatSession = (
   env: Pick<Env, "CHAT_SESSIONS" | "DURABLE_OBJECT_JURISDICTION">,
   chat: ChatRef
-) => inJurisdiction(env, env.CHAT_SESSIONS).getByName(chatKeyOf(chat));
+): ChatSessionStub => {
+  const name = chatKeyOf(chat);
+  return (
+    ownChatOf(env, name) ??
+    inJurisdiction(env, env.CHAT_SESSIONS).getByName(name)
+  );
+};
 
 /** A workspace's object (workspace.ts): its chats and their agent. */
 export const workspace = (

@@ -32,7 +32,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import {
-  auditAgentCall,
+  agentCallEntry,
   chatAgentId,
   chatAuthority,
   chatContext,
@@ -120,6 +120,8 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { recordTurn } from "./turn-records.ts";
+import type { ChatTurn } from "./turn-records.ts";
 
 // A chat's agent as its object runs it (chat-session.ts composes it): its
 // turns on pi-durable (chat-harness.ts), what its code runs read, the App
@@ -220,6 +222,9 @@ const deletingKey = "deleting";
 
 /** When the alarm tries the outbox again, and how many tries failed in a row. */
 const auditRetryKey = "auditRetryAt";
+
+/** Where each turn record waits to be written, by its turn's ID (`keepTurnRecord`). */
+const turnRecordPrefix = "turnRecord:";
 const auditTriesKey = "auditTries";
 
 /** The first pause before the outbox is tried again, doubling, and the longest. */
@@ -440,6 +445,9 @@ export class AgentConversation {
       },
       waitUntil: (work) => {
         this.#ctx.waitUntil(work);
+      },
+      keepTurnRecord: (record) => {
+        this.keepTurnRecord(record);
       },
       transcript: this.transcript,
       kept: (runIds) => {
@@ -838,8 +846,10 @@ export class AgentConversation {
    * on. Then revocations since it opened are read once more, so one its
    * code never called after is still noticed: the run is recorded as
    * revoked (once), and the turn hands on nothing of it. A read that
-   * fails counts as a revocation: the run's result is withheld rather
-   * than trusted unchecked.
+   * fails is no revocation, and is never recorded as one: the run's
+   * result is withheld all the same, never trusted unchecked, and the
+   * run ends refused as unchecked (`agent.turn_unchecked`), which its
+   * step hands the model as its error.
    */
   async #endCodeRun(
     runId: string,
@@ -863,47 +873,68 @@ export class AgentConversation {
     }
     const scope = this.#scope();
     const found = await this.#revokedSince(runId, admission.openedAt);
-    if (!found.revoked) {
+    if (found === "open") {
       return ended;
     }
     this.runs.dropOutput(runId);
     this.#surface.changed();
+    if (found === "unchecked") {
+      this.#audited(
+        agentCallEntry(
+          scope,
+          { method: "executeCode" },
+          { outcome: "failed", reason: "agent.turn_unchecked" }
+        )
+      );
+      throw agentErrors.create("agent.turn_unchecked");
+    }
     this.runs.markRevoked(runId, ended);
-    // Recorded through the outbox, which never fails the turn.
-    await auditAgentCall(
-      this.#env,
-      scope,
-      { method: "executeCode" },
-      { outcome: "refused", reason: found.reason }
+    this.#audited(
+      agentCallEntry(
+        scope,
+        { method: "executeCode" },
+        { outcome: "refused", reason: "agent.run_revoked" }
+      )
     );
     return "revoked";
   }
 
   /**
+   * Keeps `entry`'s event in the chat's own outbox and delivers it, so it
+   * is kept even while core's database is out of reach.
+   */
+  #audited(entry: AuditEntry): void {
+    this.#ctx.storage.transactionSync(() => {
+      this.#outboxEntry(entry);
+    });
+    this.deliverAudit();
+  }
+
+  /**
    * Whether a permission the chat's agent ran run `runId` on was revoked
-   * since `openedAt`, and why it counts as revoked: a read that fails does.
+   * since `openedAt`: `unchecked` when that can't be read now, which is
+   * no revocation, and is logged with why.
    */
   async #revokedSince(
     runId: string,
     openedAt: number,
     agentId = this.#scope().agentId
-  ): Promise<{ revoked: boolean; reason: string }> {
+  ): Promise<"open" | "revoked" | "unchecked"> {
     try {
-      return {
-        revoked: await revokedSince(
-          this.#env,
-          { ...this.ref(), agentId },
-          openedAt
-        ),
-        reason: "agent.run_revoked",
-      };
+      return (await revokedSince(
+        this.#env,
+        { ...this.ref(), agentId },
+        openedAt
+      ))
+        ? "revoked"
+        : "open";
     } catch (error) {
       log.error("agent.revocation_read_failed", {
         chatSession: this.#ctx.id.name,
         runId,
         ...errorFields(error),
       });
-      return { revoked: true, reason: "agent.revocation_read_failed" };
+      return "unchecked";
     }
   }
 
@@ -978,8 +1009,10 @@ export class AgentConversation {
 
   /**
    * Reads revocations since the run opened, then shows the lines that had
-   * arrived before the read began. One found (or a read that fails) closes
-   * the run's lease as revoked and shows nothing more of it.
+   * arrived before the read began. One found closes the run's lease as
+   * revoked and shows nothing more of it. A read that fails shows nothing
+   * new and reads again soon: the lines wait unshown, and the run's end
+   * reads once more (`#endCodeRun`).
    */
   async #checkOutput(output: RunOutput): Promise<void> {
     const admission = this.runs.admit(output.runId);
@@ -989,7 +1022,7 @@ export class AgentConversation {
     output.checking = true;
     output.checkedAt = Date.now();
     const arrived = output.lines.length;
-    let found: { revoked: boolean; reason: string };
+    let found: "open" | "revoked" | "unchecked";
     try {
       found = await this.#revokedSince(
         output.runId,
@@ -1002,15 +1035,22 @@ export class AgentConversation {
     if (this.runs.output !== output || output.ended) {
       return;
     }
-    if (found.revoked) {
+    if (found === "unchecked") {
+      if (!output.closing) {
+        this.#scheduleOutputCheck(output);
+      }
+      return;
+    }
+    if (found === "revoked") {
       this.runs.dropOutput(output.runId);
       this.#surface.changed();
       if (this.runs.revoke(output.runId)) {
-        await auditAgentCall(
-          this.#env,
-          this.#scope(),
-          { method: "output" },
-          { outcome: "refused", reason: found.reason }
+        this.#audited(
+          agentCallEntry(
+            this.#scope(),
+            { method: "output" },
+            { outcome: "refused", reason: "agent.run_revoked" }
+          )
         );
       }
       return;
@@ -1280,7 +1320,10 @@ export class AgentConversation {
 
   /** The check of the chat's own turn for its person (`turnGuard`). */
   async #guardOf(personId: string): Promise<TurnGuard> {
-    const active = await memberRole(this.#env.DB, personId);
+    const active = await this.#checked(
+      "chat.person_unchecked",
+      async () => await memberRole(this.#env.DB, personId)
+    );
     // A person no longer a member reads nothing: every run that read
     // anything goes unsent, unchecked, and the turn stops for them
     // (`person_inactive`), which withholds nothing for good.
@@ -1297,6 +1340,24 @@ export class AgentConversation {
       withheld: [...(await this.#withheldRuns())],
       sources: this.runs.sources(),
     };
+  }
+
+  /**
+   * What `read` answers, a check of the turn's: one that can't be read now
+   * is no answer, and is never taken for a "no". Logged with why as
+   * `event`, and refused as unchecked (`agent.turn_unchecked`), so the
+   * turn stops as that, using nothing it couldn't check.
+   */
+  async #checked<T>(event: string, read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      log.error(event, {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+      throw agentErrors.create("agent.turn_unchecked");
+    }
   }
 
   /**
@@ -1358,7 +1419,7 @@ export class AgentConversation {
     try {
       found = await readableSources(this.#env, scope, checked);
     } catch (error) {
-      log.warn("agent.history_check_failed", {
+      log.error("agent.history_check_failed", {
         chatSession: this.#ctx.id.name,
         ...errorFields(error),
       });
@@ -1737,8 +1798,39 @@ export class AgentConversation {
   }
 
   /**
-   * Delivers the outbox's events now, in the background; while any are
-   * left (the log out of reach), the alarm tries again, later each time.
+   * Keeps `record`, a settled turn's (turn-records.ts), in the object's
+   * own storage until core's database has it: written with the outbox's
+   * events (`deliverAudit`), and again from the alarm while that database
+   * is out of reach. A record already kept stays as it was.
+   */
+  keepTurnRecord(record: ChatTurn): void {
+    const key = `${turnRecordPrefix}${record.id}`;
+    if (this.#ctx.storage.kv.get(key) === undefined) {
+      this.#ctx.storage.kv.put(key, record);
+    }
+    this.deliverAudit();
+  }
+
+  /** Writes the turn records the object keeps; how many are left. */
+  async #writeTurnRecords(): Promise<number> {
+    let left = 0;
+    for (const [key, record] of this.#ctx.storage.kv.list<ChatTurn>({
+      prefix: turnRecordPrefix,
+    })) {
+      // oxlint-disable-next-line no-await-in-loop -- one write after another
+      if (await recordTurn(this.#env, record)) {
+        this.#ctx.storage.kv.delete(key);
+      } else {
+        left += 1;
+      }
+    }
+    return left;
+  }
+
+  /**
+   * Delivers the outbox's events and writes the turn records it keeps,
+   * now, in the background; while any are left (the log or core's
+   * database out of reach), the alarm tries again, later each time.
    */
   deliverAudit(): void {
     this.#ctx.waitUntil(this.#drainAudit());
@@ -1750,9 +1842,11 @@ export class AgentConversation {
     return kept.success ? kept.data : undefined;
   }
 
-  /** Delivers what the outbox holds; how many are left. */
+  /** Delivers what the outbox holds, the turn records too; how many are left. */
   async #drainAudit(): Promise<number> {
-    const left = await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0);
+    const left =
+      (await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) +
+      (await this.#writeTurnRecords());
     if (this.erased()) {
       return left;
     }
@@ -2497,6 +2591,8 @@ export class AgentConversation {
     if ((await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) > 0) {
       throw internalErrors.create("internal.unexpected");
     }
+    // Its turns' records once more: what they spent outlives the chat.
+    await this.#writeTurnRecords();
     await this.#surface.erasing();
     await this.#ctx.storage.deleteAlarm();
     await this.#ctx.storage.deleteAll();
