@@ -21,6 +21,8 @@ import { organizationName } from "../brain-rpc.ts";
 import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import { platformAi } from "../platform-ai.ts";
+import { privateProblems } from "./opportunity-map-checks.ts";
+import type { PlacedText } from "./opportunity-map-checks.ts";
 import {
   hoursRangeOf,
   languageNames,
@@ -415,6 +417,29 @@ const dayOf = (at: Date, locale: InterviewLocale): string =>
     year: "numeric",
   });
 
+/** Every line of the deck a person or the model wrote, and where it stands, for the name checks. */
+const deckLinesOf = (deck: OpportunityDeck): PlacedText[] => [
+  ...deck.summary.flatMap(({ title, points }, i) =>
+    [title, ...points].map((text) => ({ where: `summary card ${i + 1}`, text }))
+  ),
+  ...deck.processes.flatMap((process, i) =>
+    [
+      process.title,
+      process.team,
+      process.trigger,
+      process.own,
+      ...process.steps.flatMap(({ text, short, tool }) => [text, short, tool]),
+      ...process.exceptions.flatMap(({ short, when }) => [short, when]),
+      ...process.waits.flatMap(({ short, text }) => [short, text]),
+      ...process.phases.map(({ name }) => name),
+      ...Object.values(process.agentLabels),
+    ].flatMap((text) =>
+      text === null ? [] : [{ where: `process ${i + 1}`, text }]
+    )
+  ),
+  ...deck.roadmap.map((text, i) => ({ where: `roadmap point ${i + 1}`, text })),
+];
+
 /** What putting the deck together came to: the deck, or why it was held back. */
 export type DeckOutcome = { deck: OpportunityDeck } | { heldBack: string[] };
 
@@ -505,21 +530,23 @@ export const makeOpportunityDeck = async (
       .map(({ id, label }) => [id, label])
   );
   const roadmap = map.slides.find(({ kind }) => kind === "roadmap");
-  return {
-    deck: opportunityDeckSchema.parse({
-      company: cut(company === "" ? "Your company" : company, 160),
-      date: dayOf(new Date(map.at), input.locale),
-      talked: map.coverage.talked,
-      asked: map.coverage.asked,
-      summary: cardsOf(map, drawn.length, listed.length),
-      processes: drawn.map((each) =>
-        processOf(each, labelsOf.get(each.id), runLabels)
-      ),
-      roadmap: (roadmap?.points ?? []).slice(0, 6).map(({ text }) => text),
-      footnote: map.footnote,
-      at: new Date().toISOString(),
-    }),
-  };
+  const deck = opportunityDeckSchema.parse({
+    company: cut(company === "" ? "Your company" : company, 160),
+    date: dayOf(new Date(map.at), input.locale),
+    talked: map.coverage.talked,
+    asked: map.coverage.asked,
+    summary: cardsOf(map, drawn.length, listed.length),
+    processes: drawn.map((each) =>
+      processOf(each, labelsOf.get(each.id), runLabels)
+    ),
+    roadmap: (roadmap?.points ?? []).slice(0, 6).map(({ text }) => text),
+    footnote: map.footnote,
+    at: new Date().toISOString(),
+  });
+  // The drawings' words and the labels the model wrote reach staff beside
+  // the map: held to the map's name checks, as every line of the map is.
+  const naming = [...new Set(privateProblems(input, deckLinesOf(deck)))];
+  return naming.length > 0 ? { heldBack: naming } : { deck };
 };
 
 /**

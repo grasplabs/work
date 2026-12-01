@@ -454,7 +454,10 @@ const quoteProblems = (input: MapInput, draft: MapDraft): string[] => {
 };
 
 /** Names of people and of small teams, outside the kickoff's own words. */
-const nameProblems = (input: MapInput, lines: readonly Line[]): string[] => {
+const nameProblems = (
+  input: Pick<MapInput, "names" | "smallTeams">,
+  lines: readonly Line[]
+): string[] => {
   const problems: string[] = [];
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
     for (const name of input.names) {
@@ -505,6 +508,28 @@ const lineProblems = (
   ...nameProblems(input, lines),
   ...numberProblems(input, analysis, lines),
 ];
+
+/** A line of text and where it stands, as `privateProblems` reads it. */
+export interface PlacedText {
+  where: string;
+  text: string;
+}
+
+/**
+ * Someone on the staff list, or a team under five, named in `lines`: the
+ * map's own name check (`nameProblems`), for words that reach staff beside
+ * the map, as the deck's drawings do (opportunity-deck.ts). None of them
+ * is the kickoff's own words, so none may name anyone. Each problem says
+ * where, never the name.
+ */
+export const privateProblems = (
+  input: Pick<MapInput, "names" | "smallTeams">,
+  lines: readonly PlacedText[]
+): string[] =>
+  nameProblems(
+    input,
+    lines.map((line) => ({ ...line, kickoffQuote: false }))
+  );
 
 /**
  * Every problem with the analyst's themes, each as a sentence the analyst

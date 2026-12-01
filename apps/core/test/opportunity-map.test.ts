@@ -645,6 +645,50 @@ describe(
       });
     });
 
+    it("holds back a deck whose drawings' words name someone on the staff list, saying where and never the name", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const map = deckReplies(listed.map(({ id }) => id));
+      const outcomes: DeckOutcome[] = [];
+      await mapWith(
+        (caller, requests) => {
+          const asked = JSON.stringify(requests.at(-1)?.body) ?? "";
+          const id = /opportunity:[\w-]+/u.exec(asked)?.[0];
+          // The drawings' words: a trigger that names Max.
+          return caller === "other" && !asked.includes("You label stops")
+            ? answered({
+                processes: [
+                  {
+                    id,
+                    trigger: "Max Mol forwards the ticket",
+                    own: null,
+                    steps: [],
+                    waits: [],
+                    exceptions: [],
+                    phases: [],
+                  },
+                ],
+              })
+            : map(caller, requests);
+        },
+        async () => {
+          outcomes.push(
+            await makeOpportunityDeck(env, staff, actorOf(staff), "Acme")
+          );
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      const [made] = outcomes;
+      expect({
+        heldBack:
+          made !== undefined && "heldBack" in made ? made.heldBack : made,
+        named: JSON.stringify(made).includes("Max"),
+      }).toStrictEqual({
+        heldBack: ["process 1 names someone on the staff list."],
+        named: false,
+      });
+    });
+
     it("gives up a deck cut off on its way, asking no model for it again", async () => {
       await auditedTeam(uniqueWord());
       const { listed } = await opportunitiesOf();
