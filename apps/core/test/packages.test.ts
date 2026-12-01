@@ -189,6 +189,295 @@ describe("asking for packages", () => {
     });
   });
 
+  it("picks the version npm installs: the latest tag's where the range takes it, moved back past a release too new as pnpm moves it, else the newest it takes, passing over deprecated versions and prereleases", async () => {
+    const [
+      retagged,
+      recent,
+      above,
+      deprecated,
+      onlyDeprecated,
+      beta,
+      candidate,
+    ] = [
+      named("retagged"),
+      named("recent"),
+      named("above"),
+      named("deprecated"),
+      named("only-deprecated"),
+      named("beta"),
+      named("candidate"),
+    ];
+    // An older major line published on under higher numbers, under a tag
+    // of its own: the range takes those too, `latest` names the one meant.
+    await publish(plain(retagged, "6.0.2"));
+    await publish({ ...plain(retagged, "6.65.7"), tag: "legacy" });
+    // The same, with `latest` moved to a release too new to resolve to.
+    await publish(plain(recent, "6.0.2"));
+    await publish({ ...plain(recent, "6.65.7"), tag: "legacy" });
+    await publish({ ...plain(recent, "6.0.3"), publishedAt: daysAgo(1) });
+    await publish(plain(above, "1.0.0"));
+    await publish(plain(above, "1.2.0"));
+    await publish(plain(above, "1.3.0", { deprecated: "Broken, use 1.2.0" }));
+    await publish(plain(above, "2.0.0"));
+    await publish(plain(deprecated, "1.0.0"));
+    await publish(plain(deprecated, "1.1.0", { deprecated: "Broken" }));
+    await publish(plain(onlyDeprecated, "1.0.0", { deprecated: "Unkept" }));
+    await publish(plain(beta, "1.0.0"));
+    await publish({ ...plain(beta, "1.1.0-beta.1"), tag: "next" });
+    await publish(plain(candidate, "1.0.0"));
+    await publish(plain(candidate, "2.0.0-rc.1"));
+    const { builder, app } = await appOfBuilder();
+
+    const { lock } = await asked(builder, app, {
+      [retagged]: "^6.0.0",
+      [recent]: "^6.0.0",
+      [above]: "^1.0.0",
+      [deprecated]: "^1.0.0",
+      [onlyDeprecated]: "^1.0.0",
+      [beta]: "^1.0.0",
+      [candidate]: "*",
+    });
+
+    expect(lock.direct).toStrictEqual({
+      [retagged]: "6.0.2",
+      [recent]: "6.0.2",
+      [above]: "1.2.0",
+      [deprecated]: "1.0.0",
+      [onlyDeprecated]: "1.0.0",
+      [beta]: "1.0.0",
+      // `*` takes whatever `latest` names, as npm reads it.
+      [candidate]: "2.0.0-rc.1",
+    });
+  });
+
+  it("links peers as npm does: an optional one only to the package the graph has for another reason, a required one installed when nothing brings it, and one outside its range to the package there is", async () => {
+    const [styled, engine, theme, brings, absent] = [
+      named("styled"),
+      named("engine"),
+      named("theme"),
+      named("brings"),
+      named("absent"),
+    ];
+    await publish(plain(engine, "1.0.0"));
+    await publish(plain(engine, "2.0.0"));
+    await publish(plain(theme, "1.0.0"));
+    await publish(plain(theme, "2.0.0"));
+    await publish(
+      plain(brings, "1.0.0", { dependencies: { [engine]: "^1.0.0" } })
+    );
+    // `absent` is never published: nothing asks the registry for it.
+    await publish(
+      plain(styled, "1.0.0", {
+        peerDependencies: {
+          [engine]: "^1.0.0",
+          [theme]: "^1.0.0",
+          [absent]: "^1.0.0",
+        },
+        peerDependenciesMeta: {
+          [engine]: { optional: true },
+          [absent]: { optional: true },
+        },
+      })
+    );
+    const { builder, app } = await appOfBuilder();
+    const edgesOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies, [styled]);
+      return {
+        styled: lock.packages[`${styled}@1.0.0`]?.dependencies,
+        packages: Object.keys(lock.packages).toSorted(),
+      };
+    };
+
+    const alone = await edgesOf({ [styled]: "^1.0.0" });
+    const askedFor = await edgesOf({ [styled]: "^1.0.0", [engine]: "^1.0.0" });
+    const brought = await edgesOf({ [styled]: "^1.0.0", [brings]: "^1.0.0" });
+    const outside = await edgesOf({
+      [styled]: "^1.0.0",
+      [engine]: "^2.0.0",
+      [theme]: "^2.0.0",
+    });
+
+    expect({ alone, askedFor, brought, outside }).toStrictEqual({
+      alone: {
+        styled: { [theme]: "1.0.0" },
+        packages: [`${styled}@1.0.0`, `${theme}@1.0.0`].toSorted(),
+      },
+      askedFor: {
+        styled: { [engine]: "1.0.0", [theme]: "1.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${engine}@1.0.0`,
+          `${theme}@1.0.0`,
+        ].toSorted(),
+      },
+      brought: {
+        styled: { [engine]: "1.0.0", [theme]: "1.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${brings}@1.0.0`,
+          `${engine}@1.0.0`,
+          `${theme}@1.0.0`,
+        ].toSorted(),
+      },
+      // One of each, as npm overrides a peer conflict deep in a graph.
+      outside: {
+        styled: { [engine]: "2.0.0", [theme]: "2.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${engine}@2.0.0`,
+          `${theme}@2.0.0`,
+        ].toSorted(),
+      },
+    });
+  });
+
+  it("links a peer only to a package of its range or the App's own, never another package's own dependency, and resolves the same set to the same graph in any order", async () => {
+    const [holder, plugin, shared, first, second, wide, narrow, both] = [
+      named("holder"),
+      named("plugin"),
+      named("shared"),
+      named("first"),
+      named("second"),
+      named("wide"),
+      named("narrow"),
+      named("both"),
+    ];
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    await publish(plain(both, "1.0.0"));
+    await publish(plain(both, "2.0.0"));
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [shared]: "^1.0.0" } })
+    );
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [shared]: "^2.0.0" } })
+    );
+    await publish(
+      plain(first, "1.0.0", { peerDependencies: { [both]: "^1.0.0" } })
+    );
+    await publish(
+      plain(second, "1.0.0", { peerDependencies: { [both]: "^2.0.0" } })
+    );
+    await publish(plain(wide, "1.0.0", { dependencies: { [both]: "*" } }));
+    await publish(
+      plain(narrow, "1.0.0", { dependencies: { [both]: "^1.0.0" } })
+    );
+    const { builder, app } = await appOfBuilder();
+    const graphOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return { direct: lock.direct, packages: lock.packages };
+    };
+
+    const held = await graphOf({ [holder]: "^1.0.0", [plugin]: "^1.0.0" });
+    const peers = await graphOf({ [first]: "^1.0.0", [second]: "^1.0.0" });
+    const peersAgain = await graphOf({ [second]: "^1.0.0", [first]: "^1.0.0" });
+    const deps = await graphOf({ [wide]: "^1.0.0", [narrow]: "^1.0.0" });
+    const depsAgain = await graphOf({ [narrow]: "^1.0.0", [wide]: "^1.0.0" });
+
+    expect({
+      holder: held.packages[`${holder}@1.0.0`]?.dependencies,
+      plugin: held.packages[`${plugin}@1.0.0`]?.dependencies,
+      first: peers.packages[`${first}@1.0.0`]?.dependencies,
+      second: peers.packages[`${second}@1.0.0`]?.dependencies,
+      peersInEitherOrder: peersAgain,
+      depsInEitherOrder: depsAgain,
+    }).toStrictEqual({
+      holder: { [shared]: "1.0.0" },
+      plugin: { [shared]: "2.0.0" },
+      first: { [both]: "1.0.0" },
+      second: { [both]: "2.0.0" },
+      peersInEitherOrder: peers,
+      depsInEitherOrder: deps,
+    });
+  });
+
+  it("links a peer to the App's own package when it meets the range, before another package's own copy, a prerelease one included", async () => {
+    const [shared, holder, pinner, plugin] = [
+      named("shared"),
+      named("holder"),
+      named("pinner"),
+      named("plugin"),
+    ];
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    await publish({ ...plain(shared, "3.0.0-rc.1"), tag: "next" });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [shared]: "^2.0.0" } })
+    );
+    await publish(
+      plain(pinner, "1.0.0", { dependencies: { [shared]: "3.0.0-rc.1" } })
+    );
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [shared]: "*" } })
+    );
+    const { builder, app } = await appOfBuilder();
+    const pluginGets = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return lock.packages[`${plugin}@1.0.0`]?.dependencies;
+    };
+
+    expect({
+      beside: await pluginGets({
+        [shared]: "^1.0.0",
+        [holder]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+      besidePrerelease: await pluginGets({
+        [shared]: "^1.0.0",
+        [pinner]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+    }).toStrictEqual({
+      beside: { [shared]: "1.0.0" },
+      besidePrerelease: { [shared]: "1.0.0" },
+    });
+  });
+
+  it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, and three through peers", async () => {
+    const [one, two, self, peerA, peerB, peerC] = [
+      named("one"),
+      named("two"),
+      named("self"),
+      named("peer-a"),
+      named("peer-b"),
+      named("peer-c"),
+    ];
+    const rc = "1.0.0-rc.1";
+    await publish(plain(one, rc, { dependencies: { [two]: "*" } }));
+    await publish(plain(two, rc, { dependencies: { [one]: "*" } }));
+    await publish(plain(self, rc, { dependencies: { [self]: "*" } }));
+    await publish(plain(peerA, rc, { peerDependencies: { [peerB]: "*" } }));
+    await publish(plain(peerB, rc, { peerDependencies: { [peerC]: "*" } }));
+    await publish(plain(peerC, rc, { peerDependencies: { [peerA]: "*" } }));
+    const { builder, app } = await appOfBuilder();
+    const edgesOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return Object.fromEntries(
+        Object.entries(lock.packages).map(([key, entry]) => [
+          key,
+          entry.dependencies,
+        ])
+      );
+    };
+
+    expect({
+      pair: await edgesOf({ [one]: "*" }),
+      alone: await edgesOf({ [self]: "*" }),
+      peers: await edgesOf({ [peerA]: "*" }),
+    }).toStrictEqual({
+      pair: {
+        [`${one}@${rc}`]: { [two]: rc },
+        [`${two}@${rc}`]: { [one]: rc },
+      },
+      alone: { [`${self}@${rc}`]: { [self]: rc } },
+      peers: {
+        [`${peerA}@${rc}`]: { [peerB]: rc },
+        [`${peerB}@${rc}`]: { [peerC]: rc },
+        [`${peerC}@${rc}`]: { [peerA]: rc },
+      },
+    });
+  });
+
   it("refuses sources other than the registry, and someone else's package in the platform's scope", async () => {
     const { builder, app } = await appOfBuilder();
     const sources: Record<string, string>[] = [
@@ -861,7 +1150,7 @@ describe("building approved packages", () => {
     }).toStrictEqual({ built: true, refused: {} });
   });
 
-  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, and refuses one it imports statically", async () => {
+  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, refuses one it imports statically naming the package to ask for, and builds it once the App asks for that package", async () => {
     const [name, optional, peer] = [
       named("extras"),
       named("optional"),
@@ -907,10 +1196,35 @@ describe("building approved packages", () => {
       refused: {
         [`${name}/now`]: [
           expect.stringContaining(
-            `${peer}, an optional dependency of its, which isn't installed`
+            `needs ${peer}, which the App's approved packages don't give it. Ask for ${peer} as one of the App's packages.`
           ),
         ],
       },
+    });
+
+    await publish(plain(peer, "1.0.0"));
+    const both = await asked(
+      builder,
+      app,
+      { [name]: "^1.0.0", [peer]: "^1.0.0" },
+      [`${name}/later`, `${name}/now`]
+    );
+    await decided(builder, both);
+    const linked = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      both.graphHash,
+      "browser",
+      whole
+    );
+
+    expect({
+      built: Object.keys(linked.modules).toSorted(),
+      refused: linked.refused,
+    }).toStrictEqual({
+      built: [`${name}/later`, `${name}/now`],
+      refused: {},
     });
   });
 

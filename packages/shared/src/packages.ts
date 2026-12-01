@@ -95,6 +95,11 @@ export type NpmVersion = z.infer<typeof npmVersionSchema>;
 export const npmMetadataSchema = z.strictObject({
   name: packageNameSchema,
   versions: z.array(npmVersionSchema).max(registryLimits.versions),
+  /**
+   * The version the registry's `latest` tag names, which npm prefers
+   * among those a range allows; null when it names none.
+   */
+  latest: exactVersionSchema.nullable(),
 });
 export type NpmMetadata = z.infer<typeof npmMetadataSchema>;
 
@@ -344,8 +349,10 @@ const lockedPackageSchema = z.strictObject({
   /** When the registry says it was published: why it was mature enough. */
   publishedAt: z.iso.datetime({ offset: true }),
   /**
-   * The exact version each of its dependencies and required peers
-   * resolved to, by name: peers are installed, as npm 7 and later do.
+   * The exact version each of its dependencies and peers resolved to, by
+   * name, as npm 7 and later install them: a required peer is installed
+   * when nothing else brings it; an optional dependency or peer is here
+   * only when the graph has that package for another reason.
    */
   dependencies: z.record(packageNameSchema, exactVersionSchema),
 });
