@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "04bfdfc3-5de0-45d9-b1d3-2a386d590d87",
+  "id": "e216fc03-3870-45e0-afce-6bee6af59fed",
   "prevId": "1364a6f0-e7ee-4f8b-a25a-30bcac59dc92",
   "tables": {
     "ai_provider_keys": {
@@ -1137,7 +1137,7 @@
           "name": "server",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "version": {

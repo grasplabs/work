@@ -317,7 +317,7 @@ export const connectors = sqliteTable(
      * `url` as `mcpServerKey` writes it, for its unique index alone: one
      * connector per server, however its URL is spelled.
      */
-    server: text(),
+    server: text().notNull(),
     /** A connector made from a URL: its version. None for a built-in. */
     version: text().references(() => connectorVersions.id),
     /**
