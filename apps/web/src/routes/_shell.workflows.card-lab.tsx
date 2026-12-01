@@ -2,7 +2,17 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { chatPresence } from "../chat/chat-presence.ts";
+import { isAiVariant } from "../workflows/canvas/ai-step-lab.tsx";
+import type { AiVariant } from "../workflows/canvas/ai-step-lab.tsx";
 import { CardLab } from "../workflows/canvas/card-lab.tsx";
+import {
+  isConnectorStyle,
+  isSnapPhase,
+} from "../workflows/canvas/connectors.tsx";
+import type {
+  ConnectorStyle,
+  SnapPhase,
+} from "../workflows/canvas/connectors.tsx";
 import { PremiumLab } from "../workflows/canvas/premium-lab.tsx";
 
 // The workflow card lab (concept/workflow-canvas only, never merged): a
@@ -15,18 +25,29 @@ const styles = stylex.create({
 });
 
 const CardLabPage = () => {
-  const { r } = Route.useSearch();
+  const { r, ai, cn, snap } = Route.useSearch();
   return (
     <div {...stylex.props(styles.board)}>
-      {/* `?r=3`: the premium board, four directions for the base card. */}
-      {r === 3 ? <PremiumLab /> : <CardLab />}
+      {/* `?r=3`: the premium board; `ai`, `cn` and `snap` choose what it draws. */}
+      {r === 3 ? <PremiumLab ai={ai} cn={cn} snap={snap} /> : <CardLab />}
     </div>
   );
 };
 
 export const Route = createFileRoute("/_shell/workflows/card-lab")({
   staticData: { chat: chatPresence.hidden },
-  validateSearch: (search: Record<string, unknown>) =>
-    typeof search.r === "number" ? { r: search.r } : {},
+  validateSearch: (
+    search: Record<string, unknown>
+  ): {
+    r?: number;
+    ai?: AiVariant;
+    cn?: ConnectorStyle;
+    snap?: SnapPhase;
+  } => ({
+    ...(typeof search.r === "number" ? { r: search.r } : {}),
+    ...(isAiVariant(search.ai) ? { ai: search.ai } : {}),
+    ...(isConnectorStyle(search.cn) ? { cn: search.cn } : {}),
+    ...(isSnapPhase(search.snap) ? { snap: search.snap } : {}),
+  }),
   component: CardLabPage,
 });

@@ -39,30 +39,34 @@ import {
   HubSpotLogo,
   ShopifyLogo,
 } from "../../connections/brand-logos.ts";
+import { AgentCard, AiStepCard } from "./ai-step-lab.tsx";
+import type { AiVariant } from "./ai-step-lab.tsx";
 import {
   ExactMark,
   MollieMark,
   OutlookMark,
   SendcloudMark,
 } from "./concept-marks.ts";
+import { Ends, flowOf, SnapDemo } from "./connectors.tsx";
+import type { ConnectorStyle, End, Side, SnapPhase } from "./connectors.tsx";
 
 // The premium card board (`/workflows/card-lab?r=3`, concept/workflow-canvas
-// only): the same seven steps drawn four ways, each on a canvas with its
-// lines, under the measured reference, to choose a base card before any
-// more is built on it. Every value is a Damsko token where one exists;
-// the few that are not are named in the board's notes as Damsko requests.
+// only): the same seven steps drawn two ways, each on a canvas with its
+// lines, under the measured reference. Every value is a Damsko token where
+// one exists; the few that are not are named in the board's notes as Damsko
+// requests. Glas and Stil were dropped (they stay in git history).
 //
-//   Referentie  the clean cards Ruben pointed to: large white cards, a
-//               white logo tile, colour in the pills, a luminous blue agent.
-//   Glas        Damsko's light: luminous washes and a light edge on the
-//               thinking steps, frosted panels, glowing sockets.
+//   Referentie  the clean cards pointed to: large white cards, a white logo
+//               tile, colour in the pills, a luminous blue agent.
 //   Inkt        the thinking steps as deep ink cards with light words and a
 //               glow, every other card bright white and well raised.
-//   Stil        quiet luxury: no boxes inside, aligned key and value rows
-//               with hairlines between, colour only on marks and dots.
+//
+// `?ai=` draws the AI step and the agent anew (ai-step-lab.tsx); `?cn=`
+// draws the connector as part of the card (connectors.tsx); `?snap=` opens
+// the snapping demo in one of its phases.
 
-/** The four directions. */
-type Direction = "reference" | "glass" | "ink" | "still";
+/** The two directions. */
+type Direction = "reference" | "ink";
 
 /** What a pill's colour says: a value, a count, a field, a rule's words. */
 type Tone = "blue" | "purple" | "orange" | "grey" | "green";
@@ -113,11 +117,6 @@ const styles = stylex.create({
     backgroundSize: `${size.texturePitch} ${size.texturePitch}`,
   },
   inkCanvas: { backgroundColor: colors.background },
-  // Glas: the canvas lit from two corners, so the frosted cards show the light through.
-  glassCanvas: {
-    backgroundImage: `radial-gradient(60% 50% at 20% 30%, color-mix(in oklab, ${colors.brandMint} 30%, transparent), transparent 70%), radial-gradient(50% 45% at 85% 75%, color-mix(in oklab, ${colors.brandSea} 28%, transparent), transparent 70%), radial-gradient(${colors.border} ${size.textureDot}, transparent ${size.textureDot})`,
-    backgroundSize: `100% 100%, 100% 100%, ${size.texturePitch} ${size.texturePitch}`,
-  },
   column: {
     position: "relative",
     zIndex: 1,
@@ -163,19 +162,6 @@ const styles = stylex.create({
     backgroundImage: `linear-gradient(165deg, color-mix(in oklab, ${colors.lavender} 13%, ${colors.card}) 0%, color-mix(in oklab, ${colors.lavender} 5%, ${colors.card}) 60%, ${colors.card} 100%)`,
     boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.lavender} 18%, transparent)`,
   },
-  // Glas: the light falls on it from above; its edge catches it.
-  glassCard: {
-    gap: space["4"],
-    padding: space["5"],
-    borderRadius: radius["2xl"],
-    backgroundColor: `color-mix(in oklab, ${colors.card} 70%, transparent)`,
-    backdropFilter: "blur(20px) saturate(1.4)",
-    boxShadow: `${shadow.lg}, inset 0 ${size.hairline} 0 color-mix(in oklab, white 70%, transparent)`,
-  },
-  glassThinks: {
-    backgroundImage: `radial-gradient(120% 80% at 15% 0%, color-mix(in oklab, ${colors.brandMint} 38%, transparent) 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, color-mix(in oklab, ${colors.brandSea} 30%, transparent) 0%, transparent 65%), linear-gradient(180deg, ${colors.card}, ${colors.card})`,
-    boxShadow: `${shadow.lg}, 0 0 ${space["8"]} color-mix(in oklab, ${colors.mint} 22%, transparent), inset 0 ${size.hairline} 0 color-mix(in oklab, white 80%, transparent)`,
-  },
   // Inkt: the thinking steps in deep ink, light words, a soft glow.
   inkCard: {
     gap: space["4"],
@@ -183,18 +169,12 @@ const styles = stylex.create({
     borderRadius: radius["2xl"],
     boxShadow: shadow.lg,
   },
+  // Deep ink with real depth: a light along its top inside, a soft mint halo round it.
   inkThinks: {
     color: colors.brandPaper,
     backgroundColor: colors.brandInk,
-    backgroundImage: `radial-gradient(100% 60% at 0% 0%, color-mix(in oklab, ${colors.brandMint} 22%, transparent), transparent 70%)`,
-    boxShadow: `0 ${space["2"]} ${space["10"]} color-mix(in oklab, ${colors.brandPine} 35%, transparent), 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 30%, transparent)`,
-  },
-  // Stil: a flat white sheet with a hairline, the most room.
-  stillCard: {
-    gap: space["5"],
-    padding: space["6"],
-    borderRadius: radius.xl,
-    boxShadow: size.borderStrong,
+    backgroundImage: `radial-gradient(90% 55% at 0% 0%, color-mix(in oklab, ${colors.brandMint} 20%, transparent), transparent 72%)`,
+    boxShadow: `inset 0 ${size.hairline} 0 color-mix(in oklab, ${colors.brandPaper} 16%, transparent), 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 26%, transparent), 0 ${space["3"]} ${space["10"]} calc(-1 * ${space["2"]}) color-mix(in oklab, ${colors.brandMint} 30%, transparent), ${shadow.lg}`,
   },
   // ---- The head ----
   head: {
@@ -259,12 +239,6 @@ const styles = stylex.create({
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandPaper} 18%, transparent)`,
     color: colors.brandMint,
   },
-  tileStill: {
-    width: size.avatarSm,
-    height: size.avatarSm,
-    borderRadius: radius.md,
-    boxShadow: size.borderStrong,
-  },
   status: {
     display: "inline-flex",
     alignItems: "center",
@@ -293,13 +267,6 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
-  panelGlass: {
-    // A plain round corner: the squircle leaves specks round a blurred panel.
-    cornerShape: "round",
-    backgroundColor: `color-mix(in oklab, ${colors.card} 62%, transparent)`,
-    backdropFilter: "blur(12px) saturate(1.2)",
-    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, white 60%, transparent)`,
-  },
   panelInk: {
     backgroundColor: `color-mix(in oklab, ${colors.brandPaper} 7%, transparent)`,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandPaper} 12%, transparent)`,
@@ -307,33 +274,6 @@ const styles = stylex.create({
   panelAgent: {
     backgroundColor: `color-mix(in oklab, ${colors.card} 60%, transparent)`,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.info} 16%, transparent)`,
-  },
-  // Stil: no box, rows with a hairline between.
-  rows: {
-    display: "flex",
-    flexDirection: "column",
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
-  row: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: space["4"],
-    paddingBlock: space["2"],
-    borderBlockStartWidth: { default: 0, ":not(:first-child)": size.hairline },
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
-  key: { color: colors.mutedForeground, flexShrink: 0 },
-  value: {
-    fontWeight: font.weightMedium,
-    fontVariantNumeric: "tabular-nums",
-    textAlign: "end",
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   subject: { fontWeight: font.weightMedium },
   body: { color: colors.mutedForeground },
@@ -390,8 +330,6 @@ const styles = stylex.create({
     color: `color-mix(in oklab, ${colors.brandPaper} 92%, transparent)`,
     backgroundColor: `color-mix(in oklab, ${colors.brandPaper} 11%, transparent)`,
   },
-  // Rows that stand in their list as if this box were not there.
-  contents: { display: "contents" },
   // An agent's choice: a darker row, then what else it weighed.
   choice: {
     display: "flex",
@@ -449,29 +387,26 @@ const styles = stylex.create({
   // ---- Lines ----
   line: { fill: "none", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" },
   lineRef: { stroke: `color-mix(in oklab, ${colors.info} 45%, transparent)` },
-  lineGlass: { stroke: colors.mint, strokeWidth: 2 },
   lineInk: { stroke: colors.foreground, strokeOpacity: 0.4 },
-  lineStill: { stroke: colors.borderStrongColor, strokeWidth: 1 },
-  glow: {
-    fill: "none",
-    stroke: colors.mint,
-    strokeOpacity: 0.25,
-    strokeWidth: 8,
-    strokeLinecap: "round",
-  },
   socket: { strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" },
   socketRef: {
     fill: colors.card,
     stroke: `color-mix(in oklab, ${colors.info} 60%, transparent)`,
   },
-  socketGlass: { fill: colors.brandMint, stroke: colors.mintDeep },
   socketInk: { fill: colors.card, stroke: colors.brandInk },
-  socketStill: { fill: colors.card, stroke: colors.borderStrongColor },
-  label: {
-    position: "absolute",
-    zIndex: 2,
-    transform: "translate(-50%, -50%)",
+  lineFlow: { stroke: "var(--flow)", strokeLinecap: "round" },
+  variants: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 23rem), 1fr))",
+    alignItems: "start",
+    gap: space["8"],
+    padding: { default: space["6"], [media.md]: space["10"] },
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
   },
+  variantsInk: { backgroundColor: colors.background },
+  variant: { display: "flex", flexDirection: "column", gap: space["3"] },
 });
 
 const at = stylex.create({
@@ -549,7 +484,7 @@ const Tile = ({
   }[kind];
   if (person !== undefined) {
     return (
-      <Avatar decorative name={person} size={look === "still" ? "sm" : "lg"}>
+      <Avatar decorative name={person} size="lg">
         <AvatarFallback />
       </Avatar>
     );
@@ -560,20 +495,13 @@ const Tile = ({
         styles.tile,
         look === "reference" && styles.tileRef,
         look === "reference" && !dark && hue,
-        dark && styles.tileInk,
-        look === "still" && styles.tileStill
+        dark && styles.tileInk
       )}
     >
       {logo === undefined || name === undefined ? (
         <Icon icon={icon ?? SparklesIcon} />
       ) : (
-        <BrandIcon
-          decorative
-          logo={logo}
-          name={name}
-          size={look === "still" ? "sm" : "lg"}
-          tile={false}
-        />
+        <BrandIcon decorative logo={logo} name={name} size="lg" tile={false} />
       )}
     </span>
   );
@@ -598,20 +526,19 @@ const surfaceOf = (
   kind: Step["kind"],
   inkAgent: boolean,
   dark: boolean
-) => {
-  const thinks = kind === "agent" || kind === "ai";
-  return [
-    styles.card,
-    look === "reference" && styles.refCard,
-    look === "reference" && kind === "agent" && !inkAgent && styles.refAgent,
-    look === "reference" && kind === "ai" && styles.refAi,
-    look === "glass" && styles.glassCard,
-    look === "glass" && thinks && styles.glassThinks,
-    look === "ink" && styles.inkCard,
-    dark && styles.inkThinks,
-    look === "still" && styles.stillCard,
-  ];
-};
+) => [
+  styles.card,
+  look === "reference" && styles.refCard,
+  look === "reference" && kind === "agent" && !inkAgent && styles.refAgent,
+  look === "reference" && kind === "ai" && styles.refAi,
+  look === "ink" && styles.inkCard,
+  dark && styles.inkThinks,
+];
+
+/** Whether a step's card is ink in a direction. */
+const darkOf = (look: Direction, kind: string, agentInk: boolean) =>
+  (look === "ink" && (kind === "agent" || kind === "ai")) ||
+  (agentInk && kind === "agent");
 
 /** One card, in a direction. */
 const Card = ({
@@ -626,9 +553,8 @@ const Card = ({
   agentInk?: boolean;
   children: ReactNode;
 }) => {
-  const thinks = step.kind === "agent" || step.kind === "ai";
   const inkAgent = agentInk && step.kind === "agent";
-  const dark = (look === "ink" && thinks) || inkAgent;
+  const dark = darkOf(look, step.kind, agentInk);
   return (
     <article
       data-step={step.id}
@@ -645,12 +571,7 @@ const Card = ({
           person={step.person}
         />
         <div {...stylex.props(styles.words)}>
-          <span
-            {...stylex.props(
-              styles.title,
-              look !== "still" && styles.titleLarge
-            )}
-          >
+          <span {...stylex.props(styles.title, styles.titleLarge)}>
             {step.title}
           </span>
           <span {...stylex.props(styles.subtitle, dark && styles.onInk)}>
@@ -669,7 +590,7 @@ const Card = ({
   );
 };
 
-/** What a card holds, in a box (Referentie, Glas, Inkt) or as rows (Stil). */
+/** What a card holds, in a box. */
 const Holds = ({
   look,
   kind,
@@ -682,15 +603,11 @@ const Holds = ({
   ink?: boolean;
   children: ReactNode;
 }) => {
-  if (look === "still") {
-    return <div {...stylex.props(styles.rows)}>{children}</div>;
-  }
   const thinks = kind === "agent" || kind === "ai";
   return (
     <div
       {...stylex.props(
         styles.panel,
-        look === "glass" && styles.panelGlass,
         ((look === "ink" && thinks) || ink) && styles.panelInk,
         look === "reference" && kind === "agent" && !ink && styles.panelAgent
       )}
@@ -700,34 +617,10 @@ const Holds = ({
   );
 };
 
-/** A key and its value: a row with a hairline (Stil), else a coloured pill. */
-const Fact = ({
-  look,
-  label,
-  value,
-  tone,
-}: {
-  look: Direction;
-  label: string;
-  value: string;
-  tone: Tone;
-}) =>
-  look === "still" ? (
-    <div {...stylex.props(styles.row)}>
-      <span {...stylex.props(styles.key)}>{label}</span>
-      <span {...stylex.props(styles.value)}>{value}</span>
-    </div>
-  ) : (
-    <Pill label={label} tone={tone} value={value} />
-  );
-
-/** A row of facts: pills that wrap, or rows. */
-const Facts = ({ look, children }: { look: Direction; children: ReactNode }) =>
-  look === "still" ? (
-    <div {...stylex.props(styles.contents)}>{children}</div>
-  ) : (
-    <div {...stylex.props(styles.pills)}>{children}</div>
-  );
+/** A row of pills that wrap. */
+const Facts = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.pills)}>{children}</div>
+);
 
 /** An agent's options: each with its icon, its share as a thin bar, the number at the end. */
 const Option = ({
@@ -846,265 +739,188 @@ const useSteps = (look: Direction) => {
   } satisfies Record<string, Step>;
 };
 
-/** The seven cards of a direction, in two columns, with what each holds. */
-const DirectionCards = ({
+/** The agent as first drawn: its choice, the options it weighed, its tools. */
+const AgentAsDrawn = ({
   look,
   agentInk,
-  rightOffset,
+  step,
 }: {
   look: Direction;
   agentInk: boolean;
-  /** How far the right column stands down, so the line between the columns is short. */
+  step: Step;
+}) => {
+  const { t } = useLingui();
+  const darkAgent = look === "ink" || agentInk;
+  return (
+    <Card agentInk={agentInk} look={look} step={step}>
+      <Holds ink={agentInk} kind="agent" look={look}>
+        <div {...stylex.props(styles.choice, darkAgent && styles.choiceInk)}>
+          <span {...stylex.props(styles.key2)}>{t`Chose`}</span>
+          <span {...stylex.props(styles.grow, styles.val2)}>{t`Question`}</span>
+          <Pill round tone="blue" value="0,88" />
+        </div>
+        <Option
+          dark={darkAgent}
+          icon={MessageCircleIcon}
+          name={t`Question`}
+          share={0.88}
+        />
+        <Option
+          dark={darkAgent}
+          icon={CircleAlertIcon}
+          name={t`Complaint`}
+          share={0.09}
+        />
+        <Option dark={darkAgent} icon={TagIcon} name={t`Order`} share={0.03} />
+      </Holds>
+      <Facts>
+        <ToolPill tone="grey">
+          <BrandIcon
+            decorative
+            logo={HubSpotLogo}
+            name="HubSpot"
+            size="xs"
+            tile={false}
+          />
+          HubSpot
+        </ToolPill>
+        <ToolPill tone="purple">
+          <Icon icon={SparklesIcon} />
+          Mistral Large
+        </ToolPill>
+      </Facts>
+    </Card>
+  );
+};
+
+/** The left column: the trigger, the lookup, the AI step and the agent. */
+const LeftColumn = ({
+  look,
+  agentInk,
+  ai,
+}: {
+  look: Direction;
+  agentInk: boolean;
+  ai: AiVariant | undefined;
+}) => {
+  const { t } = useLingui();
+  const steps = useSteps(look);
+  return (
+    <div {...stylex.props(styles.column)}>
+      <Card look={look} step={steps.trigger}>
+        <Holds kind="trigger" look={look}>
+          <span {...stylex.props(styles.subject)}>{t`Invoice 2026-0412`}</span>
+          <span {...stylex.props(styles.body)}>
+            {t`Dear sir or madam, please find our invoice for the printing attached.`}
+          </span>
+          <Facts>
+            <Pill label={t`From`} tone="blue" value="Drukkerij Delta" />
+            <Pill tone="grey" value="factuur-0412.pdf" />
+          </Facts>
+        </Holds>
+      </Card>
+      <Card look={look} step={steps.action}>
+        <Holds kind="action" look={look}>
+          {look === "reference" ? (
+            <Facts>
+              <Pill label={t`Found`} tone="blue" value="Drukkerij Delta" />
+              <Pill label={t`Supplier number`} tone="purple" value="20418" />
+            </Facts>
+          ) : (
+            <Facts>
+              <Pill label={t`Order`} tone="blue" value="#10482" />
+              <Pill label={t`Items`} tone="purple" value="2" />
+              <Pill label={t`Amount`} tone="green" value={t`€384.00`} />
+            </Facts>
+          )}
+        </Holds>
+      </Card>
+      {ai === undefined ? (
+        <Card look={look} step={steps.ai}>
+          <Holds kind="ai" look={look}>
+            <Facts>
+              <Pill label={t`Supplier`} tone="blue" value="Drukkerij Delta" />
+              <Pill label={t`Total`} tone="green" value={t`€2,480.50`} />
+              <Pill label={t`VAT`} tone="purple" value={t`€430.50`} />
+            </Facts>
+          </Holds>
+        </Card>
+      ) : (
+        <AiStepCard dark={darkOf(look, "ai", agentInk)} variant={ai} />
+      )}
+      {ai === undefined ? (
+        <AgentAsDrawn agentInk={agentInk} look={look} step={steps.agent} />
+      ) : (
+        <AgentCard dark={darkOf(look, "agent", agentInk)} />
+      )}
+    </div>
+  );
+};
+
+/** The right column: the condition, the approval and the end. */
+const RightColumn = ({
+  look,
+  rightOffset,
+}: {
+  look: Direction;
   rightOffset: number;
 }) => {
   const { t } = useLingui();
   const steps = useSteps(look);
-  const darkAgent = look === "ink" || agentInk;
   return (
-    <>
-      <div {...stylex.props(styles.column)}>
-        <Card look={look} step={steps.trigger}>
-          <Holds kind="trigger" look={look}>
-            {look === "still" ? (
-              <>
-                <Fact
-                  label={t`Subject`}
-                  look={look}
-                  tone="grey"
-                  value={t`Invoice 2026-0412`}
-                />
-                <Fact
-                  label={t`From`}
-                  look={look}
-                  tone="blue"
-                  value="Drukkerij Delta"
-                />
-                <Fact
-                  label={t`Attachment`}
-                  look={look}
-                  tone="grey"
-                  value="factuur-0412.pdf"
-                />
-              </>
-            ) : (
-              <>
-                <span
-                  {...stylex.props(styles.subject)}
-                >{t`Invoice 2026-0412`}</span>
-                <span {...stylex.props(styles.body)}>
-                  {t`Dear sir or madam, please find our invoice for the printing attached.`}
-                </span>
-                <Facts look={look}>
-                  <Pill label={t`From`} tone="blue" value="Drukkerij Delta" />
-                  <Pill tone="grey" value="factuur-0412.pdf" />
-                </Facts>
-              </>
-            )}
-          </Holds>
-        </Card>
-        <Card look={look} step={steps.action}>
-          <Holds kind="action" look={look}>
-            {look === "reference" ? (
-              <Facts look={look}>
-                <Pill label={t`Found`} tone="blue" value="Drukkerij Delta" />
-                <Pill label={t`Supplier number`} tone="purple" value="20418" />
-              </Facts>
-            ) : (
-              <Facts look={look}>
-                <Fact label={t`Order`} look={look} tone="blue" value="#10482" />
-                <Fact label={t`Items`} look={look} tone="purple" value="2" />
-                <Fact
-                  label={t`Amount`}
-                  look={look}
-                  tone="green"
-                  value={t`€384.00`}
-                />
-              </Facts>
-            )}
-          </Holds>
-        </Card>
-        <Card look={look} step={steps.ai}>
-          <Holds kind="ai" look={look}>
-            <Facts look={look}>
-              <Fact
-                label={t`Supplier`}
-                look={look}
-                tone="blue"
-                value="Drukkerij Delta"
-              />
-              <Fact
-                label={t`Total`}
-                look={look}
-                tone="green"
-                value={t`€2,480.50`}
-              />
-              <Fact
-                label={t`VAT`}
-                look={look}
-                tone="purple"
-                value={t`€430.50`}
-              />
-            </Facts>
-          </Holds>
-        </Card>
-        <Card agentInk={agentInk} look={look} step={steps.agent}>
-          <Holds ink={agentInk} kind="agent" look={look}>
-            {look === "still" ? (
-              <Fact
-                label={t`Chose`}
-                look={look}
-                tone="blue"
-                value={`${t`Question`} · 0,88`}
-              />
-            ) : (
-              <div
-                {...stylex.props(styles.choice, darkAgent && styles.choiceInk)}
-              >
-                <span {...stylex.props(styles.key2)}>{t`Chose`}</span>
-                <span
-                  {...stylex.props(styles.grow, styles.val2)}
-                >{t`Question`}</span>
-                <Pill round tone="blue" value="0,88" />
-              </div>
-            )}
-            <Option
-              dark={darkAgent}
-              icon={MessageCircleIcon}
-              name={t`Question`}
-              share={0.88}
+    <div {...stylex.props(styles.column, at.down(rightOffset))}>
+      <Card look={look} step={steps.condition}>
+        <Holds kind="condition" look={look}>
+          <Facts>
+            <Pill
+              tone="purple"
+              value={t({ message: "If", context: "a condition's first rule" })}
             />
-            <Option
-              dark={darkAgent}
-              icon={CircleAlertIcon}
-              name={t`Complaint`}
-              share={0.09}
+            <Pill mono tone="grey" value="invoice.total" />
+            <Pill tone="grey" value=">" />
+            <Pill tone="blue" value={t`€10,000`} />
+          </Facts>
+          <Facts>
+            <Pill
+              tone="orange"
+              value={t({ message: "And", context: "a condition's next rule" })}
             />
-            <Option
-              dark={darkAgent}
-              icon={TagIcon}
-              name={t`Order`}
-              share={0.03}
-            />
-          </Holds>
-          {look === "still" ? null : (
-            <Facts look={look}>
-              <ToolPill tone="grey">
-                <BrandIcon
-                  decorative
-                  logo={HubSpotLogo}
-                  name="HubSpot"
-                  size="xs"
-                  tile={false}
-                />
-                HubSpot
-              </ToolPill>
-              <ToolPill tone="purple">
-                <Icon icon={SparklesIcon} />
-                Mistral Large
-              </ToolPill>
-            </Facts>
-          )}
-        </Card>
-      </div>
-      <div {...stylex.props(styles.column, at.down(rightOffset))}>
-        <Card look={look} step={steps.condition}>
-          <Holds kind="condition" look={look}>
-            {look === "still" ? (
-              <>
-                <Fact
-                  label={t({
-                    message: "If",
-                    context: "a condition's first rule",
-                  })}
-                  look={look}
-                  tone="purple"
-                  value={t`Total > €10,000`}
-                />
-                <Fact
-                  label={t({
-                    message: "And",
-                    context: "a condition's next rule",
-                  })}
-                  look={look}
-                  tone="orange"
-                  value={t`Supplier is known`}
-                />
-              </>
-            ) : (
-              <>
-                <Facts look={look}>
-                  <Pill
-                    tone="purple"
-                    value={t({
-                      message: "If",
-                      context: "a condition's first rule",
-                    })}
-                  />
-                  <Pill mono tone="grey" value="invoice.total" />
-                  <Pill tone="grey" value=">" />
-                  <Pill tone="blue" value={t`€10,000`} />
-                </Facts>
-                <Facts look={look}>
-                  <Pill
-                    tone="orange"
-                    value={t({
-                      message: "And",
-                      context: "a condition's next rule",
-                    })}
-                  />
-                  <Pill mono tone="grey" value="supplier.known" />
-                  <Pill tone="blue" value={t`yes`} />
-                </Facts>
-              </>
-            )}
-          </Holds>
-        </Card>
-        <Card look={look} step={steps.approval}>
-          <Holds kind="approval" look={look}>
-            {look === "still" ? (
-              <>
-                <Fact
-                  label={t`Asks`}
-                  look={look}
-                  tone="grey"
-                  value={t`Do you approve this invoice?`}
-                />
-                <Fact
-                  label={t`Waits`}
-                  look={look}
-                  tone="grey"
-                  value={t`at most 3 days`}
-                />
-              </>
-            ) : (
-              <>
-                <span>{t`Do you approve this invoice?`}</span>
-                <Facts look={look}>
-                  <Pill label={t`Amount`} tone="green" value={t`€12,480.00`} />
-                  <Pill
-                    label={t`Waits`}
-                    tone="orange"
-                    value={t`at most 3 days`}
-                  />
-                </Facts>
-              </>
-            )}
-          </Holds>
-        </Card>
-        <span data-step="end" {...stylex.props(styles.end)}>
-          <Icon icon={CheckIcon} />
-          {t({ message: "Done", context: "where a workflow ends" })}
-        </span>
-      </div>
-    </>
+            <Pill mono tone="grey" value="supplier.known" />
+            <Pill tone="blue" value={t`yes`} />
+          </Facts>
+        </Holds>
+      </Card>
+      <Card look={look} step={steps.approval}>
+        <Holds kind="approval" look={look}>
+          <span>{t`Do you approve this invoice?`}</span>
+          <Facts>
+            <Pill label={t`Amount`} tone="green" value={t`€12,480.00`} />
+            <Pill label={t`Waits`} tone="orange" value={t`at most 3 days`} />
+          </Facts>
+        </Holds>
+      </Card>
+      <span data-step="end" {...stylex.props(styles.end)}>
+        <Icon icon={CheckIcon} />
+        {t({ message: "Done", context: "where a workflow ends" })}
+      </span>
+    </div>
   );
 };
 
+/** A line between two cards, and its two ends on their edges. */
+interface Line {
+  d: string;
+  a: End;
+  b: End;
+}
+
 /** The lines between the steps, measured from the cards as drawn. */
-const useLines = (canvas: HTMLElement | null) => {
-  const [lines, setLines] = useState<
-    { d: string; a: [number, number]; b: [number, number] }[]
-  >([]);
+const useLines = (
+  canvas: HTMLElement | null,
+  look: Direction,
+  agentInk: boolean
+) => {
+  const [lines, setLines] = useState<Line[]>([]);
   useLayoutEffect(() => {
     if (canvas === null) {
       return () => {
@@ -1124,13 +940,12 @@ const useLines = (canvas: HTMLElement | null) => {
       const frame = canvas.getBoundingClientRect();
       const box = (id: string) =>
         canvas.querySelector(`[data-step="${id}"]`)?.getBoundingClientRect();
-      const next: { d: string; a: [number, number]; b: [number, number] }[] =
-        [];
+      const next: Line[] = [];
       for (const [index, id] of order.entries()) {
         const to = order[index + 1];
         const a = box(id);
         const b = to === undefined ? undefined : box(to);
-        if (a === undefined || b === undefined) {
+        if (a === undefined || b === undefined || to === undefined) {
           continue;
         }
         // Into the next column: out of this card's side, into the next one's,
@@ -1140,23 +955,79 @@ const useLines = (canvas: HTMLElement | null) => {
         const y1 = (beside ? a.top + a.height / 2 : a.bottom) - frame.top;
         const x2 = (beside ? b.left : b.left + b.width / 2) - frame.left;
         const y2 = (beside ? b.top + b.height / 2 : b.top) - frame.top;
+        const fromSide: Side = beside ? "right" : "bottom";
+        const toSide: Side = beside ? "left" : "top";
+        // One source of truth: the line ends exactly where its ports stand.
+        const [sx, sy, ex, ey] = [x1, y1, x2, y2];
         const pull = beside
-          ? Math.max(32, (x2 - x1) / 2)
-          : Math.max(24, (y2 - y1) / 2);
+          ? Math.max(32, (ex - sx) / 2)
+          : Math.max(24, (ey - sy) / 2);
         const d = beside
-          ? `M ${String(x1)} ${String(y1)} C ${String(x1 + pull)} ${String(y1)} ${String(x2 - pull)} ${String(y2)} ${String(x2)} ${String(y2)}`
-          : `M ${String(x1)} ${String(y1)} C ${String(x1)} ${String(y1 + pull)} ${String(x2)} ${String(y2 - pull)} ${String(x2)} ${String(y2)}`;
-        next.push({ d, a: [x1, y1], b: [x2, y2] });
+          ? `M ${String(sx)} ${String(sy)} C ${String(sx + pull)} ${String(sy)} ${String(ex - pull)} ${String(ey)} ${String(ex)} ${String(ey)}`
+          : `M ${String(sx)} ${String(sy)} C ${String(sx)} ${String(sy + pull)} ${String(ex)} ${String(ey - pull)} ${String(ex)} ${String(ey)}`;
+        next.push({
+          d,
+          a: {
+            id: `${id}:out`,
+            x: x1,
+            y: y1,
+            side: fromSide,
+            step: id,
+            dark: darkOf(look, id, agentInk),
+            joined: true,
+          },
+          b: {
+            id: `${to}:in`,
+            x: x2,
+            y: y2,
+            side: toSide,
+            step: to,
+            dark: darkOf(look, to, agentInk),
+            joined: true,
+          },
+        });
       }
-      setLines(next);
+      // The same ends again change nothing, so the canvas never draws itself in a loop.
+      setLines((now) =>
+        JSON.stringify(now) === JSON.stringify(next) ? now : next
+      );
     };
     read();
+    // Every card, not only the canvas: a card that grows (a font arriving, a pill wrapping)
+    // moves the ends below it while the canvas keeps its size.
     const observer = new ResizeObserver(read);
     observer.observe(canvas);
+    for (const card of canvas.querySelectorAll("[data-step]")) {
+      observer.observe(card);
+    }
+    // A card that moves without changing size (the right column stepping down) changes only
+    // its column's style: read again then, but never for the ports' own changes, which follow.
+    const moves = new MutationObserver((records) => {
+      if (
+        records.some(
+          (record) =>
+            !(record.target instanceof Element) ||
+            !record.target.closest("[data-port], svg")
+        )
+      ) {
+        read();
+      }
+    });
+    moves.observe(canvas, {
+      attributes: true,
+      attributeFilter: ["style", "class"],
+      subtree: true,
+    });
+    const afterFonts = async () => {
+      await document.fonts.ready;
+      read();
+    };
+    void afterFonts();
     return () => {
       observer.disconnect();
+      moves.disconnect();
     };
-  }, [canvas]);
+  }, [canvas, look, agentInk]);
   return lines;
 };
 
@@ -1194,68 +1065,83 @@ const useStepDown = (canvas: HTMLElement | null, on: boolean): number => {
   return offset;
 };
 
-/** A direction on its canvas: its cards, its lines, its sockets. */
+/** The step under the pointer, so its card's ports answer the hover. */
+const stepUnder = (target: EventTarget | null): string | null =>
+  target instanceof Element
+    ? (target.closest<HTMLElement>("[data-step]")?.dataset.step ?? null)
+    : null;
+
+/** A direction on its canvas: its cards, its lines, their ends. */
 const DirectionCanvas = ({
   look,
   agentInk = false,
+  ai,
+  cn,
 }: {
   look: Direction;
   agentInk?: boolean;
+  ai: AiVariant | undefined;
+  cn: ConnectorStyle | undefined;
 }) => {
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
-  const lines = useLines(canvas);
-  // Referentie: the right column stands down until its first card is level with the last of the
-  // left, so the line between the columns is a short S across the gap, never the canvas's height.
-  const rightOffset = useStepDown(canvas, look === "reference");
-  const lineLook = {
-    reference: styles.lineRef,
-    glass: styles.lineGlass,
-    ink: styles.lineInk,
-    still: styles.lineStill,
-  }[look];
-  const socketLook = {
-    reference: styles.socketRef,
-    glass: styles.socketGlass,
-    ink: styles.socketInk,
-    still: styles.socketStill,
-  }[look];
+  const [hovered, setHovered] = useState<string | null>(null);
+  // The right column stands down until its first card is level with the last of the left, so the
+  // line between the columns is a short S across the gap, never the canvas's height.
+  const rightOffset = useStepDown(canvas, true);
+  const lines = useLines(canvas, look, agentInk);
+  const lineLook = look === "reference" ? styles.lineRef : styles.lineInk;
+  const socketLook = look === "reference" ? styles.socketRef : styles.socketInk;
   return (
     <div
+      onPointerLeave={() => {
+        setHovered(null);
+      }}
+      onPointerOver={(event) => {
+        setHovered(stepUnder(event.target));
+      }}
       ref={setCanvas}
       {...stylex.props(
         styles.canvas,
         look === "ink" && styles.inkCanvas,
-        look === "glass" && styles.glassCanvas
+        flowOf(look)
       )}
     >
       <svg aria-hidden="true" {...stylex.props(styles.lines)}>
         {lines.map((line) => (
           <g key={line.d}>
-            {look === "glass" ? (
-              <path d={line.d} {...stylex.props(styles.glow)} />
-            ) : null}
-            <path d={line.d} {...stylex.props(styles.line, lineLook)} />
-            {[line.a, line.b].map(([x, y]) => (
-              <circle
-                cx={x}
-                cy={y}
-                key={`${String(x)}:${String(y)}`}
-                r={look === "still" ? 3 : 4}
-                {...stylex.props(styles.socket, socketLook)}
-              />
-            ))}
+            <path
+              d={line.d}
+              {...stylex.props(
+                styles.line,
+                cn === undefined ? lineLook : styles.lineFlow
+              )}
+            />
+            {cn === undefined
+              ? [line.a, line.b].map((end) => (
+                  <circle
+                    cx={end.x}
+                    cy={end.y}
+                    key={end.id}
+                    r={4}
+                    {...stylex.props(styles.socket, socketLook)}
+                  />
+                ))
+              : null}
           </g>
         ))}
       </svg>
-      <DirectionCards
-        agentInk={agentInk}
-        look={look}
-        rightOffset={rightOffset}
-      />
+      {cn === undefined ? null : (
+        <Ends
+          ends={lines.flatMap((line) => [line.a, line.b])}
+          hovered={hovered}
+          kind={cn}
+        />
+      )}
+      <LeftColumn agentInk={agentInk} ai={ai} look={look} />
+      <RightColumn look={look} rightOffset={rightOffset} />
     </div>
   );
 };
-
 /** The apps' marks in Referentie's white tile: the brands' own, and stand-ins drawn for the concept. */
 const Marks = () => {
   const { t } = useLingui();
@@ -1354,8 +1240,85 @@ const Reference = () => {
   );
 };
 
-/** The premium card board. */
-export const PremiumLab = () => {
+/** The AI step's four variants side by side, at 100%, with the agent on the same anatomy. */
+const AiBoard = ({ look }: { look: Direction }) => {
+  const { t } = useLingui();
+  const dark = look === "ink";
+  const shown: {
+    id: string;
+    name: string;
+    card: ReactNode;
+  }[] = [
+    {
+      id: "resultaat",
+      name: t`Result: the provider's mark, fields with how sure`,
+      card: <AiStepCard dark={dark} variant="resultaat" />,
+    },
+    {
+      id: "lichtveld",
+      name: t`Light field: at rest`,
+      card: <AiStepCard dark={dark} variant="lichtveld" />,
+    },
+    {
+      id: "lichtveld-running",
+      name: t`Light field: running, the light breathes`,
+      card: <AiStepCard dark={dark} running variant="lichtveld" />,
+    },
+    {
+      id: "bron",
+      name: t`Source and outcome: the invoice beside what was read`,
+      card: <AiStepCard dark={dark} variant="bron" />,
+    },
+    {
+      id: "identiteit",
+      name: t`Identity: the anatomy alone`,
+      card: <AiStepCard dark={dark} variant="identiteit" />,
+    },
+    {
+      id: "identiteit-chosen",
+      name: t`Identity: chosen, its actions shown`,
+      card: <AiStepCard chosen dark={dark} variant="identiteit" />,
+    },
+    {
+      id: "agent",
+      name: t`The agent on the same anatomy`,
+      card: <AgentCard dark={dark} />,
+    },
+  ];
+  return (
+    <div
+      data-ai-board={look}
+      {...stylex.props(styles.variants, dark && styles.variantsInk)}
+    >
+      {shown.map((each) => (
+        <div
+          data-variant={each.id}
+          key={each.id}
+          {...stylex.props(styles.variant)}
+        >
+          <Text color="muted" size="sm">
+            {each.name}
+          </Text>
+          {each.card}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** The premium card board: Referentie and Inkt, their AI step, their connectors. */
+export const PremiumLab = ({
+  ai,
+  cn,
+  snap,
+}: {
+  /** `?ai=`: the AI step's variant on the canvases. */
+  ai?: AiVariant;
+  /** `?cn=`: how a line meets a card. */
+  cn?: ConnectorStyle;
+  /** `?snap=`: the phase the snapping demo opens in. */
+  snap?: SnapPhase;
+}) => {
   const { t } = useLingui();
   const [shown, setShown] = useState<string>("all");
   // Referentie's agent: the blue wash, or Inkt's ink card in the same flow.
@@ -1367,19 +1330,9 @@ export const PremiumLab = () => {
       about: t`Large white cards, a white logo tile, colour in the pills, a luminous blue agent.`,
     },
     {
-      look: "glass",
-      name: t`2 · Glass`,
-      about: t`Damsko's light on the thinking steps, frosted panels, glowing lines and sockets.`,
-    },
-    {
       look: "ink",
-      name: t`3 · Ink`,
+      name: t`2 · Ink`,
       about: t`The thinking steps as deep ink cards with a soft glow; the rest bright white and raised.`,
-    },
-    {
-      look: "still",
-      name: t`4 · Still`,
-      about: t`No boxes inside: aligned rows with hairlines, colour only on marks and dots.`,
     },
   ];
   return (
@@ -1389,7 +1342,7 @@ export const PremiumLab = () => {
           {t`Premium cards`}
         </Heading>
         <Text color="muted">
-          {t`The same seven steps four ways, at 100%, on a canvas with their lines, under the measured reference.`}
+          {t`The same seven steps two ways, at 100%, on a canvas with their lines, under the measured reference.`}
         </Text>
       </div>
       <ToggleGroup
@@ -1403,7 +1356,7 @@ export const PremiumLab = () => {
         size="sm"
         value={[shown]}
       >
-        <ToggleGroupItem value="all">{t`All four`}</ToggleGroupItem>
+        <ToggleGroupItem value="all">{t`Both`}</ToggleGroupItem>
         {directions.map((each) => (
           <ToggleGroupItem key={each.look} value={each.look}>
             {each.name}
@@ -1455,8 +1408,22 @@ export const PremiumLab = () => {
             ) : null}
             <DirectionCanvas
               agentInk={each.look === "reference" && agent === "ink"}
+              ai={ai}
+              cn={cn}
               look={each.look}
             />
+            <div id={`${each.look}-ai`} {...stylex.props(styles.section)}>
+              <Heading level={3} size="xs">
+                {t`The AI step, four ways`}
+              </Heading>
+              <AiBoard look={each.look} />
+            </div>
+            <div id={`${each.look}-snap`} {...stylex.props(styles.section)}>
+              <Heading level={3} size="xs">
+                {t`Snapping a line`}
+              </Heading>
+              <SnapDemo ground={each.look} start={snap} kind={cn ?? "port"} />
+            </div>
             {each.look === "reference" ? <Marks /> : null}
           </section>
         ))}

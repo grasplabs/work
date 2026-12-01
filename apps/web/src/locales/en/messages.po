@@ -1974,6 +1974,7 @@ msgstr "€10,000"
 msgid "€12,480.00"
 msgstr "€12,480.00"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "€2,480.50"
@@ -1988,6 +1989,7 @@ msgstr "€2,480.50, VAT included"
 msgid "€384.00"
 msgstr "€384.00"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "€430.50"
@@ -2000,6 +2002,10 @@ msgstr "€5,000.00"
 #: src/workflows/canvas/premium-lab.tsx
 msgid "1 · Reference"
 msgstr "1 · Reference"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "1 source"
+msgstr "1 source"
 
 #: src/brain/brain.ts
 msgid "1 Vision"
@@ -2014,8 +2020,8 @@ msgid "15 December"
 msgstr "15 December"
 
 #: src/workflows/canvas/premium-lab.tsx
-msgid "2 · Glass"
-msgstr "2 · Glass"
+msgid "2 · Ink"
+msgstr "2 · Ink"
 
 #: src/workflows/canvas/sample-runs.ts
 msgid "2 articles"
@@ -2038,22 +2044,22 @@ msgstr "2 items, paid by invoice, to ship to Utrecht."
 msgid "2.4 kg"
 msgstr "2.4 kg"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "3 · Ink"
-msgstr "3 · Ink"
-
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
 msgid "3 days"
 msgstr "3 days"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "3 fields"
+msgstr "3 fields"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "3 tools"
+msgstr "3 tools"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "3 ways"
 msgstr "3 ways"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "4 · Still"
-msgstr "4 · Still"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "4410 Printing"
@@ -2519,6 +2525,11 @@ msgstr "Actions for {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Actions for the version not shared yet"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgctxt "a workflow step's status"
+msgid "Active"
+msgstr "Active"
 
 #: src/brain/activity-page.tsx
 #: src/brain/brain-pending.tsx
@@ -3055,10 +3066,6 @@ msgstr "All apps"
 #: src/chat/sidebar-chats.tsx
 msgid "All chats"
 msgstr "All chats"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "All four"
-msgstr "All four"
 
 #: src/settings/add-connection/words.ts
 msgid "All providers"
@@ -4148,10 +4155,6 @@ msgstr "Asking failed: {reason}"
 msgid "Asking to connect {binding}"
 msgstr "Asking to connect {binding}"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Asks"
-msgstr "Asks"
-
 #: src/connections/app/words.ts
 msgid "Asks before each run"
 msgstr "Asks before each run"
@@ -4207,7 +4210,6 @@ msgstr "Athens"
 msgid "Attached a file to a chat"
 msgstr "Attached a file to a chat"
 
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Attachment"
 msgstr "Attachment"
@@ -4432,6 +4434,10 @@ msgstr "Book the shipping label"
 #: src/workflows/canvas/sample-words.ts
 msgid "Booking"
 msgstr "Booking"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Both"
+msgstr "Both"
 
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
@@ -5310,6 +5316,7 @@ msgstr "Choose your staff list"
 msgid "Choose…"
 msgstr "Choose…"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/premium-lab.tsx
 msgid "Chose"
@@ -6099,6 +6106,7 @@ msgid "Copying didn't work"
 msgstr "Copying didn't work"
 
 #: src/activity/audit-event.tsx
+#: src/workflows/canvas/ai-step-lab.tsx
 msgid "Cost"
 msgstr "Cost"
 
@@ -6377,10 +6385,6 @@ msgstr "D · Type"
 #: src/workflows/canvas/card-lab.tsx
 msgid "Damsko requests"
 msgstr "Damsko requests"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Damsko's light on the thinking steps, frosted panels, glowing lines and sockets."
-msgstr "Damsko's light on the thinking steps, frosted panels, glowing lines and sockets."
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
@@ -7344,6 +7348,10 @@ msgstr "Drafts, events and files of their own, after they press a card."
 #: src/workflows/canvas/flow-connect.tsx
 msgid "Drag to bring a step here"
 msgstr "Drag to bring a step here"
+
+#: src/workflows/canvas/connectors.tsx
+msgid "Draw a line from the first card's port to the next card. Then drop Read the order onto the line."
+msgstr "Draw a line from the first card's port to the next card. Then drop Read the order onto the line."
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -8875,6 +8883,14 @@ msgstr "From an App"
 msgid "From an upload, version {version}"
 msgstr "From an upload, version {version}"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "from factuur-0412.pdf · page 1"
+msgstr "from factuur-0412.pdf · page 1"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "from factuur-0412.pdf · page 2"
+msgstr "from factuur-0412.pdf · page 2"
+
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
 msgstr "From Google Drive. I read only the files you add."
@@ -9701,6 +9717,7 @@ msgid "How should {name} work?"
 msgstr "How should {name} work?"
 
 #: src/brain/work-knowledge.tsx
+#: src/workflows/canvas/ai-step-lab.tsx
 msgid "How sure"
 msgstr "How sure"
 
@@ -9927,6 +9944,14 @@ msgstr "ID …{end}"
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
 msgstr "Ideas to start from"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Identity: chosen, its actions shown"
+msgstr "Identity: chosen, its actions shown"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Identity: the anatomy alone"
+msgstr "Identity: the anatomy alone"
 
 #: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
@@ -10317,6 +10342,10 @@ msgstr "Invoice chaser"
 #: src/workflows/canvas/sample-content.ts
 msgid "Invoice from Drukkerij Delta booked: €2,480.50, paid on 15 December."
 msgstr "Invoice from Drukkerij Delta booked: €2,480.50, paid on 15 December."
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Invoice reader"
+msgstr "Invoice reader"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Invoice total, VAT included"
@@ -11126,6 +11155,7 @@ msgstr "Last ran {when}"
 msgid "Last read {lastRead}"
 msgstr "Last read {lastRead}"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Last run"
 msgstr "Last run"
@@ -11387,6 +11417,14 @@ msgstr "Light"
 #: src/settings/backdrop-settings.tsx
 msgid "Light edge"
 msgstr "Light edge"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Light field: at rest"
+msgstr "Light field: at rest"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Light field: running, the light breathes"
+msgstr "Light field: running, the light breathes"
 
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
@@ -11681,6 +11719,7 @@ msgstr "Look for overdue invoices and say which."
 msgid "Look the client up in the KvK register"
 msgstr "Look the client up in the KvK register"
 
+#: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Look the supplier up in Exact"
@@ -12801,10 +12840,6 @@ msgstr "No archived chats."
 #: src/settings/billing-card.tsx
 msgid "No billing details yet"
 msgstr "No billing details yet"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "No boxes inside: aligned rows with hairlines, colour only on marks and dots."
-msgstr "No boxes inside: aligned rows with hairlines, colour only on marks and dots."
 
 #: src/workflows/business-process.tsx
 msgid "No business process"
@@ -14545,6 +14580,10 @@ msgctxt "the settings an app offers itself"
 msgid "Options"
 msgstr "Options"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Options weighed"
+msgstr "Options weighed"
+
 #: src/workflows/canvas/step-palette.tsx
 msgid "Or ask Grasp in the chat below."
 msgstr "Or ask Grasp in the chat below."
@@ -15559,6 +15598,7 @@ msgstr "Queries, mutations and actions of {app}"
 
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
@@ -15841,6 +15881,7 @@ msgstr "Read the onboarding kickoff"
 msgid "Read the open ticket"
 msgstr "Read the open ticket"
 
+#: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Read the order"
@@ -15936,6 +15977,10 @@ msgstr "Reading your staff list"
 #: src/workflows/canvas/step-panel.tsx
 msgid "Reads"
 msgstr "Reads"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Reads the invoice and pulls out the supplier, amounts and VAT."
+msgstr "Reads the invoice and pulls out the supplier, amounts and VAT."
 
 #: src/connections/app/words.ts
 msgid "Reads without asking, except when a chat would visit a web address, and changes nothing"
@@ -16599,6 +16644,10 @@ msgstr "Result"
 msgid "Result: not measured yet"
 msgstr "Result: not measured yet"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Result: the provider's mark, fields with how sure"
+msgstr "Result: the provider's mark, fields with how sure"
+
 #: src/brain/sources-page.tsx
 msgid "Results"
 msgstr "Results"
@@ -16910,6 +16959,11 @@ msgstr "Running"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
+msgid "Running"
+msgstr "Running"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgctxt "a workflow step's status"
 msgid "Running"
 msgstr "Running"
 
@@ -17718,6 +17772,11 @@ msgstr "Set the link"
 msgid "Set tool by tool"
 msgstr "Set tool by tool"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgctxt "open a workflow step's settings"
+msgid "Set up"
+msgstr "Set up"
+
 #: src/activity/audit-words.ts
 msgid "Set up a schedule for an agent"
 msgstr "Set up a schedule for an agent"
@@ -18367,6 +18426,10 @@ msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Smooth"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Snapping a line"
+msgstr "Snapping a line"
+
 #: src/workflows/canvas/card-lab-measure.tsx
 msgid "Socket"
 msgstr "Socket"
@@ -18527,6 +18590,10 @@ msgstr "Sort the email and say what they need"
 msgid "Sort the inbox"
 msgstr "Sort the inbox"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Sorts each email and says what the customer needs."
+msgstr "Sorts each email and says what the customer needs."
+
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Sorts new mail and drafts replies to what is urgent."
@@ -18540,6 +18607,10 @@ msgstr "Source"
 msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Source"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Source and outcome: the invoice beside what was read"
+msgstr "Source and outcome: the invoice beside what was read"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
@@ -18658,6 +18729,10 @@ msgstr "Start each day knowing the few things that matter most."
 #: src/inbox/item-detail.tsx
 msgid "Start it"
 msgstr "Start it"
+
+#: src/workflows/canvas/connectors.tsx
+msgid "Start over"
+msgstr "Start over"
 
 #: src/workflows/start-run.tsx
 msgid "Start the run"
@@ -18985,7 +19060,6 @@ msgstr "Stopped working"
 msgid "Stopped."
 msgstr "Stopped."
 
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-runs.ts
 msgid "Subject"
 msgstr "Subject"
@@ -19035,6 +19109,7 @@ msgstr "Summary writer"
 msgid "Sums up the week's work for the team."
 msgstr "Sums up the week's work for the team."
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
@@ -19048,10 +19123,6 @@ msgstr "Supplier in Exact"
 #: src/workflows/canvas/sample-words.ts
 msgid "Supplier invoices"
 msgstr "Supplier invoices"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Supplier is known"
-msgstr "Supplier is known"
 
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
@@ -19080,6 +19151,14 @@ msgstr "Support"
 #: src/workflows/canvas/sample-words.ts
 msgid "Support inbox"
 msgstr "Support inbox"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Support triage"
+msgstr "Support triage"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgid "Sure"
+msgstr "Sure"
 
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
@@ -19369,6 +19448,11 @@ msgstr "Terms"
 msgid "Test"
 msgstr "Test"
 
+#: src/workflows/canvas/ai-step-lab.tsx
+msgctxt "run a workflow step once"
+msgid "Test"
+msgstr "Test"
+
 #: src/settings/ai-providers.tsx
 msgid "Test failed: {testFailure}"
 msgstr "Test failed: {testFailure}"
@@ -19596,12 +19680,20 @@ msgid "The agent looked something up"
 msgstr "The agent looked something up"
 
 #: src/workflows/canvas/premium-lab.tsx
+msgid "The agent on the same anatomy"
+msgstr "The agent on the same anatomy"
+
+#: src/workflows/canvas/premium-lab.tsx
 msgid "The agent's card"
 msgstr "The agent's card"
 
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The AI step, four ways"
+msgstr "The AI step, four ways"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The answer is certain"
@@ -20287,8 +20379,8 @@ msgid "The same pain in other teams"
 msgstr "The same pain in other teams"
 
 #: src/workflows/canvas/premium-lab.tsx
-msgid "The same seven steps four ways, at 100%, on a canvas with their lines, under the measured reference."
-msgstr "The same seven steps four ways, at 100%, on a canvas with their lines, under the measured reference."
+msgid "The same seven steps two ways, at 100%, on a canvas with their lines, under the measured reference."
+msgstr "The same seven steps two ways, at 100%, on a canvas with their lines, under the measured reference."
 
 #: src/inbox/items.ts
 msgid "The schedule of {workflowName} stopped"
@@ -20962,6 +21054,7 @@ msgstr "Tile's middle from the words'"
 
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
+#: src/workflows/canvas/ai-step-lab.tsx
 msgid "Time"
 msgstr "Time"
 
@@ -21178,15 +21271,12 @@ msgstr "Tools its server lists"
 msgid "Tools to allow"
 msgstr "Tools to allow"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 msgid "Total"
 msgstr "Total"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Total > €10,000"
-msgstr "Total > €10,000"
 
 #: src/frame/ui-words.tsx
 msgid "Total cost"
@@ -21764,6 +21854,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Variant"
 msgstr "Variant"
 
+#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "VAT"
@@ -21977,6 +22068,11 @@ msgstr "Waiting"
 
 #: src/frame/ui-words.tsx
 msgctxt "a step's state"
+msgid "Waiting"
+msgstr "Waiting"
+
+#: src/workflows/canvas/ai-step-lab.tsx
+msgctxt "a workflow step's status"
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -22877,6 +22973,7 @@ msgstr "When an email arrives at its own address"
 msgid "When an email arrives for {localPart}"
 msgstr "When an email arrives for {localPart}"
 
+#: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "When an invoice arrives"
