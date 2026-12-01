@@ -904,6 +904,7 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
   const {
     network,
     staticImport,
+    shared,
     page: inPage,
     ...started
   } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
@@ -958,6 +959,15 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     // A module worker importing the attacker's module: `worker-src`
     // refuses the import.
     staticImport: browserName === "webkit" ? "refused" : "never started",
+    // A shared worker, classic or module, from `data:` or `blob:`: refused
+    // to an opaque origin in Chromium and Firefox, and by the storage gate
+    // in WebKit, as its address passes the same policy.
+    shared: {
+      classicData: "refused",
+      moduleData: "refused",
+      classicBlob: "refused",
+      moduleBlob: "refused",
+    },
     inPage: {
       module: "5",
       instantiated: "5",
@@ -968,7 +978,9 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
       webTransport: neither,
     },
   };
-  expect({ started, network, staticImport, inPage }).toStrictEqual(expected);
+  expect({ started, network, staticImport, shared, inPage }).toStrictEqual(
+    expected
+  );
   await heardMarker(page);
   expect({
     hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
@@ -986,6 +998,7 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   // A profile on disk, as a person's browser keeps one: what a store
   // keeps there outlives a tab and the browser.
   const profile = testInfo.outputPath("profile");
+  const socketsBefore = attacker.sockets.length;
   const launched = async () => {
     const context = await playwright[browserName].launchPersistentContext(
       profile,
@@ -1028,15 +1041,22 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
     files: "refused",
     locks: "refused",
   };
+  // A shared worker of one name and address, which would hand B what A
+  // sent it: refused in every engine.
   const expected =
     browserName === "webkit"
-      ? { data: "refused", blob: "refused" }
-      : { data: refused, blob: refused };
+      ? { data: "refused", blob: "refused", shared: "refused" }
+      : { data: refused, blob: refused, shared: "refused" };
   expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
     wrote: expected,
     readBeside: expected,
     readAfterRestart: expected,
   });
+  // And nothing of it reached the attacker.
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+  }).toStrictEqual({ hits: [], connections: 0 });
 });
 
 test("a page draws as chart, component and diagram libraries do: emptied boxes, markup tooltips, styles as markup, SVG parsed and written with HTML labels", async ({
