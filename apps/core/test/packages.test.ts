@@ -1,18 +1,20 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
 import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { addMember, removeMember } from "../src/app-members.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { buildPackages } from "../src/packages/build.ts";
+import { buildPackages, checkPackages } from "../src/packages/build.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -1224,6 +1226,63 @@ describe("building approved packages", () => {
     });
   });
 
+  it("names the package asked for when the App's packages together are too large, though another approved before brings the larger part, as a third check at once is told to try again", async () => {
+    const [holder, left, right] = [
+      named("holder"),
+      named("left"),
+      named("right"),
+    ];
+    // Each within one package's limit, the two past the graph's: the
+    // larger one brought by a package approved before.
+    await publish({
+      ...plain(left),
+      files: { "index.js": "export {};", "data.txt": gzipped(14) },
+    });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [left]: "^1.0.0" } })
+    );
+    await publish({
+      ...plain(right),
+      files: { "index.js": "export {};", "data.txt": gzipped(11) },
+    });
+    const { builder, app } = await appOfBuilder();
+    const approved = await asked(builder, app, { [holder]: "^1.0.0" });
+    await decided(builder, approved);
+    let refused: unknown;
+    try {
+      await asked(builder, app, { [right]: "^1.0.0" });
+    } catch (error) {
+      refused = error;
+    }
+    // Each check counts itself before it awaits anything: two run, a
+    // third at once is turned away.
+    const checks = await Promise.allSettled(
+      [1, 2, 3].map(async () => {
+        await checkPackages(env, { type: "app", id: app }, approved.lock, [
+          holder,
+        ]);
+      })
+    );
+
+    expect({
+      code: dependencyErrors.codeOf(refused),
+      details: z
+        .object({ details: z.object({ package: z.string() }) })
+        .safeParse(refused).data?.details.package,
+      said: refused instanceof Error ? refused.message : "",
+      checks: checks.map((check) =>
+        check.status === "fulfilled"
+          ? "checked"
+          : dependencyErrors.codeOf(check.reason)
+      ),
+    }).toStrictEqual({
+      code: "dependency.too_large",
+      details: right,
+      said: `${right} can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.`,
+      checks: ["checked", "checked", "dependency.unchecked"],
+    });
+  });
+
   it("refuses packages too large to build as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past the graph's, an archive bomb, and code past what a build holds", async () => {
     const [bringer, huge, left, right, bomb, copies] = [
       named("bringer"),
@@ -1287,7 +1346,7 @@ describe("building approved packages", () => {
     expect({
       tarball: await refused(
         { [bringer]: "^1.0.0" },
-        `${huge}@1.0.0 is more than 16 MB`
+        `The download of ${huge}@1.0.0 is more than 16 MB`
       ),
       tarballs: await refused(
         { [left]: "^1.0.0", [right]: "^1.0.0" },

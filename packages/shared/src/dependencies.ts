@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema, identifierMaxLength } from "./ids.ts";
-import type { DependencyIntent, GraspLock } from "./packages.ts";
+import type { GraspLock } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 
 // npm packages an App asks for, and its builder's decision on them. The
@@ -184,12 +184,6 @@ export const dependencyErrors = defineErrorFamily({
  * agent, a workflow or App code.
  */
 export interface DependenciesApi {
-  /**
-   * Resolves what the source asks for into an exact graph from the npm
-   * registry and proposes it, for one of the subject's builders: a request
-   * that waits for a decision and allows nothing.
-   */
-  resolve: (intent: DependencyIntent) => Promise<DependencyRequest>;
   /** How an App's packages stand, for its builders. */
   status: (subject: DependencySubjectRef) => Promise<DependencyStatus>;
   /**

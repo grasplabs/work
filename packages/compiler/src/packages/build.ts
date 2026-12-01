@@ -525,7 +525,7 @@ const hold = (budget: Budget, bytes: number): void => {
   budget.code -= bytes;
   if (budget.code < 0) {
     throw new RefusedError(
-      `The packages' file names and code, deflated, take more than ${megabytes(packageLimits.codeBytes)} to hold.`,
+      `The packages' files take more than ${megabytes(packageLimits.codeBytes)} to hold, even compressed.`,
       "codeBytes"
     );
   }

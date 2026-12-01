@@ -225,7 +225,7 @@ const bundle = async (
       throw packageErrors.codeOf(error) === "package.too_large"
         ? tooLarge(
             "tarball",
-            `${key} is more than ${megabytes(registryLimits.archiveBytes)} to download, the limit for one package.`,
+            `The download of ${key} is more than ${megabytes(registryLimits.archiveBytes)}, the limit for one package.`,
             key
           )
         : error;
@@ -243,7 +243,7 @@ const bundle = async (
     if (archived > packageLimits.archiveBytes) {
       throw tooLarge(
         "tarballs",
-        `together the packages are more than ${megabytes(packageLimits.archiveBytes)} to download, the limit.`
+        `Together the packages are more than ${megabytes(packageLimits.archiveBytes)} to download, the limit.`
       );
     }
     tarballs.push({ key: `${name}@${version}`, tarball });
@@ -267,7 +267,7 @@ const bundle = async (
     if (error.own) {
       throw tooLarge(
         "build",
-        "the package builder stopped on them: they took more memory or time than it has."
+        "The package builder stopped on them: they took more memory or time than it has."
       );
     }
     throw new SandboxUnavailableError(
