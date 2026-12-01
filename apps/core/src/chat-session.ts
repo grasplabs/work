@@ -1231,11 +1231,10 @@ export class ChatSession extends ConversationObject {
       return { window: await window(), replacedThrough };
     }
     const replaced = await transcript.only([...ids]);
-    // As it goes out: a withheld result is its short stand-in.
-    const fits =
-      shownBytes(frame.shown) +
-        shownBytes(replaced, this.conversation.shownWithheld()) <=
-      frameBytes;
+    // As they read in full: a result withheld now may read again before
+    // it goes out (a check that clears it), so the frame never passes
+    // what one update carries.
+    const fits = shownBytes(frame.shown) + shownBytes(replaced) <= frameBytes;
     if (replaced.length === 0 || fits) {
       return { frame, replaced, replacedThrough };
     }

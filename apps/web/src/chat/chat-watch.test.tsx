@@ -198,6 +198,57 @@ describe("a chat shown twice from one watch", () => {
     });
   });
 
+  it("draws no New line in a second view over a chat opened all new once the person read it in the first", async () => {
+    const markRead = vi.fn<(chatId: string, upTo?: number) => Promise<number>>(
+      async () => await Promise.resolve(2)
+    );
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        // More unread than core sends at once: its newest page, all new.
+        onUpdate({
+          messages: [message(7), message(8)],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          held: 0,
+          worked: 0,
+          seenUpTo: 2,
+          unreadBefore: true,
+          older: true,
+          answeredBuilds: [],
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      markRead,
+    };
+    shownChat = crypto.randomUUID();
+    lines.page = [];
+    lines.dock = [];
+    views = ["page"];
+    await opened(chats);
+    await vi.waitFor(() => {
+      expect(markRead).toHaveBeenCalledWith(shownChat, 8);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // The dock opens on it beside another page, from the same watch.
+    await showViews(["dock"]);
+
+    expect({
+      page: lines.page?.at(-1),
+      dock: lines.dock?.find(({ decided }) => decided),
+    }).toStrictEqual({
+      page: { decided: true, before: 7 },
+      dock: { decided: true, before: undefined },
+    });
+  });
+
   it("draws the New line over an answer that ended while the chat wasn't shown, coming back to the view the tab kept of it", async () => {
     shownChat = "chat-2";
     let watches = 0;

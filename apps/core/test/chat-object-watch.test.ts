@@ -3,9 +3,11 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
+import { maxQueuedChat } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
@@ -687,6 +689,151 @@ describe("a chat followed on its own object, while it reads", () => {
       hold.released = true;
 
       await expect(following).resolves.toStrictEqual({ refused: 404 });
+    }
+  );
+
+  it(
+    "never sends a page more than its follow holds when what it was shown withheld reads again while another page's frame is read",
+    slow,
+    async () => {
+      const { userId, chats, chatId } = await askedChat();
+      // Results that read a source, large together, each small withheld.
+      const runs = Array.from({ length: 6 }, (_, run) => run);
+      const [, ...ids] = await storedInChat(chats.stub, chatId, userId, [
+        stepsOf(runs),
+        ...runs.map((run) => resultOf(run, `Result ${"x".repeat(1_500_000)}`)),
+      ]);
+      // A stub of its own: one an object restarted through stays broken.
+      const reopened = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chatId),
+      });
+      await runInDurableObject(reopened, (_instance, state) => {
+        for (const run of runs) {
+          state.storage.sql.exec(
+            "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
+            `run-${run}`,
+            `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
+          );
+        }
+      });
+      // Two pages, the second as if it had got only to the last result but
+      // one, as its socket keeps it: one read each.
+      const last = ids.at(-1) ?? 0;
+      const behind = ids.at(-2) ?? 0;
+      const first = await followedChat(reopened, userId, last);
+      const second = await followedChat(reopened, userId, last);
+      await vi.waitFor(() => {
+        expect(second.frames.length).toBeGreaterThan(0);
+      }, carried);
+      await runInDurableObject(reopened, (_instance, state) => {
+        const [, socket] = state.getWebSockets();
+        const kept = z
+          .looseObject({ state: z.looseObject({}) })
+          .parse(socket?.deserializeAttachment());
+        socket?.serializeAttachment({
+          ...kept,
+          state: { ...kept.state, after: behind },
+        });
+      });
+      // The object wakes, not knowing either, with the Brain away: each is
+      // sent every result withheld, as it can't be checked.
+      await evictDurableObject(reopened);
+      const brain = { away: true };
+      const restore = await setObjectEnv(reopened, {
+        BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+          erasedOf:
+            (own) =>
+            async (...args) => {
+              if (brain.away) {
+                await Promise.resolve();
+                throw new Error("The Brain is out of reach.");
+              }
+              return await own(...args);
+            },
+        }),
+      });
+      // The second page's frame waits once it is read; the first page's
+      // read goes on to its end. Told by flags: the object runs in its own
+      // context.
+      const flags = {
+        armed: false,
+        held: false,
+        released: false,
+        firstRead: false,
+      };
+      // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+      const { frameAfter, only } = ChatTranscript.prototype;
+      const frames = vi
+        .spyOn(ChatTranscript.prototype, "frameAfter")
+        .mockImplementation(async function held(
+          this: ChatTranscript,
+          after: number
+        ) {
+          const frame = await frameAfter.call(this, after);
+          if (flags.armed && after === behind && !flags.released) {
+            flags.held = true;
+            while (!flags.released) {
+              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+              await scheduler.wait(10);
+            }
+          }
+          return frame;
+        });
+      const reads = vi
+        .spyOn(ChatTranscript.prototype, "only")
+        .mockImplementation(async function read(
+          this: ChatTranscript,
+          ...args: Parameters<ChatTranscript["only"]>
+        ) {
+          const shown = await only.apply(this, args);
+          // Only the first page's: the second's waits until released.
+          if (flags.armed && !flags.released && shown.length > 0) {
+            flags.firstRead = true;
+          }
+          return shown;
+        });
+      onTestFinished(() => {
+        flags.released = true;
+        frames.mockRestore();
+        reads.mockRestore();
+      });
+      try {
+        const from = [first.frames.length, second.frames.length];
+        flags.armed = true;
+        // Opened with the Brain away: everything it read is withheld.
+        await reopened.history(userId, 1e9);
+        await reopened.heldChanged(userId);
+        await vi.waitFor(() => {
+          expect(flags).toMatchObject({ held: true, firstRead: true });
+        }, carried);
+        // The Brain is back: what was withheld reads again before either
+        // update goes.
+        brain.away = false;
+        await reopened.history(userId, 1e9);
+        flags.released = true;
+        const sent = await vi.waitFor(() => {
+          const since = [
+            first.frames.slice(from[0]),
+            second.frames.slice(from[1]),
+          ];
+          expect(
+            since.every((each) =>
+              each.some(
+                ({ replaced, older }) =>
+                  replaced !== undefined || older !== undefined
+              )
+            )
+          ).toBeTruthy();
+          return since.flat();
+        }, carried);
+
+        expect(
+          sent.filter((update) => JSON.stringify(update).length > maxQueuedChat)
+        ).toHaveLength(0);
+      } finally {
+        await restore();
+      }
     }
   );
 
