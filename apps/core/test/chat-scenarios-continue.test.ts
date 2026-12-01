@@ -8,6 +8,9 @@ import {
   says,
 } from "./agent-chat.ts";
 import {
+  answered,
+  ask,
+  connectionOf,
   member,
   openTab,
   sentText,
@@ -17,7 +20,7 @@ import {
 } from "./chat-scenarios.ts";
 import type { Tab } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome } from "./sign-in.ts";
@@ -160,5 +163,77 @@ describe("a turn cut off", slow, () => {
       afterAnswer: { offered: false, refused: "agent.nothing_to_continue" },
       afterStop: { offered: false, refused: "agent.nothing_to_continue" },
     });
+  });
+
+  it("is not offered after a question queued behind a failed request is answered in a run of its own", async () => {
+    const ann = await member(idp);
+    // The first request fails only once the second question is queued.
+    const queued = Promise.withResolvers<boolean>();
+    const provider = await answeringProvider(async (requests) => {
+      if (requests.length > 1) {
+        return says("Two is two.");
+      }
+      await queued.promise;
+      return refused;
+    });
+    const chatId = await startChat(ann.api.chats, "One?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await ask(ann.api.chats, chatId, "Two?");
+    await vi.waitFor(
+      () => {
+        expect(tab.queued()).toStrictEqual(["Two?"]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    queued.resolve(true);
+    await answered(tab, "Two?");
+
+    const refusedContinue = await outcome(
+      ann.api.chats.continueTurn(chatId, { model })
+    );
+    expect({
+      shown: tab.shown(),
+      offered: tab.cutOff(),
+      refusedContinue,
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      shown: [
+        { role: "user", text: "One?" },
+        { role: "assistant", text: "", end: "failed", failure: "model.failed" },
+        { role: "user", text: "Two?" },
+        { role: "assistant", text: "Two is two.", end: "done" },
+      ],
+      offered: false,
+      refusedContinue: "agent.nothing_to_continue",
+      asked: 2,
+    });
+  });
+
+  it("is continued once when two tabs press Continue at once: the other is told the agent is at work", async () => {
+    const ann = await member(idp);
+    const goingOn = pausedReply(says("Going on from there."), 5);
+    const provider = await fakeProvider(refused, goingOn.reply);
+    const chatId = await startChat(ann.api.chats, "Hi?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await cutOff(tab);
+    const other = await connectionOf(ann);
+
+    const pressed = await Promise.all([
+      outcome(ann.api.chats.continueTurn(chatId, { model })),
+      outcome(other.chats.continueTurn(chatId, { model })),
+    ]);
+    goingOn.release();
+    await answeredWith(tab, "Going on from there.");
+
+    expect({
+      pressed: pressed.toSorted(),
+      asked: provider.requests.length,
+    }).toStrictEqual({ pressed: ["agent.busy", "ok"], asked: 2 });
   });
 });

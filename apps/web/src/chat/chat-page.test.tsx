@@ -354,10 +354,15 @@ const message = (id: number, role: "user" | "assistant"): ChatMessage =>
 
 /**
  * A watch that sends France? and an answer that ended as `reply` says,
- * the turn cut off or not as core says (`cutOff`), then holds.
+ * the turn cut off or not as core says (`cutOff`), with why core stopped
+ * it (`stopped`), then holds.
  */
 const endedAs =
-  (reply: Partial<ChatMessage>, cutOff: boolean) =>
+  (
+    reply: Partial<ChatMessage>,
+    cutOff: boolean,
+    stopped: string | null = null
+  ) =>
   async (
     _chatId: string,
     _after: number | null,
@@ -387,7 +392,7 @@ const endedAs =
       ],
       partial: null,
       running: false,
-      stopped: null,
+      stopped,
       cutOff,
       held: 0,
       worked: 0,
@@ -845,25 +850,52 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("says a turn cut off after an answer that didn't fail (a check stopped it) was, after the thread, with Continue", async () => {
-    const { asked } = await opened(
-      "chat-a",
-      undefined,
-      endedAs({ text: "Let me look.", end: "done" }, true)
-    );
-    const inAnswer = await endingShown();
-    const cut = [...document.querySelectorAll('[role="alert"]')].filter(
-      (alert) => wordsOf(alert) === "The answer was cut off."
-    );
-    act(() => {
-      buttonNamed("Continue")?.click();
-    });
-    await settled();
+  it("says why core stopped a turn mid-step, after the thread, with Continue and no Ask again; that it was cut off where core says nothing more", async () => {
+    // The turn's step was under way when core stopped it: no answer failed.
+    const midStep: Partial<ChatMessage> = {
+      text: "Let me look.",
+      code: [{ callId: "call-1", code: "export default async () => 1;" }],
+    };
+    const overdue =
+      "This answer ran for too long without ending, so it was stopped. Ask again.";
+    const shownFor = async (stopped: string | null) => {
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        endedAs(midStep, true, stopped)
+      );
+      const inAnswer = await endingShown();
+      const said = [...document.querySelectorAll('[role="alert"]')]
+        .map((alert) => wordsOf(alert))
+        .filter((words) =>
+          [overdue, "The answer was cut off."].includes(words)
+        );
+      act(() => {
+        buttonNamed("Continue")?.click();
+      });
+      await settled();
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      return { inAnswer, said, asked };
+    };
 
-    expect({ inAnswer, cut: cut.length, asked }).toStrictEqual({
-      inAnswer: { said: [], ways: ["Ask again"] },
-      cut: 1,
-      asked: ["continueTurn chat-a openai/gpt-5"],
+    expect({
+      overdue: await shownFor(overdue),
+      unsaid: await shownFor(null),
+    }).toStrictEqual({
+      overdue: {
+        inAnswer: { said: [], ways: [] },
+        said: [overdue],
+        asked: ["continueTurn chat-a openai/gpt-5"],
+      },
+      unsaid: {
+        inAnswer: { said: [], ways: [] },
+        said: ["The answer was cut off."],
+        asked: ["continueTurn chat-a openai/gpt-5"],
+      },
     });
   });
 

@@ -17,16 +17,22 @@ const styles = stylex.create({
 });
 
 /**
- * An answer cut off short of its end, said as Damsko says a failure, with
- * Continue beside it, which picks the turn up where it stopped
- * (`ChatsApi.continueTurn`): under the answer it cut off, or after the
- * thread when it cut off before one.
+ * An answer cut off short of its end, said as Damsko says a failure: why,
+ * where core said it in words a person can act on (`why`), else that it
+ * was cut off; with Continue beside it, which picks the turn up where it
+ * stopped (`ChatsApi.continueTurn`): under the answer it cut off, or after
+ * the thread when it cut off before one. Damsko's MessageError takes only
+ * its own Try again, so Continue stands beside it, laid out as that does.
  */
-export const CutOff = ({ onContinue }: { onContinue: () => void }) => (
+export const CutOff = ({
+  onContinue,
+  why,
+}: {
+  onContinue: () => void;
+  why?: string | undefined;
+}) => (
   <div {...stylex.props(styles.line)}>
-    <MessageError>
-      <Trans>The answer was cut off.</Trans>
-    </MessageError>
+    <MessageError>{why ?? <Trans>The answer was cut off.</Trans>}</MessageError>
     <Button onClick={onContinue} size="sm" variant="outline">
       <Icon icon={PlayIcon} />
       <Trans context="pick up an answer cut off">Continue</Trans>

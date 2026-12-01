@@ -203,8 +203,9 @@ export const ChatConversation = ({
     return <div {...stylex.props(styles.grow)} />;
   }
   const lastQuestion = view.messages.findLast(({ role }) => role === "user");
-  // A turn cut off says so in the thread, with Continue: why core stopped
-  // it is for its log, not the person.
+  // A turn cut off says why in the thread, with Continue, where core said
+  // (core says an unplanned failure in no words: the thread says it was
+  // cut off).
   const stopped = view.cutOff ? null : view.stopped;
   const ChatThread = loadedThread ?? LazyThread;
   return (
@@ -244,6 +245,7 @@ export const ChatConversation = ({
               }
             : undefined
         }
+        cutOffWhy={view.stopped ?? undefined}
         thinkingControl={thinkingShownIn(chat)}
         output={view.output}
         partial={view.partial}

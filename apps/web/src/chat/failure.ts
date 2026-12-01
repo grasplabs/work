@@ -33,18 +33,15 @@ const cutOff = msg`The answer was cut off.`;
 
 /**
  * The failures after which the person can only try again: an answer they
- * end reads as cut off, which Continue picks up. A stream that broke off
- * mid-answer is the provider not answering. The rest say what else helps
- * (wait out a rate limit, have the key fixed, pick another model), and an
- * answer they end says so.
+ * end reads as cut off, which Continue picks up. The rest say what else
+ * helps first (wait out a rate limit or the provider's outage, have the
+ * key fixed, pick another model), and an answer they end says so.
  */
 const unexplained: ReadonlySet<unknown> = new Set<ModelErrorCode>([
   "model.invalid_call",
-  "model.provider_unavailable",
   "model.failed",
   "model.request_refused",
   "model.invalid_output",
-  "model.timeout",
 ]);
 
 /**

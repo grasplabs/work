@@ -44,7 +44,7 @@ import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
-import { proposedTitle, stopReason } from "./chat-turn.ts";
+import { proposedTitle, turnStopReason } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
@@ -922,13 +922,15 @@ export class ChatSession extends ConversationObject {
 
   /**
    * How a turn of chat `chatId` that ended is shown: why one under way
-   * stopped short, only while no later turn took the chat, as one may
-   * have as this one ended (`#endLive`): that one's stop is the chat's now.
+   * stopped short, where that says something its person can act on
+   * (`turnStopReason`; else the page says it was cut off), only while no
+   * later turn took the chat, as one may have as this one ended
+   * (`#endLive`): that one's stop is the chat's now.
    */
   #turnEnded(chatId: ChatId): TurnEnded {
     return (turnId, end) => {
       if ("stopped" in end && this.conversation.lastTurn === turnId) {
-        this.conversation.shown.stopped = stopReason(chatId, end.stopped);
+        this.conversation.shown.stopped = turnStopReason(chatId, end.stopped);
         this.#watchChanged();
       }
     };

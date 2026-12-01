@@ -963,17 +963,18 @@ const lastAnswerOf = (
 
 /**
  * What the thread shows after its messages (`children`), with Continue
- * first for a turn cut off (`onContinue`).
+ * first for a turn cut off (`onContinue`), and why, where core said (`why`).
  */
 const withCutOff = (
   children: ReactNode,
-  onContinue: (() => void) | undefined
+  onContinue: (() => void) | undefined,
+  why: string | undefined
 ): ReactNode =>
   onContinue === undefined ? (
     children
   ) : (
     <>
-      <CutOff onContinue={onContinue} />
+      <CutOff onContinue={onContinue} why={why} />
       {children}
     </>
   );
@@ -1775,6 +1776,7 @@ export const ChatThread = ({
   tools = noTools,
   onRetry,
   onContinue,
+  cutOffWhy,
   thinkingControl = false,
   compact = false,
   build,
@@ -1818,6 +1820,11 @@ export const ChatThread = ({
    * answer to the last question failed. None while it can't.
    */
   onContinue?: (() => void) | undefined;
+  /**
+   * Why core stopped the turn Continue picks up after the thread, where it
+   * said in words a person can act on (`ChatView.stopped`).
+   */
+  cutOffWhy?: string | undefined;
   /**
    * Whether the box under it shows how hard the model thinks: a cut-off
    * answer that thought then says to choose a lower level there.
@@ -1927,7 +1934,8 @@ export const ChatThread = ({
     const thinking =
       id === undefined ? undefined : answerThinking.byReply.get(id);
     // It holds the answer to the last question, done: what is asked again,
-    // or continued, under it alone.
+    // or continued, under it alone. A turn cut off after it is continued
+    // after the thread, never asked again under it.
     const answersLastHere =
       !running &&
       lastAnswer !== undefined &&
@@ -1945,7 +1953,10 @@ export const ChatThread = ({
       checking: turn.live && checking,
       modelWaits: turn.live && modelWait !== null,
       worked,
-      onRetry: answersLastHere ? onRetry : undefined,
+      onRetry:
+        answersLastHere && (lastFailed || onContinue === undefined)
+          ? onRetry
+          : undefined,
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       thinkingControl,
       card: cardOf(turn),
@@ -1969,7 +1980,9 @@ export const ChatThread = ({
     { running, partial: shown },
     waitingRows,
     // Continue under the answer it cut off, else after the thread.
-    afterRow(withCutOff(children, lastFailed ? undefined : onContinue))
+    afterRow(
+      withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+    )
   );
   const column: { style?: LayoutStyle } = compact
     ? {}

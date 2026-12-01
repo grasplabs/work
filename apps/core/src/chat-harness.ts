@@ -813,28 +813,52 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
     : turnRequestSchema.parse(JSON.parse(turn.request));
 
 /**
+ * The chat's last turn, by its record's ID, and its last input pi keeps
+ * (`ChatHarness.#lastInputOf`): what `cutOffIn` reads.
+ */
+interface LastInput {
+  turnId: string;
+  input: SubmissionId;
+}
+
+/**
  * Whether the chat's last turn, as its record (`turn`) holds it, ended cut
- * off: settled, with pi's last run ended short of an answer (`live`, pi's
- * `runFailure`: what pi's continue picks up), neither because a continue
- * found nothing to answer nor by its person's stop (`stopped`). A model
- * that failed, a restart, a check that stopped the turn all count. What a
- * continue needs (`#submit`), and what the page offers Continue for.
+ * off: settled, its last input (`last`) among those of pi's last run, which
+ * ended short of an answer (`live`, pi's `runFailure`: what pi's continue
+ * picks up), neither because a continue found nothing to answer nor by its
+ * person's stop (`stopped`). A model that failed, a restart, a check that
+ * stopped the turn all count. Not a run that failed before a question
+ * queued into the turn was answered in a run of its own: pi keeps the
+ * failure through a run it starts as the failed one ends. What a continue
+ * needs (`#submit`), and what the page offers Continue for.
  */
 const cutOffIn = (
   turn: Readonly<TurnRecord> | undefined,
   stopped: Readonly<{ turnId: string }> | undefined,
-  live: Readonly<LiveState> | undefined
+  live: Readonly<LiveState> | undefined,
+  last: LastInput | undefined
 ): boolean => {
   const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
   return (
     turnId !== undefined &&
     turn?.ended === true &&
+    last?.turnId === turnId &&
     live?.run === undefined &&
     live?.runFailure !== undefined &&
     live.runFailure.reason !== "nothing_to_answer" &&
+    live.runFailure.inputs.includes(last.input) &&
     stopped?.turnId !== turnId
   );
 };
+
+/**
+ * Whether a turn whose last input settled as `settled` asked the model
+ * nothing: a continue that found nothing to answer (pi's
+ * `nothing_to_answer`). It settles with no end, so it keeps no record and
+ * owes no capture.
+ */
+const askedNothing = (settled: SettledSubmissionRecord): boolean =>
+  settled.status === "unanswered" && settled.reason === "nothing_to_answer";
 
 /**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
@@ -1724,7 +1748,10 @@ export class ChatHarness {
       );
       await written.wait(context);
     }
-    const done = await this.#settle(request.turnId, end);
+    const done = await this.#settle(
+      request.turnId,
+      askedNothing(settled) ? undefined : end
+    );
     // Everything copied, and told it ended, before the turn returns. Its
     // answer stands should that fail: the alarm the failed sync arms makes
     // it good.
@@ -2142,6 +2169,7 @@ export class ChatHarness {
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
+    const last = continues ? await this.#lastTurnInput() : undefined;
     const kept: TurnRequest = continues
       ? { ...request, continues: { after: newest?.id } }
       : request;
@@ -2157,7 +2185,8 @@ export class ChatHarness {
         !cutOffIn(
           turn,
           await tx.doc(StoppedDoc),
-          await tx.doc(LiveDoc, this.#conversation.id)
+          await tx.doc(LiveDoc, this.#conversation.id),
+          last
         )
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
@@ -2334,12 +2363,27 @@ export class ChatHarness {
    * claimed since: what a continue picks up.
    */
   async cutOff(): Promise<boolean> {
-    const [turn, stopped, live] = await Promise.all([
+    if (this.#active !== undefined) {
+      return false;
+    }
+    const [turn, stopped, live, last] = await Promise.all([
       this.#harness.snapshot(TurnDoc, context),
       this.#harness.snapshot(StoppedDoc, context),
       this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
+      this.#lastTurnInput(),
     ]);
-    return this.#active === undefined && cutOffIn(turn, stopped, live);
+    return cutOffIn(turn, stopped, live, last);
+  }
+
+  /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
+  async #lastTurnInput(): Promise<LastInput | undefined> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
+    const last =
+      turnId === undefined ? undefined : await this.#lastInputOf(turnId);
+    return turnId === undefined || last === undefined
+      ? undefined
+      : { turnId, input: last.id };
   }
 
   /**
@@ -3422,8 +3466,8 @@ export class ChatHarness {
 
   /**
    * How turn `turnId` ended, as pi settled its last input (`#endOf`): with
-   * no end when it never submitted its question; none while that is in
-   * flight.
+   * no end when it never submitted its question, or asked the model nothing
+   * (`askedNothing`); none while that is in flight.
    */
   async #endOfTurn(turnId: string): Promise<{ end?: TurnEnd } | undefined> {
     const last = await this.#lastInputOf(turnId);
@@ -3431,9 +3475,11 @@ export class ChatHarness {
       return {};
     }
     const { status } = await last.status(context);
-    return status === "done" || status === "unanswered"
-      ? { end: await this.#endOf(await last.wait(context)) }
-      : undefined;
+    if (status !== "done" && status !== "unanswered") {
+      return undefined;
+    }
+    const settled = await last.wait(context);
+    return askedNothing(settled) ? {} : { end: await this.#endOf(settled) };
   }
 
   /**

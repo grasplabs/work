@@ -305,7 +305,7 @@ describe("a failed answer", () => {
     });
   });
 
-  it("picks a turn cut off up where it stopped: Continue under an answer cut off, a provider's outage's too, Try again under one whose words say what else helps first, a rate limit's among them, and nothing under a decline or a chat past the model's window", async () => {
+  it("picks a turn cut off up where it stopped: Continue under an answer cut off, Try again under one whose words say what else helps first (a rate limit, the provider's outage or silence), and nothing under a decline or a chat past the model's window", async () => {
     let continued = 0;
     const offered = async (failure: ModelErrorCode) => {
       await showThread(
@@ -341,12 +341,18 @@ describe("a failed answer", () => {
       continued,
     }).toStrictEqual({
       failed: { said: cutOff, ways: ["Continue"] },
-      timeout: { said: cutOff, ways: ["Continue"] },
+      timeout: {
+        said: "Your AI provider sent nothing for too long, so Grasp gave up on this answer. Try again.",
+        ways: ["Try again"],
+      },
       rateLimited: {
         said: "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
         ways: ["Try again"],
       },
-      outage: { said: cutOff, ways: ["Continue"] },
+      outage: {
+        said: "Your AI provider isn't answering. This is usually an outage on their side; try again in a while.",
+        ways: ["Try again"],
+      },
       declined: { said: "The model declined to answer this.", ways: [] },
       tooLong: {
         said: "This chat is too long for the model. Start a new chat to go on.",

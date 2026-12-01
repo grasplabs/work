@@ -57,18 +57,19 @@ const waitingCall = async (
 
 /**
  * A held send set up and asked for, waiting on its person's decision; the
- * model's replies after the step are `last`, then `later`.
+ * model's replies after the step are `last`, then those `later` makes with
+ * the send's binding.
  */
 const sendHeld = async (
   person: Person,
   {
     plan = [],
     last = says("Done."),
-    later = [],
+    later = () => [],
   }: {
     plan?: MailAnswer[];
     last?: ProviderReply;
-    later?: ProviderReply[];
+    later?: (binding: string) => ProviderReply[];
   } = {}
 ) => {
   // The chat's agent is every test's: a binding name of this test's own.
@@ -77,7 +78,7 @@ const sendHeld = async (
   const provider = await fakeProvider(
     codeStep(sendMailCode(binding)),
     last,
-    ...later
+    ...later(binding)
   );
   const chatId = await startChat(person.api.chats, "Send Ben the invoice.");
   const tab = await openTab(person.api.chats, chatId);
@@ -285,7 +286,7 @@ describe("a call held for its person", slow, () => {
     const ann = await member(idp);
     const { mail, provider, chatId, tab, step } = await sendHeld(ann, {
       last: refused,
-      later: [says("I didn't send it.")],
+      later: () => [says("I didn't send it.")],
     });
     await ann.api.chats.decide(
       chatId,
@@ -322,7 +323,7 @@ describe("a call held for its person", slow, () => {
     const ann = await member(idp);
     const { mail, provider, chatId, tab, approve, step } = await sendHeld(ann, {
       last: refused,
-      later: [says("Sent it.")],
+      later: () => [says("Sent it.")],
     });
     await ann.api.chats.decide(chatId, step.step, [approve]);
 
@@ -336,6 +337,60 @@ describe("a call held for its person", slow, () => {
     }).toStrictEqual({
       steps: 1,
       asked: 3,
+      sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
+      inbox: [],
+    });
+  });
+
+  it("is held again for a new yes when the model tries it again in the turn that continues one cut off after it was declined", async () => {
+    const ann = await member(idp);
+    const { mail, chatId, tab, step, approve } = await sendHeld(ann, {
+      last: refused,
+      later: (binding) => [
+        codeStep(sendMailCode(binding)),
+        says("Sent it now."),
+      ],
+    });
+    await ann.api.chats.decide(chatId, step.step, [
+      { id: approve.id, decision: "decline" },
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(tab.state().running).toBeFalsy();
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    // The model sends it again: connect holds it again, as a new call.
+    const again = await waitingCall(ann.api.chats, chatId);
+    const [held] = await ann.api.pendingActions.list();
+    const meanwhile = {
+      sent: await mail.did(),
+      newCall: held !== undefined && held.id !== approve.id,
+    };
+    await ann.api.chats.decide(chatId, again.step, [
+      {
+        id: held?.id ?? "",
+        decision: "approve",
+        inputHash: held?.inputHash ?? "",
+      },
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Sent it now.");
+        expect(tab.state().running).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    expect({
+      meanwhile,
+      sent: await mail.did(),
+      inbox: await ann.api.pendingActions.list(),
+    }).toStrictEqual({
+      meanwhile: { sent: { calls: 0, sent: [] }, newCall: true },
       sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
       inbox: [],
     });
