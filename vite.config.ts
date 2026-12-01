@@ -322,18 +322,17 @@ export default defineConfig({
         },
       },
       {
-        // A connector is written with @grasp-os/sdk/connector and its own
-        // files, nothing else (GRA-1374): no Zod, no Node, no other package
-        // of ours or npm's. Its own files: `./…` in its folder, or
+        // A connector is written with @grasp-os/sdk/connector, the SDK's
+        // readers of standard formats (@grasp-os/sdk/connector/formats) and
+        // its own files, nothing else (GRA-1374): no Zod, no Node, no other
+        // package of ours or npm's. Its own files: `./…` in its folder, or
         // `../src/…` from another folder of the package (test/), and no
         // `..` past that, so no path leaves the package. Connect's build
         // refuses the rest too (apps/connect/build.ts). Connect's sample
         // connectors written with the old kit keep it, Zod and the runtime
         // (GRA-2329), as do Google Workspace's and Microsoft 365's native
         // syncs and the entries that serve them, until they are declared
-        // syncs (GRA-2311); and Microsoft 365's readers of HTML and Word's
-        // XML import their conformant parsers, which the SDK doesn't offer.
-        // Its values are typed with v, or say why they are free-form
+        // syncs (GRA-2311). Its values are typed with v, or say why they are free-form
         // (grasp/no-unexplained-json, GRA-2330); what the OpenAPI generator
         // writes is ignored above (`generated`).
         files: [
@@ -346,8 +345,6 @@ export default defineConfig({
           "packages/connectors/google-workspace/src/*-sync.ts",
           "packages/connectors/microsoft-365/src/index.ts",
           "packages/connectors/microsoft-365/src/*-sync.ts",
-          "packages/connectors/microsoft-365/src/text.ts",
-          "packages/connectors/microsoft-365/src/word.ts",
           "apps/connect/test/fixtures/sample-connector.ts",
           "apps/connect/test/fixtures/sample-sync-connector.ts",
           "apps/connect/test/fixtures/sample-oauth-connector.ts",
@@ -363,13 +360,14 @@ export default defineConfig({
                   group: [
                     "*",
                     "!@grasp-os/sdk/connector",
+                    "!@grasp-os/sdk/connector/formats",
                     "!./**",
                     "!../src/**",
                     "./**/../**",
                     "../src/**/../**",
                   ],
                   message:
-                    "A connector imports @grasp-os/sdk/connector and its own files, nothing else.",
+                    "A connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.",
                 },
               ],
             },

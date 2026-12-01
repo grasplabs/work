@@ -13,7 +13,7 @@ A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
 
 A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. Three rules hold for all its code:
 
-- It imports only `@grasp-os/sdk/connector` and its own files.
+- It imports only `@grasp-os/sdk/connector`, the SDK's readers of standard formats in `@grasp-os/sdk/connector/formats` (see [Standard formats](#standard-formats)), and its own files.
 - It never sees a token or a key. Connect adds the connection's credential to each request on its way out, after the connector's code is done with it, and only for the hosts the sign-in names. The answers it reads carry no cookies, and no exact copy of the credential in their headers.
 - Every request goes through connect's egress, and only to a route the called tool declares, on one of the connector's hosts. Anything else is refused before it leaves.
 
@@ -344,6 +344,14 @@ export const putFile = tool({
   },
 });
 ```
+
+## Standard formats
+
+A connector that reads HTML, XML or a zip archive a vendor sends, such as a page's markup or a Word document, reads it with `@grasp-os/sdk/connector/formats`, never with code of its own. It is an entry apart from `@grasp-os/sdk/connector`, so only a connector that imports it carries its parsers.
+
+- `readHtml(html)` builds the tree a browser builds, mending what a browser mends. Each node is an element (`tagName`, `attrs`, `childNodes`), a text (`value`) or a comment, and an element whose `namespaceURI` isn't `htmlNamespace` is a drawing's (SVG) or a formula's (MathML). Markup nested deeper than a browser allows (512 elements), or that would build more elements and attributes than it has characters, is refused with a `ToolError` (`too_large`).
+- `readXml(xml, { open, close, text })` reads XML 1.0 with namespaces, strictly, as events in document order: each element as it opens and closes, with its `uri`, `local` name and `attributes`, and each text. It throws on XML that isn't well-formed, has a DTD, or nests past 128 elements.
+- `unzip(bytes, wanted)` unzips the entries `wanted` asks for, by each one's `name` and `size` unzipped. A deflated entry is never unzipped past the size the archive gives it, so wanting only entries of a size you can hold bounds what reading a file takes. `zip(files)` writes an archive of files by path, and the same files always zip to the same bytes.
 
 ## Mail
 

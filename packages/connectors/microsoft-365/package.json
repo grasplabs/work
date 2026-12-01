@@ -12,9 +12,6 @@
   "dependencies": {
     "@grasp-os/runtime": "workspace:*",
     "@grasp-os/sdk": "workspace:*",
-    "fflate": "catalog:",
-    "parse5": "catalog:",
-    "saxes": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
