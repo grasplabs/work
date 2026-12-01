@@ -508,8 +508,8 @@ const draftLint = async (
 };
 
 /**
- * Pages staged for the draft's frames: its own, once they compiled, or
- * the version standing in for it (app-preview.ts `#standIn`).
+ * Pages staged for the draft's frames, once they compiled (app-preview.ts
+ * keeps them once they passed).
  */
 export interface GateFrame {
   page: BuiltPage;

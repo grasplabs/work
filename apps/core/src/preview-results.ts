@@ -1,7 +1,6 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { sealedBy } from "./draft-seals.ts";
 import { previewAccessMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
@@ -10,19 +9,18 @@ import { previewAccessMs } from "./page-frame.ts";
 // builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame token and lease (app-preview-rpc.ts). A build of
-// another toolchain (a release that changed the compiler or the kit)
-// still opens at once, while the draft is built again for this one; only
-// a build nobody kept (none yet, or one the sweep took) is built as the
-// open asks, by the same `prepare`. A deploy that changes neither builds
-// nothing again: core deploys many times a day.
+// the viewer's own frame token and lease (app-preview-rpc.ts). A release
+// builds nothing again (core deploys many times a day): a build of another
+// compiler or kit opens as it is, and the draft's next change builds with
+// this one; only a build nobody kept (none yet, or one whose frame went) is
+// built as the open asks, by the same `prepare`.
 //
 // Kept in the object's own storage, which only it writes and which goes
 // with the App (`discard`): a small record naming the staged frame. The
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that passed
-// the gate, or the App's version built for its frames: it stands in while
+// the gate, or the App's version a draft that changes nothing shows: it stands in while
 // a newer change builds, or is refused (the gate's verdict is kept beside
 // it, app-gate.ts), whichever release built it, until a newer one replaces
 // it; no age takes it (page-frame.ts `heldMark`). The builds it replaced,
@@ -59,11 +57,6 @@ const modulesOf = (kept: PreviewResult): string[] =>
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
   readonly format: typeof previewResultFormat;
-  /**
-   * What built it (`sealedBy` then: the toolchain and core's seal code). A
-   * build of another is the draft's last, not its build now.
-   */
-  readonly toolchain: string;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
@@ -71,8 +64,6 @@ export interface PreviewResult {
   readonly refresh: PreviewRefresh;
   /** The approved package graphs its modules bundle (`graphsOfModules`). */
   readonly graphs: readonly string[];
-  /** The draft had no page that builds: the App's version built in its place. */
-  readonly fallback?: true;
 }
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
@@ -115,7 +106,7 @@ export class PreviewResults<Said> {
     this.#after = after;
   }
 
-  /** The last build that built, if one is kept, of any toolchain. */
+  /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
     const kept = this.#storage.get<PreviewResult>(resultKey);
     return kept?.format === previewResultFormat ? kept : undefined;
@@ -145,18 +136,11 @@ export class PreviewResults<Said> {
    * since its build began at `generation` (`drop`): then it is of what no
    * longer holds.
    */
-  keep(
-    result: Omit<PreviewResult, "format" | "toolchain">,
-    generation: number
-  ): void {
+  keep(result: Omit<PreviewResult, "format">, generation: number): void {
     if (!this.holds(generation)) {
       return;
     }
-    this.#replace({
-      ...result,
-      format: previewResultFormat,
-      toolchain: sealedBy,
-    });
+    this.#replace({ ...result, format: previewResultFormat });
     this.#failed = undefined;
   }
 
@@ -263,7 +247,7 @@ export class PreviewResults<Said> {
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
-   * `generation` (`keep`). The build kept, of whichever toolchain, stands
+   * `generation` (`keep`). The build kept, by whichever release, stands
    * in for it.
    */
   fail(

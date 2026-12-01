@@ -76,15 +76,14 @@ const codeOf = (error: unknown): string =>
  * What an open frame showing `shown` takes of `result`, the build of the
  * draft at the revision it asked for (`PreviewUpdate`): a build of the
  * App's version for a frame showing that version is `unchanged`; one of
- * another version, or a version in place of a draft with no page left
- * (`fallback`), is opened afresh (`restart`); anything else is swapped
+ * another version is opened afresh (`restart`); anything else is swapped
  * in (`refresh`), the draft's changes, or the version a draft that
  * changes nothing shows, under `moduleToken`, made for the preview's
  * modules (`previewModuleToken`) as the asker was found to build the App.
  */
 const updateOf = (
   app: AppId,
-  { refresh, fallback }: PreviewResult,
+  { refresh }: PreviewResult,
   shown: PreviewShown,
   moduleToken: string
 ): PreviewUpdate => {
@@ -92,7 +91,7 @@ const updateOf = (
     if (shown.appVersion === refresh.appVersion) {
       return { app, unchanged: true };
     }
-    if (shown.appVersion !== undefined || fallback === true) {
+    if (shown.appVersion !== undefined) {
       return { app, restart: true };
     }
   }
@@ -227,8 +226,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * draft as it is then, on the path every page calls on (page-calls.ts):
    * the lease names them and the App's draft, and nothing of the App's
    * release. Said to be a `fallback`, which the frame shows as a problem
-   * being fixed, when it shows what stands in for the draft's newest
-   * change, which doesn't build.
+   * being fixed, when it shows the last build in place of the draft's
+   * newest change, which doesn't build ("fixing").
    */
   async #openNow(
     by: Identity,
@@ -240,7 +239,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     Object.assign(line, {
       revision: result.revision,
       state,
-      shows: result.fallback === true ? "fallback" : "draft",
       opened: waited ? "waited" : "at once",
     });
     const { artifact, refresh } = result;
@@ -256,9 +254,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         kind: "draft",
         artifact,
       }),
-      ...(result.fallback === true || state === "fixing"
-        ? { fallback: true }
-        : {}),
+      ...(state === "fixing" ? { fallback: true } : {}),
       ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
     };
