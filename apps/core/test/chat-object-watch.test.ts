@@ -2,18 +2,21 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
+import { ChatTranscript } from "../src/chat-transcript.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
   askIn,
   model,
+  pausedReply,
   personalChatsOf,
   says,
   setObjectEnv,
   steeredObjects,
+  storedInChat,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -32,6 +35,45 @@ const slow = { timeout: 120_000 };
 
 /** How long a test waits for what a socket carries, a slow machine too. */
 const carried = { timeout: 10_000, interval: 50 };
+
+/** A response of no model's that runs a code step for each of `runs`, `call-<run>` each. */
+const stepsOf = (runs: readonly number[]) => ({
+  message: {
+    role: "assistant",
+    content: runs.map((run) => ({
+      type: "toolCall",
+      id: `call-${run}`,
+      name: "executeCode",
+      arguments: { code: "export default () => 1;" },
+    })),
+    api: "grasp",
+    provider: "grasp",
+    model: "grasp",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "toolUse",
+    timestamp: Date.now(),
+  },
+});
+
+/** The result of the code step of run `run` (`stepsOf`), saying `text`. */
+const resultOf = (run: number, text: string) => ({
+  message: {
+    role: "toolResult",
+    toolCallId: `call-${run}`,
+    toolName: "executeCode",
+    content: [{ type: "text", text }],
+    details: { runId: `run-${run}` },
+    isError: false,
+    timestamp: Date.now(),
+  },
+});
 
 /** A chat of a person's of its own, asked in once, with its object. */
 const askedChat = async () => {
@@ -264,25 +306,16 @@ describe("a chat followed on its own object", () => {
         chatId: chatIdSchema.parse(chat.id),
       });
       // More results that read a source than one statement binds values.
+      const runs = Array.from({ length: 150 }, (_, run) => run);
+      await storedInChat(chats.stub, chat.id, userId, [
+        stepsOf(runs),
+        ...runs.map((run) => resultOf(run, `Result ${run}`)),
+      ]);
       await runInDurableObject(object, (_instance, state) => {
-        for (let run = 0; run < 150; run += 1) {
-          const runId = `run-${run}`;
-          state.storage.sql.exec(
-            "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?)",
-            JSON.stringify({
-              role: "toolResult",
-              toolCallId: `call-${run}`,
-              toolName: "executeCode",
-              content: [{ type: "text", text: `Result ${run}` }],
-              details: { runId },
-              isError: false,
-              timestamp: Date.now(),
-            }),
-            Date.now()
-          );
+        for (const run of runs) {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
-            runId,
+            `run-${run}`,
             `upload:${crypto.randomUUID()}`
           );
         }
@@ -328,37 +361,26 @@ describe("a chat followed on its own object", () => {
     "sends a page again what it showed withheld only as it reads as it goes out: a check that fails meanwhile withholds what is left",
     slow,
     async () => {
-      const { userId, object } = await askedChat();
+      const { userId, object, chats, chatId } = await askedChat();
       // More results than one update carries, each from a run that read
       // a source, as large as a row keeps.
       const marker = `unmasked${crypto.randomUUID().replaceAll("-", "")}`;
-      const ids = await runInDurableObject(object, (_instance, state) =>
-        Array.from({ length: 12 }, (_, run) => {
-          const runId = `run-${run}`;
+      const runs = Array.from({ length: 12 }, (_, run) => run);
+      const [, ...ids] = await storedInChat(chats.stub, chatId, userId, [
+        stepsOf(runs),
+        ...runs.map((run) =>
+          resultOf(run, `${marker} ${"x".repeat(1_800_000)}`)
+        ),
+      ]);
+      await runInDurableObject(object, (_instance, state) => {
+        for (const run of runs) {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
-            runId,
+            `run-${run}`,
             `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
           );
-          return state.storage.sql
-            .exec<{ id: number }>(
-              "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?) RETURNING id",
-              JSON.stringify({
-                role: "toolResult",
-                toolCallId: `call-${run}`,
-                toolName: "executeCode",
-                content: [
-                  { type: "text", text: `${marker} ${"x".repeat(1_800_000)}` },
-                ],
-                details: { runId },
-                isError: false,
-                timestamp: Date.now(),
-              }),
-              Date.now()
-            )
-            .one().id;
-        })
-      );
+        }
+      });
       // The object wakes, and the Brain can't say what was erased while
       // the flag says so.
       await evictDurableObject(object);
@@ -423,6 +445,136 @@ describe("a chat followed on its own object", () => {
       } finally {
         await restore();
       }
+    }
+  );
+});
+
+/**
+ * Holds the next call of `method` of the chat's transcript once `armed`
+ * (`ChatTranscript`), before it reads (`before`) or after (`after`), until
+ * `released`. Told by flags, never a promise: the chat's object runs in its
+ * own context.
+ */
+const holdingTranscript = (
+  method: "firstPage" | "frameAfter",
+  when: "before" | "after"
+) => {
+  const flags = { armed: false, held: false, released: false };
+  const wait = async (): Promise<void> => {
+    flags.armed = false;
+    flags.held = true;
+    while (!flags.released) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(10);
+    }
+  };
+  /** `read`, held as `when` says once armed. */
+  const around = <A extends unknown[], R>(
+    read: (this: ChatTranscript, ...args: A) => Promise<R>
+  ) =>
+    async function held(this: ChatTranscript, ...args: A): Promise<R> {
+      if (flags.armed && when === "before") {
+        await wait();
+      }
+      const result = await read.apply(this, args);
+      if (flags.armed && when === "after") {
+        await wait();
+      }
+      return result;
+    };
+  // The methods as they are, read before either is spied on.
+  const { prototype } = ChatTranscript;
+  // oxlint-disable-next-line typescript/unbound-method -- called with its transcript
+  const { firstPage, frameAfter } = prototype;
+  const spy =
+    method === "firstPage"
+      ? vi.spyOn(prototype, "firstPage").mockImplementation(around(firstPage))
+      : vi
+          .spyOn(prototype, "frameAfter")
+          .mockImplementation(around(frameAfter));
+  onTestFinished(() => {
+    flags.released = true;
+    spy.mockRestore();
+  });
+  return flags;
+};
+
+describe("a chat followed on its own object, while it reads", () => {
+  it(
+    "refuses a page's follow as no chat once the chat is erased while its first page is read",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const hold = holdingTranscript("firstPage", "before");
+      hold.armed = true;
+      const following = follow(object, userId);
+      await vi.waitFor(() => {
+        expect(hold.held).toBeTruthy();
+      }, carried);
+      await object.erase();
+      hold.released = true;
+
+      await expect(following).resolves.toStrictEqual({ refused: 404 });
+    }
+  );
+
+  it(
+    "never shows an answer ended without its message, when it ends while a page's next frame is read",
+    slow,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const words = "All of it is in the depot now.";
+      const answer = pausedReply(says(words), 4);
+      const chats = await personalChatsOf(userId, answer.reply);
+      const { chat, ask } = await chats.newChat();
+      const object = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      const asking = ask("Where is it?");
+      const page = await followedChat(object, userId);
+      // Its answer is being written.
+      await vi.waitFor(() => {
+        expect(
+          page.frames.some(({ partial }) => (partial?.text ?? "") !== "")
+        ).toBeTruthy();
+      }, carried);
+      // A frame read for the page, for something else that changed, waits;
+      // the answer ends meanwhile.
+      const hold = holdingTranscript("frameAfter", "after");
+      hold.armed = true;
+      await object.heldChanged(userId);
+      await vi.waitFor(() => {
+        expect(hold.held).toBeTruthy();
+      }, carried);
+      answer.release();
+      await asking;
+      hold.released = true;
+      await vi.waitFor(() => {
+        expect(
+          page
+            .messages()
+            .some((message) => "text" in message && message.text === words)
+        ).toBeTruthy();
+      }, carried);
+
+      // Each frame as the page takes it: once the answer is being written,
+      // either it is, or its message is there.
+      let writing = false;
+      let shown = false;
+      const flickers: number[] = [];
+      for (const [at, frame] of page.frames.entries()) {
+        shown ||= frame.messages.some(
+          (message) => "text" in message && message.text === words
+        );
+        if (frame.partial !== null && frame.partial.text !== "") {
+          writing = true;
+        }
+        if (writing && frame.partial === null && !shown) {
+          flickers.push(at);
+        }
+      }
+      expect(flickers).toStrictEqual([]);
     }
   );
 });

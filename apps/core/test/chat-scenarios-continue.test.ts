@@ -19,6 +19,8 @@ import {
   connectionOf,
   member,
   openTab,
+  openTabElsewhere,
+  restartChat,
   sentText,
   settled,
   startChat,
@@ -158,6 +160,39 @@ describe("a turn cut off", slow, () => {
       asked: 3,
       question: [once, once, once],
       result: [1, 1],
+    });
+  });
+
+  it("is still offered after a reload and a restart of the chat's object, and goes on from the question as its transcript shows it", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      refused,
+      says("It is two.")
+    );
+    const question = "Work it out.";
+    const chatId = await startChat(ann.api.chats, question);
+    const first = await openTab(ann.api.chats, chatId);
+    await cutOff(first);
+    const stopped = first.shown();
+
+    // A deploy restarts the chat's object; the page opens it again.
+    await restartChat(ann, chatId);
+    const tab = await openTabElsewhere(ann, chatId);
+    await cutOff(tab);
+    const reopened = tab.shown();
+    await ann.api.chats.continueTurn(chatId, { model });
+    await answeredWith(tab, "It is two.");
+    const [asked, , continued] = provider.requests;
+
+    expect({
+      reopened,
+      continued: timesIn(continued, question),
+      shown: tab.shown().at(-1),
+    }).toStrictEqual({
+      reopened: stopped,
+      continued: timesIn(asked, question),
+      shown: { role: "assistant", text: "It is two.", end: "done" },
     });
   });
 

@@ -138,6 +138,15 @@ export interface FirstUpdate {
  */
 const againChars = 4 * 1024 * 1024;
 
+/**
+ * Messages to send again as the chat reads them now (`ChatUpdates.next`),
+ * of `ids`: those it shows, and the IDs it looked up.
+ */
+export type AgainReader = (ids: readonly number[]) => {
+  messages: ChatMessage[];
+  looked: readonly number[];
+};
+
 export class ChatUpdates {
   /** Stored messages this follower hasn't had yet, oldest first. */
   readonly #unsent: ChatMessage[] = [];
@@ -186,24 +195,37 @@ export class ChatUpdates {
     return this.#again.length > 0;
   }
 
+  /** The IDs of the messages to send again, for the chat to read before `next`. */
+  get againIds(): readonly number[] {
+    return this.#again;
+  }
+
   /**
    * As many of the messages to send again as fit one update, the first
-   * always, as `read` reads them now (one gone since is dropped).
+   * always, as `read` reads them now: of the IDs it looked up, one gone
+   * since is dropped; one it didn't look up (added since it read) waits
+   * for the next update.
    */
-  #againNow(read: (ids: readonly number[]) => ChatMessage[]): ChatMessage[] {
-    const now = read(this.#again);
+  #againNow(read: AgainReader): ChatMessage[] {
+    const { messages, looked } = read(this.#again);
     let chars = 0;
     let count = 0;
-    for (const message of now) {
+    for (const message of messages) {
       chars += JSON.stringify(message).length;
       if (chars > againChars && count > 0) {
         break;
       }
       count += 1;
     }
-    const left = new Set(now.slice(count).map(({ id }) => id));
-    this.#again = this.#again.filter((id) => left.has(id));
-    return now.slice(0, count);
+    const sent = messages.slice(0, count);
+    const done = new Set([
+      ...sent.map(({ id }) => id),
+      ...[...looked].filter(
+        (id) => !messages.some((message) => message.id === id)
+      ),
+    ]);
+    this.#again = this.#again.filter((id) => !done.has(id));
+    return sent;
   }
 
   /**
@@ -213,7 +235,7 @@ export class ChatUpdates {
   next(
     state: ChatState,
     provenance: () => ChatProvenance,
-    read: (ids: readonly number[]) => ChatMessage[]
+    read: AgainReader
   ): ChatUpdate {
     const {
       partial,

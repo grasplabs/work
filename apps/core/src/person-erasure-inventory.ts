@@ -445,7 +445,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // keeps the same tables, and the channels area erases every one of
   // theirs (`eraseFor`).
   "chat.files": { erased: "workspace" },
-  "chat.messages": { erased: "workspace" },
+  // What the chat keeps of its answers beside pi's entries (thinking time,
+  // the person's rating and why): gone with the object's `deleteAll`.
+  "chat.answers": { erased: "workspace" },
   "chat.held_app_calls": { erased: "workspace" },
   "chat.sources": { erased: "workspace" },
   "chat.run_sources": { erased: "workspace" },

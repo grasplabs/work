@@ -185,11 +185,11 @@ describe("a chat's ChatSession", () => {
       after: await tablesOf(id, chatId),
     }).toStrictEqual({
       before: [
+        "answers",
         "audit_outbox",
         "code_runs",
         "files",
         "held_app_calls",
-        "messages",
         "run_sources",
         "sources",
         "tool_events",
@@ -483,7 +483,7 @@ describe("a chat's ChatSession", () => {
     const [kept] = await runInDurableObject(object, (_instance, state) =>
       state.storage.sql
         .exec<{ thinking_ms: number | null }>(
-          "SELECT thinking_ms FROM messages WHERE thinking_ms IS NOT NULL"
+          "SELECT thinking_ms FROM answers WHERE thinking_ms IS NOT NULL"
         )
         .toArray()
     );
@@ -1057,6 +1057,15 @@ describe("a chat's ChatSession", () => {
       }
       const waits = after.filter((wait) => wait !== null);
       const { running } = await workspace(env, id).chatSummary(chat.id, userId);
+      // A page reads it, given up: its open fails, and wakes nothing again.
+      const opensOf = async () =>
+        await runInDurableObject(session(), async (_instance, state) => ({
+          alarm: await state.storage.getAlarm(),
+          failedOpens: state.storage.kv.get("failedOpens"),
+        }));
+      const givenUp = await opensOf();
+      const read = await codeOf(session().history(userId, 1e9));
+      const afterRead = await opensOf();
       // Storage recovers: the turn given up on stays given up, and the
       // next question is taken, not refused as busy.
       await runInDurableObject(session(), (_instance, state) => {
@@ -1075,6 +1084,8 @@ describe("a chat's ChatSession", () => {
         ),
         thenNone: after.at(-1),
         running,
+        read: read === "ok" ? "read" : "refused",
+        afterRead,
         next: next.answer,
         requests: provider.requests.length,
       }).toStrictEqual({
@@ -1082,6 +1093,8 @@ describe("a chat's ChatSession", () => {
         longerEachTime: true,
         thenNone: null,
         running: false,
+        read: "refused",
+        afterRead: givenUp,
         next: "Answered now.",
         requests: 2,
       });

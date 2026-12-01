@@ -891,7 +891,7 @@ const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>
  * version whose source was erased, a memory an erasure deleted; and the
  * people a run was told of whose erasure was asked for. What a
  * chat of `personId`'s shows of a run resting on one is replaced
- * (workspace.ts `#replaceErased`); one only no longer readable (narrowed,
+ * (agent-conversation.ts `withholdErased`); one only no longer readable (narrowed,
  * retired, the person out of a team) never is, as the person saw it while
  * they could. Any other source, or a pin that names nothing, is not
  * erased here: its run is withheld from the model all the same

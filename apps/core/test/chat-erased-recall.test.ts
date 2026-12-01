@@ -5,7 +5,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -20,6 +20,7 @@ import {
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { channelThreadsOf } from "../src/channel-threads.ts";
+import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
@@ -32,11 +33,14 @@ import { personOfWorkspace } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   codeStep,
+  model,
+  pausedReply,
   personalChatsOf,
   refusingCallsOf,
   says,
   setObjectEnv,
   storedInChat,
+  transcriptIn,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -47,6 +51,7 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
+import { openTab, settled } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
@@ -186,11 +191,11 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
 
 /**
  * Whether anything the object keeps (every table it has, and its
- * key-value storage) holds `text`: the chat's own copy, its search text,
- * its records of what it read, anything. But pi's own tables (`pi_`, a
- * chat object's) only `withPi`: its entries keep the original by design,
- * as the model's context drops what an erasure took (chat-session.ts
- * `#replaceErased`).
+ * key-value storage) holds `text`: its search text, its records of what it
+ * read, anything. But pi's own tables (`pi_`) only `withPi`: its entries
+ * keep the original by design, as the model's context and what the chat
+ * shows drop what an erasure took (agent-conversation.ts
+ * `withholdErased`).
  */
 const objectHolds = async (
   stub:
@@ -218,10 +223,21 @@ const objectHolds = async (
   });
 
 /**
+ * Whether a conversation's object holds `text` (`objectHolds`), or shows
+ * it in its transcript from pi's log (`transcriptIn`).
+ */
+const conversationHolds = async (
+  stub: ReturnType<typeof chatSession> | ReturnType<typeof channelConversation>,
+  text: string
+): Promise<boolean> =>
+  (await objectHolds(stub, text)) ||
+  JSON.stringify(await transcriptIn(stub)).includes(text);
+
+/**
  * Whether anything the Workspace object `stub` or the own objects of its
- * chats keep holds `text` (`objectHolds`): each chat's transcript and
- * the Workspace's copy of it, its search text, its records of what it
- * read, anything.
+ * chats keep holds `text` (`objectHolds`), or a chat shows it
+ * (`conversationHolds`): its search text, its records of what it read,
+ * anything.
  */
 const chatsHold = async (
   stub: WorkspaceStub,
@@ -238,9 +254,12 @@ const chatsHold = async (
   const channels = await channelThreadsOf(env, personId);
   const held = await Promise.all([
     objectHolds(stub, text),
-    ...ids.map(async (id) => await objectHolds(chatObjectOf(stub, id), text)),
+    ...ids.map(
+      async (id) => await conversationHolds(chatObjectOf(stub, id), text)
+    ),
     ...channels.map(
-      async (ref) => await objectHolds(channelConversation(env, ref), text)
+      async (ref) =>
+        await conversationHolds(channelConversation(env, ref), text)
     ),
   ]);
   return held.some(Boolean);
@@ -2212,6 +2231,317 @@ describe("what a chat's code read of an erased member's card", () => {
         shown: result?.role === "result" && result.text.includes(mark),
         held: await chatsHold(chats.stub, mark),
       }).toStrictEqual({ failed: true, shown: false, held: false });
+    }
+  );
+});
+
+/** The code that recalls `question` from the Brain and returns what it found. */
+const recallCode = (question: string): string =>
+  `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify({ question, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text).join(" | "); };`;
+
+/**
+ * Holds each read of a frame of a chat's transcript that carries `marker`
+ * (`ChatTranscript.frameAfter`) until `release`, after it read pi's log:
+ * a read still waiting as something else of the chat goes on. Told by
+ * flags, never a promise: the chat's object runs in its own context.
+ */
+const holdingFramesWith = (marker: string) => {
+  const flags = { held: false, released: false };
+  // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+  const read = ChatTranscript.prototype.frameAfter;
+  const spy = vi
+    .spyOn(ChatTranscript.prototype, "frameAfter")
+    .mockImplementation(async function frameAfter(
+      this: ChatTranscript,
+      ...args: Parameters<ChatTranscript["frameAfter"]>
+    ) {
+      const frame = await read.apply(this, args);
+      if (JSON.stringify(frame).includes(marker)) {
+        flags.held = true;
+        while (!flags.released) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+          await scheduler.wait(10);
+        }
+      }
+      return frame;
+    });
+  onTestFinished(() => {
+    flags.released = true;
+    spy.mockRestore();
+  });
+  return {
+    held: async () => {
+      await vi.waitFor(
+        () => {
+          expect(flags.held).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+    },
+    release: () => {
+      flags.released = true;
+    },
+  };
+};
+
+describe("what a chat shows while it reads its transcript", () => {
+  it(
+    "sends no page the text of a result whose source was erased while the page's next frame was being read",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const answer = pausedReply(says("Noted."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        answer.reply
+      );
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const tab = await openTab(chats.person.api.chats, chats.chat.id);
+      const frames = holdingFramesWith(marker);
+      const asking = chats.ask("Please look that up.");
+      // The frame with the step's result is read, and waits to be sent.
+      await frames.held();
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      // The chat counts the erasure meanwhile, as an open of it does.
+      await chatObjectOf(chats.stub, chats.chat.id).history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      frames.release();
+      answer.release();
+      await asking;
+      await settled(tab);
+
+      expect({
+        sent: tab.received().includes(marker),
+        result: tab.shown().some(({ text }) => text === withheldResult),
+      }).toStrictEqual({ sent: false, result: true });
+    }
+  );
+
+  it(
+    "sends no page the text of a result whose source the Brain said was erased while the chat was still counting it",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const answer = pausedReply(says("Noted."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        answer.reply
+      );
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const tab = await openTab(chats.person.api.chats, chats.chat.id);
+      const frames = holdingFramesWith(marker);
+      const asking = chats.ask("Please look that up.");
+      await frames.held();
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      // The chat finds the erasure, and is still reading which results it
+      // shows as the frame goes out.
+      const counting = { held: false, released: false };
+      // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+      const { resultsOf: readResults } = ChatTranscript.prototype;
+      const spy = vi
+        .spyOn(ChatTranscript.prototype, "resultsOf")
+        .mockImplementation(async function held(
+          this: ChatTranscript,
+          ...args: Parameters<ChatTranscript["resultsOf"]>
+        ) {
+          counting.held = true;
+          while (!counting.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+          return await readResults.apply(this, args);
+        });
+      onTestFinished(() => {
+        counting.released = true;
+        spy.mockRestore();
+      });
+      const opening = chatObjectOf(chats.stub, chats.chat.id).history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      await vi.waitFor(
+        () => {
+          expect(counting.held).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      frames.release();
+      // The step's result goes out as the chat shows it now.
+      await vi.waitFor(
+        () => {
+          expect(
+            tab.shown().some(({ role }) => role === "result")
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      counting.released = true;
+      await opening;
+      answer.release();
+      await asking;
+      await settled(tab);
+
+      expect(tab.received().includes(marker)).toBeFalsy();
+    }
+  );
+
+  it(
+    "opens a page on no text of a result whose source was erased while its first frame was being read",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        says("Noted.")
+      );
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      await chats.ask("Please look that up.");
+      const frames = holdingFramesWith(marker);
+      const opening = openTab(chats.person.api.chats, chats.chat.id);
+      await frames.held();
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      await chatObjectOf(chats.stub, chats.chat.id).history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      frames.release();
+      const tab = await opening;
+      await settled(tab);
+
+      expect({
+        sent: tab.received().includes(marker),
+        result: tab.shown().some(({ text }) => text === withheldResult),
+      }).toStrictEqual({ sent: false, result: true });
+    }
+  );
+
+  it(
+    "opens a chat whose turn a restart cut short after its code read a source erased since, the turn going on and its history read",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const cut = pausedReply(says("Still looking."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        cut.reply,
+        says("Done.")
+      );
+      onTestFinished(() => {
+        cut.release();
+      });
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const object = () => chatObjectOf(chats.stub, chats.chat.id);
+      const asking = chats.ask("Please look that up.").catch(() => "cut");
+      // Its code ran, and the model answers it, cut short by the restart.
+      await vi.waitFor(
+        () => {
+          expect(chats.provider.requests.length).toBeGreaterThanOrEqual(2);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      try {
+        await runInDurableObject(object(), (_instance, state) => {
+          state.abort("Restarted by the test");
+        });
+      } catch {
+        // Aborting fails the call that aborted: that is the restart.
+      }
+      await asking;
+      // A hang fails the test by its own timeout.
+      const { messages } = await object().history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(object().activeTurn()).resolves.toBeUndefined();
+        },
+        { timeout: 30_000, interval: 100 }
+      );
+
+      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
+    }
+  );
+
+  it(
+    "opens a chat whose turn a deploy cut short after its code read a source erased since, a page's read the first call to reach it",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const cut = pausedReply(says("Still looking."), 2);
+      const chats = await recallingChats(
+        codeStep(recallCode(depot)),
+        cut.reply,
+        says("Done.")
+      );
+      onTestFinished(() => {
+        cut.release();
+      });
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const object = () => chatObjectOf(chats.stub, chats.chat.id);
+      // Sent as a page sends it: nothing waits on the turn, so nothing
+      // reaches the object after the restart before the page's read.
+      await chats.stub.send(chats.chat.id, chats.person.userId, {
+        text: "Please look that up.",
+        model,
+      });
+      await vi.waitFor(
+        () => {
+          expect(chats.provider.requests.length).toBeGreaterThanOrEqual(2);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      try {
+        await runInDurableObject(object(), async (_instance, state) => {
+          // No alarm wakes it first: the page's read is the first call.
+          await state.storage.deleteAlarm();
+          state.abort("Restarted by the test");
+        });
+      } catch {
+        // Aborting fails the call that aborted: that is the restart.
+      }
+      // A hang fails the test by its own timeout.
+      const { messages } = await object().history(
+        chats.person.userId,
+        Number.MAX_SAFE_INTEGER
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(object().activeTurn()).resolves.toBeUndefined();
+        },
+        { timeout: 30_000, interval: 100 }
+      );
+
+      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
     }
   );
 });

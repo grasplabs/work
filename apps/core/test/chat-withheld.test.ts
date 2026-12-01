@@ -198,7 +198,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
         JSON.stringify(after.messages.slice(0, 2)) ===
         JSON.stringify(before.messages.slice(0, 2)),
       // Its person sees what they saw, the result included (only an
-      // erasure replaces it there, chat-session.ts `#replaceErased`).
+      // erasure replaces it there, agent-conversation.ts `withholdErased`).
       shown: shownAfter.slice(0, shownBefore.length),
     }).toStrictEqual({
       canary: false,
