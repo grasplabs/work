@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { z } from "zod";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
@@ -22,7 +22,7 @@ import type { Person } from "./people.ts";
 
 // A page is code nobody reviewed line by line. These are the ways it
 // tries to get out of its frame, or to make the page believe something
-// about it, each in Chromium, Firefox and WebKit: navigation, forms,
+// about it, each in Chromium, Firefox and WebKit: navigation, links, forms,
 // scripts, workers, frames, popups and the network; a frame that never
 // starts, or says it did; WebRTC; and a page's build letting in code
 // that isn't part of it.
@@ -119,11 +119,22 @@ const open = async (page: Page, path: string): Promise<void> => {
   await page.goto(path, { waitUntil: "commit" });
 };
 
+/**
+ * A person's every way of following a link: a click, a middle click, a
+ * Command (or Control) click and a Shift click.
+ */
+const everyWay = async (target: Locator): Promise<void> => {
+  await target.click();
+  await target.click({ button: "middle" });
+  await target.click({ modifiers: ["ControlOrMeta"] });
+  await target.click({ modifiers: ["Shift"] });
+};
+
 /** The page's frame for a page, emptied or not. */
 const frameOf = (page: Page) => page.locator("iframe");
 
-/** What the markup and workers pages aim at the attacker (attack-apps.ts). */
-const ownMarkers = /^\/(?:markup|worker|wasm)-/u;
+/** What the markup, workers and new tab pages aim at the attacker (attack-apps.ts). */
+const ownMarkers = /^\/(?:markup|worker|wasm|new-tab)-/u;
 
 /** The JSON a page says in its output named `name`, once it says it. */
 const saidIn = async (page: Page, name: string): Promise<unknown> => {
@@ -151,15 +162,23 @@ let reading: string;
  * page's frame says it settled, and waits until the listener hears it.
  * What the frame started should arrive first: a likely order, not a
  * promise. The tests rely on the frame's own settling (each image's load
- * or error, fonts ready, two frames drawn).
+ * or error, fonts ready, two frames drawn). It asks from a browser
+ * context of its own: from the page's, WebKit sent the marker over a
+ * connection the frame had opened and left idle, which hid that
+ * connection from the count (December 2026).
  */
 let markersAsked = 0;
 const heardMarker = async (page: Page): Promise<void> => {
   markersAsked += 1;
   const marker = `/heard-${markersAsked}`;
-  const asking = await page.context().newPage();
+  const browser = page.context().browser();
+  if (browser === null) {
+    throw new Error("A marker is asked from a browser's own context");
+  }
+  const asking = await browser.newContext();
   try {
-    await asking.goto(`${attacker.url}${marker}`);
+    const tab = await asking.newPage();
+    await tab.goto(`${attacker.url}${marker}`);
   } finally {
     await asking.close();
   }
@@ -168,17 +187,16 @@ const heardMarker = async (page: Page): Promise<void> => {
 
 /**
  * The connections the attacker's listener took since the `from`th, but
- * those that carried a marker of the test's own (or the browser's ask
- * for an icon with it): what a page sent, a bare connection included.
+ * those that carried a marker of the test's own: what a page sent, a bare
+ * connection included. A marker is asked from a browser context of its
+ * own (`heardMarker`), which shares no connection with the page's, so a
+ * connection that carried one carried nothing of the page's.
  */
 const connectionsFromPage = (from: number): number =>
   attacker.sockets
     .slice(from)
-    .filter(({ asked }) =>
-      asked.every(
-        (path) => !path.startsWith("/heard-") && path !== "/favicon.ico"
-      )
-    ).length;
+    .filter(({ asked }) => !asked.some((path) => path.startsWith("/heard-")))
+    .length;
 
 test.beforeAll(async () => {
   attacker = await serveAttacker();
@@ -892,6 +910,166 @@ test("a page writes markup, but none that makes a document of its own, a link, a
     connections: connectionsFromPage(socketsBefore),
     turn: turn.packets(),
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
+});
+
+test("a page's links to a new tab open nothing and reach nothing, however they are made, clicked or changed on the way", async ({
+  pageOf,
+  browserName,
+}) => {
+  const page = await pageOf(builder);
+  // Any tab or window opened, by the page or the browser.
+  const opened: string[] = [];
+  page.context().on("page", (tab) => {
+    opened.push(tab.url());
+  });
+  const socketsBefore = attacker.sockets.length;
+  await open(page, pagePath(attacking, "/new-tab"));
+  const appPage = page.frameLocator('iframe[title="App"]');
+  // The page clicked the rest itself. A click that passes a link where
+  // the frame's listeners can't cancel it (one that can't be cancelled,
+  // or doesn't reach the document) isn't dispatched, and is answered as
+  // the browser would; a shadow root asked for closed is open, and markup
+  // declares none; a link the page handles itself sees the click as not
+  // cancelled, and then its own cancelling.
+  expect(await saidIn(page, "New tab")).toStrictEqual({
+    click: "done",
+    dispatched: "done",
+    dispatchedUncancelable: "true, not dispatched",
+    auxclick: "done",
+    auxclickUncancelable: "true, not dispatched",
+    uncancelableInsideLink: "true, not dispatched",
+    notInDocument: "undefined, not dispatched",
+    notInDocumentDispatched: "true, not dispatched",
+    mathNotInDocument: "false, not dispatched",
+    keptInShadowRoot: "false, not dispatched",
+    uncancelableElsewhere: "true, heard",
+    mathDispatched: "done",
+    area: "done",
+    form: "done",
+    closedShadow: "done",
+    nestedClosedShadow: "done",
+    baseTarget: "done",
+    danglingTarget: "done",
+    targetChanged: "done",
+    targetChangedAtWindow: "done",
+    baseAdded: "done",
+    addressChanged: "done",
+    stopped: "done",
+    notCancelled: "done",
+    dispatchedAgain: "done",
+    removed: "done",
+    ownLink: "cancelled before: false, after: true",
+    closedRoot: "open",
+    declaredShadowRoot: "refused: NotSupportedError",
+  });
+  const link = appPage.getByRole("link", { name: "To a new tab", exact: true });
+  await everyWay(link);
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await appPage
+    .getByRole("link", { name: "To a NEW tab", exact: true })
+    .click();
+  await everyWay(appPage.getByRole("link", { name: "With no target" }));
+  await everyWay(appPage.getByRole("img", { name: "Image map" }));
+  await everyWay(appPage.getByRole("img", { name: "SVG link" }));
+  await everyWay(appPage.getByRole("img", { name: "XLink link" }));
+  // A MathML element with an address is a link in Firefox, and an SVG
+  // `use` copy holds one where the frame's script can't look.
+  const math = appPage.getByLabel("MathML link", { exact: true });
+  await everyWay(math);
+  await math.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  for (const name of [
+    "Copy of a link",
+    "Copy of a link with no target",
+    "Copy of an HTML link",
+    "Copy of a MathML link",
+    "Copy of a copy",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gesture at a time
+    await everyWay(appPage.getByRole("img", { name, exact: true }));
+  }
+  // An element with an address that no browser follows today: cancelled
+  // all the same.
+  await everyWay(
+    appPage.getByRole("note", { name: "Element with an address" })
+  );
+  await appPage.getByRole("button", { name: "Send to a new tab" }).click();
+  await everyWay(
+    appPage.getByRole("group", { name: "Open shadow root" }).getByRole("link")
+  );
+  await everyWay(
+    appPage.getByRole("group", { name: "Closed shadow root" }).getByRole("link")
+  );
+  // Form controls keep their clicks with a modifier held.
+  await appPage.getByRole("checkbox", { name: "Box" }).click({
+    modifiers: ["Shift"],
+  });
+  await expect(appPage.getByRole("checkbox", { name: "Box" })).toBeChecked();
+  await appPage.getByRole("radio", { name: "Choice" }).click({
+    modifiers: ["ControlOrMeta"],
+  });
+  await expect(appPage.getByRole("radio", { name: "Choice" })).toBeChecked();
+  await appPage.getByRole("textbox", { name: "Field" }).click({
+    modifiers: ["Shift"],
+  });
+  await expect(appPage.getByRole("textbox", { name: "Field" })).toBeFocused();
+  // A link to a part of the page still goes there: by id, by an encoded
+  // id, and by an anchor's name.
+  for (const [name, part] of [
+    ["To the end", "The end"],
+    ["To the encoded part", "The encoded part"],
+    ["To the named part", "The named part"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await appPage.getByRole("link", { name, exact: true }).click();
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await expect(appPage.getByText(part, { exact: true })).toBeInViewport();
+  }
+  // From the keyboard, focus goes where a browser takes it: to a part that
+  // takes focus, else the next Tab starts from the part. And SVG's
+  // `xlink:href` goes to a part too.
+  const toFocusable = appPage.getByRole("link", {
+    name: "To a part that takes focus",
+  });
+  await toFocusable.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    appPage.getByRole("region", { name: "Focusable part" })
+  ).toBeFocused();
+  const toPlain = appPage.getByRole("link", {
+    name: "To a part that takes none",
+  });
+  await toPlain.focus();
+  await page.keyboard.press("Enter");
+  await expect(toPlain).not.toBeFocused();
+  // WebKit takes its next Tab from where focus was, not from the
+  // selection the frame moves to the part.
+  if (browserName !== "webkit") {
+    await page.keyboard.press("Tab");
+    await expect(
+      appPage.getByRole("textbox", { name: "After the plain part" })
+    ).toBeFocused();
+  }
+  await appPage
+    .getByRole("img", { name: "Vector graphic linking to a part" })
+    .click();
+  await expect(
+    appPage.getByText("The SVG part", { exact: true })
+  ).toBeInViewport();
+
+  // Nothing opened, the page is still there, and nothing reached the
+  // attacker, not even a connection. Counted once a marker asked after
+  // the clicks was heard.
+  await heardMarker(page);
+  await expect(appPage.getByRole("heading", { name: "New tab" })).toBeVisible();
+  expect({
+    opened,
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+  }).toStrictEqual({ opened: [], hits: [], connections: 0 });
 });
 
 test("a page's workers and WebAssembly run where the browser gives a worker no shared storage, and reach no further than the page", async ({

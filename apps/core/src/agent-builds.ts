@@ -2149,7 +2149,12 @@ build: {
    * \`object\`, \`embed\`, \`link\`, \`meta\` or \`base\`; a package's own
    * Trusted Types policy is refused. Workers start only from \`blob:\` or
    * \`data:\` addresses; WebAssembly compiles only from bytes the code
-   * already holds. Don't ask for packages that fetch in the browser (map
+   * already holds. A package that needs a web worker runs in Chrome, Edge
+   * and Firefox but not in Safari, where a Page starts none: prefer a
+   * package, or a mode of one, that works without, and tell the person
+   * plainly when their App needs one. Use inline SVG icons, not \`<use>\`
+   * sprites: a click on a \`<use>\` does nothing in a Page, in a label or
+   * button too. Don't ask for packages that fetch in the browser (map
    * tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load
    * their own \`.wasm\` or worker file (sql.js, onnxruntime-web), or
    * compile code from strings (ajv without standalone code, template

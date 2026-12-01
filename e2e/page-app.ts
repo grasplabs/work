@@ -262,9 +262,10 @@ export const serveAttacker = async (): Promise<{
   const server = createServer((request, response) => {
     hits.push(request.url ?? "");
     askedOn.get(request.socket)?.push(request.url ?? "");
-    // A page, so a frame sent here loads it as any attacker's would.
+    // A page, so a frame sent here loads it as any attacker's would, with
+    // an icon of its own, so no browser asks this listener for one.
     response.setHeader("content-type", "text/html");
-    response.end("stolen");
+    response.end('<!doctype html><link rel="icon" href="data:,">stolen');
   });
   // A WebSocket's opening request counts too, and gets no answer.
   server.on("upgrade", (request, socket) => {

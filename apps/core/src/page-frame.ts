@@ -1689,6 +1689,53 @@ export const pageModuleResponse = async (
 //   page puts on the window itself comes after the insertion, and
 //   cancelling there is too late for it. A dropped file reaches a file
 //   field only through the field's own drop handler (the kit's has one).
+// - No link is followed, here or in a new tab. A sandboxed frame opens
+//   no new tab, but WebKit looked up and connected to the host of a
+//   clicked link to one before refusing it (one connection, no request:
+//   a host name of the page's choosing carries data out), and Chromium
+//   and Firefox opened links on a middle, Command or Shift click. So the
+//   window's first capturing listeners cancel, and show the page as not
+//   cancelled (as a paste; cancelling can't be undone):
+//   - every `auxclick`: no click but the primary one has a default
+//     action a page needs (middle-click scrolling and the context menu are
+//     other events);
+//   - every `click` whose path holds what a browser may follow: an `a`
+//     or `area`, an SVG `use` (its copy, which may hold a link, sits in
+//     a closed shadow root of the browser's own, out of the path), any
+//     MathML element (Firefox follows MathML's `href`), or any element
+//     with an `href` attribute, in no namespace or XLink's; whatever its
+//     target: markup sets one past any setter, a `<base>` made by script
+//     sets one, a target holding a newline and a "<" reads as `_blank`,
+//     and the page can change any of them while the click is on its way;
+//   - every `click` with Control, Command, Shift or Alt held whose path
+//     holds no form control (`input`, `textarea`, `select`, `option`,
+//     `button`, `label`), so a kind of link not listed here opens no tab
+//     either, while Shift and Command clicks in forms work.
+//   For the path to hold every link the page makes, every shadow root is
+//   open (one asked for closed too) and `setHTMLUnsafe` takes no markup
+//   that declares one. A click script makes that passes such an element
+//   where these listeners can't cancel it (one that can't be cancelled,
+//   or won't reach the document: an element not in it, which WebKit
+//   follows too, or an event kept inside a shadow root) isn't dispatched,
+//   and `click()` and `dispatchEvent` answer as for a cancelled click, so
+//   a package's "save as file" fails quietly, as downloads always did
+//   here (no `allow-downloads`). A link to a part of this document still
+//   scrolls there and moves focus as a browser does (to the part if it
+//   takes focus, else away, with the selection at the part, where
+//   Chromium and Firefox start the next Tab), found as a browser finds
+//   it (an id, else an `a` by name, as written and then decoded; SVG's
+//   `xlink:href` too), from a bubbling listener on the window unless the
+//   page cancelled the click, without changing the frame's address:
+//   WebKit counts that as a load of the frame, which the page stops. So
+//   a page routes with its router (memory history), never by the
+//   address's fragment. A form with a target sends nothing
+//   (`form-action 'none'`) and `window.open` opens nothing (no
+//   `allow-popups`). A person can still open a link they see from the
+//   browser's own menu, as they can copy its address, or drag one out.
+//   In the code: a script click's way is walked as the browser takes it
+//   (a node's slot, else its parent node, else a shadow root's host when
+//   the event crosses), and `dispatchEvent` answers `false` for a
+//   cancelable click it doesn't dispatch, `true` for one that isn't.
 //
 // All of it is one closure, so nothing it keeps is reachable from the
 // page's code. A classic script's top-level `const` is a binding of the
@@ -1956,6 +2003,196 @@ apply(listen, window, ["paste", (event) => {
     apply(execCommand, document, ["insertText", false, text]);
   }
 }, false]);
+const attachShadow = Element.prototype.attachShadow;
+lock(Element.prototype, "attachShadow", {
+  writable: false,
+  value: function (init) {
+    return apply(attachShadow, this, [{ __proto__: null, ...init, mode: "open" }]);
+  },
+});
+const includes = String.prototype.includes;
+for (const owner of [Element.prototype, globalThis.ShadowRoot?.prototype]) {
+  const setUnsafe = owner?.setHTMLUnsafe;
+  if (typeof setUnsafe === "function") {
+    lock(owner, "setHTMLUnsafe", {
+      writable: false,
+      value: function (html, options) {
+        const text = toText(html);
+        if (apply(includes, apply(toLower, text, []), ["shadowroot"])) {
+          throw new Refusal("A page declares no shadow root in markup.", "NotSupportedError");
+        }
+        return apply(setUnsafe, this, [text, options]);
+      },
+    });
+  }
+}
+const getter = (owner, name) => Object.getOwnPropertyDescriptor(owner, name).get;
+const namespaceOf = getter(Element.prototype, "namespaceURI");
+const hasAttributeNS = Element.prototype.hasAttributeNS;
+const followable = (node) => {
+  try {
+    const name = apply(toLower, apply(localNameOf, node, []), []);
+    return (
+      name === "a" ||
+      name === "area" ||
+      name === "use" ||
+      apply(namespaceOf, node, []) === "http://www.w3.org/1998/Math/MathML" ||
+      apply(hasAttributeNS, node, [null, "href"]) ||
+      apply(hasAttributeNS, node, ["http://www.w3.org/1999/xlink", "href"])
+    );
+  } catch {
+    return false;
+  }
+};
+const controls = new Set(["input", "textarea", "select", "option", "button", "label"]);
+const isControl = (node) => {
+  try {
+    return apply(has, controls, [apply(toLower, apply(localNameOf, node, []), [])]);
+  } catch {
+    return false;
+  }
+};
+const pathOf = Event.prototype.composedPath;
+const linkOf = (event) => {
+  const path = apply(pathOf, event, []);
+  for (let at = 0; at < path.length; at += 1) {
+    if (followable(path[at])) {
+      return path[at];
+    }
+  }
+  return null;
+};
+const keyOf = (name) => getter(MouseEvent.prototype, name);
+const modifiers = [keyOf("ctrlKey"), keyOf("metaKey"), keyOf("shiftKey"), keyOf("altKey")];
+const opensTab = (event) => {
+  let held = false;
+  for (let at = 0; at < modifiers.length; at += 1) {
+    try {
+      held = held || apply(modifiers[at], event, []);
+    } catch {}
+  }
+  if (!held) {
+    return false;
+  }
+  const path = apply(pathOf, event, []);
+  for (let at = 0; at < path.length; at += 1) {
+    if (isControl(path[at])) {
+      return false;
+    }
+  }
+  return true;
+};
+apply(listen, window, ["click", (event) => {
+  if (linkOf(event) !== null || opensTab(event)) {
+    shield(event);
+  }
+}, true]);
+apply(listen, window, ["auxclick", shield, true]);
+const getAttribute = Element.prototype.getAttribute;
+const getAttributeNS = Element.prototype.getAttributeNS;
+const byId = Document.prototype.getElementById;
+const byName = Document.prototype.getElementsByName;
+const itemOf = NodeList.prototype.item;
+const lengthOf = getter(NodeList.prototype, "length");
+const scrollIntoView = Element.prototype.scrollIntoView;
+const scrollTo = window.scrollTo;
+const activeOf = getter(Document.prototype, "activeElement");
+const focusers = [HTMLElement.prototype.focus, SVGElement.prototype.focus];
+const blurrers = [HTMLElement.prototype.blur, SVGElement.prototype.blur];
+const selectionOf = window.getSelection;
+const collapse = Selection.prototype.collapse;
+const callAny = (methods, node, args) => {
+  for (let at = 0; at < methods.length; at += 1) {
+    try {
+      apply(methods[at], node, args);
+      return;
+    } catch {}
+  }
+};
+const slice = String.prototype.slice;
+const decode = decodeURIComponent;
+const partNamed = (name) => {
+  const found = apply(byId, document, [name]);
+  if (found !== null) {
+    return found;
+  }
+  const named = apply(byName, document, [name]);
+  for (let at = 0; at < apply(lengthOf, named, []); at += 1) {
+    const node = apply(itemOf, named, [at]);
+    if (apply(toLower, apply(localNameOf, node, []), []) === "a") {
+      return node;
+    }
+  }
+  return null;
+};
+apply(listen, window, ["click", (event) => {
+  const link = linkOf(event);
+  const href = link === null ? null : apply(getAttribute, link, ["href"]) ?? apply(getAttributeNS, link, ["http://www.w3.org/1999/xlink", "href"]);
+  if (href === null || !apply(startsWith, href, ["#"]) || apply(weakHas, cancelledByPage, [event])) {
+    return;
+  }
+  const fragment = apply(slice, href, [1]);
+  let decoded = fragment;
+  try {
+    decoded = decode(fragment);
+  } catch {}
+  const part = partNamed(fragment) ?? partNamed(decoded);
+  if (part !== null) {
+    apply(scrollIntoView, part, []);
+    callAny(focusers, part, [{ __proto__: null, preventScroll: true }]);
+    if (apply(activeOf, document, []) !== part) {
+      callAny(blurrers, apply(activeOf, document, []), []);
+      apply(collapse, apply(selectionOf, window, []), [part, 0]);
+    }
+  } else if (decoded === "" || apply(toLower, decoded, []) === "top") {
+    apply(scrollTo, window, [0, 0]);
+  }
+}, false]);
+const parents = [getter(Element.prototype, "assignedSlot"), getter(Text.prototype, "assignedSlot"), getter(Node.prototype, "parentNode"), getter(ShadowRoot.prototype, "host")];
+const parentOf = (node, composed) => {
+  for (let at = 0; at < (composed ? 4 : 3); at += 1) {
+    try {
+      const found = apply(parents[at], node, []);
+      if (found) {
+        return found;
+      }
+    } catch {}
+  }
+  return null;
+};
+const unguarded = (node, cancelable, composed) => {
+  let link = false;
+  let root = node;
+  for (let at = node; at !== null; at = parentOf(at, composed)) {
+    link = link || followable(at);
+    root = at;
+  }
+  return link && (!cancelable || root !== document);
+};
+const click = HTMLElement.prototype.click;
+lock(HTMLElement.prototype, "click", {
+  writable: false,
+  value: function () {
+    return unguarded(this, true, true) ? undefined : apply(click, this, []);
+  },
+});
+const dispatch = EventTarget.prototype.dispatchEvent;
+const typeOf = getter(Event.prototype, "type");
+const cancelableOf = getter(Event.prototype, "cancelable");
+const composedOf = getter(Event.prototype, "composed");
+lock(EventTarget.prototype, "dispatchEvent", {
+  writable: false,
+  value: function (event) {
+    const type = apply(typeOf, event, []);
+    if (type === "click" || type === "auxclick") {
+      const cancelable = apply(cancelableOf, event, []);
+      if (unguarded(this, cancelable, apply(composedOf, event, []))) {
+        return !cancelable;
+      }
+    }
+    return apply(dispatch, this, [event]);
+  },
+});
 // Whether workers may start (see above): two workers of this script's
 // own, one from \`data:\` (an origin of its own) and one from \`blob:\` (the
 // frame's), each say whether reading \`caches\` there is refused, touching
