@@ -396,6 +396,37 @@ describe("whose names the checks catch", () => {
     }).toStrictEqual({ dutch: [], verb: [], it: [] });
   });
 
+  it("catches a first or last name that is also one of the small words names are made with", () => {
+    const lines = [
+      ["Linh Le", "Ask Le about the file."],
+      ["Wei Du", "Du checks the invoices."],
+      ["Della Hart", "Della books the trucks."],
+      ["Di Rossi", "Di approves the quote."],
+      ["Van Nguyen", "Van sends the file."],
+      ["Tom Ten", "Ask Ten for the report."],
+      ["Ana Da", "Da plans the routes."],
+    ] as const;
+    expect(
+      lines.map(
+        ([name, text]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it("catches a one-word name only as the list writes it", () => {
+    expect(
+      ["We will ask bo later.", "Will asks Bo later."].map(
+        (text) =>
+          privateProblems({ names: ["Bo", "Will"], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([0, 2]);
+  });
+
   it("leaves a sentence opening with a word a name writes with a capital, and still catches the rest of that name", () => {
     const names = [
       "Sofie Van den Broeck",

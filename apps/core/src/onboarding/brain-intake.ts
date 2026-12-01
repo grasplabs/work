@@ -176,14 +176,13 @@ export const withoutNames = (
         .toSorted((one, other) => other.length - one.length)
     ),
   ];
-  const patterns = [wordsOf(true), wordsOf(false)]
-    .map((words, at) =>
-      words.length === 0 ? null : wordsPattern(words, at === 0)
-    )
-    .filter((pattern) => pattern !== null);
-  if (patterns.length === 0) {
+  if (marks.length === 0) {
     return (text) => text;
   }
+  const patterns = [
+    wordsPattern(wordsOf(true), true),
+    wordsPattern(wordsOf(false), false),
+  ];
   return (text) => {
     let said = text;
     for (const pattern of patterns) {

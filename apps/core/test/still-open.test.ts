@@ -239,6 +239,44 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ]);
   });
 
+  it("takes out a first or last name that is also one of the small words names are made with", () => {
+    const named = withoutNames([
+      "Linh Le",
+      "Wei Du",
+      "Della Hart",
+      "Di Rossi",
+      "Van Nguyen",
+      "Tom Ten",
+      "Ana Da",
+    ]);
+    expect(
+      [
+        "Ask Le about the file.",
+        "Du checks the invoices.",
+        "Della books the trucks.",
+        "Di approves the quote.",
+        // Could open a Dutch sentence too: better a word lost than a name kept.
+        "Van sends the file.",
+        "Ask Ten for the report.",
+        "Da plans the routes.",
+      ].map(named)
+    ).toStrictEqual([
+      "Ask someone about the file.",
+      "Someone checks the invoices.",
+      "Someone books the trucks.",
+      "Someone approves the quote.",
+      "Someone sends the file.",
+      "Ask someone for the report.",
+      "Someone plans the routes.",
+    ]);
+  });
+
+  it("takes out a one-word name only as the list writes it", () => {
+    expect(
+      withoutNames(["Bo", "Will"])("bo and will stay, Bo and Will go.")
+    ).toBe("bo and will stay, someone and someone go.");
+  });
+
   it("leaves a text alone for an erased entry's empty name", () => {
     expect(withoutNames(["", " "])("Tickets arrive in Zendesk.")).toBe(
       "Tickets arrive in Zendesk."
@@ -257,7 +295,7 @@ describe("a statement the Brain keeps, in the company's languages", () => {
       "Frag someone.",
       "Pregunta a someone.",
       "Demande à Dupont, pas à someone.",
-      "Someone en De someone plannen.",
+      "Someone en someone plannen.",
     ]);
   });
 });

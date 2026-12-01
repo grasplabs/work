@@ -85,13 +85,17 @@ export interface NameMark {
 }
 
 /**
- * What of someone's name gives them away: the whole name, any way of
- * case; each part as the staff list writes it, with its capital, so "Bo"
- * and not "bonus" or "bo". A part the list writes in lower case ("bin"),
- * or one of the small words names are made with (`particles`), is part of
- * a name only inside it, never alone. A first name alone is marked
- * (`midSentence`) for a check that reads steps, which start with a verb
- * that may be a name ("Mark the invoice as paid").
+ * What of someone's name gives them away. A name of two parts or more:
+ * whole, any way of case; its surname with the small words before it
+ * ("De Smet", "van den Broeck"), any way of case; and each other part as
+ * the staff list writes it, with its capital, so "Bo" and not "bonus" or
+ * "bo". A part the list writes in lower case ("bin"), or one of the small
+ * words names are made with (`particles`) in the middle of a name, is part
+ * of it only inside it, never alone; as a first or last name ("Linh Le",
+ * "Van Nguyen") it is a name like any other: better a word lost than a
+ * name kept. A name of one part counts only as written ("Bo", "Will"). A
+ * first name alone is marked (`midSentence`) for a check that reads
+ * steps, which start with a verb that may be a name ("Mark the invoice").
  */
 export const nameMarks = (name: string): NameMark[] => {
   const whole = name.trim();
@@ -100,20 +104,33 @@ export const nameMarks = (name: string): NameMark[] => {
     return [];
   }
   const parts = whole.split(/\s+/u);
+  if (parts.length === 1) {
+    return [{ word: whole, caseless: false, midSentence: false }];
+  }
+  const last = parts.length - 1;
+  const small = (part: string, at: number): boolean =>
+    part === part.toLowerCase() ||
+    (at > 0 && at < last && particles.has(part.toLowerCase()));
   return [
     { word: whole, caseless: true, midSentence: false },
     ...parts.flatMap((part, at) =>
-      part.length < namePartMin ||
-      part === part.toLowerCase() ||
-      particles.has(part.toLowerCase())
-        ? []
-        : [
+      at > 0 &&
+      at < last &&
+      small(part, at) &&
+      !small(parts[at - 1] ?? "", at - 1)
+        ? [
             {
-              word: part,
-              caseless: false,
-              midSentence: at === 0 && parts.length > 1,
+              word: parts.slice(at).join(" "),
+              caseless: true,
+              midSentence: false,
             },
           ]
+        : []
+    ),
+    ...parts.flatMap((part, at) =>
+      part.length < namePartMin || small(part, at)
+        ? []
+        : [{ word: part, caseless: false, midSentence: at === 0 }]
     ),
   ];
 };
@@ -121,12 +138,14 @@ export const nameMarks = (name: string): NameMark[] => {
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
-/** Any of `words` as a whole word, as `caseless` says, every one of them. */
+/** Any of `words` as a whole word, as `caseless` says, every one of them; with none, nothing. */
 export const wordsPattern = (
   words: readonly string[],
   caseless: boolean
 ): RegExp =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${words.map(escaped).join("|")})(?![\\p{L}\\p{N}])`,
-    caseless ? "giu" : "gu"
-  );
+  words.length === 0
+    ? /(?!)/gu
+    : new RegExp(
+        `(?<![\\p{L}\\p{N}])(?:${words.map(escaped).join("|")})(?![\\p{L}\\p{N}])`,
+        caseless ? "giu" : "gu"
+      );
