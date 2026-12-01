@@ -2,7 +2,7 @@ import { pageModuleTokenParameter } from "@grasp-os/shared/page-limits";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
-import type { PageBridge, PreviewLoad } from "./page-bridge.ts";
+import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
  * What runs a chat's preview of a draft in its frame: the
@@ -165,8 +165,13 @@ export const runPage = async (
       },
     });
     void page.refresh(async (load) => {
-      const answer = await receive(load);
-      shown(answer);
+      // A receiver that throws ends its update's wave too.
+      let answer: PreviewApplied = "failed";
+      try {
+        answer = await receive(load);
+      } finally {
+        shown(answer);
+      }
       if (answer === "applied") {
         rendersNothing(root);
       }

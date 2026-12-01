@@ -30,6 +30,10 @@ const room = 24;
 const pass = 400;
 /** The share of the frame past which a change is a new page, shown at once. */
 const mostOfFrame = 0.5;
+/** Past this many changed elements an update is a new page too, not worth measuring. */
+const mostChanges = 200;
+/** Up to how many nodes a parent lost are compared with what it gained. */
+const fewNodes = 8;
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
@@ -64,7 +68,9 @@ const end = (): void => {
 
 /** The outermost elements `records` changed. */
 const changedElements = (records: readonly MutationRecord[]): Element[] => {
-  // Each attribute's and text's value before its first change here.
+  // Each attribute's and text's value before its first change here, and
+  // what each parent lost, to tell a node added back as it was (a chart
+  // redraws its groups on every render): compared only for a few.
   const before = new Map<Node, Map<string | null, string | null>>();
   const removed = new Map<Node, Node[]>();
   for (const {
@@ -75,7 +81,9 @@ const changedElements = (records: readonly MutationRecord[]): Element[] => {
     removedNodes,
   } of records) {
     if (type === "childList") {
-      removed.set(target, [...(removed.get(target) ?? []), ...removedNodes]);
+      const gone = removed.get(target) ?? [];
+      removed.set(target, gone);
+      gone.push(...removedNodes);
     } else {
       const old = before.get(target) ?? new Map<string | null, string | null>();
       before.set(target, old);
@@ -96,16 +104,20 @@ const changedElements = (records: readonly MutationRecord[]): Element[] => {
     if (type === "childList") {
       const gone = removed.get(target) ?? [];
       for (const node of addedNodes) {
-        if (!gone.some((old) => old.isEqualNode(node))) {
+        if (
+          gone.length > fewNodes ||
+          !gone.some((old) => old.isEqualNode(node))
+        ) {
           add(node);
         }
       }
     } else if (
       type === "characterData"
         ? was !== target.textContent
-        : attributeName !== "value" &&
-          target instanceof Element &&
-          was !== target.getAttribute(attributeName ?? "")
+        : target instanceof Element &&
+          was !== target.getAttribute(attributeName ?? "") &&
+          // A field's `value` follows what the person types.
+          !(attributeName === "value" && target.matches("input, textarea"))
     ) {
       add(target);
     }
@@ -159,20 +171,40 @@ const visible = (element: Element): DOMRect | null => {
 
 /** Starts the wave over what `records` changed, unless that is most of the frame. */
 const sweep = (records: readonly MutationRecord[]): void => {
-  const shown = changedElements(records).flatMap((element) => {
-    const part = visible(element);
-    return part === null
-      ? []
-      : [{ element, box: element.getBoundingClientRect(), part }];
-  });
-  let area = 0;
-  for (const { part } of shown) {
-    area += part.width * part.height;
+  // Every read before any write, so the page is laid out once.
+  const changed = changedElements(records);
+  if (changed.length > mostChanges) {
+    return;
   }
+  let area = 0;
+  const waves = changed.flatMap((element) => {
+    const part = visible(element);
+    if (part === null) {
+      return [];
+    }
+    area += part.width * part.height;
+    const masked =
+      element instanceof HTMLTableRowElement ? [...element.cells] : [element];
+    return [
+      {
+        box: element.getBoundingClientRect(),
+        part,
+        // The light paints under the top layer: a change in a modal
+        // dialog or a popover is wiped in without it.
+        lit: element.closest(":modal, :popover-open") === null,
+        radius: getComputedStyle(element).borderRadius,
+        // WebKit masks no table row: its cells, each as its part of the row's wave.
+        masked: masked.map((each) => ({
+          each,
+          origin: each.getBoundingClientRect(),
+        })),
+      },
+    ];
+  });
   if (area > mostOfFrame * innerWidth * innerHeight) {
     return;
   }
-  for (const { element, box, part } of shown) {
+  for (const { box, part, lit, radius, masked } of waves) {
     // The edge at the element's middle row, from where the light is all
     // ahead of it to where it is all past it, on one image wide enough to
     // cover the element and its room the whole way.
@@ -188,13 +220,9 @@ const sweep = (records: readonly MutationRecord[]): void => {
       maskRepeat: "no-repeat",
       maskClip: "no-clip",
     };
-    // WebKit masks no table row: its cells, each as its part of the row's wave.
-    for (const masked of element instanceof HTMLTableRowElement
-      ? [...element.cells]
-      : [element]) {
-      const origin = masked.getBoundingClientRect();
+    for (const { each, origin } of masked) {
       running.push(
-        masked.animate(
+        each.animate(
           [
             { ...mask, maskPosition: at(from, origin) },
             { ...mask, maskPosition: at(to, origin) },
@@ -203,57 +231,67 @@ const sweep = (records: readonly MutationRecord[]): void => {
         )
       );
     }
-    const light = document.createElement("grasp-wave");
-    Object.assign(light.style, {
-      left: `${part.left + scrollX}px`,
-      top: `${part.top + scrollY}px`,
-      width: `${part.width}px`,
-      height: `${part.height}px`,
-      borderRadius: getComputedStyle(element).borderRadius,
-      backgroundSize: size,
-    });
-    document.documentElement.append(light);
-    const glow = light.animate(
-      [
-        { backgroundPosition: at(from, part) },
-        { backgroundPosition: at(to, part) },
-      ],
-      pass
-    );
-    glow.onfinish = () => {
-      light.remove();
-    };
-    running.push(glow);
+    if (lit) {
+      const light = document.createElement("grasp-wave");
+      Object.assign(light.style, {
+        left: `${part.left + scrollX}px`,
+        top: `${part.top + scrollY}px`,
+        width: `${part.width}px`,
+        height: `${part.height}px`,
+        borderRadius: radius,
+        backgroundSize: size,
+      });
+      document.documentElement.append(light);
+      const glow = light.animate(
+        [
+          { backgroundPosition: at(from, part) },
+          { backgroundPosition: at(to, part) },
+        ],
+        pass
+      );
+      glow.onfinish = () => {
+        light.remove();
+      };
+      running.push(glow);
+    }
   }
 };
 
-/** An update starts to render: what it changes is revealed, unless it restores a failed one. */
+/**
+ * An update starts to render: what it changes is revealed, unless it
+ * restores a failed one. The wave is only a look: it never fails an update.
+ */
 export const watch = (): void => {
-  end();
-  observer?.disconnect();
-  observer = null;
-  if (failed || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    failed = false;
-    return;
-  }
-  if (!document.adoptedStyleSheets.includes(sheet)) {
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  }
-  observer = new MutationObserver((records) => {
-    try {
-      sweep(records);
-    } catch {
-      // The wave is only a look: the update shows as it is.
+  try {
+    end();
+    observer?.disconnect();
+    observer = null;
+    if (failed || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      failed = false;
+      return;
     }
-  });
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    characterDataOldValue: true,
-    attributes: true,
-    attributeOldValue: true,
-  });
+    if (!document.adoptedStyleSheets.includes(sheet)) {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }
+    observer = new MutationObserver((records) => {
+      try {
+        sweep(records);
+      } catch {
+        // The update shows as it is.
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      characterDataOldValue: true,
+      attributes: true,
+      attributeOldValue: true,
+    });
+  } catch {
+    observer?.disconnect();
+    observer = null;
+  }
 };
 
 /** The update rendered as `answer` says: a wave of one that didn't is ended. */

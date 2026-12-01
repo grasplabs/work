@@ -37,22 +37,22 @@ const boxOf = (target: Element): string => {
 
 /** A page with a heading, a list and a table, each in view. */
 const page = () => {
-  const items = ["Call Anna", "Order two laptops"].map((text) =>
-    element("li", { height: "20px" }, text)
+  const first = element("li", { height: "20px" }, "Call Anna");
+  const second = element("li", { height: "20px" }, "Order two laptops");
+  const body = element(
+    "tbody",
+    {},
+    element("tr", {}, element("td", { width: "100px" }, "1000"))
   );
-  const rows = ["1000", "1001"].map((id) =>
-    element("tr", {}, element("td", { width: "100px" }, id))
-  );
-  const body = element("tbody", {}, ...rows);
   const main = element(
     "main",
     { width: "600px" },
     element("h1", { height: "32px" }, "Team desk"),
-    element("ul", {}, ...items),
+    element("ul", {}, first, second),
     element("table", {}, body)
   );
   document.body.replaceChildren(main);
-  return { main, items, body };
+  return { main, first, second, body };
 };
 
 describe("a preview's update wave", () => {
@@ -78,13 +78,12 @@ describe("a preview's update wave", () => {
   });
 
   it("crosses the one list item whose text changed", async () => {
-    const { items } = page();
-    const [first] = items;
+    const { first } = page();
     watch();
-    first?.firstChild?.replaceWith("Call Anna back about the invoice");
+    first.firstChild?.replaceWith("Call Anna back about the invoice");
     const lights = await lit();
     shown("applied");
-    expect(lights).toStrictEqual(first === undefined ? [] : [boxOf(first)]);
+    expect(lights).toStrictEqual([boxOf(first)]);
   });
 
   it("crosses a table row the update added", async () => {
@@ -121,15 +120,18 @@ describe("a preview's update wave", () => {
     field.removeAttribute("name");
     field.setAttribute("name", "note");
     field.setAttribute("value", "typed");
+    // A chart redraws its groups as they were.
+    const group = main.querySelector("h1");
+    group?.replaceWith(group.cloneNode(true));
     const lights = await lit();
     shown("applied");
     expect(lights).toStrictEqual([]);
   });
 
   it("crosses nothing for what was only removed", async () => {
-    const { items } = page();
+    const { second } = page();
     watch();
-    items[1]?.remove();
+    second.remove();
     const lights = await lit();
     shown("applied");
     expect(lights).toStrictEqual([]);
@@ -146,30 +148,30 @@ describe("a preview's update wave", () => {
     expect(lights).toStrictEqual([]);
   });
 
-  it("crosses nothing under what covers it, an open dialog's backdrop, but what changed in the dialog", async () => {
+  it("crosses nothing behind an open modal dialog, and wipes in what changed in it without a light under the top layer", async () => {
     const { main } = page();
-    const dialog = element(
-      "div",
-      { width: "200px", height: "80px", background: "white" },
-      "Details"
-    );
-    const backdrop = element(
-      "div",
-      { position: "fixed", inset: "0", display: "grid", placeItems: "center" },
-      dialog
-    );
-    document.body.append(backdrop);
+    const dialog = document.createElement("dialog");
+    dialog.append("Details");
+    document.body.append(dialog);
+    dialog.showModal();
     watch();
-    main.append(
-      element("section", { width: "300px", height: "100px" }, "Behind")
+    const behind = element(
+      "section",
+      { width: "300px", height: "100px" },
+      "Behind"
     );
-    const behind = await lit();
+    main.append(behind);
     dialog.textContent = "More details";
-    const inside = await lit();
+    const lights = await lit();
+    const wiped = {
+      behind: behind.getAnimations().length,
+      inside: dialog.getAnimations().length,
+    };
     shown("applied");
-    expect({ behind, inside }).toStrictEqual({
-      behind: [],
-      inside: [boxOf(dialog)],
+    dialog.close();
+    expect({ lights, wiped }).toStrictEqual({
+      lights: [],
+      wiped: { behind: 0, inside: 1 },
     });
   });
 
@@ -221,17 +223,55 @@ describe("a preview's update wave", () => {
     }).toStrictEqual({ failing: 1, afterFailure: [], restoring: [], next: 1 });
   });
 
-  it("takes no input: its light lets every pointer through", async () => {
+  it("takes no input: a pointer over the light and the masked element reaches the element", async () => {
+    const { main } = page();
+    watch();
+    const card = element(
+      "section",
+      { width: "300px", height: "100px" },
+      "This week"
+    );
+    main.append(card);
+    const lights = await lit();
+    const box = card.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2
+    );
+    const masked = card.getAnimations().length;
+    shown("applied");
+    expect({ lights: lights.length, masked, hit: hit === card }).toStrictEqual({
+      lights: 1,
+      masked: 1,
+      hit: true,
+    });
+  });
+
+  it("ends the wave of an update that threw: what the page does after it is not swept", async () => {
     const { main } = page();
     watch();
     main.append(
-      element("section", { width: "300px", height: "100px" }, "This week")
+      element("section", { width: "300px", height: "100px" }, "Partial")
     );
-    await lit();
-    const light = document.querySelector("grasp-wave");
+    const during = await lit();
+    // As the preview runtime ends an update whose receiver threw.
+    shown("failed");
+    const after = await lit();
+    main.append(
+      element("section", { width: "300px", height: "100px" }, "Later")
+    );
+    const later = await lit();
+    watch();
+    main.append(
+      element("section", { width: "300px", height: "100px" }, "Next")
+    );
+    const next = await lit();
     shown("applied");
-    expect(light === null ? null : getComputedStyle(light).pointerEvents).toBe(
-      "none"
-    );
+    expect({
+      during: during.length,
+      after,
+      later,
+      next: next.length,
+    }).toStrictEqual({ during: 1, after: [], later: [], next: 1 });
   });
 });
