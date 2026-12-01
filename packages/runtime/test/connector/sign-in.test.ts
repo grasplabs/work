@@ -587,4 +587,20 @@ describe("a record pinned to a tenant, as a suite's", () => {
       )
     ).toStrictEqual([]);
   });
+
+  it("AP15: has a scope's aliases only as other names of that one scope", () => {
+    const uri = "https://login.example.test/auth/userinfo.email";
+    expect(accepts({ scopeAliases: { email: [uri] } })).toBeTruthy();
+    expect(
+      [
+        // Of a scope it doesn't have.
+        { profile: [uri] },
+        // One of its own scopes, in any case: one would stand for another.
+        { email: ["Items.Read"] },
+        { email: ["items.read"] },
+        // One name for two scopes.
+        { email: [uri], openid: [uri.toUpperCase()] },
+      ].filter((scopeAliases) => accepts({ scopeAliases }))
+    ).toStrictEqual([]);
+  });
 });

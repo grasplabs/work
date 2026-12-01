@@ -84,6 +84,11 @@ const googleAuth = auth.oauth2({
     [googleScope("drive.readonly")]: "Read files and spreadsheets",
     [googleScope("drive.file")]: "Make drafts in your Drive",
   },
+  // Google's token answer names OpenID's email and profile by its own URIs.
+  scopeAliases: {
+    email: [googleScope("userinfo.email")],
+    profile: [googleScope("userinfo.profile")],
+  },
   rights: {
     signIn: [
       "openid",

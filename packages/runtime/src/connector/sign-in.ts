@@ -399,6 +399,12 @@ const oauth2SignInSchema = z
     rights: rightsSchema.optional(),
     /** A prefix a token answer may put on a scope, stripped as they're compared. */
     scopePrefix: endpointSchema.optional(),
+    /**
+     * Other names a token answer may give one of its scopes, as a vendor
+     * may name OpenID's `email` by a URI of its own. Connect reads them
+     * only where the scope may be left out of an answer: OpenID's.
+     */
+    scopeAliases: z.record(scopeSchema, scopeListSchema).optional(),
     /** Scopes a renewal must hold, or its connection is asked to reconnect. */
     renewalRequires: scopeListSchema.optional(),
     /** `account`: revoking one token revokes the account's whole grant. */
@@ -525,6 +531,21 @@ const oauth2SignInSchema = z
         )),
     // Stripped, it would make one scope another's name.
     "A scope prefix is a URL ending in /, which no scope starts with"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {} }) => {
+      const own = new Set(scopes.map((scope) => scope.toLowerCase()));
+      const aliases = Object.values(scopeAliases)
+        .flat()
+        .map((alias) => alias.toLowerCase());
+      return (
+        Object.keys(scopeAliases).every((scope) => scopes.includes(scope)) &&
+        aliases.every((alias) => !own.has(alias)) &&
+        new Set(aliases).size === aliases.length
+      );
+    },
+    // Else one name would stand for two scopes.
+    "A scope's aliases are other names of one of its scopes, each for that one only"
   );
 
 /**

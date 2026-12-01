@@ -155,6 +155,11 @@ export interface OAuthProviderConfig {
    */
   scopePrefix?: string;
   /**
+   * Other names its token answer may give a scope, as its sign-in
+   * declares them: read for the OpenID scopes (`signInScopesOf`).
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
+  /**
    * The access a token must be granted, exactly: tokens granted more than
    * `allowed`, or less than `required`, are refused
    * (`connection.scopes_refused`). For a connection that must hold no
@@ -668,6 +673,9 @@ export const appProvider = ({
     ...(signIn.scopePrefix === undefined
       ? {}
       : { scopePrefix: signIn.scopePrefix }),
+    ...(signIn.scopeAliases === undefined
+      ? {}
+      : { scopeAliases: signIn.scopeAliases }),
     ...(signIn.renewalRequires === undefined
       ? {}
       : { renewalRequires: signIn.renewalRequires }),
@@ -1053,18 +1061,31 @@ export const grantedAsAsked = (
   );
 };
 
+/** The OpenID scopes (OpenID Connect Core §5.4, §11). */
+const openIdScopes = ["openid", "profile", "email", "offline_access"];
+
 /**
- * The OpenID scopes, which a provider's answer may name or leave out:
- * Google's answer names email and profile by their full URIs.
+ * The OpenID scopes, which `provider`'s answer may leave out, by their
+ * names and the other names its sign-in declares for them
+ * (`scopeAliases`), as compared (`rightKey`).
  */
-const signInScopes: ReadonlySet<string> = new Set([
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "https://www.googleapis.com/auth/userinfo.email",
-  "https://www.googleapis.com/auth/userinfo.profile",
-]);
+const signInScopesOf = ({
+  scopeAliases = {},
+  scopePrefix,
+}: Pick<
+  OAuthProviderConfig,
+  "scopeAliases" | "scopePrefix"
+>): ReadonlySet<string> =>
+  new Set(
+    openIdScopes.flatMap((scope) =>
+      [
+        scope,
+        ...(Object.hasOwn(scopeAliases, scope)
+          ? (scopeAliases[scope] ?? [])
+          : []),
+      ].map((each) => rightKey(each, scopePrefix))
+    )
+  );
 
 /**
  * Whether a renewal's `tokens` hold what their connection was granted,
@@ -1091,9 +1112,10 @@ export const renewedAsGranted = (
   }
   const scopes = scopesOf(provider, scope);
   const held = [...scopesOf(provider, before)];
+  const signIn = signInScopesOf(provider);
   return (
     [...scopes].every((each) => granted.allowed.has(each)) &&
-    held.every((each) => signInScopes.has(each) || scopes.has(each))
+    held.every((each) => signIn.has(each) || scopes.has(each))
   );
 };
 
@@ -1117,8 +1139,9 @@ export const scopesLacking = (
   scope: string
 ): string[] => {
   const granted = scopesOf(provider, scope);
+  const signIn = signInScopesOf(provider);
   return provider.scopes.filter((each) => {
     const asked = rightKey(each);
-    return !(signInScopes.has(asked) || granted.has(asked));
+    return !(signIn.has(asked) || granted.has(asked));
   });
 };

@@ -466,6 +466,13 @@ export type OAuth2Declaration = {
   rights?: RightsDeclaration;
   /** A prefix the token answer may put on a scope (a URL ending in `/`). */
   scopePrefix?: string;
+  /**
+   * Other names the token answer may give one of `scopes`, such as a URI
+   * of the vendor's own for OpenID's `email`: none of them a scope, and
+   * each for one scope only. Connect reads them for OpenID's scopes,
+   * which an answer may also leave out.
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /** Scopes a renewed token must hold, or its connection is asked to reconnect. */
   renewalRequires?: readonly string[];
   /** `account`: revoking one token revokes the account's whole grant. */
@@ -521,6 +528,7 @@ export const auth = Object.freeze({
     scopes,
     params,
     renewalRequires,
+    scopeAliases,
     hosts,
     ...rest
   }: OAuth2Declaration & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
@@ -535,6 +543,16 @@ export const auth = Object.freeze({
       ...(renewalRequires === undefined
         ? {}
         : { renewalRequires: [...renewalRequires] }),
+      ...(scopeAliases === undefined
+        ? {}
+        : {
+            scopeAliases: Object.fromEntries(
+              Object.entries(scopeAliases).map(([scope, aliases]) => [
+                scope,
+                [...aliases],
+              ])
+            ),
+          }),
       ...rest,
     },
   }),
