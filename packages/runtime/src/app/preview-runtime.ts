@@ -22,12 +22,12 @@ import type { PageHooks, PageStart } from "./page-runtime.ts";
  * rendered nothing at all: a problem the agent hears of, as of an error.
  */
 import { commit, discard, refresh } from "./preview-refresh.ts";
+import { shown, watch } from "./preview-reveal.ts";
 import {
   ModuleNotLoadedError,
   notLoaded,
   previewReceiver,
 } from "./preview-updates.ts";
-import { shown, watch } from "./preview-wave.ts";
 
 /** The page runtime's module, by its flat name in the kit. */
 const pageRuntimeModule = "@grasp-os~runtime~page.js";
@@ -146,7 +146,7 @@ export const runPage = async (
             : error;
         }
       },
-      // What the update changes is revealed (preview-wave.ts).
+      // What the update changes fades in (preview-reveal.ts).
       commit: () => {
         watch();
         commit();
@@ -165,7 +165,7 @@ export const runPage = async (
       },
     });
     void page.refresh(async (load) => {
-      // A receiver that throws ends its update's wave too.
+      // A receiver that throws ends its update's fade too.
       let answer: PreviewApplied = "failed";
       try {
         answer = await receive(load);

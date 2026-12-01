@@ -3,7 +3,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 
 // The runtime's tests that need a page's own layout and DOM
 // (test/*.browser.test.ts), in a real Chromium: the preview frame's
-// update wave (src/app/preview-wave.ts).
+// update reveal (src/app/preview-reveal.ts).
 export default defineProject({
   test: {
     name: "@grasp-os/runtime:browser",
