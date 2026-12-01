@@ -327,7 +327,7 @@ describe("choosing what Grasp may do in a toolkit", () => {
         await Promise.reject(
           Object.assign(
             new Error(
-              "The provider didn't complete the connection. Start again."
+              "This didn't finish at the service, so nothing changed. Try again."
             ),
             {
               code: "connection.provider_refused",

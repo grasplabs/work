@@ -415,6 +415,22 @@ const offeredClassOf = (
 };
 
 /**
+ * What the chat's agent reads of a class that is off, besides the
+ * person's sentence (`connect.class_off`, the same in every language
+ * the web shows it in): where an admin turns each class on, and what no
+ * switch allows, so it can tell them.
+ */
+const classOffForAgent =
+  "For the admin: it is turned on under Agents, on the company's first agent's page, under Access, What he may do. For Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL, a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's. A turn nobody was there for never sends a message to other people through them.";
+
+/** `connect.class_off`, with what the agent reads of it (`classOffForAgent`). */
+export const classOff = (): Error => {
+  const error = connectErrors.create("connect.class_off");
+  error.message = `${error.message} ${classOffForAgent}`;
+  return error;
+};
+
+/**
  * Lets the chat's agent call a Composio app's tool for anyone the
  * connection is open to (its audience, checked where the connection is
  * reached: ungranted-reads.ts, `connectionGrants`), as the admin allowed
@@ -476,7 +492,7 @@ const requireAppClassOn = async (
   }
   const audience = await audienceNow(env, toolClass);
   if (!(await takesIn(env, audience, authority.onBehalfOf))) {
-    throw connectErrors.create("connect.class_off");
+    throw classOff();
   }
   return { toolClass };
 };
@@ -556,14 +572,14 @@ const requireToolClassOf = async (
     throw connectErrors.create("connect.class_unknown");
   }
   if (toolClass === "never") {
-    throw connectErrors.create("connect.class_off");
+    throw classOff();
   }
   const audience = await audienceNow(
     env,
     inMailbox(owner.provider, action, toolClass)
   );
   if (!(await takesIn(env, audience, authority.onBehalfOf))) {
-    throw connectErrors.create("connect.class_off");
+    throw classOff();
   }
   // An app only narrows its classes (Settings › Stephen, stephen-reach.ts).
   const narrowed = await appAudienceNow(env, owner.provider, toolClass);
@@ -571,7 +587,7 @@ const requireToolClassOf = async (
     narrowed !== undefined &&
     !(await takesIn(env, narrowed, authority.onBehalfOf))
   ) {
-    throw connectErrors.create("connect.class_off");
+    throw classOff();
   }
   return {};
 };

@@ -276,7 +276,7 @@ const crashed = /Crashed by the test/u;
  * check, the Brain's, or a text the Brain can't keep.
  */
 const refused =
-  /^(?:The Brain refused it|Refused|There's no text in this to keep|This text is too large for the Brain to keep)/u;
+  /^(?:The Brain refused it|Refused|There's no text in this to save|This text is too long for the Brain)/u;
 
 /** What core answers an argument that isn't of the kind its call takes. */
 const invalid = { code: "brain.request_invalid" };
@@ -388,10 +388,10 @@ describe("sources kept whole and versioned", { timeout: 60_000 }, () => {
         text: `${text} and more`,
         readers: await owner(reader),
       })
-    ).rejects.toThrow(/added before with other text or readers/u);
+    ).rejects.toMatchObject({ code: "brain.source_change_taken" });
     await expect(
       addSource(env, { source, change, text, readers: await owner(other) })
-    ).rejects.toThrow(/added before with other text or readers/u);
+    ).rejects.toMatchObject({ code: "brain.source_change_taken" });
     expect({
       reader: await recalledAs(reader, secret),
       other: await recalledAs(other, secret),
@@ -778,9 +778,9 @@ describe("sources kept whole and versioned", { timeout: 60_000 }, () => {
       });
 
     await expect(add(most)).resolves.toMatchObject({ version: 1 });
-    await expect(add(most + 1)).rejects.toThrow(
-      /too large for the Brain to keep/u
-    );
+    await expect(add(most + 1)).rejects.toMatchObject({
+      code: "brain.source_too_large",
+    });
   });
 
   it("refuses half a surrogate pair anywhere, so two strings never become one, and gives back astral text as given", async () => {

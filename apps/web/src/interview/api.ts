@@ -28,6 +28,8 @@ import { interviewKindSchema } from "@grasp-os/shared/onboarding";
 import { t } from "@lingui/core/macro";
 import { z } from "zod";
 
+import { codeText } from "../error-words.ts";
+
 // The interview's page talks to core over its link's endpoints only
 // (`/api/interview`, `/voice`, `/story`), with the link's secret in each
 // body and the session of the company's sign-in in its cookie, which core
@@ -118,60 +120,13 @@ const unreachable = (): Refused => ({
 });
 
 /**
- * Core's words for why, in the language on screen: core says them in
- * English (`interviewErrors`, and the live session's few without a code),
- * so the page says each it knows in its own words, by code or by the
- * English, and any other as core said it.
+ * Core's words for why, in the language on screen: a code's are the page's
+ * (error-words.ts); the live session's few without a code are said here by
+ * core's English, and any other as core said it.
  */
 const inLanguage = (code: string | null, message: string): string => {
   // Built on each call, so each line is in the language on screen now.
   const said = new Map<string, string>([
-    [
-      "interview.link_invalid",
-      t`This link doesn't work. Ask whoever sent it for a new one.`,
-    ],
-    [
-      "interview.not_yet",
-      t`Your interview isn't open yet. You'll get an email when it is.`,
-    ],
-    [
-      "interview.paused",
-      t`The interviews are paused for now. Try again a little later.`,
-    ],
-    ["interview.closed", t`The interviews are over. Thank you for your time.`],
-    [
-      "interview.sign_in",
-      t`Sign in with your work account to open your interview.`,
-    ],
-    [
-      "interview.deleted",
-      t`You deleted this interview. Start again to talk with Stephen.`,
-    ],
-    [
-      "interview.limited",
-      t`That was a lot at once. Wait a minute, then go on.`,
-    ],
-    ["interview.invalid", t`That isn't something an interview takes.`],
-    [
-      "interview.not_participating",
-      t`Read what this interview is for and agree to take part first.`,
-    ],
-    [
-      "interview.notice_changed",
-      t`What this interview is for has changed. Read it again before you go on.`,
-    ],
-    [
-      "interview.withdrawn",
-      t`You withdrew from this interview. Nothing more is taken from it.`,
-    ],
-    [
-      "interview.finished",
-      t`You talked with Stephen already. There is nothing to remind you of.`,
-    ],
-    [
-      "interview.no_address",
-      t`We have no email address to remind you at. This link stays open: come back when it suits you.`,
-    ],
     [
       "That is as long as the interview can run today. Come back tomorrow to go on.",
       t`That is as long as the interview can run today. Come back tomorrow to go on.`,
@@ -198,9 +153,7 @@ const inLanguage = (code: string | null, message: string): string => {
       t`Stephen could not be reached. Try again.`,
     ],
   ]);
-  return (
-    (code === null ? undefined : said.get(code)) ?? said.get(message) ?? message
-  );
+  return codeText(code, said.get(message) ?? message);
 };
 
 /** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
@@ -219,7 +172,7 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   }
   const parsed = errorPayloadSchema.safeParse(payload);
   const voice = voiceFailureSchema.safeParse(payload);
-  let said = t`That didn't work. Try again in a moment.`;
+  let said = t`Grasp couldn't do this just now. Try again in a moment.`;
   if (parsed.success) {
     said = inLanguage(parsed.data.code, parsed.data.message);
   } else if (voice.success) {
@@ -280,7 +233,7 @@ const posted = async <T>(
     refused: true,
     status: 502,
     code: null,
-    message: t`That didn't work. Try again in a moment.`,
+    message: t`Grasp couldn't do this just now. Try again in a moment.`,
   };
 };
 

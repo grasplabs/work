@@ -461,7 +461,9 @@ describe("the Connectors pages, back from a sign-in", () => {
     const refusedSays = document.body.textContent;
     const said = document
       .querySelector('[role="alert"]')
-      ?.textContent.includes("The provider didn't complete the connection.");
+      ?.textContent.includes(
+        "This didn't finish at the service, so nothing changed."
+      );
     unmounted();
     // Cancelled: the browser comes back to the page as it left it.
     const cancelled = await shown("/connectors/composio:hubspot", [stopped]);

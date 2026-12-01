@@ -458,7 +458,7 @@ const shown = async (
       calls.push(`deleteUpload ${uploadId}`);
       if (deleteAnswerLost) {
         throw Object.assign(
-          new Error("There's no such upload, or you may not change it."),
+          new Error("This upload no longer exists, or you can't see it."),
           { code: "brain.upload_not_found" }
         );
       }
@@ -1422,9 +1422,7 @@ describe(SourcesPage, () => {
     expect({
       whileHeld,
       refused: [
-        refusedText.includes(
-          "This file's text is too long for the Brain to keep."
-        ),
+        refusedText.includes("This file's text is too long to keep."),
         refusedText.includes("Core's own words"),
       ],
       sameOnRetry: uploadIds[0] === uploadIds[1],
@@ -1636,7 +1634,7 @@ describe(SourcesPage, () => {
       sent: [uploadIds.length, versionIds.length],
       calls: calls.filter((call) => call.startsWith("upload")),
       said: [refusedText, panel()].map((text) =>
-        text.includes("This file is over the upload limit of 10 MB.")
+        text.includes("This file is larger than 10 MB.")
       ),
     }).toStrictEqual({ sent: [0, 0], calls: [], said: [true, true] });
   });
@@ -1689,7 +1687,7 @@ describe(SourcesPage, () => {
 
     expect({
       refusalShown: document.body.textContent.includes(
-        "There's no such upload"
+        "This upload no longer exists"
       ),
       // The list and the opened source, read again: still open.
       afterPanel: afterPanel.filter(

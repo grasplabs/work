@@ -2979,6 +2979,14 @@ msgid "An admin declined or withdrew this trigger's access to these events, so i
 msgstr "Een beheerder heeft de toegang van deze trigger tot deze gebeurtenissen geweigerd of ingetrokken, dus hij reageert er niet op."
 
 #: src/error-words.ts
+msgid "An admin has blocked this action, so it wasn't done."
+msgstr "Een beheerder heeft deze actie geblokkeerd, dus die is niet uitgevoerd."
+
+#: src/error-words.ts
+msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
+msgstr "Een beheerder heeft beperkt wie deze dienst via Grasp kan gebruiken, en jij hoort daar niet bij, dus er is niets gelezen. Een beheerder kan je toevoegen op de pagina van de dienst onder Connectoren."
+
+#: src/error-words.ts
 msgid "An admin hasn't approved this version of the App to use its data yet."
 msgstr "Een beheerder heeft deze versie van de app nog niet goedgekeurd om zijn gegevens te gebruiken."
 
@@ -5072,10 +5080,6 @@ msgstr "Voltooid"
 msgid "Composio keeps the key in its cloud. Grasp uses it only for what you allow."
 msgstr "Composio bewaart de sleutel in zijn cloud. Grasp gebruikt hem alleen voor wat je toestaat."
 
-#: src/routes/_shell.connectors.index.tsx
-msgid "Composio's toolkits can't be listed right now. Try again shortly."
-msgstr "De toolkits van Composio kunnen nu niet worden getoond. Probeer het zo opnieuw."
-
 #: src/activity/type-labels.ts
 msgid "Configuration"
 msgstr "Configuratie"
@@ -5093,6 +5097,10 @@ msgstr "Bevestigen"
 #: src/error-words.ts
 msgid "Confirm the link to open it."
 msgstr "Bevestig de link om hem te openen."
+
+#: src/error-words.ts
+msgid "Confirm who will be able to read everything in these places before you save."
+msgstr "Bevestig wie alles op deze plekken kan lezen voordat je opslaat."
 
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
@@ -5284,18 +5292,6 @@ msgstr "Gekoppeld, via Composio"
 #: src/settings/ai-providers.tsx
 msgid "Connecting"
 msgstr "Koppelen"
-
-#: src/onboarding/connection-return.ts
-msgid "Connecting didn't work, so nothing was connected. Try again, or choose another way."
-msgstr "Koppelen is niet gelukt, dus er is niets gekoppeld. Probeer het opnieuw, of kies een andere manier."
-
-#: src/connection-errors.ts
-msgid "Connecting didn't work. Try again, or ask an admin."
-msgstr "Koppelen is niet gelukt. Probeer het opnieuw of vraag een beheerder."
-
-#: src/connections/integration-facts.ts
-msgid "Connecting it needs your organization's own sign-in app, which Grasp can't use yet."
-msgstr "Om het te koppelen heeft je organisatie een eigen inlog-app nodig, die Grasp nog niet kan gebruiken."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Connecting your Microsoft 365"
@@ -7805,6 +7801,10 @@ msgctxt "kind of app"
 msgid "Files and documents"
 msgstr "Bestanden en documenten"
 
+#: src/error-words.ts
+msgid "Files are being read for many people at the moment. Upload it again in a minute."
+msgstr "Er worden op dit moment bestanden voor veel mensen gelezen. Upload het over een minuut opnieuw."
+
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
 msgstr "Bestanden die hij schreef"
@@ -8430,6 +8430,10 @@ msgstr "Grasp"
 msgid "Grasp access"
 msgstr "Toegang van Grasp"
 
+#: src/error-words.ts
+msgid "Grasp already has a connector for this server. Connect it from Connectors."
+msgstr "Grasp heeft al een connector voor deze server. Koppel hem via Connectoren."
+
 #: src/chat/asked-questions.tsx
 msgid "Grasp asks"
 msgstr "Grasp vraagt"
@@ -8458,13 +8462,33 @@ msgstr "Grasp is nu niet bereikbaar. Probeer het zo opnieuw."
 msgid "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 msgstr "Grasp is nu niet bereikbaar. Je gesprek opent vanzelf zodra je weer online bent."
 
+#: src/error-words.ts
+msgid "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
+msgstr "Grasp kan deze dienst nu niet koppelen of wijzigen. Blijft dit gebeuren? Neem dan contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that."
+msgstr "Grasp kan niet veilig met deze server koppelen: de manier van inloggen voldoet niet aan de beveiligingsnorm die Grasp nodig heeft. Alleen de leverancier van de server kan dat veranderen."
+
+#: src/error-words.ts
+msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
+msgstr "Grasp kan het netwerk van je bedrijf nog niet bereiken, dus dit kan niet worden gekoppeld. Neem contact op met Grasp-support."
+
 #: src/settings/directory-reads.tsx
 msgid "Grasp can’t read the directory with the connection it has. Connect it again, signing in with an account that administers your directory."
 msgstr "Grasp kan de directory met de huidige koppeling niet uitlezen. Koppel hem opnieuw en log daarbij in met een account dat je directory beheert."
 
 #: src/error-words.ts
+msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
+msgstr "Grasp kan dit bestand niet lezen: het is misschien beschadigd of te ingewikkeld. Controleer of het opent, sla het opnieuw op en upload het dan."
+
+#: src/error-words.ts
 msgid "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file."
 msgstr "Grasp kan dit soort bestand niet lezen. Voeg een PDF-, Word- (.docx), Excel- (.xlsx), Markdown-, tekst-, CSV- of JSON-bestand toe."
+
+#: src/error-words.ts
+msgid "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md."
+msgstr "Grasp kan dit soort bestand niet lezen. Upload een PDF-, Word- (.docx), Excel- (.xlsx) of PowerPoint-bestand (.pptx), een webpagina of een tekstbestand zoals .txt, .csv of .md."
 
 #: src/error-words.ts
 msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
@@ -8478,6 +8502,10 @@ msgstr "Grasp kan nu niet zeggen hoe ver het is. Het gaat toch door."
 msgid "Grasp can't show what this asks, so you can only reject it."
 msgstr "Grasp kan niet tonen wat hier gevraagd wordt, dus je kunt het alleen afwijzen."
 
+#: src/error-words.ts
+msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
+msgstr "Grasp kan geen van de tools gebruiken die je hebt gekozen, dus er is niets gewijzigd. Sta minstens één andere tool toe."
+
 #: src/connections/request-app-dialog.tsx
 msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
@@ -8486,6 +8514,10 @@ msgstr "Grasp zoekt uit wat er nodig is om hem te koppelen. Je vindt hem onder A
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp kon deze codepakketten net niet controleren op schadelijke code. Probeer het over een minuut opnieuw."
+
+#: src/error-words.ts
+msgid "Grasp couldn't check this account just now, so nothing changed. Try again in a moment."
+msgstr "Grasp kon dit account nu niet controleren, dus er is niets gewijzigd. Probeer het zo opnieuw."
 
 #: src/error-words.ts
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
@@ -8499,9 +8531,17 @@ msgstr "Grasp kon deze pagina niet controleren. Probeer het opnieuw."
 msgid "Grasp couldn't check your access just now, so the answer stopped."
 msgstr "Grasp kon je toegang nu niet controleren, dus het antwoord is gestopt."
 
+#: src/interview/api.ts
+msgid "Grasp couldn't do this just now. Try again in a moment."
+msgstr "Grasp kon dit nu niet doen. Probeer het zo opnieuw."
+
 #: src/frame/setting-up.tsx
 msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp kon het deze keer niet helemaal opzetten."
+
+#: src/error-words.ts
+msgid "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support."
+msgstr "Grasp kon dit niet afronden omdat de eigen toegang van Grasp werd geweigerd, dus er is niets gewijzigd. Neem contact op met Grasp-support."
 
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
@@ -8514,6 +8554,26 @@ msgstr "Grasp kon deze chat een tijdje niet bereiken, dus het antwoord is gestop
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp kon zijn eigen toegang bij deze apps niet verwijderen. Tot iemand die daar verwijdert, werkt die misschien nog."
+
+#: src/guest-sign-in.tsx
+msgid "Grasp couldn't send the code. Try again."
+msgstr "Grasp kon de code niet versturen. Probeer het opnieuw."
+
+#: src/sign-in-errors.ts
+msgid "Grasp couldn't sign you in. Try again, or ask an admin."
+msgstr "Grasp kon je niet aanmelden. Probeer het opnieuw of vraag het een beheerder."
+
+#: src/guest-sign-in.tsx
+msgid "Grasp couldn't sign you in. Try again."
+msgstr "Grasp kon je niet aanmelden. Probeer het opnieuw."
+
+#: src/frame/person-menu.tsx
+msgid "Grasp couldn't sign you out"
+msgstr "Grasp kon je niet afmelden"
+
+#: src/guest-sign-in.tsx
+msgid "Grasp couldn't sign you out. Try again."
+msgstr "Grasp kon je niet afmelden. Probeer het opnieuw."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
@@ -8573,8 +8633,8 @@ msgid "Grasp is writing your export. It takes a minute or two; it shows here as 
 msgstr "Grasp schrijft je export. Dat duurt een minuut of twee; hij verschijnt hier zodra hij klaar is, en je kunt deze pagina intussen verlaten."
 
 #: src/sign-in-errors.ts
-msgid "Grasp isn’t open for everyone yet: your company’s admins are still setting it up, and you’ll get in as soon as they have finished. If you have an interview link, it is in your email."
-msgstr "Grasp is nog niet voor iedereen open: de beheerders van je bedrijf zijn het nog aan het instellen, en je kunt erin zodra ze klaar zijn. Als je een interviewlink hebt, staat die in je e-mail."
+msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
+msgstr "Grasp is nog niet voor iedereen open: de beheerders van je bedrijf zijn het nog aan het inrichten. Ben je uitgenodigd voor een interview? Dan staat de link in je e-mail."
 
 #: src/guest-sign-in.tsx
 msgid "Grasp isn't open yet. Try again later."
@@ -8615,6 +8675,10 @@ msgstr "Grasp mag lezen en schrijven in {app}, alleen voor wat je toestaat."
 #: src/connections/connected-dialog.tsx
 msgid "Grasp may use {app} only through the tools you allowed."
 msgstr "Grasp mag {app} alleen gebruiken via de tools die je hebt toegestaan."
+
+#: src/error-words.ts
+msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
+msgstr "Grasp verwijdert, deelt of stuurt nooit iets door, wijzigt nooit regels of instellingen en doet nooit betalingen, dus dit is niet uitgevoerd."
 
 #: src/connections/connector-tools.tsx
 msgid "Grasp never runs it"
@@ -8799,8 +8863,8 @@ msgid "Guest"
 msgstr "Gast"
 
 #: src/sign-in-errors.ts
-msgid "Guest accounts can't sign in. Use your organization's own account."
-msgstr "Gastaccounts kunnen niet inloggen. Gebruik een eigen account van je organisatie."
+msgid "Guest accounts can't sign in here. Sign in with your work account."
+msgstr "Gastaccounts kunnen hier niet inloggen. Log in met je werkaccount."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -9158,10 +9222,6 @@ msgstr "Ik kon dit bestand niet lezen. Een CSV- of Excelbestand werkt."
 #: src/onboarding/company-step.tsx
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "Ik kon uit {signIn} niet lezen wie waar werkt. Koppel het opnieuw met een beheerdersaccount."
-
-#: src/onboarding/connection-return.ts
-msgid "I couldn't check your directory just now. Try again in a moment."
-msgstr "Ik kon je adreslijst nu niet controleren. Probeer het zo opnieuw."
 
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
@@ -9657,12 +9717,12 @@ msgid "It isn't offered any more, so no one can connect it again."
 msgstr "Het wordt niet meer aangeboden, dus niemand kan het opnieuw koppelen."
 
 #: src/connections/integration-facts.ts
-msgid "It isn't offered to your organization yet: offer it before connecting it."
-msgstr "Het wordt je organisatie nog niet aangeboden: bied het aan voordat je het koppelt."
+msgid "It isn't offered to your company yet: offer it before connecting it."
+msgstr "Het wordt nog niet aangeboden aan je bedrijf: bied het aan voordat je het koppelt."
 
 #: src/connections/integration-facts.ts
-msgid "It isn't offered to your organization."
-msgstr "Het wordt niet aangeboden aan je organisatie."
+msgid "It isn't offered to your company."
+msgstr "Het wordt niet aangeboden aan je bedrijf."
 
 #: src/agents/agent-overview.tsx
 msgid "It isn't set up to answer the person its schedule works for."
@@ -12171,6 +12231,10 @@ msgstr "Niemand ziet hier wat iemand heeft gezegd."
 msgid "Nobody in particular"
 msgstr "Niemand in het bijzonder"
 
+#: src/error-words.ts
+msgid "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in."
+msgstr "Niemand in deze rol kan al inloggen bij Grasp, dus er is nog niemand om het te vragen. Voeg iemand met deze rol toe aan de personeelslijst, of zorg dat diegene kan inloggen."
+
 #: src/settings/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
 msgstr "Niemand in dit team wachtte nog."
@@ -13192,6 +13256,10 @@ msgstr "Alleen wie het record heeft toegevoegd"
 #: src/apps/access-view.tsx
 msgid "Only the person who added the record"
 msgstr "Alleen wie het record heeft toegevoegd"
+
+#: src/error-words.ts
+msgid "Only the person who uploaded this file can do that. An admin can delete it if it's shared."
+msgstr "Alleen degene die dit bestand heeft geüpload kan dat doen. Een beheerder kan het verwijderen als het gedeeld is."
 
 #: src/error-words.ts
 msgid "Only the published version of a workflow can be started."
@@ -14603,7 +14671,7 @@ msgstr "Gelezen wat er bij een verbinding is veranderd"
 msgid "Read what could be improved"
 msgstr "Gelezen wat er beter kan"
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "Read what this interview is for and agree to take part first."
 msgstr "Lees eerst waar dit interview voor is en ga akkoord om mee te doen."
 
@@ -16743,6 +16811,10 @@ msgstr "Opnieuw aanmelden bij {label}"
 msgid "Sign in to answer"
 msgstr "Log in om te antwoorden"
 
+#: src/error-words.ts
+msgid "Sign in to continue."
+msgstr "Log in om verder te gaan."
+
 #: src/routes/sign-in.tsx
 msgid "Sign in to Grasp"
 msgstr "Inloggen bij Grasp"
@@ -16760,10 +16832,10 @@ msgid "Sign in with a code"
 msgstr "Inloggen met een code"
 
 #: src/sign-in-errors.ts
-msgid "Sign in with your organization's account."
-msgstr "Log in met het account van je organisatie."
+msgid "Sign in with your company's account."
+msgstr "Log in met het account van je bedrijf."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "Sign in with your work account to open your interview."
 msgstr "Log in met je werkaccount om je interview te openen."
 
@@ -16793,17 +16865,13 @@ msgstr "Dit apparaat uitloggen?"
 msgid "Sign-in"
 msgstr "Inloggen"
 
-#: src/sign-in-errors.ts
-msgid "Sign-in didn't work. Try again, or ask an admin."
-msgstr "Inloggen is niet gelukt. Probeer het opnieuw of vraag een beheerder."
-
 #: src/settings/sign-in-settings.tsx
 msgid "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
 msgstr "Inloggen is nog niet ingesteld voor deze werkruimte, dus niemand kan inloggen. Grasp stelt het in."
 
 #: src/sign-in-errors.ts
-msgid "Sign-in timed out or was started elsewhere. Try again."
-msgstr "Het inloggen is verlopen of elders gestart. Probeer het opnieuw."
+msgid "Sign-in took too long or was started in another browser. Sign in again."
+msgstr "Inloggen duurde te lang of is in een andere browser gestart. Log opnieuw in."
 
 #: src/inbox/report-view.tsx
 msgid "Signals"
@@ -16846,14 +16914,6 @@ msgstr "Heeft een apparaat afgemeld"
 msgctxt "kind of app"
 msgid "Signing"
 msgstr "Digitaal ondertekenen"
-
-#: src/frame/person-menu.tsx
-msgid "Signing out didn't work"
-msgstr "Uitloggen is niet gelukt"
-
-#: src/guest-sign-in.tsx
-msgid "Signing out didn't work. Try again."
-msgstr "Uitloggen is niet gelukt. Probeer het opnieuw."
 
 #: src/settings/staff-access.tsx
 msgid "Signs everyone from Grasp out of this workspace"
@@ -16955,6 +17015,15 @@ msgstr "Zacht"
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
 msgstr "Nou, dat is het eigenlijk in een notendop. Er zijn echt geen foute antwoorden—we hebben gewoon even een kort gesprek over hoe jouw werkdag eruitziet, om samen te ontdekken waar dingen slimmer of makkelijker kunnen. Druk maar op mij zodra je er klaar voor bent."
 
+#: src/error-words.ts
+#: src/routes/_shell.connectors.index.tsx
+msgid "Some connectors can't be loaded right now. Try again in a few minutes."
+msgstr "Sommige connectoren kunnen nu niet worden geladen. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
+msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegevens daarna vanzelf."
+
 #: src/agents/setup/words.ts
 #: src/connections/chat-reads.tsx
 msgid "Some teams"
@@ -16985,6 +17054,10 @@ msgid "Someone else"
 msgstr "Iemand anders"
 
 #: src/error-words.ts
+msgid "Someone else changed the chosen places. Look at them again."
+msgstr "Iemand anders heeft de gekozen plekken gewijzigd. Bekijk ze opnieuw."
+
+#: src/error-words.ts
 msgid "Someone else changed these settings since you opened them. Reload the page, then try again."
 msgstr "Iemand anders heeft deze instellingen gewijzigd sinds je ze opende. Laad de pagina opnieuw en probeer het dan nog eens."
 
@@ -16995,6 +17068,14 @@ msgstr "Iemand anders heeft dit tegelijk gewijzigd. Bekijk de wijzigingen en pro
 #: src/error-words.ts
 msgid "Someone else changed this at the same time. Reload the page, then try again."
 msgstr "Iemand anders heeft dit tegelijk gewijzigd. Laad de pagina opnieuw en probeer het dan nog eens."
+
+#: src/error-words.ts
+msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
+msgstr "Iemand anders heeft tegelijk de tools van deze koppeling gewijzigd. Laad de pagina opnieuw en breng je wijziging dan nog eens aan."
+
+#: src/error-words.ts
+msgid "Someone else changed who can use this connection. Reload the page, then make your change."
+msgstr "Iemand anders heeft gewijzigd wie deze koppeling kan gebruiken. Laad de pagina opnieuw en breng dan je wijziging aan."
 
 #: src/inbox/items.ts
 msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that."
@@ -17015,6 +17096,10 @@ msgstr "Iemand anders heeft zich aangemeld"
 #: src/pages/frame-failure.tsx
 msgid "Someone else signed in on this browser, so this page was stopped. Try again to open it as the person signed in now."
 msgstr "Iemand anders heeft zich in deze browser aangemeld, dus deze pagina is gestopt. Probeer het opnieuw om hem te openen als de persoon die nu is aangemeld."
+
+#: src/error-words.ts
+msgid "Someone else signed in on this browser. Reload the page to continue as them."
+msgstr "Iemand anders is in deze browser ingelogd. Laad de pagina opnieuw om als die persoon verder te gaan."
 
 #: src/apps/app-data.tsx
 msgid "someone in the organization"
@@ -17967,21 +18052,9 @@ msgstr "Dank je. Ik lees daar alleen wat je met me hebt gedeeld."
 msgid "That account can't open this interview. Sign in with the work account your link was sent to."
 msgstr "Met dat account opent dit interview niet. Log in met het werkaccount waar je link naartoe is gestuurd."
 
-#: src/onboarding/connection-return.ts
-msgid "That account can't read your company's directory. Try again with an admin account, or use a staff list."
-msgstr "Dat account kan de adreslijst van je bedrijf niet lezen. Probeer het opnieuw met een beheerdersaccount, of gebruik een personeelslijst."
-
-#: src/onboarding/connection-return.ts
-msgid "That account isn't in your organization. Try again with your work account."
-msgstr "Dat account hoort niet bij je organisatie. Probeer het opnieuw met je werkaccount."
-
-#: src/sign-in-errors.ts
-msgid "That account isn't part of your organization."
-msgstr "Dat account hoort niet bij je organisatie."
-
-#: src/sign-in-errors.ts
-msgid "That account's email address isn't one of your organization's."
-msgstr "Het e-mailadres van dat account is niet van je organisatie."
+#: src/error-words.ts
+msgid "That account is already connected here. Disconnect it first to connect it again."
+msgstr "Dat account is hier al gekoppeld. Ontkoppel het eerst om het opnieuw te koppelen."
 
 #: src/sign-in-errors.ts
 msgid "That account's email address isn't verified."
@@ -17999,21 +18072,9 @@ msgstr "Die code werkte niet. Controleer hem of vraag een nieuwe aan."
 msgid "That didn’t go through. Try again."
 msgstr "Dat is niet gelukt. Probeer het opnieuw."
 
-#: src/interview/api.ts
-msgid "That didn't work. Try again in a moment."
-msgstr "Dat is niet gelukt. Probeer het zo opnieuw."
-
-#: src/guest-sign-in.tsx
-msgid "That didn't work. Try again."
-msgstr "Dat is niet gelukt. Probeer het opnieuw."
-
 #: src/onboarding/step-voice.tsx
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "Dat is niet gelukt. Bovenaan zie je wat er misging."
-
-#: src/sign-in-errors.ts
-msgid "That email address already signs in with another account."
-msgstr "Met dat e-mailadres wordt al ingelogd met een ander account."
 
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
@@ -18035,7 +18096,7 @@ msgstr "Dat is geen bestandsaanroep."
 msgid "That isn't a value this parameter takes."
 msgstr "Deze parameter accepteert die waarde niet."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "That isn't something an interview takes."
 msgstr "Dat kan een interview niet aannemen."
 
@@ -18043,9 +18104,9 @@ msgstr "Dat kan een interview niet aannemen."
 msgid "That key didn't work."
 msgstr "Die sleutel werkte niet."
 
-#: src/onboarding/connection-return.ts
-msgid "That sign-in can't be reached right now. Try again in a moment, or choose another way."
-msgstr "Dat inloggen is nu niet bereikbaar. Probeer het zo opnieuw, of kies een andere manier."
+#: src/error-words.ts
+msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
+msgstr "Die server accepteert alleen clients die er geregistreerd zijn. Vul de client-ID in die de leverancier voor Grasp heeft uitgegeven."
 
 #: src/sign-in-errors.ts
 msgid "That staff account hasn't been given access here."
@@ -18054,10 +18115,6 @@ msgstr "Dat medewerkersaccount heeft hier geen toegang gekregen."
 #: src/onboarding/document-visitors.tsx
 msgid "That training deck helps too"
 msgstr "Die trainingsslides helpen ook"
-
-#: src/interview/api.ts
-msgid "That was a lot at once. Wait a minute, then go on."
-msgstr "Dat was veel tegelijk. Wacht even een minuut en ga dan verder."
 
 #: src/sign-in-errors.ts
 msgid "That way of signing in isn't set up here."
@@ -18086,6 +18143,10 @@ msgstr "De {many} zijn niet geladen"
 #: src/inbox/item-detail.tsx
 msgid "The {role}"
 msgstr "{role}"
+
+#: src/error-words.ts
+msgid "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
+msgstr "De gegeven toegang kwam niet overeen met wat Grasp vroeg, dus er is niets gekoppeld. Vraag de beheerder van deze dienst binnen je bedrijf om het goed te keuren en koppel daarna opnieuw."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."
@@ -18282,6 +18343,10 @@ msgstr "De apps die deze chat bouwt, zijn niet geladen."
 msgid "The asker's"
 msgstr "Dat van wie het vraagt"
 
+#: src/error-words.ts
+msgid "The attached files changed since you saw them, so nothing was done. Look at it again."
+msgstr "De bijgevoegde bestanden zijn gewijzigd sinds je ze zag, dus er is niets gedaan. Bekijk het opnieuw."
+
 #: src/settings/erasures.tsx
 msgid "The audit trail"
 msgstr "De audittrail"
@@ -18301,6 +18366,18 @@ msgstr "Het bestuur"
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "Het Brain heeft nog niets uit deze versie geleerd."
+
+#: src/error-words.ts
+msgid "The Brain is being restored and can't take anything new right now. Try again in a few minutes."
+msgstr "Het Brain wordt hersteld en kan nu niets nieuws aannemen. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "The Brain is being restored from an export. Try again once that's finished."
+msgstr "Het Brain wordt hersteld uit een export. Probeer het opnieuw als dat klaar is."
+
+#: src/error-words.ts
+msgid "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished."
+msgstr "Het Brain is nog aan het wissen wat het van deze koppeling bewaarde. Kies wie hem kan gebruiken als dat klaar is."
 
 #: src/brain/own-export.tsx
 msgid "The Brain keeps nothing that only you may read yet, so your export holds nothing."
@@ -18412,6 +18489,10 @@ msgstr "De teams van het bedrijf"
 msgctxt "a source of the Brain"
 msgid "The company's vision"
 msgstr "De visie van het bedrijf"
+
+#: src/connection-errors.ts
+msgid "The connection didn't finish because of a problem on Grasp's side. Try connecting again."
+msgstr "Het koppelen is niet afgerond door een probleem aan de kant van Grasp. Probeer opnieuw te koppelen."
 
 #: src/inbox/items.ts
 msgid "The connection stopped working. Workflows that use it wait until someone signs in again."
@@ -18529,11 +18610,6 @@ msgstr "De gebeurtenissen die zijn contract toelaat"
 msgid "The example data doesn't fit the change"
 msgstr "De voorbeeldgegevens passen niet bij de wijziging"
 
-#: src/brain/note-actions.tsx
-#: src/export/export-menu.tsx
-msgid "The export didn't work. Try again."
-msgstr "Het exporteren is niet gelukt. Probeer het opnieuw."
-
 #: src/onboarding/setup-steps.tsx
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "Het snelst is om ons eigen systeem te gebruiken, dan kun je direct door. Werken jullie liever met een eigen aanbieder, dan kun je hier jullie eigen API-sleutel invullen."
@@ -18541,6 +18617,10 @@ msgstr "Het snelst is om ons eigen systeem te gebruiken, dan kun je direct door.
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "De tekst van het bestand kon nu niet worden gelezen. Voeg het zo opnieuw toe."
+
+#: src/error-words.ts
+msgid "The file's text couldn't be read. Check that it opens, then upload it again."
+msgstr "De tekst van het bestand kon niet worden gelezen. Controleer of het opent en upload het dan opnieuw."
 
 #: src/connections/add-connector.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -18580,7 +18660,7 @@ msgstr "Het interview is nog niet ingericht."
 msgid "The interviews are over."
 msgstr "De gesprekken zijn voorbij."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "The interviews are over. Thank you for your time."
 msgstr "De interviews zijn voorbij. Bedankt voor je tijd."
 
@@ -18588,7 +18668,7 @@ msgstr "De interviews zijn voorbij. Bedankt voor je tijd."
 msgid "The interviews are over. We’ll tell you when Grasp opens."
 msgstr "De interviews zijn voorbij. We laten je weten wanneer Grasp opengaat."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "De interviews staan even stil. Probeer het later nog eens."
 
@@ -18722,6 +18802,10 @@ msgstr "De persoon in {field}"
 msgid "The person its schedule works for is no longer in the company."
 msgstr "De persoon voor wie zijn schema werkt, werkt hier niet meer."
 
+#: src/error-words.ts
+msgid "The person this runs for no longer has access to Grasp."
+msgstr "De persoon voor wie dit draait heeft geen toegang meer tot Grasp."
+
 #: src/apps/access-view.tsx
 msgid "the person who added it"
 msgstr "wie het heeft toegevoegd"
@@ -18753,6 +18837,10 @@ msgstr "De provider heeft de toegang geweigerd, dus je triggers daar starten nie
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "Het verzoek staat niets toe tot een beheerder het verleent. Die ziet wat de app vraagt en beslist."
+
+#: src/error-words.ts
+msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."
+msgstr "Het herstel is niet gestart omdat Grasp het Brain niet kon voorbereiden. Probeer het over een paar minuten opnieuw."
 
 #: src/error-words.ts
 msgid "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment."
@@ -18802,13 +18890,37 @@ msgstr "Het geheim is ingetrokken: niets van deze bron start een workflow tot je
 msgid "The sender must sign with the new secret, which you see only once."
 msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één keer ziet."
 
-#: src/onboarding/connection-return.ts
-msgid "The sign-in didn't finish, so nothing was connected. Try again, or choose another way."
-msgstr "Het inloggen is niet afgerond, dus er is niets gekoppeld. Probeer het opnieuw, of kies een andere manier."
+#: src/error-words.ts
+msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
+msgstr "De dienst kon dit niet aannemen, dus er is niets gedaan. Probeer het later opnieuw en neem contact op met Grasp-support als dit blijft gebeuren."
 
-#: src/onboarding/connection-return.ts
-msgid "The sign-in took too long, so nothing was connected. Try again."
-msgstr "Het inloggen duurde te lang, dus er is niets gekoppeld. Probeer het opnieuw."
+#: src/error-words.ts
+msgid "The service didn't accept these details. Check them and try again."
+msgstr "De dienst heeft deze gegevens niet geaccepteerd. Controleer ze en probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "The service didn't renew Grasp's access. Try again in a few minutes."
+msgstr "De dienst heeft de toegang van Grasp niet verlengd. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "The service didn't respond, so it couldn't be read just now. Try again in a few minutes."
+msgstr "De dienst reageerde niet, dus die kon nu niet worden gelezen. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
+msgstr "De dienst beperkt hoe vaak Grasp hem kan lezen, dus die kon nu niet worden gelezen. Probeer het over een paar minuten opnieuw."
+
+#: src/error-words.ts
+msgid "The service is still finishing the connection. Try connecting again in a minute."
+msgstr "De dienst is de koppeling nog aan het afronden. Probeer over een minuut opnieuw te koppelen."
+
+#: src/error-words.ts
+msgid "The service isn't responding, so nothing was connected. Try again in a minute."
+msgstr "De dienst reageert niet, dus er is niets gekoppeld. Probeer het over een minuut opnieuw."
+
+#: src/error-words.ts
+msgid "The service said: {said}"
+msgstr "De dienst zei: {said}"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
@@ -18973,6 +19085,10 @@ msgstr "Er staat niemand in deze lijst."
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Er is hier geen ruimte meer voor bestanden. Verwijder bestanden die je niet meer nodig hebt."
 
+#: src/error-words.ts
+msgid "There's no text in this to save."
+msgstr "Hier staat geen tekst in om op te slaan."
+
 #. placeholder {0}: formatList(wrong.slice(0, 5))
 #: src/onboarding/people-add.tsx
 msgid "These aren’t email addresses: {0}."
@@ -19088,6 +19204,50 @@ msgid "Thinks much longer. For hard problems."
 msgstr "Denkt veel langer na. Voor moeilijke problemen."
 
 #: src/error-words.ts
+msgid "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
+msgstr "Dit account kan de directory van je bedrijf niet lezen, dus er is niets gewijzigd. Koppel het opnieuw met een beheerdersaccount."
+
+#: src/error-words.ts
+msgid "This account isn't from your company. Connect your work account."
+msgstr "Dit account is niet van je bedrijf. Koppel je werkaccount."
+
+#: src/sign-in-errors.ts
+msgid "This account isn't part of your company. Sign in with your work account."
+msgstr "Dit account hoort niet bij je bedrijf. Log in met je werkaccount."
+
+#: src/sign-in-errors.ts
+msgid "This account's email address isn't one of your company's. Sign in with your work account."
+msgstr "Het e-mailadres van dit account is niet van je bedrijf. Log in met je werkaccount."
+
+#: src/error-words.ts
+msgid "This action changed since Grasp checked it, so it wasn't done. Try again."
+msgstr "Deze actie is gewijzigd sinds Grasp hem controleerde, dus die is niet uitgevoerd. Probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "This action changed since you saw it, so nothing was done. Look at it again."
+msgstr "Deze actie is gewijzigd sinds je hem zag, dus er is niets gedaan. Bekijk hem opnieuw."
+
+#: src/error-words.ts
+msgid "This action didn't work."
+msgstr "Deze actie is niet gelukt."
+
+#: src/error-words.ts
+msgid "This action expired at the end of the day, so nothing was done. Ask for it again."
+msgstr "Deze actie is aan het eind van de dag verlopen, dus er is niets gedaan. Vraag er opnieuw om."
+
+#: src/error-words.ts
+msgid "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors."
+msgstr "Deze actie is niet toegestaan in Grasp, dus die is niet uitgevoerd. Een beheerder kan kiezen welke acties zijn toegestaan op de pagina van de dienst onder Connectoren."
+
+#: src/error-words.ts
+msgid "This action was declined or dropped, so it won't run."
+msgstr "Deze actie is afgewezen of vervallen, dus die wordt niet uitgevoerd."
+
+#: src/error-words.ts
+msgid "This address can't be added. Use a public web address that starts with https://, not an IP address."
+msgstr "Dit adres kan niet worden toegevoegd. Gebruik een openbaar webadres dat begint met https://, geen IP-adres."
+
+#: src/error-words.ts
 msgid "This agent isn't shared with your company."
 msgstr "Deze agent is niet gedeeld met je bedrijf."
 
@@ -19110,6 +19270,10 @@ msgstr "Dit AI-model kan geen antwoorden schrijven die zo lang zijn als deze app
 #: src/error-words.ts
 msgid "This AI model isn't allowed for your company. Choose another one."
 msgstr "Dit AI-model is niet toegestaan voor je bedrijf. Kies een ander model."
+
+#: src/error-words.ts
+msgid "This answer can't be saved. Check that it isn't empty or too long."
+msgstr "Dit antwoord kan niet worden opgeslagen. Controleer of het niet leeg of te lang is."
 
 #: src/error-words.ts
 msgid "This answer stopped because it used something you no longer have access to."
@@ -19295,6 +19459,10 @@ msgid "This change to the App's data needs existing records to be updated first.
 msgstr "Voor deze wijziging in de gegevens van de app moeten eerst bestaande records bijgewerkt worden. Vraag Grasp in de chat om dat te regelen en publiceer dan."
 
 #: src/error-words.ts
+msgid "This change was already made with different content, so nothing changed."
+msgstr "Deze wijziging is al gedaan met andere inhoud, dus er is niets gewijzigd."
+
+#: src/error-words.ts
 msgid "This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs."
 msgstr "Deze wijziging zou een app die deze workflow gebruikt laten breken. Vraag Grasp in de chat om te behouden wat de app nodig heeft."
 
@@ -19330,13 +19498,54 @@ msgstr "Dit codepakket bestaat niet. Vraag Grasp in de chat om een ander te gebr
 msgid "This code package is too large for Grasp."
 msgstr "Dit codepakket is te groot voor Grasp."
 
+#: src/error-words.ts
+msgid "This connection attempt can't be finished. Try connecting again."
+msgstr "Deze koppelpoging kan niet worden afgerond. Probeer opnieuw te koppelen."
+
+#: src/error-words.ts
+msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
+msgstr "Deze koppeling is een tijdje gepauzeerd, dus er is niets verstuurd. Probeer het later opnieuw, of koppel hem opnieuw als dit blijft gebeuren."
+
+#: src/error-words.ts
+msgid "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do."
+msgstr "Deze koppeling mag dit niet doen, dus er is niets gewijzigd. Een beheerder bepaalt wat hij mag doen."
+
 #: src/onboarding/place-picker.tsx
 msgid "This connection needs to be connected again."
 msgstr "Deze koppeling moet opnieuw worden gemaakt."
 
+#: src/error-words.ts
+msgid "This connection no longer exists, or can no longer be read this way."
+msgstr "Deze koppeling bestaat niet meer, of kan niet meer op deze manier worden gelezen."
+
+#: src/error-words.ts
+msgid "This connection no longer exists, or it can't be used here."
+msgstr "Deze koppeling bestaat niet meer, of kan hier niet worden gebruikt."
+
+#: src/error-words.ts
+msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
+msgstr "Deze koppeling gebruikt nu een ander account dan toen dit werd gevraagd, dus er is niets gedaan. Vraag er opnieuw om."
+
+#: src/error-words.ts
+msgid "This connection stopped working and needs to be connected again."
+msgstr "Deze koppeling werkt niet meer en moet opnieuw worden gekoppeld."
+
+#: src/error-words.ts
+msgid "This connector isn't available."
+msgstr "Deze connector is niet beschikbaar."
+
 #: src/interview/page.tsx
 msgid "This conversation is for {name}."
 msgstr "Dit gesprek is voor {name}."
+
+#: src/error-words.ts
+msgid "This correction was already saved in a different form. Make the correction again."
+msgstr "Deze correctie is al in een andere vorm opgeslagen. Breng de correctie opnieuw aan."
+
+#: src/brain/note-actions.tsx
+#: src/export/export-menu.tsx
+msgid "This couldn't be exported. Try again."
+msgstr "Dit kon niet worden geëxporteerd. Probeer het opnieuw."
 
 #: src/inbox/report-view.tsx
 msgid "This couldn't be read when the report was made."
@@ -19382,6 +19591,10 @@ msgstr "Dit apparaat"
 msgid "This did not load"
 msgstr "Dit is niet geladen"
 
+#: src/error-words.ts
+msgid "This didn't finish at the service, so nothing changed. Try again."
+msgstr "Dit is bij de dienst niet afgerond, dus er is niets gewijzigd. Probeer het opnieuw."
+
 #: src/connections/part-not-loaded.tsx
 msgid "This didn't load"
 msgstr "Dit is niet geladen"
@@ -19403,9 +19616,25 @@ msgstr "Dit werkt niet in een preview: die kan geen koppelingen, andere apps, wo
 msgid "This earlier version is no longer available."
 msgstr "Deze eerdere versie is niet meer beschikbaar."
 
+#: src/sign-in-errors.ts
+msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
+msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt. Log op die manier in, of vraag het een beheerder."
+
+#: src/error-words.ts
+msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
+msgstr "Deze export kan hier niet worden hersteld. Herstellen kan alleen in een leeg Brain, met een export van dit bedrijf, en als er geen ander herstel bezig is."
+
 #: src/error-words.ts
 msgid "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images."
 msgstr "Dit bestand kan niet worden toegevoegd. Je kunt PDF-, Word- (.docx), Excel- (.xlsx), Markdown-, tekst-, CSV- en JSON-bestanden toevoegen, en PNG-, JPEG-, WebP- en GIF-afbeeldingen."
+
+#: src/error-words.ts
+msgid "This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first."
+msgstr "Dit bestand bevat geen tekst die Grasp kan lezen. Is het een scan? Sla het dan eerst op met tekstherkenning (OCR)."
+
+#: src/error-words.ts
+msgid "This file has too much text to save. Split it into smaller files."
+msgstr "Dit bestand bevat te veel tekst om op te slaan. Splits het op in kleinere bestanden."
 
 #: src/error-words.ts
 msgid "This file hasn't finished uploading yet."
@@ -19414,6 +19643,10 @@ msgstr "Dit bestand is nog niet helemaal geüpload."
 #: src/error-words.ts
 msgid "This file is larger than {fileMax} MB. Choose a smaller file."
 msgstr "Dit bestand is groter dan {fileMax} MB. Kies een kleiner bestand."
+
+#: src/error-words.ts
+msgid "This file is larger than {uploadMax} MB. Upload a smaller file."
+msgstr "Dit bestand is groter dan {uploadMax} MB. Upload een kleiner bestand."
 
 #: src/error-words.ts
 msgid "This file is no longer attached. Attach it again."
@@ -19435,9 +19668,13 @@ msgstr "Dit bestand is te groot. Een bestand mag tot {chatFileMax} MB zijn, met 
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
 msgstr "Dit bestand lijkt beschadigd, of is niet het type dat de naam aangeeft. Controleer het en upload het opnieuw."
 
-#: src/brain/sources-page.tsx
-msgid "This file's text is too long for the Brain to keep. Split it into smaller files and upload those."
-msgstr "De tekst van dit bestand is te lang voor het Brain om te bewaren. Splits het in kleinere bestanden en upload die."
+#: src/error-words.ts
+msgid "This file was deleted, so you can't add a new version."
+msgstr "Dit bestand is verwijderd, dus je kunt geen nieuwe versie toevoegen."
+
+#: src/error-words.ts
+msgid "This file's text is too long to keep. Split it into smaller files and upload those."
+msgstr "De tekst van dit bestand is te lang om te bewaren. Splits het op in kleinere bestanden en upload die."
 
 #: src/error-words.ts
 msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
@@ -19460,8 +19697,16 @@ msgid "This is a great moment to give me some context. A process doc, onboarding
 msgstr "Dit is een goed moment om me wat context te geven. Een procesbeschrijving, inwerkdocument of prijslijst helpt me begrijpen hoe jullie werken. Hoe beter ik de context ken, hoe gerichter mijn vragen aan je team straks zijn."
 
 #: src/error-words.ts
+msgid "This is no longer in the Brain."
+msgstr "Dit staat niet meer in het Brain."
+
+#: src/error-words.ts
 msgid "This is no longer waiting for you: it was already answered, or it expired."
 msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is verlopen."
+
+#: src/error-words.ts
+msgid "This is no longer waiting for you: it was already confirmed or declined."
+msgstr "Dit wacht niet meer op jou: het is al bevestigd of afgewezen."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -19476,6 +19721,18 @@ msgid "This is your new App, with example data."
 msgstr "Dit is je nieuwe App, met voorbeeldgegevens."
 
 #: src/error-words.ts
+msgid "This isn't one of the places chosen for this connection."
+msgstr "Dit is niet een van de plekken die voor deze koppeling zijn gekozen."
+
+#: src/error-words.ts
+msgid "This isn't the account you sign in to Grasp with. Connect that one."
+msgstr "Dit is niet het account waarmee je bij Grasp inlogt. Koppel dat account."
+
+#: src/error-words.ts
+msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
+msgstr "Dit is niet jouw mailbox en je hebt er via Grasp geen toegang toe gekregen, dus er is niets gedaan. Een beheerder kan je toegang geven."
+
+#: src/error-words.ts
 #: src/pages/page-links.ts
 msgid "This link can't be opened."
 msgstr "Deze link kan niet geopend worden."
@@ -19488,7 +19745,7 @@ msgstr "Deze link kan niet worden gebruikt"
 msgid "This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters."
 msgstr "Deze link kan niet gebruikt worden. Gebruik kleine letters, cijfers en enkele streepjes, maximaal 48 tekens."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 #: src/routes/interview.tsx
 msgid "This link doesn't work. Ask whoever sent it for a new one."
 msgstr "Deze link werkt niet. Vraag wie hem stuurde om een nieuwe."
@@ -19551,6 +19808,10 @@ msgstr "Deze naam wordt nog gebruikt door een andere workflow, een trigger, een 
 msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
 msgstr "Dit heeft geen antwoord meer nodig: iemand heeft het beantwoord, het is verlopen, of de run is afgelopen."
 
+#: src/error-words.ts
+msgid "This no longer needs your answer: it was already sorted out."
+msgstr "Dit heeft je antwoord niet meer nodig: het is al opgelost."
+
 #: src/apps/resource-bindings.tsx
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "Dit werkt niet meer: de toegang is ingetrokken, of het AI-model is niet meer toegestaan."
@@ -19605,6 +19866,10 @@ msgstr "Deze pagina is de verbinding kwijt"
 msgid "This page lost its connection to Grasp and was stopped."
 msgstr "Deze pagina is de verbinding met Grasp kwijtgeraakt en is gestopt."
 
+#: src/error-words.ts
+msgid "This page or item doesn't exist."
+msgstr "Deze pagina of dit item bestaat niet."
+
 #: src/pages/frame-failure.tsx
 msgid "This page tried to do something it isn't allowed to, so it was stopped. Try again to open it."
 msgstr "Deze pagina probeerde iets te doen wat niet mag, dus hij is gestopt. Probeer het opnieuw om hem te openen."
@@ -19632,6 +19897,14 @@ msgstr "Dit plan heeft een koppeling nodig die nog niet is ingesteld. Koppel die
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
 msgstr "Deze provider heeft nog geen model om aan te bieden."
+
+#: src/error-words.ts
+msgid "This question is already closed."
+msgstr "Deze vraag is al gesloten."
+
+#: src/error-words.ts
+msgid "This question is no longer open. Reload the page."
+msgstr "Deze vraag staat niet meer open. Laad de pagina opnieuw."
 
 #: src/error-words.ts
 msgid "This record is being deleted, so it can't be changed."
@@ -19754,8 +20027,25 @@ msgid "This schedule no longer exists."
 msgstr "Dit schema bestaat niet meer."
 
 #: src/error-words.ts
+msgid "This server was already added."
+msgstr "Deze server is al toegevoegd."
+
+#: src/connections/integration-facts.ts
+#: src/error-words.ts
+msgid "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support."
+msgstr "Deze dienst kan nog niet worden gekoppeld: Grasp moet hem nog instellen. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
 msgstr "Deze instelling bestaat niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This share was withdrawn or replaced. Share it again if you still want to."
+msgstr "Dit delen is ingetrokken of vervangen. Deel het opnieuw als je dat nog wilt."
+
+#: src/error-words.ts
+msgid "This skill or version no longer exists."
+msgstr "Deze skill of versie bestaat niet meer."
 
 #: src/error-words.ts
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
@@ -19814,6 +20104,10 @@ msgid "This test run would wait too long, so it stopped. Shorten the wait, then 
 msgstr "Deze testrun zou te lang wachten en is gestopt. Maak de wachttijd korter en test dan opnieuw."
 
 #: src/error-words.ts
+msgid "This text is too long for the Brain. Split it into smaller parts."
+msgstr "Deze tekst is te lang voor het Brain. Splits hem op in kleinere delen."
+
+#: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Dit duurde te lang en is gestopt. Sommige wijzigingen zijn misschien al opgeslagen."
 
@@ -19821,9 +20115,17 @@ msgstr "Dit duurde te lang en is gestopt. Sommige wijzigingen zijn misschien al 
 msgid "This trigger no longer exists or is turned off."
 msgstr "Deze trigger bestaat niet meer of staat uit."
 
-#: src/brain/sources-page.tsx
-msgid "This upload was already made with another file, which is kept as it was. Choose the file again to upload it as a new upload, or add it as a new version."
-msgstr "Deze upload is al gedaan met een ander bestand, dat blijft zoals het was. Kies het bestand opnieuw om het als nieuwe upload te uploaden, of voeg het toe als nieuwe versie."
+#: src/error-words.ts
+msgid "This upload can't go on. Choose the file again to upload it."
+msgstr "Deze upload kan niet verder. Kies het bestand opnieuw om het te uploaden."
+
+#: src/error-words.ts
+msgid "This upload no longer exists, or you can't see it."
+msgstr "Deze upload bestaat niet meer, of je kunt hem niet zien."
+
+#: src/error-words.ts
+msgid "This upload was started with a different file. Choose the file again to upload it separately, or add it as a new version."
+msgstr "Deze upload is met een ander bestand gestart. Kies het bestand opnieuw om het apart te uploaden, of voeg het toe als nieuwe versie."
 
 #: src/pages/frame-failure.tsx
 msgid "This version can't open"
@@ -19864,8 +20166,24 @@ msgid "This version, read-only"
 msgstr "Deze versie, alleen-lezen"
 
 #: src/error-words.ts
+msgid "This was already shared with different people. Share it again."
+msgstr "Dit is al met andere mensen gedeeld. Deel het opnieuw."
+
+#: src/error-words.ts
 msgid "This was cancelled before it finished. Changes made before then are kept."
 msgstr "Dit is geannuleerd voordat het klaar was. Wijzigingen van daarvoor blijven bewaard."
+
+#: src/error-words.ts
+msgid "This was erased from the Brain and can't be added again."
+msgstr "Dit is uit het Brain gewist en kan niet opnieuw worden toegevoegd."
+
+#: src/error-words.ts
+msgid "This was removed from the Brain, so it can't be added again."
+msgstr "Dit is uit het Brain verwijderd, dus het kan niet opnieuw worden toegevoegd."
+
+#: src/error-words.ts
+msgid "This web address can't be used. Use a public address that starts with https://."
+msgstr "Dit webadres kan niet worden gebruikt. Gebruik een openbaar adres dat begint met https://."
 
 #: src/error-words.ts
 msgid "This webhook no longer exists."
@@ -19878,6 +20196,10 @@ msgstr "Deze week"
 #: src/onboarding/team-step.tsx
 msgid "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
 msgstr "Deze week krijg je een korte persoonlijke link om met Stephen te praten, de AI-interviewer van Grasp. Het duurt hooguit 20 minuten, met je stem of door te typen."
+
+#: src/error-words.ts
+msgid "This work is no longer in the Brain."
+msgstr "Dit werk staat niet meer in het Brain."
 
 #: src/error-words.ts
 msgid "This workflow can't be deleted: another workflow or a trigger still uses it."
@@ -21064,7 +21386,7 @@ msgstr "Verzamelwijze"
 msgid "Ways of collecting"
 msgstr "Verzamelwijzen"
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
 msgstr "We hebben geen e-mailadres om je een herinnering te sturen. Deze link blijft open: kom terug wanneer het je uitkomt."
 
@@ -21558,7 +21880,7 @@ msgstr "Wat deze beslissing vraagt, kan nu niet worden getoond."
 msgid "What this decision asks is withheld, so you can only reject it."
 msgstr "Wat deze beslissing vraagt, wordt achtergehouden. Je kunt haar daarom alleen afwijzen."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "What this interview is for has changed. Read it again before you go on."
 msgstr "Waar dit interview voor is, is veranderd. Lees het opnieuw voordat je verdergaat."
 
@@ -21629,12 +21951,16 @@ msgid "What was sent can't be shown right now. Try again in a moment."
 msgstr "Wat is verstuurd, kan nu niet worden getoond. Probeer het zo nog eens."
 
 #: src/inbox/outcome-details.tsx
-msgid "What was sent is no longer kept."
-msgstr "Wat is verstuurd wordt niet meer bewaard."
+msgid "What was sent can't be shown, because the run no longer has access to what it used."
+msgstr "Wat er is verstuurd kan niet worden getoond, omdat de run geen toegang meer heeft tot wat hij gebruikte."
+
+#: src/error-words.ts
+msgid "What was sent is no longer kept, so you can only confirm that it happened."
+msgstr "Wat er is verstuurd wordt niet meer bewaard, dus je kunt alleen bevestigen dat het is gebeurd."
 
 #: src/inbox/outcome-details.tsx
-msgid "What was sent is withheld: the run that sent it may no longer read what it read."
-msgstr "Wat is verstuurd, wordt achtergehouden: de run die het verstuurde, mag niet meer lezen wat hij las."
+msgid "What was sent is no longer kept."
+msgstr "Wat is verstuurd wordt niet meer bewaard."
 
 #: src/interview/rating.tsx
 msgid "What went wrong? Every word helps."
@@ -22402,6 +22728,10 @@ msgid "You"
 msgstr "Jij"
 
 #: src/error-words.ts
+msgid "You already have a skill with this name. Choose another name."
+msgstr "Je hebt al een skill met deze naam. Kies een andere naam."
+
+#: src/error-words.ts
 msgid "You aren't allowed to change this data."
 msgstr "Je mag deze gegevens niet wijzigen."
 
@@ -22438,6 +22768,10 @@ msgstr "Je kunt alles later wijzigen."
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."
 
+#: src/error-words.ts
+msgid "You can choose places only on a connection shared with the company."
+msgstr "Je kunt alleen plekken kiezen op een koppeling die met het bedrijf is gedeeld."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Je kunt deze herinnering niet meer lezen."
@@ -22445,6 +22779,18 @@ msgstr "Je kunt deze herinnering niet meer lezen."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Je kunt niet meer lezen wat het Brain uit deze versie leerde."
+
+#: src/error-words.ts
+msgid "You can share a skill only with a team you're in."
+msgstr "Je kunt een skill alleen delen met een team waar je in zit."
+
+#: src/error-words.ts
+msgid "You can share an upload only with yourself, a team you're in, or everyone."
+msgstr "Je kunt een upload alleen delen met jezelf, een team waar je in zit, of iedereen."
+
+#: src/error-words.ts
+msgid "You can share only with a team you're in, or with everyone, and with at least three people."
+msgstr "Je kunt alleen delen met een team waar je in zit, of met iedereen, en met minstens drie mensen."
 
 #: src/brain/memories-page.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
@@ -22482,17 +22828,33 @@ msgstr "Dit kun je niet openen"
 msgid "You choose people and teams on its page"
 msgstr "Je kiest mensen en teams op zijn pagina"
 
-#: src/interview/api.ts
+#: src/error-words.ts
+msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
+msgstr "Je hebt eerder een skill met deze naam verwijderd, dus de naam kan niet opnieuw worden gebruikt. Kies een andere naam."
+
+#: src/error-words.ts
 msgid "You deleted this interview. Start again to talk with Stephen."
 msgstr "Je hebt dit interview verwijderd. Begin opnieuw om met Stephen te praten."
+
+#: src/sign-in-errors.ts
+msgid "You don't have access to Grasp at this company. Ask an admin."
+msgstr "Je hebt bij dit bedrijf geen toegang tot Grasp. Vraag het een beheerder."
 
 #: src/error-words.ts
 msgid "You don't have access to this data."
 msgstr "Je hebt geen toegang tot deze gegevens."
 
-#: src/sign-in-errors.ts
-msgid "You don't have access to this organization. Ask an admin."
-msgstr "Je hebt geen toegang tot deze organisatie. Vraag een beheerder."
+#: src/error-words.ts
+msgid "You don't have access to this."
+msgstr "Je hebt hier geen toegang toe."
+
+#: src/error-words.ts
+msgid "You don't have permission to do this."
+msgstr "Je hebt geen toestemming om dit te doen."
+
+#: src/error-words.ts
+msgid "You have access to other parts of this service, not this one, so nothing was read."
+msgstr "Je hebt toegang tot andere delen van deze dienst, niet tot dit deel, dus er is niets gelezen."
 
 #: src/projects/project-chats.tsx
 msgid "You have no chats to add."
@@ -22522,6 +22884,10 @@ msgstr "Je hebt te veel taken lopen in deze app. Wacht tot er een klaar is."
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "Je hebt te veel testruns van deze workflow lopen. Wacht tot er een klaar is, of stop er een."
 
+#: src/error-words.ts
+msgid "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors."
+msgstr "Je hebt via Grasp geen toegang tot deze dienst gekregen, dus er is niets gelezen. Een beheerder kan je toegang geven op de pagina van de dienst onder Connectoren."
+
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"
 msgstr "Je hebt hem nog niet gedraaid"
@@ -22548,11 +22914,11 @@ msgstr "Je meldt je aan op {host}. De toegang blijft in je eigen omgeving en Gra
 msgid "You sign in on {app}’s own page. The access stays in your deployment, and Grasp uses it only for what you allow."
 msgstr "Je meldt je aan op de eigen pagina van {app}. De toegang blijft in je eigen omgeving en Grasp gebruikt die alleen voor wat je toestaat."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "Je hebt al met Stephen gepraat. Er is niets om je aan te herinneren."
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Je hebt je teruggetrokken uit dit interview. Er wordt niets meer uit gebruikt."
 
@@ -22571,6 +22937,10 @@ msgstr "Jullie werken in {name}"
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Je gaat naar een externe website."
+
+#: src/error-words.ts
+msgid "You're going a bit fast. Wait a minute, then continue."
+msgstr "Je gaat wat snel. Wacht een minuut en ga dan verder."
 
 #: src/interview/start.tsx
 msgid "You’re in control:"
@@ -22720,6 +23090,10 @@ msgstr "Je bedrijf"
 msgid "Your company doesn't offer this app."
 msgstr "Je bedrijf biedt deze app niet aan."
 
+#: src/error-words.ts
+msgid "Your company doesn't offer this connection. An admin can offer it."
+msgstr "Je bedrijf biedt deze koppeling niet aan. Een beheerder kan hem aanbieden."
+
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."
 msgstr "Je bedrijf heeft nog geen andere apps."
@@ -22735,6 +23109,10 @@ msgstr "Je bedrijf heeft persoonlijke agents uitgezet. Een beheerder kan ze weer
 #: src/error-words.ts
 msgid "Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend."
 msgstr "Je bedrijf heeft het AI-tegoed van Grasp voor deze maand opgebruikt. Volgende maand begint het opnieuw, of een beheerder kan de eigen AI-aanbieder van je bedrijf koppelen in Instellingen › AI en kosten."
+
+#: src/error-words.ts
+msgid "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access."
+msgstr "Je bedrijf heeft dit soort actie niet voor jou toegestaan, dus die is niet uitgevoerd. Een beheerder kan wijzigen wat is toegestaan op de pagina van de eerste agent van het bedrijf, onder Toegang."
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
@@ -22788,7 +23166,7 @@ msgstr "De bestanden van je export"
 msgid "Your instructions"
 msgstr "Jouw instructies"
 
-#: src/interview/api.ts
+#: src/error-words.ts
 msgid "Your interview isn't open yet. You'll get an email when it is."
 msgstr "Je interview is nog niet open. Je krijgt een e-mail zodra het zover is."
 

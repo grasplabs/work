@@ -29,14 +29,14 @@ export const useWhyNoConnect = () => {
       return t`Grasp staff can't connect accounts or change what is offered here: that is for the organization's own people.`;
     }
     if (integration.auth === "own") {
-      return t`Connecting it needs your organization's own sign-in app, which Grasp can't use yet.`;
+      return t`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`;
     }
     // An app the catalog doesn't list can't be offered: its own notice says so.
     if (!integration.offered && integration.listed) {
       if (integration.connections.length === 0) {
         return isAdmin(identity.role)
-          ? t`It isn't offered to your organization yet: offer it before connecting it.`
-          : t`It isn't offered to your organization.`;
+          ? t`It isn't offered to your company yet: offer it before connecting it.`
+          : t`It isn't offered to your company.`;
       }
       return t`It isn't offered any more, so no one can connect it again.`;
     }

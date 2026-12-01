@@ -10,21 +10,21 @@ import { msg } from "@lingui/core/macro";
  */
 const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   provider_unknown: msg`That way of signing in isn't set up here.`,
-  method_not_allowed: msg`Sign in with your organization's account.`,
-  tenant_mismatch: msg`That account isn't part of your organization.`,
-  guest_not_allowed: msg`Guest accounts can't sign in. Use your organization's own account.`,
-  domain_not_allowed: msg`That account's email address isn't one of your organization's.`,
+  method_not_allowed: msg`Sign in with your company's account.`,
+  tenant_mismatch: msg`This account isn't part of your company. Sign in with your work account.`,
+  guest_not_allowed: msg`Guest accounts can't sign in here. Sign in with your work account.`,
+  domain_not_allowed: msg`This account's email address isn't one of your company's. Sign in with your work account.`,
   email_unverified: msg`That account's email address isn't verified.`,
   staff_not_listed: msg`That staff account hasn't been given access here.`,
   staff_window_closed: msg`Staff access to this organization isn't open.`,
-  not_open_yet: msg`Grasp isn’t open for everyone yet: your company’s admins are still setting it up, and you’ll get in as soon as they have finished. If you have an interview link, it is in your email.`,
-  "account not linked": msg`That email address already signs in with another account.`,
-  state_mismatch: msg`Sign-in timed out or was started elsewhere. Try again.`,
-  state_not_found: msg`Sign-in timed out or was started elsewhere. Try again.`,
-  "unable to create session": msg`You don't have access to this organization. Ask an admin.`,
+  not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email.`,
+  "account not linked": msg`This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin.`,
+  state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
+  state_not_found: msg`Sign-in took too long or was started in another browser. Sign in again.`,
+  "unable to create session": msg`You don't have access to Grasp at this company. Ask an admin.`,
 };
 
-const fallback = msg`Sign-in didn't work. Try again, or ask an admin.`;
+const fallback = msg`Grasp couldn't sign you in. Try again, or ask an admin.`;
 
 const isKnownCode = (code: string): code is SignInErrorCode =>
   Object.hasOwn(messages, code);
