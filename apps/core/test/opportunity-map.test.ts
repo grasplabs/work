@@ -862,6 +862,40 @@ describe(
       });
     });
 
+    it("keeps all the map wrote and checked in the deck: its headline, its themes and every slide whole", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const store = onboardingStore(env);
+      await mapWith(deckReplies(listed.map(({ id }) => id)), async () => {
+        await deckAsked();
+        await store.deckNext();
+        return { status: "too_early", reason: "no_kickoff" };
+      });
+      const { deck } = await store.deckView();
+      expect({
+        headline: deck?.headline,
+        themes: deck?.themes.map(({ title, claim }) => ({ title, claim })),
+        report: deck?.report,
+      }).toStrictEqual({
+        headline: "Tickets are where support's week goes.",
+        themes: [
+          {
+            title: "Tickets",
+            claim:
+              "Support's week goes to tickets, which leadership wants back.",
+          },
+        ],
+        report: [
+          {
+            kind: "summary",
+            title: "Tickets are where support's week goes.",
+            points: ["Handling tickets takes the most."],
+            quotes: ["We want that time back"],
+          },
+        ],
+      });
+    });
+
     it("sizes each piece of work on the deck and the map alike: its euros from its hours as they are, and its range between people's counts", async () => {
       await auditedTeam(uniqueWord());
       const { listed } = await opportunitiesOf();

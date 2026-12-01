@@ -5,7 +5,53 @@
   "talked": 43,
   "asked": 50,
   "drawnOf": 4,
-  "total": { "hours": 579, "euros": 1065200 },
+  "total": {
+    "hours": 579,
+    "euros": 1065200
+  },
+  "headline": "Customs paperwork is where Lumen Freight's week goes, and most of it can run by itself.",
+  "themes": [
+    {
+      "title": "Customs without retyping",
+      "claim": "Leadership wants declarations out the same day; the customs team retypes every email into CargoWise first.",
+      "hours": 96,
+      "euros": 176600
+    },
+    {
+      "title": "Answers customers wait for",
+      "claim": "Status and ETA requests take most of Customer Service's week, and leadership wants faster replies.",
+      "hours": 41,
+      "euros": 75400
+    },
+    {
+      "title": "Plans that keep themselves",
+      "claim": "Dock slots and the weekly planner are kept by hand in Excel, which leadership named as a risk.",
+      "hours": 18,
+      "euros": 33100
+    }
+  ],
+  "report": [
+    {
+      "kind": "summary",
+      "title": "Three pieces of work take 155 hours a week, most of it retyping.",
+      "points": [
+        "Customs declarations take 96 hours a week across the customs team.",
+        "Status requests take 41 hours a week in Customer Service.",
+        "The weekly planner takes 18 hours a week in Operations."
+      ],
+      "quotes": ["We want declarations out the same day."]
+    },
+    {
+      "kind": "gap",
+      "title": "Leadership sees a tooling problem; the people doing the work see a matching problem.",
+      "points": [
+        "Leadership named CargoWise as the bottleneck.",
+        "Declarants said the time goes to matching emails to shipments before anything reaches CargoWise.",
+        "6 in 10 customs emails carry no shipment reference."
+      ],
+      "quotes": []
+    }
+  ],
   "summary": [
     {
       "label": "Onboarding",

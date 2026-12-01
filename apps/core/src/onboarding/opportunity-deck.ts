@@ -696,6 +696,19 @@ export const makeOpportunityDeck = async (
     asked: map.coverage.asked,
     total: shown.total,
     drawnOf: shown.of,
+    headline: map.headline,
+    themes: map.themes.map((theme) => ({
+      title: theme.title,
+      claim: theme.claim,
+      hours: theme.hoursPerWeek,
+      euros: theme.eurosPerYear,
+    })),
+    report: map.slides.map(({ kind, title, points, quotes }) => ({
+      kind,
+      title,
+      points: points.map(({ text }) => text),
+      quotes: quotes.map(({ text }) => text),
+    })),
     summary: cardsOf(map, shown.of, listed.length),
     processes: drawn.map((each) =>
       processOf(each, labelsOf.get(each.id), runLabels)

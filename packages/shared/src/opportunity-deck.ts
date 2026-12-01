@@ -3,6 +3,7 @@ import { z } from "zod";
 import { workflowDrawingLimits as drawn } from "./brain-records.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
+import { mapSlideKinds } from "./opportunity-map.ts";
 
 // The opportunity deck (the audit's visual presentation): the opportunity
 // map (opportunity-map.ts) together with every piece of work drawn the
@@ -115,6 +116,22 @@ const deckCardSchema = z.strictObject({
   points: z.array(text(400)).max(5),
 });
 
+/** One of the map's themes, with the hours a week and staff cost a year of its opportunities. */
+const deckThemeSchema = z.strictObject({
+  title: text(120),
+  claim: text(300),
+  hours: z.number(),
+  euros: z.number(),
+});
+
+/** One of the map's slides, whole: its title, every point and every quote, as the map's checks passed them. */
+const deckReportSlideSchema = z.strictObject({
+  kind: z.enum(mapSlideKinds),
+  title: text(160),
+  points: z.array(text(400)).max(8),
+  quotes: z.array(text(400)).max(3),
+});
+
 /** The opportunity deck, as core keeps it and the admin draws it. */
 export const opportunityDeckSchema = z.strictObject({
   company: text(160),
@@ -135,6 +152,12 @@ export const opportunityDeckSchema = z.strictObject({
    * of them (`processes`), and says so when there are more.
    */
   drawnOf: z.int().min(1),
+  /** The map's one answer, with its number. */
+  headline: text(200),
+  /** The map's themes, each drawn as a card on the answer's slides. */
+  themes: z.array(deckThemeSchema).max(6),
+  /** Every slide the map wrote, each drawn whole after the processes. */
+  report: z.array(deckReportSlideSchema).max(12),
   summary: z.array(deckCardSchema).max(4),
   /** At least one: a deck with no work drawn is held back (core's `nothing_drawn`), never kept. */
   processes: z.array(deckProcessSchema).min(1).max(40),

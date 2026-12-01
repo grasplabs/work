@@ -2187,14 +2187,50 @@ ${eye("How the audit went")}
 </div>${foot()}`,
     });
 
+    // The map's own words, whole, as cards four to a slide (`.audit`): its
+    // answer with its themes after the audit, and every slide it wrote
+    // after the processes. Nothing the map wrote and checked is left out.
+    const inFours = (xs) =>
+      Array.from({ length: Math.max(1, Math.ceil(xs.length / 4)) }, (_, k) =>
+        xs.slice(k * 4, k * 4 + 4)
+      );
+    const cardsHtml = (cards) =>
+      `<div class="audit">${cards.map((c, i) => `<article class="ac${c.dark ? " dark" : ""}" data-in style="--d:${i + 1}">${c.l ? `<p class="ac-l">${esc(c.l)}</p>` : ""}${c.s ? `<dl class="ac-s">${c.s.map(([n, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(t)}</dd></div>`).join("")}</dl>` : ""}<p class="ac-t">${esc(c.t)}</p></article>`).join("")}</div>`;
+    const cardSlides = (label, title, cards) =>
+      inFours(cards).map((page, k, pages) => ({
+        label: pageLabel(label, k, pages),
+        html: `<div class="pad">
+${eye(label)}
+<h2 class="title" data-in style="--d:0">${esc(title)}</h2>
+${cardsHtml(page)}
+</div>${foot()}`,
+      }));
+    const pageLabel = (label, k, pages) =>
+      pages.length > 1 ? `${label} (${k + 1} of ${pages.length})` : label;
+    const answer = cardSlides(
+      "The answer",
+      D.headline,
+      D.themes.map((t) => ({
+        l: t.title,
+        s: [
+          [`${num(t.hours)} h`, "a week"],
+          [eurShort(t.euros), "staff cost a year"],
+        ],
+        t: t.claim,
+      }))
+    );
+    slides.push(...answer);
+
     // The slides of the lists, each over as many slides as its rows need,
     // so none is cut off (deck-html.ts `listPagesOf`), and none of where the
     // time goes while nothing is sized.
     const timePages = sized.length > 0 ? D.timePages : [];
     const firstProc =
-      2 + timePages.length + D.mapPages.length + D.systemPages.length;
-    const pageLabel = (label, k, pages) =>
-      pages.length > 1 ? `${label} (${k + 1} of ${pages.length})` : label;
+      2 +
+      answer.length +
+      timePages.length +
+      D.mapPages.length +
+      D.systemPages.length;
 
     // 3. Where the time goes: each figure sits at the end of its bar
     const maxH = sized[0]?.hours ?? 0;
@@ -2364,6 +2400,25 @@ ${back === null ? "" : `<div class="g"><span class="note2">${esc(BACK_NOTE)}</sp
 </div>${foot()}`,
       });
     });
+
+    // The map's slides, each whole: its points as cards, its quotes as dark ones
+    const REPORT = {
+      summary: "Summary",
+      asked: "What leadership asked",
+      time: "Where the time goes",
+      map: "The map",
+      deepDive: "In depth",
+      gap: "Where views differ",
+      roadmap: "The next 90 days",
+      method: "How it was done",
+    };
+    for (const r of D.report)
+      slides.push(
+        ...cardSlides(`Report · ${REPORT[r.kind] ?? r.kind}`, r.title, [
+          ...r.points.map((t) => ({ t })),
+          ...r.quotes.map((t) => ({ t: `“${t}”`, dark: true })),
+        ])
+      );
 
     // Next 90 days
     const firm = P.filter((p) => p.basedOn === 1).length;
