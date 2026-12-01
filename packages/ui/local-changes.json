@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "path": "src/components/side-panel.tsx",
+    "reason": "SidePanelSection `flat`: an editor's section on the panel's ground, no card, title on the fields' edge, a hairline between sections (the workflow step panel; the Inspector's card per section reads as stacked white blocks there); and the head never shrinks (`flexShrink: 0`): seated beside a page its min-height let a long panel squeeze the head under its title",
+    "since": "2026-12-01"
+  }
+]

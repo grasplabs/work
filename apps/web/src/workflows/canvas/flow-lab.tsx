@@ -11,7 +11,8 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
-import { CheckIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
+import { CheckIcon, Icon, ZapIcon } from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   duration,
@@ -35,10 +36,11 @@ import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
 import { AddOn, EndCard, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
+  EDGE_ROOM,
   LANE_HEAD,
   SLOT_H,
   SLOT_W,
-  better,
+  betterAt100,
   lanesOf,
   loopRoute,
   place,
@@ -84,7 +86,7 @@ import type { StepKindName } from "./step-kinds.ts";
 // (flow-check.ts), and the lab counts any collision it finds.
 
 /** The room kept round the drawing, in its own pixels; over it, room for a lane's name too. */
-const EDGE = 48;
+const EDGE = EDGE_ROOM;
 const TOP = EDGE + LANE_HEAD;
 
 const at2 = stylex.create({
@@ -319,14 +321,8 @@ export const drawnWith = (
   return { lines, marks, collisions: collisionsOf(cards, lines, marks) };
 };
 
-/** The layouts Auto weighs. */
-const candidates: readonly LayoutName[] = [
-  "spine",
-  "rows",
-  "wrap",
-  "down",
-  "columns",
-];
+/** The layouts Auto weighs: the two made for 100%. */
+const candidates: readonly LayoutName[] = ["fill", "phases"];
 
 /** A layout placed for the room, with its score. */
 export interface Chosen {
@@ -364,10 +360,10 @@ export const chooseLayout = (
   if (name !== "auto") {
     return scored(name);
   }
-  let best = scored("spine");
+  let best = scored("fill");
   for (const each of candidates.slice(1)) {
     const next = scored(each);
-    if (better(next.score, best.score)) {
+    if (betterAt100(next.score, best.score)) {
       best = next;
     }
   }
@@ -448,7 +444,7 @@ const logos = {
 } as const;
 
 /** The one fact a card says after its kind: the app, who decides, how long, over what, how many ways. */
-const useCardLine = () => {
+export const useCardLine = () => {
   const { t, i18n } = useLingui();
   return (task: DiagramTask, detail: StepDetail | undefined): string => {
     const word = i18n._(kindOf(task).word);
@@ -498,15 +494,15 @@ const RichCard = ({
   const lineOf = useCardLine();
   const kind = kindOf(task);
   const shapes = task.kind === "if" || task.kind === "forEach";
-  // The app's own mark leads the fact line; a missing account replaces it.
-  let lead: ReactNode = null;
-  if (detail?.missing === true) {
-    lead = (
+  // The app's own mark leads the fact line; a missing account follows it.
+  const missing =
+    detail?.missing === true ? (
       <Badge size="sm" variant="warning">
         {t`Not connected`}
       </Badge>
-    );
-  } else if (detail?.app !== undefined) {
+    ) : null;
+  let lead: ReactNode = null;
+  if (detail?.app !== undefined) {
     lead = (
       <BrandIcon
         decorative
@@ -549,14 +545,54 @@ const RichCard = ({
             </Text>
           ) : null}
           {/* A step that cannot run says so at every zoom. */}
-          {far > 0 && detail?.missing === true ? lead : null}
+          {far > 0 ? missing : null}
           {far === 0 ? <ItemTitle>{task.label ?? task.id}</ItemTitle> : null}
           {far === 0 ? (
             <span {...stylex.props(styles.fact)}>
               {lead}
               <ItemDescription>{lineOf(task, detail)}</ItemDescription>
+              {missing}
             </span>
           ) : null}
+        </ItemContent>
+      </Item>
+    </span>
+  );
+};
+
+/** Where it starts or ends, saying less in larger words when far out, as the steps do. */
+const LabEndCard = ({
+  node,
+  icon,
+  title,
+  kind,
+  far,
+}: {
+  node: string;
+  icon: IconData;
+  title: ReactNode;
+  kind: string;
+  far: number;
+}) => {
+  if (far === 0) {
+    return <EndCard icon={icon} kind={kind} node={node} title={title} />;
+  }
+  return (
+    <span data-node={node} {...stylex.props(styles.card)}>
+      <Item size="sm" variant="outline">
+        <ItemMedia variant="icon">
+          <Icon icon={icon} />
+        </ItemMedia>
+        <ItemContent>
+          {far === 2 ? (
+            <Heading level={3} size="sm">
+              {title}
+            </Heading>
+          ) : (
+            <Text size="lg" weight="medium">
+              {title}
+            </Text>
+          )}
         </ItemContent>
       </Item>
     </span>
@@ -755,7 +791,8 @@ export const FlowLab = ({
         let body: ReactNode = null;
         if (key === "start") {
           body = (
-            <EndCard
+            <LabEndCard
+              far={farOf(scale)}
               icon={ZapIcon}
               kind={t({
                 message: "Starts it",
@@ -767,7 +804,8 @@ export const FlowLab = ({
           );
         } else if (key === "end") {
           body = (
-            <EndCard
+            <LabEndCard
+              far={farOf(scale)}
               icon={CheckIcon}
               kind={t({ message: "Ends it", context: "where a workflow ends" })}
               node="end"

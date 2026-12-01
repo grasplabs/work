@@ -3,12 +3,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import { edgesFrom } from "./flow-graph.tsx";
 import { linesOf } from "./flow-lab.tsx";
-import { SLOT_H, SLOT_W, place } from "./flow-layouts.ts";
+import { SLOT_H, SLOT_W, place, rowLimit } from "./flow-layouts.ts";
 import type { LayoutName, Placement, RouteBox } from "./flow-layouts.ts";
 import { labSamples } from "./sample-lab.ts";
 
-// Every layout of the lab, on every sample, in a room the size of a
-// 1440 by 900 window's canvas and a narrow one: no line runs through a
+// Every layout of the lab, on every sample, in rooms the size of a 1440
+// and a 1280 window's canvas and narrower ones: no line runs through a
 // card, and no label or + sits on a card, a turn's line or another mark.
 
 const words = {
@@ -18,6 +18,8 @@ const words = {
 };
 
 const layouts: readonly LayoutName[] = [
+  "fill",
+  "phases",
   "spine",
   "rows",
   "wrap",
@@ -25,7 +27,10 @@ const layouts: readonly LayoutName[] = [
   "columns",
 ];
 
+// The canvas at 100% beside the sidebar in a 1440 and a 1280 window, and narrower.
 const rooms = [
+  { width: 1186, height: 780 },
+  { width: 1026, height: 700 },
   { width: 1100, height: 780 },
   { width: 700, height: 900 },
 ];
@@ -78,6 +83,19 @@ describe("the layout lab", () => {
               })
             );
             const marks = placeMarks(lines, [...cards.values()]);
+            // At 100% nothing reaches past the canvas's width.
+            if (layout === "fill" || layout === "phases") {
+              const right = Math.max(
+                ...[...cards.values()].map((card) => card.right),
+                ...lines.flatMap((line) => line.points.map((point) => point.x))
+              );
+              // A row's last line turns down just past its card (its stub, 20px): within the edge.
+              if (right > rowLimit(room.width) + 28) {
+                found.push(
+                  `${sample.id} ${layout} ${String(room.width)}: reaches ${String(Math.round(right))} past ${String(rowLimit(room.width))}`
+                );
+              }
+            }
             for (const collision of collisionsOf(cards, lines, marks)) {
               found.push(
                 `${sample.id} ${layout}${serpentine ? " serpentine" : ""} ${String(room.width)}: ${collision.kind} ${collision.what}`

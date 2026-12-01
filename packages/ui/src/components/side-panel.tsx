@@ -372,6 +372,8 @@ const headerStyles = stylex.create({
   head: {
     position: "relative",
     display: "grid",
+    // Never squeezed by a long content: seated, its min-height would let it shrink under its words.
+    flexShrink: 0,
     justifyItems: "start",
     rowGap: space["1"],
     paddingBlockStart: space.sidePanelPad,
@@ -1191,6 +1193,13 @@ export interface SidePanelSectionProps {
    * @default true
    */
   card?: boolean;
+  /**
+   * An editor's section (a step's settings, a form): no card, its fields on the panel's own ground,
+   * the title on the content's edge as the fields' labels are, and a hairline between it and the
+   * section before. In one panel, every section is flat or none is.
+   * @default false
+   */
+  flat?: boolean;
 }
 
 /** Every prop a SidePanelSectionAdd takes. */
@@ -1211,6 +1220,14 @@ const sectionStyles = stylex.create({
     minWidth: 0,
     fontFamily: font.sans,
   },
+  // Flat: a hairline over every section but the first, the gap above and below it.
+  flat: {
+    paddingBlockStart: { default: space.sidePanelGap, ":first-child": 0 },
+    borderBlockStartWidth: { default: sizes.hairline, ":first-child": 0 },
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  headFlat: { paddingInlineStart: 0 },
   // The title row: 28px, its words inset as far as the card's rows' words.
   head: {
     display: "flex",
@@ -1341,6 +1358,7 @@ export const SidePanelSection = ({
   style,
   children,
   card = true,
+  flat = false,
 }: SidePanelSectionProps) => {
   const id = useId();
   const Heading = sectionHeadings[level];
@@ -1348,11 +1366,15 @@ export const SidePanelSection = ({
     <section
       aria-labelledby={id}
       data-slot="side-panel-section"
-      {...stylex.props(sectionStyles.section, style)}
+      {...stylex.props(
+        sectionStyles.section,
+        flat && sectionStyles.flat,
+        style
+      )}
     >
       <div
         data-slot="side-panel-section-header"
-        {...stylex.props(sectionStyles.head)}
+        {...stylex.props(sectionStyles.head, flat && sectionStyles.headFlat)}
       >
         <Heading id={id} {...stylex.props(sectionStyles.title)}>
           <SectionTitle title={title} description={description} />
@@ -1362,7 +1384,7 @@ export const SidePanelSection = ({
         )}
       </div>
       <SectionContext value={id}>
-        {card ? (
+        {card && !flat ? (
           <div
             data-slot="side-panel-section-card"
             {...stylex.props(sidePanelCardMarker, sectionStyles.card)}

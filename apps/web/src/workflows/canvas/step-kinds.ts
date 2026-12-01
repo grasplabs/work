@@ -123,7 +123,8 @@ export const addOrder: readonly StepKindName[] = [
 ];
 
 /** Whether `kind` is a step kind the canvas knows. */
-const isKindName = (kind: string): kind is StepKindName => kind in stepKinds;
+export const isKindName = (kind: string): kind is StepKindName =>
+  kind in stepKinds;
 
 /** A task's kind, or Action for a kind this release doesn't know. */
 export const kindOf = (task: Pick<DiagramTask, "kind">): StepKind =>

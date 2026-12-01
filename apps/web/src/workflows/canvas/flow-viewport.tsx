@@ -23,8 +23,8 @@ import { formatPercent } from "../../format.ts";
 // (a drag that starts on a step moves the view too, and is not taken as
 // a press); two fingers on a trackpad pan; a pinch, or the wheel with
 // Ctrl or Cmd, zooms round the pointer; Space and drag pans over
-// anything. It zooms from 10%, where a whole workflow fits, to 200%.
-// The keys: + and - zoom, 0 fits. The app has no canvas of its own yet,
+// anything. A workflow opens at 100%; it zooms from 10%, where a whole
+// workflow fits, to 200%. The keys: + and - zoom, 0 fits. The app has no canvas of its own yet,
 // and AI Elements' Canvas is React Flow's, which the app does not carry:
 // this is the least of it, written for the concept.
 
@@ -182,6 +182,10 @@ export const useFlowView = () => {
       });
     }
   };
+  /** At 100%, the drawing's top left at the room's, `top` down: where a workflow opens. */
+  const start = (top: number): void => {
+    setView({ scale: 1, x: 0, y: top });
+  };
   /** Zooms by `factor` round a point of the room, its middle when none is given. */
   const zoomAt = (factor: number, at?: { x: number; y: number }): void => {
     const px = at?.x ?? (room?.clientWidth ?? 0) / 2;
@@ -242,6 +246,7 @@ export const useFlowView = () => {
     attach,
     fit,
     fitBox,
+    start,
     zoomAt,
     reveal,
   };
@@ -256,6 +261,7 @@ export const FlowViewport = ({
   children,
   top,
   foot,
+  over,
 }: {
   flow: FlowView;
   /** What the drawing is, for a screen reader. */
@@ -265,6 +271,8 @@ export const FlowViewport = ({
   top?: ReactNode;
   /** In the middle of its foot. */
   foot?: ReactNode;
+  /** Over the ground, where it places itself: a sheet beside a step. */
+  over?: ReactNode;
 }) => {
   const { t } = useLingui();
   const { view, setView, room, setRoom, attach, fit, zoomAt } = flow;
@@ -408,6 +416,7 @@ export const FlowViewport = ({
           {children}
         </div>
       </div>
+      {over}
       {top === undefined ? null : (
         <div
           ref={(element) => {

@@ -28,10 +28,11 @@ import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 //   columns left to right; a condition's branches side by side under it.
 //   Without phases the steps are split into columns of even height, as
 //   many as fit the room's shape best.
-// - Auto: places it every way and keeps the one that reads best in the
-//   room: the largest zoom at which it fits (to a 5% step), then the
-//   fewest crossing lines, the shortest lines, the fewest turns away from
-//   reading left to right or top to bottom.
+// - Auto: places it the two ways made for 100% (Fill and Phase rows,
+//   below) and keeps the one with no collisions that is the least to
+//   scroll and leaves the fewest holes beside its rows. The five above
+//   stay behind the lab's address only (`?l=`), judged by how small they
+//   fit, which a workflow opening at 100% no longer asks.
 
 /** A side of a card a line leaves or enters by. */
 export type Side = "left" | "right" | "top" | "bottom";
@@ -39,7 +40,14 @@ export type Side = "left" | "right" | "top" | "bottom";
 /** The way a card is read: the line comes in and goes out along it. */
 export type Flow = "right" | "left" | "down";
 
-export type LayoutName = "spine" | "rows" | "wrap" | "down" | "columns";
+export type LayoutName =
+  | "fill"
+  | "phases"
+  | "spine"
+  | "rows"
+  | "wrap"
+  | "down"
+  | "columns";
 
 /** A phase: its id, its title and its steps' ids (top-level). */
 export interface LabPhase {
@@ -76,6 +84,8 @@ export interface Placement {
   hints: Map<string, Hint>;
   width: number;
   height: number;
+  /** At 100%: each row's width and height, for what it leaves empty. */
+  rows?: { w: number; h: number }[];
 }
 
 /** Where a line that turns back must run: along a gap, not through cards. */
@@ -684,6 +694,298 @@ const placeColumns = (
   return best ?? placeColumnsOf([{ phase: null, parts: [...parts] }]);
 };
 
+// ---- At 100% -------------------------------------------------------------------
+//
+// A workflow opens at 100%, so the two layouts the lab keeps are made for
+// it: rows as wide as the canvas is at 100%, the rest going on downward,
+// to scroll down to. Every card of a row stands on one line, the row's
+// spine, so the main path reads as one straight line per row; a step's
+// branches stand beside it across while they fit the width, and hang
+// below it (Structure down's way) when they would not.
+//
+// - Fill: the steps in order, a row broken only where the width ends.
+// - Phase rows: each phase starts a row, and wraps within the width.
+
+/** The room the drawing keeps either side of its rows (flow-lab.tsx's edge), and a lane's own. */
+export const EDGE_ROOM = 48;
+const LANE_ROOM = 10;
+
+/** How wide a row may be in a canvas `width` wide at 100%. */
+export const rowLimit = (width: number): number =>
+  width - (EDGE_ROOM + LANE_ROOM) * 2;
+
+/** After branches hung below their step: room for their rejoining line, less than across. */
+const GAP_HUNG = 128;
+
+/** A part as a row holds it: its width, and how far it reaches above and below its card on the spine. */
+interface Seat {
+  w: number;
+  above: number;
+  below: number;
+  hung: boolean;
+}
+
+/** The parts made to hang although they fit across: a step with branches that would end its row. */
+type Hung = ReadonlySet<string>;
+
+/** Whether a part goes below its step: it does not fit the width across, or it is made to. */
+const hangs = (part: Part, limit: number, hung: Hung): boolean =>
+  part.kind !== "step" && (hung.has(part.key) || sizeAcross(part).w > limit);
+
+const seatOf = (part: Part, limit: number, hung: Hung): Seat => {
+  if (hangs(part, limit, hung)) {
+    const size = sizeDown(part);
+    if (part.kind === "loop") {
+      return {
+        w: size.w,
+        above: PAD,
+        below: size.h - PAD - SLOT_H,
+        hung: true,
+      };
+    }
+    // Under the branches, room for their lines to rejoin, and for the lane round them.
+    return {
+      w: size.w,
+      above: 0,
+      below: size.h - SLOT_H + REJOIN + LANE_ROOM * 2,
+      hung: true,
+    };
+  }
+  const size = sizeAcross(part);
+  if (part.kind === "loop") {
+    return { w: size.w, above: PAD, below: size.h - PAD - SLOT_H, hung: false };
+  }
+  const half = (size.h - SLOT_H) / 2;
+  return { w: size.w, above: half, below: half, hung: false };
+};
+
+/** The room before a part in a row at 100%: less after branches hung below their step. */
+const seatedGap = (
+  parts: readonly Part[],
+  at: number,
+  limit: number,
+  hung: Hung
+): number => {
+  const before = parts[at - 1];
+  return before?.kind === "fork" && hangs(before, limit, hung)
+    ? GAP_HUNG
+    : gapBefore(parts, at);
+};
+
+/** A row's width, as `seats` stand along it. */
+const seatedWidth = (
+  parts: readonly Part[],
+  limit: number,
+  hung: Hung
+): number =>
+  parts.reduce(
+    (sum, part, at) =>
+      sum + seatedGap(parts, at, limit, hung) + seatOf(part, limit, hung).w,
+    0
+  );
+
+/** Whether `parts` fit the width at 100%. */
+const fits = (parts: readonly Part[], limit: number, hung: Hung): boolean =>
+  seatedWidth(parts, limit, hung) <= limit;
+
+/** Hangs `key` when that makes `parts` fit, and says whether they fit. */
+const fitsHung = (
+  parts: readonly Part[],
+  key: string,
+  limit: number,
+  hung: Set<string>
+): boolean => {
+  if (hung.has(key)) {
+    return fits(parts, limit, hung);
+  }
+  hung.add(key);
+  if (fits(parts, limit, hung)) {
+    return true;
+  }
+  hung.delete(key);
+  return false;
+};
+
+/** The rows `part` makes of `row`: one, with it at the end, or `row` and a new row. */
+const placeNext = (
+  row: readonly Part[],
+  part: Part,
+  limit: number,
+  hung: Set<string>
+): Part[][] => {
+  const next = [...row, part];
+  // A step with branches, or a repeat, that does not fit across beside the row may fit hung.
+  if (
+    fits(next, limit, hung) ||
+    (part.kind !== "step" && fitsHung(next, part.key, limit, hung))
+  ) {
+    return [next];
+  }
+  const last = row.at(-1);
+  if (last?.kind !== "fork" || hangs(last, limit, hung)) {
+    return [[...row], [part]];
+  }
+  if (row.length > 1 && fits([last, part], limit, hung)) {
+    return [row.slice(0, -1), [last, part]];
+  }
+  // Alone on its row: its branches hang, and the step after may fit beside them hung too.
+  hung.add(last.key);
+  if (part.kind !== "step") {
+    fitsHung(next, part.key, limit, hung);
+  }
+  return fits(next, limit, hung) ? [next] : [[...row], [part]];
+};
+
+/** Ending its rows (a phase's last step), branches across would rejoin past the width with no room for their join: they hang. */
+const hangEnd = (
+  rows: readonly Part[][],
+  limit: number,
+  hung: Set<string>
+): void => {
+  const last = rows.at(-1);
+  const end = last?.at(-1);
+  if (
+    last !== undefined &&
+    end?.kind === "fork" &&
+    !hangs(end, limit, hung) &&
+    seatedWidth(last, limit, hung) + GAP_WIDE > limit
+  ) {
+    hung.add(end.key);
+  }
+};
+
+/**
+ * Splits parts into rows no wider than `limit`. A row never ends on a
+ * step whose branches stand across: their lines would rejoin past the
+ * width. It goes down to the next row with the step after it, or, alone
+ * on its row, hangs its branches below it, which is narrower, so the next
+ * step fits beside it. `hung` gathers the steps made to hang.
+ */
+const breakInto = (
+  parts: readonly Part[],
+  limit: number,
+  hung: Set<string>
+): Part[][] => {
+  const rows: Part[][] = [];
+  for (const part of parts) {
+    const row = rows.pop();
+    rows.push(
+      ...(row === undefined ? [[part]] : placeNext(row, part, limit, hung))
+    );
+  }
+  hangEnd(rows, limit, hung);
+  return rows;
+};
+
+/** Places one row from its top left (x, y), every card on its spine: its height. */
+const placeSeated = (
+  parts: readonly Part[],
+  x: number,
+  y: number,
+  limit: number,
+  hung: Hung,
+  into: Placed,
+  hints: Map<string, Hint>
+): number => {
+  const seats = parts.map((part) => seatOf(part, limit, hung));
+  const above = Math.max(0, ...seats.map((seat) => seat.above));
+  const below = Math.max(0, ...seats.map((seat) => seat.below));
+  const spine = y + above;
+  let at = x;
+  for (const [index, part] of parts.entries()) {
+    const gap = seatedGap(parts, index, limit, hung);
+    at += gap;
+    const seat = seats[index] ?? seatOf(part, limit, hung);
+    const next = parts[index + 1];
+    if (seat.hung) {
+      if (part.kind === "loop") {
+        placeHanging(part, at, spine - PAD, into, "right", hints);
+      } else {
+        placeHanging(part, at, spine, into, "right", hints);
+        if (part.kind === "fork" && next !== undefined) {
+          // The branches rejoin under them all, then up the gap to the next step.
+          for (const branch of part.branches) {
+            const last = branch.at(-1);
+            if (last !== undefined) {
+              hints.set(`${last}>${ends(next).first}`, {
+                viaY: spine + sizeDown(part).h + REJOIN,
+                viaX: at + seat.w + GAP_HUNG / 2,
+              });
+            }
+          }
+        }
+      }
+    } else {
+      placeRow([part], at, spine - seat.above, into, hints);
+    }
+    at += seat.w;
+  }
+  return above + SLOT_H + below;
+};
+
+/** Rows placed one under the other from the left, each a row of `rows`, the lines between them along the gaps. */
+const placeSeatedRows = (
+  rows: readonly Part[][],
+  limit: number,
+  hung: Hung
+): Placement => {
+  const placed = emptyPlaced();
+  const hints = new Map<string, Hint>();
+  const sizes: { w: number; h: number }[] = [];
+  let y = 0;
+  let width = 0;
+  for (const [index, row] of rows.entries()) {
+    const h = placeSeated(row, 0, y, limit, hung, placed, hints);
+    const w = seatedWidth(row, limit, hung);
+    sizes.push({ w, h });
+    width = Math.max(width, w);
+    const from = rows[index - 1]?.at(-1);
+    const [to] = row;
+    if (from !== undefined && to !== undefined) {
+      const gap = y - ROW_GAP / 2;
+      if (from.kind === "fork" && hangs(from, limit, hung)) {
+        // Hung branches ending a row: down past them, then left round the next row's start.
+        wrapHint(from, to, { viaY: gap, viaX: -28 }, hints);
+      } else {
+        const lastFork =
+          from.kind === "fork" ? joinOf(from, placed) : undefined;
+        wrapHint(from, to, { viaY: gap, viaX: lastFork }, hints);
+      }
+    }
+    y += h + ROW_GAP;
+  }
+  return {
+    ...placed,
+    names: [],
+    hints,
+    width,
+    height: Math.max(0, y - ROW_GAP),
+    rows: sizes,
+  };
+};
+
+/** Fill: rows as wide as the canvas at 100%. */
+const placeFill = (parts: readonly Part[], limit: number): Placement => {
+  const hung = new Set<string>();
+  return placeSeatedRows(breakInto(parts, limit, hung), limit, hung);
+};
+
+/** Phase rows at 100%: each phase from a new row, wrapped within the width. */
+const placePhaseRows = (
+  parts: readonly Part[],
+  phases: readonly LabPhase[],
+  limit: number
+): Placement => {
+  const hung = new Set<string>();
+  return placeSeatedRows(
+    byPhase(parts, phases).flatMap((group) =>
+      breakInto(group.parts, limit, hung)
+    ),
+    limit,
+    hung
+  );
+};
+
 /** Places the workflow one way, for a room of the given size. */
 export const place = (
   name: LayoutName,
@@ -693,6 +995,12 @@ export const place = (
   serpentine: boolean
 ): Placement => {
   const parts = partsOf(tasks);
+  if (name === "fill") {
+    return placeFill(parts, rowLimit(room.width));
+  }
+  if (name === "phases") {
+    return placePhaseRows(parts, phases, rowLimit(room.width));
+  }
   if (name === "rows") {
     return placeRows(byPhase(parts, phases), serpentine);
   }
@@ -901,6 +1209,13 @@ export interface Score {
   /** Labels, +'s or lines that collide (flow-check.ts): none is the first thing asked. */
   collisions: number;
   zoom: number;
+  /** At 100%: how far it reaches past the canvas's width, and how tall it stands. */
+  overflow: number;
+  height: number;
+  /** At 100%: the area its rows leave empty beside them, as a height of the full width. */
+  empty: number;
+  /** At 100%: what it costs to read, in pixels to scroll (lower reads better). */
+  cost: number;
   crossings: number;
   length: number;
   turns: number;
@@ -953,13 +1268,44 @@ export const scoreOf = (
       }
     }
   }
+  const limit = rowLimit(room.width);
+  const overflow = Math.max(0, placement.width - limit);
+  const rows = placement.rows ?? [{ w: placement.width, h: placement.height }];
+  // A short last row is how text ends; a short row in the middle is a hole.
+  const empty = rows.reduce(
+    (sum, row, at) =>
+      sum +
+      ((limit - Math.min(row.w, limit)) *
+        row.h *
+        (at === rows.length - 1 ? 0.3 : 1)) /
+        Math.max(limit, 1),
+    0
+  );
   return {
     collisions,
     zoom: fitZoom(placement.width, placement.height, room),
+    overflow,
+    height: placement.height,
+    empty: Math.round(empty),
+    cost: Math.round(
+      placement.height +
+        empty * 0.6 +
+        overflow * 4 +
+        crossings * 200 +
+        turns * 40
+    ),
     crossings,
     length: Math.round(length),
     turns,
   };
+};
+
+/** Whether `a` reads better than `b` at 100%: no collisions, then the least to scroll and the fewest holes. */
+export const betterAt100 = (a: Score, b: Score): boolean => {
+  if ((a.collisions === 0) !== (b.collisions === 0)) {
+    return a.collisions === 0;
+  }
+  return a.cost < b.cost;
 };
 
 /** Whether `a` reads better than `b`: no collisions, then zoom to a 5% step, crossings, length, turns. */
@@ -1093,7 +1439,10 @@ export const lanesOf = (
   const named = new Set<string>();
   for (const row of rows) {
     const top = Math.min(...row.map(({ box }) => box.top));
-    const bottom = Math.max(...row.map(({ box }) => box.top + box.height));
+    // Every lane of a row starts at one top: room for a name when one of them carries it.
+    const rowHead = row.some(({ phase }) => !named.has(phase))
+      ? LANE_HEAD
+      : LANE_PAD;
     let run: { phase: string; box: LabBox }[] = [];
     const close = (): void => {
       const [first] = run;
@@ -1104,16 +1453,20 @@ export const lanesOf = (
       const right = Math.max(...run.map(({ box }) => box.left + box.width));
       const lowest = Math.max(...run.map(({ box }) => box.top + box.height));
       const highest = Math.min(...run.map(({ box }) => box.top));
+      // A lane ends under its own steps, not the row's tallest.
       const t = layout === "columns" ? highest : top;
-      const b = layout === "columns" ? lowest : bottom;
+      const b = lowest;
+      // A phase's name stands on its first lane only: a row with no name keeps no room for one.
+      const head =
+        layout === "columns" && named.has(first.phase) ? LANE_PAD : rowHead;
       lanes.push({
         phase: first.phase,
         first: !named.has(first.phase),
         box: {
           left: left - LANE_PAD,
-          top: t - LANE_HEAD,
+          top: t - head,
           width: right - left + LANE_PAD * 2,
-          height: b - t + LANE_HEAD + LANE_PAD,
+          height: b - t + head + LANE_PAD,
         },
       });
       named.add(first.phase);

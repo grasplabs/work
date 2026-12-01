@@ -2,31 +2,63 @@ import type {
   DiagramTask,
   TraceState,
 } from "@grasp-os/shared/workflow-diagrams";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { Input } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import { Link } from "@grasp-os/ui/components/link";
 import {
   SidePanel,
   SidePanelContent,
   SidePanelHeader,
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
+import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
 import { PagePanel } from "../../frame/page-panel.tsx";
+import type { FlowView } from "./flow-viewport.tsx";
+import type { StepDetail } from "./sample-lab.ts";
 import { kindOf } from "./step-kinds.ts";
 
-// Concept E's step panel (concept/workflow-canvas only), on Damsko's
-// inspector pattern: pressing a step opens it beside the canvas in the
-// frame's page panel, its head naming the step with its kind's tile and
-// word, then one card a section: what it does, to change in the
-// person's words, and how the last run left it. On the concept it
-// changes the sample in the page's own state; a real one would write
-// the draft (`use-workflow-draft.ts`) or ask Grasp's chat to.
+// Concept E's step panel (concept/workflow-canvas only). Pressing a step
+// opens it to read and change: its name, written where it stands; what it
+// needs to run (an app with no account says so first, with the way to
+// connect one); its settings in the person's words; where it stands in
+// the flow, the steps it comes after and goes on to, each a press away;
+// and how the last run left it. On the concept it changes the sample in
+// the page's own state; a real one would write the draft
+// (`use-workflow-draft.ts`) or ask Grasp's chat to.
+//
+// Three seats, to compare (`?panel=`):
+// - dock: one continuous surface, flush at the page's end from the bar
+//   down (the frame's page panel), its sections on the panel's own ground
+//   with a hairline between them, no card in it (SidePanelSection `flat`).
+// - float: the same, a sheet that grows from the pressed card and stands
+//   beside it over the canvas, so nothing of the canvas moves; it follows
+//   the card as the canvas pans.
+// - cards: Damsko's Inspector as it is, a card a section, for comparison.
+
+export type StepPanelSeat = "dock" | "float" | "cards";
+
+/** A step the open one comes after or goes on to. */
+export interface StepNeighbour {
+  id: string;
+  label: string;
+  /** Its words on the line between them, a branch's ("If true"). */
+  via?: string;
+}
 
 /** What each field of a step's settings is called, and whether it takes a few lines. */
 const useFields = () => {
@@ -68,113 +100,298 @@ const useRunWord = () => {
   };
 };
 
-/** The open step, beside the canvas: its title and settings to change. */
-export const StepPanel = ({
-  task,
-  settings,
-  state,
-  onTitle,
-  onSetting,
-  onRemove,
-  onClose,
-}: {
+const grow = stylex.keyframes({
+  from: { opacity: 0, transform: "scale(0.96)" },
+  to: { opacity: 1, transform: "scale(1)" },
+});
+
+const styles = stylex.create({
+  // The floating sheet: over the canvas, beside the pressed card.
+  float: {
+    position: "absolute",
+    zIndex: 3,
+    display: "flex",
+    width: size.sidePanelWidth,
+    maxWidth: `calc(100% - ${space["8"]})`,
+    animationName: { default: grow, [media.reducedMotion]: "none" },
+    animationDuration: duration.popup,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "both",
+  },
+  // The panel measures its own width inside (inline-size containment): it takes the sheet's.
+  sheet: { width: "100%", maxHeight: "100%" },
+});
+
+const at = stylex.create({
+  float: (left: number, top: number, height: number, origin: string) => ({
+    left,
+    top,
+    maxHeight: height,
+    transformOrigin: origin,
+  }),
+});
+
+interface StepPanelProps {
   task: DiagramTask;
   settings: Readonly<Record<string, string>>;
+  /** What the card says of it: its app, and whether that has an account. */
+  detail: StepDetail | undefined;
+  /** Its one line, as its card says it ("Action in Exact"). */
+  fact: string;
+  before: readonly StepNeighbour[];
+  after: readonly StepNeighbour[];
   /** How the last run left it. */
   state: TraceState | undefined;
   onTitle: (title: string) => void;
   onSetting: (key: string, value: string) => void;
+  onOpen: (id: string) => void;
   onRemove: () => void;
   onClose: () => void;
-}) => {
-  const { t, i18n } = useLingui();
+}
+
+/** The steps it comes after or goes on to, each a press away. */
+const Neighbours = ({
+  steps,
+  onOpen,
+}: {
+  steps: readonly StepNeighbour[];
+  onOpen: (id: string) => void;
+}) =>
+  steps.map((step) => {
+    const words =
+      step.via === undefined ? step.label : `${step.via}: ${step.label}`;
+    return step.id === "start" || step.id === "end" ? (
+      <Text key={step.id} size="sm">
+        {words}
+      </Text>
+    ) : (
+      <Text key={step.id} size="sm">
+        <Link asChild>
+          <button
+            onClick={() => {
+              onOpen(step.id);
+            }}
+            type="button"
+          >
+            {words}
+          </button>
+        </Link>
+      </Text>
+    );
+  });
+
+/** The open step: its name, what it needs, its settings, where it stands and how it last ran. */
+const StepBody = ({
+  flat,
+  task,
+  settings,
+  detail,
+  fact,
+  before,
+  after,
+  state,
+  onTitle,
+  onSetting,
+  onOpen,
+  onRemove,
+  onClose,
+}: StepPanelProps & { flat: boolean }) => {
+  const { t } = useLingui();
   const fields = useFields();
   const runWord = useRunWord();
   const kind = kindOf(task);
   const ran = runWord(state);
+  const name = task.label ?? task.id;
+  const shown = Object.entries(settings).filter(
+    ([key]) => fields[key] !== undefined
+  );
+  return (
+    <>
+      <SidePanelHeader
+        actions={
+          <Button onClick={onRemove} size="sm" variant="ghost">
+            {t`Remove step`}
+          </Button>
+        }
+        description={fact}
+        icon={<IconTile icon={kind.icon} />}
+        onClose={onClose}
+        title={name}
+      />
+      <SidePanelContent>
+        {detail?.missing === true && detail.app !== undefined ? (
+          <Alert variant="warning">
+            <AlertTitle>{t`${detail.app.name} is not connected`}</AlertTitle>
+            <AlertDescription>
+              {t`This step can't run until someone connects an account.`}
+            </AlertDescription>
+            <AlertAction>
+              <Button size="xs" variant="outline">{t`Connect`}</Button>
+            </AlertAction>
+          </Alert>
+        ) : null}
+        <SidePanelSection flat={flat} title={t`Settings`}>
+          <FieldGroup>
+            <Field name="name">
+              <FieldLabel>{t`Name`}</FieldLabel>
+              <Textarea
+                autoResize
+                onValueChange={onTitle}
+                rows={1}
+                value={task.label ?? ""}
+              />
+            </Field>
+            {shown.map(([key, value]) => {
+              const field = fields[key];
+              if (field === undefined) {
+                return null;
+              }
+              return (
+                <Field key={key} name={key}>
+                  <FieldLabel>{field.label}</FieldLabel>
+                  {field.long ? (
+                    <Textarea
+                      autoResize
+                      onValueChange={(next) => {
+                        onSetting(key, next);
+                      }}
+                      rows={2}
+                      value={value}
+                    />
+                  ) : (
+                    <Input
+                      onValueChange={(next) => {
+                        onSetting(key, next);
+                      }}
+                      value={value}
+                    />
+                  )}
+                </Field>
+              );
+            })}
+          </FieldGroup>
+        </SidePanelSection>
+        <SidePanelSection flat={flat} title={t`In the flow`}>
+          <KeyValueList
+            items={[
+              {
+                id: "before",
+                label: t`Comes after`,
+                value: <Neighbours onOpen={onOpen} steps={before} />,
+              },
+              {
+                id: "after",
+                label: t`Goes on to`,
+                value: <Neighbours onOpen={onOpen} steps={after} />,
+              },
+            ]}
+            orientation="vertical"
+          />
+        </SidePanelSection>
+        <SidePanelSection flat={flat} title={t`Last run`}>
+          <KeyValueList
+            items={[
+              {
+                id: "status",
+                label: t`This step`,
+                value: (
+                  <Badge size="sm" variant={ran.variant}>
+                    {ran.word}
+                  </Badge>
+                ),
+              },
+            ]}
+            orientation="horizontal"
+          />
+        </SidePanelSection>
+      </SidePanelContent>
+    </>
+  );
+};
+
+/** Docked: beside the canvas, flush at the page's end, in the frame's page panel. */
+export const StepPanel = (props: StepPanelProps & { seat: StepPanelSeat }) => {
+  const { t } = useLingui();
   const label = t`Step`;
   return (
     <PagePanel
       label={label}
       onOpenChange={(open) => {
         if (!open) {
-          onClose();
+          props.onClose();
         }
       }}
       open
     >
       <SidePanel aria-label={label}>
-        <SidePanelHeader
-          actions={
-            <Button onClick={onRemove} size="sm" variant="outline">
-              {t`Remove step`}
-            </Button>
-          }
-          icon={<IconTile icon={kind.icon} />}
-          meta={[i18n._(kind.word)]}
-          onClose={onClose}
-          title={task.label ?? task.id}
-        />
-        <SidePanelContent>
-          <SidePanelSection title={t`What it does`}>
-            <FieldGroup>
-              <Field name="title">
-                <FieldLabel>{t`Title`}</FieldLabel>
-                <Textarea
-                  autoResize
-                  onValueChange={onTitle}
-                  rows={1}
-                  value={task.label ?? ""}
-                />
-              </Field>
-              {Object.entries(settings).map(([key, value]) => {
-                const field = fields[key];
-                if (field === undefined) {
-                  return null;
-                }
-                return (
-                  <Field key={key} name={key}>
-                    <FieldLabel>{field.label}</FieldLabel>
-                    {field.long ? (
-                      <Textarea
-                        autoResize
-                        onValueChange={(next) => {
-                          onSetting(key, next);
-                        }}
-                        rows={2}
-                        value={value}
-                      />
-                    ) : (
-                      <Input
-                        onValueChange={(next) => {
-                          onSetting(key, next);
-                        }}
-                        value={value}
-                      />
-                    )}
-                  </Field>
-                );
-              })}
-            </FieldGroup>
-          </SidePanelSection>
-          <SidePanelSection title={t`Last run`}>
-            <KeyValueList
-              items={[
-                {
-                  id: "status",
-                  label: t`This step`,
-                  value: (
-                    <Badge size="sm" variant={ran.variant}>
-                      {ran.word}
-                    </Badge>
-                  ),
-                },
-              ]}
-              orientation="horizontal"
-            />
-          </SidePanelSection>
-        </SidePanelContent>
+        <StepBody {...props} flat={props.seat === "dock"} />
       </SidePanel>
     </PagePanel>
+  );
+};
+
+/** Where the floating sheet stands in the room: beside the card, on whichever side has room. */
+interface Anchor {
+  left: number;
+  top: number;
+  height: number;
+  origin: string;
+}
+
+/** The room kept round the sheet, and between it and its card. */
+const AROUND = 16;
+/** The sheet's width as Damsko's side panel has it, to choose a side by. */
+const SHEET = 420;
+
+/** Where the sheet beside the card `id` stands for goes, read from the canvas as drawn now, so it follows the card as the canvas moves. */
+const anchorOf = (flow: FlowView, id: string): Anchor | null => {
+  const { room, drawing } = flow;
+  const card = drawing?.querySelector(`[data-node="${CSS.escape(id)}"]`);
+  if (room === null || card === null || card === undefined) {
+    return null;
+  }
+  const frame = room.getBoundingClientRect();
+  const box = card.getBoundingClientRect();
+  const width = room.clientWidth;
+  const height = room.clientHeight;
+  let left = box.right - frame.left + AROUND;
+  let origin = "left top";
+  if (left + SHEET > width - AROUND) {
+    left = box.left - frame.left - AROUND - SHEET;
+    origin = "right top";
+  }
+  if (left < AROUND) {
+    left = width - SHEET - AROUND;
+  }
+  const top = Math.min(
+    Math.max(box.top - frame.top, AROUND),
+    Math.max(AROUND, height / 3)
+  );
+  return { left, top, height: height - top - AROUND, origin };
+};
+
+/** Floating: a sheet beside the pressed card, over the canvas, following it as the canvas moves. */
+export const FloatingStepPanel = ({
+  flow,
+  ...props
+}: StepPanelProps & { flow: FlowView }) => {
+  const { t } = useLingui();
+  const anchor = anchorOf(flow, props.task.id);
+  if (anchor === null) {
+    return null;
+  }
+  return (
+    <div
+      // A new step grows from its own card.
+      key={props.task.id}
+      {...stylex.props(
+        styles.float,
+        at.float(anchor.left, anchor.top, anchor.height, anchor.origin)
+      )}
+    >
+      <SidePanel aria-label={t`Step`} framed style={styles.sheet}>
+        <StepBody {...props} flat />
+      </SidePanel>
+    </div>
   );
 };
