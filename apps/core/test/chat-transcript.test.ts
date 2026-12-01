@@ -453,7 +453,7 @@ describe("what a chat's own object delivers again from its alarm", () => {
     await chat.object.keepBuilt(chat.userId, {
       text: "Build it",
       built: { plan: "plan-1", app: { id: "app-1", name: "Notes" } },
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     flags.released = true;
     await woken;
