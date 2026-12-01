@@ -6,8 +6,8 @@ import type { Person } from "./people.ts";
 import { answerSpeech } from "./speech.ts";
 
 // Stephen says each step of the admin's onboarding as it arrives
-// (apps/web/src/voice): its title, and its line when the line is words
-// alone, in the page's language. With his voice off, kept in this browser,
+// (apps/web/src/voice): in his own words for it, else its title and its
+// line when the line is words alone, in the page's language. With his voice off, kept in this browser,
 // nothing is asked of the voice. The page's speech requests are answered
 // with silence the length of the line (e2e/speech.ts).
 
@@ -32,13 +32,13 @@ test("the admin goes through steps and back, with his voice on and off", async (
     .poll(() =>
       asked.find((line) =>
         line.text.endsWith(
-          "I’ll set up Grasp with you, one step at a time. Which language would you like?"
+          "I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
         )
       )
     )
     .toMatchObject({ language: "en" });
 
-  // Each step is said as it arrives: its title, then its line.
+  // Each step is said as it arrives, in his own words for it.
   await page.goto("/setup?step=sources");
   await expect(
     page.getByRole("heading", { name: sourcesHeading })
@@ -48,7 +48,7 @@ test("the admin goes through steps and back, with his voice on and off", async (
       asked.some(
         (line) =>
           line.text ===
-          `${sourcesHeading} The files, pages and folders your team works from. Connect the tools they’re in, and I’ll only read what you share with me.`
+          "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
       )
     )
     .toBe(true);
@@ -66,7 +66,6 @@ test("the admin goes through steps and back, with his voice on and off", async (
   // Voice off: kept in this browser, and nothing more is asked of the voice.
   await page.getByRole("button", { name: "Turn my voice off" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Volume" }).click();
   await expect(
     page.getByRole("button", { name: "Turn my voice on" })
   ).toBeVisible();
@@ -109,7 +108,7 @@ const withApi = async <T>(
 // What the admin chooses on these steps is kept in the deployment's one
 // store, which the steps above read too: so this runs in the same file,
 // one after the other, and leaves nothing chosen.
-test("the admin connects SharePoint, notes Confluence and Personio", async ({
+test("the admin connects SharePoint and notes Confluence", async ({
   pageOf,
 }) => {
   const { admin } = peopleIn("setupConnect");
@@ -147,14 +146,9 @@ test("the admin connects SharePoint, notes Confluence and Personio", async ({
     ).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
 
-    // The HR platform comes next. Personio, noted.
+    // Who Stephen talks to comes next; the setup asks for no HR platform.
     await expect(
-      page.getByRole("heading", { name: "Which HR platform do you use?" })
-    ).toBeVisible();
-    // Picked is said: the step goes straight on.
-    await page.getByRole("button", { name: "Personio" }).click();
-    await expect(
-      page.getByRole("heading", { name: "We’ll set up your teams together" })
+      page.getByRole("heading", { name: "Choose who to interview" })
     ).toBeVisible();
 
     await expect(
@@ -162,7 +156,7 @@ test("the admin connects SharePoint, notes Confluence and Personio", async ({
     ).resolves.toStrictEqual({
       sources: ["sharepoint", "confluence"],
       sourcesWanted: [],
-      hr: { kind: "platform", name: "Personio" },
+      hr: null,
     });
   } finally {
     await leaveNothingChosen();

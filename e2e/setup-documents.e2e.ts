@@ -7,7 +7,7 @@ import { answerSpeech } from "./speech.ts";
 
 // The documents step of the admin's onboarding: three documents dropped
 // are each read at once and kept as a chip each, with nothing asked
-// about them, and the way on leads to the HR platform. Core's reading is the model's,
+// about them, and the way on leads to who Stephen talks to. Core's reading is the model's,
 // which the local stack doesn't reach, so it is given here
 // (e2e/document-readings.ts), as is his voice (e2e/speech.ts).
 
@@ -43,7 +43,7 @@ const pdf = (name: string) => ({
   buffer: Buffer.from("%PDF-1.4\n"),
 });
 
-test("the admin drops three documents and goes on to the HR platform", async ({
+test("the admin drops three documents and goes on to who is interviewed", async ({
   pageOf,
 }) => {
   const { admin } = peopleIn("setupDocuments");
@@ -70,10 +70,10 @@ test("the admin drops three documents and goes on to the HR platform", async ({
     ).toBeVisible();
   }
 
-  // The way on: the HR platform.
+  // The way on: who Stephen talks to.
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
-    page.getByRole("heading", { name: "Which HR platform do you use?" })
+    page.getByRole("heading", { name: "Choose who to interview" })
   ).toBeVisible();
 });
 
