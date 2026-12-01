@@ -255,6 +255,45 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await expect(titles()).resolves.toStrictEqual(["Typed in"]);
   });
 
+  it("forgets a person an admin erased, and keeps everyone else", async () => {
+    const { storeId } = await withNote();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    const other = await signedInApi(idp, "builder");
+    const store = inJurisdiction(env, env.DATA_STORES).getByName(
+      storeIdSchema.parse(storeId)
+    );
+    // An import of each staged and never landed: its values are theirs.
+    const stagedOf = async (who: string): Promise<number> =>
+      await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ count: number }>(
+              "SELECT count(*) AS count FROM sdk_import_rows WHERE principal = ?",
+              who
+            )
+            .one().count
+      );
+    await runInDurableObject(store, (_instance, state) => {
+      for (const who of [person.userId, other.userId]) {
+        state.storage.sql.exec(
+          "INSERT INTO sdk_import_rows (import_id, position, principal, table_name, record_id, value_json, staged_at) VALUES (?, 0, ?, 'notes', ?, '{\"title\":\"Staged\"}', ?)",
+          `import-${who}`,
+          who,
+          `record-${who}`,
+          Date.now()
+        );
+      }
+    });
+    await admin.api.members.remove(person.userId);
+    await admin.api.members.erase(person.userId, String(person.person.name));
+    expect({
+      theirs: await stagedOf(person.userId),
+      others: await stagedOf(other.userId),
+    }).toStrictEqual({ theirs: 0, others: 1 });
+  });
+
   it("never makes again the store of a call that read the preview's seed before its test data was reset", async () => {
     const { builder, app } = await setUp();
     // A call under way read the seed, then the test data was reset.

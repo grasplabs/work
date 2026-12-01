@@ -533,9 +533,8 @@ export const rateRequest = async (
 /**
  * Deletes requests past their thirteen months, the questions and topics
  * nothing points at any more that are older than a day (a name just made
- * waits for the request that made it), Grasp's proposals for, and
- * owners' statuses of, a question that is gone, weekly summaries sent or
- * failed a quarter ago, and every one still queued that no run holds.
+ * waits for the request that made it), and the cards whose request is
+ * gone, a day on.
  */
 export const sweepStephenRequests = async (
   env: Env,

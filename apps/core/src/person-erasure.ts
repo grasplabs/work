@@ -540,8 +540,7 @@ const interview: ErasureStep = {
  * that was theirs, found by its keyed hash (`person_erasures`), so
  * whichever area runs first, their notifications, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
- * words: channels/stephen-requests.ts), with where their weekly summary
- * of it went.
+ * words: channels/stephen-requests.ts).
  * Removing them took out their chat accounts, notifications and teams
  * already; this takes them out again, in case any came back since.
  */

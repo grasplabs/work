@@ -259,42 +259,7 @@ export interface LinkRecord {
   sent: string | null;
   opened: string | null;
   reminded: string | null;
-  /**
-   * The mark of the key of the device that opened the link first (`keyMark`). From then on only
-   * that device opens the interview on it: the link alone, which the company's admin handed out
-   * and may still hold, opens nothing that was said. None before anyone opened it.
-   */
-  key?: string;
 }
-
-/** The mark of a device's key, as the store keeps it: the key itself is only ever on that device. */
-export const keyMark = async (key: string): Promise<string> => {
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(key)
-  );
-  return [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
-
-/**
- * Whose a link is, for one request: `mine` when it comes from the device that opened it first,
- * `new` when no device opened it yet, and `elsewhere` for anyone else who holds the link, the
- * company's admin among them. `mark` is the mark of the key the request came with, none when it
- * came with none. An interview that was agreed to before devices were told apart has no key and
- * never gets one: it is closed to the link alone.
- */
-export const opensFor = (
-  link: Pick<LinkRecord, "key">,
-  mark: string | null,
-  agreedBefore: boolean
-): "mine" | "new" | "elsewhere" => {
-  if (present(link.key)) {
-    return mark !== null && mark === link.key ? "mine" : "elsewhere";
-  }
-  return agreedBefore ? "elsewhere" : "new";
-};
 
 /** Where someone's interview is: the same as the page keeps while they talk. */
 export interface InterviewProgress {

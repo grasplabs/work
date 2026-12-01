@@ -256,8 +256,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.skill_deletions": { erased: "brain" },
   "core.improvement_signals": { kept: "IDs and counts only" },
   "core.notifications": { erased: "channels" },
-  // What they asked Stephen, and the weekly summaries of it they had
-  // (written by no release since Workflows › Requests went).
+  // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
   "core.agent_held_starts": { erased: "workspace" },
