@@ -71,26 +71,29 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 //
 // Every type's sources are read through one poll (`EventKind.poll`,
 // shaped like MCP's `events/poll`: event-kinds.ts), from the cursor the
-// last one left, or from now. Connect keeps each source's cursor, when
-// it's due, its failures and the outbox; the poll only reads. A poll that
-// answers `truncated` loses its cursor, as one whose cursor the provider
-// no longer has does: it starts again from now.
+// last one left, or without one (`PollRequest.cursor`). Connect keeps each
+// source's cursor, when it's due, its failures and the outbox; the poll
+// only reads. A poll that answers `truncated` loses its cursor, as one
+// whose cursor the provider no longer has does: it starts again without
+// one (`PollAnswer`).
 //
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
-// for the next read (`hasMore`), which is due at once: the next sync reads
-// it, so a source is read at most once a sync. A read that fails, or whose
-// result can't be kept, waits longer after each failure, up to an hour, or
-// as long as the provider asks; a source that failed `failedLimit` times
-// in a row is recorded in the audit log, and, when it was refused access
-// (401, 403, 404), read only daily from then on. A source is read only
-// while the outbox has room for all a read can find, so it never holds
-// more than `outboxMax` events: the sources' cursors keep their place
-// meanwhile, and nothing is lost. Events of a connection disconnected
-// before core took them are never delivered, and are dropped. One sync
-// sends at most `requestsPerSync` requests to providers, of every source
-// together: once too few are left for another read, it stops, and the
-// sources still due are read by the next.
+// for the next read (`hasMore`), which is due at once, so the next sync
+// reads it: a sync reads each source that is due once. A source primed in
+// a sync can be read in it too, so polled twice: from now, then on from
+// the cursor that took. A read that fails, or whose result can't be kept,
+// waits longer after each failure, up to an hour, or as long as the
+// provider asks; a source that failed `failedLimit` times in a row is
+// recorded in the audit log, and, when it was refused access (401, 403,
+// 404), read only daily from then on. A source is read only while the
+// outbox has room for all a read can find, so it never holds more than
+// `outboxMax` events: the sources' cursors keep their place meanwhile,
+// and nothing is lost. Events of a connection disconnected before core
+// took them are never delivered, and are dropped. One sync sends at most
+// `requestsPerSync` requests to providers, of every source together: once
+// too few are left for another read, it stops, and the sources still due
+// are read by the next.
 
 /** Every event type connect reports, by type. */
 const kinds: Readonly<Record<string, EventKind>> = {
@@ -372,8 +375,8 @@ const pagesWith =
 type Polled = Exclude<PollAnswer, { truncated: true }>;
 
 /**
- * The poll of `source` from where it stands: its cursor, or from now
- * without one.
+ * The poll of `source` from where it stands: its cursor, or none
+ * (`PollRequest.cursor`).
  */
 const pollRequestOf = (source: EventSource): PollRequest => ({
   cursor: source.cursor,
@@ -387,7 +390,9 @@ const pollRequestOf = (source: EventSource): PollRequest => ({
  * token, counted against the sync's budget. A `truncated` answer is
  * thrown as a cursor the provider no longer has is (`SourceError.resync`),
  * so the two are taken alike: the source loses its cursor, and its next
- * poll is from now.
+ * poll has none. A fresh cursor such an answer carries is dropped
+ * until step 3 of GRA-2310 keeps it (`PollAnswer`); none of connect's own
+ * types gives one.
  */
 const pollSource = async (
   env: Env,
@@ -405,9 +410,10 @@ const pollSource = async (
     pages: pagesWith(access),
   });
   if (answer.truncated === true) {
-    throw new SourceError("The poll can't read on from the source's cursor", {
-      resync: true,
-    });
+    throw new SourceError(
+      answer.reason ?? "The poll can't read on from the source's cursor",
+      { resync: true }
+    );
   }
   return answer;
 };

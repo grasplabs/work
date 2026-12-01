@@ -350,8 +350,15 @@ const mailReceived: EventKind = {
     const skip =
       marked === -1 ? 0 : Number(from.slice(marked + skipMark.length));
     if (!Number.isSafeInteger(skip) || skip < 0) {
-      // A position inside a record that isn't one: nothing to read on from.
-      return { events: [], cursor: null, hasMore: false, truncated: true };
+      // A position inside a record that isn't one: nothing to read on from,
+      // and no fresh position to give without asking Gmail where it stands.
+      return {
+        events: [],
+        cursor: null,
+        hasMore: false,
+        truncated: true,
+        reason: "The cursor's record position isn't one",
+      };
     }
     const walked = await context.pages(async (access, url) => {
       const page = historySchema.parse(await google(access, url));

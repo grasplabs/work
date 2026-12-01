@@ -10,13 +10,13 @@ import type { eventSources } from "./db/schema.ts";
 //
 // Every type is read through one poll, shaped like MCP's `events/poll`
 // (SEP-3415, the events extension): it is asked with where the last poll
-// left off (`cursor`, opaque to connect, `null` for from now) and answers
-// the events since, where the next poll goes on from, whether more is
-// waiting (`hasMore`), and whether the cursor could no longer be read on
-// from (`truncated`). The request and the answer are plain data, so a poll
-// can later run somewhere else than in connect's own code; what it reaches
-// the provider with is separate (`PollContext`). Where a source stands is
-// kept by events.ts, which alone decides when to poll.
+// left off (`cursor`, opaque to connect, `null` when the source has none)
+// and answers the events since, where the next poll goes on from, whether
+// more is waiting (`hasMore`), and whether the cursor could no longer be
+// read on from (`truncated`). The request and the answer are plain data,
+// so a poll can later run somewhere else than in connect's own code; what
+// it reaches the provider with is separate (`PollContext`). Where a source
+// stands is kept by events.ts, which alone decides when to poll.
 
 /** A source's row. */
 export type EventSource = typeof eventSources.$inferSelect;
@@ -52,12 +52,20 @@ export type ProviderAccess =
  */
 export interface PollRequest {
   /**
-   * Where the last poll left off, as its answer said; `null` for from now:
-   * nothing from before is read (no backfill). A type that can read from a
-   * time takes "now" as when the source last caught up, or started
-   * (`startedAt`), so a first poll that comes late misses nothing; one
-   * that can only read on from a position takes where the provider stands
-   * as it is asked, and answers no events (`EventKind.primed`).
+   * Where the last poll left off, as its answer said; `null` when the
+   * source has none: it is new, or it lost its cursor.
+   *
+   * A type that can only read on from a position (`EventKind.primed`)
+   * answers a `null` poll as the SEP does: no events, and where the
+   * provider stands as it is asked, as the cursor. A type that can read
+   * from a time (`m365.mail.received`) doesn't: it reads from
+   * `caughtUpAt`, or `startedAt` before any poll caught up, and answers the
+   * events since. That differs from the SEP's `null` poll, which reads
+   * nothing from before it, because connect's request carries those
+   * times, which the SEP's doesn't: so a new source whose first poll comes
+   * late misses nothing, nor does one whose cursor the provider dropped
+   * (a 410) miss what arrived in between. What it reads again is the same
+   * events, under the same IDs.
    */
   cursor: string | null;
   /** The resource the source is held to (a mailbox, a drive); `""` for the account's own. */
@@ -74,9 +82,30 @@ export interface PollRequest {
 /**
  * What a poll found, as `events/poll` answers it: the events since the
  * cursor, the cursor to poll on from, and whether more is waiting
- * already (`hasMore`: the next poll is due at once). Or `truncated`: the
- * cursor can no longer be read on from, so events since it may be lost,
- * and the source starts again from now (its next poll with `null`).
+ * already (`hasMore`: the next poll is due at once).
+ *
+ * Or `truncated`: the cursor can no longer be read on from, so events
+ * since it may be lost. The SEP's answer then carries a fresh cursor, a
+ * position the poll can serve from, which the client keeps; it is never
+ * an error. None of connect's own types has a position to give at that
+ * point, so each answers with a `null` cursor, and events.ts takes that as
+ * a failed poll whose cursor is gone (`SourceError.resync`): the source
+ * loses its cursor, waits as after a failure, and is then polled without
+ * one (`PollRequest.cursor`). `reason`, connect's own and not the SEP's,
+ * says why, for that failure's log.
+ *
+ * A truncated answer that carries a cursor comes only from a poll that
+ * follows the SEP, run in a connector's isolate, which step 3 of GRA-2310
+ * adds. Until then events.ts takes it as one without, dropping the
+ * cursor. Step 3 takes it as the SEP says: it keeps the fresh cursor as
+ * a poll that succeeded (no failure counted, no wait beyond the usual,
+ * at once with `hasMore`), and records the possible gap in the audit log.
+ *
+ * Connect's own types answer in typed code, so their answers aren't
+ * checked. An answer from an isolate is outside input: when step 3 adds
+ * that poll, its shape must be validated before events.ts reads it, and
+ * its cursor held to about 4 KiB, as it is stored and sent back with
+ * every poll.
  */
 export type PollAnswer =
   | {
@@ -85,7 +114,13 @@ export type PollAnswer =
       hasMore: boolean;
       truncated?: false;
     }
-  | { events: []; cursor: null; hasMore: false; truncated: true };
+  | {
+      events: [];
+      cursor: string | null;
+      hasMore: boolean;
+      truncated: true;
+      reason?: string;
+    };
 
 /** What a poll that runs in connect reaches its provider with. */
 export interface PollContext {
@@ -147,12 +182,13 @@ export interface EventKind {
   wholeConnection: boolean;
   /**
    * Whether the provider can only read on from a position, not from a
-   * time: a poll from now takes where it stands as it is asked. So a
-   * source is polled from now as soon as it starts, and again as soon as
-   * it loses its cursor (events.ts primes it), and polled on only once it
-   * has a cursor: a first poll that comes late still reads everything
-   * since. Otherwise a poll from now reads from when the source last
-   * caught up, or started.
+   * time: a poll with a `null` cursor takes where it stands as it is
+   * asked. events.ts primes such a source, polling it with `null`, as
+   * soon as it starts, so a first poll that comes late still reads
+   * everything since; and again once it has lost its cursor, after the
+   * wait of the failed poll that lost it (`failRead`: a minute at least).
+   * It is polled on only once it has a cursor. Otherwise a poll with a
+   * `null` cursor reads from when the source last caught up, or started.
    */
   primed: boolean;
   poll: (request: PollRequest, context: PollContext) => Promise<PollAnswer>;
@@ -163,9 +199,10 @@ export class SourceError extends Error {
   /** The provider asked to wait this long. */
   readonly retryAfterMs: number | undefined;
   /**
-   * The cursor can't be read on from: the poll is truncated, found in the
-   * middle of a request, with the provider's status when it gave one.
-   * events.ts takes it as it takes a `truncated` answer.
+   * The cursor can't be read on from, as the provider showed in the
+   * middle of a poll (a 410, Google's 404, a link to another host), or as
+   * a `truncated` answer without a cursor says: the source loses its
+   * cursor, and its next poll, after the failure's wait, has none.
    */
   readonly resync: boolean;
   /** The provider's HTTP status, when it answered with an error. */

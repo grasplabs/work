@@ -508,14 +508,14 @@ describe("connector events", () => {
     ]);
   });
 
-  it("poll a new drive from now, reporting none of what it held as they started, however new", async () => {
+  it("report none of the files a drive held as they started, even ones dated that very moment, only what came after", async () => {
     const outlook = await connected();
     const files = listener(outlook, {
       type: "m365.file.created",
       resource: financeDrive,
     });
-    // Files created the very moment they start: only the drive's position
-    // keeps them out.
+    // Created the moment they start, so new by their date: only the
+    // position the drive was polled from as they started keeps them out.
     for (let n = 1; n <= 3; n += 1) {
       graph.change(financeDrive, createdFile(financeDrive, n, now()));
     }

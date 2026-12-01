@@ -136,10 +136,11 @@ const messageFields = [
  * source started. A message a delta read shows again (read, flagged) is
  * left out once it's dated well before the last read, and has the same
  * ID anyway, so core starts nothing for it twice. Graph's delta of
- * messages can start from a time, so a poll from now (a new source, or
- * one whose cursor is gone) starts from the last poll that caught up, or
- * from when the source started: nothing that arrived in between is lost,
- * and what came before it is the same events again.
+ * messages can start from a time, so a poll without a cursor (a new
+ * source, or one whose cursor is gone) reads from the last poll that
+ * caught up, or from when the source started, not from now as the SEP's
+ * `null` poll would (`PollRequest.cursor`): nothing that arrived in
+ * between is lost, and what came before it is the same events again.
  */
 const mailReceived: EventKind = {
   provider: "microsoft",
@@ -152,7 +153,7 @@ const mailReceived: EventKind = {
       request.resource === ""
         ? ownUser(context)
         : encodeURIComponent(request.resource);
-    // From now: from when the source last caught up, or started.
+    // Without a cursor: from when the source last caught up, or started.
     const from = (request.caughtUpAt ?? request.startedAt).toISOString();
     const start = `${v1}/users/${mailbox}/mailFolders/inbox/messages/delta?${queryOf(
       {
