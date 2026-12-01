@@ -600,8 +600,9 @@ const gatePages = async (
     if (!built.ok && "stopped" in built) {
       return { ...built, stopped: true as const };
     }
-    const [checked] = await Promise.all([
-      compiled.check(),
+    // Both settled before the pass goes on, whatever either does, so
+    // nothing is staged after it: what it staged is noted (app-preview.ts).
+    const staging =
       built.ok && !standIn
         ? timedStage("stageMs", async () => {
             const page = await framedPages(env, built, "preview");
@@ -610,8 +611,11 @@ const gatePages = async (
             });
             frame = { page, artifact, staged };
           })
-        : undefined,
-    ]);
+        : undefined;
+    const checking = compiled.check();
+    await Promise.allSettled([checking, staging]);
+    await staging;
+    const checked = await checking;
     // A type check that couldn't finish (`rule: "check"`) is unfinished
     // too (`savedBuild`), its compile's findings answered beside it.
     return standIn ? { ...checked, standIn: true as const } : checked;
