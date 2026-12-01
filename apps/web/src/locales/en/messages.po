@@ -4520,6 +4520,10 @@ msgid "Check a workflow"
 msgstr "Check a workflow"
 
 #: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Check again"
+
+#: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Check and save"
@@ -15379,6 +15383,10 @@ msgstr "Saved, but it doesn't pass yet: Definition says what to fix."
 #: src/workflows/definition-editor.tsx
 msgid "Saved."
 msgstr "Saved."
+
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Saved. It couldn't be checked just now: check again in a moment."
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

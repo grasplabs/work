@@ -27,7 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { checkerDown, publishOverRpc } from "./workflow-publishing.ts";
 
 // `env.workflowBuild` and `env.workflows`' independent runs in a chat's
 // code: the chat's agent building an independent workflow for its person,
@@ -277,6 +277,56 @@ describe("the agent building an independent workflow", () => {
       problems: Array.from({ length: writes }, () => 0),
       revision: writes,
       entered: ["send"],
+    });
+  });
+
+  it("writes and reads a draft whose check can't run as not checked yet, and test-runs it only once checked", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`down-${unique()}`);
+    // An expression no check has met: only the type checker can check it.
+    const source = JSON.stringify({
+      ...JSON.parse(definitionOf()),
+      result: { status: { $expr: `args.who + "${unique()}"` } },
+    });
+    const build = `export default async (self, env) => {
+      const id = ${JSON.stringify(made.id)};
+      const started = await env.workflowBuild.draft(id);
+      const saved = await env.workflowBuild.write(id, ${JSON.stringify(source)}, { revision: started.revision });
+      const read = await env.workflowBuild.draft(id);
+      let test;
+      try {
+        await env.workflowBuild.startTest(id, { revision: saved.revision, args: { who: "Ada" }, fixtures: {} });
+        test = "started";
+      } catch (error) {
+        test = error.message;
+      }
+      return {
+        saved: [saved.revision - started.revision, saved.problems.map(({ code }) => code)],
+        read: [read.revision === saved.revision, read.source === ${JSON.stringify(source)}, read.problems.map(({ code }) => code)],
+        test,
+      };
+    };`;
+    await fakeProvider(codeStep(build), says("It isn't checked yet."));
+    const { LOADER: loader } = env;
+    env.LOADER = checkerDown(loader);
+    try {
+      await chat.ask("Write the workflow");
+    } finally {
+      env.LOADER = loader;
+    }
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const checked = await person.api.workflowResources.draft(made.id);
+    expect({
+      written: returned(result?.text),
+      checked: [checked.revision, checked.problems],
+    }).toStrictEqual({
+      written: {
+        saved: [1, ["definition.unchecked"]],
+        read: [true, true, ["definition.unchecked"]],
+        test: workflowResourceErrors.create("workflow.build_slow").message,
+      },
+      checked: [1, []],
     });
   });
 

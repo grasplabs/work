@@ -59,6 +59,12 @@ const callableFunctionsOf = async (
   }
 };
 
+/** Each App permission's callable functions, by ID, by its alias. */
+export type PermittedFunctions = ReadonlyMap<
+  string,
+  ReadonlyMap<string, FunctionManifest>
+>;
+
 /**
  * Each App permission's callable functions, by its alias, as `by` may use
  * them: each App read once, however many aliases name it.
@@ -67,7 +73,7 @@ export const permittedFunctionsOf = async (
   env: Env,
   by: Acting | undefined,
   apps: Permissions["apps"]
-): Promise<ReadonlyMap<string, ReadonlyMap<string, FunctionManifest>>> => {
+): Promise<PermittedFunctions> => {
   const reads = new Map<
     string,
     Promise<ReadonlyMap<string, FunctionManifest>>
@@ -105,18 +111,19 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * Only a document that passes the format's check is read for its Apps:
  * one of another shape, or past its limits (64 permissions and App
  * functions in all, one alias an App), reads none, and its save answers
- * its problems. Each App is read once.
+ * its problems. Each App is read once, and what it read is answered
+ * (`permitted`) for the save's check to read none again.
  */
 export const withCurrentFunctionNames = async (
   env: Env,
   by: Acting,
   source: string
-): Promise<string> => {
+): Promise<{ source: string; permitted?: PermittedFunctions }> => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
   } catch {
-    return source;
+    return { source };
   }
   const checked = checkWorkflow(parsed);
   const apps =
@@ -124,7 +131,7 @@ export const withCurrentFunctionNames = async (
       ? parsed.permissions.apps
       : undefined;
   if (!checked.ok || !isObject(apps)) {
-    return source;
+    return { source };
   }
   const permitted = await permittedFunctionsOf(
     env,
@@ -144,5 +151,8 @@ export const withCurrentFunctionNames = async (
       }
     }
   }
-  return renamed ? JSON.stringify(parsed, null, 2) : source;
+  return {
+    source: renamed ? JSON.stringify(parsed, null, 2) : source,
+    permitted,
+  };
 };

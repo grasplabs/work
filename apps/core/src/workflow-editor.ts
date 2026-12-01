@@ -1,7 +1,9 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
+  uncheckedProblemCode,
   workflowDraftEditSchema,
   workflowStepEditSchema,
   workflowResourceErrors,
@@ -19,6 +21,7 @@ import { draftWatch } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
+import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import { workflowDiagram } from "./workflow-diagram.ts";
 import { madeLiveOf } from "./workflow-publish.ts";
 import {
@@ -46,6 +49,9 @@ import { applyStepEdit } from "./workflow-steps.ts";
 //   incomplete, with what the profile and the catalog say of it, read
 //   afresh each time (`definitionProblems`), and drawn as a diagram only
 //   while it has no problems. A publish or a test run checks it again.
+// - A check that can't run: the edit is saved first, and its check comes
+//   after, so the edit is never refused or lost for it; nor is a read.
+//   It is answered as saved and not checked yet, never as a verdict.
 // - Disclosure: a definition can hold a sensitive parameter's default,
 //   so only the workflow's builders read or edit its draft, as only they
 //   read its published definitions (`workflowKind`).
@@ -145,17 +151,42 @@ const readText = async (
   return { revision, source: textOf(files) };
 };
 
-/** `source`, at `revision`, as the editor shows it. */
+/** What a draft whose check couldn't run is answered with (`shown`). */
+const uncheckedProblem: WorkflowDefinitionProblem = {
+  code: uncheckedProblemCode,
+  message: "Saved, but not checked yet: the check couldn't run just now.",
+  pointer: "",
+  remedy: "Read the draft again in a moment to check it.",
+};
+
+/**
+ * `source`, at `revision`, as the editor shows it. `definitionProblems`
+ * answers the definition's own faults as problems and throws only when
+ * it couldn't check (the type checker away, stopped at a bound or past
+ * its wait; the catalog or an App unread): then it is saved, not checked
+ * yet, and checked again at the next read or write.
+ */
 const shown = async (
   env: Env,
   by: Acting,
   id: string,
   revision: number,
-  source: string
+  source: string,
+  permitted?: PermittedFunctions
 ): Promise<WorkflowDraft> => {
-  const problems = boundedProblems(
-    await definitionProblems(env, by, source, id)
-  );
+  let problems: WorkflowDefinitionProblem[];
+  try {
+    problems = boundedProblems(
+      await definitionProblems(env, by, source, id, permitted)
+    );
+  } catch (error) {
+    log.warn("workflow.draft_unchecked", {
+      workflow: id,
+      revision,
+      ...errorFields(error),
+    });
+    problems = [uncheckedProblem];
+  }
   return {
     revision,
     source,
@@ -209,8 +240,8 @@ interface Edit {
  * agent's; a text that is the live version's again is no change
  * (draft-store.ts). The text is kept as written, problems and all. Who
  * may write it is checked last, right before the write is sent
- * (`workflowDrafted`), then `admit`, if given. Answers the draft as the
- * editor shows it, and as its builders see it.
+ * (`workflowDrafted`), then `admit`, if given. Answers the draft as its
+ * builders see it, and `shown`, which checks it as the editor shows it.
  */
 const saveText = async (
   env: Env,
@@ -218,34 +249,30 @@ const saveText = async (
   input: unknown,
   { revision, source: given }: { revision: number; source: string },
   { chat, admit, step }: Edit
-): Promise<{ shown: WorkflowDraft; draft: Draft }> => {
+): Promise<{ shown: () => Promise<WorkflowDraft>; draft: Draft }> => {
   if (typeof input !== "string") {
     throw workflowResourceErrors.create("workflow.resource_unavailable");
   }
   // Each App function it calls named as its App names it now: the hint
   // its code's member is named by (workflow-app-functions.ts).
-  const source = await withCurrentFunctionNames(env, by, given);
-  const after = await shown(env, by, input, revision + 1, source);
+  const { source, permitted } = await withCurrentFunctionNames(env, by, given);
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
   const writer = await chat?.(drafted.subject);
   await admit?.();
+  const detail: Record<string, string> =
+    step === undefined ? {} : { step: step.kind, stepPointer: step.pointer };
   const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
-    ...(writer === undefined
-      ? {
-          detail: {
-            problems: after.problems.length,
-            ...(step === undefined
-              ? {}
-              : { step: step.kind, stepPointer: step.pointer }),
-          },
-        }
-      : { chat: writer }),
+    ...(writer === undefined ? { detail } : { chat: writer }),
   });
-  return { shown: after, draft };
+  return {
+    shown: async () =>
+      await shown(env, by, input, draft.revision, source, permitted),
+    draft,
+  };
 };
 
 /**
@@ -266,8 +293,8 @@ export const editWorkflowDraft = async (
     workflowDraftEditSchema,
     input
   );
-  const { shown: after } = await saveText(env, by, workflowInput, edited, edit);
-  return after;
+  const saved = await saveText(env, by, workflowInput, edited, edit);
+  return await saved.shown();
 };
 
 /** What `drafts.write` takes for a workflow: its one file, whole. */
@@ -278,7 +305,7 @@ const workflowChangesSchema = z.strictObject({ [workflowFile]: z.string() });
  * `revision`, the one they read (`drafts.write`): its one file,
  * `workflow.json`, given whole, saved as `editWorkflowDraft` saves it;
  * any other path, or deleting it, is `draft.invalid`. Answers the draft
- * as its builders see it.
+ * as its builders see it, unchecked: its problems are read with it.
  */
 export const writeWorkflowDraft = async (
   env: Env,
@@ -325,7 +352,7 @@ export const editWorkflowStep = async (
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  const { shown: after } = await saveText(
+  const saved = await saveText(
     env,
     by,
     drafted.subject.id,
@@ -341,5 +368,5 @@ export const editWorkflowStep = async (
       },
     }
   );
-  return after;
+  return await saved.shown();
 };

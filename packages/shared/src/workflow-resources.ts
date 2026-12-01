@@ -1113,6 +1113,12 @@ export interface WorkflowDefinitionProblem {
   remedy: string;
 }
 
+/**
+ * The code of a draft's one problem while its check couldn't run: saved,
+ * not checked yet, and checked again at its next read or write.
+ */
+export const uncheckedProblemCode = "definition.unchecked";
+
 /** Independent workflows over `/rpc`. */
 /**
  * A file a run of a workflow wrote: what it is and which run wrote it,
@@ -1189,11 +1195,15 @@ export interface WorkflowResourcesApi {
   /** Its draft, for its builders (`WorkflowDraft`). */
   draft: (id: string) => Promise<WorkflowDraft>;
   /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as the draft's next revision, checked, as the person's own
+   * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
+   * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
-   * read. For builders. Its whole `workflow.json` is written with
-   * `drafts.write`; publishing it is `drafts.publish`.
+   * read. For builders.
+   */
+  edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
+  /**
+   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
+   * saved as `edit` saves it. Publishing it is `drafts.publish`.
    */
   define: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**

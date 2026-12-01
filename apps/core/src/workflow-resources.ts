@@ -93,6 +93,7 @@ import {
   rowsOf,
 } from "./sharing.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
+import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
   buildOf,
   buildSummary,
@@ -1213,7 +1214,9 @@ const inspectDefinition = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  parsed: unknown = parsedJson(definition)
+  parsed: unknown = parsedJson(definition),
+  /** Its Apps' functions as `by` may use them, when read already. */
+  read?: PermittedFunctions
 ): Promise<
   | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
@@ -1273,11 +1276,9 @@ const inspectDefinition = async (
     });
   }
   bindings.sort((a, b) => (a.alias < b.alias ? -1 : 1));
-  const permitted = await permittedFunctionsOf(
-    env,
-    by,
-    checked.document.permissions?.apps
-  );
+  const permitted =
+    read ??
+    (await permittedFunctionsOf(env, by, checked.document.permissions?.apps));
   const unoffered = appFunctionProblems(checked, permitted);
   if (unoffered.length > 0) {
     return { ok: false, problems: unoffered };
@@ -1956,9 +1957,18 @@ export const definitionProblems = async (
   by: Acting | undefined,
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
-  whose: string
+  whose: string,
+  /** Its Apps' functions as `by` may use them, when read already. */
+  permitted?: PermittedFunctions
 ): Promise<WorkflowDefinitionProblem[]> => {
-  const inspected = await inspectDefinition(env, by, definition, whose);
+  const inspected = await inspectDefinition(
+    env,
+    by,
+    definition,
+    whose,
+    undefined,
+    permitted
+  );
   return inspected.ok ? [] : inspected.problems;
 };
 

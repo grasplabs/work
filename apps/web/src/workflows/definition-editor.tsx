@@ -1,5 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { failureText } from "@grasp-os/shared/errors";
+import { uncheckedProblemCode } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowDefinitionProblem,
   WorkflowDraft,
@@ -93,9 +94,16 @@ const Problem = ({ problem }: { problem: WorkflowDefinitionProblem }) => (
   </Item>
 );
 
+/** Whether core couldn't check the draft just now: saved all the same. */
+const isUnchecked = ({ problems }: WorkflowDraft): boolean =>
+  problems.some(({ code }) => code === uncheckedProblemCode);
+
 /** Whether the draft passes, in words. */
 const DraftStatus = ({ draft }: { draft: WorkflowDraft }) => {
   const { t } = useLingui();
+  if (isUnchecked(draft)) {
+    return t`Saved. It couldn't be checked just now: check again in a moment.`;
+  }
   return draft.problems.length === 0
     ? t`It passes its checks.`
     : t`It doesn't pass yet: what to fix is below.`;
@@ -177,15 +185,13 @@ export const DefinitionEditor = ({
     setBusy(true);
     setOutcome(undefined);
     try {
-      const saved = await core.withSession(async (session) => {
-        await session.drafts.write(
-          { kind: "workflow", id: workflow },
-          draft.revision,
-          { "workflow.json": text }
-        );
-        // What core found in it, at the revision saved or a later one.
-        return await session.workflowResources.draft(workflow);
-      });
+      const saved = await core.withSession(
+        async (session) =>
+          await session.workflowResources.edit(workflow, {
+            revision: draft.revision,
+            source: text,
+          })
+      );
       took(saved);
       setOutcome({ kind: "saved" });
     } catch (error) {
@@ -199,7 +205,8 @@ export const DefinitionEditor = ({
   };
 
   // Someone else's edit landed first: theirs is read, and the person's own
-  // text stays in the editor until they choose to take theirs.
+  // text stays in the editor until they choose to take theirs. Read again
+  // too to check a draft core couldn't check when it was saved.
   const reload = async (replace: boolean): Promise<void> => {
     setBusy(true);
     setReplacing(replace);
@@ -250,6 +257,17 @@ export const DefinitionEditor = ({
             >
               {busy ? t`Checking…` : t`Check and save`}
             </Button>
+            {isUnchecked(draft) ? (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  void reload(false);
+                }}
+                variant="outline"
+              >
+                {t`Check again`}
+              </Button>
+            ) : null}
             {edited ? (
               <span {...stylex.props(styles.unsaved)}>
                 {t`Unsaved changes`}
@@ -295,7 +313,7 @@ export const DefinitionEditor = ({
           </ErrorText>
         </div>
       </SectionCard>
-      <Problems problems={draft.problems} />
+      <Problems problems={isUnchecked(draft) ? [] : draft.problems} />
     </>
   );
 };

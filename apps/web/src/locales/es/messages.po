@@ -4520,6 +4520,10 @@ msgid "Check a workflow"
 msgstr "Revisar un flujo"
 
 #: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Volver a comprobar"
+
+#: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Comprobar y guardar"
@@ -15379,6 +15383,10 @@ msgstr "Guardado, pero todavía no pasa la comprobación: en Definición se indi
 #: src/workflows/definition-editor.tsx
 msgid "Saved."
 msgstr "Guardado."
+
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Guardado. No se ha podido comprobar ahora mismo: vuelve a comprobarlo en un momento."
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

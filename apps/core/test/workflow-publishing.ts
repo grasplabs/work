@@ -1,3 +1,4 @@
+import { typeCheckerName } from "@grasp-os/compiler";
 import type { LiveVersion } from "@grasp-os/shared/drafts";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
@@ -72,3 +73,18 @@ export const republish = async (
   );
   return await publish(env, workflowKind, by, id, restored.revision);
 };
+
+/**
+ * Core's Loader with the type checker's isolate unable to start, every
+ * other isolate as it is: the outside system a draft's check needs.
+ */
+export const checkerDown = (loader: Env["LOADER"]): Env["LOADER"] => ({
+  get: (name, code) => {
+    // Its name as the Loader is asked for it, quieted (shared/quiet-loader.ts).
+    if (name?.startsWith(typeCheckerName) === true) {
+      throw new Error("The type checker can't start");
+    }
+    return loader.get(name, code);
+  },
+  load: (code) => loader.load(code),
+});

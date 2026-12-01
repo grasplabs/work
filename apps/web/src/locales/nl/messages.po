@@ -4520,6 +4520,10 @@ msgid "Check a workflow"
 msgstr "Workflow controleren"
 
 #: src/workflows/definition-editor.tsx
+msgid "Check again"
+msgstr "Opnieuw controleren"
+
+#: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Controleren en opslaan"
@@ -15379,6 +15383,10 @@ msgstr "Bewaard, maar het doorstaat de controle nog niet: onder Definitie staat 
 #: src/workflows/definition-editor.tsx
 msgid "Saved."
 msgstr "Opgeslagen."
+
+#: src/workflows/definition-editor.tsx
+msgid "Saved. It couldn't be checked just now: check again in a moment."
+msgstr "Opgeslagen. Het kon nu even niet worden gecontroleerd: controleer het zo opnieuw."
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
