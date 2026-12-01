@@ -135,6 +135,27 @@ describe("the package builder on the on-prem sandbox", () => {
     }).toStrictEqual({ holdsExport: true, pastOneChunk: true });
   }, 60_000);
 
+  it("puts back the chunks a build's entries share, each file whole and in order, each entry importing the chunk by its file", async () => {
+    const outcome = await call("package=chunked");
+
+    expect(outcome).toMatchObject({ status: "ok" });
+
+    const files = builtModulesSchema.parse(outcome.value);
+
+    expect(
+      files.map(({ entry, holdsExport, imports }) => ({
+        chunk: entry.startsWith("chunk:"),
+        holdsExport,
+        imports,
+      }))
+    ).toStrictEqual([
+      { chunk: false, holdsExport: false, imports: 1 },
+      { chunk: false, holdsExport: false, imports: 1 },
+      // The shared module once, past one chunk of writing back.
+      { chunk: true, holdsExport: true, imports: 0 },
+    ]);
+  }, 60_000);
+
   it("takes no more of the modules written back than they may be", async () => {
     const outcome = await call("builder=overwrite");
 

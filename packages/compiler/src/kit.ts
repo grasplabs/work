@@ -1,3 +1,4 @@
+import { isTooLargeSentence } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
 
 /**
@@ -391,10 +392,15 @@ export const packageRefusal = (
     bundled !== undefined && Object.hasOwn(bundled.refused, specifier)
       ? bundled.refused[specifier]
       : undefined;
-  // The builder's words quote what the package's own files say (paths,
-  // names): given as quoted text, never as instructions.
-  return reasons === undefined
-    ? undefined
+  if (reasons === undefined) {
+    return undefined;
+  }
+  // Too large: core's own sentence for it, as it is. Anything else quotes
+  // what the package's own files say (paths, names): given as quoted
+  // text, never as instructions.
+  return reasons.length > 0 &&
+    reasons.every((reason) => isTooLargeSentence(reason))
+    ? reasons.join(" ")
     : `"${specifier}" is approved, but it can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
 };
 
@@ -457,40 +463,59 @@ export const packageEntriesOf = (text: string | undefined): string[] =>
 
 /**
  * Each file of the build `bundled`, its entries' modules and the chunks
- * they share, by the flat name it is loaded under, each importing the
- * others (`./<file>`) by theirs, as every module of an App's build
- * imports another.
+ * they share, as the package builder made them, by the flat name it is
+ * loaded under (`files`), and that flat name by the specifier the other
+ * files import it by (`./<file>`, `siblings`).
  */
-export const packageModulesByName = (
+export const packageFilesOf = (
   bundled: BundledPackages | undefined
-): Map<string, string> => {
+): {
+  files: Map<string, string>;
+  siblings: Map<string, string>;
+} => {
   if (bundled === undefined) {
-    return new Map();
+    return { files: new Map(), siblings: new Map() };
   }
-  const files = new Map([
+  const built = [
     ...Object.entries(bundled.modules).map(
       ([entry, code]): [string, string] => [packageFileName(entry), code]
     ),
     ...Object.entries(bundled.chunks),
-  ]);
+  ];
   const flat = (file: string) => packageFileModule(file, bundled.graphHash);
+  return {
+    files: new Map(built.map(([file, code]) => [flat(file), code])),
+    siblings: new Map(built.map(([file]) => [`./${file}`, flat(file)])),
+  };
+};
+
+/**
+ * Each file of the build `bundled` (`packageFilesOf`) by its flat name,
+ * each importing the others by theirs, as every module of an App's build
+ * imports another: what an App's server code and tests load. A page's
+ * build points them at each other as it points them at the kit
+ * (`rewritePackageImports`), reading each once.
+ */
+export const packageModulesByName = (
+  bundled: BundledPackages | undefined
+): Map<string, string> => {
+  const { files, siblings } = packageFilesOf(bundled);
   return new Map(
-    [...files].map(([file, code]) => {
+    [...files].map(([name, code]) => {
       let text = "";
       let at = 0;
       for (const { specifier, start, end, type } of parse(code)[0]) {
         const sibling =
-          specifier?.startsWith("./") === true ? specifier.slice(2) : undefined;
-        if (sibling !== undefined && files.has(sibling)) {
+          typeof specifier === "string" ? siblings.get(specifier) : undefined;
+        if (sibling !== undefined) {
           // An `import()`'s span is its argument, quotes and all; a static
           // import's, the specifier's text alone.
           text += code.slice(at, start);
-          text +=
-            type === "dynamic" ? JSON.stringify(flat(sibling)) : flat(sibling);
+          text += type === "dynamic" ? JSON.stringify(sibling) : sibling;
           at = end;
         }
       }
-      return [flat(file), text + code.slice(at)];
+      return [name, text + code.slice(at)];
     })
   );
 };

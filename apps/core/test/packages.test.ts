@@ -145,12 +145,75 @@ const published = async (base = "dates"): Promise<string> => {
   return name;
 };
 
+/** Modules `m<from>.js` to `m<from + count - 1>.js`, each exporting its number. */
+const numbered = (from: number, count: number): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, at) => [
+      `m${from + at}.js`,
+      `export const v${from + at} = ${from + at};`,
+    ])
+  );
+
+/** An entry re-exporting modules `m<from>.js` to `m<from + count - 1>.js`. */
+const reExporting = (from: number, count: number): string =>
+  Array.from(
+    { length: count },
+    (_, at) => `export * from "./m${from + at}.js";`
+  ).join("\n");
+
+/** A package that keeps state, listing each copy of it that loads, as ag-grid's `ModuleRegistry` keeps its modules. */
+const storePackage = (name: string) => ({
+  name,
+  version: "1.0.0",
+  manifest: { type: "module", main: "index.js", license: "MIT" },
+  files: {
+    "index.js":
+      'globalThis.storeCopies = [...(globalThis.storeCopies ?? []), "a copy of the store"];\nexport const registered = new Set();',
+  },
+});
+
+/** What the package builder says of `name` where the App's packages are too large together. */
+const tooLargeTogether = (name: string): string =>
+  `${name} can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.`;
+
+/** How many times `text` is in a build's files, its entries' modules and chunks. */
+const copiesIn = (
+  built: { modules: Record<string, string>; chunks: Record<string, string> },
+  text: string
+): number =>
+  [...Object.values(built.modules), ...Object.values(built.chunks)]
+    .join("\n")
+    .split(text).length - 1;
+
 /** An App of a new builder's whose `name` is asked for and approved. */
 const approvedPackage = async (name: string, entries?: string[]) => {
   const { builder, app } = await appOfBuilder();
   const request = await asked(builder, app, { [name]: "^1.0.0" }, entries);
   await decided(builder, request);
   return { builder, app, request };
+};
+
+/** A page's build of `entries`, taken whole, of the packages `asking` names (one at ^1.0.0, or each at its range), asked for and approved in a new App. */
+const builtWhole = async (
+  asking: string | Record<string, string>,
+  entries: string[]
+) => {
+  const { builder, app } = await appOfBuilder();
+  const request = await asked(
+    builder,
+    app,
+    typeof asking === "string" ? { [asking]: "^1.0.0" } : asking,
+    entries
+  );
+  await decided(builder, request);
+  return await buildPackages(
+    env,
+    actorOf(builder),
+    { type: "app", id: app },
+    request.graphHash,
+    "browser",
+    whole
+  );
 };
 
 /** The chat's agent, acting for `by` in their chat `chatId`. */
@@ -1026,56 +1089,357 @@ describe("building approved packages", () => {
     });
   });
 
-  it("builds entries that together load more than one build may one at a time, each within it", async () => {
+  it("builds two entries of one package that share no module on their own, refuses two that share one and are too large together, saying the package is too large, and refuses an entry too large on its own alone, the others built", async () => {
     const half = packageLimits.buildModules / 2 + 50;
     const name = named("halves");
-    const modules = (from: number) =>
-      Object.fromEntries(
-        Array.from({ length: half }, (_, at) => [
-          `m${from + at}.js`,
-          `export const v${from + at} = ${from + at};`,
-        ])
-      );
-    const barrel = (from: number) =>
-      Array.from(
-        { length: half },
-        (_, at) => `export * from "./m${from + at}.js";`
-      ).join("\n");
     await publish({
       name,
       version: "1.0.0",
       manifest: {
         type: "module",
         license: "MIT",
-        exports: { "./a": "./a.js", "./b": "./b.js" },
+        exports: {
+          "./a": "./a.js",
+          "./b": "./b.js",
+          "./sharedA": "./shared-a.js",
+          "./sharedB": "./shared-b.js",
+          "./small": "./small.js",
+          "./tiny": "./tiny.js",
+          "./huge": "./huge.js",
+        },
       },
       files: {
-        ...modules(0),
-        ...modules(half),
-        "a.js": barrel(0),
-        "b.js": barrel(half),
+        ...numbered(0, 2 * half + 100),
+        "shared.js": "export const shared = 1;",
+        "a.js": reExporting(0, half),
+        "b.js": reExporting(half, half),
+        "shared-a.js": `export { shared } from "./shared.js";\n${reExporting(0, half)}`,
+        "shared-b.js": `export { shared } from "./shared.js";\n${reExporting(half, half)}`,
+        "small.js": 'import { v0 } from "./m0.js";\nexport const small = v0;',
+        "tiny.js": 'import { v0 } from "./m0.js";\nexport const tiny = v0;',
+        "huge.js": reExporting(0, packageLimits.buildModules + 10),
       },
     });
-    const entries = [`${name}/a`, `${name}/b`];
-    const { builder, app, request } = await approvedPackage(name, entries);
+    const apart = await builtWhole(name, [`${name}/a`, `${name}/b`]);
+    const sharing = await builtWhole(name, [
+      `${name}/sharedA`,
+      `${name}/sharedB`,
+    ]);
+    const alone = await builtWhole(name, [
+      `${name}/small`,
+      `${name}/tiny`,
+      `${name}/huge`,
+    ]);
+    const tooLarge = `${name} is too large to use in an App. Choose a smaller package, or one that does less.`;
 
-    const { modules: built, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
+    expect({
+      apart: {
+        built: Object.keys(apart.modules),
+        refused: apart.refused,
+      },
+      sharing: {
+        built: Object.keys(sharing.modules),
+        chunks: Object.keys(sharing.chunks),
+        refused: sharing.refused,
+      },
+      alone: {
+        built: Object.keys(alone.modules),
+        refused: alone.refused,
+      },
+    }).toStrictEqual({
+      // One group by the first guess, too large; each builds alone and
+      // shares nothing with the other: each keeps its own build.
+      apart: {
+        built: [`${name}/a`, `${name}/b`],
+        refused: {},
+      },
+      sharing: {
+        built: [],
+        chunks: [],
+        refused: {
+          [`${name}/sharedA`]: [tooLarge],
+          [`${name}/sharedB`]: [tooLarge],
+        },
+      },
+      alone: {
+        built: [`${name}/small`, `${name}/tiny`],
+        refused: {
+          [`${name}/huge`]: [
+            expect.stringContaining(
+              `${name}/huge, taken whole, reaches more than ${packageLimits.buildModules} modules`
+            ),
+          ],
+        },
+      },
+    });
+  });
+
+  it("builds two large packages whose only link is a dependency named in a file their entries never reach, each on its own, and refuses two that really load it and are too large together, never returning either", async () => {
+    const half = packageLimits.buildModules / 2 + 50;
+    const [util, left, right, usesLeft, usesRight] = [
+      named("util"),
+      named("left"),
+      named("right"),
+      named("uses-left"),
+      named("uses-right"),
+    ];
+    await publish(plain(util, "1.0.0"));
+    for (const [name, uses] of [
+      [left, false],
+      [right, false],
+      [usesLeft, true],
+      [usesRight, true],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          main: "index.js",
+          license: "MIT",
+          dependencies: { [util]: "^1.0.0" },
+        },
+        files: {
+          ...numbered(0, half),
+          // Names the dependency, so the first guess joins them; nothing
+          // the entry reaches imports it.
+          "unused.js": `export * from ${JSON.stringify(util)};`,
+          "index.js": `${uses ? `export * from ${JSON.stringify(util)};\n` : ""}${reExporting(0, half)}`,
+        },
+      });
+    }
+    const apart = await builtWhole({ [left]: "^1.0.0", [right]: "^1.0.0" }, [
+      left,
+      right,
+    ]);
+    const together = await builtWhole(
+      { [usesLeft]: "^1.0.0", [usesRight]: "^1.0.0" },
+      [usesLeft, usesRight]
     );
 
     expect({
-      built: entries.map(
-        (entry) =>
-          built[entry]?.includes(`v${half - 1}`) === true ||
-          built[entry]?.includes(`v${2 * half - 1}`) === true
-      ),
-      refused,
-    }).toStrictEqual({ built: [true, true], refused: {} });
+      apart: {
+        built: Object.keys(apart.modules),
+        refused: apart.refused,
+      },
+      together: {
+        modules: together.modules,
+        chunks: together.chunks,
+        refused: together.refused,
+      },
+    }).toStrictEqual({
+      apart: { built: [left, right].toSorted(), refused: {} },
+      together: {
+        modules: {},
+        chunks: {},
+        refused: {
+          [usesLeft]: [tooLargeTogether(usesLeft)],
+          [usesRight]: [tooLargeTogether(usesRight)],
+        },
+      },
+    });
+  });
+
+  it("gives a large graph one copy of a package two entries keep state in, or refuses cleanly, never two copies: a grid, its React wrapper and their store beside a package of two large entries", async () => {
+    const half = packageLimits.buildModules / 2 + 50;
+    const [store, grid, gridReact, big, joined] = [
+      named("store"),
+      named("grid"),
+      named("grid-react"),
+      named("big"),
+      named("big-joined"),
+    ];
+    await publish(storePackage(store));
+    for (const [name, code] of [
+      [
+        grid,
+        `import { registered } from ${JSON.stringify(store)};\nexport const register = (name) => registered.add(name).size;`,
+      ],
+      [
+        gridReact,
+        `import { registered } from ${JSON.stringify(store)};\nexport const isRegistered = (name) => registered.has(name);`,
+      ],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          main: "index.js",
+          license: "MIT",
+          dependencies: { [store]: "^1.0.0" },
+        },
+        files: { "index.js": code },
+      });
+    }
+    // Two entries of 550 modules or more each that share a module: past
+    // the limits together.
+    for (const [name, uses] of [
+      [big, false],
+      [joined, true],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          license: "MIT",
+          exports: { "./a": "./a.js", "./b": "./b.js" },
+          dependencies: { [store]: "^1.0.0" },
+        },
+        files: {
+          ...numbered(0, 2 * half),
+          "shared.js": "export const shared = 1;",
+          "a.js": `export { shared } from "./shared.js";\n${uses ? `export { registered } from ${JSON.stringify(store)};\n` : ""}${reExporting(0, half)}`,
+          "b.js": `export { shared } from "./shared.js";\n${reExporting(half, half)}`,
+        },
+      });
+    }
+    const apart = await builtWhole(
+      { [grid]: "^1.0.0", [gridReact]: "^1.0.0", [big]: "^1.0.0" },
+      [grid, gridReact, `${big}/a`, `${big}/b`]
+    );
+    const sharing = await builtWhole(
+      { [grid]: "^1.0.0", [gridReact]: "^1.0.0", [joined]: "^1.0.0" },
+      [grid, gridReact, `${joined}/a`, `${joined}/b`]
+    );
+
+    expect({
+      apart: {
+        built: Object.keys(apart.modules),
+        copies: copiesIn(apart, "a copy of the store"),
+        refused: apart.refused,
+      },
+      sharing: {
+        built: Object.keys(sharing.modules),
+        copies: copiesIn(sharing, "a copy of the store"),
+        refused: sharing.refused,
+      },
+    }).toStrictEqual({
+      apart: {
+        built: [grid, gridReact].toSorted(),
+        copies: 1,
+        refused: {
+          [`${big}/a`]: [
+            `${big} is too large to use in an App. Choose a smaller package, or one that does less.`,
+          ],
+          [`${big}/b`]: [
+            `${big} is too large to use in an App. Choose a smaller package, or one that does less.`,
+          ],
+        },
+      },
+      // The store joins them all: one group, past the limits, refused.
+      sharing: {
+        built: [],
+        copies: 0,
+        refused: Object.fromEntries(
+          [grid, gridReact, `${joined}/a`, `${joined}/b`]
+            .toSorted()
+            .map((entry) => [
+              entry,
+              [tooLargeTogether(entry.startsWith(joined) ? joined : entry)],
+            ])
+        ),
+      },
+    });
+  });
+
+  it("leaves out of a group's links a package that holds no JavaScript and a dependency the code never imports, so two large packages beside them build apart", async () => {
+    const half = packageLimits.buildModules / 2 + 50;
+    const [types, unused, left, right] = [
+      named("types"),
+      named("unused"),
+      named("left"),
+      named("right"),
+    ];
+    await publish({
+      name: types,
+      version: "1.0.0",
+      manifest: { types: "index.d.ts", license: "MIT" },
+      files: { "index.d.ts": "export type Shared = string;" },
+    });
+    await publish(plain(unused, "1.0.0"));
+    for (const name of [left, right]) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          main: "index.js",
+          license: "MIT",
+          dependencies: { [types]: "^1.0.0", [unused]: "^1.0.0" },
+        },
+        files: { ...numbered(0, half), "index.js": reExporting(0, half) },
+      });
+    }
+
+    const { modules, refused } = await builtWhole(
+      { [left]: "^1.0.0", [right]: "^1.0.0" },
+      [left, right]
+    );
+
+    expect({ built: Object.keys(modules), refused }).toStrictEqual({
+      built: [left, right].toSorted(),
+      refused: {},
+    });
+  });
+
+  it("builds one copy of a package whose code reaches it in a way the search for its name misses, joining the groups its builds share, the same files whatever order the entries come in", async () => {
+    const [store, escaped, direct] = [
+      named("store"),
+      named("escaped"),
+      named("direct"),
+    ];
+    await publish(storePackage(store));
+    // Its specifier written with an escape: the same string to esbuild,
+    // never the name as the search reads text.
+    const spelt = `\\u${store.codePointAt(0)?.toString(16).padStart(4, "0")}${store.slice(1)}`;
+    for (const [name, specifier] of [
+      [escaped, `"${spelt}"`],
+      [direct, JSON.stringify(store)],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          main: "index.js",
+          license: "MIT",
+          dependencies: { [store]: "^1.0.0" },
+        },
+        files: {
+          "index.js": `import { registered } from ${specifier};\nexport const ${name.replaceAll("-", "_")} = () => registered.size;`,
+        },
+      });
+    }
+
+    const first = await builtWhole(
+      { [escaped]: "^1.0.0", [direct]: "^1.0.0" },
+      [escaped, direct]
+    );
+    const second = await builtWhole(
+      { [direct]: "^1.0.0", [escaped]: "^1.0.0" },
+      [direct, escaped]
+    );
+
+    expect({
+      built: Object.keys(first.modules),
+      copies: copiesIn(first, "a copy of the store"),
+      chunks: Object.keys(first.chunks).length,
+      refused: first.refused,
+      again: { modules: second.modules, chunks: second.chunks },
+    }).toStrictEqual({
+      built: [direct, escaped].toSorted(),
+      copies: 1,
+      chunks: 1,
+      refused: {},
+      again: { modules: first.modules, chunks: first.chunks },
+    });
   });
 
   it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
@@ -1590,7 +1954,11 @@ describe("building approved packages", () => {
       refused: refused[`${name}/all`],
     }).toStrictEqual({
       built: true,
-      refused: [expect.stringContaining("more than 1000 modules or 3 MB")],
+      refused: [
+        expect.stringContaining(
+          `more than ${packageLimits.buildModules} modules or 3 MB`
+        ),
+      ],
     });
   });
 

@@ -717,21 +717,24 @@ export const rewriteImports = (
  * Points an approved package's page module (`code`, bundled in core's
  * package builder with the kit's React left out) at the kit: React and
  * React DOM are the kit's own modules, never a copy of the package's, and
- * it imports nothing else but the other files of its build (`siblings`,
- * by flat name, `packageModulesByName`). Adds the kit modules it points
- * at to `imported`, and the files of its build to its App modules, which
- * a page loads with it.
+ * it imports nothing else but the other files of its build, each by the
+ * specifier the builder wrote (`./<file>`), pointed at its flat name
+ * (`siblings`, `packageFilesOf`). Adds the kit modules it points at to
+ * `imported`, and the files of its build to its App modules, which a page
+ * loads with it.
  */
 export const rewritePackageImports = (
   code: string,
   kit: Kit,
   imported: ModuleImports,
-  siblings: ReadonlySet<string>
+  siblings: ReadonlyMap<string, string>
 ): string =>
   pointImports(code, ({ specifier }) => {
-    if (specifier !== undefined && siblings.has(specifier)) {
-      imported.app.add(specifier);
-      return specifier;
+    const sibling =
+      specifier === undefined ? undefined : siblings.get(specifier);
+    if (sibling !== undefined) {
+      imported.app.add(sibling);
+      return sibling;
     }
     // React's alone, as the package builder leaves only those out: any
     // other of the kit's modules (its `createLucideIcon` as

@@ -50,6 +50,7 @@ import {
   megabytes,
   packageChunkPrefix,
   packageLimits,
+  tooLargeSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
@@ -740,9 +741,10 @@ const isLocated = (value: unknown): value is Located =>
 
 /**
  * What the plugin stops a build with once it has loaded more modules or
- * bytes than one build may (`packageLimits`): the entries are then built
- * one at a time, and one past them on its own refused for what the App
- * takes of it (`tooLarge`).
+ * bytes than one build may (`packageLimits`): each entry of the group is
+ * then built on its own only to say why, one past them on its own refused
+ * for what the App takes of it (`tooLarge`), and a group past them only
+ * together refused as one (`tooLargeTogether`).
  */
 const pastLimits = "The build loads more than a build holds.";
 
@@ -769,8 +771,11 @@ const lockPlugin = (
   resolve: Resolve;
   specifierOf: (at: Located) => string;
   facades: Map<string, string>;
+  loaded: () => ReadonlySet<string>;
 } => {
   const conditions = conditionsOf[target];
+  // The modules the last build loaded, by `name@version/file`.
+  let loadedBy = new Set<string>();
   const locatedIn = (at: Located): OnResolveResult =>
     located(at, packages.get(at.key)?.sideEffectFree(at.file) === true);
   // What the module standing in for an entry imports by the module itself,
@@ -1030,6 +1035,8 @@ const lockPlugin = (
       // asks for each, before it reads any: `setup` runs once a build.
       const counted = new Set<string>();
       let size = 0;
+      const loaded = new Set<string>();
+      loadedBy = loaded;
       const past = (): boolean =>
         counted.size > packageLimits.buildModules ||
         size > packageLimits.buildBytes;
@@ -1041,6 +1048,7 @@ const lockPlugin = (
         const id = `${at.key}/${at.file}`;
         if (!counted.has(id)) {
           counted.add(id);
+          loaded.add(id);
           size += packages.get(at.key)?.files.get(at.file)?.size ?? 0;
         }
         return past() ? { errors: [{ text: pastLimits }] } : result;
@@ -1118,7 +1126,7 @@ const lockPlugin = (
       });
     },
   };
-  return { plugin, resolve, specifierOf, facades };
+  return { plugin, resolve, specifierOf, facades, loaded: () => loadedBy };
 };
 
 /** Module `at`'s source, if it is a package's JavaScript the build holds. */
@@ -1514,6 +1522,254 @@ interface Built {
 }
 
 /**
+ * A build that made its files (`built`), and every module it loaded
+ * (`loaded`, by `name@version/file`): what its files hold a copy of.
+ */
+interface Made {
+  built: Built;
+  loaded: ReadonlySet<string>;
+}
+
+/**
+ * `sets` (each an id and the modules a build of it loaded) in the groups
+ * whose modules meet, through any chain of them: each group's ids by name,
+ * the groups by their first.
+ */
+const overlapping = (
+  sets: readonly (readonly [string, ReadonlySet<string>])[]
+): string[][] => {
+  const ids = sets.map(([id]) => id).toSorted();
+  const loadedOf = new Map(sets);
+  // Union-find over the ids: `parent` leads to the first by name.
+  const parent = new Map(ids.map((id) => [id, id]));
+  const rootOf = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) {
+      root = parent.get(root) ?? root;
+    }
+    return root;
+  };
+  const holder = new Map<string, string>();
+  for (const id of ids) {
+    for (const module of loadedOf.get(id) ?? []) {
+      const other = holder.get(module);
+      if (other === undefined) {
+        holder.set(module, id);
+      } else {
+        const [mine, theirs] = [rootOf(id), rootOf(other)];
+        if (mine !== theirs) {
+          parent.set(
+            mine < theirs ? theirs : mine,
+            mine < theirs ? mine : theirs
+          );
+        }
+      }
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    const root = rootOf(id);
+    groups.set(root, [...(groups.get(root) ?? []), id]);
+  }
+  return [...groups.values()];
+};
+
+/** Whether `path` is a package.json: metadata, never a module a build loads. */
+const isManifest = (path: string): boolean =>
+  path === "package.json" || path.endsWith("/package.json");
+
+/**
+ * Whether `pkg` holds code a build could load: any file of its JavaScript
+ * or JSON but a package.json. A package of types alone (`@types/react`,
+ * `csstype`) holds none, so no build reaches anything through it.
+ */
+const holdsCode = (pkg: Unpacked | undefined): boolean =>
+  pkg !== undefined && [...pkg.files.keys()].some((path) => !isManifest(path));
+
+/** The bytes a specifier is quoted with (`"`, `'`, a backtick), and a path's slash. */
+const quoteBytes = new Set([0x22, 0x27, 0x60]);
+const slashByte = 0x2f;
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Which of `names` (packages `pkg` depends on) its code names where an
+ * import does, in quotes, alone or followed by a path (`"prop-types"`,
+ * `'react-is/cjs'`), in a file of its code or in its package.json's
+ * `browser` and `imports` maps. A search of the bytes, not a parse, and
+ * never decoded to text: one file inflated at a time. A name in a comment
+ * or a string counts too; one written another way (an escape) is missed,
+ * which the builds' own check makes up for (`buildLock`).
+ */
+const namedBy = (pkg: Unpacked, names: readonly string[]): Set<string> => {
+  const named = new Set<string>();
+  // Each name's bytes, by its first byte.
+  const byFirst = new Map<number, [string, Uint8Array][]>();
+  for (const name of names) {
+    const bytes = utf8Encoder.encode(name);
+    const [first] = bytes;
+    if (first !== undefined) {
+      byFirst.set(first, [...(byFirst.get(first) ?? []), [name, bytes]]);
+    }
+  }
+  const search = (bytes: Uint8Array): void => {
+    for (let at = 0; at + 1 < bytes.length; at += 1) {
+      const starting = quoteBytes.has(bytes[at] ?? 0)
+        ? byFirst.get(bytes[at + 1] ?? 0)
+        : undefined;
+      for (const [name, spelt] of starting ?? []) {
+        const after = bytes[at + 1 + spelt.length];
+        if (
+          !named.has(name) &&
+          after !== undefined &&
+          (quoteBytes.has(after) || after === slashByte) &&
+          spelt.every((byte, offset) => bytes[at + 1 + offset] === byte)
+        ) {
+          named.add(name);
+        }
+      }
+    }
+  };
+  search(
+    utf8Encoder.encode(
+      JSON.stringify([pkg.manifest.browser, pkg.manifest.imports])
+    )
+  );
+  for (const [path, held] of pkg.files) {
+    if (named.size === names.length) {
+      break;
+    }
+    const bytes = isManifest(path) ? undefined : inflated(held);
+    if (bytes !== undefined) {
+      search(bytes);
+    }
+  }
+  return named;
+};
+
+/**
+ * `sorted` (entries, by name) in groups: two entries are in one group
+ * where the packages they reach meet, each from its own package through
+ * the lock's dependencies a package's `follows` says a build can follow.
+ */
+const groupedBy = (
+  lock: GraspLock,
+  sorted: readonly string[],
+  follows: (from: string, to: string, name: string) => boolean
+): string[][] => {
+  // Union-find over the entries: `parent[at]` leads to its group's first.
+  const parent = sorted.map((_, at) => at);
+  const rootOf = (at: number): number => {
+    let root = at;
+    while (parent[root] !== root) {
+      root = parent[root] ?? root;
+    }
+    return root;
+  };
+  // The first entry to reach each package.
+  const reachedBy = new Map<string, number>();
+  for (const [at, entry] of sorted.entries()) {
+    const name = entryPackage(entry);
+    const version = Object.hasOwn(lock.direct, name)
+      ? lock.direct[name]
+      : undefined;
+    const pending = version === undefined ? [] : [`${name}@${version}`];
+    const seen = new Set<string>();
+    for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        const other = reachedBy.get(key);
+        if (other === undefined) {
+          reachedBy.set(key, at);
+        } else {
+          // The two groups as one, under the first of them by name.
+          const [mine, theirs] = [rootOf(at), rootOf(other)];
+          parent[Math.max(mine, theirs)] = Math.min(mine, theirs);
+        }
+        for (const [dependency, its] of Object.entries(
+          lock.packages[key]?.dependencies ?? {}
+        )) {
+          const to = `${dependency}@${its}`;
+          if (follows(key, to, dependency)) {
+            pending.push(to);
+          }
+        }
+      }
+    }
+  }
+  const groups = new Map<number, string[]>();
+  for (const [at, entry] of sorted.entries()) {
+    const root = rootOf(at);
+    groups.set(root, [...(groups.get(root) ?? []), entry]);
+  }
+  return [...groups.values()];
+};
+
+/**
+ * `entries` (the App imports each) in groups that share no package, each
+ * group's entries and the groups by name: two entries are in one group
+ * where the packages they reach in the lock, each from its own package
+ * through the dependencies its code names (`namedBy`), meet. React's are
+ * left out in a page, where they are the kit's and never bundled, and so
+ * is a package that holds no code (`holdsCode`). Each group is one build,
+ * so what two entries could share, they share once. Only a first guess,
+ * to save builds: `buildLock` joins groups whose builds loaded the same
+ * module and splits a group too large into the entries whose own builds
+ * really share modules, so a wrong guess costs builds, never a copy or a
+ * refusal.
+ *
+ * The lock's links come first; only entries they join are searched for
+ * the names, so an App whose entries share nothing reads no code here.
+ */
+const groupsOf = (
+  lock: GraspLock,
+  entries: readonly string[],
+  target: PackageTarget,
+  packages: ReadonlyMap<string, Unpacked>
+): string[][] => {
+  const linked = (name: string, to: string): boolean =>
+    (target !== "browser" || !reactPackages.has(name)) &&
+    holdsCode(packages.get(to));
+  const named = new Map<string, Set<string>>();
+  const namedOf = (key: string): Set<string> => {
+    let found = named.get(key);
+    if (found === undefined) {
+      const pkg = packages.get(key);
+      found =
+        pkg === undefined
+          ? new Set()
+          : namedBy(pkg, Object.keys(lock.packages[key]?.dependencies ?? {}));
+      named.set(key, found);
+    }
+    return found;
+  };
+  return groupedBy(lock, entries.toSorted(), (_, to, name) => linked(name, to))
+    .flatMap((group) =>
+      group.length === 1
+        ? [group]
+        : groupedBy(
+            lock,
+            group,
+            (from, to, name) => linked(name, to) && namedOf(from).has(name)
+          )
+    )
+    .toSorted(([a = ""], [b = ""]) => (a < b ? -1 : 1));
+};
+
+/**
+ * Why `entry` of a group (`entries`) isn't built, where the group only
+ * together loads more than one build may: its entries share packages, so
+ * they are one build, never one copy of a package each. Said as core says
+ * a package or a set is too large: of one package, that it is; of
+ * several, that the App's are together.
+ */
+const tooLargeTogether = (entries: readonly string[], entry: string): string =>
+  tooLargeSentence(
+    entryPackage(entry),
+    new Set(entries.map((each) => entryPackage(each))).size === 1
+  );
+
+/**
  * Builds `lock` for the App, each entry the App's code imports down to
  * what it takes of it (`imports`), from the tarballs core checked
  * against it, each taken as it is unpacked: none is held once its code
@@ -1521,19 +1777,33 @@ interface Built {
  * an empty module, so with no imports this only unpacks the graph, under
  * the same limits.
  *
- * The entries are one esbuild build, the code two of them share split
- * into chunks (`splitting`), as Vite's dependency optimizer bundles an
- * app's dependencies: one copy of each package in the graph, as npm
- * installs it, so a package's state (a React context, a registry of
- * modules) is the same whichever entry reaches it, and each module is
- * parsed once. Each entry's module is named for the entry
- * (`packageFileName`) and each chunk for a hash of its content
- * (`packageChunkPrefix`), so the same graph and imports make the same
- * files, which import each other by those names (`./<file>`). Where that
- * build fails (an entry that can't run here, a page's chart in an isolate
- * say, or entries that together load more than one build may), each
- * entry is built on its own, so one that can't leaves the others and says
- * why.
+ * The entries are built in groups that share no package, each group one
+ * esbuild build, the code its entries share split into
+ * chunks (`splitting`), as Vite's dependency optimizer bundles an app's
+ * dependencies: one copy of each package in the graph, as npm installs
+ * it, so a package's state (a React context, a registry of modules) is
+ * the same whichever entry reaches it, and each module is parsed once.
+ * Each entry's module is named for the entry (`packageFileName`) and each
+ * chunk for a hash of its content (`packageChunkPrefix`), the entries
+ * taken by name, so the same graph and imports make the same files,
+ * whatever order the lock lists its entries in; the files import each
+ * other by those names (`./<file>`).
+ *
+ * The groups are first guessed from the lock and the packages' code
+ * (`groupsOf`), only to save builds. What decides is what each build
+ * loads, module by module (`name@version/file`, as npm installs one copy
+ * of each file): two groups whose builds loaded the same module are
+ * joined and built again as one, under the limits as one. A group whose
+ * build fails has each entry built on its own (once: kept for every later
+ * need), and is split into the entries whose own builds share modules;
+ * an entry that builds alone and shares nothing keeps that build. So
+ * every module is in the files once, or its entries are refused: never
+ * two copies, and never a refusal the guess made.
+ *
+ * Refused, then: an entry that can't run here (a page's chart in an
+ * isolate, say) or loads more than a build may on its own, for itself;
+ * and entries that each build alone but share modules and together load
+ * more than a build may, each saying so.
  */
 export const buildLock = async (
   lock: GraspLock,
@@ -1565,14 +1835,14 @@ export const buildLock = async (
   }
   const takenOf = (entry: string): readonly string[] =>
     (Object.hasOwn(imports, entry) ? imports[entry] : undefined) ?? [];
-  const { plugin, resolve, specifierOf, facades } = lockPlugin(
+  const { plugin, resolve, specifierOf, facades, loaded } = lockPlugin(
     lock,
     packages,
     target
   );
   const bundled = async (
     entries: readonly (readonly [string, Start])[]
-  ): Promise<Built> => {
+  ): Promise<Built & { loaded: ReadonlySet<string> }> => {
     facades.clear();
     for (const [entry, { facade }] of entries) {
       if (facade !== undefined) {
@@ -1617,119 +1887,275 @@ export const buildLock = async (
       chunks: Object.fromEntries(
         [...files].filter(([file]) => file.startsWith(packageChunkPrefix))
       ),
+      loaded: loaded(),
     };
   };
-  /** Why the build of `entry` stopped, as `error`, if it is a build's refusal. */
-  const refusalOf = (entry: string, error: unknown): string[] | undefined => {
-    // esbuild fails a build with its messages, among them the plugin's
-    // past the limits, and following the entry's re-exports with a
-    // refusal; anything else is thrown on.
+  /**
+   * Why a build of `entry` stopped, from its `messages`, or why it could
+   * start none (a `RefusedError`).
+   */
+  const refusalOf = (
+    entry: string,
+    messages: readonly Pick<Message, "text">[]
+  ): string[] =>
+    refusalsOf(
+      messages.some(({ text }) => text === pastLimits)
+        ? [{ text: tooLarge(entry, takenOf(entry)) }]
+        : messages
+    );
+  /** esbuild's messages, or a refusal's, for `error`; anything else is thrown on. */
+  const failedWith = (error: unknown): Pick<Message, "text" | "location">[] => {
     const messages =
       error instanceof RefusedError
-        ? [{ text: error.message }]
+        ? [{ text: error.message, location: null }]
         : messagesOf(error);
-    return messages === undefined
-      ? undefined
-      : refusalsOf(
-          messages.some(({ text }) => text === pastLimits)
-            ? [{ text: tooLarge(entry, takenOf(entry)) }]
-            : messages
-        );
-  };
-  /** `entry` built on its own: the entry whole where the module standing in for it names what it lacks. */
-  const alone = async (entry: string, start: Start): Promise<Built> => {
-    try {
-      return await bundled([[entry, start]]);
-    } catch (error) {
-      // A name the module standing in for the entry re-exports that the
-      // entry doesn't have, where its exports couldn't all be read: the
-      // entry whole, whose exports the compiler holds the App's imports to.
-      const messages = messagesOf(error);
-      if (
-        !start.narrowed ||
-        messages === undefined ||
-        !messages.every(
-          ({ location }) => location?.file === `facade:${entry}`
-        ) ||
-        messages.some(({ text }) => text === pastLimits)
-      ) {
-        throw error;
-      }
-      return await bundled([[entry, { narrowed: false, commonJs: false }]]);
+    if (messages === undefined) {
+      throw error;
     }
+    return messages;
+  };
+  /**
+   * The entries of `starts` whose modules stand in for them by name and
+   * name what they lack (every message is in one), each now whole: the
+   * entry, whose exports the compiler holds the App's imports to. None
+   * when the messages say anything else.
+   */
+  const lacking = (
+    starts: readonly (readonly [string, Start])[],
+    messages: readonly Pick<Message, "text" | "location">[]
+  ): [string, Start][] | undefined => {
+    const narrowed = new Set(
+      starts.flatMap(([entry, { narrowed: by }]) =>
+        by ? [`facade:${entry}`] : []
+      )
+    );
+    const named = new Set(messages.map(({ location }) => location?.file));
+    return messages.some(({ text }) => text === pastLimits) ||
+      ![...named].every((file) => file !== undefined && narrowed.has(file))
+      ? undefined
+      : starts.map(([entry, start]) => [
+          entry,
+          named.has(`facade:${entry}`)
+            ? { narrowed: false, commonJs: false }
+            : start,
+        ]);
   };
   const unbuilt: Record<string, string[]> = {};
-  const starts: [string, Start][] = [];
-  for (const entry of lock.entries) {
-    if (Object.hasOwn(imports, entry)) {
+  const starts = new Map<string, Start>();
+  /**
+   * `group` built as one, each entry whole where the module standing in
+   * for it lacks a name (and so for its next build too), or what esbuild
+   * said stopped it.
+   */
+  const tried = async (
+    group: readonly string[]
+  ): Promise<Made | { messages: Pick<Message, "text" | "location">[] }> => {
+    let at: [string, Start][] = group.flatMap((entry) => {
+      const start = starts.get(entry);
+      return start === undefined ? [] : [[entry, start]];
+    });
+    for (;;) {
       try {
-        starts.push([
-          entry,
-          startOf(entry, takenOf(entry), resolve, specifierOf, packages),
-        ]);
-      } catch (error) {
-        const refusal = refusalOf(entry, error);
-        if (refusal === undefined) {
-          throw error;
+        // oxlint-disable-next-line no-await-in-loop -- again only as it says
+        const { modules, chunks, loaded: by } = await bundled(at);
+        for (const [entry, start] of at) {
+          starts.set(entry, start);
         }
-        unbuilt[entry] = refusal;
+        return { built: { modules, chunks }, loaded: by };
+      } catch (error) {
+        const messages = failedWith(error);
+        const whole = lacking(at, messages);
+        if (whole === undefined) {
+          return { messages };
+        }
+        at = whole;
       }
+    }
+  };
+  // Each entry built on its own, once: what it loaded (and made, while
+  // that may still be its group's files), or why it doesn't build.
+  const alone = new Map<
+    string,
+    { loaded: ReadonlySet<string>; built?: Built } | { refused: string[] }
+  >();
+  /** Entry `entry` on its own, built once and kept. */
+  const aloneOf = async (entry: string) => {
+    let known = alone.get(entry);
+    if (known === undefined) {
+      const one = await tried([entry]);
+      known =
+        "messages" in one ? { refused: refusalOf(entry, one.messages) } : one;
+      alone.set(entry, known);
+    }
+    return known;
+  };
+  // Each group built, by its first entry.
+  const outcomes = new Map<string, Made & { group: string[] }>();
+  // The groups split, by their entries. A group's build loads what its
+  // entries' own builds do, so the sets a split makes never meet again:
+  // were one joined again, the builder says so rather than build forever.
+  const splitOnce = new Set<string>();
+  /** Refuses each of `group` as too large, or failing, only together. */
+  const refuseTogether = (
+    group: readonly string[],
+    messages: readonly Pick<Message, "text">[]
+  ): void => {
+    const past = messages.some(({ text }) => text === pastLimits);
+    for (const entry of group) {
+      unbuilt[entry] = past
+        ? [tooLargeTogether(group, entry)]
+        : refusalsOf(messages);
+    }
+  };
+  /**
+   * `group`, whose build stopped with `messages`, split: each entry built
+   * on its own, those that can't refused, the rest in the groups whose
+   * own builds share modules. One alone keeps its own build; the others
+   * are to build. All of it one group still, it is refused together.
+   */
+  const split = async (
+    group: readonly string[],
+    messages: readonly Pick<Message, "text">[]
+  ): Promise<string[][]> => {
+    splitOnce.add(group.join("\n"));
+    const loads: [string, ReadonlySet<string>][] = [];
+    for (const entry of group) {
+      // oxlint-disable-next-line no-await-in-loop -- one build at a time: esbuild's memory is the isolate's
+      const known = await aloneOf(entry);
+      if ("refused" in known) {
+        unbuilt[entry] = known.refused;
+      } else {
+        loads.push([entry, known.loaded]);
+      }
+    }
+    const parts = overlapping(loads);
+    if (parts.length === 1 && parts[0]?.length === group.length) {
+      refuseTogether(group, messages);
+      return [];
+    }
+    return parts.flatMap((part) => {
+      const [first = ""] = part;
+      const known = alone.get(first);
+      const own =
+        part.length === 1 && known !== undefined && "loaded" in known
+          ? known
+          : undefined;
+      if (own?.built !== undefined) {
+        outcomes.set(first, {
+          group: part,
+          built: own.built,
+          loaded: own.loaded,
+        });
+        return [];
+      }
+      // Built with others: its own files are no longer needed.
+      for (const entry of part) {
+        const kept = alone.get(entry);
+        if (kept !== undefined && "loaded" in kept) {
+          alone.set(entry, { loaded: kept.loaded });
+        }
+      }
+      return [part];
+    });
+  };
+  const taken = lock.entries.filter((entry) => Object.hasOwn(imports, entry));
+  for (const entry of taken) {
+    try {
+      starts.set(
+        entry,
+        startOf(entry, takenOf(entry), resolve, specifierOf, packages)
+      );
+    } catch (error) {
+      unbuilt[entry] = refusalOf(entry, failedWith(error));
     }
   }
+  /** Builds `group`, or what of it can: the groups to build after it. */
+  const builtGroup = async (group: string[]): Promise<string[][]> => {
+    const [first = ""] = group;
+    if (splitOnce.has(group.join("\n"))) {
+      throw new Error("The package builder joined again a group it split.");
+    }
+    const known = group.length === 1 ? alone.get(first) : undefined;
+    if (known !== undefined && "refused" in known) {
+      unbuilt[first] = known.refused;
+      return [];
+    }
+    if (known?.built !== undefined) {
+      outcomes.set(first, { group, built: known.built, loaded: known.loaded });
+      return [];
+    }
+    const one = await tried(group);
+    if (!("messages" in one)) {
+      outcomes.set(first, { group, ...one });
+      if (group.length === 1) {
+        alone.set(first, one);
+      }
+      return [];
+    }
+    if (group.length === 1) {
+      // Its build on its own: kept, never tried again.
+      const refusal = refusalOf(first, one.messages);
+      alone.set(first, { refused: refusal });
+      unbuilt[first] = refusal;
+      return [];
+    }
+    return await split(group, one.messages);
+  };
+  let pending = groupsOf(lock, [...starts.keys()], target, packages);
+  while (pending.length > 0) {
+    const next: string[][] = [];
+    for (const group of pending) {
+      // One group at a time: esbuild's memory is the isolate's.
+      // oxlint-disable-next-line no-await-in-loop
+      next.push(...(await builtGroup(group)));
+    }
+    // Groups whose builds loaded the same module: one group, built again.
+    const joined = overlapping(
+      [...outcomes].map(([id, { loaded: by }]) => [id, by] as const)
+    ).filter((ids) => ids.length > 1);
+    for (const ids of joined) {
+      next.push(
+        ids
+          .flatMap((id) => {
+            const { group = [] } = outcomes.get(id) ?? {};
+            outcomes.delete(id);
+            return group;
+          })
+          .toSorted()
+      );
+    }
+    pending = next;
+  }
   const built: Built = { modules: {}, chunks: {} };
-  const take = ({ modules, chunks }: Built): void => {
-    Object.assign(built.modules, modules);
-    Object.assign(built.chunks, chunks);
-  };
-  /** Whether the entries built together; else each is built on its own. */
-  const together = async (): Promise<boolean> => {
-    // One entry is the same build on its own.
-    if (starts.length < 2) {
-      return false;
-    }
-    try {
-      take(await bundled(starts));
-      return true;
-    } catch (error) {
-      if (messagesOf(error) === undefined) {
-        throw error;
-      }
-      return false;
-    }
-  };
-  if (!(await together())) {
-    for (const [entry, start] of starts) {
-      try {
-        // One entry at a time: esbuild's memory is the isolate's.
-        // oxlint-disable-next-line no-await-in-loop
-        take(await alone(entry, start));
-      } catch (error) {
-        const refusal = refusalOf(entry, error);
-        if (refusal === undefined) {
-          throw error;
-        }
-        unbuilt[entry] = refusal;
-      }
-    }
+  for (const outcome of outcomes.values()) {
+    Object.assign(built.modules, outcome.built.modules);
+    Object.assign(built.chunks, outcome.built.chunks);
   }
   return {
     ok: true,
     modules: Object.fromEntries(
-      lock.entries.flatMap((entry) =>
-        Object.hasOwn(unbuilt, entry)
-          ? []
-          : [[entry, built.modules[entry] ?? ""]]
-      )
+      lock.entries
+        .toSorted()
+        .flatMap((entry) =>
+          Object.hasOwn(unbuilt, entry)
+            ? []
+            : [[entry, built.modules[entry] ?? ""]]
+        )
     ),
     chunks: Object.fromEntries(
       Object.entries(built.chunks).toSorted(([a], [b]) => (a < b ? -1 : 1))
     ),
-    refused: unbuilt,
+    refused: Object.fromEntries(
+      Object.entries(unbuilt).toSorted(([a], [b]) => (a < b ? -1 : 1))
+    ),
     // Which built modules stand in for a CommonJS entry: their `"*"`
     // export is its namespace, whatever an ES module may call one of its
     // names.
-    commonJs: starts.flatMap(([entry, { commonJs }]) =>
-      commonJs && !Object.hasOwn(unbuilt, entry) ? [entry] : []
-    ),
+    commonJs: taken
+      .toSorted()
+      .filter(
+        (entry) =>
+          starts.get(entry)?.commonJs === true && !Object.hasOwn(unbuilt, entry)
+      ),
   };
 };

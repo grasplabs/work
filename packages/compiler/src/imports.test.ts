@@ -1,3 +1,4 @@
+import { tooLargeSentence } from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
@@ -7,7 +8,12 @@ import {
   rewriteImports,
   rewritePackageImports,
 } from "./imports.ts";
-import { iconFactory, kitModuleName, packageModuleName } from "./kit.ts";
+import {
+  iconFactory,
+  kitModuleName,
+  packageModuleName,
+  packageRefusal,
+} from "./kit.ts";
 import type { Kit } from "./kit.ts";
 import { startOxc } from "./oxc.ts";
 
@@ -127,7 +133,7 @@ describe("a page's imports", () => {
       'import { useState } from "react";\nexport const use = useState;\n',
       withModules,
       imported,
-      new Set()
+      new Map()
     );
 
     expect({
@@ -139,7 +145,7 @@ describe("a page's imports", () => {
         'import { createLucideIcon } from "lucide-react";\nexport const make = createLucideIcon;\n',
         withModules,
         imported,
-        new Set()
+        new Map()
       )
     ).toThrow(
       "An approved package imports lucide-react, which neither it nor the kit has."
@@ -215,5 +221,33 @@ describe("a page's imports", () => {
     expect(() => rewrite('export*from"common";')).toThrow(
       'export * can\'t re-export "common": it is a CommonJS package'
     );
+  });
+});
+
+describe("why an approved package's entry can't build", () => {
+  it("says a size refusal in core's own sentence, as it is, and quotes anything else the builder said as the builder's", () => {
+    const bundled = {
+      graphHash: "c".repeat(64),
+      modules: {},
+      chunks: {},
+      refused: {
+        grid: [tooLargeSentence("grid", false)],
+        dates: [tooLargeSentence("dates", true)],
+        chart: ["chart imports fs, which a page doesn't have."],
+      },
+      commonJs: new Set<string>(),
+    };
+
+    expect({
+      grid: packageRefusal(bundled, "grid", "in a page"),
+      dates: packageRefusal(bundled, "dates", "in a page"),
+      chart: packageRefusal(bundled, "chart", "in a page"),
+    }).toStrictEqual({
+      grid: "grid can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.",
+      dates:
+        "dates is too large to use in an App. Choose a smaller package, or one that does less.",
+      chart:
+        '"chart" is approved, but it can\'t run in a page. The package builder said: "chart imports fs, which a page doesn\'t have."',
+    });
   });
 });

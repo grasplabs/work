@@ -104,6 +104,7 @@ import {
   iconFactory,
   packageEntriesOf,
   kitModuleName,
+  packageFilesOf,
   packageModulesByName,
   packageModulesFile,
   kitStylesheet,
@@ -682,12 +683,11 @@ const keepFresh = (
  * them loads from the build's own directory. Answers what doesn't point.
  */
 const addPackageModules = (
-  packages: ReadonlyMap<string, string>,
+  { files, siblings }: ReturnType<typeof packageFilesOf>,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
-): Diagnostic[] => {
-  const siblings = new Set(packages.keys());
-  return [...packages].flatMap(([name, code]) => {
+): Diagnostic[] =>
+  [...files].flatMap(([name, code]) => {
     const imported: ModuleImports = {
       app: new Set(),
       kit: new Set(),
@@ -701,7 +701,6 @@ const addPackageModules = (
       return [problem("imports", messageOf(error))];
     }
   });
-};
 
 /**
  * Adds the build's icons module (`pageIcons`) to its `modules` and
@@ -852,7 +851,7 @@ export const buildPagesIncrementally = async (
   // never App files, so held to no App limit.
   const { [packageModulesFile]: bundled, ...given } = files;
   const approved = bundledPackagesOf(bundled);
-  const packages = packageModulesByName(approved);
+  const packages = packageFilesOf(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -884,7 +883,7 @@ export const buildPagesIncrementally = async (
     sources,
     known: paths,
     typeFiles: typed,
-  } = pageSources(app, packages.keys());
+  } = pageSources(app, packages.files.keys());
   const known = new Set(paths);
   // What a type may name: the build's files and its declarations.
   const typeFiles = new Set(typed);

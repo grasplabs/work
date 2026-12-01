@@ -12,6 +12,7 @@ import {
   packageErrors,
   packageLimits,
   registryLimits,
+  tooLargeSentence,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -217,7 +218,7 @@ const bundle = async (
         fact,
       }),
       {
-        message: `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} Choose a smaller package, or one that does less.`,
+        message: tooLargeSentence(name, alone),
       }
     );
   };

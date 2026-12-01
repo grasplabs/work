@@ -173,6 +173,8 @@ const packageOf = async (
   kind: string
 ): Promise<{ tarball: PackageTarball; lock: GraspLock }> => {
   const name = `${kind}-package`;
+  // Two entries that share a module: a build of both makes a chunk.
+  const chunked = kind === "chunked";
   const manifest = encoder.encode(
     JSON.stringify({
       name,
@@ -180,6 +182,7 @@ const packageOf = async (
       type: "module",
       main: "index.js",
       license: "MIT",
+      ...(chunked ? { exports: { "./a": "./a.js", "./b": "./b.js" } } : {}),
     })
   );
   const files: Record<string, Uint8Array | number> = {
@@ -194,6 +197,16 @@ const packageOf = async (
     files["package/index.js"] = encoder.encode(
       `export const counted = "${counted}";\n`
     );
+  }
+  if (chunked) {
+    files["package/shared.js"] = encoder.encode(
+      `export const counted = "${counted}";\n`
+    );
+    for (const entry of ["a", "b"]) {
+      files[`package/${entry}.js`] = encoder.encode(
+        `import { counted } from "./shared.js";\nexport const ${entry} = () => counted.length;\n`
+      );
+    }
   }
   if (kind === "large" || kind === "built") {
     // Three tarball chunks of noise gzip can't shrink, read whole and in order.
@@ -212,7 +225,7 @@ const packageOf = async (
       registry: npmRegistryOrigin,
       requested: { [name]: "1.0.0" },
       direct: { [name]: "1.0.0" },
-      entries: [name],
+      entries: chunked ? [`${name}/a`, `${name}/b`] : [name],
       packages: {
         [key]: {
           name,
@@ -229,7 +242,8 @@ const packageOf = async (
 
 /**
  * A build's answer as the test reads it: each module's length, and
- * whether it holds what the package exports, whole and in order. Anything
+ * whether it holds what the package exports, whole and in order, the
+ * chunks among them (by a file's `chunk:` name, `entry` its file). Anything
  * else as it came.
  */
 const builtModules = (answer: unknown): unknown => {
@@ -237,10 +251,19 @@ const builtModules = (answer: unknown): unknown => {
   if (built === undefined || !built.ok) {
     return answer;
   }
-  return Object.entries(built.modules).map(([entry, text]) => ({
+  return [
+    ...Object.entries(built.modules),
+    ...Object.entries(built.chunks).map(([file, text]) => [
+      `chunk:${file}`,
+      text,
+    ]),
+  ].map(([entry = "", text = ""]) => ({
     entry,
     bytes: encoder.encode(text).byteLength,
     holdsExport: text.includes(counted),
+    imports: Object.keys(built.chunks).filter((file) =>
+      text.includes(`./${file}`)
+    ).length,
   }));
 };
 
@@ -456,9 +479,16 @@ export default {
     return Response.json(
       await outcomeOf(async () =>
         builtModules(
-          await runBuilder(builderEnv, whose, lock, [tarball], "worker", {
-            [lock.entries[0] ?? ""]: [wholeEntry],
-          })
+          await runBuilder(
+            builderEnv,
+            whose,
+            lock,
+            [tarball],
+            "worker",
+            Object.fromEntries(
+              lock.entries.map((entry) => [entry, [wholeEntry]])
+            )
+          )
         )
       )
     );
