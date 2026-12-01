@@ -20,8 +20,12 @@ const markSchema = z.strictObject({
   failing: z
     .strictObject({ since: z.number(), tries: z.int().positive() })
     .optional(),
-  /** Asked for again while it fails: due, at the time its next try waits for. */
-  again: z.literal(true).optional(),
+  /**
+   * How often it was asked for while it fails: due, at the time its next
+   * try waits for. Each ask changes the mark, so a delivery that read it
+   * before doesn't clear it (`done`).
+   */
+  asked: z.int().positive().optional(),
 });
 export type DeliveryMark = z.infer<typeof markSchema>;
 
@@ -53,8 +57,8 @@ export class DeliveryMarks {
   /**
    * Delivery to `destination` is due, by `at` should the object stop
    * before it goes: kept so its alarm delivers it then. A delivery that
-   * fails keeps the time its next try waits for, and notes it is due
-   * again (`again`), so a delivery under way doesn't clear it (`done`).
+   * fails keeps the time its next try waits for, and counts the ask
+   * (`asked`), so a delivery under way doesn't clear it (`done`).
    */
   due(destination: string, at: number): void {
     const mark = this.of(destination);
@@ -62,7 +66,7 @@ export class DeliveryMarks {
       `${prefix}${destination}`,
       mark?.failing === undefined
         ? { at: Math.max(at, (mark?.at ?? 0) + 1) }
-        : { ...mark, again: true }
+        : { ...mark, asked: (mark.asked ?? 0) + 1 }
     );
   }
 

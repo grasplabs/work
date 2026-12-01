@@ -50,7 +50,7 @@ describe("a delivery's mark", () => {
         failedMeanwhile,
         askedWhileFailing: {
           kept: askedWhileFailing !== undefined,
-          again: askedWhileFailing?.again,
+          asked: askedWhileFailing?.asked,
           stillFailing: askedWhileFailing?.failing?.tries,
         },
         askedWhileDue,
@@ -61,11 +61,26 @@ describe("a delivery's mark", () => {
 
     expect(outcome).toStrictEqual({
       failedMeanwhile: true,
-      askedWhileFailing: { kept: true, again: true, stillFailing: 1 },
+      askedWhileFailing: { kept: true, asked: 1, stillFailing: 1 },
       askedWhileDue: true,
       left: [null, null],
       next: null,
     });
+  });
+
+  it("stays due for a request while failing that comes as a retry that read an earlier one is under way", async () => {
+    const kept = await withMarks((marks) => {
+      marks.failed("posts", pause);
+      // Asked for during the backoff, before the retry begins.
+      marks.due("posts", Date.now());
+      // The retry reads the mark as it begins; asked for again meanwhile.
+      const seen = marks.of("posts");
+      marks.due("posts", Date.now());
+      marks.done("posts", seen);
+      return marks.of("posts") !== undefined;
+    });
+
+    expect(kept).toBeTruthy();
   });
 
   it("wakes for the earliest of its destinations", async () => {
