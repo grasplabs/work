@@ -2,9 +2,23 @@ import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
-import { Item, ItemContent, ItemTitle } from "@grasp-os/ui/components/item";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemFooter,
+  ItemMedia,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import {
+  Meter,
+  MeterLabel,
+  MeterValue,
+} from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, Icon, UsersIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -17,39 +31,32 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import {
-  GoogleLogo,
-  HubSpotLogo,
-  MicrosoftLogo,
-} from "../../connections/brand-logos.ts";
 import { formatDuration } from "../../format.ts";
+import { markOf } from "./app-marks.ts";
+import { useOps } from "./condition-panel.tsx";
+import type { StepContent } from "./sample-content.ts";
 import { wordsOf } from "./sample-lab.ts";
-import type { AgentSpec, StepDetail } from "./sample-lab.ts";
+import type { AgentSpec, SampleRule, StepDetail } from "./sample-lab.ts";
 import type { StepRun } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 
-// A step's card on the canvas (concept/workflow-canvas only), read in
-// one look: its kind as a small tag over it, in its kind's colour; its
-// name with one status beside it where there is one worth saying (not
-// connected, how many ways, how many apps, or how the run looked at went);
-// one line of what it does; and a quiet foot with what it works through:
-// its app, an agent's apps and model, a condition's ways, who approves.
-// The start and the end are their own: the start a card under a Start
-// tag, the end a small pill. Every part is Damsko's: Badge, IconTile,
-// Item with its footer, Avatar, BrandIcon, and its tokens.
+// A step's card on the canvas (concept/workflow-canvas only), after the
+// clean cards Ruben pointed to: a head with the app's own mark (or the
+// kind's icon) in its tile, the step's name, a quiet line under it with
+// the app and the kind (or an agent's model), and one status at its end
+// where there is one worth saying; then, inside, an inset panel with the
+// step's real content from its last run: the email as it came in, what an
+// agent chose and how sure it was, a condition's rule, who approves, what
+// an action wrote. Compact cards keep only the head. Every card of a
+// size is as tall as the next, so the canvas reads as one grid. Every
+// part is Damsko's: Item with its media, actions and footer, IconTile,
+// BrandIcon, Badge, Meter and its tokens.
 
 const styles = stylex.create({
-  // The tag over the card, the card under it, as tall as the slot.
-  slot: {
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    gap: space["1"],
-    width: "100%",
-  },
-  card: { display: "flex", width: "100%" },
-  // A step a run failed at or waits on, ringed in its status's colour
-  // round the card's corner (as Damsko's Attachment rings a failed file).
+  // The card fills its slot: every card of a size is one height.
+  card: { display: "flex", width: "100%", height: "100%" },
+  // A step a run failed at, waits on or is at, ringed in its status's
+  // colour round the card's corner (as Damsko's Attachment rings a failed file).
   ring: { borderRadius: radius.xl, cornerShape: radius.shape },
   ringFailed: {
     boxShadow: `0 0 0 ${size.ringWidth} ${colors.destructiveBorder}`,
@@ -58,59 +65,67 @@ const styles = stylex.create({
   ringWaiting: {
     boxShadow: `0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.warning} 60%, transparent)`,
   },
-  // Its tag at the start, its status at the end.
-  row: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-  },
-  // Its kind's icon before its name.
+  // Its name on two lines at most, then an ellipsis; the full name is the card's label.
   title: {
-    display: "flex",
-    alignItems: "center",
+    display: "-webkit-box",
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: "vertical",
+    overflow: "hidden",
+  },
+  // The inset panel: the step's content on the muted ground, as tall on every card.
+  panel: {
+    display: "grid",
+    gridAutoRows: "max-content",
+    alignContent: "start",
     gap: space["2"],
-    minWidth: 0,
+    boxSizing: "border-box",
+    width: "100%",
+    height: `calc(${font.textSmLine} * 3 + ${space["2"]} * 2 + ${space["3"]} * 2)`,
+    padding: space["3"],
+    overflow: "hidden",
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
     color: colors.foreground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
   },
-  // The quiet foot: a hairline over it, what it works through, and its last run at the end.
-  // Calm by default: the foot shows on a card pointed at, focused or
-  // open, and on every card in the Technical view.
-  footBand: {
-    display: {
-      default: "none",
-      [stylex.when.ancestor(":hover")]: "flex",
-      [stylex.when.ancestor(":focus-within")]: "flex",
-    },
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-    marginBlockStart: space["1"],
-    paddingBlockStart: space["2"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-    minWidth: 0,
+  // An agent's or an AI step's panel: a wash of the accent, as it thinks for itself.
+  panelThinks: {
+    backgroundColor: `color-mix(in oklab, ${colors.mint} 14%, ${colors.card})`,
   },
-  footShown: { display: "flex" },
-  // The foot's words where they are a value rather than a sentence.
-  mono: {
-    fontFamily: font.mono,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
+  // A line in the panel, cut at its end.
+  line: {
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  foot: {
+  strong: { fontWeight: font.weightMedium },
+  // A pill's label and value, a little room between.
+  pair: { display: "inline-flex", gap: space["1"], minWidth: 0 },
+  muted: { color: colors.mutedForeground },
+  mono: {
+    fontFamily: font.mono,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  // Facts as a row of soft pills that wraps; the panel cuts what does not fit.
+  pills: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["1"],
+    minWidth: 0,
+  },
+  // A row: its parts side by side, the last one pushed to the end.
+  row: {
     display: "flex",
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
-    flexGrow: 1,
   },
+  end: { marginInlineStart: "auto", flexShrink: 0 },
   // The end: a pill on the line.
   endSlot: { display: "flex", justifyContent: "center", width: "100%" },
   pill: {
@@ -126,21 +141,11 @@ const styles = stylex.create({
   },
 });
 
-/** Each kind's tag colour: the start and the agent stand out, decisions warn, a stop is red, the rest quiet. */
-const tagOf: Readonly<Record<string, BadgeVariant>> = {
-  agent: "info",
-  if: "warning",
-  forEach: "warning",
-  decide: "secondary",
-  raise: "destructive",
-  generate: "secondary",
-};
-
-const logos = {
-  microsoft: MicrosoftLogo,
-  hubspot: HubSpotLogo,
-  google: GoogleLogo,
-} as const;
+const fill = stylex.create({
+  it: { width: "100%", height: "100%" },
+  // A pill no wider than its panel: a long value ends in an ellipsis.
+  most: { maxWidth: "100%" },
+});
 
 /** What a card is given. */
 export interface FlowCardProps {
@@ -149,22 +154,22 @@ export interface FlowCardProps {
   /** What it is set to, in the page's language. */
   settings: Readonly<Record<string, string>> | undefined;
   agent: AgentSpec | undefined;
-  /** A condition's rule as one sentence. */
-  rule: string | undefined;
+  /** A condition's rule, for its rows. */
+  rule: SampleRule | undefined;
   /** A condition's ways: each one's name and the step it goes to first. */
   ways: readonly { name: string; to: string }[];
+  /** What it read or wrote in its last run, for its panel. */
+  content: StepContent | undefined;
   /** How it went in the run looked at, or none. */
   run: StepRun | undefined;
-  /** How long it took the last time it ran, for edit mode's foot. */
-  lastMs: number | undefined;
-  /** The Technical view: every card's foot shown, not only the one pointed at or open. */
-  technical: boolean;
+  /** Only its head: the compact card, for a long workflow. */
+  compact: boolean;
   selected: boolean;
   onSelect: (task: DiagramTask) => void;
 }
 
 /** How long a step took, as its status says it: under a second in ms. */
-const took = (ms: number, locale: string): string =>
+export const took = (ms: number, locale: string): string =>
   ms < 1000
     ? new Intl.NumberFormat(locale, {
         style: "unit",
@@ -173,13 +178,13 @@ const took = (ms: number, locale: string): string =>
       }).format(ms)
     : formatDuration(ms);
 
-/** The one status beside the name: the run's, else what is worth saying of it. */
+/** The one status at the head's end: the run's, else what is worth saying of it. */
 const useStatus = () => {
   const { t, i18n } = useLingui();
   return (
     props: FlowCardProps
   ): { word: string; variant: BadgeVariant } | undefined => {
-    const { run, task, detail } = props;
+    const { run, detail } = props;
     if (run !== undefined) {
       if (run.total !== undefined) {
         const done = run.done ?? 0;
@@ -204,125 +209,269 @@ const useStatus = () => {
     if (detail?.missing === true) {
       return { word: t`Not connected`, variant: "warning" };
     }
-    if (task.scopes.length > 1) {
-      const ways = task.scopes.length;
-      return { word: t`${ways} ways`, variant: "default" };
-    }
-    if (task.kind === "agent" && (detail?.uses?.length ?? 0) > 0) {
-      const apps = detail?.uses?.length ?? 0;
-      return {
-        word: plural(apps, { one: "# app", other: "# apps" }),
-        variant: "default",
-      };
-    }
+    // A condition's ways show in its panel and on its lines: no count to repeat them.
     return undefined;
   };
 };
 
-/** The one line of what it does, from what it is set to. */
-const lineOf = (props: FlowCardProps): string | undefined => {
-  const { task, settings, rule, detail } = props;
-  if (task.kind === "if") {
-    return rule ?? settings?.condition;
-  }
-  if (task.kind === "forEach") {
-    return (
-      settings?.items ??
-      (detail?.over === undefined ? undefined : wordsOf(detail.over))
-    );
-  }
-  return (
-    settings?.action ??
-    settings?.question ??
-    settings?.event ??
-    settings?.reason ??
-    settings?.instructions
-  );
-};
-
-/** The quiet foot: what it works through, and how long it took last. */
-const Foot = (props: FlowCardProps) => {
+/** The quiet line under its name: its app and its kind, or an agent's model. */
+const useSubtitle = () => {
   const { t, i18n } = useLingui();
-  const { task, detail, agent, ways, lastMs, technical, selected } = props;
-  let left: ReactNode = null;
-  if (task.kind === "agent") {
-    left = (
-      <>
-        {(detail?.uses ?? []).map((app) => (
-          <Badge key={app} size="sm" variant="secondary">
-            {app}
-          </Badge>
-        ))}
-        {agent === undefined ? null : (
-          <span {...stylex.props(styles.mono)}>{agent.model}</span>
-        )}
-      </>
-    );
-  } else if (task.kind === "if" && ways.length > 0) {
-    const said = ways.map((way) => `${way.name} → ${way.to}`).join(" · ");
-    left = <span {...stylex.props(styles.mono)}>{said}</span>;
-  } else if (detail?.who !== undefined) {
-    const who = wordsOf(detail.who);
-    left = (
-      <>
-        <Icon icon={UsersIcon} />
-        <Text color="muted" size="sm" truncate>
-          {who}
-        </Text>
-      </>
-    );
-  } else if (detail?.app !== undefined) {
-    const { app } = detail;
-    left = (
-      <>
-        <BrandIcon
-          decorative
-          logo={app.brand === null ? undefined : logos[app.brand]}
-          name={app.name}
-          size="xs"
-          tile={false}
-        />
-        <span {...stylex.props(styles.mono)}>{app.name}</span>
-      </>
-    );
-  } else if (detail?.waits !== undefined) {
-    const waits = wordsOf(detail.waits);
-    left = <span {...stylex.props(styles.mono)}>{t`up to ${waits}`}</span>;
-  }
-  const lastTime = lastMs === undefined ? "" : took(lastMs, i18n.locale);
-  const last =
-    lastMs === undefined ? null : (
-      <span {...stylex.props(styles.mono)}>{t`Last run ${lastTime}`}</span>
-    );
-  if (left === null && last === null) {
-    return null;
-  }
-  return (
-    <span
-      {...stylex.props(
-        styles.footBand,
-        (technical || selected) && styles.footShown
-      )}
-    >
-      <span {...stylex.props(styles.foot)}>{left}</span>
-      {last}
-    </span>
+  return (props: FlowCardProps): string => {
+    const { task, detail, agent } = props;
+    const word = i18n._(kindOf(task).word);
+    if (detail?.app !== undefined) {
+      const app = detail.app.name;
+      return t`${app} · ${word}`;
+    }
+    if (agent !== undefined) {
+      const { model } = agent;
+      return t`${word} · ${model}`;
+    }
+    if (detail?.uses !== undefined && detail.uses.length > 0) {
+      const count = detail.uses.length;
+      const apps = plural(count, {
+        one: "# app",
+        other: "# apps",
+      });
+      return t`${word} · ${apps}`;
+    }
+    return word;
+  };
+};
+
+/** Its tile: the app's own mark where it works in one the canvas knows, else its kind's icon. */
+const CardTile = ({
+  icon,
+  app,
+  thinks,
+}: {
+  icon: IconData;
+  app: string | undefined;
+  thinks: boolean;
+}) => {
+  const mark = app === undefined ? undefined : markOf(app);
+  return mark === undefined || app === undefined ? (
+    <IconTile icon={icon} variant={thinks ? "tinted" : "default"} />
+  ) : (
+    <BrandIcon decorative logo={mark} name={app} tile />
   );
 };
 
-/** A step's card: its kind's tag and its status, its name, one line, its foot. */
+/** A label and its value as a soft pill: the label lighter, the value stronger. */
+const Pill = ({ label, value }: { label: string; value: string }) => (
+  <Badge size="sm" style={fill.most} variant="secondary">
+    <span {...stylex.props(styles.pair)}>
+      <span {...stylex.props(styles.muted)}>{label}</span>
+      <span {...stylex.props(styles.strong, styles.line)}>{value}</span>
+    </span>
+  </Badge>
+);
+
+/** What it read or wrote, as soft pills. */
+const Facts = ({
+  facts,
+}: {
+  facts: readonly { label: string; value: string }[];
+}) => (
+  <span {...stylex.props(styles.pills)}>
+    {facts.map((fact) => (
+      <Pill key={fact.label} label={fact.label} value={fact.value} />
+    ))}
+  </span>
+);
+
+/** What an agent chose and how sure it was, then what it weighed, each with its share. */
+const Choice = ({
+  content,
+}: {
+  content: Extract<StepContent, { kind: "choice" }>;
+}) => {
+  const { t } = useLingui();
+  const answer = wordsOf(content.answer);
+  const score = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
+  }).format(content.score);
+  return (
+    <>
+      <span {...stylex.props(styles.row)}>
+        <span {...stylex.props(styles.muted)}>{t`Chose`}</span>
+        <span {...stylex.props(styles.strong, styles.line)}>{answer}</span>
+        <span {...stylex.props(styles.end)}>
+          <Badge size="sm" variant="secondary">
+            {score}
+          </Badge>
+        </span>
+      </span>
+      {content.options.slice(0, 2).map((option) => {
+        const name = wordsOf(option.name);
+        return (
+          <Meter key={name} size="sm" value={Math.round(option.score * 100)}>
+            <MeterLabel>{name}</MeterLabel>
+            <MeterValue />
+          </Meter>
+        );
+      })}
+    </>
+  );
+};
+
+/** A condition's rule as rows: Als, the field, how it is compared, the value. */
+const RuleRows = ({
+  rule,
+  ways,
+}: {
+  rule: SampleRule | undefined;
+  ways: readonly { name: string; to: string }[];
+}) => {
+  const { t } = useLingui();
+  const ops = useOps();
+  if (rule === undefined) {
+    return (
+      <>
+        {ways.slice(0, 3).map((way) => (
+          <span key={way.name} {...stylex.props(styles.row)}>
+            <Badge size="sm" variant="warning">
+              {way.name}
+            </Badge>
+            <span {...stylex.props(styles.line)}>{way.to}</span>
+          </span>
+        ))}
+      </>
+    );
+  }
+  const op = ops[rule.op];
+  const first = ways[0]?.to;
+  return (
+    <>
+      <span {...stylex.props(styles.row)}>
+        <Badge size="sm" variant="warning">
+          {t({ message: "If", context: "a condition's first rule" })}
+        </Badge>
+        <span {...stylex.props(styles.mono, styles.line)}>{rule.field}</span>
+      </span>
+      <span {...stylex.props(styles.row)}>
+        <Badge size="sm" variant="secondary">
+          {op.label}
+        </Badge>
+        {rule.value === undefined ? null : (
+          <span {...stylex.props(styles.mono, styles.strong, styles.line)}>
+            {rule.value}
+          </span>
+        )}
+      </span>
+      {first === undefined ? null : (
+        <span {...stylex.props(styles.row, styles.muted)}>
+          <span {...stylex.props(styles.line)}>{t`Then ${first}`}</span>
+        </span>
+      )}
+    </>
+  );
+};
+
+/** Who approves and what they are asked. */
+const Approval = ({
+  who,
+  question,
+}: {
+  who: string;
+  question: string | undefined;
+}) => (
+  <>
+    <span {...stylex.props(styles.row)}>
+      <Icon icon={UsersIcon} />
+      <span {...stylex.props(styles.strong, styles.line)}>{who}</span>
+    </span>
+    {question === undefined ? null : (
+      <span {...stylex.props(styles.muted, styles.line)}>{question}</span>
+    )}
+  </>
+);
+
+/** The panel's words from the step's last run: a choice, a message or values. */
+const ContentBody = ({ content }: { content: StepContent }) => {
+  if (content.kind === "choice") {
+    return <Choice content={content} />;
+  }
+  if (content.kind === "message") {
+    // A message's one fact (who sent it) under its words: the panel holds three lines.
+    const facts = content.facts.slice(0, 1).map((fact) => ({
+      label: wordsOf(fact.label),
+      value: wordsOf(fact.value),
+    }));
+    return (
+      <>
+        <span {...stylex.props(styles.strong, styles.line)}>
+          {wordsOf(content.subject)}
+        </span>
+        <span {...stylex.props(styles.muted, styles.line)}>
+          {wordsOf(content.body)}
+        </span>
+        <Facts facts={facts} />
+      </>
+    );
+  }
+  if (content.kind === "facts") {
+    return (
+      <Facts
+        facts={content.facts.map((fact) => ({
+          label: wordsOf(fact.label),
+          value: wordsOf(fact.value),
+        }))}
+      />
+    );
+  }
+  return null;
+};
+
+/** The panel's words: the step's content, else what its settings say. */
+const PanelBody = (props: FlowCardProps) => {
+  const { t } = useLingui();
+  const { task, content, settings, detail, rule, ways } = props;
+  if (task.kind === "if") {
+    return <RuleRows rule={rule} ways={ways} />;
+  }
+  if (task.kind === "decide" && detail?.who !== undefined) {
+    return <Approval question={settings?.question} who={wordsOf(detail.who)} />;
+  }
+  if (content !== undefined) {
+    return <ContentBody content={content} />;
+  }
+  if (task.kind === "forEach" && detail?.over !== undefined) {
+    const over = wordsOf(detail.over);
+    return <span {...stylex.props(styles.line)}>{t`For ${over}`}</span>;
+  }
+  if (detail?.waits !== undefined) {
+    const waits = wordsOf(detail.waits);
+    const event = settings?.event;
+    return (
+      <>
+        {event === undefined ? null : (
+          <span {...stylex.props(styles.strong, styles.line)}>{event}</span>
+        )}
+        <span {...stylex.props(styles.muted)}>{t`At most ${waits}`}</span>
+      </>
+    );
+  }
+  const said =
+    settings?.action ?? settings?.instructions ?? settings?.reason ?? "";
+  return <span {...stylex.props(styles.muted)}>{said}</span>;
+};
+
+/** A step's card: its head, and unless compact the panel with its content. */
 export const FlowCard = (props: FlowCardProps) => {
   const { i18n } = useLingui();
   const statusOf = useStatus();
-  const { task, selected, onSelect } = props;
+  const subtitleOf = useSubtitle();
+  const { task, selected, onSelect, compact, detail } = props;
   const kind = kindOf(task);
   const status = statusOf(props);
-  const line = lineOf(props);
+  const thinks = task.kind === "agent" || task.kind === "generate";
   return (
     <span
       data-node={task.id}
       {...stylex.props(
-        stylex.defaultMarker(),
         styles.card,
         styles.ring,
         props.run?.state === "failed" && styles.ringFailed,
@@ -335,70 +484,95 @@ export const FlowCard = (props: FlowCardProps) => {
         onClick={() => {
           onSelect(task);
         }}
-        size="sm"
+        style={fill.it}
         variant="outline"
       >
+        <ItemMedia align="start">
+          <CardTile app={detail?.app?.name} icon={kind.icon} thinks={thinks} />
+        </ItemMedia>
         <ItemContent>
-          {/* Its kind and its status at the top, on one line. */}
-          <span {...stylex.props(styles.row)}>
-            <Badge size="sm" variant={tagOf[task.kind] ?? "outline"}>
-              {i18n._(kind.word)}
-            </Badge>
-            {status === undefined ? null : (
-              <Badge size="sm" variant={status.variant}>
-                {status.word}
-              </Badge>
-            )}
-          </span>
           {/* Its name is the card's press (Damsko's ItemTitle carries it). */}
-          <span {...stylex.props(styles.title)}>
-            <Icon icon={kind.icon} />
-            <ItemTitle>{task.label ?? i18n._(kind.word)}</ItemTitle>
-          </span>
-          {line === undefined ? null : (
-            <Text color="muted" size="sm" truncate>
-              {line}
-            </Text>
-          )}
-          <Foot {...props} />
+          <ItemTitle>
+            <span {...stylex.props(styles.title)}>
+              {task.label ?? i18n._(kind.word)}
+            </span>
+          </ItemTitle>
+          {/* Its app and kind, and at its end the one status: on one line, so every head is one height. */}
+          <ItemDescription>
+            <span {...stylex.props(styles.row)}>
+              <Text color="muted" size="sm" truncate>
+                {subtitleOf(props)}
+              </Text>
+              {status === undefined ? null : (
+                <span {...stylex.props(styles.end)}>
+                  <Badge size="sm" variant={status.variant}>
+                    {status.word}
+                  </Badge>
+                </span>
+              )}
+            </span>
+          </ItemDescription>
         </ItemContent>
+        {compact ? null : (
+          <ItemFooter>
+            <span {...stylex.props(styles.panel, thinks && styles.panelThinks)}>
+              <PanelBody {...props} />
+            </span>
+          </ItemFooter>
+        )}
       </Item>
     </span>
   );
 };
 
-/** Where the workflow starts: a card with a Start tag, what starts it as its name. */
+/** Where the workflow starts: its trigger's card, with what came in last in its panel. */
 export const StartCard = ({
   title,
   kind,
+  content,
+  compact,
 }: {
   title: ReactNode;
   kind: string;
-}) => {
-  const { t } = useLingui();
-  return (
-    <span data-node="start" {...stylex.props(styles.card)}>
-      <Item size="sm" variant="outline">
-        <ItemContent>
-          <span {...stylex.props(styles.row)}>
-            <Badge size="sm" variant="success">
-              {t({ message: "Start", context: "a workflow's trigger" })}
-            </Badge>
-          </span>
-          <span {...stylex.props(styles.title)}>
-            <Icon icon={ZapIcon} />
-            <Text size="sm" truncate weight="medium">
-              {title}
-            </Text>
-          </span>
+  content: StepContent | undefined;
+  compact: boolean;
+}) => (
+  <span data-node="start" {...stylex.props(styles.card)}>
+    <Item style={fill.it} variant="outline">
+      <ItemMedia align="start">
+        <IconTile icon={ZapIcon} variant="tinted" />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>
+          <span {...stylex.props(styles.title)}>{title}</span>
+        </ItemTitle>
+        <ItemDescription>
           <Text color="muted" size="sm" truncate>
             {kind}
           </Text>
-        </ItemContent>
-      </Item>
-    </span>
-  );
-};
+        </ItemDescription>
+      </ItemContent>
+      {compact || content?.kind !== "message" ? null : (
+        <ItemFooter>
+          <span {...stylex.props(styles.panel)}>
+            <span {...stylex.props(styles.strong, styles.line)}>
+              {wordsOf(content.subject)}
+            </span>
+            <span {...stylex.props(styles.muted, styles.line)}>
+              {wordsOf(content.body)}
+            </span>
+            <Facts
+              facts={content.facts.slice(0, 1).map((fact) => ({
+                label: wordsOf(fact.label),
+                value: wordsOf(fact.value),
+              }))}
+            />
+          </span>
+        </ItemFooter>
+      )}
+    </Item>
+  </span>
+);
 
 /** Where it ends: a small pill on the line. */
 export const EndPill = ({ title }: { title: ReactNode }) => (

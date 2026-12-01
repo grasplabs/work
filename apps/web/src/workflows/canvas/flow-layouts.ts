@@ -1,27 +1,20 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 
-// The canvas's placement (concept/workflow-canvas only): one layout,
-// Phases to the right. A workflow opens at 100%, and its phases stand
-// side by side, left to right, each a column as tall as the canvas: its
-// steps run along rows, left to right, and wrap to the next row within
-// the phase, then the flow goes on into the next phase on the right, so
-// the first screen fills and the rest lies to the right, to pan to.
-// Without phases the whole workflow is one column.
+// The canvas's placement (concept/workflow-canvas only), two ways: phases
+// as columns read down, side by side to the right (the default), or the
+// whole workflow as one column with its phases stacked down it. A
+// workflow opens at 100%; the first screen fills and the rest lies to the
+// right or below, to pan to.
 //
 // Everything nested is placed by the same rules, at any depth: a step's
-// branches stand beside it, each a row of its own stacked one under the
-// other, and hang below it, indented, where they would not fit beside
-// it; a repeat's body stands beside its step inside its bracket, or under
-// it. A nested step with branches is placed so in its own branch, and its
-// ways meet before the next step there.
+// branches stand side by side under it, each a column of its own, and a
+// repeat's body stands under its step inside its bracket. A nested step
+// with branches is placed so in its own branch, and its ways meet before
+// the next step there.
 //
-// Pure: it places slots of one size (a card's width and the tallest
-// card's height); each card stands centred in its slot and the lines are
-// drawn from the cards as measured (flow-lab.tsx).
-//
-// The earlier layouts (Spine, Phase rows, Fit wrap, Structure down, Phase
-// columns, Fill) knew one level of nesting and filled the first screen
-// downward; they are gone.
+// Pure: it places slots of one size (the card size's width and height:
+// every card of a size is as tall as the next); the lines are drawn from
+// the cards as measured (flow-lab.tsx).
 
 /** A side of a card a line leaves or enters by. */
 export type Side = "left" | "right" | "top" | "bottom";
@@ -29,13 +22,11 @@ export type Side = "left" | "right" | "top" | "bottom";
 /** The way a card is read: the line comes in and goes out along it. */
 export type Flow = "right" | "left" | "down";
 
-/**
- * The layouts the lab places by: phases as columns down, side by side to
- * the right (the default); one column down, its phases stacked down it
- * as sections; and phases as
- * columns of rows across (round 13's first take).
- */
-export type LayoutName = "columns" | "down" | "rows";
+/** The ways the lab places by: phases as columns down, side by side to the right (the default), or one column down. */
+export type LayoutName = "columns" | "down";
+
+/** How much a card shows: its head and its content panel, or only its head. */
+export type CardSize = "rich" | "compact";
 
 /** A phase: its id, its title and its steps' ids (top-level). */
 export interface LabPhase {
@@ -88,6 +79,12 @@ export interface Placement {
 export interface Hint {
   viaX?: number;
   viaY?: number;
+  /**
+   * From one phase's column into the next's first card, by its side:
+   * out of the last card's side (`side`), or, for branches ending the
+   * phase, out of their feet and along under the column (`foot`).
+   */
+  hop?: "side" | "foot";
 }
 
 /**
@@ -121,49 +118,33 @@ interface Geometry {
   forkEnd: number;
 }
 
-/** Rows across: a card 224 wide along the row, 104 high across it. */
-const ROWS: Geometry = {
-  along: 224,
-  across: 104,
-  gap: 48,
-  gapWide: 176,
-  gapHung: 128,
-  split: 28,
-  drop: 48,
-  rowGap: 128,
-  stackGap: 32,
-  pad: 24,
-  arcRoom: 40,
-  forkEnd: 112,
-};
-
 /**
- * Columns down: a card 280 wide (17.5rem) and 144 high with its kind's
- * tag over it, along the column; the room between steps holds a + .
+ * Columns down, placed as a row and turned: a card's length along the flow
+ * is its height, its breadth across it its width. The room between two
+ * steps holds the line's two sockets and nothing else; a + shows on it
+ * only when pointed at. After a step's branches, room for their ways to
+ * meet and their labels.
  */
-const COLUMNS: Geometry = {
-  along: 116,
-  across: 280,
+const RICH: Geometry = {
+  along: 216,
+  across: 320,
   gap: 48,
-  gapWide: 104,
-  gapHung: 104,
+  gapWide: 88,
+  gapHung: 88,
   split: 24,
   drop: 48,
   rowGap: 128,
-  stackGap: 48,
+  stackGap: 40,
   pad: 24,
   arcRoom: 40,
   forkEnd: 96,
 };
 
-const g: Geometry = { ...ROWS };
+/** The compact card: its head only. */
+const COMPACT: Geometry = { ...RICH, along: 104 };
 
-/** A card's foot's height, when every card shows it. */
-const FOOT = 36;
+const g: Geometry = { ...RICH };
 
-/** A card's width and height as the rows place them (the column's are COLUMNS'). */
-export const SLOT_W = ROWS.along;
-export const SLOT_H = ROWS.across;
 /** How far in from their step its hung branches start: past its middle, with room for a label and a +. */
 const indent = (): number => g.along / 2 + 148;
 /** Between two phases' columns: their lanes, and the line between them in the middle. */
@@ -171,13 +152,8 @@ const PHASE_GAP = 128;
 /** A column's lane round its steps, and over them for its name. */
 const LANE_PAD = 24;
 export const LANE_HEAD = 44;
-/** Over a column's first step, room for its name above the line coming in from the phase before. */
-const NAME_ROOM = 32;
 /** The room the drawing keeps round its lanes (flow-lab.tsx's edge). */
 export const EDGE_ROOM = 48;
-/** The fewest and the most cards a phase's rows hold across. */
-const LEAST_ACROSS = 2;
-const MOST_ACROSS = 5;
 
 // ---- Parts ---------------------------------------------------------------------
 
@@ -522,77 +498,6 @@ const emptyPlacing = (hung: Set<string>): Placing => {
   return placing;
 };
 
-// ---- Rows within a phase -------------------------------------------------------
-
-/** Whether `parts` stand within `limit` as one row. */
-const fits = (
-  parts: readonly Part[],
-  limit: number,
-  placing: Placing
-): boolean => rowSeat(parts, limit, placing).w <= limit;
-
-/** Whether a part's branches stand across: a step with branches not hung. */
-const acrossFork = (
-  part: Part | undefined,
-  limit: number,
-  placing: Placing
-): part is Extract<Part, { kind: "fork" }> =>
-  part?.kind === "fork" && !placing.seat(part, limit).hung;
-
-/**
- * The rows `part` makes of `row`: one, with it at the end, or `row` and a
- * new row. A step whose branches hang ends its row; a step whose branches
- * stand across may end it where its ways have room to meet before the
- * width ends.
- */
-const placeNext = (
-  row: readonly Part[],
-  part: Part,
-  limit: number,
-  placing: Placing
-): Part[][] => {
-  const last = row.at(-1);
-  if (
-    last !== undefined &&
-    last.kind !== "step" &&
-    placing.seat(last, limit).hung
-  ) {
-    return [[...row], [part]];
-  }
-  const next = [...row, part];
-  if (fits(next, limit, placing)) {
-    return [next];
-  }
-  if (!acrossFork(last, limit, placing)) {
-    return [[...row], [part]];
-  }
-  if (rowSeat(row, limit, placing).w + g.forkEnd <= limit) {
-    return [[...row], [part]];
-  }
-  if (row.length > 1 && fits([last, part], limit, placing)) {
-    return [row.slice(0, -1), [last, part]];
-  }
-  placing.hung.add(last.key);
-  return [[...row], [part]];
-};
-
-/** Splits a phase's parts into rows no wider than `limit`. */
-const breakInto = (
-  parts: readonly Part[],
-  limit: number,
-  placing: Placing
-): Part[][] => {
-  const rows: Part[][] = [];
-  for (const part of parts) {
-    const row = rows.pop();
-    rows.push(
-      ...(row === undefined ? [[part]] : placeNext(row, part, limit, placing))
-    );
-  }
-  // Branches across ending the phase meet in the gap to the next phase.
-  return rows;
-};
-
 /** The parts grouped by phase, the start in the first and the end in the last; a step no phase holds goes with the one before it. */
 const byPhase = (
   parts: readonly Part[],
@@ -615,149 +520,6 @@ const byPhase = (
     }
   }
   return groups;
-};
-
-/** A phase's rows within `limit`: what they are, how wide and how tall, with the hangs they made. */
-const rowsWithin = (
-  parts: readonly Part[],
-  limit: number,
-  hung: Set<string>
-) => {
-  const placing = emptyPlacing(new Set(hung));
-  const rows = breakInto(parts, limit, placing);
-  const seats = rows.map((row) => rowSeat(row, limit, placing));
-  const height =
-    seats.reduce((sum, seat) => sum + heightOf(seat), 0) +
-    Math.max(0, seats.length - 1) * g.rowGap;
-  const width = Math.max(
-    ...rows.map((row, at) => {
-      const w = seats[at]?.w ?? 0;
-      // A row that ends on branches keeps room for their ways to meet.
-      return row.at(-1)?.kind === "fork" ? w + g.forkEnd : w;
-    })
-  );
-  return { rows, width, height, hung: placing.hung, limit };
-};
-
-/** The widest a row of `count` cards is. */
-const rowOf = (count: number): number => count * g.along + (count - 1) * g.gap;
-
-/**
- * The phase's rows: the fewest cards across for which they stand within
- * the canvas's height, so a phase is as narrow as it can be and the
- * flow goes on to the right; where none does, the widest.
- */
-const phaseRows = (parts: readonly Part[], height: number) => {
-  let chosen = rowsWithin(parts, rowOf(MOST_ACROSS), new Set());
-  for (let count = LEAST_ACROSS; count <= MOST_ACROSS; count += 1) {
-    const each = rowsWithin(parts, rowOf(count), new Set());
-    if (each.height <= height) {
-      chosen = each;
-      break;
-    }
-  }
-  return chosen;
-};
-
-/** Phases as columns of rows across, each as tall as the canvas, from the left. */
-const placeInRows = (
-  tasks: readonly DiagramTask[],
-  phases: readonly LabPhase[],
-  room: { width: number; height: number }
-): Placement => {
-  const parts = partsOf(tasks);
-  // The height a column's rows may take: the canvas less its edges and the lane round them.
-  const height = Math.max(
-    g.across,
-    room.height - EDGE_ROOM * 2 - LANE_HEAD - LANE_PAD * 2
-  );
-  const placing = emptyPlacing(new Set());
-  const lanes: Lane[] = [];
-  let x = 0;
-  let tallest = 0;
-  let before:
-    | { parts: Part[]; right: number; join: number | undefined }
-    | undefined;
-  for (const group of byPhase(parts, phases)) {
-    const {
-      rows,
-      width,
-      height: own,
-      hung,
-      limit,
-    } = phaseRows(group.parts, height);
-    for (const key of hung) {
-      placing.hung.add(key);
-    }
-    // The column hugs its rows: a phase of two steps is two steps wide.
-    const columnWidth = Math.max(width, g.along);
-    let y = 0;
-    for (const [index, row] of rows.entries()) {
-      const seat = rowSeat(row, limit, placing);
-      const spine = y + seat.above;
-      const [first] = row;
-      if (first !== undefined) {
-        const previous = rows[index - 1];
-        if (previous !== undefined) {
-          // Down from the row before, round the left of this row's start.
-          const last = previous.at(-1);
-          const gap = y - g.rowGap / 2;
-          const join =
-            last?.kind === "fork"
-              ? x + rowSeat(previous, limit, placing).w + g.forkEnd - 16
-              : undefined;
-          for (const out of outsOfRow(previous)) {
-            placing.hints.set(`${out}>${first.key}`, { viaY: gap, viaX: join });
-          }
-        } else if (before !== undefined) {
-          // From the phase before: branches ending it meet inside it, else
-          // the line crosses the gap between them in its middle.
-          for (const out of outsOfRow(before.parts)) {
-            placing.hints.set(`${out}>${first.key}`, {
-              viaX: before.join ?? before.right + PHASE_GAP / 2,
-            });
-          }
-        }
-      }
-      placeRow(row, x, spine, limit, placing);
-      y += heightOf(seat) + g.rowGap;
-    }
-    const columnHeight = Math.max(height, own);
-    tallest = Math.max(tallest, columnHeight);
-    if (group.phase !== null) {
-      lanes.push({
-        phase: group.phase.id,
-        first: true,
-        box: {
-          left: x - LANE_PAD,
-          top: -LANE_HEAD,
-          width: columnWidth + LANE_PAD * 2,
-          height: columnHeight + LANE_HEAD + LANE_PAD,
-        },
-      });
-    }
-    const lastRow = rows.at(-1) ?? [];
-    before = {
-      parts: lastRow,
-      right: x + columnWidth,
-      join:
-        lastRow.at(-1)?.kind === "fork"
-          ? x + rowSeat(lastRow, limit, placing).w + g.forkEnd - 16
-          : undefined,
-    };
-    x += columnWidth + PHASE_GAP;
-  }
-  return {
-    slots: placing.slots,
-    groups: placing.groups,
-    branchOut: placing.branchOut,
-    hints: placing.hints,
-    lanes,
-    width: x - PHASE_GAP,
-    height: tallest,
-    slotW: g.along,
-    slotH: g.across,
-  };
 };
 
 /** A placing placed along rows, turned to read down: across becomes down, along becomes across. */
@@ -823,17 +585,16 @@ const placeColumns = (
   let v = 0;
   let longest = 0;
   let before: { parts: Part[]; along: number; to: number } | undefined;
+  const hops: {
+    outs: string[];
+    to: string;
+    before: { along: number; to: number };
+  }[] = [];
   for (const group of byPhase(parts, phases)) {
     const seat = rowSeat(group.parts, Number.POSITIVE_INFINITY, placing);
     const [first] = group.parts;
     if (before !== undefined && first !== undefined) {
-      for (const out of outsOfRow(before.parts)) {
-        // Down past the column's end, with room for each line's own +.
-        placing.hints.set(`${out}>${first.key}`, {
-          viaX: before.along + g.gapWide,
-          viaY: before.to + PHASE_GAP / 2,
-        });
-      }
+      hops.push({ outs: outsOfRow(before.parts), to: first.key, before });
     }
     const end = placeRow(
       group.parts,
@@ -856,18 +617,37 @@ const placeColumns = (
             phase: span.phase.id,
             first: true,
             // Every column as long as the longest, so the lanes end as one.
-            // Its name stands over the line that comes in from the phase before.
             box: {
               left: span.from - LANE_PAD,
-              top: -LANE_HEAD - NAME_ROOM,
+              top: -LANE_HEAD,
               width: span.to - span.from + LANE_PAD * 2,
-              height: longest + LANE_HEAD + NAME_ROOM + g.gapWide + LANE_PAD,
+              height: longest + LANE_HEAD + g.gapWide + LANE_PAD,
             },
           },
         ]
   );
+  const drawn = turned(placing);
+  // Into the next phase by the shortest way: out of the last card's side,
+  // across the gap between the columns in its middle, and into the next
+  // column's first card by its side. Branches that end a phase meet under
+  // their column first, then go the same way.
+  for (const hop of hops) {
+    const middle = hop.before.to + PHASE_GAP / 2;
+    for (const out of hop.outs) {
+      drawn.hints.set(
+        `${out}>${hop.to}`,
+        hop.outs.length === 1
+          ? { viaX: middle, hop: "side" }
+          : {
+              viaX: middle,
+              viaY: hop.before.along + g.gapWide / 2,
+              hop: "foot",
+            }
+      );
+    }
+  }
   return {
-    ...turned(placing),
+    ...drawn,
     lanes,
     width: Math.max(0, v - PHASE_GAP),
     height: longest,
@@ -944,30 +724,20 @@ const placeDown = (
   };
 };
 
-/** Places the workflow one way, with that way's geometry held while it does. */
+/** Places the workflow one way, with its card size's geometry held while it does. */
 export const place = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
-  room: { width: number; height: number },
   layout: LayoutName = "columns",
-  /** Every card shows its foot (the Technical view): taller slots down the flow. */
-  technical = false
+  cards: CardSize = "rich"
 ): Placement => {
-  Object.assign(
-    g,
-    layout === "rows"
-      ? ROWS
-      : { ...COLUMNS, along: COLUMNS.along + (technical ? FOOT : 0) }
-  );
+  Object.assign(g, cards === "compact" ? COMPACT : RICH);
   try {
-    if (layout === "rows") {
-      return placeInRows(tasks, phases, room);
-    }
     return layout === "down"
       ? placeDown(tasks, phases)
       : placeColumns(tasks, phases);
   } finally {
-    Object.assign(g, ROWS);
+    Object.assign(g, RICH);
   }
 };
 

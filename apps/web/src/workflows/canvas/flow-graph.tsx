@@ -36,7 +36,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { FlowPhase } from "./flow-phases.tsx";
+import type { LabPhase as FlowPhase } from "./flow-layouts.ts";
 import { kindOf, scopeWordOf, stepKinds } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 
@@ -271,7 +271,10 @@ export interface PhaseBand {
 const num = (value: number): string => String(Math.round(value * 10) / 10);
 
 /** A polyline as a path, its corners rounded. */
-export const rounded = (points: readonly Point[]): string => {
+export const rounded = (
+  points: readonly Point[],
+  corner: number = CORNER
+): string => {
   const [first] = points;
   if (first === undefined) {
     return "";
@@ -286,7 +289,7 @@ export const rounded = (points: readonly Point[]): string => {
     } else {
       const inLength = Math.hypot(point.x - prev.x, point.y - prev.y) || 1;
       const outLength = Math.hypot(next.x - point.x, next.y - point.y) || 1;
-      const r = Math.min(CORNER, inLength / 2, outLength / 2);
+      const r = Math.min(corner, inLength / 2, outLength / 2);
       const bx = point.x - ((point.x - prev.x) / inLength) * r;
       const by = point.y - ((point.y - prev.y) / inLength) * r;
       const ax = point.x + ((next.x - point.x) / outLength) * r;
@@ -295,6 +298,40 @@ export const rounded = (points: readonly Point[]): string => {
     }
   }
   return d;
+};
+
+/**
+ * A line as one smooth curve: straight out of its first card and into its
+ * last, and between them a single S, its pulls along the way it leaves and
+ * the way it arrives, so it stays in the box its two turns span. A line
+ * that turns other than twice, or must keep to its gap (`plain`: a
+ * repeat's way back, a phase's way into the next), keeps its stretches,
+ * with wide round corners.
+ */
+export const curved = (points: readonly Point[], plain = false): string => {
+  const [p0, p1] = points;
+  const p2 = points.at(-2);
+  const p3 = points.at(-1);
+  if (
+    plain ||
+    points.length !== 6 ||
+    p0 === undefined ||
+    p1 === undefined ||
+    p2 === undefined ||
+    p3 === undefined
+  ) {
+    return rounded(points, 28);
+  }
+  const out = { x: Math.sign(p1.x - p0.x), y: Math.sign(p1.y - p0.y) };
+  const into = { x: Math.sign(p3.x - p2.x), y: Math.sign(p3.y - p2.y) };
+  // Pulled as far as the line runs along the way it leaves: a short jog bends softly.
+  const pull = Math.abs((p2.x - p1.x) * out.x + (p2.y - p1.y) * out.y) / 2;
+  return [
+    `M ${num(p0.x)} ${num(p0.y)}`,
+    `L ${num(p1.x)} ${num(p1.y)}`,
+    `C ${num(p1.x + out.x * pull)} ${num(p1.y + out.y * pull)} ${num(p2.x - into.x * pull)} ${num(p2.y - into.y * pull)} ${num(p2.x)} ${num(p2.y)}`,
+    `L ${num(p3.x)} ${num(p3.y)}`,
+  ].join(" ");
 };
 
 /** From `a`'s end to `b`'s start, turning once at `x` if they stand at different heights. */

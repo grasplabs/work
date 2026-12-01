@@ -61,7 +61,7 @@ export interface ConditionProps {
 }
 
 /** What each comparison is called, and whether it takes a value. */
-const useOps = () => {
+export const useOps = () => {
   const { t } = useLingui();
   const ops: Readonly<Record<RuleOp, { label: string; value: boolean }>> = {
     found: { label: t`is found`, value: false },

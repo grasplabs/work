@@ -28,17 +28,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 
-import {
-  GoogleLogo,
-  HubSpotLogo,
-  MicrosoftLogo,
-} from "../../connections/brand-logos.ts";
 import { formatList } from "../../format.ts";
+import { markOf } from "./app-marks.ts";
 import { EndPill, FlowCard, StartCard } from "./flow-card.tsx";
 import type { FlowCardProps } from "./flow-card.tsx";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
-import { AddOn, boxesIn, rounded } from "./flow-graph.tsx";
+import { AddOn, boxesIn, curved, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
   EDGE_ROOM,
@@ -51,12 +47,14 @@ import {
 } from "./flow-layouts.ts";
 import type {
   LabPhase,
+  CardSize,
   LayoutName,
   Placement,
   Point,
   RouteBox,
   Score,
 } from "./flow-layouts.ts";
+import type { StepContent } from "./sample-content.ts";
 import { wordsOf } from "./sample-lab.ts";
 import type { Words, StepDetail } from "./sample-lab.ts";
 import type { SampleRun, StepRunState } from "./sample-runs.ts";
@@ -253,6 +251,63 @@ const styles = stylex.create({
     strokeWidth: 1.5,
     vectorEffect: "non-scaling-stroke",
   },
+  // The quiet lines (`?ln=`): one thin line in the edge's colour, its
+  // sockets open circles on the cards' edges; dotted; or a little firmer
+  // with wide round corners. The glass is the run's look, kept to compare.
+  thin: {
+    fill: "none",
+    stroke: colors.mutedForeground,
+    strokeOpacity: 0.4,
+    strokeWidth: 1.25,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    vectorEffect: "non-scaling-stroke",
+  },
+  firm: { strokeWidth: 2, stroke: colors.mutedForeground, strokeOpacity: 0.45 },
+  dotted: {
+    stroke: colors.mutedForeground,
+    strokeOpacity: 0.7,
+    strokeWidth: 1.75,
+    strokeDasharray: "0 6",
+  },
+  socket: {
+    fill: colors.card,
+    stroke: colors.mutedForeground,
+    strokeOpacity: 0.55,
+    strokeWidth: 1.25,
+    vectorEffect: "non-scaling-stroke",
+  },
+  socketDot: {
+    fill: colors.mutedForeground,
+    fillOpacity: 0.55,
+    stroke: "none",
+  },
+  // A step a run has just reached: its socket glows where the line arrives.
+  arrived: {
+    fill: colors.mint,
+    fillOpacity: 0.35,
+    stroke: colors.mintDeep,
+    strokeWidth: 1.5,
+    vectorEffect: "non-scaling-stroke",
+  },
+  // A + on a line shows only where it is pointed at or focused, or open;
+  // at an open end it stays.
+  addZone: {
+    position: "absolute",
+    zIndex: 2,
+    width: space["12"],
+    height: space["12"],
+    transform: "translate(-50%, -50%)",
+    opacity: {
+      default: 0,
+      ":hover": 1,
+      ":focus-within": 1,
+      ":has([aria-expanded=true])": 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+  },
+  addShown: { opacity: 1 },
   end: { fill: colors.pine },
   mark: {
     position: "absolute",
@@ -267,6 +322,8 @@ interface LabLine extends MarkedLine {
   to: string;
   where?: GraphInsertAt;
   back: boolean;
+  /** From one phase's column into the next's: it keeps to the gap between them. */
+  hop: boolean;
 }
 
 /** The way each card is read, a repeat's bracket by its first step. */
@@ -301,22 +358,43 @@ export const linesOf = (
           ...base,
           points: group === undefined ? [] : loopRoute(a, b, group, group.body),
           back: true,
+          hop: false,
         },
       ];
     }
     const branches =
       edge.kind === "fork" ? placement.branchOut.get(edge.from) : undefined;
-    const { out, into } = sidesOf(
+    const hint = placement.hints.get(`${edge.from}>${edge.to}`);
+    const sides = sidesOf(
       flowOf(placement, edge.from),
       flowOf(placement, edge.to),
       branches
     );
-    const hint = placement.hints.get(`${edge.from}>${edge.to}`);
+    // Into the next phase's column by the cards' sides (flow-layouts.ts `hop`).
+    const { out, into } =
+      hint?.hop === undefined
+        ? sides
+        : {
+            out: hint.hop === "side" ? ("right" as const) : sides.out,
+            into: "left" as const,
+          };
+    // Branches that end a phase meet under their column and go on as one:
+    // the one + on their way is the first's.
+    const firstOfFoot =
+      hint?.hop !== "foot" ||
+      edges.findIndex(
+        (each) =>
+          each.to === edge.to &&
+          placement.hints.get(`${each.from}>${each.to}`)?.hop === "foot"
+      ) === at;
     return [
       {
         ...base,
+        add: base.add && firstOfFoot,
+        hop: hint?.hop !== undefined,
         points: route(a, b, out, into, hint),
-        back: hint !== undefined && edge.kind !== "merge",
+        // Every line but a repeat's way back reads on, down or into the next phase.
+        back: false,
       },
     ];
   });
@@ -378,11 +456,10 @@ export const chooseLayout = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   edges: readonly EdgeSpec[],
-  room: { width: number; height: number },
   layout: LayoutName,
-  technical: boolean
+  cards: CardSize
 ): Chosen => {
-  const placement = place(tasks, phases, room, layout, technical);
+  const placement = place(tasks, phases, layout, cards);
   const { lines, collisions } = drawnWith(placement, edges, (key) =>
     slotBox(placement, key)
   );
@@ -462,12 +539,6 @@ const byId = (tasks: readonly DiagramTask[]): Map<string, DiagramTask> =>
       ...byId(task.scopes.flatMap((scope) => scope.tasks)),
     ])
   );
-
-const logos = {
-  microsoft: MicrosoftLogo,
-  hubspot: HubSpotLogo,
-  google: GoogleLogo,
-} as const;
 
 /** The one fact a card says after its kind: the app, who decides, how long, over what, how many ways. */
 export const useCardLine = () => {
@@ -615,7 +686,7 @@ const RichCard = ({
     lead = (
       <BrandIcon
         decorative
-        logo={detail.app.brand === null ? undefined : logos[detail.app.brand]}
+        logo={markOf(detail.app.name)}
         name={detail.app.name}
         size="xs"
         tile={false}
@@ -758,6 +829,28 @@ const portsOf = (line: LabLine): Point[] => {
 
 export type LaneLook = "box" | "tint" | "rule";
 
+/**
+ * How the lines between cards look, to compare (`?ln=`): a thin curve with
+ * open sockets (the default), a hairline with small corners, firmer round
+ * elbows, a dotted line, or the glass.
+ */
+export type LineStyle = "curve" | "hair" | "elbow" | "dots" | "glass";
+
+/** A line's path in a style. */
+const pathIn = (
+  style: LineStyle,
+  points: readonly Point[],
+  plain: boolean
+): string => {
+  if (style === "curve") {
+    return curved(points, plain);
+  }
+  if (style === "hair") {
+    return rounded(points, 6);
+  }
+  return rounded(points, style === "elbow" ? 20 : 12);
+};
+
 /** The placement with each card moved as far as it was dragged; its lines follow, measured. */
 const withMoves = (
   placement: Placement,
@@ -854,9 +947,18 @@ export const FlowLab = ({
   onAdd,
   onCheck,
   scale,
-  laneLook = "tint",
+  laneLook = "rule",
+  lineStyle = "curve",
+  compact = false,
+  startContent,
   run,
 }: {
+  /** How the lines look, to compare. */
+  lineStyle?: LineStyle;
+  /** Only each card's head: for a long workflow. */
+  compact?: boolean;
+  /** What started its last run, for the start's card. */
+  startContent?: StepContent | undefined;
   /** A run looked at: each step's state on its card, the way it took lit, the rest quiet. */
   run?: SampleRun | undefined;
   /** How a phase's lane looks: a box, a faint band, or a hairline with its name. */
@@ -871,10 +973,7 @@ export const FlowLab = ({
   /** What a step's card says beyond its own: its settings, an agent's model, a rule, its ways, its last run. */
   factsOf: (
     task: DiagramTask
-  ) => Pick<
-    FlowCardProps,
-    "settings" | "agent" | "rule" | "ways" | "lastMs" | "technical"
-  >;
+  ) => Pick<FlowCardProps, "settings" | "agent" | "rule" | "ways" | "content">;
   /** How far each card was dragged from where the layout put it. */
   moved: Readonly<Record<string, { dx: number; dy: number }>>;
   /** A card dragged by (dx, dy) more, in the drawing's own pixels. */
@@ -1017,7 +1116,8 @@ export const FlowLab = ({
           </marker>
         </defs>
         {lines.map((line) => {
-          const d = rounded(line.points.map(shift));
+          const points = line.points.map(shift);
+          const d = pathIn(lineStyle, points, line.back || line.hop);
           const on = taken(line);
           return (
             <g
@@ -1025,14 +1125,28 @@ export const FlowLab = ({
               key={`${run?.id ?? ""}:${on ? "on" : "off"}:${line.key}`}
               {...stylex.props(!on && styles.quietLine)}
             >
-              <path d={d} {...stylex.props(styles.glow)} />
-              <path d={d} {...stylex.props(styles.body)} />
-              <path
-                d={d}
-                markerEnd={line.back ? "url(#flow-lab-end)" : undefined}
-                {...stylex.props(styles.core)}
-              />
-              {on ? (
+              {lineStyle === "glass" ? (
+                <>
+                  <path d={d} {...stylex.props(styles.glow)} />
+                  <path d={d} {...stylex.props(styles.body)} />
+                  <path
+                    d={d}
+                    markerEnd={line.back ? "url(#flow-lab-end)" : undefined}
+                    {...stylex.props(styles.core)}
+                  />
+                </>
+              ) : (
+                <path
+                  d={d}
+                  markerEnd={line.back ? "url(#flow-lab-end)" : undefined}
+                  {...stylex.props(
+                    styles.thin,
+                    lineStyle === "elbow" && styles.firm,
+                    lineStyle === "dots" && styles.dotted
+                  )}
+                />
+              )}
+              {on && run !== undefined ? (
                 <path d={d} pathLength={1} {...stylex.props(styles.light)} />
               ) : null}
             </g>
@@ -1040,26 +1154,49 @@ export const FlowLab = ({
         })}
         {lit.map((line) => (
           <path
-            d={rounded(line.points.map(shift))}
+            d={pathIn(lineStyle, line.points.map(shift), line.back || line.hop)}
             key={`${selected ?? ""}:${line.key}`}
             pathLength={1}
             {...stylex.props(styles.light)}
           />
         ))}
-        {lines.flatMap((line) =>
-          portsOf(line).map((point, at) => {
-            const p = shift(point);
-            return (
-              <circle
-                cx={p.x}
-                cy={p.y}
-                key={`${line.key}:port${String(at)}`}
-                r={3.5}
-                {...stylex.props(styles.port)}
-              />
-            );
-          })
-        )}
+        {lineStyle === "dots"
+          ? null
+          : lines.flatMap((line) =>
+              portsOf(line).map((point, at) => {
+                const p = shift(point);
+                return (
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    key={`${line.key}:port${String(at)}`}
+                    r={lineStyle === "elbow" ? 3 : 3.5}
+                    {...stylex.props(
+                      lineStyle === "glass" && styles.port,
+                      lineStyle === "elbow" && styles.socketDot,
+                      lineStyle !== "glass" &&
+                        lineStyle !== "elbow" &&
+                        styles.socket
+                    )}
+                  />
+                );
+              })
+            )}
+        {/* Where a run has just arrived: the socket it came in by glows. */}
+        {lines.flatMap((line) => {
+          const last = line.points.at(-1);
+          return last !== undefined && run?.steps[line.to]?.state === "running"
+            ? [
+                <circle
+                  cx={shift(last).x}
+                  cy={shift(last).y}
+                  key={`${line.key}:arrived`}
+                  r={6}
+                  {...stylex.props(styles.arrived)}
+                />,
+              ]
+            : [];
+        })}
       </svg>
       {[...placement.slots].map(([key, slot]) => {
         const task = steps.get(key);
@@ -1074,7 +1211,12 @@ export const FlowLab = ({
           });
           body =
             far === 0 ? (
-              <StartCard kind={kind} title={starts} />
+              <StartCard
+                compact={compact}
+                content={startContent}
+                kind={kind}
+                title={starts}
+              />
             ) : (
               <LabEndCard
                 far={far}
@@ -1105,6 +1247,7 @@ export const FlowLab = ({
           body =
             far === 0 ? (
               <FlowCard
+                compact={compact}
                 detail={details[key]}
                 onSelect={onSelect}
                 run={run?.steps[key]}
@@ -1160,15 +1303,25 @@ export const FlowLab = ({
           );
         }
         // Nothing is added while a run is looked at.
-        return onAdd === undefined ||
+        if (
+          onAdd === undefined ||
           run !== undefined ||
-          line?.where === undefined ? null : (
-          <AddOn
-            at={{ x, y }}
+          line?.where === undefined
+        ) {
+          return null;
+        }
+        // Shown at an open end; between two cards, where it is pointed at.
+        return (
+          <span
             key={`${mark.line}:add`}
-            onAdd={onAdd}
-            where={line.where}
-          />
+            {...stylex.props(
+              styles.addZone,
+              at2.at(x, y),
+              line.to === "end" && styles.addShown
+            )}
+          >
+            <AddOn at={{ x: 24, y: 24 }} onAdd={onAdd} where={line.where} />
+          </span>
         );
       })}
     </div>

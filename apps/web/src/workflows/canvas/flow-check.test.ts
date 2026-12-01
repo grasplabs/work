@@ -4,13 +4,18 @@ import { collisionsOf, placeMarks } from "./flow-check.ts";
 import { edgesFrom } from "./flow-graph.tsx";
 import { linesOf } from "./flow-lab.tsx";
 import { crossingsOf, place } from "./flow-layouts.ts";
-import type { LayoutName, Placement, RouteBox } from "./flow-layouts.ts";
+import type {
+  CardSize,
+  LayoutName,
+  Placement,
+  RouteBox,
+} from "./flow-layouts.ts";
 import { labSamples } from "./sample-lab.ts";
 
-// Every layout, on every sample, the nested one too, in rooms the
-// size of a 1440 and a 1280 window's canvas and a narrow one: no line runs
-// through a card, no label or + sits on a card, a turn's line or another
-// mark, no two lines cross, and every step at every depth has its card.
+// Both ways the flow reads, on every sample, the nested one too, with
+// rich cards and compact ones: no line runs through a card, no label or +
+// sits on a card, a turn's line or another mark, no two lines cross, and
+// every step at every depth has its card.
 
 const words = {
   branch: (kind: string) => (kind === "each" ? "For each" : "If true"),
@@ -18,15 +23,11 @@ const words = {
   next: "Next one",
 };
 
-// The canvas at 100% beside the sidebar in a 1440 and a 1280 window, and a narrow one.
-const rooms = [
-  { width: 1186, height: 780 },
-  { width: 1026, height: 700 },
-  { width: 700, height: 900 },
-];
+/** Both ways the lab offers: down, and phases to the right in columns. */
+const layouts: readonly LayoutName[] = ["down", "columns"];
 
-/** Every layout the lab offers: down, phases to the right in columns, and in rows. */
-const layouts: readonly LayoutName[] = ["down", "columns", "rows"];
+/** Both card sizes. */
+const sizes: readonly CardSize[] = ["rich", "compact"];
 
 /** A slot's box, as the cards stand before they are measured. */
 const boxOf =
@@ -57,19 +58,10 @@ describe("the canvas's layout", () => {
     const found: string[] = [];
     for (const sample of labSamples) {
       const edges = edgesFrom(sample.tasks, words);
-      for (const [layout, room, technical] of layouts.flatMap((each) =>
-        rooms.flatMap((size) => [
-          [each, size, false] as const,
-          [each, size, true] as const,
-        ])
+      for (const [layout, cardSize] of layouts.flatMap((each) =>
+        sizes.map((size) => [each, size] as const)
       )) {
-        const placement = place(
-          sample.tasks,
-          sample.phases,
-          room,
-          layout,
-          technical
-        );
+        const placement = place(sample.tasks, sample.phases, layout, cardSize);
         const box = boxOf(placement);
         const lines = linesOf(placement, edges, box);
         const cards = new Map(
@@ -79,7 +71,7 @@ describe("the canvas's layout", () => {
           })
         );
         const marks = placeMarks(lines, [...cards.values()]);
-        const at = `${sample.id} ${layout}${technical ? " technical" : ""} ${String(room.width)}`;
+        const at = `${sample.id} ${layout} ${cardSize}`;
         for (const edge of edges) {
           for (const key of [edge.from, edge.to]) {
             if (box(key) === undefined) {

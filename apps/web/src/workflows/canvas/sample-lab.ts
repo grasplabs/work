@@ -49,7 +49,10 @@ export const wordsOf = (words: Words): string =>
 
 /** What a card shows besides its title, at a glance: the app it works in, who decides, how long it waits. */
 export interface StepDetail {
-  app?: { name: string; brand: "microsoft" | "hubspot" | "google" | null };
+  app?: {
+    name: string;
+    brand: "microsoft" | "hubspot" | "google" | "shopify" | "trustpilot" | null;
+  };
   /** The app has no account connected: the step cannot run. */
   missing?: boolean;
   who?: Words;
@@ -343,7 +346,7 @@ const complex: LabSample = {
     },
   ],
   details: {
-    read: { app: { name: "Shopify", brand: null } },
+    read: { app: { name: "Shopify", brand: "shopify" } },
     customer: { app: hubspot },
     check: { uses: ["HubSpot"] },
     credit: { app: exact },
@@ -360,7 +363,7 @@ const complex: LabSample = {
     book: { app: exact },
     mail: { uses: ["HubSpot", "Outlook"] },
     send: { app: outlook },
-    review: { app: { name: "Trustpilot", brand: null } },
+    review: { app: { name: "Trustpilot", brand: "trustpilot" } },
     report: { app: { name: "SharePoint", brand: "microsoft" } },
   },
   settings: {},

@@ -18,7 +18,15 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { FlowTone } from "./flow-parts.tsx";
+/** A kind's colour: one accent per kind of step, rationed. */
+export type FlowTone =
+  | "neutral"
+  | "info"
+  | "warning"
+  | "success"
+  | "destructive"
+  | "lavender"
+  | "mint";
 
 // What each kind of step is called on the canvas, its mark and its one
 // accent: in the words a person uses, never the format's own

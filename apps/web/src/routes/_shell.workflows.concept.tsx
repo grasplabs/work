@@ -12,18 +12,6 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import {
-  Message,
-  MessageContent,
-  MessageResponse,
-} from "@grasp-os/ui/components/message";
-import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-} from "@grasp-os/ui/components/prompt-input";
-import {
   Select,
   SelectContent,
   SelectTrigger,
@@ -47,7 +35,7 @@ import {
   PlayIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -58,9 +46,7 @@ import type { ReactNode } from "react";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { formatNumber } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
-import { useRuleSentence } from "../workflows/canvas/condition-panel.tsx";
 import type { ConditionProps } from "../workflows/canvas/condition-panel.tsx";
-import { FlowCanvas } from "../workflows/canvas/flow-canvas.tsx";
 import type { Collision } from "../workflows/canvas/flow-check.ts";
 import { useEdgesOf } from "../workflows/canvas/flow-graph.tsx";
 import type {
@@ -72,21 +58,24 @@ import {
   FlowLab,
   useCardLine,
 } from "../workflows/canvas/flow-lab.tsx";
-import type { Chosen, LaneLook } from "../workflows/canvas/flow-lab.tsx";
+import type {
+  Chosen,
+  LaneLook,
+  LineStyle,
+} from "../workflows/canvas/flow-lab.tsx";
 import { EDGE_ROOM } from "../workflows/canvas/flow-layouts.ts";
-import type { LayoutName } from "../workflows/canvas/flow-layouts.ts";
+import type {
+  LayoutName,
+  LabPhase as FlowPhase,
+} from "../workflows/canvas/flow-layouts.ts";
 import { FlowOverview } from "../workflows/canvas/flow-overview.tsx";
-import type { FlowPhase } from "../workflows/canvas/flow-phases.tsx";
-import { FlowPhases } from "../workflows/canvas/flow-phases.tsx";
-import { FlowSpine } from "../workflows/canvas/flow-spine.tsx";
-import { FlowTree } from "../workflows/canvas/flow-tree.tsx";
 import {
   FlowViewport,
   useFlowView,
 } from "../workflows/canvas/flow-viewport.tsx";
 import type { FlowView, View } from "../workflows/canvas/flow-viewport.tsx";
-import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
 import { RunDrawer } from "../workflows/canvas/run-drawer.tsx";
+import { sampleContent } from "../workflows/canvas/sample-content.ts";
 import {
   labSampleOf,
   labSamples,
@@ -96,19 +85,15 @@ import {
 import type { SampleRule, StepDetail } from "../workflows/canvas/sample-lab.ts";
 import { sampleRuns } from "../workflows/canvas/sample-runs.ts";
 import type { SampleRun } from "../workflows/canvas/sample-runs.ts";
-import {
-  sampleOverview,
-  samplePhases,
-  sampleRun,
-  sampleTasks,
-} from "../workflows/canvas/sample.ts";
+import { sampleOverview, sampleRun } from "../workflows/canvas/sample.ts";
 import {
   isKindName,
   scopeWordOf,
   stepKinds,
 } from "../workflows/canvas/step-kinds.ts";
 import type { StepKindName } from "../workflows/canvas/step-kinds.ts";
-import { StepPalette } from "../workflows/canvas/step-palette.tsx";
+import { appsOf, StepPalette } from "../workflows/canvas/step-palette.tsx";
+import type { PaletteLook } from "../workflows/canvas/step-palette.tsx";
 import {
   FloatingStepPanel,
   StepPanel,
@@ -120,9 +105,9 @@ import type {
   StepPanelSeat,
 } from "../workflows/canvas/step-panel.tsx";
 
-// Concepts for the workflow canvas (concept/workflow-canvas only, never
-// merged): one sample workflow drawn after Ruben's references, a concept
-// a letter (`?c=a`), to choose from.
+// The workflow canvas concept (concept/workflow-canvas only, never
+// merged): concept E, the one Ruben goes on with; A to D are in git
+// history (before this branch's round 16).
 
 const styles = stylex.create({
   // A workflow with nothing in it yet: what to do first, in the middle of the canvas.
@@ -150,45 +135,18 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
   },
-  // Concept B: Grasp's chat on the left, the canvas taking the rest.
-  split: { display: "flex", flexGrow: 1, minHeight: 0 },
-  chat: {
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    boxSizing: "border-box",
-    width: "24rem",
-    padding: space["4"],
-    gap: space["4"],
-    borderInlineEndWidth: size.hairline,
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colors.border,
-  },
-  thread: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    gap: space["4"],
-    overflowY: "auto",
-  },
 });
 
-/** The concept's bar: its name, Live, and its few actions. */
+/** The workflow's bar: its name, Live, and Run and Publish; Runs and Settings are on its Overview. */
 const Bar = ({
-  switcher,
   status,
-  lean = false,
-  name = "Client onboarding",
+  name,
   onRun,
 }: {
-  /** Runs the workflow: on the concept, plays its newest run over the canvas. */
-  onRun?: () => void;
-  switcher: ReactNode;
-  /** The workflow's name: the sample's. */
-  name?: string;
-  status?: ReactNode;
-  /** Concept E: Runs and Settings are on its Overview, not in the bar. */
-  lean?: boolean;
+  /** Plays the workflow's newest run over the canvas. */
+  onRun: () => void;
+  name: string;
+  status: ReactNode;
 }) => {
   const { t } = useLingui();
   const back = { label: t`Workflows`, to: "/workflows" } as const;
@@ -196,13 +154,6 @@ const Bar = ({
     <ItemBar
       actions={
         <>
-          {switcher}
-          {lean ? null : (
-            <>
-              <Button size="sm" variant="ghost">{t`Runs`}</Button>
-              <Button size="sm" variant="ghost">{t`Settings`}</Button>
-            </>
-          )}
           <Button onClick={onRun} size="sm" variant="outline">
             <Icon icon={PlayIcon} />
             {t`Run`}
@@ -217,67 +168,6 @@ const Bar = ({
     />
   );
 };
-
-/** Which concept shows: A, B or C, for the comparison only. */
-const Switcher = ({ concept }: { concept: string }) => {
-  const navigate = useNavigate();
-  return (
-    <ToggleGroup
-      aria-label="Concept"
-      onValueChange={(next) => {
-        const [value] = next;
-        if (value !== undefined) {
-          void navigate({ to: "/workflows/concept", search: { c: value } });
-        }
-      }}
-      size="sm"
-      value={[concept]}
-    >
-      <ToggleGroupItem value="a">A</ToggleGroupItem>
-      <ToggleGroupItem value="b">B</ToggleGroupItem>
-      <ToggleGroupItem value="c">C</ToggleGroupItem>
-      <ToggleGroupItem value="d">D</ToggleGroupItem>
-      <ToggleGroupItem value="e">E</ToggleGroupItem>
-    </ToggleGroup>
-  );
-};
-
-const starts = "When an email arrives at aanvragen@";
-
-/** Concept B's chat: how the workflow was asked for, and the box to change it. */
-const BuilderChat = () => (
-  <aside aria-label="Chat" {...stylex.props(styles.chat)}>
-    <div {...stylex.props(styles.thread)}>
-      <Message align="end">
-        <MessageContent>
-          When a new client application comes in by email, set them up and send
-          a welcome mail once Finance approves.
-        </MessageContent>
-      </Message>
-      <Message status="done">
-        <MessageContent>
-          <MessageResponse>
-            I made **Client onboarding** in three phases: *Intake* reads the
-            email and checks a client is named, *Review* reads each document and
-            asks Finance to approve, *Welcome* waits for the signed contract and
-            sends the welcome email. The last run is waiting for the contract.
-          </MessageResponse>
-        </MessageContent>
-      </Message>
-    </div>
-    <PromptInput aria-label="Change it">
-      <PromptInputBody>
-        <PromptInputTextarea
-          aria-label="Change it"
-          placeholder="Say what should change"
-        />
-      </PromptInputBody>
-      <PromptInputFooter>
-        <PromptInputSubmit />
-      </PromptInputFooter>
-    </PromptInput>
-  </aside>
-);
 
 /** What a new step of each kind is set by, empty, for its panel. */
 const newSettings: Readonly<Record<StepKindName, Record<string, string>>> = {
@@ -479,8 +369,8 @@ const usePlayback = (
           });
   const current = playing === null ? undefined : order[playing.at];
   const step = current === undefined ? undefined : playing?.run.steps[current];
-  // A beat a step: its own time, held between a quarter and nine tenths of a second.
-  const beat = Math.min(900, Math.max(250, (step?.ms ?? 400) / 4));
+  // At least 600ms a step, so the eye can follow the light; a slow step a little longer.
+  const beat = Math.min(1200, Math.max(600, (step?.ms ?? 400) / 4));
   const latest = useRef({ glideTo, onDone });
   useEffect(() => {
     latest.current = { glideTo, onDone };
@@ -647,7 +537,6 @@ const RunPicker = ({
           to: "/workflows/concept",
           search: (held) => ({
             ...held,
-            c: "e",
             run: next === null || next === "none" ? undefined : next,
           }),
         });
@@ -671,12 +560,12 @@ const ConceptTabs = ({ tab }: { tab: string }) => {
     // Damsko: `nowrap` on the fold's button, and the box no narrower).
     <TabsNav aria-label={t`Workflow`} style={styles.views}>
       <TabsLink asChild current={tab !== "overview"}>
-        <Link search={{ c: "e" }} to="/workflows/concept">
+        <Link search={{}} to="/workflows/concept">
           {t`Canvas`}
         </Link>
       </TabsLink>
       <TabsLink asChild current={tab === "overview"}>
-        <Link search={{ c: "e", tab: "overview" }} to="/workflows/concept">
+        <Link search={{ tab: "overview" }} to="/workflows/concept">
           {t`Overview`}
         </Link>
       </TabsLink>
@@ -687,25 +576,49 @@ const ConceptTabs = ({ tab }: { tab: string }) => {
 /** What the lab's address asks for. */
 interface LabSearch {
   s?: string;
-  /** Which way the flow reads: `down`, or phases side by side to the right (default), or `rows`. */
+  /** Which way the flow reads: `down`, or phases side by side to the right (default). */
   l?: string;
-  /** The Technical view: every card's foot shown (`?t=1`). */
-  t?: number;
+  /** Compact cards, their heads only (`?k=compact`). */
+  k?: string;
+  /** How the lines look (`?ln=`): curve (default), hair, elbow, dots, glass. */
+  ln?: string;
+  /** Which step palette (`?pal=`): `list` (default) or `apps`. */
+  pal?: string;
   panel?: string;
   lane?: string;
   run?: string;
 }
 
 /** The ways the flow reads that the lab offers (`?l=`), to choose from. */
-const directions: readonly LayoutName[] = ["columns", "down", "rows"];
+const directions: readonly LayoutName[] = ["columns", "down"];
+
+/** The line styles the lab offers (`?ln=`), the thin curve first. */
+const lineStyles: readonly LineStyle[] = [
+  "curve",
+  "hair",
+  "elbow",
+  "dots",
+  "glass",
+];
+
+/** The line style the address names: the thin curve unless it names another. */
+const lineStyleOf = (value: string | undefined): LineStyle =>
+  lineStyles.find((each) => each === value) ?? "curve";
+
+/** The step palettes the lab offers (`?pal=`). */
+const palettes: readonly PaletteLook[] = ["list", "apps"];
+
+/** The palette the address names: the list unless it names the other. */
+const paletteOf = (value: string | undefined): PaletteLook =>
+  palettes.find((each) => each === value) ?? "list";
 
 /** The way the address names: phases to the right unless it names another. */
 const directionOf = (value: string | undefined): LayoutName =>
   directions.find((each) => each === value) ?? "columns";
 
-/** How a phase's lane looks: a faint band by default; `box` as round 3 drew it, `rule` a hairline. */
+/** How a phase's lane looks: a hairline with its name by default; `box` as round 3 drew it, `tint` a faint band. */
 const laneOf = (value: string | undefined): LaneLook =>
-  value === "box" || value === "rule" ? value : "tint";
+  value === "box" || value === "tint" ? value : "rule";
 
 /** Where an opened step shows: docked flat, floating beside its card, or in Damsko's cards. */
 const panelOf = (value: string | undefined): StepPanelSeat =>
@@ -713,13 +626,10 @@ const panelOf = (value: string | undefined): StepPanelSeat =>
 
 /** The lab's switches: the sample, the kinds' look, the step panel's seat, and what the layout came to. */
 const LabControls = ({
-  switcher,
   lab,
   chosen,
   collisions,
 }: {
-  /** Which concept shows, A to E: the lab's, not the page's bar's. */
-  switcher: ReactNode;
   lab: LabSearch;
   chosen: Chosen;
   /** What the drawn canvas's check found. */
@@ -730,13 +640,32 @@ const LabControls = ({
   const go = (change: LabSearch): void => {
     void navigate({
       to: "/workflows/concept",
-      search: (held) => ({ ...held, c: "e", ...change }),
+      search: (held) => ({ ...held, ...change }),
     });
   };
   const directionNames: Record<LayoutName, string> = {
     columns: t`To the right`,
     down: t`Down`,
-    rows: t`Rows`,
+  };
+  const lineNames: Record<LineStyle, string> = {
+    curve: t({
+      message: "Thin curve",
+      context: "a style of the canvas's lines",
+    }),
+    hair: t({ message: "Hairline", context: "a style of the canvas's lines" }),
+    elbow: t({
+      message: "Soft corners",
+      context: "a style of the canvas's lines",
+    }),
+    dots: t({ message: "Dotted", context: "a style of the canvas's lines" }),
+    glass: t({ message: "Glass", context: "a style of the canvas's lines" }),
+  };
+  const paletteNames: Record<PaletteLook, string> = {
+    list: t({ message: "Steps", context: "a step palette's look: a list" }),
+    apps: t({
+      message: "Steps and apps",
+      context: "a step palette's look: kinds and the apps",
+    }),
   };
   const { score } = chosen;
   const width = formatNumber(score.width);
@@ -744,7 +673,6 @@ const LabControls = ({
   const { crossings } = score;
   return (
     <span {...stylex.props(styles.controls)}>
-      {switcher}
       <Select
         items={labSamples.map((each) => ({
           value: each.id,
@@ -781,13 +709,47 @@ const LabControls = ({
       </ToggleGroup>
       <Toggle
         onPressedChange={(pressed) => {
-          go({ t: pressed ? 1 : undefined });
+          go({ k: pressed ? "compact" : undefined });
         }}
-        pressed={lab.t === 1}
+        pressed={lab.k === "compact"}
         size="sm"
       >
-        {t`Technical`}
+        {t({ message: "Compact", context: "cards that show only their head" })}
       </Toggle>
+      <Select
+        items={lineStyles.map((each) => ({
+          value: each,
+          label: lineNames[each],
+        }))}
+        onValueChange={(value) => {
+          if (value !== null) {
+            go({ ln: value === "curve" ? undefined : value });
+          }
+        }}
+        value={lineStyleOf(lab.ln)}
+      >
+        <SelectTrigger aria-label={t`Lines`} size="sm" variant="ghost">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
+      <Select
+        items={palettes.map((each) => ({
+          value: each,
+          label: paletteNames[each],
+        }))}
+        onValueChange={(value) => {
+          if (value !== null) {
+            go({ pal: value === "list" ? undefined : value });
+          }
+        }}
+        value={paletteOf(lab.pal)}
+      >
+        <SelectTrigger aria-label={t`Step palette`} size="sm" variant="ghost">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
       <Select
         items={[
           { value: "dock", label: t`Docked` },
@@ -846,14 +808,14 @@ const useLab = (
   }
   const edges = edgesOf(tasks);
   const layout = directionOf(lab.l);
-  const technical = lab.t === 1;
-  const chosen = chooseLayout(tasks, phases, edges, room, layout, technical);
+  const cards = lab.k === "compact" ? "compact" : "rich";
+  const chosen = chooseLayout(tasks, phases, edges, layout, cards);
   // A new sample or room: back to the start, at 100%. A drawing narrower
   // than the room stands in its middle; a wider one starts at its left,
   // the rest to the right, to pan to.
   const drawn = chosen.placement.width + EDGE_ROOM * 2;
   const left = Math.max(0, (room.width - drawn) / 2);
-  const fitKey = `${lab.s ?? ""}|${layout}|${String(technical)}|${String(chosen.placement.width)}|${String(room.width)}|${String(room.height)}`;
+  const fitKey = `${lab.s ?? ""}|${layout}|${cards}|${String(chosen.placement.width)}|${String(room.width)}|${String(room.height)}`;
   // How many times the canvas has started: what waits for the drawing to
   // stand where it opens (a run's step brought into view) follows it.
   const [started, setStarted] = useState(0);
@@ -898,7 +860,7 @@ const RunWays = ({ shown }: { shown: boolean }) => {
         onClick={() => {
           void navigate({
             to: "/workflows/concept",
-            search: (held) => ({ ...held, c: "e", run: undefined }),
+            search: (held) => ({ ...held, run: undefined }),
           });
         }}
         size="sm"
@@ -964,14 +926,12 @@ const CanvasTools = ({
 const CanvasTop = ({
   runs,
   docked,
-  switcher,
   chosen,
   collisions,
   lab,
 }: {
   runs: readonly SampleRun[];
   docked: boolean;
-  switcher: ReactNode;
   chosen: Chosen;
   collisions: number;
   lab: LabSearch;
@@ -981,12 +941,7 @@ const CanvasTop = ({
     <RunWays shown={lab.run !== undefined && runs.length > 0} />
     {/* A run looked at is its own view: the lab's switches wait for the workflow. */}
     {docked || lab.run !== undefined ? null : (
-      <LabControls
-        chosen={chosen}
-        collisions={collisions}
-        lab={lab}
-        switcher={switcher}
-      />
+      <LabControls chosen={chosen} collisions={collisions} lab={lab} />
     )}
   </span>
 );
@@ -1016,15 +971,7 @@ const EmptyCanvas = () => {
  * run went; and an Overview that explains the workflow to someone
  * opening it. Changes stay in the page's own state.
  */
-const ConceptE = ({
-  switcher,
-  tab,
-  lab,
-}: {
-  switcher: ReactNode;
-  tab: string;
-  lab: LabSearch;
-}) => {
+const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const flow = useFlowView();
@@ -1032,7 +979,7 @@ const ConceptE = ({
   const playback = usePlayback(allOf(sample.tasks), flow.glideTo, (id) => {
     void navigate({
       to: "/workflows/concept",
-      search: (held) => ({ ...held, c: "e", run: id }),
+      search: (held) => ({ ...held, run: id }),
     });
   });
   const { runs, shownRun, stepIn } = runsOf(sample.id, lab.run, playback.sofar);
@@ -1225,9 +1172,6 @@ const ConceptE = ({
       },
     };
   };
-  const ruleSentence = useRuleSentence();
-  // The newest run: what each card says it took last.
-  const [lastRun] = runs;
   /** What a step's card says beyond its own. */
   const factsOf = (task: DiagramTask) => {
     const detail = sample.details[task.id];
@@ -1235,14 +1179,12 @@ const ConceptE = ({
     return {
       settings: settingsOf(task, settings[task.id], detail),
       agent: sample.agents?.[task.id],
-      rule: rule === undefined ? undefined : ruleSentence(rule),
+      rule,
+      content: sampleContent[sample.id]?.[task.id],
       ways: task.scopes.map((scope) => ({
         name: wayWord(scope),
         to: scope.tasks[0]?.label ?? "",
       })),
-      // A run looked at says its own time in the status; edit mode says the last.
-      lastMs: shownRun === undefined ? lastRun?.steps[task.id]?.ms : undefined,
-      technical: lab.t === 1,
     };
   };
   // What a removal can be undone to: the steps and phases as they stood.
@@ -1346,7 +1288,6 @@ const ConceptE = ({
     <ItemShell
       bar={
         <Bar
-          lean
           name={sample.name}
           onRun={() => {
             const [newest] = runs;
@@ -1357,9 +1298,6 @@ const ConceptE = ({
             playback.play(newest);
           }}
           status={<ConceptTabs tab={tab} />}
-          // The lab's A to E and the run looked at stand over the canvas,
-          // so the bar keeps room for the workflow's name.
-          switcher={null}
         />
       }
     >
@@ -1374,7 +1312,7 @@ const ConceptE = ({
                 onRun={(id) => {
                   void navigate({
                     to: "/workflows/concept",
-                    search: (held) => ({ ...held, c: "e", run: id }),
+                    search: (held) => ({ ...held, run: id }),
                   });
                 }}
                 run={shownRun}
@@ -1387,6 +1325,8 @@ const ConceptE = ({
           side={
             palette && shownRun === undefined ? (
               <StepPalette
+                apps={appsOf(sample)}
+                look={paletteOf(lab.pal)}
                 onAdd={(kind) => {
                   // After the open step where it stands on the main path, else at the end.
                   const index = tasks.findIndex((each) => each.id === selected);
@@ -1431,7 +1371,6 @@ const ConceptE = ({
                 docked={docked !== undefined}
                 lab={lab}
                 runs={runs}
-                switcher={switcher}
               />
             )
           }
@@ -1448,7 +1387,10 @@ const ConceptE = ({
                 });
               }}
               run={shownRun}
+              compact={lab.k === "compact"}
               laneLook={laneOf(lab.lane)}
+              lineStyle={lineStyleOf(lab.ln)}
+              startContent={sampleContent[sample.id]?.start}
               scale={flow.view.scale}
               details={sample.details}
               edges={edges}
@@ -1472,81 +1414,13 @@ const ConceptE = ({
 };
 
 const ConceptPage = () => {
-  const { c, tab, s, l, panel, lane, run, t: technical } = Route.useSearch();
-  const { t, i18n } = useLingui();
-  const onAdd = (kind: keyof typeof stepKinds): void => {
-    toast(i18n._(stepKinds[kind].add));
-  };
-  const switcher = <Switcher concept={c} />;
-  if (c === "e") {
-    return (
-      <ConceptE
-        key={s ?? "onboarding"}
-        lab={{ s, l, t: technical, panel, lane, run }}
-        switcher={switcher}
-        tab={tab ?? "canvas"}
-      />
-    );
-  }
-  if (c === "b") {
-    return (
-      <ItemShell bar={<Bar switcher={switcher} />}>
-        <div {...stylex.props(styles.split)}>
-          <BuilderChat />
-          <FlowCanvas label={t`Client onboarding`}>
-            <FlowPhases
-              phases={samplePhases}
-              starts={starts}
-              states={sampleRun}
-              tasks={sampleTasks}
-            />
-          </FlowCanvas>
-        </div>
-      </ItemShell>
-    );
-  }
-  if (c === "d") {
-    return (
-      <ItemShell bar={<Bar switcher={switcher} />}>
-        <FlowCanvas label={t`Client onboarding`}>
-          <FlowWrap
-            onAdd={onAdd}
-            phases={samplePhases}
-            starts={starts}
-            tasks={sampleTasks}
-          />
-        </FlowCanvas>
-      </ItemShell>
-    );
-  }
-  if (c === "c") {
-    return (
-      <ItemShell bar={<Bar switcher={switcher} />}>
-        <FlowCanvas label={t`Client onboarding`}>
-          <FlowTree
-            onAdd={onAdd}
-            starts={starts}
-            states={sampleRun}
-            tasks={sampleTasks}
-          />
-        </FlowCanvas>
-      </ItemShell>
-    );
-  }
+  const { tab, s, l, k, ln, pal, panel, lane, run } = Route.useSearch();
   return (
-    <ItemShell bar={<Bar switcher={switcher} />}>
-      <FlowCanvas label={t`Client onboarding`}>
-        <FlowSpine
-          onAdd={onAdd}
-          onStep={() => {
-            // A step opens beside the canvas.
-          }}
-          starts={starts}
-          states={sampleRun}
-          tasks={sampleTasks}
-        />
-      </FlowCanvas>
-    </ItemShell>
+    <ConceptE
+      key={s ?? "onboarding"}
+      lab={{ s, l, k, ln, pal, panel, lane, run }}
+      tab={tab ?? "canvas"}
+    />
   );
 };
 
@@ -1554,13 +1428,18 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
   // The chat's bar at the canvas's foot; asked, the chat docks beside it.
   staticData: { chat: chatPresence.canvas },
   validateSearch: (search: Record<string, unknown>) => ({
-    c: typeof search.c === "string" ? search.c : "a",
+    // `?c=` named a concept (A to E) while there were five; E is the one
+    // left, so an old link's `c` is read as E and dropped.
     ...(typeof search.tab === "string" ? { tab: search.tab } : {}),
     ...(typeof search.s === "string" ? { s: search.s } : {}),
     // Which way the flow reads: `down`, `rows`, or phases to the right.
     ...(typeof search.l === "string" ? { l: search.l } : {}),
-    // The Technical view: every card's foot shown.
-    ...(typeof search.t === "number" ? { t: search.t } : {}),
+    // Compact cards, their heads only.
+    ...(typeof search.k === "string" ? { k: search.k } : {}),
+    // How the lines look.
+    ...(typeof search.ln === "string" ? { ln: search.ln } : {}),
+    // Which step palette.
+    ...(typeof search.pal === "string" ? { pal: search.pal } : {}),
     // Where an opened step shows: `float`, `cards`, or docked.
     ...(typeof search.panel === "string" ? { panel: search.panel } : {}),
     // How a phase's lane looks: `box`, `rule`, or a faint band.
