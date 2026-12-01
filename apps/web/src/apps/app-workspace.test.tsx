@@ -224,7 +224,7 @@ const fakeApps = ({
             conflicts -= 1;
             throw Object.assign(
               new Error(
-                "Someone else changed the draft at the same time. Read it again and retry."
+                "Someone else changed this at the same time. Check the changes, then try again."
               ),
               { code: "draft.conflict" }
             );
@@ -2634,7 +2634,7 @@ describe(AppWorkspace, () => {
         await Promise.resolve();
         throw Object.assign(
           new Error(
-            "Someone else changed the draft at the same time. Read it again and retry."
+            "Someone else changed this at the same time. Check the changes, then try again."
           ),
           { code: "draft.conflict" }
         );
@@ -2651,7 +2651,7 @@ describe(AppWorkspace, () => {
 
     expect({
       said: says(
-        "Someone else changed this at the same time. Reload the page and try again."
+        "Someone else changed this at the same time. Check the changes, then try again."
       ),
       reads,
       calls: fake.calls,

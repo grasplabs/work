@@ -838,7 +838,7 @@ describe("a preview's frame as its draft changes", () => {
     );
     await watched.relays[0]?.({
       revision: 1,
-      result: { ok: false, error: { code: "migration.backfill_failed" } },
+      result: { ok: false, error: { code: "migration.required" } },
     });
     expect([misfit.stale(), other.stale(), watched.stale()]).toStrictEqual([
       1, 0, 1,

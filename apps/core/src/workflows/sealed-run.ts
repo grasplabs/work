@@ -1180,7 +1180,9 @@ const nestingOf = (value: Json): number => {
  */
 const requireArgumentsDepth = (sent: Json): void => {
   if (boundedJson(sent) === undefined) {
-    throw workflowResourceErrors.create("workflow.arguments_too_deep");
+    throw workflowResourceErrors.create("workflow.arguments_too_deep", {
+      maxDepth: sealedBuildLimits.callDepth,
+    });
   }
 };
 

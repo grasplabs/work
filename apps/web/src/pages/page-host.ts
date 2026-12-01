@@ -23,7 +23,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
-import { codeText } from "../error-words.ts";
+import { codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -548,6 +548,18 @@ const refusalOf = (push: unknown): unknown => {
     : undefined;
 };
 
+/** `push` as the frame is handed it: a refusal's in the page's words for its code. */
+const pushInWords = (push: unknown): unknown => {
+  const refusal = refusalOf(push);
+  if (refusal === undefined || typeof push !== "object" || push === null) {
+    return push;
+  }
+  const result: unknown = Reflect.get(push, "result");
+  return typeof result === "object" && result !== null
+    ? { ...push, result: { ...result, error: inWords(refusal) } }
+    : push;
+};
+
 /**
  * The frame's query callback, as the page passes it on to core: a push
  * that is core's refusal (it checks access again while it follows) goes
@@ -571,7 +583,7 @@ const seeingRefusals = (
       if (refusal !== undefined) {
         sawRefusal(refusal);
       }
-      return await toFrame(push);
+      return await toFrame(pushInWords(push));
     },
     {
       [Symbol.dispose]: () => {
@@ -679,7 +691,7 @@ const appTarget = (
       // capability is bound to its connection's session, whose person
       // never changes; someone else's cookie shows on a connection made
       // again (core-connection.ts) or a plain request (`plain`).
-      throw error;
+      throw inWords(error);
     }
   };
   /**
@@ -698,7 +710,7 @@ const appTarget = (
       if (authErrors.codeOf(error) === "auth.principal_changed") {
         refused("principal-changed");
       }
-      throw error;
+      throw inWords(error);
     }
   };
   return {
@@ -725,6 +737,7 @@ const appTarget = (
                 "error" in sent
               ) {
                 sawRefusal(sent.error);
+                return await onFrame({ ...sent, error: inWords(sent.error) });
               }
               return await onFrame(sent);
             },
@@ -752,7 +765,7 @@ const appTarget = (
         return review.decision;
       }
       if (!(await confirm(review))) {
-        throw decisionErrors.create("decision.cancelled");
+        throw inWords(decisionErrors.create("decision.cancelled"));
       }
       const { confirmation } = await framed(
         async (frame) =>
@@ -798,7 +811,7 @@ const appTarget = (
  */
 const refusedInPreview = async (): Promise<never> => {
   await Promise.resolve();
-  throw appErrors.create("app.preview_side_effect");
+  throw inWords(appErrors.create("app.preview_side_effect"));
 };
 
 /**
@@ -834,10 +847,7 @@ const failedByDraft = (answer: unknown): boolean => {
  * How the preview's store refuses a change of the draft's data model its
  * test data doesn't fit: until a builder resets the test data.
  */
-const testDataRefusals: ReadonlySet<string> = new Set([
-  "migration.required",
-  "migration.backfill_failed",
-]);
+const testDataRefusals: ReadonlySet<string> = new Set(["migration.required"]);
 
 /** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */
 const refusedForTestData = (answer: unknown): boolean => {
@@ -922,7 +932,7 @@ export const previewTarget = (
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
-      throw appErrors.create("app.preview_outdated");
+      throw inWords(appErrors.create("app.preview_outdated"));
     }
     return hold;
   };
@@ -977,7 +987,7 @@ export const previewTarget = (
         if (typeof at === "number") {
           watch.handed = Math.max(watch.handed, at);
         }
-        return await watch.toFrame(numbered);
+        return await watch.toFrame(pushInWords(numbered));
       },
       {
         [Symbol.dispose]: () => {

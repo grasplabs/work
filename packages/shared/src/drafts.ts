@@ -280,7 +280,7 @@ export interface VersionsApi {
 export const draftErrors = defineErrorFamily({
   "draft.invalid": "That isn't a valid request for a draft.",
   "draft.conflict":
-    "Someone else changed this at the same time. Reload the page and try again.",
+    "Someone else changed this at the same time. Check the changes, then try again.",
   "draft.empty": "There are no changes to publish.",
   "draft.checkpoint_not_found": "This earlier version is no longer available.",
 });

@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { failureText } from "./error-words.ts";
+import { failureText, inWords } from "./error-words.ts";
 import { messages as dutch } from "./locales/nl/messages.po";
 
 /** A refusal as core sends it: its code, its English, its reference. */
@@ -40,6 +40,31 @@ describe("a refusal's text", () => {
       "Core's words. Reference: r-1",
       "Core's words. Reference: r-1",
       "Core's words.",
+    ]);
+  });
+
+  it("is what a frame is handed, its code kept: an error's in place, a refusal as data copied", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const thrown = inWords(refusal("data.access_denied", "English."));
+    const pushed = { code: "data.access_denied", message: "English." };
+    const code: unknown = Reflect.get(thrown, "code");
+
+    expect([
+      { code, message: thrown.message },
+      inWords(pushed),
+      pushed.message,
+      inWords("not a refusal"),
+    ]).toStrictEqual([
+      {
+        code: "data.access_denied",
+        message: "Je hebt geen toegang tot deze gegevens.",
+      },
+      {
+        code: "data.access_denied",
+        message: "Je hebt geen toegang tot deze gegevens.",
+      },
+      "English.",
+      "not a refusal",
     ]);
   });
 });

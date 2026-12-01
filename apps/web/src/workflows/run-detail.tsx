@@ -71,9 +71,9 @@ export const StartedWithout = ({ run }: { run: WorkflowResourceRun }) => {
     <div {...stylex.props(styles.card)}>
       <Text color="muted" size="sm">
         {t`${plural(count, {
-          one: "It started without # kept value, because it came from something that has since been removed.",
+          one: "This run started without # kept value: it came from something that has since been removed.",
           other:
-            "It started without # kept values, because they came from something that has since been removed.",
+            "This run started without # kept values: they came from something that has since been removed.",
         })}`}
       </Text>
     </div>

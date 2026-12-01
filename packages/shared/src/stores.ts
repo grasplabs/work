@@ -7,6 +7,7 @@ import { identifierSchema, storeIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { platformLimits } from "./platform-limits.ts";
 import {
+  cascadeJobMaxRecords,
   queryMaxScannedBytes,
   queryMaxScannedEntries,
   storeMaxIndexes,
@@ -94,12 +95,6 @@ export const commitMaxWrites = 100;
  * batches of this many after the commit, as a cascade job (store-host.ts).
  */
 export const commitMaxCascade = 100;
-
-/**
- * The most records one deletion's cascade may reach in all, the deleted
- * records included: past it, the deletion is refused.
- */
-export const cascadeJobMaxRecords = 10_000;
 
 /** The most fields one patch may unset. */
 export const patchMaxUnset = 64;

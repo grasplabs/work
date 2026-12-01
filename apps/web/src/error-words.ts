@@ -1,7 +1,9 @@
-import { appDataExportMaxRecords } from "@grasp-os/shared/app-data";
-import { messageOf, requestIdOf, withReference } from "@grasp-os/shared/errors";
+import { requestIdOf, withReference } from "@grasp-os/shared/errors";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { cascadeJobMaxRecords } from "@grasp-os/shared/stores";
+import {
+  appDataExportMaxRecords,
+  cascadeJobMaxRecords,
+} from "@grasp-os/shared/store-limits";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -9,7 +11,8 @@ import { msg } from "@lingui/core/macro";
 // What a person reads when core refuses with a code: the page's words for
 // it, in every locale, keyed by the code. Core's own message stays
 // English, for the API and the agent, and is what a code with no words
-// here shows. Each says what happened and what the person can do.
+// here shows. Each says what happened and what the person can do. Only
+// dependency-free limits are imported: this loads with every page.
 
 /** The most records one export of a table holds. */
 const exportMax = appDataExportMaxRecords;
@@ -32,7 +35,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "link.not_allowed": msg`This App isn't allowed to open links to this site.`,
   "link.asking_paused": msg`Another link is waiting for your answer, or you just turned one down. Try again in a moment.`,
   "link.confirmation_required": msg`Confirm the link to open it.`,
-  "dependency.not_found": msg`This request is no longer there. Reload the page.`,
+  "dependency.not_found": msg`This request no longer exists. Reload the page.`,
   "dependency.forbidden": msg`Only someone who builds this App can decide on this.`,
   "dependency.stale": msg`This request changed since you opened it. Reload the page, then decide.`,
   "dependency.approval_required": msg`This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat.`,
@@ -44,9 +47,9 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "version.store_unbound": msg`This App's data isn't set up, so it can't be published. Contact Grasp support.`,
   "version.seal_busy": msg`Publishing took too long and didn't finish. Publish again.`,
   "version.seal_slow": msg`Your changes are still being prepared. Publish again in a moment.`,
-  "version.seal_conflict": msg`Someone else published at the same time. Reload the page and publish again.`,
+  "version.seal_conflict": msg`Someone else published at the same time. Reload the page, then publish again.`,
   "version.not_sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
-  "version.unpublished": msg`This version of the App is no longer available. Publish the App again.`,
+  "version.unpublished": msg`This version of the App is no longer available. Someone who builds the App can publish it again.`,
   "version.export_too_large": msg`This App and its workflows are too large to export in one file.`,
   "version.export_secret_found": msg`This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again.`,
   "version.format_unsupported": msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
@@ -59,9 +62,9 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "version.tests_unavailable": msg`Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support.`,
   "version.invalid_migration": msg`A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it.`,
   "version.migration_fixtures_failed": msg`A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it.`,
-  "permission.not_found": msg`This access request is no longer there. Reload the page.`,
+  "permission.not_found": msg`This request no longer exists. Reload the page.`,
   "permission.not_requested": msg`Someone already answered this request.`,
-  "draft.conflict": msg`Someone else changed this at the same time. Reload the page and try again.`,
+  "draft.conflict": msg`Someone else changed this at the same time. Check the changes, then try again.`,
   "draft.empty": msg`There are no changes to publish.`,
   "draft.checkpoint_not_found": msg`This earlier version is no longer available.`,
   "file.operation_denied": msg`This App isn't allowed to do that with this file.`,
@@ -88,11 +91,11 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "app.publish_unfinished": msg`Your changes were only partly published. Publish again to finish.`,
   "app.remove_forbidden": msg`Only the App's owner or an admin can remove this App.`,
   "app.stops_pending": msg`This App is still shutting down after it was archived. Try restoring it again in a few minutes.`,
-  "app.failed": msg`This App ran into a problem. Try again. If it keeps happening, tell the person who built it.`,
+  "app.failed": msg`This App ran into a problem. Try again, and if it keeps happening, tell the person who built it.`,
   "app.answer_invalid": msg`This App ran into a problem. Tell the person who built it.`,
   "app.definition_outdated": msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
   "app.draft_failed": msg`The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish.`,
-  "app.archived": msg`The App is archived. A builder can restore it.`,
+  "app.archived": msg`This App is archived. Someone who builds it can restore it.`,
   "app.preview_outdated": msg`The App changed since this preview opened. Reload the page.`,
   "app.picture_invalid": msg`Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side.`,
   "app.preview_side_effect": msg`This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it.`,
@@ -102,7 +105,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "page.build_failed": msg`This App's pages have errors. Ask Grasp in the chat to fix them.`,
   "page.build_slow": msg`The App's pages are still being prepared. Try again in a moment.`,
   "page.not_sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
-  "page.too_many_subscriptions": msg`This page follows too many workflow runs at once. Close some pages, then try again.`,
+  "page.too_many_subscriptions": msg`Too many Apps are open in this tab. Close some, then try again.`,
   "page.too_many_queries": msg`You have too many App pages open. Close some, then try again.`,
   "page.answer_too_large": msg`This App tried to show more data than fits on one page. Tell the person who built it.`,
   "page.unreviewed": msg`An admin hasn't approved this version of the App to use its data yet.`,
@@ -148,8 +151,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "function.sandbox_lost": msg`This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again.`,
   "mutation.concurrent_change": msg`Someone changed this data at the same time. Try again.`,
   "workflow.app_version_binding_unavailable": msg`This App uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the App to a workflow again, then publish.`,
-  "workflow.not_found": msg`This workflow is no longer part of the App.`,
-  "workflow.run_not_found": msg`This run no longer exists.`,
   "workflow.run_unavailable": msg`This run no longer exists.`,
   "workflow.run_details_removed": msg`This run ended too long ago, so its details are no longer kept.`,
   "workflow.control_conflict": msg`This run is already being paused, resumed or stopped. Wait a moment, then try again.`,
@@ -197,28 +198,28 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.start_invalid": msg`The workflow can't start with this input. Check what you entered and try again.`,
   "workflow.start_held_gone": msg`This start is no longer waiting for you: it was confirmed, declined or expired.`,
   "workflow.start_held_changed": msg`What this would send has changed since you saw it. Look at it again, then confirm.`,
-  "workflow.start_denied": msg`You aren't allowed to start this workflow, or your access just changed. Reload the page and try again.`,
+  "workflow.start_denied": msg`You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.`,
   "workflow.trigger_unavailable": msg`This trigger no longer exists or is turned off.`,
   "workflow.trigger_limit": msg`You've reached the most active triggers you can have. Delete one first.`,
   "workflow.binding_invalid": msg`This can't be used here. Choose another option, and check that the workflow has the access it needs.`,
-  "workflow.binding_unapproved": msg`This workflow can't start until an admin approves what it uses. Ask an admin to approve it on the workflow's Files and apps tab.`,
+  "workflow.binding_unapproved": msg`This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.`,
   "workflow.binding_conflict": msg`Someone else changed this at the same time. Reload the page, then try again.`,
   "workflow.params_invalid": msg`The workflow doesn't accept these settings. Check them and try again.`,
   "workflow.params_conflict": msg`Someone else changed these settings since you opened them. Reload the page, then try again.`,
-  "workflow.state_too_large": msg`This run failed because the workflow keeps too much between runs. Reset what it keeps in the workflow's settings, or ask Grasp in the chat to fix it.`,
+  "workflow.state_too_large": msg`This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it.`,
   "workflow.state_unchecked": msg`The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment.`,
   "workflow.app_binding_contract_changed": msg`This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs.`,
   "workflow.call_denied": msg`This run stopped because it no longer has access to something it uses.`,
   "workflow.call_invalid": msg`This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow.`,
-  "workflow.app_function_unavailable": msg`This run failed because it couldn't reach the App it uses: the App isn't published, or the person it runs for can't use it.`,
+  "workflow.app_function_unavailable": msg`This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it.`,
   "workflow.app_call_failed": msg`This run failed because the App it uses ran into a problem.`,
   "workflow.decision_timed_out": msg`Nobody answered in time, so the run stopped.`,
   "workflow.model_call_limit": msg`This run stopped because it reached the limit of ${aiRequestsMax} AI requests per run.`,
   "workflow.paused": msg`This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.`,
-  "workflow.step_not_found": msg`This step no longer exists. Reload the page and try again.`,
+  "workflow.step_not_found": msg`This step no longer exists. Reload the page, then try again.`,
   "workflow.draft_not_json": msg`This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.`,
   "workflow.candidate_unfixtured": msg`This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.`,
-  "workflow.test_unfixtured": msg`This test needs a sample answer for every AI call. Add the missing ones, then run it again.`,
+  "workflow.test_unfixtured": msg`This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them.`,
   "workflow.candidate_unavailable": msg`This test run no longer exists, or you can't see it.`,
   "workflow.candidate_limit": msg`You have too many test runs of this workflow going. Wait for one to finish, or stop one.`,
   "workflow.candidate_time_limit": msg`This test run took too long, so it stopped. Shorten what it waits for, then test again.`,
@@ -229,12 +230,15 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.raised": msg`The workflow stopped with an error of its own.`,
 };
 
+/** What `error` holds under `key`, if it is an object that holds it. */
+const fieldOf = (error: unknown, key: string): unknown =>
+  typeof error === "object" && error !== null
+    ? Reflect.get(error, key)
+    : undefined;
+
 /** The code a refusal carries, if it has one. */
-const codeOf = (error: unknown): string | undefined => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
+export const codeOf = (error: unknown): string | undefined => {
+  const code = fieldOf(error, "code");
   return typeof code === "string" ? code : undefined;
 };
 
@@ -253,9 +257,17 @@ export const codeText = (
   return known === undefined ? fallback : i18n._(known);
 };
 
-/** What a person reads of `error`: the page's words for its code, or its message. */
-export const errorMessage = (error: unknown): string =>
-  codeText(codeOf(error), messageOf(error));
+/**
+ * What a person reads of `error`, an `Error` or a refusal as data
+ * (`{ code, message }`): the page's words for its code, or its message.
+ */
+export const errorMessage = (error: unknown): string => {
+  const message = fieldOf(error, "message");
+  return codeText(
+    codeOf(error),
+    typeof message === "string" ? message : String(error)
+  );
+};
 
 /**
  * What a person reads of a failure: `errorMessage`, and the request ID
@@ -263,3 +275,20 @@ export const errorMessage = (error: unknown): string =>
  */
 export const failureText = (error: unknown): string =>
   withReference(errorMessage(error), requestIdOf(error));
+
+/**
+ * `refusal` as a frame is handed it, its message in the page's words for
+ * its code: an `Error` changed in place, a refusal as data copied, and
+ * anything else as it is. Its code, and so what App code branches on,
+ * stays.
+ */
+export const inWords = <T>(refusal: T): T => {
+  if (refusal instanceof Error) {
+    refusal.message = errorMessage(refusal);
+    return refusal;
+  }
+  if (typeof fieldOf(refusal, "message") === "string") {
+    return { ...refusal, message: errorMessage(refusal) };
+  }
+  return refusal;
+};

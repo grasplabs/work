@@ -222,13 +222,13 @@ export const versionErrors = defineErrorFamily({
   "version.seal_slow":
     "Your changes are still being prepared. Publish again in a moment.",
   "version.seal_conflict":
-    "Someone else published at the same time. Reload the page and publish again.",
+    "Someone else published at the same time. Reload the page, then publish again.",
   "version.not_sealed":
     "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "version.function_undeclared":
     "A server function of this version isn't declared as `export const name = query({ … })`, with one of the six builders of @server/_generated/server called by name, so the App's references can't name it. These details name each one: declare it that way, not through an alias of a builder or a wrapper.",
   "version.unpublished":
-    "This version of the App is no longer available. Publish the App again.",
+    "This version of the App is no longer available. Someone who builds the App can publish it again.",
   "version.export_too_large":
     "This App and its workflows are too large to export in one file.",
   "version.export_secret_found":

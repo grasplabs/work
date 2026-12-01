@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { AuditActor } from "./audit.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { appDataExportMaxRecords } from "./store-limits.ts";
 
 // An App's data, as its builders and the organization's admins see it from
 // the App's page (core's app-data.ts): its tables, their records a page at
@@ -157,9 +158,6 @@ export const appDataImportLimits = {
   maxErrors: 100,
   maxColumns: 256,
 } as const;
-
-/** Most records one CSV export holds. */
-export const appDataExportMaxRecords = 50_000;
 
 /** Records one page of the data browser holds. */
 export const appDataPageSize = 50;

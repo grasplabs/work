@@ -27,7 +27,11 @@ import { identifierSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { stableIdPattern, storeMaxTables } from "@grasp-os/shared/store-limits";
+import {
+  cascadeJobMaxRecords,
+  stableIdPattern,
+  storeMaxTables,
+} from "@grasp-os/shared/store-limits";
 import {
   readRequestSchema,
   readScopeSchema,
@@ -37,7 +41,6 @@ import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import {
   claimSchema,
   commitSchema,
-  cascadeJobMaxRecords,
   commitMaxCascade,
   committedSchema,
   dataErrors,

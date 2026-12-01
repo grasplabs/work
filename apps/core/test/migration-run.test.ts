@@ -438,7 +438,7 @@ describe("an explicit migration", { timeout: 120_000 }, () => {
     expect(refused).toStrictEqual({
       code: "version.invalid_migration",
       details: {
-        remedy: "Set the migration's toSchema to the schema hash in toSchema.",
+        remedy: "Set the migration's toSchema to the hash in details.toSchema.",
         migration: "derive-category",
         toSchema: release.manifest.schemaHash,
       },

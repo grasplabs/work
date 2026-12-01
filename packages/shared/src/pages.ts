@@ -6,7 +6,7 @@ import type {
   DecisionReview,
   DecisionView,
 } from "./decisions.ts";
-import { defineErrorFamily } from "./errors.ts";
+import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
 import {
@@ -228,6 +228,9 @@ const tokenedQuery = new RegExp(
 const withoutTokens = (text: string): string =>
   text.replaceAll(tokenedQuery, "$1");
 
+/** A code a report keeps: a family's shape, held to size. */
+const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
+
 /**
  * A problem in a page, as the frame reports it: an uncaught error, an
  * unhandled rejection or a `console.error` call of the App's own code; or
@@ -235,18 +238,33 @@ const withoutTokens = (text: string): string =>
  * warnings in a preview), which shows but fails nothing. Written by App
  * code, so it is held to size and never counts as more than text; which
  * kind it is, the frame says, so it is never more than a diagnostic. No
- * address in it keeps its token (`withoutTokens`).
+ * address in it keeps its token (`withoutTokens`). The error's `code`,
+ * when it has one: a platform code's report says the platform's English
+ * for it, never the words the frame was handed in its viewer's language,
+ * so the same failure is one entry of the log whoever saw it.
  */
-export const pageProblemSchema = z.strictObject({
-  kind: z.enum(["error", "rejection", "console", "warning"]),
-  message: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
-  stack: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
-    .optional(),
-});
+export const pageProblemSchema = z
+  .strictObject({
+    kind: z.enum(["error", "rejection", "console", "warning"]),
+    message: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
+    stack: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
+      .optional(),
+    code: z.string().optional(),
+  })
+  .transform(({ code, ...problem }): typeof problem & { code?: string } =>
+    // An App's code may be anything: one not of a code's shape is left out.
+    code === undefined || !reportedCode.test(code)
+      ? problem
+      : {
+          ...problem,
+          code,
+          message: expectedMessageOf(code) ?? problem.message,
+        }
+  );
 export type PageProblem = z.output<typeof pageProblemSchema>;
 
 /** The longest a start's stage is said to have taken: past any limit of one. */
@@ -586,7 +604,7 @@ export const pageErrors = defineErrorFamily({
     "This version of the App can't be opened. Someone who builds the App can publish it again.",
   "page.invalid": "That isn't a valid request for a page.",
   "page.too_many_subscriptions":
-    "This page follows too many workflow runs at once. Close some pages, then try again.",
+    "Too many Apps are open in this tab. Close some, then try again.",
   "page.too_many_queries":
     "You have too many App pages open. Close some, then try again.",
   "page.rate_limited":

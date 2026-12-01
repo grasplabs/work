@@ -28,7 +28,7 @@ import { useEffect, useState } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
+import { codeText, failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { RunStatusBadge } from "./run-detail.tsx";
@@ -92,7 +92,7 @@ const ItemResult = ({ item }: { item: WorkflowItemTestItem }) => {
       <RunStatusBadge status={run.status} />
       {run.error === undefined ? null : (
         <Text as="span" color="muted" size="sm">
-          {run.error.message}
+          {codeText(run.error.code, run.error.message)}
         </Text>
       )}
     </span>

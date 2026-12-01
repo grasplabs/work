@@ -59,8 +59,6 @@ export const expressionErrors = defineErrorFamily({
 /** Why a workflow call was refused. */
 export const workflowErrors = defineErrorFamily({
   "workflow.invalid": "That isn't a valid request for a workflow.",
-  "workflow.not_found": "This workflow is no longer part of the App.",
-  "workflow.run_not_found": "This run no longer exists.",
   "workflow.run_details_removed":
     "This run ended too long ago, so its details are no longer kept.",
   "workflow.outside_step":

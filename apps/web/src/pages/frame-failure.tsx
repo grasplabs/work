@@ -75,7 +75,7 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
   "not-found": msg`This page doesn't exist in the App.`,
   "not-running": msg`This App hasn't been published yet.`,
   broken: msg`This page has errors. Ask someone who builds the App to fix them.`,
-  "timed-out": msg`It took too long to open. Your connection may be slow. Try again.`,
+  "timed-out": msg`It took too long to open, maybe because your connection is slow. Try again.`,
   left: msg`This page tried to do something it isn't allowed to, so it was stopped. Try again to open it.`,
   disconnected: msg`This page lost its connection to Grasp and was stopped.`,
   unreviewed: msg`Grasp couldn't check this page. Try again.`,

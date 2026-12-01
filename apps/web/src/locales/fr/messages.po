@@ -467,10 +467,6 @@ msgstr "{count, plural, one {D'après votre dernière exécution de {workflow}, 
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Elle ne peut pas encore être publiée : # problème} other {Elle ne peut pas encore être publiée : # problèmes}}"
 
-#: src/workflows/run-detail.tsx
-msgid "{count, plural, one {It started without # kept value, because it came from something that has since been removed.} other {It started without # kept values, because they came from something that has since been removed.}}"
-msgstr "{count, plural, one {Elle a démarré sans # valeur conservée, car elle provenait de quelque chose qui a depuis été supprimé.} other {Elle a démarré sans # valeurs conservées, car elles provenaient de quelque chose qui a depuis été supprimé.}}"
-
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Ouvrir une page web sur {where}} other {Ouvrir des pages web sur {where}}}"
@@ -514,6 +510,10 @@ msgstr "{count, plural, one {L’outil} other {Les # outils}}"
 #: src/settings/invitations.tsx
 msgid "{count, plural, one {This is not an email address:} other {These are not email addresses:}} {listed}"
 msgstr "{count, plural, one {Ceci n’est pas une adresse e-mail :} other {Ce ne sont pas des adresses e-mail :}} {listed}"
+
+#: src/workflows/run-detail.tsx
+msgid "{count, plural, one {This run started without # kept value: it came from something that has since been removed.} other {This run started without # kept values: they came from something that has since been removed.}}"
+msgstr "{count, plural, one {Cette exécution a démarré sans # valeur conservée : elle provenait de quelque chose qui a depuis été supprimé.} other {Cette exécution a démarré sans # valeurs conservées : elles provenaient de quelque chose qui a depuis été supprimé.}}"
 
 #: src/connections/workflows-using.tsx
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
@@ -3027,7 +3027,6 @@ msgid "Another day"
 msgstr "Un autre jour"
 
 #: src/error-words.ts
-#: src/pages/page-frame.tsx
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Un autre lien attend votre réponse, ou vous venez d’en refuser un. Réessayez dans un instant."
 
@@ -9450,8 +9449,8 @@ msgid "It takes {fields}."
 msgstr "Il prend {fields}."
 
 #: src/pages/frame-failure.tsx
-msgid "It took too long to open. Your connection may be slow. Try again."
-msgstr "L’ouverture a pris trop de temps. Votre connexion est peut-être lente. Réessayez."
+msgid "It took too long to open, maybe because your connection is slow. Try again."
+msgstr "L’ouverture a pris trop de temps, peut-être parce que votre connexion est lente. Réessayez."
 
 #: src/workflows/kept-state.tsx
 msgid "It uses {used} KB of {cap} KB."
@@ -16580,8 +16579,8 @@ msgid "Someone else changed these settings since you opened them. Reload the pag
 msgstr "Quelqu’un d’autre a modifié ces réglages depuis que vous les avez ouverts. Rechargez la page, puis réessayez."
 
 #: src/error-words.ts
-msgid "Someone else changed this at the same time. Reload the page and try again."
-msgstr "Quelqu’un d’autre a modifié ceci en même temps. Rechargez la page et réessayez."
+msgid "Someone else changed this at the same time. Check the changes, then try again."
+msgstr "Quelqu’un d’autre a modifié ceci en même temps. Vérifiez les modifications, puis réessayez."
 
 #: src/error-words.ts
 msgid "Someone else changed this at the same time. Reload the page, then try again."
@@ -16592,8 +16591,8 @@ msgid "Someone else made another version of this workflow live. Your triggers st
 msgstr "Quelqu'un d'autre a mis en ligne une autre version de ce workflow. Vos déclencheurs la lancent désormais, en votre nom. Son historique montre qui a changé quoi ; désactivez un déclencheur dans ses déclencheurs si vous ne le souhaitez pas."
 
 #: src/error-words.ts
-msgid "Someone else published at the same time. Reload the page and publish again."
-msgstr "Quelqu’un d’autre a publié en même temps. Rechargez la page et publiez à nouveau."
+msgid "Someone else published at the same time. Reload the page, then publish again."
+msgstr "Quelqu’un d’autre a publié en même temps. Rechargez la page, puis publiez à nouveau."
 
 #: src/pages/frame-failure.tsx
 msgid "Someone else signed in"
@@ -17676,10 +17675,6 @@ msgstr "L’application n'a aucune autorisation de lire les statistiques de la p
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "L’application a trop de connecteurs pour tous les vérifier sur cette page : cette liaison n'a donc pas été vérifiée. Sa prochaine requête est vérifiée comme toujours."
 
-#: src/error-words.ts
-msgid "The App is archived. A builder can restore it."
-msgstr "L’application est archivée. Une personne qui la crée peut la restaurer."
-
 #: src/apps/app-workflows.tsx
 msgid "The App starts no workflow of its own."
 msgstr "L’application ne lance aucun workflow qui lui soit propre."
@@ -18534,10 +18529,6 @@ msgid "Thinks much longer. For hard problems."
 msgstr "Réfléchit beaucoup plus longtemps. Pour les problèmes difficiles."
 
 #: src/error-words.ts
-msgid "This access request is no longer there. Reload the page."
-msgstr "Cette demande d’accès n’existe plus. Rechargez la page."
-
-#: src/error-words.ts
 msgid "This AI model can't write answers as long as this App needs. Choose another model."
 msgstr "Ce modèle d’IA ne peut pas écrire des réponses aussi longues que cette application en a besoin. Choisissez un autre modèle."
 
@@ -18581,7 +18572,6 @@ msgstr "Cette application a changé. Rechargez pour voir sa version actuelle."
 msgid "This App doesn't use a connection yet."
 msgstr "Cette App n'utilise encore aucune connexion."
 
-#: src/drafts/publish-errors.ts
 #: src/error-words.ts
 msgid "This App has errors, so it can't be published. Ask Grasp in the chat to fix them."
 msgstr "Cette application contient des erreurs : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de les corriger."
@@ -18608,6 +18598,10 @@ msgstr "Cette application contient ce qui ressemble à un mot de passe ou une cl
 #: src/apps/app-workspace.tsx
 msgid "This App is archived"
 msgstr "Cette App est archivée"
+
+#: src/error-words.ts
+msgid "This App is archived. Someone who builds it can restore it."
+msgstr "Cette application est archivée. Une personne qui la crée peut la restaurer."
 
 #: src/error-words.ts
 msgid "This App is busy. Try again in a moment."
@@ -18642,12 +18636,16 @@ msgid "This App ran into a problem. Tell the person who built it."
 msgstr "Cette application a rencontré un problème. Prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
-msgid "This App ran into a problem. Try again. If it keeps happening, tell the person who built it."
-msgstr "Cette application a rencontré un problème. Réessayez. Si cela se reproduit, prévenez la personne qui l’a créée."
+msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
+msgstr "Cette application a rencontré un problème. Réessayez, et si cela se reproduit, prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
 msgstr "Cette application ne répond plus : Grasp ne sait donc pas si la modification a été faite. Vérifiez avant de réessayer."
+
+#: src/error-words.ts
+msgid "This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them."
+msgstr "Ce test d’application a besoin d’une réponse d’exemple pour chaque appel à l’IA. Demandez à Grasp dans le chat de les ajouter."
 
 #: src/error-words.ts
 msgid "This App tried to show more data than fits on one page. Tell the person who built it."
@@ -18982,10 +18980,6 @@ msgstr "Cette page n’existe pas"
 msgid "This page doesn't exist in the App."
 msgstr "Cette page n’existe pas dans l’application."
 
-#: src/error-words.ts
-msgid "This page follows too many workflow runs at once. Close some pages, then try again."
-msgstr "Cette page suit trop d’exécutions de workflows à la fois. Fermez quelques pages, puis réessayez."
-
 #: src/pages/frame-failure.tsx
 msgid "This page has errors. Ask someone who builds the App to fix them."
 msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’application de les corriger."
@@ -19035,8 +19029,12 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "Cette demande a changé depuis que vous l’avez ouverte. Rechargez la page, puis décidez."
 
 #: src/error-words.ts
-msgid "This request is no longer there. Reload the page."
+msgid "This request no longer exists. Reload the page."
 msgstr "Cette demande n’existe plus. Rechargez la page."
+
+#: src/error-words.ts
+msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
+msgstr "Cette exécution n’a pas pu utiliser l’application qu’elle appelle : l’application n’est pas publiée, n’a plus ce que le workflow utilise, ou la personne pour qui elle s’exécute ne peut pas l’ouvrir."
 
 #: src/error-words.ts
 msgid "This run ended too long ago, so its details are no longer kept."
@@ -19059,10 +19057,6 @@ msgid "This run failed because a step's input is too complex. Ask Grasp in the c
 msgstr "Cette exécution a échoué car l’entrée d’une étape est trop complexe. Demandez à Grasp dans le chat de corriger le workflow."
 
 #: src/error-words.ts
-msgid "This run failed because it couldn't reach the App it uses: the App isn't published, or the person it runs for can't use it."
-msgstr "Cette exécution a échoué car elle n’a pas pu joindre l’application qu’elle utilise : l’application n’est pas publiée, ou la personne pour qui elle s’exécute ne peut pas l’utiliser."
-
-#: src/error-words.ts
 msgid "This run failed because the App it uses ran into a problem."
 msgstr "Cette exécution a échoué car l’application qu’elle utilise a rencontré un problème."
 
@@ -19071,8 +19065,8 @@ msgid "This run failed because the workflow gave a result in the wrong form. Ask
 msgstr "Cette exécution a échoué car le workflow a donné un résultat sous une forme incorrecte. Demandez à Grasp dans le chat de corriger le workflow."
 
 #: src/error-words.ts
-msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps in the workflow's settings, or ask Grasp in the chat to fix it."
-msgstr "Cette exécution a échoué car le workflow conserve trop de données entre les exécutions. Réinitialisez ce qu’il conserve dans les réglages du workflow, ou demandez à Grasp dans le chat de le corriger."
+msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it."
+msgstr "Cette exécution a échoué car le workflow conserve trop de données entre les exécutions. Réinitialisez ce qu’il conserve dans Paramètres › Paramètres du workflow, ou demandez à Grasp dans le chat de le corriger."
 
 #: src/error-words.ts
 msgid "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed."
@@ -19143,8 +19137,8 @@ msgid "This step failed too many times, so the run stopped."
 msgstr "Cette étape a échoué trop de fois : l’exécution s’est donc arrêtée."
 
 #: src/error-words.ts
-msgid "This step no longer exists. Reload the page and try again."
-msgstr "Cette étape n’existe plus. Rechargez la page et réessayez."
+msgid "This step no longer exists. Reload the page, then try again."
+msgstr "Cette étape n’existe plus. Rechargez la page, puis réessayez."
 
 #: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
@@ -19165,10 +19159,6 @@ msgstr "Ce tableau n’est plus dans l’application. Rechargez la page."
 #: src/settings/use-team-change.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
 msgstr "Cette équipe figure sur la liste du personnel. Retirez-la de là et confirmez d’abord la liste."
-
-#: src/error-words.ts
-msgid "This test needs a sample answer for every AI call. Add the missing ones, then run it again."
-msgstr "Ce test a besoin d’une réponse d’exemple pour chaque appel à l’IA. Ajoutez celles qui manquent, puis relancez-le."
 
 #: src/error-words.ts
 msgid "This test no longer exists, or you can't see it."
@@ -19217,8 +19207,8 @@ msgid "This version of the App is damaged and can't be opened. Contact Grasp sup
 msgstr "Cette version de l’application est endommagée et ne peut pas être ouverte. Contactez le support Grasp."
 
 #: src/error-words.ts
-msgid "This version of the App is no longer available. Publish the App again."
-msgstr "Cette version de l’application n’est plus disponible. Publiez à nouveau l’application."
+msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
+msgstr "Cette version de l’application n’est plus disponible. Une personne qui crée l’application peut la republier."
 
 #: src/error-words.ts
 msgid "This version of the App no longer exists."
@@ -19257,8 +19247,8 @@ msgid "This workflow can't be deleted: another workflow or a trigger still uses 
 msgstr "Ce workflow ne peut pas être supprimé : un autre workflow ou un déclencheur l’utilise encore."
 
 #: src/error-words.ts
-msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it on the workflow's Files and apps tab."
-msgstr "Ce workflow ne peut pas démarrer tant qu’un administrateur n’a pas approuvé ce qu’il utilise. Demandez à un administrateur de l’approuver dans l’onglet Fichiers et applications du workflow."
+msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps."
+msgstr "Ce workflow ne peut pas démarrer tant qu’un administrateur n’a pas approuvé ce qu’il utilise. Demandez à un administrateur de l’approuver dans Paramètres › Fichiers et apps du workflow."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."
@@ -19279,10 +19269,6 @@ msgstr "Ce workflow contient des erreurs. Demandez à Grasp dans le chat de les 
 #: src/error-words.ts
 msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Ce workflow doit être republié après une mise à jour de Grasp. Une personne qui le crée peut le faire."
-
-#: src/error-words.ts
-msgid "This workflow is no longer part of the App."
-msgstr "Ce workflow ne fait plus partie de l’application."
 
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
@@ -19462,6 +19448,10 @@ msgstr "Trop volumineux : {most} au maximum"
 #: src/frame/ui-words.tsx
 msgid "Too large."
 msgstr "Trop volumineux."
+
+#: src/error-words.ts
+msgid "Too many Apps are open in this tab. Close some, then try again."
+msgstr "Trop d’applications sont ouvertes dans cet onglet. Fermez-en quelques-unes, puis réessayez."
 
 #: src/pages/page-files.ts
 msgid "Too many files are moving at once. Try again shortly."
@@ -21740,8 +21730,8 @@ msgid "You aren't allowed to change this data."
 msgstr "Vous n’êtes pas autorisé à modifier ces données."
 
 #: src/error-words.ts
-msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page and try again."
-msgstr "Vous n’êtes pas autorisé à démarrer ce workflow, ou votre accès vient de changer. Rechargez la page et réessayez."
+msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again."
+msgstr "Vous n’êtes pas autorisé à démarrer ce workflow, ou votre accès vient de changer. Rechargez la page, puis réessayez."
 
 #: src/error-words.ts
 msgid "You aren't one of the people asked to answer this."

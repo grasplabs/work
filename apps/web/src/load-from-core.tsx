@@ -31,8 +31,6 @@ export type Loaded<T> =
  */
 const notFoundCodes = new Set([
   "app.not_found",
-  "workflow.not_found",
-  "workflow.run_not_found",
   "workflow.resource_unavailable",
   "brain.work_not_found",
   "decision.not_found",

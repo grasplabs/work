@@ -10,10 +10,22 @@ import { bridge } from "./page-bridge.ts";
 // What goes wrong in the pages: reported to the page for the App's error
 // log, and shown in place of what failed to render.
 
-/** An error's message and stack, as far as it has them, never throwing. */
-const read = (value: unknown): Pick<PageProblem, "message" | "stack"> => {
+/** What a report says of a problem: its message and stack, and its error's code. */
+type Described = Pick<PageProblem, "message" | "stack" | "code">;
+
+/**
+ * An error's message and stack, and its code when it has one (a platform
+ * refusal's message is in the viewer's language; its code is what the
+ * log goes by), as far as it has them, never throwing.
+ */
+const read = (value: unknown): Described => {
   if (value instanceof Error) {
-    return { message: value.message, stack: value.stack };
+    const code: unknown = Reflect.get(value, "code");
+    return {
+      message: value.message,
+      stack: value.stack,
+      ...(typeof code === "string" ? { code } : {}),
+    };
   }
   try {
     return { message: typeof value === "string" ? value : String(value) };
@@ -28,13 +40,12 @@ const read = (value: unknown): Pick<PageProblem, "message" | "stack"> => {
  * one that is; a stack names each module by its whole address, which in
  * this frame is the module's code, so it is far longer than what is kept.
  */
-export const describe = (
-  value: unknown
-): Pick<PageProblem, "message" | "stack"> => {
-  const { message, stack } = read(value);
+export const describe = (value: unknown): Described => {
+  const { message, stack, code } = read(value);
   return {
     message: message.slice(0, pageLimits.report.message),
     stack: stack?.slice(0, pageLimits.report.stack),
+    ...(code === undefined ? {} : { code }),
   };
 };
 

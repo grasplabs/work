@@ -159,7 +159,7 @@ export type DependencyDecision = z.input<typeof dependencyDecisionSchema>;
 /** Why a dependency call was refused. */
 export const dependencyErrors = defineErrorFamily({
   "dependency.invalid": "That isn't a valid dependency request.",
-  "dependency.not_found": "This request is no longer there. Reload the page.",
+  "dependency.not_found": "This request no longer exists. Reload the page.",
   "dependency.forbidden":
     "Only someone who builds this App can decide on this.",
   "dependency.stale":

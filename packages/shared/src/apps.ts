@@ -788,7 +788,7 @@ export const appErrors = defineErrorFamily({
   "app.link_taken": "Another App already uses this link. Choose another.",
   "app.invalid_link":
     "This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters.",
-  "app.archived": "The App is archived. A builder can restore it.",
+  "app.archived": "This App is archived. Someone who builds it can restore it.",
   "app.remove_unarchived": "Archive the App before removing it.",
   "app.publish_unfinished":
     "Your changes were only partly published. Publish again to finish.",
@@ -799,7 +799,7 @@ export const appErrors = defineErrorFamily({
   "app.stops_pending":
     "This App is still shutting down after it was archived. Try restoring it again in a few minutes.",
   "app.failed":
-    "This App ran into a problem. Try again. If it keeps happening, tell the person who built it.",
+    "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it.",
   "app.answer_invalid":
     "This App ran into a problem. Tell the person who built it.",
   "app.no_workflows":

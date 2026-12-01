@@ -17,8 +17,6 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { i18n as pageI18n } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
@@ -26,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { inWords } from "../error-words.ts";
 import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { LinkConfirmDialog } from "../link-confirmation.tsx";
@@ -121,21 +120,16 @@ const styles = stylex.create({
   hidden: { display: "none" },
 });
 
-const linkAskingPaused = msg`Another link is waiting for your answer, or you just turned one down. Try again in a moment.`;
-
 /**
- * The refusal of a question asked while it may not be, by its kind: a
- * link's in the person's language, as the page's other link refusals are
- * (page-links.ts).
+ * The refusal of a question asked while it may not be, by its kind, in
+ * the page's words for its code.
  */
-const pausedFor = (question: FrameQuestion): Error => {
-  if (question.kind === "decision") {
-    return decisionErrors.create("decision.asking_paused");
-  }
-  const refusal = linkErrors.create("link.asking_paused");
-  refusal.message = pageI18n._(linkAskingPaused);
-  return refusal;
-};
+const pausedFor = (question: FrameQuestion): Error =>
+  inWords(
+    question.kind === "decision"
+      ? decisionErrors.create("decision.asking_paused")
+      : linkErrors.create("link.asking_paused")
+  );
 
 /**
  * What a frame is doing with a page that runs, besides showing it: its

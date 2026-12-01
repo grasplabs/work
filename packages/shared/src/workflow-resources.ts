@@ -140,7 +140,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.start_offer_only":
     "In a chat app, offer the start on a card instead: the person presses Start there.",
   "workflow.start_denied":
-    "You aren't allowed to start this workflow, or your access just changed. Reload the page and try again.",
+    "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.",
   "workflow.start_conflict":
     "This idempotency key already started this workflow with another version or input.",
   "workflow.trigger_unavailable":
@@ -154,7 +154,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.binding_invalid":
     "This can't be used here. Choose another option, and check that the workflow has the access it needs.",
   "workflow.binding_unapproved":
-    "This workflow can't start until an admin approves what it uses. Ask an admin to approve it on the workflow's Files and apps tab.",
+    "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.",
   "workflow.binding_conflict":
     "Someone else changed this at the same time. Reload the page, then try again.",
   "workflow.params_invalid":
@@ -170,7 +170,7 @@ export const workflowResourceErrors = defineErrorFamily({
     "Evidence this run recalled can no longer be read. Recall again before using it.",
   "brain.budget_exceeded": "This request is over the Brain's limits for it.",
   "workflow.state_too_large":
-    "This run failed because the workflow keeps too much between runs. Reset what it keeps in the workflow's settings, or ask Grasp in the chat to fix it.",
+    "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it.",
   "workflow.state_unchecked":
     "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment.",
   "workflow.app_binding_invalid":
@@ -185,7 +185,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.call_invalid":
     "This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow.",
   "workflow.app_function_unavailable":
-    "This run failed because it couldn't reach the App it uses: the App isn't published, or the person it runs for can't use it.",
+    "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it.",
   "workflow.app_call_failed":
     "This run failed because the App it uses ran into a problem.",
   "workflow.decision_timed_out": "Nobody answered in time, so the run stopped.",
@@ -193,13 +193,13 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.paused":
     "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.",
   "workflow.step_not_found":
-    "This step no longer exists. Reload the page and try again.",
+    "This step no longer exists. Reload the page, then try again.",
   "workflow.draft_not_json":
     "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.",
   "workflow.candidate_unfixtured":
     "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.",
   "workflow.test_unfixtured":
-    "This test needs a sample answer for every AI call. Add the missing ones, then run it again.",
+    "This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them.",
   "workflow.candidate_unavailable":
     "This test run no longer exists, or you can't see it.",
   "workflow.candidate_limit":
