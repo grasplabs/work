@@ -1,0 +1,496 @@
+// @vitest-environment happy-dom
+import { partFunction } from "@grasp-os/shared/interview-voice";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import {
+  asksToType,
+  joinAgent,
+  noteFunction,
+  notThemFunction,
+  stopFunction,
+  typeFunction,
+} from "./live.ts";
+import type {
+  AgentOpening,
+  LiveHandlers,
+  LiveSegment,
+  StartAgent,
+} from "./live.ts";
+
+// The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
+// with the SDK's start faked: their words as our own ear hears them stand
+// over the box while they talk, the agent's words for their turn take
+// their place, whatever our ear still hears of a turn taken up is dropped,
+// and what our ear heard that the agent never took up goes again. The
+// agent hanging up after his goodbye ends the interview; a drop does not.
+// Without sound, the conversation is started as text only, what they type
+// goes to him marked as typed, and nothing is muted or hushed. What the
+// agent writes down with its `note` tool goes to the loop as it sent it,
+// and its answer back to the agent.
+
+type Options = Parameters<StartAgent>[0];
+
+/** A conversation as the SDK would start it: what it was started with, and what it was told. */
+const faked = () => {
+  const started: {
+    options: Options | null;
+    updates: string[];
+    typed: string[];
+    sound: string[];
+  } = { options: null, updates: [], typed: [], sound: [] };
+  const start: StartAgent = async (options) => {
+    started.options = options;
+    return await Promise.resolve({
+      sendContextualUpdate: (text: string) => {
+        started.updates.push(text);
+      },
+      sendUserMessage: (text: string) => {
+        started.typed.push(text);
+      },
+      sendUserActivity: () => {
+        // Nobody is told they type here.
+      },
+      setMicMuted: () => {
+        started.sound.push("muted");
+      },
+      setVolume: () => {
+        started.sound.push("volume");
+      },
+      getInputVolume: () => 0.5,
+      getOutputVolume: () => 0.25,
+      endSession: async () => {
+        await Promise.resolve();
+      },
+    });
+  };
+  return { started, start };
+};
+
+/**
+ * Joins a faked conversation, without sound when `textOnly`, opened with
+ * `opening`: what the page was told, and the conversation's callbacks.
+ */
+const joined = async (textOnly = false, opening?: AgentOpening) => {
+  const segments: LiveSegment[] = [];
+  const ends: string[] = [];
+  const poses: string[] = [];
+  const notes: unknown[] = [];
+  const on: LiveHandlers = {
+    segment: (segment) => {
+      segments.push(segment);
+    },
+    doing: (doing) => {
+      poses.push(doing);
+    },
+    part: () => {
+      // No parts here.
+    },
+    note: (noted) => {
+      notes.push(noted);
+      return "Written down: [f1] step: You check it.";
+    },
+    ended: () => {
+      ends.push("ended");
+    },
+    finished: () => {
+      ends.push("finished");
+    },
+    notThem: () => {
+      ends.push("notThem");
+    },
+    stopped: () => {
+      ends.push("stopped");
+    },
+    typeInstead: () => {
+      ends.push("typeInstead");
+    },
+    failed: () => {
+      ends.push("failed");
+    },
+  };
+  const { started, start } = faked();
+  const live = await joinAgent(
+    {
+      // Typed, a signed address for a WebSocket; spoken, a token for WebRTC (core's voice.ts).
+      ...(textOnly
+        ? { signedUrl: "wss://api.eu.residency.elevenlabs.io/v1/convai/x" }
+        : { conversationToken: "token" }),
+      location: "eu-residency",
+      context: "You are talking with Tim.",
+      pass: "pass",
+    },
+    on,
+    textOnly,
+    start,
+    opening
+  );
+  const { options } = started;
+  if (live === null || options === null) {
+    throw new Error("not joined");
+  }
+  return { live, options, started, segments, ends, poses, notes };
+};
+
+/** A line of the conversation, as the SDK tells one. */
+const lineOf = (role: "agent" | "user", message: string) => ({
+  role,
+  message,
+  source: role === "agent" ? ("ai" as const) : ("user" as const),
+  event_id: 1,
+});
+
+/** What stands over the box for their turn `id`: the last segment told for it. */
+const shown = (segments: LiveSegment[], id: string) =>
+  segments.findLast((segment) => segment.id === id);
+
+/** How a conversation was joined: its connection, and the token or address it took. */
+const wayOf = ({ options }: { options: object }) =>
+  Object.entries(options)
+    .filter(([key]) =>
+      ["connectionType", "signedUrl", "conversationToken"].includes(key)
+    )
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .toSorted();
+
+/** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
+const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
+describe("the live interview with the ElevenLabs agent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends no overrides, only his first line as the one dynamic variable, and tells the agent who it talks with and where it stands, once, as it starts", async () => {
+    const { options, started } = await joined(false, {
+      line: "Hoi Tim. Wat doe je hier?",
+      note: "Minutes of the interview that ran before this conversation: 0.",
+    });
+    expect(options.overrides).toBeUndefined();
+    // The page fills in his first line alone, in the language on screen; what is known of them is context.
+    expect(options.dynamicVariables).toStrictEqual({
+      opening: "Hoi Tim. Wat doe je hier?",
+    });
+    expect(options.stripAudioTags).toBeTruthy();
+    expect(started.updates).toStrictEqual([
+      "You are talking with Tim.\n\nMinutes of the interview that ran before this conversation: 0.",
+    ]);
+  });
+
+  it("hands what the agent writes down to the loop as it sent it, answers the agent what the loop kept, and takes none once it is closed", async () => {
+    const { live, options, notes } = await joined();
+    const note = options.clientTools?.[noteFunction];
+    const noted = { facts: [{ tag: "step" }], changes: "not a list" };
+    const answered = await note?.(noted);
+    await live.close();
+    const late = await note?.({ facts: [] });
+    expect({ answered, late, notes }).toStrictEqual({
+      answered: "Written down: [f1] step: You check it.",
+      late: "ok",
+      notes: [noted],
+    });
+  });
+
+  it("never shows our own ear's words: only the agent's, which are the ones kept", async () => {
+    const { live, options, segments } = await joined();
+    options.onMessage?.(lineOf("agent", "What do you do here?"));
+    live.overheard("I hand all", false);
+    live.overheard("I handle the invoices", true);
+    expect(shown(segments, "you-0")?.text ?? "").toBe("");
+    const guess = (text: string) =>
+      options.onIncomingEvent?.({
+        type: "tentative_user_transcript",
+        tentative_user_transcription_event: { user_transcript: text },
+      });
+    guess("I handle the");
+    expect(shown(segments, "you-0")?.text).toBe("I handle the");
+    // An empty guess says nothing: what stands stays.
+    guess("");
+    expect(shown(segments, "you-0")?.text).toBe("I handle the");
+    guess("I handle the invoices");
+    expect(shown(segments, "you-0")?.text).toBe("I handle the invoices");
+  });
+
+  it("puts the agent's words for their turn in place of its guess, and starts the next turn afresh", async () => {
+    const { options, segments } = await joined();
+    options.onIncomingEvent?.({
+      type: "tentative_user_transcript",
+      tentative_user_transcription_event: {
+        user_transcript: "I handle the invoice",
+      },
+    });
+    options.onMessage?.(lineOf("user", "I handle the invoices."));
+    expect(shown(segments, "you-0")).toStrictEqual({
+      id: "you-0",
+      from: "person",
+      text: "I handle the invoices.",
+      final: true,
+    });
+    expect(shown(segments, "you-1")?.text ?? "").toBe("");
+    options.onIncomingEvent?.({
+      type: "tentative_user_transcript",
+      tentative_user_transcription_event: { user_transcript: "Every Monday" },
+    });
+    expect(shown(segments, "you-1")?.text).toBe("Every Monday");
+  });
+
+  it("says how loud each is in the session", async () => {
+    const { live } = await joined();
+    expect(live.levels()).toStrictEqual({ his: 0.25, theirs: 0.5 });
+  });
+
+  it("starts a conversation without sound as text only, over a WebSocket, where his line stands and it is their turn", async () => {
+    const spoken = await joined();
+    const typing = await joined(true);
+    typing.options.onMessage?.(lineOf("agent", "What do you do here?"));
+    expect({
+      ways: { spoken: wayOf(spoken), typing: wayOf(typing) },
+      spoken: spoken.options.textOnly,
+      typing: typing.options.textOnly,
+      his: shown(typing.segments, "his-0"),
+      pose: typing.poses.at(-1),
+    }).toStrictEqual({
+      ways: {
+        spoken: ["connectionType=webrtc", "conversationToken=token"],
+        typing: [
+          "connectionType=websocket",
+          "signedUrl=wss://api.eu.residency.elevenlabs.io/v1/convai/x",
+        ],
+      },
+      spoken: false,
+      typing: true,
+      his: {
+        id: "his-0",
+        from: "stephen",
+        text: "What do you do here?",
+        final: true,
+      },
+      pose: "listening",
+    });
+  });
+
+  it("hands what they type to him as their turn, kept as typed for the notes", async () => {
+    const { live, options, started, poses } = await joined(true);
+    options.onMessage?.(lineOf("agent", "What do you do here?"));
+    live.type(" I handle the invoices. ");
+    // The agent tells it back: it stands already.
+    options.onMessage?.(lineOf("user", "I handle the invoices."));
+    expect({
+      sent: started.typed,
+      said: live.said(),
+      pose: poses.at(-1),
+    }).toStrictEqual({
+      sent: ["I handle the invoices."],
+      said: [
+        { from: "stephen", text: "What do you do here?" },
+        { from: "person", text: "I handle the invoices.", typed: true },
+      ],
+      pose: "thinking",
+    });
+  });
+
+  it("mutes and hushes nothing in a conversation without sound, which has neither", async () => {
+    const typing = await joined(true);
+    await typing.live.setMuted(true);
+    typing.live.hush(true);
+    const spoken = await joined();
+    await spoken.live.setMuted(true);
+    spoken.live.hush(true);
+    expect({
+      typing: typing.started.sound,
+      spoken: spoken.started.sound,
+    }).toStrictEqual({ typing: [], spoken: ["muted", "volume"] });
+  });
+
+  it("agrees nothing for them when he hangs up on a summary they haven't answered: neither his first, nor one he said again after they put something right", async () => {
+    // He went to his summary and hung up before they answered it: nothing agreed, paused.
+    const unanswered = await joined();
+    unanswered.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    unanswered.options.onMessage?.(lineOf("user", "I lead finance."));
+    await unanswered.options.clientTools?.[partFunction]?.({
+      part: "readback",
+    });
+    unanswered.options.onMessage?.(lineOf("agent", summaryLine));
+    unanswered.options.onDisconnect?.({ reason: "agent" });
+    // They put something right, he said the summary again, and hung up before their answer: paused.
+    const corrected = await joined();
+    corrected.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    corrected.options.onMessage?.(lineOf("user", "I lead finance."));
+    await corrected.options.clientTools?.[partFunction]?.({ part: "readback" });
+    corrected.options.onMessage?.(lineOf("agent", summaryLine));
+    corrected.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
+    corrected.options.onMessage?.(
+      lineOf("agent", "Got it, monthly. Is that right now?")
+    );
+    corrected.options.onDisconnect?.({ reason: "agent" });
+    expect({
+      unanswered: unanswered.ends,
+      corrected: corrected.ends,
+    }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
+  });
+
+  it("ends the interview when he hangs up after they answered his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
+    const first = await joined();
+    first.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await first.options.clientTools?.[partFunction]?.({ part: "readback" });
+    first.options.onMessage?.(lineOf("agent", summaryLine));
+    first.options.onMessage?.(lineOf("user", "Yes, that's right."));
+    first.options.onDisconnect?.({ reason: "agent" });
+    expect(first.ends).toStrictEqual(["finished"]);
+    // Hung up with no summary (a timeout of the agent's): paused, nothing agreed to.
+    const early = await joined();
+    early.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    early.options.onDisconnect?.({ reason: "agent" });
+    expect(early.ends).toStrictEqual(["stopped"]);
+    // Summed up without the call, answered, then hung up: the end too.
+    const unsaid = await joined();
+    for (const answer of [
+      "I lead finance.",
+      "Invoices.",
+      "Exact.",
+      "Weekly.",
+    ]) {
+      unsaid.options.onMessage?.(lineOf("agent", "And then?"));
+      unsaid.options.onMessage?.(lineOf("user", answer));
+    }
+    unsaid.options.onMessage?.(
+      lineOf(
+        "agent",
+        `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`
+      )
+    );
+    unsaid.options.onMessage?.(lineOf("user", "Yes. Good."));
+    unsaid.options.onMessage?.(lineOf("agent", "Thanks, goodbye."));
+    unsaid.options.onDisconnect?.({ reason: "agent" });
+    expect(unsaid.ends).toStrictEqual(["finished"]);
+    const second = await joined();
+    second.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    second.options.onDisconnect?.({ reason: "user" });
+    expect(second.ends).toStrictEqual(["ended"]);
+  });
+
+  it("ends as not them when he heard it isn't the person, however the call ends", async () => {
+    const hungUp = await joined();
+    hungUp.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await hungUp.options.clientTools?.[notThemFunction]?.({});
+    hungUp.options.onDisconnect?.({ reason: "agent" });
+    expect(hungUp.ends).toStrictEqual(["notThem"]);
+    const kept = await joined();
+    kept.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await kept.options.clientTools?.[notThemFunction]?.({});
+    kept.options.onModeChange?.({ mode: "speaking" });
+    kept.options.onModeChange?.({ mode: "listening" });
+    // The agent never hangs up: once his last line is said, the page ends it.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(kept.ends).toStrictEqual(["notThem"]);
+    // Typed, with no turn of his voice to end: once his last line had time to be read.
+    const typed = await joined(true);
+    typed.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await typed.options.clientTools?.[notThemFunction]?.({});
+    typed.options.onMessage?.(
+      lineOf("agent", "Sorry, I can only talk with Tim. Goodbye.")
+    );
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(typed.ends).toStrictEqual(["notThem"]);
+  });
+
+  it("goes on typed once he said so, when they asked to type from now on", async () => {
+    const said = await joined();
+    said.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await said.options.clientTools?.[typeFunction]?.({});
+    said.options.onModeChange?.({ mode: "speaking" });
+    expect(said.ends).toStrictEqual([]);
+    said.options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(said.ends).toStrictEqual(["typeInstead"]);
+    // His line never ends as a turn: it goes on typed all the same, a moment later.
+    const quiet = await joined();
+    await quiet.options.clientTools?.[typeFunction]?.({});
+    await vi.advanceTimersByTimeAsync(6500);
+    expect(quiet.ends).toStrictEqual(["typeInstead"]);
+  });
+
+  it("goes on typed once his answer is said, when they asked out loud to type, tool or not", async () => {
+    const asked = await joined();
+    asked.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    asked.options.onMessage?.(
+      lineOf("user", "I wanna type instead, I'm tired of talking.")
+    );
+    asked.options.onMessage?.(lineOf("agent", "Of course, type away."));
+    asked.options.onModeChange?.({ mode: "speaking" });
+    asked.options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(asked.ends).toStrictEqual(["typeInstead"]);
+    expect(
+      [
+        "Ik wil liever typen.",
+        "I, I wanna type. I'm tired.",
+        "Uh, I wanna type. Please, let me type.",
+        "I want that type of report.",
+        "I'd like to write better reports.",
+      ].map(asksToType)
+    ).toStrictEqual([true, true, true, false, false]);
+  });
+
+  it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {
+    const hungUp = await joined();
+    hungUp.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await hungUp.options.clientTools?.[stopFunction]?.({});
+    hungUp.options.onDisconnect?.({ reason: "agent" });
+    expect(hungUp.ends).toStrictEqual(["stopped"]);
+    const kept = await joined();
+    kept.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await kept.options.clientTools?.[stopFunction]?.({});
+    kept.options.onModeChange?.({ mode: "speaking" });
+    kept.options.onModeChange?.({ mode: "listening" });
+    // The agent never hangs up: once his goodbye is said, the page ends it.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(kept.ends).toStrictEqual(["stopped"]);
+  });
+
+  it("stops for now after three turns without a word, and keeps none of them as lines", async () => {
+    const quiet = await joined();
+    quiet.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    quiet.options.onMessage?.(lineOf("user", "..."));
+    quiet.options.onMessage?.(lineOf("agent", "Are you there?"));
+    quiet.options.onMessage?.(lineOf("user", " "));
+    expect(quiet.ends).toStrictEqual([]);
+    quiet.options.onMessage?.(lineOf("user", "…"));
+    expect(quiet.ends).toStrictEqual(["stopped"]);
+    expect(quiet.segments.some((each) => each.from === "person")).toBeFalsy();
+  });
+
+  it("starts counting quiet turns afresh once they say something", async () => {
+    const back = await joined();
+    back.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    back.options.onMessage?.(lineOf("user", "..."));
+    back.options.onMessage?.(lineOf("user", "..."));
+    back.options.onMessage?.(lineOf("user", "Sorry, I'm here."));
+    back.options.onMessage?.(lineOf("user", "..."));
+    back.options.onMessage?.(lineOf("user", "..."));
+    expect(back.ends).toStrictEqual([]);
+  });
+
+  it("keeps him speaking through a breath mid-sentence, and listens once he stays quiet", async () => {
+    const { options, poses } = await joined();
+    options.onModeChange?.({ mode: "speaking" });
+    options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(300);
+    options.onModeChange?.({ mode: "speaking" });
+    expect(poses.at(-1)).toBe("speaking");
+    options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(poses.filter((pose) => pose === "listening")).toStrictEqual([
+      "listening",
+    ]);
+  });
+});

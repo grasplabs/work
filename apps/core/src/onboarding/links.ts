@@ -14,6 +14,7 @@ import type { NoCaller } from "./interview-caller.ts";
 import { eraseOwedOfPersonQuietly } from "./new-brain.ts";
 import { onboardingStore } from "./store.ts";
 import type { LinkActed, LinkAnswer, LinkRefusal } from "./store.ts";
+import { companyName } from "./team-map.ts";
 
 // Everyone's own interview link (`@grasp-os/shared/interview-links`): the
 // page's calls, `POST /api/interview`, with the link's secret in the body
@@ -38,7 +39,9 @@ import type { LinkActed, LinkAnswer, LinkRefusal } from "./store.ts";
 //   opens once it was sent (the store's alarm, by its day and its lead),
 //   while the interviews run and the agreements are in; after the plan's
 //   last day what was said can be read and deleted, and nothing more.
-//   Deleting works at any time for the account the link belongs to.
+//   Once they approved what was read back, adding and deleting work for
+//   7 days (DELETE_DAYS) for the account the link belongs to; after that
+//   it only reads.
 // - Someone taken off the list (L7): their link, and what they said, go
 //   with them, and their link answers as one that never was (L10).
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
@@ -46,13 +49,13 @@ import type { LinkActed, LinkAnswer, LinkRefusal } from "./store.ts";
 //   (admin-command.ts).
 // - Floods (L11): the router limits this endpoint per address; the store
 //   counts calls per link.
-// - The company learning who talked, and when: what someone does on their
-//   link is in the onboarding's own log, which only staff read, never in
-//   the audit log, which the company's admin reads. Their sign-in is in
-//   their company's own sign-in records, as every sign-in is, and the page
-//   says so before they sign in (GRA-1790); Grasp records it nowhere the
-//   company reads, and makes no membership for them while the gate is
-//   closed.
+// - The company reading what someone said, or what they did with it: what
+//   someone does on their link is in the onboarding's own log, which only
+//   staff read, never in the audit log, which the company's admin reads.
+//   Who took part is no secret from the company (Nick, 30 Nov 2026): their
+//   sign-in is in their company's own sign-in records, as every sign-in
+//   is, and the page says so before they sign in (GRA-1790); Grasp makes
+//   no membership for them while the gate is closed.
 //
 // And from the threat model of read-back approval (GRA-329, T1 to T8):
 //
@@ -86,6 +89,8 @@ const statusFor: Record<
   "interview.not_participating": 403,
   "interview.notice_changed": 409,
   "interview.withdrawn": 410,
+  "interview.finished": 409,
+  "interview.no_address": 409,
 };
 
 /** Every answer here: never a referrer, never kept by a cache. */
@@ -140,7 +145,7 @@ export const noCallerRefusal = (why: NoCaller, requestId: string): Response => {
   return response;
 };
 
-/** The interview page's calls: session, save, delete, and taking part, approving and withdrawing. */
+/** The interview page's calls: session, save, delete, taking part, approving and withdrawing, and a reminder for later. */
 export const interviewResponse = async (
   request: Request,
   env: Env,
@@ -196,7 +201,10 @@ export const interviewResponse = async (
     case "session": {
       const result = await store.openLink(secretMark, caller);
       done(result);
-      return answer(result, requestId, (value) => json(value));
+      // The company's name, which the start screen names: only for the
+      // link's own account, as everything else the session holds.
+      const company = result.ok ? await companyName(env) : "";
+      return answer(result, requestId, (value) => json({ ...value, company }));
     }
     case "save": {
       const result = await store.saveInterview(
@@ -244,6 +252,20 @@ export const interviewResponse = async (
       return answer(result, requestId, (value) =>
         json(removed ? value : { ...value, removing: true })
       );
+    }
+    case "later": {
+      const result = await store.remindLater(secretMark, account, body.at);
+      done(result);
+      return answer(result, requestId, (value) => json(value));
+    }
+    case "feedback": {
+      const result = await store.giveFeedback(
+        secretMark,
+        account,
+        body.feedback
+      );
+      done(result);
+      return answer(result, requestId, (value) => json(value));
     }
     default: {
       return body satisfies never;

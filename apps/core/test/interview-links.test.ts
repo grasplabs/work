@@ -1,3 +1,4 @@
+import { addDays } from "@grasp-os/shared/admin/org-record";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type {
   InterviewFact,
@@ -13,13 +14,26 @@ import {
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInAs } from "./interview-link.ts";
+import {
+  onTestDay,
+  signedInAs,
+  testDay,
+  testDayStartsAt,
+} from "./interview-link.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
   routed,
@@ -76,7 +90,6 @@ const idp = mockIdp();
 const sentinel = "Quillfeather ledger seventeen";
 
 const dayMs = 24 * 60 * 60 * 1000;
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Where someone's interview is, with what they said. */
 const progress = (text = sentinel): InterviewProgress => ({
@@ -134,7 +147,7 @@ const running = async () => {
   const by = { type: "system" } as const;
   await store.setPaused(false, by);
   await store.saveRoster(roster, by);
-  await store.savePlan({ start: isoDay(Date.now() - dayMs), days: 14 }, by);
+  await store.savePlan({ start: addDays(testDay, -1), days: 14 }, by);
   await store.setAgreements(
     { processing: true, assessment: true, council: "none" },
     by
@@ -349,6 +362,11 @@ const randomSecret = () =>
     .replace(/[=]+$/u, "");
 
 describe("a made-up link", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("opens nothing, and the store keeps no secret or session as it is (L1, L2)", async () => {
     const { secrets, me } = await running();
     const warned = vi.spyOn(console, "warn");
@@ -385,6 +403,11 @@ describe("a made-up link", () => {
 });
 
 describe("someone's own link", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("opens for the account its address signs in, keeps what they say, and gives it back on another device they sign in on", async () => {
     const { ids, secrets, me } = await running();
     const first = await opened(secrets.oli, me);
@@ -525,7 +548,7 @@ describe("someone's own link", () => {
       },
       { type: "system" }
     );
-    await store.remindDue(new Date(Date.now() + 10 * dayMs).toISOString());
+    await store.remindDue(new Date(testDayStartsAt + 10 * dayMs).toISOString());
     const taker = await signedInAs(theirs);
     const taken = await session(secrets.oli, taker);
     const mine = await opened(secrets.oli, me);
@@ -535,6 +558,45 @@ describe("someone's own link", () => {
     }).toStrictEqual({
       taken: [404, "interview.link_invalid"],
       mine: sentinel,
+    });
+  });
+
+  it("opens nothing, and breaks nothing, for an account another listed person's interview already belongs to (L3)", async () => {
+    const { ids, roster, store, secrets, me } = await running();
+    await opened(secrets.oli, me);
+    // Oli's address moves to a new entry, Oli keeping another.
+    const pia = `pia-${unique()}`;
+    await store.saveRoster(
+      {
+        ...roster,
+        people: [
+          ...roster.people.map((person) =>
+            person.id === ids.oli
+              ? { ...person, email: `oli-new-${unique()}@acme.test` }
+              : person
+          ),
+          {
+            id: pia,
+            name: "Pia Holm",
+            email: emailOf(ids.oli),
+            team: "ops",
+            title: "",
+            away: false,
+          },
+        ],
+      },
+      { type: "system" }
+    );
+    await store.releaseDue();
+    const link = await store.linkOf(pia);
+    const theirs = await session(link?.split("#")[1] ?? "", me);
+    const mine = await session(secrets.oli, me);
+    expect({
+      theirs: [theirs.status, await codeOf(theirs)],
+      mine: mine.status,
+    }).toStrictEqual({
+      theirs: [404, "interview.link_invalid"],
+      mine: 200,
     });
   });
 
@@ -642,6 +704,29 @@ describe("someone's own link", () => {
     ]).toStrictEqual([
       [403, "request.forbidden"],
       [401, "interview.sign_in"],
+    ]);
+  });
+
+  it("drives nothing for a request that says neither where it comes from nor that it is from this site", async () => {
+    const { secrets, me } = await running();
+    /** The page's call, as a browser that sends no `Sec-Fetch-Site` makes it. */
+    const unmarked = async (headers: Record<string, string>) =>
+      await routed(interviewApiPath, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: me, ...headers },
+        body: JSON.stringify({ action: "session", secret: secrets.oli }),
+      });
+    const bare = await unmarked({});
+    const elsewhere = await unmarked({ origin: "https://elsewhere.example" });
+    const own = await unmarked({ origin: clientOrigin });
+    expect([
+      [bare.status, await codeOf(bare)],
+      [elsewhere.status, await codeOf(elsewhere)],
+      own.status,
+    ]).toStrictEqual([
+      [403, "request.forbidden"],
+      [403, "request.forbidden"],
+      200,
     ]);
   });
 
@@ -785,6 +870,11 @@ describe("someone's own link", () => {
 });
 
 describe("when a link opens", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   // No link goes out before the agreements are in, and once one did they
   // stay as agreed (onboarding.test.ts): a link out without them can't be.
   it("opens nothing before it went out (L5)", async () => {
@@ -821,7 +911,7 @@ describe("when a link opens", () => {
     await opened(secrets.oli, me);
     await save(secrets.oli, me, 0);
     await store.savePlan(
-      { start: isoDay(Date.now() - 20 * dayMs), days: 14 },
+      { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
     const closed = await opened(secrets.oli, me);
@@ -832,6 +922,50 @@ describe("when a link opens", () => {
       late: await codeOf(late),
       deleted: deleted.status,
     }).toStrictEqual({ closed: true, late: "interview.closed", deleted: 200 });
+  });
+
+  it("adds and deletes for 7 days after they first approved, then only reads", async () => {
+    const { ids, secrets, me } = await running();
+    await opened(secrets.oli, me);
+    await takePart(secrets.oli, me);
+    await save(secrets.oli, me, 0, { ...progress(), person: "completed" });
+    /** As if they first approved `days` days ago. */
+    const approvedAgo = async (days: number): Promise<void> => {
+      await runInDurableObject(onboardingStore(env), (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE interview_states SET completed_at = ? WHERE person = ?",
+          new Date(Date.now() - days * dayMs).toISOString(),
+          ids.oli
+        );
+      });
+    };
+    await approvedAgo(7);
+    const lastDay = await opened(secrets.oli, me);
+    const added = await save(secrets.oli, me, lastDay.version);
+    await approvedAgo(8);
+    const after = await opened(secrets.oli, me);
+    const late = await save(secrets.oli, me, after.version);
+    const deleted = await remove(secrets.oli, me);
+    expect({
+      lastDay: { readOnly: lastDay.readOnly, added: added.status },
+      after: {
+        readOnly: after.readOnly,
+        closed: after.closed,
+        read: (after.progress?.lines.length ?? 0) > 0,
+        late: await codeOf(late),
+        deleted: await codeOf(deleted),
+      },
+    }).toStrictEqual({
+      lastDay: { readOnly: false, added: 200 },
+      after: {
+        readOnly: true,
+        closed: false,
+        read: true,
+        late: "interview.closed",
+        deleted: "interview.closed",
+      },
+    });
+    await expect(storeText()).resolves.toContain(sentinel);
   });
 
   it("answers for someone taken off the list as for a link that never was, and forgets what they said (L7, L10)", async () => {
@@ -861,7 +995,7 @@ describe("when a link opens", () => {
     const { sha256Hex } = await import("@grasp-os/shared/encoding");
     const oli = await sha256Hex(secrets.oli);
     const lead = await sha256Hex(secrets.lead);
-    const now = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const now = new Date(testDayStartsAt + 60 * 60 * 1000).toISOString();
     const caller = (person: string) => ({
       account: `account-${person}`,
       address: emailOf(person),
@@ -887,7 +1021,7 @@ describe("when a link opens", () => {
     const { store, ids, secrets } = await running();
     const { sha256Hex } = await import("@grasp-os/shared/encoding");
     const oli = await sha256Hex(secrets.oli);
-    const now = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const now = new Date(testDayStartsAt + 2 * 60 * 60 * 1000).toISOString();
     const account = `account-${ids.oli}`;
     // Opened once: one call.
     await store.openLink(oli, { account, address: emailOf(ids.oli) }, now);
@@ -974,6 +1108,11 @@ describe("when a link opens", () => {
 });
 
 describe("deleting and starting again", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("deletes at once, and no copy from before, saved or not, can save it back after a new start (D3)", async () => {
     const { secrets, me } = await running();
     await opened(secrets.oli, me);
@@ -1049,6 +1188,11 @@ describe("deleting and starting again", () => {
 });
 
 describe("taking part, approving and withdrawing", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("keeps who took part, to which notice, for what and whom, and answers the same when asked again (T1, T7)", async () => {
     const { ids, secrets, me } = await running();
     await opened(secrets.oli, me);
@@ -1210,7 +1354,7 @@ describe("taking part, approving and withdrawing", () => {
     await takePart(secrets.oli, me);
     await save(secrets.oli, me, 0);
     await store.savePlan(
-      { start: isoDay(Date.now() - 20 * dayMs), days: 14 },
+      { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
     expect({
@@ -1377,6 +1521,49 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
+  it("keeps what they write with their rating beside their interview: only once finished, through a save without it, and gone with the interview", async () => {
+    const { ids, store, secrets, me } = await running();
+    const give = async (feedback: string) =>
+      await post({ action: "feedback", secret: secrets.oli, feedback }, me);
+    await opened(secrets.oli, me);
+    await takePart(secrets.oli, me);
+    await save(secrets.oli, me, 0);
+    const early = await give("Too early");
+    await save(secrets.oli, me, 1, {
+      ...progress(),
+      person: "completed",
+      rating: 4,
+    });
+    const given = await give(`  ${sentinel}  `);
+    // A save after it, as the release before saves: the interview alone.
+    const resaved = await save(secrets.oli, me, 2, {
+      ...progress(),
+      person: "completed",
+      rating: 5,
+    });
+    const read = await opened(secrets.oli, me);
+    const { interviews } = await store.adminFacts();
+    const admin = interviews.find(({ person }) => person === ids.oli);
+    await remove(secrets.oli, me);
+    const left = await storeText();
+    expect({
+      early: await codeOf(early),
+      given: await given.json(),
+      resaved: resaved.status,
+      read: [read.feedback, read.progress?.rating],
+      admin: admin?.feedback,
+      // Deleting takes it, with everything else they said.
+      left: left.includes(sentinel),
+    }).toStrictEqual({
+      early: "interview.invalid",
+      given: { feedback: sentinel },
+      resaved: 200,
+      read: [sentinel, 5],
+      admin: sentinel,
+      left: false,
+    });
+  });
+
   it("asks again before anything new once the interview is deleted: taking part goes with it", async () => {
     const { secrets, me } = await running();
     await opened(secrets.oli, me);
@@ -1395,6 +1582,11 @@ describe("taking part, approving and withdrawing", () => {
 });
 
 describe("what the company learns", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("finds nothing of what anyone did on their link in the audit log; only staff's log has it (W7)", async () => {
     const { ids, secrets, me } = await running();
     const { userId } = await whoami(me);

@@ -32,6 +32,11 @@
   // files and functions.
   "minify": true,
   "keep_names": true,
+  // A release is never a development build: code behind
+  // `import.meta.env.DEV` (src/env.d.ts) is dropped from the bundle, so a
+  // local stack's shortcuts can't be switched on in a deployment. Only
+  // `vp run dev` passes `--define import.meta.env.DEV:true`.
+  "define": { "import.meta.env.DEV": "false" },
   "upload_source_maps": true,
   // No platform line per invocation: core logs the events it needs itself
   // (@grasp-os/shared/log), never headers or bodies (threat model R17).

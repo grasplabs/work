@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   frontendDirectives,
+  interviewDirectives,
+  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
 import linguiMacro from "@lingui/babel-plugin-lingui-macro";
@@ -16,6 +18,8 @@ import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 import type { Plugin } from "vite-plus";
 
+import { bootPreload } from "./boot-preload.ts";
+import { leanParts } from "./lean-parts.ts";
 import { localePreload } from "./locale-preload.ts";
 
 // Lingui looks for its config from the working directory, which is the repo
@@ -62,8 +66,10 @@ const preamble = createHash("sha256")
   .update(react.preambleCode.replace("__BASE__", "/"))
   .digest("base64");
 
-const devPolicy = (origin: string): string => {
-  const production = frontendDirectives(origin);
+const devPolicy = (origin: string, pathname: string): string => {
+  const production = isInterviewPagePath(pathname)
+    ? interviewDirectives(origin)
+    : frontendDirectives(origin);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({
     ...production,
@@ -85,7 +91,10 @@ const devServerPolicy: Plugin = {
     server.middlewares.use((request, response, next) => {
       response.setHeader(
         "content-security-policy",
-        devPolicy(`http://${request.headers.host ?? "localhost:5173"}`)
+        devPolicy(
+          `http://${request.headers.host ?? "localhost:5173"}`,
+          new URL(request.url ?? "/", "http://localhost").pathname
+        )
       );
       next();
     });
@@ -147,15 +156,23 @@ export default defineConfig(({ command }) => ({
     }),
     // Compiles a `.po` catalog when the page imports it.
     lingui({ configPath: linguiConfigPath }),
+    // The lean pages' own part of the stylesheet and of each catalog.
+    leanParts({ linguiConfig }),
     localePreload(),
+    bootPreload(),
     devServerPolicy,
   ],
   css: { lightningcss: keepLightDark },
   build: {
     // Fonts are always files of their own: Vite would inline one under
     // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
-    // default-src, 'self'; core's security-headers.ts).
-    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+    // default-src, 'self'; core's security-headers.ts). The ElevenLabs
+    // SDK's audio worklets too (interview/live.ts): a worklet is a script,
+    // and script-src takes none from `data:`.
+    assetsInlineLimit: (file) =>
+      file.endsWith(".woff2") || file.includes("/@elevenlabs/client/worklets/")
+        ? false
+        : undefined,
   },
   test: {
     setupFiles: ["./src/test-setup.ts"],
@@ -163,7 +180,9 @@ export default defineConfig(({ command }) => ({
   server: {
     // Core (wrangler dev) serves the API and Cap'n Web.
     proxy: {
-      "/api": "http://localhost:8787",
+      // With its WebSockets: the interview's live line to the transcriber
+      // (/api/transcription) is one, and without `ws` it never opens here.
+      "/api": { target: "http://localhost:8787", ws: true },
       "/rpc": { target: "ws://localhost:8787", ws: true },
       // The document pages run in, with its own policy, and the modules
       // it runs (core's page-frame.ts).

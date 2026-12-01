@@ -7,7 +7,7 @@
  * - The frame reads every client's summary (`fetchClientSummaries`, in
  *   src/routes/__root.tsx): counts only, which no core audits.
  * - A page that shows what only the snapshots hold (Home, Apps asked
- *   for, Stephen Lab, Ask Grasp) reads every client's (`readEveryAdmin`),
+ *   for, Ask Grasp) reads every client's (`readEveryAdmin`),
  *   a few at a time, each core's audit log recording it.
  * - The open organization's page reads its own client alone, within a
  *   shorter deadline (`fetchClientAdmin`), so a slow client elsewhere

@@ -410,7 +410,8 @@ describe("routines in the new Brain", { timeout: 120_000 }, () => {
 
   it("ask the next interview how often while the routine shows no count of the whole team's, though someone gave one in another period", async () => {
     // Max counts his own week, Mia the team's month: the drawing counts by
-    // the week, so Mia's count is left out, and the routine has none.
+    // the week, so Mia's count is left out, and the routine has only Max's
+    // own count, said as such (brain-intake.ts `volumesOf`).
     const { ids, max, drawing } = await drawnTeam(
       undefined,
       env,
@@ -421,7 +422,10 @@ describe("routines in the new Brain", { timeout: 120_000 }, () => {
     expect({
       frequency: valuesOf(routine, "frequency"),
       asked: asked.includes(howOften),
-    }).toStrictEqual({ frequency: [], asked: true });
+    }).toStrictEqual({
+      frequency: ["about 30 a week, each by their own count"],
+      asked: true,
+    });
   });
 
   it("stop asking how often once the routine shows the whole team's count", async () => {

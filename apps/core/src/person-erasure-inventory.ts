@@ -501,6 +501,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_interviews": { erased: "interview" },
   // The roster's and the onboarding's own: who did what, by ID (D5).
   "onboarding.teams": { company: "the company's roster: a team's lead (D5)" },
+  "onboarding.team_co_leads": {
+    company: "the company's roster: who else leads a team (D5)",
+  },
   "onboarding.works": { company: "the company's roster: who does what (D5)" },
   "onboarding.mail_outbox": { erased: "interview" },
   "onboarding.events": { kept: "the onboarding's log, IDs only" },
@@ -508,6 +511,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.documents": { company: "documents the admin shared" },
   "onboarding.kickoff": { company: "the kickoff, as staff brought it in" },
   "onboarding.voice_use": { kept: "today's voice seconds, gone tomorrow" },
+  "onboarding.voice_conversations": {
+    kept: "today's conversations' seconds and ElevenLabs IDs, gone tomorrow",
+  },
   "onboarding.audit_outbox": {
     kept: "audit events on their way to the log (D2)",
   },
@@ -898,6 +904,7 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.people": ["email"],
   "onboarding.readbacks": ["person"],
   "onboarding.referrals": ["person"],
+  "onboarding.team_co_leads": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
   "chat.held_app_calls": ["person_id"],

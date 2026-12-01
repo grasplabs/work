@@ -7,18 +7,18 @@ import {
   interviewPhases,
   interviewSecretSchema,
 } from "./interview-links.ts";
-import type { StephenTurn } from "./interview-turn.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
-// An interview held as one live voice session at Mistral (core's
-// onboarding/voice.ts): Mistral listens, Stephen answers and speaks there,
-// and the person can talk over him. Core opens the session through connect
-// with Grasp's key and tells Stephen who he talks to; the page joins the
-// session's room with what core answers, and its audio goes between the
-// browser and Mistral. After each answer the page asks core to write down
-// what was said: core reads it from Mistral's own transcript, never from
-// the page, and answers the facts with what Stephen is told from then on,
-// which the page hands the session.
+// An interview held as one live conversation with Grasp's ElevenLabs
+// agent (core's onboarding/voice.ts). ElevenLabs listens, Stephen answers
+// and speaks there, and the person can talk over him. Core asks for the
+// conversation's token through connect with Grasp's key; the page starts
+// the conversation with what core answers, through ElevenLabs's own SDK,
+// and its audio goes between the browser and ElevenLabs. Someone who can't
+// or won't talk types to the same agent, in a conversation without sound.
+// The agent writes down what was said itself, as it talks, through a tool
+// the page holds (`note`, the web app's interview/live.ts): the page checks
+// each fact against what it heard and keeps it. Core writes nothing down.
 
 export const interviewVoicePath = "/api/interview/voice";
 
@@ -26,14 +26,14 @@ export const interviewVoicePath = "/api/interview/voice";
 export const interviewVoiceMaxBytes = 768 * 1024;
 
 /**
- * The name of the one function Stephen calls in a session: the part of
- * the interview he moves to (`interviewPhases`), so the page and the
- * notes know where it stands. The page answers it; core reads it from
- * Mistral's transcript.
+ * The name of a function Stephen calls in a conversation, as a client
+ * tool of the agent's: the part of the interview he moves to
+ * (`interviewPhases`), so the page knows where it stands. The page
+ * answers it.
  */
 export const partFunction = "part";
 
-/** Where the interview stands, as the page holds it: what it sends each time. */
+/** Where the interview stands, as the page holds it: what it opens a conversation with. */
 const standing = {
   secret: interviewSecretSchema,
   locale: interviewLocaleSchema,
@@ -46,8 +46,8 @@ const standing = {
   /** They agreed to the read-back before and are back to add something. */
   adding: z.boolean().default(false),
   /**
-   * The conversation before this session, on a resume or when they came
-   * back to add something: a new session doesn't know it.
+   * The conversation before this one, on a resume or when they came back
+   * to add something: a new conversation doesn't know it.
    */
   before: z
     .array(interviewLineSchema.pick({ from: true, text: true }))
@@ -55,43 +55,32 @@ const standing = {
     .default([]),
 };
 
-/** The signed pass that ties a session to the link it was opened on (core's voice.ts). */
+/** The signed pass that ties a conversation to the link it was opened on (core's voice.ts). */
 export const voicePassSchema = z.string().min(1).max(1024);
 
 export const interviewVoiceRequestSchema = z.discriminatedUnion("action", [
   /**
-   * Open a session: at the start, or again when they come back to an
-   * interview they left (`resume`) or to add something after agreeing to
-   * it (`add`), with the conversation so far, which a new session doesn't
-   * know.
+   * Open a conversation: at the start, or again when they come back to an
+   * interview they left (`resume`), to add something after agreeing to
+   * it (`add`), or when they switch the language on screen (`language`),
+   * with the conversation so far, which a new one doesn't know.
    */
   z.strictObject({
     action: z.literal("open"),
-    event: z.enum(["start", "resume", "add"]),
+    event: z.enum(["start", "resume", "add", "language"]),
     ...standing,
-    /** The pass of the session they left, if the page still holds it: that one is closed. */
-    previous: voicePassSchema.optional(),
-  }),
-  /**
-   * Write down what was said since `noted` of their answers: once one more
-   * of theirs stands in Mistral's transcript. One at a time: the page sends
-   * the next once this one answered, with the `noted` it answered, or the
-   * same answers are written down twice.
-   */
-  z.strictObject({
-    action: z.literal("answer"),
-    ...standing,
-    pass: voicePassSchema,
     /**
-     * How many of their answers in this session were written down already:
-     * 0 for each session opened, a resume's too, whatever came before.
+     * Without sound: they type. Held over a WebSocket, which ElevenLabs's
+     * text-only conversations need, so core answers a signed address to
+     * join it with (`signedUrl`), not a token.
      */
-    noted: z.int().min(0).max(interviewLimits.lines),
+    textOnly: z.boolean().default(false),
   }),
   /**
-   * Close the session at Mistral: the page left it, the interview is at the
-   * read-back, or they withdrew. Taken on the pass alone, whatever the
-   * link's state.
+   * The page left the conversation, which it ended at ElevenLabs itself:
+   * it is over, paused, or they withdrew. Taken on the pass alone,
+   * whatever the link's state. Core asks ElevenLabs how long it ran; the
+   * close itself says nothing of that.
    */
   z.strictObject({
     action: z.literal("close"),
@@ -103,41 +92,47 @@ export type InterviewVoiceRequest = z.output<
   typeof interviewVoiceRequestSchema
 >;
 
-/** A session as the page joins it: never Grasp's key. */
-export interface VoiceSessionJoin {
-  id: string;
-  participantToken: string;
-  /** The room's address, a `wss:` URL. */
-  serverUrl: string;
-  /** When the page must have joined by, as Mistral says it: an ISO 8601 time. */
-  expiresAt: string;
-  /** What the page sends back with each answer and the close. */
+/**
+ * A conversation with Grasp's ElevenLabs agent as the page starts it,
+ * through ElevenLabs's own client SDK: a token core asked for with
+ * Grasp's key, never the key, and who it talks with.
+ */
+export type VoiceSessionJoin = VoiceJoining &
+  (
+    | {
+        /** What the page starts a spoken conversation with, over WebRTC: it holds a few minutes. */
+        conversationToken: string;
+      }
+    | {
+        /** What the page starts a typed one with (`textOnly`), over a WebSocket: it holds a few minutes. */
+        signedUrl: string;
+      }
+  );
+
+/** What every conversation is joined with, spoken or typed. */
+export interface VoiceJoining {
+  /**
+   * Where ElevenLabs holds the conversation, as its SDK names it: where
+   * core asked the token, which is joined only there. Its EU data
+   * residency on every deployment but a staging one set up for testing.
+   */
+  location: "eu-residency" | "us";
+  /**
+   * What is known of who the agent talks with, the language they chose,
+   * what was written down so far and, on a resume, what was said before:
+   * told to it as context as the conversation begins, never as an
+   * instruction. Its prompt is its own; its first line is the page's one
+   * dynamic variable, `{{opening}}`, in its first message only.
+   */
+  context: string;
+  /** What the page sends back with the close. */
   pass: string;
 }
 
-/** A line of the session as Mistral wrote it down: theirs as heard, his as it was played. */
+/** A line of the conversation: theirs as heard or as typed, his as it was played. */
 export interface VoiceLine {
   from: "person" | "stephen";
   text: string;
-}
-
-/** What core answers after an answer. */
-export interface VoiceAnswered {
-  /** How many of their answers are written down now; the same as sent when Mistral had no new one yet. */
-  noted: number;
-  /**
-   * The conversation of this session, as Mistral wrote it down, its last
-   * `interviewLimits.lines`: on a resume the page sends back the last that
-   * many of everything before (`before`).
-   */
-  lines: VoiceLine[];
-  /**
-   * What was written down from it, checked against what was said; null when
-   * nothing new was said. Its facts have no ID yet: the page gives each one
-   * as it keeps them, as it does a turn's. A request sent again with the
-   * same `noted` writes the same facts again: the page sends each once.
-   */
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase"> | null;
-  /** What Stephen is told from now on: the page hands it the session (`session.update`). */
-  instructions: string;
+  /** They typed it. */
+  typed?: true;
 }

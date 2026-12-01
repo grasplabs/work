@@ -2,6 +2,8 @@
 // here so the frontend's dev server sends the frontend's too
 // (apps/web/vite.config.ts), and a fault it refuses shows in development.
 
+import { interviewPagePath } from "./interview-links.ts";
+
 /** A policy of `directives`, each a name and its sources. */
 export const policy = (directives: Record<string, string>): string =>
   Object.entries(directives)
@@ -75,3 +77,45 @@ export const frontendDirectives = (origin: string): Record<string, string> => ({
   "frame-src": "'self'",
   "frame-ancestors": "'none'",
 });
+
+/**
+ * Where the interview page (`interviewPagePath`)
+ * holds someone's live conversation with Grasp's ElevenLabs agent, and
+ * nothing else of ElevenLabs's: core hands the page a token for the agent
+ * (onboarding/voice.ts), at its EU residency host on every deployment but
+ * a staging one set to its usual host for testing (`PLATFORM_AI_USUAL_HOSTS`),
+ * so both are named. Spoken, the SDK (@elevenlabs/client) joins
+ * ElevenLabs's LiveKit room over its socket, with LiveKit's check on the
+ * same host when it can't join; typed, it opens the signed socket core
+ * was handed, on the API host. Sound itself goes over WebRTC, which this
+ * policy doesn't govern.
+ */
+export const interviewVoiceSources = [
+  "wss://livekit.rtc.eu.residency.elevenlabs.io",
+  "https://livekit.rtc.eu.residency.elevenlabs.io",
+  "wss://api.eu.residency.elevenlabs.io",
+  "wss://livekit.rtc.elevenlabs.io",
+  "https://livekit.rtc.elevenlabs.io",
+  "wss://api.elevenlabs.io",
+].join(" ");
+
+/**
+ * The interview page's directives: the frontend's, and its voice
+ * conversation's hosts (`interviewVoiceSources`). Only that page connects
+ * to them; it loads its own route tree from its address alone (the web's
+ * boot-path.ts), so no other page of the app becomes it without loading
+ * again under this policy.
+ */
+export const interviewDirectives = (
+  origin: string
+): Record<string, string> => ({
+  ...frontendDirectives(origin),
+  "connect-src": `'self' ${interviewVoiceSources}`,
+});
+
+/**
+ * Whether `pathname` is the interview page's, as the web's boot-path.ts
+ * reads it: whatever its case, with or without a trailing slash.
+ */
+export const isInterviewPagePath = (pathname: string): boolean =>
+  pathname.toLowerCase().replace(/\/+$/u, "") === interviewPagePath;

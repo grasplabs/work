@@ -723,7 +723,7 @@ describe(
       expect(read).toStrictEqual([each, each, each]);
     });
 
-    it("gives its numbers as medians of whoever gave one, a count of the whole team's only: never one someone gave of their own work", async () => {
+    it("gives its numbers as medians of whoever gave one, a count of the whole team's first, else the middle of those people gave of their own work, as their own", async () => {
       const numbersOf = async (ids: Ids) => {
         const { drawings } = await workOnPage(ids);
         const [drawing] = drawings;
@@ -741,7 +741,9 @@ describe(
         reply: (ids) => ticketsBy([ids.max, ids.mia], { of: "team" }),
       });
       await givenToBrain(teams.team);
-      // Of two, the lower of the middle two: Max's.
+      // Of two, the lower of the middle two: Max's. Without a count of the
+      // whole team's, the drawing holds the middle of their own counts as
+      // such (`of: "me"`), which sizes the work (brain-intake.ts `volumesOf`).
       const numbers = {
         takes: {
           unit: "minutes",
@@ -756,7 +758,12 @@ describe(
         own: ownNumbers,
         team: await numbersOf(teams),
       }).toStrictEqual({
-        own: { volumes: [], ...numbers },
+        own: {
+          volumes: [
+            { of: "me", per: "week", low: 30, high: 50, basis: "estimated" },
+          ],
+          ...numbers,
+        },
         team: {
           volumes: [
             { of: "team", per: "week", low: 30, high: 50, basis: "estimated" },

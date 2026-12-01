@@ -395,7 +395,7 @@ describe("an organization's onboarding in the admin", () => {
         "Talking now",
         "Ann Bos",
         "Away",
-        "Fewer than 5: the company never sees this team’s numbers apart.",
+        "By name, for Grasp only.",
         "Its lead names the team’s work in their interview",
         `href="${base}/interviews"`,
       ].map((text) => sales.html.includes(text)),

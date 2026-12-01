@@ -468,8 +468,8 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       own: "A sheet of open tickets.",
       open: [],
       counted: false,
-      // Each gave their own count, never shown.
-      volumes: [],
+      // Each gave their own count: only their middle stands, never one person's.
+      volumes: [["me", 32, 52]],
       takes: [3, 45],
       wrong: 2,
     });
@@ -567,7 +567,7 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
         "Send the answer.",
       ],
       minutes: [6, null, null],
-      volumes: [],
+      volumes: [["me", 32, 52]],
       takes: [3, 45],
       wrong: 2,
     });

@@ -3,7 +3,7 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 
 // What Stephen says in a chat app, written once for every platform: his
 // lines in each language Grasp speaks, as plain records like the
-// interviewer's (src/onboarding/interviewer-text.ts), not Lingui, which is
+// onboarding's mails (src/onboarding/mail-text.ts), not Lingui, which is
 // the web's. Each line is a whole sentence or more in every language, with
 // the same form of address the interviews use (@grasp-os/shared/interviewers/stephen): "je" in Dutch,
 // "Sie" in German, "vous" in French, "tú" in Spanish. A line may leave room

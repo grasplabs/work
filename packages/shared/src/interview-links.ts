@@ -46,8 +46,8 @@ export const interviewPhases = [
 ] as const;
 
 /**
- * Which order the read-back's parts are read in (interview-story.ts
- * `readBackGroups`), as a number that goes up whenever that order changes.
+ * Which order the read-back's parts are read in, as a number that goes up
+ * whenever that order changes.
  * A place in the read-back (`confirmed`) is a page's number, and means
  * another page under another order: one kept under another number is not
  * trusted, and the read-back starts over (core's `#forSpeaker`). Agreeing
@@ -309,10 +309,20 @@ export const nextFactId = (facts: readonly InterviewFact[]): string => {
 export const isErased = (fact: InterviewFact): boolean =>
   fact.out === true && fact.text === "";
 
+/** How long what they write with their rating may be, in characters. */
+export const interviewFeedbackLimit = 2000;
+
 /**
  * Where someone's interview is, as their page keeps it and sends it to be
  * kept. Checked item by item: a save with anything else in it, or more of
  * it than an interview holds, is refused whole.
+ *
+ * Exactly the shape the release before kept, which reads it as strictly:
+ * a key added here makes every interview this release keeps unreadable to
+ * that release after a rollback, and its next save replaces the row. A new
+ * key is read first, in a release of its own, and written one release
+ * later. What they write with their rating is not in it: it is kept beside
+ * it (the `feedback` request).
  */
 export const interviewProgressSchema = z.strictObject({
   person: z.enum(personStates),
@@ -460,6 +470,26 @@ export const interviewRequestSchema = z.discriminatedUnion("action", [
     action: z.literal("withdraw"),
     secret: interviewSecretSchema,
   }),
+  /**
+   * Not now: they ask for a reminder at `at`, a moment the page picked on
+   * their own clock (a morning is theirs, not core's).
+   */
+  z.strictObject({
+    action: z.literal("later"),
+    secret: interviewSecretSchema,
+    at: z.iso.datetime(),
+  }),
+  /**
+   * What they write with their rating, once they finished: kept beside
+   * their interview, never in it (`interviewProgressSchema`), so a release
+   * that doesn't know it reads the interview as it did. Empty takes it
+   * away.
+   */
+  z.strictObject({
+    action: z.literal("feedback"),
+    secret: interviewSecretSchema,
+    feedback: z.string().max(interviewFeedbackLimit),
+  }),
 ]);
 export type InterviewRequest = z.input<typeof interviewRequestSchema>;
 
@@ -471,16 +501,25 @@ export interface InterviewSession {
   team: string;
   lead: string | null;
   kind: InterviewKind;
+  /** The company's name, as its Grasp has it; missing or empty when it has none yet. */
+  company?: string;
   /** The last day the link takes anything, as an ISO day. */
   closes: string;
   /** The interviews are over: what was said can be read and deleted, no more. */
   closed: boolean;
+  /**
+   * The 7 days (DELETE_DAYS) after they first approved what was read back
+   * are over: the link only reads, and nothing is added or deleted through it.
+   */
+  readOnly: boolean;
   /**
    * What was said, none before anything was saved. Whether they read what
    * this is (`told`) and which facts they agreed to (`agreed`) are core's,
    * from what they agreed to there, never what the page last said.
    */
   progress: InterviewProgress | null;
+  /** What they wrote with their rating (the `feedback` request); null when nothing. */
+  feedback: string | null;
   version: number;
   /** They withdrew: what they said is theirs to read and delete, and nothing more is taken. */
   withdrawn: boolean;
@@ -523,6 +562,19 @@ export interface InterviewWithdrawal {
   removing?: true;
 }
 
+/**
+ * What asking for a reminder answers: when it goes, as core keeps it. The
+ * one asked for before, while that hasn't gone yet.
+ */
+export interface InterviewLater {
+  at: string;
+}
+
+/** What giving feedback answers: what is kept now, null when nothing. */
+export interface InterviewFeedback {
+  feedback: string | null;
+}
+
 /** Why an interview link refused something. */
 export const interviewErrors = defineErrorFamily({
   "interview.link_invalid":
@@ -543,4 +595,8 @@ export const interviewErrors = defineErrorFamily({
     "What this interview is for has changed. Read it again before you go on.",
   "interview.withdrawn":
     "You withdrew from this interview. Nothing more is taken from it.",
+  "interview.finished":
+    "You talked with Stephen already. There is nothing to remind you of.",
+  "interview.no_address":
+    "We have no email address to remind you at. This link stays open: come back when it suits you.",
 });

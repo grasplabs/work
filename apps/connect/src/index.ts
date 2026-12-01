@@ -43,6 +43,7 @@ import type {
   RevocationsByHand,
   ErasePersonal,
   FinishConnection,
+  FlowReturn,
   HeldCall,
   HeldIn,
   HeldOutcome,
@@ -170,6 +171,7 @@ import {
 } from "./npm.ts";
 import {
   abandonFlow,
+  flowReturn,
   connectWithKey,
   disconnect,
   disconnectPersonal,
@@ -214,6 +216,7 @@ import {
   readSyncPage,
   syncPlaceChoices,
 } from "./sync.ts";
+import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
 import { webhookPost } from "./webhooks.ts";
 
@@ -514,6 +517,10 @@ export default class Connect
     await abandonFlow(this.env, state);
   }
 
+  async flowReturn(request: FlowReturn): Promise<string | undefined> {
+    return await flowReturn(this.env, request);
+  }
+
   // Connecting a Composio toolkit (src/composio-connections.ts), for an
   // admin who consented; `finishConnection` finishes it.
 
@@ -684,6 +691,14 @@ export default class Connect
 
   async lookUpInDirectory(request: unknown): Promise<DirectoryLookup> {
     return await lookUpInDirectory(this.env, request);
+  }
+
+  // The Entra tenant a domain belongs to (src/tenant-discovery.ts), for the
+  // onboarding to connect another Microsoft account, in core, only. RPC
+  // exposes prototype methods only, so this can't be static.
+  // oxlint-disable-next-line class-methods-use-this
+  async microsoftTenant(domain: unknown): Promise<string> {
+    return await microsoftTenantOf(domain);
   }
 
   // The directory's groups (src/directory-groups.ts): for an admin to map

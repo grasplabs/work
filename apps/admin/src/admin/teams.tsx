@@ -20,7 +20,6 @@ import type {
   Organization,
   TeamFlag,
 } from "@grasp-os/shared/admin/admin-organization";
-import { MIN_GROUP } from "@grasp-os/shared/admin/interviews";
 import { dateOn } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -681,11 +680,7 @@ const TeamPeople = ({
   return (
     <Part aria-labelledby="team-people">
       <SectionHeader
-        description={
-          team.small
-            ? `Fewer than ${MIN_GROUP}: the company never sees this team’s numbers apart.`
-            : "By name, for Grasp only."
-        }
+        description="By name, for Grasp only."
         id="team-people"
         title="People"
         variant="group"

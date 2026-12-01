@@ -3,11 +3,7 @@ import {
   addWorkingDays,
   dayOf,
 } from "@grasp-os/shared/admin/org-record";
-import {
-  leadWaitWorkingDays,
-  minTalkedShown,
-  minTeamShown,
-} from "@grasp-os/shared/onboarding";
+import { leadsOfTeam, leadWaitWorkingDays } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
   OnboardingProgress,
@@ -67,9 +63,9 @@ export const takingPart = (roster: Roster, person: RosterPerson): boolean => {
   return team !== undefined && !team.off && !person.away;
 };
 
-/** Whether someone leads a team. */
+/** Whether someone leads a team: as its lead, or as one of its other leads. */
 export const leads = (roster: Roster, person: string): boolean =>
-  roster.teams.some((team) => team.lead === person);
+  roster.teams.some((team) => leadsOfTeam(team).includes(person));
 
 /**
  * Whether interviews may happen: of the agreements `asked` of this
@@ -97,6 +93,8 @@ export interface LinkFacts {
   interviews: ReadonlyMap<string, InterviewState>;
   /** Teams whose lead's map of the work is drawn. */
   mapped: ReadonlySet<string>;
+  /** Teams whose links the admin sent without waiting for their lead (`openTeamLinks`). */
+  opened?: ReadonlySet<string>;
   /**
    * The teams and people new on a list the admin saved while the plan was
    * set, until they confirm the organization again: no link of theirs goes
@@ -112,8 +110,8 @@ const leadOf = (roster: Roster, team: string): RosterPerson | undefined => {
 };
 
 /**
- * Whether one person's link is due by `now`. A lead's at their team's
- * moment, and so is everyone's in a team without a lead. Everyone else's
+ * Whether one person's link is due by `now`. A lead's (each of them) at
+ * their team's moment, and so is everyone's in a team without a lead. Everyone else's
  * once their lead has agreed to their interview and the team's work is
  * mapped; or, when the lead hasn't, `leadWaitWorkingDays` after the team's
  * moment, and Stephen asks them what work they do.
@@ -138,11 +136,19 @@ const isDue = (
     return false;
   }
   const lead = leadOf(roster, person.team);
-  if (lead === undefined || lead.id === person.id) {
+  // Every lead of the team talks at its moment: the others wait for the first alone.
+  const team = roster.teams.find(({ id }) => id === person.team);
+  if (
+    lead === undefined ||
+    (team !== undefined && leadsOfTeam(team).includes(person.id))
+  ) {
     return true;
   }
   const leadDone = facts.interviews.get(lead.id)?.completedAt ?? null;
-  if (leadDone !== null && facts.mapped.has(person.team)) {
+  if (
+    (leadDone !== null && facts.mapped.has(person.team)) ||
+    facts.opened?.has(person.team) === true
+  ) {
     return true;
   }
   const first = dayOf(from) > plan.start ? dayOf(from) : plan.start;
@@ -211,14 +217,11 @@ export const leadsTalked = (
 
 /**
  * Where the interviews stand, as the company's admin may see it: how many
- * were asked and how many talked, never who. The counts are tallies that
- * only grow, kept by the team someone was in when their link went out, so
- * editing the roster afterwards (someone marked away, moved, removed)
- * moves no number. They count only what happened before today, so they
- * move once a day and two looks can't tell who just talked. A team shows
- * its numbers only once `minTeamShown` people in it were asked, and how
- * many talked only once `minTalkedShown` did: the admin controls the list,
- * so made-up people could fill a team up to five asked.
+ * were asked and how many talked, per team that takes part. The counts are
+ * tallies that only grow, kept by the team someone was in when their link
+ * went out, so editing the roster afterwards (someone marked away, moved,
+ * removed) moves no number. They count only what happened before today,
+ * so they move once a day.
  */
 export const progressOf = (
   roster: Roster,
@@ -241,15 +244,14 @@ export const progressOf = (
   const leadDone = leadsTalked(roster, interviews, now);
   const teams = roster.teams.map((team): TeamProgress => {
     const { asked, talked } = tally(team.id);
-    const shown = !team.off && asked >= minTeamShown;
     return {
       id: team.id,
       name: team.name,
       people: roster.people.filter((person) => person.team === team.id).length,
       off: team.off,
       leadTalked: leadDone.has(team.id),
-      talked: shown && talked >= minTalkedShown ? talked : null,
-      asked: shown ? asked : null,
+      talked: team.off ? null : talked,
+      asked: team.off ? null : asked,
     };
   });
   const taking = roster.teams.filter((team) => !team.off && team.lead !== null);

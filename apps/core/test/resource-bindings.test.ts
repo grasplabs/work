@@ -77,7 +77,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const [sent] = provider.requests;
     // The declared token bound, the instructions as the system prompt.
     expect(sent?.body).toMatchObject({
-      max_completion_tokens: 300,
+      max_tokens: 300,
       messages: [
         { role: "system", content: "Be brief." },
         { role: "user", content: "Hi" },
@@ -119,7 +119,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       refused: "permission.model_too_small",
       bound: 0,
       tagged: { tags: ["launch"] },
-      sent: [expect.objectContaining({ max_completion_tokens: 32_768 })],
+      sent: [expect.objectContaining({ max_tokens: 32_768 })],
     });
   });
 
@@ -137,7 +137,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sent: provider.requests.map(({ body }) => body),
     }).toStrictEqual({
       drafted: "A long draft.",
-      sent: [expect.objectContaining({ max_completion_tokens: 65_536 })],
+      sent: [expect.objectContaining({ max_tokens: 65_536 })],
     });
   });
 
@@ -170,8 +170,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       .slice(0, 2)
       .map(
         ({ body }) =>
-          z.object({ max_completion_tokens: z.number() }).parse(body)
-            .max_completion_tokens
+          z.object({ max_tokens: z.number() }).parse(body).max_tokens
       );
     expect(ceilings).toStrictEqual([150, 150]);
     // The model was told the descriptor's JSON Schema, and why its first

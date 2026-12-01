@@ -221,6 +221,16 @@ describe("model gateway", { timeout: 30_000 }, () => {
     });
   });
 
+  it("sends Mistral only the fields its chat completions take, or it refuses the request", async () => {
+    // A model with a maximum of its own, so the request carries a cap.
+    const body = await sentAt(mistralLarge, "high");
+    expect(body).toHaveProperty("max_tokens");
+    expect(body).not.toHaveProperty("store");
+    expect(body).not.toHaveProperty("max_completion_tokens");
+    expect(body).not.toHaveProperty("stream_options");
+    expect(JSON.stringify(body)).not.toContain('"developer"');
+  });
+
   it("asks a model that lacks the effort asked for the next one up it takes, or its highest", async () => {
     // The next level up it has, or its highest when it has none above.
     expect({
@@ -797,13 +807,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
   };
 
   // Each API names the cap its own way: Anthropic's messages `max_tokens`,
-  // OpenAI's responses `max_output_tokens`, chat completions
-  // `max_completion_tokens`. Claude Opus 4.8 and GPT-5.4 may write
+  // OpenAI's responses `max_output_tokens`, and Mistral's chat completions
+  // `max_tokens` (it refuses OpenAI's `max_completion_tokens`). Claude Opus 4.8 and GPT-5.4 may write
   // 128,000 tokens, Mistral Large 262,144 of its 1,048,576.
   it.each([
     [opus, "max_tokens", 128_000],
     [openai, "max_output_tokens", 128_000],
-    [mistralLarge, "max_completion_tokens", 262_144],
+    [mistralLarge, "max_tokens", 262_144],
   ])(
     "caps %s's answer at the call's limit or an App's bound, never above the model's maximum, and at that maximum when the call names none",
     async (model, field, maximum) => {
@@ -825,10 +835,15 @@ describe("model gateway", { timeout: 30_000 }, () => {
   // pi's catalog gives Mistral's Magistral Medium its whole window as its
   // maximum, and an OpenRouter model whose limit OpenRouter doesn't report
   // 90% of its window. Sent, the window would bound it by pi's estimate of
-  // the input, which the provider counts its own way.
-  it.each([wholeWindow, unreportedMaximum])(
+  // the input, which the provider counts its own way. Each by its own
+  // API's name for the cap: Mistral's `max_tokens`, OpenRouter's
+  // `max_completion_tokens`.
+  it.each([
+    [wholeWindow, "max_tokens", "max_completion_tokens"],
+    [unreportedMaximum, "max_completion_tokens", "max_tokens"],
+  ])(
     "sends %s no cap of its own, only a cap the call names",
-    async (model) => {
+    async (model, field, other) => {
       const { provider, providerEnv } = await withProvider(
         [answer("One"), answer("Two"), answer("Three"), answer("Four")],
         { models: [model] }
@@ -838,9 +853,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
 
       expect(
         provider.requests.map(({ body }) =>
-          isRecord(body)
-            ? [body.max_completion_tokens, body.max_tokens]
-            : undefined
+          isRecord(body) ? [body[field], body[other]] : undefined
         )
       ).toStrictEqual([
         [500, undefined],

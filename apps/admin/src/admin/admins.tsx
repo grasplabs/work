@@ -1,6 +1,6 @@
 /**
  * Every organization as its core answered, for a page that shows them
- * all (the overview, Stephen Lab, Ask Grasp, Apps asked for): its loader
+ * all (the overview, Ask Grasp, Apps asked for): its loader
  * reads them without waiting (`loadEveryAdmin`, src/admin/org-loads.ts),
  * so the page shows at once and this part of it once they are in, a
  * skeleton until then. When they couldn't be read at all, it says so,

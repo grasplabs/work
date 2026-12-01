@@ -29,7 +29,10 @@ import { jsonOf } from "../request-body.ts";
 import { isOwnOrigin } from "../rpc.ts";
 import { reachesWorkspace, sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
-import { platformTranscription, transcriptionModel } from "../transcription.ts";
+import {
+  liveTranscriptionModel,
+  platformTranscription,
+} from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
@@ -99,7 +102,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   the rules as any model call; once it closed, it is charged the
 //   seconds it heard, and audited as a model call, never with anything
 //   heard.
-// - Tell the company who talked, and when: a session on a link is noted
+// - Name someone in the company's records: a session on a link is noted
 //   in the onboarding's own log, which only staff read; one of Grasp's
 //   staff is in the audit log, opened and closed, with its ID and
 //   seconds. The gateway's `model.call` for a session on a link is the
@@ -597,7 +600,7 @@ class Relay {
     let listening: Listening;
     try {
       listening = await models(this.#env).listen({
-        model: transcriptionModel,
+        model: liveTranscriptionModel,
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.
         openMs: maxOpenMs + sessionRecheckMs,

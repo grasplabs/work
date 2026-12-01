@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { parseJsonc } from "../scripts/jsonc.ts";
-import { connectConfig, modelFakeOrigin } from "./stack.ts";
+import { connectConfig, e2eModelKey, modelFakeOrigin } from "./stack.ts";
 
 const connectDir = path.join(import.meta.dirname, "../apps/connect");
 
@@ -46,6 +46,11 @@ if (import.meta.main) {
       RUNTIME_PROFILE: "workerd",
       AI_PRIVATE_HOSTS: new URL(modelFakeOrigin).hostname,
       AI_PROVIDER_ORIGIN: modelFakeOrigin,
+      // Grasp's ElevenLabs key, so core opens and settles an interview's
+      // conversation with Grasp's agent as it does on a deployment: the
+      // fake stands in for ElevenLabs there (e2e/model-fake.ts), and a
+      // journey for the agent in the browser (e2e/interview-agent.ts).
+      ELEVENLABS_API_KEY: e2eModelKey,
     },
   };
   mkdirSync(path.dirname(connectConfig), { recursive: true });

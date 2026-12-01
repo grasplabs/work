@@ -94,6 +94,38 @@ describe("security headers on the frontend", () => {
     }
   });
 
+  it("lets the interview page alone reach its voice conversation, at ElevenLabs's exact hosts", async () => {
+    const interview = await Promise.all(
+      ["/interview", "/Interview/", "/interview?lang=nl"].map(
+        async (path) => await routed(path)
+      )
+    );
+    const elsewhere = await Promise.all(
+      ["/interviews", "/interview/other", "/apps/interview"].map(
+        async (path) => await routed(path)
+      )
+    );
+    const voice = [
+      "wss://livekit.rtc.eu.residency.elevenlabs.io",
+      "https://livekit.rtc.eu.residency.elevenlabs.io",
+      "wss://api.eu.residency.elevenlabs.io",
+      "wss://livekit.rtc.elevenlabs.io",
+      "https://livekit.rtc.elevenlabs.io",
+      "wss://api.elevenlabs.io",
+    ];
+    expect({
+      interview: interview.map((response) =>
+        policyOf(response).get("connect-src")
+      ),
+      elsewhere: elsewhere.map((response) =>
+        policyOf(response).get("connect-src")
+      ),
+    }).toStrictEqual({
+      interview: interview.map(() => ["'self'", ...voice]),
+      elsewhere: elsewhere.map(() => ["'self'"]),
+    });
+  });
+
   it("allows no plugins and no <base> that re-points relative URLs", async () => {
     for (const response of await eachPage()) {
       const policy = policyOf(response);

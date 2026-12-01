@@ -4,6 +4,7 @@ import type { OnboardingDirectoryApi } from "./directory.ts";
 import type { OnboardingPlacesApi } from "./document-places.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { OnboardingHrApi } from "./hr.ts";
+import type { Campaign, Nudged } from "./onboarding-campaign.ts";
 import type { OnboardingChoicesApi } from "./onboarding-choices.ts";
 import type { OnboardingContext } from "./onboarding-context.ts";
 import type { OnboardingDocumentsApi } from "./onboarding-documents.ts";
@@ -52,22 +53,20 @@ export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // The onboarding's store (core's onboarding/store.ts): one per deployment.
 // Its admin gives it the people and the plan, and reads back numbers per
-// team, never anyone's words and never who did or did not talk. Grasp's
-// staff pause the interviews and mark the agreements in place.
+// team, never anyone's words. Who took part may be seen (Nick, 30 Nov
+// 2026); what they said stays behind the rules below. Grasp's staff pause
+// the interviews and mark the agreements in place.
 
 /** The most people and teams one onboarding takes. */
 export const onboardingPeopleMax = 2000;
 export const onboardingTeamsMax = 120;
 
-/** Teams smaller than this show the company no numbers of their own. */
-export const minTeamShown = 5;
-
 /**
- * Fewer than this many who talked show as none known: the admin controls
- * the list, so made-up people could fill a team to five asked, and one or
- * two who talked would stand out.
+ * The fewest people anything shown of what was said stands for: an
+ * opinion, a team's claim, a week of what the Brain learned. Never a
+ * limit on seeing who took part.
  */
-export const minTalkedShown = 3;
+export const minTeamShown = 5;
 
 /**
  * A team's links go out once its lead has talked; after this many working
@@ -125,8 +124,17 @@ export const rosterTeamSchema = z.strictObject({
    */
   id: idSchema,
   name: nameSchema,
-  /** Its lead, by person: someone in the team. */
+  /**
+   * Its lead, by person: someone in the team. With several leads, the first
+   * marked: the one the team's map is drawn from and its links wait for.
+   */
   lead: idSchema.nullable(),
+  /**
+   * Who else leads it, by person: each in the team, none its `lead`, and
+   * none without a `lead`. They talk with Stephen about the whole team, as
+   * the lead does, at the team's moment, waiting for no one. Left out, none.
+   */
+  coLeads: z.array(idSchema).max(20).optional(),
   /**
    * What it does, in the admin's own words: every member reads it once the
    * admin confirms the list. Never what a lead's map says (GRA-1748).
@@ -136,6 +144,13 @@ export const rosterTeamSchema = z.strictObject({
   off: z.boolean().default(false),
 });
 export type RosterTeam = z.output<typeof rosterTeamSchema>;
+
+/** Everyone who leads `team`: its lead first, then who else leads it. */
+export const leadsOfTeam = (team: {
+  lead: string | null;
+  coLeads?: readonly string[] | undefined;
+}): string[] =>
+  team.lead === null ? [] : [team.lead, ...(team.coLeads ?? [])];
 
 /** Someone who works there. */
 export const rosterPersonSchema = z.strictObject({
@@ -204,6 +219,23 @@ export const rosterSchema = z
           message: "The lead is not in the team",
         });
       }
+      const seen = new Set<string>(team.lead === null ? [] : [team.lead]);
+      for (const [at, coLead] of (team.coLeads ?? []).entries()) {
+        if (team.lead === null || seen.has(coLead)) {
+          context.addIssue({
+            code: "custom",
+            path: ["teams", index, "coLeads", at],
+            message: "A second lead needs a first, and leads once",
+          });
+        } else if (teamOf.get(coLead) !== team.id) {
+          context.addIssue({
+            code: "custom",
+            path: ["teams", index, "coLeads", at],
+            message: "The lead is not in the team",
+          });
+        }
+        seen.add(coLead);
+      }
     }
   });
 export type Roster = z.output<typeof rosterSchema>;
@@ -253,18 +285,17 @@ export const agreementsSchema = z.strictObject({
 });
 export type Agreements = z.output<typeof agreementsSchema>;
 
-/** One team as the company's admin sees it: how many talked, never who. */
+/** One team as the company's admin sees it: how many were asked and talked. */
 export interface TeamProgress {
   id: string;
   name: string;
   people: number;
   off: boolean;
-  /** Whether the lead has talked: the company knows its own leads. */
+  /** Whether the lead has talked. */
   leadTalked: boolean;
   /**
    * How many talked, and how many were asked, as of the start of today:
-   * `null` for a team under {@link minTeamShown}, and `talked` also
-   * while under {@link minTalkedShown}.
+   * `null` for a team that doesn't take part (`off`).
    */
   talked: number | null;
   asked: number | null;
@@ -273,7 +304,7 @@ export interface TeamProgress {
 /** Where the interviews stand, as the company's admin may see it. */
 export interface OnboardingProgress {
   teams: TeamProgress[];
-  /** The teams of five or more together, and the leads apart. */
+  /** The teams that take part together, and the leads apart. */
   talked: number;
   asked: number;
   leadsTalked: number;
@@ -517,6 +548,28 @@ export interface OnboardingApi
   /** The admin took these people's links to send: they are new no more. */
   linksTaken: (people: string[]) => Promise<void>;
   /**
+   * Sends a team's links now, without waiting for its lead's interview and map (it never comes,
+   * or its map failed): how many went out.
+   */
+  openTeamLinks: (team: string) => Promise<number>;
+  /**
+   * How the interviews are going, for the page the admin watches them on:
+   * numbers per team and per day, what needs them, and how much Grasp
+   * knows against its go. Null before who works where and the plan are in.
+   */
+  campaign: () => Promise<Campaign | null>;
+  /**
+   * Sends Grasp's reminder to everyone in `team` who was asked and hasn't
+   * finished: the admin's own doing, beside the one reminder Grasp sends
+   * by itself, and at most once a day for a team.
+   */
+  nudge: (team: string) => Promise<Nudged>;
+  /**
+   * Puts `person`'s address right on the staff list, theirs alone, and
+   * sends their link mail again.
+   */
+  correctAddress: (person: string, email: string) => Promise<void>;
+  /**
    * Deletes the kickoff for good, and everything drawn from it: what the
    * admin's onboarding, Stephen and the brain knew of it. Asked again, it
    * finishes what a failed delete left.
@@ -551,6 +604,10 @@ export const onboardingErrors = defineErrorFamily({
   "onboarding.no_map":
     "The team's lead hasn't agreed to anything to draw its map from yet.",
   "onboarding.no_failed_mail": "That person has no mail that failed.",
+  "onboarding.nudged_today":
+    "That team got your reminder today already. You can remind it again tomorrow.",
+  "onboarding.nobody_to_nudge":
+    "Nobody in that team is waiting for a reminder: nobody was asked yet, or everyone has finished.",
   "onboarding.no_address":
     "That person has no email address now to send it to.",
   "onboarding.reminder_not_owed":
