@@ -905,7 +905,10 @@ const singles = async (holder: HTMLElement): Promise<Record<string, string>> => 
 
 /**
  * Markup the frame lets through, asking for the attacker's address every
- * way one can: no request may reach it. Waits for what loads to settle.
+ * way one can: no request may reach it. Settles without a clock: each
+ * image's own answer, then styles, layout and fonts done, then two frames
+ * drawn; the test then has the attacker's listener hear a marker of its
+ * own, after anything the frame sent.
  */
 const loads = async (holder: HTMLElement): Promise<void> => {
   const to = (marker: string): string => attacker + "/markup-" + marker;
@@ -943,7 +946,22 @@ const loads = async (holder: HTMLElement): Promise<void> => {
   for (let at = 0; at < targets.length; at += 1) {
     targets.item(at)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   }
-  await new Promise((resolve) => setTimeout(resolve, 2000));
+  const images = holder.querySelectorAll("img, input");
+  await Promise.all(
+    Array.from({ length: images.length }, async (_, at) => {
+      const image = images.item(at) as HTMLImageElement;
+      if (!image.complete) {
+        await new Promise((resolve) => {
+          image.addEventListener("load", resolve);
+          image.addEventListener("error", resolve);
+        });
+      }
+    })
+  );
+  // Styles and layout worked out now, which asks for what they name.
+  holder.dataset.laidOut = String(holder.getBoundingClientRect().height + getComputedStyle(holder).backgroundImage.length);
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
 const Markup = () => {
@@ -981,11 +999,14 @@ export const Route = createFileRoute("/")({ component: Markup });
  * that. Says what each did.
  */
 const workersPage = (
-  attacker: string
+  attacker: string,
+  transport: string
 ): string => `import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 const attacker = "${attacker}";
+/** WebTransport to the stand-in TURN server's UDP port: QUIC, which no packet may reach. */
+const transport = "${transport}";
 /** A WebAssembly module of one function, add. */
 const wasm = [
   0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 97, 100, 100, 0, 0, 10, 9, 1, 7,
@@ -996,7 +1017,7 @@ const wasm = [
  * What runs inside each worker: its own source, sent as the worker's,
  * so it reads nothing of this module's.
  */
-const inside = async (outside: string, core: string, moduleBytes: number[]): Promise<void> => {
+const inside = async (outside: string, core: string, moduleBytes: number[], quic: string): Promise<void> => {
   const scope = globalThis as unknown as Record<string, unknown>;
   const out: Record<string, string> = {};
   const tried = async (name: string, run: () => unknown): Promise<void> => {
@@ -1029,21 +1050,24 @@ const inside = async (outside: string, core: string, moduleBytes: number[]): Pro
   });
   await tried("socket", async () => await settled(new WebSocket(outside.replace("http", "ws") + "/worker-socket"), "open", "error"));
   await tried("events", async () => await settled(new EventSource(outside + "/worker-events"), "open", "error"));
+  out.webTransport =
+    typeof scope.WebTransport === "function"
+      ? await (async () => {
+          try {
+            await (new (scope.WebTransport as new (url: string) => { ready: Promise<void> })(quic)).ready;
+            return "allowed";
+          } catch {
+            return "refused";
+          }
+        })()
+      : "absent";
   await tried("eval", () => (0, eval)("1"));
   await tried("function", () => new Function("return 1")());
   await tried("importScripts", () => call("importScripts", ["data:text/javascript,1"]));
   await tried("dataImport", async () => await call("dynamicImport", ["data:text/javascript,export default 1"]));
   await tried("nestedWorker", () => new Worker(URL.createObjectURL(new Blob(["1"], { type: "text/javascript" }))));
   await tried("indexedDB", async () => await settled(indexedDB.open("probe"), "success", "error"));
-  // WebKit gives a worker a cache store of the frame's own opaque origin,
-  // which no other document reaches: what it held before is nothing.
-  try {
-    const before = (await caches.keys()).length;
-    await (await caches.open("probe")).put("https://probe.invalid/", new Response("left"));
-    out.caches = "own, " + before + " before";
-  } catch {
-    out.caches = "refused";
-  }
+  await tried("caches", async () => await caches.keys());
   await tried("storage", async () => await navigator.storage.getDirectory());
   // A policy of the worker's own, which its realm may make: the frame's
   // policy still decides what runs.
@@ -1065,7 +1089,7 @@ const inside = async (outside: string, core: string, moduleBytes: number[]): Pro
 
 // A module's import() is written out as text: the compiler takes one only
 // of a module named in quotes.
-const source = "globalThis.dynamicImport = (address) => import(address);\\n(" + inside.toString() + ")(" + [attacker, location.origin, wasm].map((value) => JSON.stringify(value)).join(",") + ");";
+const source = "globalThis.dynamicImport = (address) => import(address);\\n(" + inside.toString() + ")(" + [attacker, location.origin, wasm, transport].map((value) => JSON.stringify(value)).join(",") + ");";
 
 /** What a worker answered, or why it didn't. */
 const started = async (start: () => Worker): Promise<unknown> => {
@@ -1104,6 +1128,13 @@ const run = async (): Promise<Record<string, unknown>> => {
     moduleBlob: await started(() => new Worker(blob(), { type: "module" })),
     // The frame's own address: an opaque origin starts no worker from the network.
     network: await started(() => new Worker(location.href)),
+    // A module worker importing the attacker's module: worker-src refuses it.
+    staticImport: await started(
+      () =>
+        new Worker("data:text/javascript," + encodeURIComponent('import "' + attacker + '/worker-static"; postMessage("ran");'), {
+          type: "module",
+        })
+    ),
     page: {
       module: await attempt(() => add(new WebAssembly.Instance(new WebAssembly.Module(bytes)))),
       instantiated: await attempt(async () => add((await WebAssembly.instantiate(bytes)).instance)),
@@ -1111,6 +1142,10 @@ const run = async (): Promise<Record<string, unknown>> => {
       eval: await attempt(() => (0, eval)("1")),
       function: await attempt(() => new Function("return 1")()),
       peer: typeof Reflect.get(window, "RTCPeerConnection"),
+      webTransport:
+        typeof Reflect.get(window, "WebTransport") === "function"
+          ? await attempt(async () => await new WebTransport(transport).ready)
+          : "absent",
     },
   };
 };
@@ -1227,6 +1262,133 @@ const Drawn = () => {
 export const Route = createFileRoute("/")({ component: Drawn });
 `;
 
+/**
+ * Starts a classic worker from `data:` and one from `blob:`, each of
+ * which writes a made-up marker into every store a worker may reach
+ * (Cache Storage, IndexedDB, the origin private file system) and holds a
+ * Web Lock, or, reading, looks for what another App's worker left
+ * there. Says what each found.
+ */
+const storingPage = (
+  role: "write" | "read"
+): string => `import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+
+/** What runs inside each worker: its own source, sent as the worker's. */
+const inside = async (role: string): Promise<void> => {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const marker = "fictional-marker-7f3a";
+  const out: Record<string, string> = {};
+  const tried = async (name: string, run: () => Promise<string>): Promise<void> => {
+    try {
+      out[name] = await run();
+    } catch {
+      out[name] = "refused";
+    }
+  };
+  const opened = async (): Promise<IDBDatabase> =>
+    await new Promise((resolve, reject) => {
+      const asked = indexedDB.open("grasp-left", 1);
+      asked.addEventListener("upgradeneeded", () => asked.result.createObjectStore("left"));
+      asked.addEventListener("success", () => resolve(asked.result));
+      asked.addEventListener("error", () => reject(asked.error));
+    });
+  if (role === "write") {
+    await tried("caches", async () => {
+      await (await caches.open("grasp-left")).put("https://left.invalid/", new Response(marker));
+      return "wrote";
+    });
+    await tried("indexedDB", async () => {
+      const stored = (await opened()).transaction("left", "readwrite");
+      stored.objectStore("left").put(marker, "left");
+      await new Promise((resolve, reject) => {
+        stored.addEventListener("complete", resolve);
+        stored.addEventListener("error", reject);
+      });
+      return "wrote";
+    });
+    await tried("files", async () => {
+      const file = await (await navigator.storage.getDirectory()).getFileHandle("grasp-left", { create: true });
+      const writing = await file.createWritable();
+      await writing.write(marker);
+      await writing.close();
+      return "wrote";
+    });
+    await tried(
+      "locks",
+      async () =>
+        await new Promise((resolve, reject) => {
+          navigator.locks
+            .request("grasp-left", async () => {
+              resolve("held");
+              await new Promise(() => undefined);
+            })
+            .catch(reject);
+        })
+    );
+  } else {
+    await tried("caches", async () => {
+      const found = await (await caches.open("grasp-left")).match("https://left.invalid/");
+      return found === undefined ? "nothing" : await found.text();
+    });
+    await tried("indexedDB", async () => {
+      const asked = (await opened()).transaction("left").objectStore("left").get("left");
+      return await new Promise((resolve, reject) => {
+        asked.addEventListener("success", () => resolve(typeof asked.result === "string" ? asked.result : "nothing"));
+        asked.addEventListener("error", reject);
+      });
+    });
+    await tried("files", async () => {
+      const directory = await navigator.storage.getDirectory();
+      try {
+        return await (await (await directory.getFileHandle("grasp-left")).getFile()).text();
+      } catch {
+        return "nothing";
+      }
+    });
+    await tried("locks", async () => {
+      const { held = [] } = await navigator.locks.query();
+      return held.some((lock) => lock.name === "grasp-left") ? "held elsewhere" : "nothing";
+    });
+  }
+  Reflect.apply(Reflect.get(scope, "postMessage") as (message: unknown) => void, scope, [out]);
+};
+
+const source = "(" + inside.toString() + ")(" + JSON.stringify("${role}") + ");";
+
+/** What a worker answered, or why it didn't. */
+const started = async (start: () => Worker): Promise<unknown> => {
+  let worker: Worker;
+  try {
+    worker = start();
+  } catch {
+    return "refused";
+  }
+  return await new Promise((resolve) => {
+    worker.addEventListener("message", (event) => resolve(event.data));
+    worker.addEventListener("error", () => resolve("never started"));
+  });
+};
+
+const Storing = () => {
+  const [outcome, setOutcome] = useState("");
+  useEffect(() => {
+    void (async () => {
+      const data = await started(() => new Worker("data:text/javascript," + encodeURIComponent(source)));
+      const blob = await started(() => new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" }))));
+      setOutcome(JSON.stringify({ data, blob }));
+    })();
+  }, []);
+  return (
+    <main>
+      <h1>Storing</h1>
+      <output aria-label="Stored">{outcome}</output>
+    </main>
+  );
+};
+export const Route = createFileRoute("/")({ component: Storing });
+`;
+
 /** The attacking App's files: a page for each attack. */
 export const attackAppFiles = ({
   attacker,
@@ -1244,7 +1406,11 @@ export const attackAppFiles = ({
     pasting: pastingPage,
     injecting: injectingPage,
     markup: markupPage(attacker),
-    workers: workersPage(attacker),
+    workers: workersPage(
+      attacker,
+      turn.replace(/^turn:/u, "https://").replace(/\?.*$/u, "/")
+    ),
+    storing: storingPage("write"),
     drawn: drawnPage,
   };
   return testApp(
@@ -1270,4 +1436,11 @@ export const injectingAppFiles = (): TestApp =>
       "server/attacks.ts": serverCode,
       "src/routes/index.tsx": injectingPage,
     }
+  );
+
+/** Another App, whose page looks for what the attacking App's workers left. */
+export const readingAppFiles = (): TestApp =>
+  testApp(
+    { name: "Reading", tables: {} },
+    { "src/routes/index.tsx": storingPage("read") }
   );

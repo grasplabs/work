@@ -67,13 +67,14 @@ import { pageFramePolicy } from "./security-headers.ts";
 //
 // Two things run code put together as the page runs, beside it, for the
 // packages that need them (security-headers.ts): a worker started from a
-// `blob:` or `data:` address, and WebAssembly. So a change to the App's
-// server can change what those run, not only the data the page shows,
-// and the build's hash no longer pins every line that runs: what it
-// costs is that audit property, not the boundary. Neither reaches the
-// frame's realm, where its locks live, nor further than the page can
-// (security-headers.ts says why), and App code nobody reviewed could
-// already interpret anything it was sent.
+// `blob:` or `data:` address (where the browser gives a worker no shared
+// storage, below), and WebAssembly. So a change to the App's server can
+// change what those run, not only the data the page shows: the build's
+// hash doesn't pin the code they run. What it costs is that audit
+// property, not the boundary. Neither reaches the frame's realm, where
+// its locks live, nor further than the page can (security-headers.ts
+// says why), and App code nobody reviewed could already interpret
+// anything it was sent.
 //
 // A source ending in `/` matches every path under it (CSP3), so the
 // policy stays a few sources, a few hundred bytes, however many modules
@@ -1483,13 +1484,26 @@ export const pageModuleResponse = async (
 //   is refused as well; charts, styles and SVG name none.
 // - Script addresses pass only from `blob:` and `data:`: what a worker
 //   starts from, as an opaque origin starts one from no other address.
-//   For a script element, `script-src` refuses both still. It makes no
-//   script from a string, so `eval`, `new Function` and a timer's string
-//   are refused by Trusted Types as well as by `script-src`. A worker
-//   has no such policy, as it has none of this script: there the frame's
-//   policy alone decides, which refuses every string to a sink until the
-//   worker makes its own `default`, and then `script-src` and
-//   `worker-src` still do.
+//   And only once workers are allowed: before any of the page's code
+//   runs, this script starts one worker of its own, from `data:`, which
+//   asks Cache Storage for its names (writing nothing) and answers
+//   whether it was refused. WebKit gives every sandboxed frame's workers
+//   one Cache Storage, shared by every App's frame and kept on disk
+//   (security-headers.ts), so a worker there could hand another App
+//   what it read: there it answers that it wasn't, and the page starts
+//   no worker. The page's code starts only after the answer (`start`)
+//   and never holds the probe or what it said; a probe that can't start
+//   leaves workers off. Every other store a worker reaches (IndexedDB,
+//   the origin private file system, Web Locks, BroadcastChannel, a
+//   SharedWorker) is refused to an opaque origin, or kept to one
+//   document, in every engine we test (measured with profiles on disk,
+//   December 2026). For a script element, `script-src` refuses both
+//   addresses still. The policy makes no script from a string, so
+//   `eval`, `new Function` and a timer's string are refused by Trusted
+//   Types as well as by `script-src`. A worker has no such policy, as it
+//   has none of this script: there the frame's policy alone decides,
+//   which refuses every string to a sink until the worker makes its own
+//   `default`, and then `script-src` and `worker-src` still do.
 // - Each WebRTC interface becomes an undefined, non-configurable property
 //   of the window, so no script gets it back there.
 // - `createElement`, `createElementNS` and `createDocument` convert their
@@ -1644,12 +1658,18 @@ const markupAllowed = (text) => {
   }
   return true;
 };
+// Workers start only once this script's own probe found they have no
+// Cache Storage (\`workersChecked\`, below); \`probing\` lets that probe start.
+let workers = false;
+let probing = false;
 if (enforced) {
   trustedTypes.createPolicy("default", {
     __proto__: null,
     createHTML: (text) => (markupAllowed(text) ? text : null),
     createScriptURL: (address) =>
-      apply(startsWith, address, ["blob:"]) || apply(startsWith, address, ["data:"]) ? address : null,
+      (workers || probing) && (apply(startsWith, address, ["blob:"]) || apply(startsWith, address, ["data:"]))
+        ? address
+        : null,
   });
 }
 const refuse = () => {
@@ -1806,6 +1826,34 @@ apply(listen, window, ["paste", (event) => {
     apply(execCommand, document, ["insertText", false, text]);
   }
 }, false]);
+// Whether workers may start (see above): a worker of this script's own
+// says whether it reaches Cache Storage, writing nothing there. The
+// page's code starts only once it has answered (\`start\`), and never
+// holds the probe; a probe that can't start leaves workers off.
+const dataOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data").get;
+const terminate = Worker.prototype.terminate;
+const workersChecked = new Promise((resolve) => {
+  if (!enforced) {
+    resolve();
+    return;
+  }
+  let probe;
+  probing = true;
+  try {
+    probe = new Worker("data:text/javascript,(async()=>{try{await caches.keys()}catch{postMessage(0);return}postMessage(1)})()");
+  } catch {
+    resolve();
+    return;
+  } finally {
+    probing = false;
+  }
+  apply(listen, probe, ["message", (event) => {
+    workers = apply(dataOf, event, []) === 0;
+    apply(terminate, probe, []);
+    resolve();
+  }]);
+  apply(listen, probe, ["error", () => resolve()]);
+});
 const post = MessagePort.prototype.postMessage;
 const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
 const load = new URLSearchParams(location.search).get("load");
@@ -1840,7 +1888,7 @@ const start = (event) => {
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
-  import(bundle.runtime).then((runtime) =>
+  workersChecked.then(() => import(bundle.runtime)).then((runtime) =>
     runtime.runPage(
       ports[0],
       bundle.entry,

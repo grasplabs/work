@@ -109,17 +109,25 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  *   imports from a string, runs none of it.
  * - WebAssembly compiles (`'wasm-unsafe-eval'`, which permits WebAssembly
  *   and nothing of JavaScript: eval and `new Function` stay refused), and
- *   workers start from `blob:` and `data:` addresses, importing from the
- *   same two directories (a module worker's imports are fetched as a
+ *   workers start from `blob:` and `data:` addresses. A module worker
+ *   imports, statically or not, from `blob:` and `data:` addresses and
+ *   the same two directories (`worker-src`; its imports are fetched as a
  *   worker's). An opaque origin starts no worker from any other address,
  *   whatever this says. Either runs code put together as the page runs,
- *   so the build's hash no longer pins every line that runs; neither
- *   reaches further than the page: a worker inherits this whole policy
- *   (no network, no eval) and an opaque origin, so no storage another
- *   document reaches (WebKit gives one a cache store of that origin
- *   alone), has no WebRTC and no document, and talks only to the frame
- *   that started it; a WebAssembly module calls only what it is handed,
- *   and its network is the page's.
+ *   which the build's hash doesn't pin: code a worker or a WebAssembly
+ *   module runs may come from data the page was sent. Neither reaches
+ *   further than the page: a worker inherits this whole policy (no
+ *   network, no eval) and an opaque origin, which no store of the
+ *   browser's lets it share with another document, has no WebRTC and no
+ *   document, and talks only to the frame that started it; a WebAssembly
+ *   module calls only what it is handed, and its network is the page's.
+ *   That holds for storage only where a worker has no Cache Storage:
+ *   WebKit gives every sandboxed frame's workers one, shared by every
+ *   App's frame on this origin and kept on disk, so a worker there could
+ *   hand another App's page what it read. The bootstrap therefore starts
+ *   workers only once a worker of its own has found Cache Storage refused
+ *   (page-frame.ts); in WebKit a page starts none, and a package falls
+ *   back to its way without one, or doesn't run.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
  *   how a page's CSS and assets come. Images from `blob:` too: a
  *   file's preview (spec 10.7.5), which the page hands the frame as a
