@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { resolveGraph } from "../src/packages/graph.ts";
+import { pareMeta } from "../src/packages/metadata.ts";
 import type { MetadataSource } from "../src/packages/metadata.ts";
 import {
   createRangeMatcher,
@@ -1135,6 +1136,54 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     }
   });
 
+  it("(Long-prerelease) stops 490 peers over 5,000 x 128-char dotted prereleases at the work cap with package.quota", async () => {
+    const segs = "a.1.".repeat(28);
+    const xVersions = [
+      release("1.0.0"),
+      ...Array.from({ length: 4999 }, (_, i) =>
+        release(`1.0.1-${segs}r${i + 10_000}`.slice(0, 128))
+      ),
+    ];
+    const catalog = new Map<string, NpmMetadata>([
+      ["x", metaOf("x", xVersions, xVersions.at(-1)?.version ?? null)],
+    ]);
+    const hubDeps: Record<string, string> = {};
+    for (let i = 0; i < 490; i += 1) {
+      const name = `p${String(i).padStart(3, "0")}`;
+      hubDeps[name] = "^1.0.0";
+      const range =
+        i === 489
+          ? "<=1.0.0"
+          : `>=1.0.1-${segs}a${i + 1000} <=1.0.1-${segs}z${i + 1000}`;
+      catalog.set(
+        name,
+        metaOf(name, [release("1.0.0", { peerDependencies: { x: range } })])
+      );
+    }
+    catalog.set(
+      "hub",
+      metaOf("hub", [release("1.0.0", { dependencies: hubDeps })])
+    );
+
+    const { connect } = registryOf(catalog);
+    const { result: err, rangeTests } = await countingRangeTests(
+      async () =>
+        await withFixedNow(
+          "2026-06-01T00:00:00.000Z",
+          async () =>
+            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+        )
+    );
+
+    expect({
+      code: err.code,
+      boundedTests: rangeTests <= Math.ceil(resolveMaxRangeTests / 25),
+    }).toStrictEqual({
+      code: "package.quota",
+      boundedTests: true,
+    });
+  });
+
   it("resolves a chain of 10 packages linked by optional peers without refusing", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const requested: Record<string, string> = {};
@@ -1389,7 +1438,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
   });
 
   it("refuses over the metadata byte budget deterministically regardless of fetch completion order", async () => {
-    // Each package has 5,000 releases with 50 deps (~9.7 MiB calibrated), so 4 fit and 5 exceed 48 MiB.
+    // Each package has 5,000 releases with 50 deps (~10.9 MiB calibrated), so 4 fit and 5 exceed 48 MiB.
     const bigVersions = (tag: number): NpmVersion[] => {
       const deps: Record<string, string> = {};
       for (let d = 0; d < 50; d += 1) {
@@ -1468,6 +1517,49 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       overRev: "package.quota",
       edgeFwd: "package.unresolvable",
       edgeRev: "package.unresolvable",
+    });
+  });
+
+  it("refuses 8 packages x 2,000 versions x 50 unique 100-char dependency names with package.quota", async () => {
+    const fixedNow = "2026-06-01T00:00:00.000Z";
+    const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
+    const catalog = new Map<string, NpmMetadata>();
+    const requested: Record<string, string> = {};
+    let totalEstimatedBytes = 0;
+
+    for (let p = 0; p < 8; p += 1) {
+      const name = `uniq-${p}`;
+      requested[name] = "^1.0.0";
+      const versions = Array.from({ length: 2000 }, (_, v) => {
+        const dependencies: Record<string, string> = {};
+        if (v < 1999) {
+          for (let d = 0; d < 50; d += 1) {
+            const prefix = `p${p}-v${v}-d${d}-`;
+            dependencies[prefix + "a".repeat(100 - prefix.length)] = "^1.0.0";
+          }
+        }
+        return release(`1.0.${v}`, { dependencies });
+      });
+      const meta = metaOf(name, versions, "1.0.1999");
+      catalog.set(name, meta);
+      totalEstimatedBytes += pareMeta(meta, matureBefore).bytes;
+    }
+
+    const { connect } = registryOf(catalog);
+    const err = await withFixedNow(
+      fixedNow,
+      async () =>
+        await failure(resolveGraph(connect, requested, Object.keys(requested)))
+    );
+
+    expect({
+      code: err.code,
+      overBudget: totalEstimatedBytes > resolveMetadataMaxBytes,
+      aboveActualPeak: totalEstimatedBytes > 140 * 1024 * 1024,
+    }).toStrictEqual({
+      code: "package.quota",
+      overBudget: true,
+      aboveActualPeak: true,
     });
   });
 

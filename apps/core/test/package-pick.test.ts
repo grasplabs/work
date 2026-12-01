@@ -112,8 +112,8 @@ describe("picking a version", () => {
   });
 
   it("refuses with package.quota when comparator tests or distinct range compiles exceed the matcher limit", () => {
-    // Single set with 4 comparators: 1 compile (4 * 32 = 128) + 2 tests (8) = 136 <= 138;
-    // a 3rd test pushes work to 140 > 138.
+    // Single set with 4 comparators: 1 compile (4 * 32 = 128) + 1 parse (1) + 2 tests (8) = 137 <= 138;
+    // a 3rd test pushes work to 141 > 138.
     const testMatcher = createRangeMatcher(138);
     const fourComp = ">=1.0.0 <=2.0.0 >=1.1.0 <=1.9.0";
     // Distinct 2-comparator ranges each charge compile cost (2 * 32 = 64):
@@ -134,6 +134,55 @@ describe("picking a version", () => {
       compile1: true,
       compile2: true,
       compile3Quota: "package.quota",
+    });
+  });
+
+  it("caches parsed long-prerelease versions across range tests and charges parsing, sorting, and latestOf walkback", () => {
+    const segs = "a.1.".repeat(28);
+    const longPre = (n: number): string =>
+      `1.0.1-${segs}r${n + 10_000}`.slice(0, 128);
+    const range = `>=1.0.1-${segs}a0`;
+    // 57 dotted prerelease identifiers -> weight = 1 + floor(57 / 4) = 15 for
+    // both parse and test. Compile (32) + 1 cached parse (15) + 2 tests (30) = 77;
+    // 3rd test -> 92 > 77. Without parse caching, the 2nd test would hit 92 > 77.
+    const meetsMatcher = createRangeMatcher(77);
+    const v0 = longPre(0);
+    const twoHits = [
+      meetsMatcher.meets(v0, range),
+      meetsMatcher.meets(v0, range),
+    ];
+
+    // `order` charges ceil(20 / 4) = 5 + 20 * 15 = 305.
+    const { all: twenty } = releasesOf(
+      Array.from({ length: 20 }, (_, i) => longPre(i))
+    );
+    const orderOk = createRangeMatcher(305).order(twenty);
+    const orderQuota = quotaCode(() => createRangeMatcher(304).order(twenty));
+
+    // `latestOf` walkback parses missing `latest` (15) + 10 releases (150) = 165.
+    const { all: ten } = releasesOf(
+      Array.from({ length: 10 }, (_, i) => longPre(i))
+    );
+    const missingLatest = `1.0.1-${segs}zzzz`.slice(0, 128);
+    const latestOk = latestOf(ten, missingLatest, createRangeMatcher(165));
+    const latestQuota = quotaCode(() =>
+      latestOf(ten, missingLatest, createRangeMatcher(164))
+    );
+
+    expect({
+      twoHits,
+      thirdQuota: quotaCode(() => meetsMatcher.meets(v0, range)),
+      orderTop: orderOk[0],
+      orderQuota,
+      latestVersion: latestOk?.version,
+      latestQuota,
+    }).toStrictEqual({
+      twoHits: [true, true],
+      thirdQuota: "package.quota",
+      orderTop: 19,
+      orderQuota: "package.quota",
+      latestVersion: longPre(9),
+      latestQuota: "package.quota",
     });
   });
 });

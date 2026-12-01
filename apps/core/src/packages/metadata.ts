@@ -7,6 +7,7 @@ import type { NpmMetadata } from "@grasp-os/shared/packages";
 
 import { whenFree } from "./malware.ts";
 import { latestOf } from "./pick.ts";
+import type { RangeMatcher } from "./pick.ts";
 
 // Bounded registry metadata reading and paring for one resolution: enforces
 // the 3-day maturity rule, SHA-512 integrity, read cap (checked before fetch),
@@ -18,13 +19,14 @@ const emptyMap: Record<string, string> = {};
 const emptyArr: readonly string[] = [];
 
 // Calibrated against measured V8 retained heap across the 545 real packuments
-// and synthetic stress shapes: stays at or above actual heap on every shape
-// while keeping real requests within ~1.09-1.30x of measured heap.
-const releaseFixedBytes = 184;
+// and synthetic stress shapes (unique keys, unique/repeated optional peers,
+// no-deps, short values, UTF-16): stays >= 1.00x actual heap on every shape.
+const releaseFixedBytes = 224;
 const mapBaseBytes = 32;
-const mapEntryBytes = 28;
+const mapEntryBytes = 32;
+const distinctKeyBytes = 112;
 const optionalPeerArrayBytes = 48;
-const optionalPeerBytes = 32;
+const optionalPeerSlotBytes = 12;
 
 export interface ParedRelease {
   readonly version: string;
@@ -53,14 +55,11 @@ export interface MetadataReader {
   drain: () => Promise<void>;
 }
 
-interface ParedEntry {
-  meta: PackageMeta;
-  bytes: number;
+export interface ParedEntry {
+  readonly usable: readonly ParedRelease[];
+  readonly latest: string | null;
+  readonly bytes: number;
 }
-
-type FetchResult =
-  | { ok: true; entry: ParedEntry }
-  | { ok: false; error: unknown };
 
 // V8 stores Latin-1 strings at 1 byte/char and non-Latin-1 strings at 2 bytes/char.
 const stringBytes = (text: string): number => {
@@ -73,18 +72,31 @@ const stringBytes = (text: string): number => {
 };
 
 // Property keys are internalized by V8 across versions of a packument, so each
-// entry pays its fixed slot/header cost plus its value string bytes.
-const mapBytes = (map: Record<string, string>): number => {
+// entry pays its slot plus value bytes, and each distinct key string pays once
+// per package.
+const mapBytes = (
+  map: Record<string, string>,
+  interned: Map<string, string>
+): number => {
   let bytes = 0;
   for (const key in map) {
     if (Object.hasOwn(map, key)) {
       bytes += mapEntryBytes + stringBytes(map[key] ?? "");
+      if (!interned.has(key)) {
+        interned.set(key, key);
+        bytes += distinctKeyBytes + stringBytes(key);
+      }
     }
   }
   return bytes > 0 ? mapBaseBytes + bytes : 0;
 };
 
-const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
+/** Pares a packument to mature SHA-512 releases and estimates its retained V8 bytes. */
+export const pareMeta = (
+  raw: NpmMetadata,
+  matureBefore: number
+): ParedEntry => {
+  const interned = new Map<string, string>();
   const usable: ParedRelease[] = [];
   let bytes = stringBytes(raw.name);
   for (const v of raw.versions) {
@@ -95,9 +107,9 @@ const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
     ) {
       continue;
     }
-    const deps = mapBytes(v.dependencies);
-    const opt = mapBytes(v.optionalDependencies);
-    const peer = mapBytes(v.peerDependencies);
+    const deps = mapBytes(v.dependencies, interned);
+    const opt = mapBytes(v.optionalDependencies, interned);
+    const peer = mapBytes(v.peerDependencies, interned);
     bytes +=
       releaseFixedBytes +
       v.version.length +
@@ -107,11 +119,22 @@ const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
       deps +
       opt +
       peer;
+    let optionalPeers: readonly string[] = emptyArr;
     if (v.optionalPeers.length > 0) {
       bytes += optionalPeerArrayBytes;
+      const peers: string[] = [];
       for (const op of v.optionalPeers) {
-        bytes += optionalPeerBytes + stringBytes(op);
+        bytes += optionalPeerSlotBytes;
+        const existing = interned.get(op);
+        if (existing === undefined) {
+          interned.set(op, op);
+          bytes += distinctKeyBytes + stringBytes(op);
+          peers.push(op);
+        } else {
+          peers.push(existing);
+        }
       }
+      optionalPeers = peers;
     }
     usable.push({
       version: v.version,
@@ -122,19 +145,20 @@ const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
       dependencies: deps === 0 ? emptyMap : v.dependencies,
       optionalDependencies: opt === 0 ? emptyMap : v.optionalDependencies,
       peerDependencies: peer === 0 ? emptyMap : v.peerDependencies,
-      optionalPeers: v.optionalPeers.length === 0 ? emptyArr : v.optionalPeers,
+      optionalPeers,
     });
   }
-  return { meta: { usable, tagged: latestOf(usable, raw.latest) }, bytes };
+  return { usable, latest: raw.latest, bytes };
 };
 
 /** Bounded per-resolution metadata reader; releases all pared data on return. */
 export const createMetadataReader = (
   connect: MetadataSource,
-  matureBefore: number
+  matureBefore: number,
+  matcher?: RangeMatcher
 ): MetadataReader => {
   const cached = new Map<string, PackageMeta>();
-  const pending = new Map<string, Promise<FetchResult>>();
+  const pending = new Map<string, Promise<ParedEntry>>();
   let reads = 0;
   let retainedBytes = 0;
 
@@ -148,21 +172,15 @@ export const createMetadataReader = (
       });
     }
     reads += 1;
-    // Wrap rejections into a result value so read-ahead never fires unhandled
-    // if an earlier canonical read throws first.
-    pending.set(
-      name,
-      (async (): Promise<FetchResult> => {
-        try {
-          const raw = await whenFree(
-            async () => await connect.npmMetadata(name)
-          );
-          return { ok: true, entry: pareMeta(raw, matureBefore) };
-        } catch (error) {
-          return { ok: false, error };
-        }
-      })()
-    );
+    const task = (async (): Promise<ParedEntry> => {
+      const raw = await whenFree(async () => await connect.npmMetadata(name));
+      return pareMeta(raw, matureBefore);
+    })();
+    // Attach a handler so read-ahead rejections never fire unhandled before
+    // `read()` awaits `task` or `drain()` settles it.
+    // oxlint-disable-next-line promise/prefer-await-to-then -- mark read-ahead promise handled while preserving its rejection for `read()`
+    void task.catch(() => null);
+    pending.set(name, task);
   };
 
   const read = async (
@@ -192,23 +210,24 @@ export const createMetadataReader = (
         startFetch(next);
       }
     }
-    let result: FetchResult;
+    let entry: ParedEntry;
     try {
-      result = await task;
+      entry = await task;
     } finally {
       pending.delete(name);
     }
-    if (!result.ok) {
-      throw result.error;
-    }
-    if (retainedBytes + result.entry.bytes > resolveMetadataMaxBytes) {
+    if (retainedBytes + entry.bytes > resolveMetadataMaxBytes) {
       throw packageErrors.create("package.quota", {
         limit: resolveMetadataMaxBytes,
       });
     }
-    retainedBytes += result.entry.bytes;
-    cached.set(name, result.entry.meta);
-    return result.entry.meta;
+    const meta: PackageMeta = {
+      usable: entry.usable,
+      tagged: latestOf(entry.usable, entry.latest, matcher),
+    };
+    retainedBytes += entry.bytes;
+    cached.set(name, meta);
+    return meta;
   };
 
   return {

@@ -16,14 +16,20 @@ interface ReleaseLike {
 export interface RangeMatcher {
   valid: (range: string) => boolean;
   meets: (version: string, range: string) => boolean;
+  parse: (version: string) => SemVer | null;
   order: (usable: readonly ReleaseLike[]) => readonly number[];
 }
 
 // `new Range` runs ~30-40x slower per comparator than `Range.prototype.test`,
 // so compiling a range charges `rangeCompileWeight` units per comparator.
 const rangeCompileWeight = 32;
+/** Bounds cached parsed `SemVer` objects to one full packument (5,000 versions). */
+const maxParsedVersions = 5000;
 
 const isWild = (range: string): boolean => range === "*" || range === "";
+
+const preWeight = (sv: SemVer): number =>
+  1 + Math.floor(sv.prerelease.length / 4);
 
 const isPrerelease = (version: string): boolean => {
   const dash = version.indexOf("-");
@@ -31,11 +37,12 @@ const isPrerelease = (version: string): boolean => {
   return dash !== -1 && (plus === -1 || dash < plus);
 };
 
-/** Per-resolution semver matcher caching compiled `Range`s and lazy sort orders. */
+/** Per-resolution semver matcher caching compiled `Range`s, parsed versions, and lazy sort orders. */
 export const createRangeMatcher = (
   limit: number = resolveMaxRangeTests
 ): RangeMatcher => {
   const cache = new Map<string, { range: Range; comparators: number } | null>();
+  const parsed = new Map<string, SemVer | null>();
   const sorted = new Map<readonly ReleaseLike[], readonly number[]>();
   let work = 0;
 
@@ -44,6 +51,29 @@ export const createRangeMatcher = (
     if (work > limit) {
       throw packageErrors.create("package.quota", { limit });
     }
+  };
+
+  const parseVersion = (version: string): SemVer | null => {
+    const sv = parse(version);
+    // Parsing cost scales with prerelease identifier count (dot-separated
+    // prerelease segments dominate `new SemVer` time on 128-char versions).
+    charge(
+      sv === null ? Math.max(1, Math.ceil(version.length / 16)) : preWeight(sv)
+    );
+    return sv;
+  };
+
+  const parseCached = (version: string): SemVer | null => {
+    const existing = parsed.get(version);
+    if (existing !== undefined) {
+      return existing;
+    }
+    if (parsed.size >= maxParsedVersions) {
+      parsed.clear();
+    }
+    const sv = parseVersion(version);
+    parsed.set(version, sv);
+    return sv;
   };
 
   const compile = (raw: string) => {
@@ -79,20 +109,27 @@ export const createRangeMatcher = (
       if (compiled === null) {
         return false;
       }
-      charge(compiled.comparators);
-      return compiled.range.test(version);
+      const sv = parseCached(version);
+      // `comparePre` loops over prerelease identifiers, so scale by `preWeight`.
+      charge(compiled.comparators * (sv === null ? 1 : preWeight(sv)));
+      return sv !== null && compiled.range.test(sv);
     },
+    parse: parseVersion,
     order: (usable) => {
       const existing = sorted.get(usable);
       if (existing !== undefined) {
         return existing;
       }
+      if (parsed.size + usable.length > maxParsedVersions) {
+        parsed.clear();
+      }
+      charge(Math.ceil(usable.length / 4));
       // Decorate once so `parse` is O(N) instead of O(N log N) during sort.
       const indices = usable
         .map((release, index) => ({
           index,
           deprecated: release.deprecated,
-          sv: parse(release.version),
+          sv: parseCached(release.version),
         }))
         .toSorted(
           (a, b) =>
@@ -124,7 +161,8 @@ export const pickable = (
  */
 export const latestOf = <T extends ReleaseLike>(
   usable: readonly T[],
-  latest: string | null
+  latest: string | null,
+  matcher?: RangeMatcher
 ): T | undefined => {
   if (latest === null) {
     return undefined;
@@ -133,7 +171,8 @@ export const latestOf = <T extends ReleaseLike>(
   if (exact !== undefined) {
     return exact;
   }
-  const latestSv = parse(latest);
+  const parseOne = matcher ? matcher.parse : parse;
+  const latestSv = parseOne(latest);
   if (latestSv === null) {
     return undefined;
   }
@@ -142,7 +181,7 @@ export const latestOf = <T extends ReleaseLike>(
   let bestSv: SemVer | undefined;
   let bestRank = -1;
   for (const release of usable) {
-    const sv = parse(release.version);
+    const sv = parseOne(release.version);
     if (
       sv === null ||
       sv.compare(latestSv) > 0 ||

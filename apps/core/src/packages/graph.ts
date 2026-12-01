@@ -29,6 +29,8 @@ import type { RangeMatcher } from "./pick.ts";
 
 /** The platform's own scope, never an npm package's. */
 const platformScope = "@grasp-os/";
+/** Label for direct App requests in error details and canonical edge order. */
+const rootSource = "the source";
 
 interface Edge {
   name: string;
@@ -45,7 +47,6 @@ interface GraphState {
   copies: Map<string, LockedPackage[]>;
   releases: Map<string, ParedRelease>;
   linked: Map<string, Edge[]>;
-  added: number;
 }
 
 interface WalkContext {
@@ -81,7 +82,7 @@ const pushTo = <V>(map: Map<string, V[]>, key: string, value: V): void => {
 };
 
 const edgeFrom = (edge: Edge): string =>
-  edge.from === undefined ? "the source" : packageKey(edge.from);
+  edge.from === undefined ? rootSource : packageKey(edge.from);
 
 const isAlive = (
   edge: Edge,
@@ -202,8 +203,7 @@ const addPackage = (
       rcompare(a.version, b.version)
     )
   );
-  state.added += 1;
-  if (state.added > dependencyMaxPackages) {
+  if (state.packages.size > dependencyMaxPackages) {
     throw packageErrors.create("package.quota", {
       limit: dependencyMaxPackages,
     });
@@ -220,24 +220,17 @@ const addPackage = (
   return entry;
 };
 
-const inGraph = (
-  state: GraphState,
-  edge: Edge,
-  matcher: RangeMatcher
-): LockedPackage | undefined =>
-  pickInGraph(
-    state,
-    edge.name,
-    (v) => matcher.meets(v, edge.range),
-    edge.peer && kitPeerPackages.has(edge.name)
-  );
-
 const resolveEdge = async (
   ctx: WalkContext,
   edge: Edge,
   wave: readonly string[]
 ): Promise<LockedPackage> => {
-  const found = inGraph(ctx.state, edge, ctx.matcher);
+  const found = pickInGraph(
+    ctx.state,
+    edge.name,
+    (v) => ctx.matcher.meets(v, edge.range),
+    edge.peer && kitPeerPackages.has(edge.name)
+  );
   if (found !== undefined) {
     return found;
   }
@@ -308,7 +301,6 @@ const walkGraph = async (
     copies: new Map(),
     releases: new Map(),
     linked: new Map(),
-    added: 0,
   };
   const ctx: WalkContext = {
     state,
@@ -356,7 +348,12 @@ const walkGraph = async (
   }
 
   for (const edge of ctx.optional) {
-    const present = inGraph(state, edge, matcher);
+    const present = pickInGraph(
+      state,
+      edge.name,
+      (v) => matcher.meets(v, edge.range),
+      edge.peer && kitPeerPackages.has(edge.name)
+    );
     if (present !== undefined) {
       link(state, edge, present.version);
     }
@@ -476,7 +473,8 @@ const unifyCopies = (
 /**
  * Step 3: refuses with `package.conflict` whenever a surviving required non-kit
  * peer links a copy other than the App's direct one, unless the peering package
- * is not itself directly requested and every package linking it links that copy.
+ * is not itself directly requested and every package linking it links that copy
+ * (npm would nest the peer under such a parent instead of hoisting it).
  */
 const verifyGraph = (
   state: GraphState,
@@ -526,7 +524,7 @@ const verifyGraph = (
           version: directVer,
           needs: [
             {
-              by: "the source",
+              by: rootSource,
               range: (ownOf(requested, name) ?? "").slice(0, 128),
             },
             { by: fromKey, range: edge.range.slice(0, 128) },
@@ -577,7 +575,11 @@ export const resolveGraph = async (
   entries: string[]
 ): Promise<ResolvedGraph> => {
   const matcher = createRangeMatcher();
-  const reader = createMetadataReader(connect, Date.now() - packageMaturityMs);
+  const reader = createMetadataReader(
+    connect,
+    Date.now() - packageMaturityMs,
+    matcher
+  );
   let state: GraphState;
   try {
     state = await walkGraph(requested, reader, matcher);
