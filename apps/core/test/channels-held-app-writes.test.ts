@@ -825,6 +825,25 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
 
 describe("a held write to an App in Teams", () => {
   it(
+    "is on the card of a later turn whose model writes no code, as it still waits",
+    slow,
+    async () => {
+      const held = await heldInTeams(undefined, {
+        later: [() => says("Nothing new to note.")],
+      });
+      const [again] = await held.askAgain();
+
+      expect({
+        again: again !== undefined,
+        sameHold: again?.value,
+      }).toStrictEqual({
+        again: true,
+        sameHold: held.value,
+      });
+    }
+  );
+
+  it(
     "shows on the card the App, the function, why it waits and the exact request, and Confirm runs exactly that, once, recorded as in Grasp",
     slow,
     async () => {

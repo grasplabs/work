@@ -1,4 +1,3 @@
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -22,8 +21,10 @@ import {
   onGroupRoster,
   post,
   reached,
+  refusedIn,
   retriedUntil,
   teamsConversationOf,
+  turnOverIn,
   watched,
 } from "./teams-door.ts";
 
@@ -66,17 +67,6 @@ const answersIn = async (conversation: string): Promise<string[]> => {
 /** A paragraph of `words`, a third of what one Teams message takes. */
 const part = (words: string): string => `${words}. `.repeat(300).trim();
 
-/** Until Teams refused, once, a post in `conversation` holding `holding` (`failsOnce`). */
-const refusedIn = async (conversation: string, holding: string) => {
-  await vi.waitFor(
-    async () => {
-      const { refused } = await reached(conversation);
-      expect(refused).toContain(holding);
-    },
-    { timeout: 20_000, interval: 50 }
-  );
-};
-
 /**
  * Until `person`'s direct message's object kept `said` and holds no turn:
  * its last turn over there, whatever Teams has been sent. Its object.
@@ -90,20 +80,10 @@ const turnOver = async (
     { kind: "direct" },
     person.teams.conversation
   );
-  await vi.waitFor(
-    async () => {
-      const kept = await keptAnswersOf(person.userId);
-      expect(kept.flat().join("\n")).toContain(said);
-      const live = await runInDurableObject(object, (instance: object) => {
-        const conversation: unknown = Reflect.get(instance, "conversation");
-        return typeof conversation === "object" && conversation !== null
-          ? Reflect.get(conversation, "live") !== undefined
-          : true;
-      });
-      expect(live).toBeFalsy();
-    },
-    { timeout: 20_000, interval: 50 }
-  );
+  await turnOverIn(object, async () => {
+    const kept = await keptAnswersOf(person.userId);
+    expect(kept.flat().join("\n")).toContain(said);
+  });
   return object;
 };
 

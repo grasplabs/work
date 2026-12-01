@@ -273,11 +273,14 @@ export class ChannelConversation extends ConversationObject {
       // Saved, their notices never posted: nobody will see them now.
       const personId = personOfChannel(this.conversation.ref().workspaceId);
       if (personId !== undefined) {
-        const { saved } = this.conversation.said(
-          this.#posted().after,
-          undefined,
-          true
-        );
+        // Past a failed question too, where a pass stops (`answersAfter`).
+        const saved: Said["saved"] = [];
+        let { after } = this.#posted();
+        while ((after ?? 0) < this.conversation.transcript.lastId) {
+          const said = this.conversation.said(after, undefined, true);
+          saved.push(...said.saved);
+          after = said.through;
+        }
         await retireUnseen(
           this.ownEnv,
           personId,

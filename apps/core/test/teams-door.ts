@@ -10,7 +10,13 @@ import {
 import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, importJWK } from "jose";
 import type { CryptoKey as JoseKey } from "jose";
-import { beforeAll, beforeEach, onTestFinished, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { channelThreadOf } from "../src/channel-threads.ts";
@@ -288,6 +294,40 @@ export const failsOnce = async (
     method: "POST",
     body: JSON.stringify({ conversation, holding, status }),
   });
+};
+
+/** Until Teams refused, once, a post in `conversation` holding `holding` (`failsOnce`). */
+export const refusedIn = async (conversation: string, holding: string) => {
+  await vi.waitFor(
+    async () => {
+      const { refused } = await reached(conversation);
+      expect(refused).toContain(holding);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/**
+ * Until `kept` passes and the conversation `object` holds no turn: its
+ * last turn over there, whatever Teams has been sent.
+ */
+export const turnOverIn = async (
+  object: DurableObjectStub,
+  kept: () => Promise<void>
+) => {
+  await vi.waitFor(
+    async () => {
+      await kept();
+      const live = await runInDurableObject(object, (instance: object) => {
+        const conversation: unknown = Reflect.get(instance, "conversation");
+        return typeof conversation === "object" && conversation !== null
+          ? Reflect.get(conversation, "live") !== undefined
+          : true;
+      });
+      expect(live).toBeFalsy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
 };
 
 /**

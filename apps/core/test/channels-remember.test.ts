@@ -12,6 +12,7 @@ import {
   askIn,
   model,
   pausedReply,
+  readApiStep,
   says,
   toolResults,
   toolStep,
@@ -26,6 +27,7 @@ import type { FakeProvider } from "./model-provider.ts";
 import { unique } from "./sign-in.ts";
 import {
   failsOnce,
+  handOver,
   member,
   memberAnsweredBy,
   mentionIn,
@@ -35,8 +37,10 @@ import {
   post,
   providers,
   reached,
+  refusedIn,
   teamsConversationOf,
   teamsHeldTillRestart,
+  turnOverIn,
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
@@ -491,6 +495,47 @@ const restarted = async (stub: DurableObjectStub): Promise<void> => {
 };
 
 describe("a memory whose notice the person can't see in Teams", () => {
+  it(
+    "is retired when its conversation is forgotten while a failed turn's line before its notice waits out Teams",
+    slow,
+    async () => {
+      const depot = `d${unique()}`;
+      const { said, statement, saves } = depotSaid(depot, marker());
+      const failed = say("failed", "en");
+      const ann = await member(
+        idp,
+        { ...readApiStep("chat"), text: "Let me look that up for you." },
+        { status: 500, errorType: "api_error" },
+        saves,
+        checked(true),
+        says("Noted.")
+      );
+      await failsOnce(ann.teams.conversation, failed, 429);
+      await handOver(messageFrom(ann.teams, { text: "What's on tomorrow?" }));
+      await refusedIn(ann.teams.conversation, failed);
+      await handOver(messageFrom(ann.teams, { text: said }));
+      const { object } = await teamsConversationOf(
+        ann.userId,
+        { kind: "direct" },
+        ann.teams.conversation
+      );
+      await turnOverIn(object, async () => {
+        const kept = await keptFor(ann.userId, `Depot ${depot}`);
+        expect(kept).toStrictEqual([statement]);
+      });
+
+      await ann.api.channelAccounts.forgetConversations();
+
+      expect({
+        retired: await retiredInLog(ann.userId),
+        kept: await keptFor(ann.userId, `Depot ${depot}`),
+      }).toMatchObject({
+        retired: [{ result: "done", cause: "no_asker" }],
+        kept: [],
+      });
+    }
+  );
+
   it(
     "is shown with Undo under the failed line when the turn gives no answer after the save",
     slow,
