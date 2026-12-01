@@ -12,13 +12,13 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
-import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   bindingNameSchema,
   permissionActionSchema,
   permissionErrors,
 } from "@grasp-os/shared/permissions";
+import { serviceWordsOf } from "@grasp-os/shared/service-words";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -122,43 +122,6 @@ export interface AgentCallResult {
 }
 
 /**
- * Most characters of what a connection's server said in reporting an
- * error that reach the model and the person: enough for its reason, never
- * a flood.
- */
-const serverWordsMaxChars = 800;
-
-/**
- * Most UTF-16 units those characters may take: one character can be a
- * letter with any number of marks on it, so characters alone bound nothing.
- */
-const serverWordsMaxUnits = serverWordsMaxChars * 4;
-
-// On first use: making the first segmenter of a kind loads its break rules.
-const characters = lazy(
-  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
-);
-
-/**
- * `text` past {@link serverWordsMaxChars} characters or
- * {@link serverWordsMaxUnits} units cut, with "…", never inside a
- * character: read no further than the character after the cut.
- */
-const cutWords = (text: string): string => {
-  let kept = 0;
-  for (const { index, segment } of characters().segment(text)) {
-    if (
-      kept === serverWordsMaxChars ||
-      index + segment.length > serverWordsMaxUnits
-    ) {
-      return `${text.slice(0, index)}…`;
-    }
-    kept += 1;
-  }
-  return text;
-};
-
-/**
  * `error` as the chat's code gets it: a tool's own error
  * (`connect.action_failed`) with what its server said in it, as one
  * string (a structured error as its JSON), cut, as one string literal:
@@ -177,18 +140,12 @@ const withServerWords = (error: unknown): unknown => {
   if (code !== "connect.action_failed" || typeof output !== "string") {
     return error;
   }
-  let said: unknown = output;
-  try {
-    said = JSON.parse(output);
-  } catch {
-    // Not JSON: its words as they are, cut like any.
-  }
-  const text = typeof said === "string" ? said : JSON.stringify(said);
+  const said = serviceWordsOf(output);
   // Nothing to read in it, so none of it goes on.
-  if (text.trim() === "") {
+  if (said === undefined) {
     return connectErrors.create(code);
   }
-  const cut = JSON.stringify(cutWords(text));
+  const cut = JSON.stringify(said);
   const marked = connectErrors.create(code, { output: cut });
   marked.message = `${marked.message} Its server said: ${cut}`;
   return marked;

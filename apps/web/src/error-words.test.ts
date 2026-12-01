@@ -13,11 +13,15 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
+import {
+  serviceOutputMaxUnits,
+  serviceWordsMaxUnits,
+} from "@grasp-os/shared/service-words";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { uploadErrors } from "@grasp-os/shared/uploads";
 import { i18n } from "@lingui/core";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { codeText, failureText, inWords } from "./error-words.ts";
 import { messages as dutch } from "./locales/nl/messages.po";
@@ -310,6 +314,29 @@ describe("a refusal's text", () => {
       "This action didn't work.",
       "This action didn't work. The service said: ".length + 801,
     ]);
+  });
+
+  it("reads no more of a service's reply of megabytes than the cut keeps", () => {
+    const parsed = vi.spyOn(JSON, "parse");
+    const segmented = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    const reply = JSON.stringify(`Bad team: ${"x".repeat(4 * 1024 * 1024)}`);
+    const said = failureText(failed(reply));
+    const read = {
+      parsed: Math.max(...parsed.mock.calls.map(([text]) => text.length)),
+      segmented: Math.max(...segmented.mock.calls.map(([text]) => text.length)),
+    };
+    parsed.mockRestore();
+    segmented.mockRestore();
+
+    expect({
+      said: said.length,
+      parsedWithin: read.parsed <= serviceOutputMaxUnits,
+      segmentedWithin: read.segmented <= serviceWordsMaxUnits + 1,
+    }).toStrictEqual({
+      said: "This action didn't work. The service said: ".length + 801,
+      parsedWithin: true,
+      segmentedWithin: true,
+    });
   });
 
   it("is what a frame is handed, its code kept: an error's in place, a refusal as data copied", () => {

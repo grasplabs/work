@@ -9,6 +9,10 @@ import {
 import { requestIdOf, withReference } from "@grasp-os/shared/errors";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
+  serviceOutputMaxUnits,
+  serviceWordsOf,
+} from "@grasp-os/shared/service-words";
+import {
   appDataExportMaxRecords,
   cascadeJobMaxRecords,
 } from "@grasp-os/shared/store-limits";
@@ -459,15 +463,13 @@ export const codeText = (
   return known === undefined ? fallback : i18n._(known);
 };
 
-/** The most characters of what a service said that a failure shows. */
-const serviceWordsMax = 800;
-
 /**
  * What the service itself said when its tool failed
- * (`connect.action_failed`'s `details.output`, as JSON text or not), as
- * plain text, cut; none when it said nothing.
+ * (`connect.action_failed`'s `details.output`), as plain text, cut
+ * (`serviceWordsOf`); none when it said nothing. Core sends it cut
+ * already; a longer one is read no further than that.
  */
-const serviceWordsOf = (error: unknown): string | undefined => {
+const serviceWordsIn = (error: unknown): string | undefined => {
   if (codeOf(error) !== "connect.action_failed") {
     return undefined;
   }
@@ -475,25 +477,7 @@ const serviceWordsOf = (error: unknown): string | undefined => {
   if (typeof output !== "string") {
     return undefined;
   }
-  let said: unknown = output;
-  try {
-    said = JSON.parse(output);
-  } catch {
-    // Not JSON: its words as they are.
-  }
-  const text = (typeof said === "string" ? said : JSON.stringify(said)).trim();
-  const characters = [
-    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
-  ];
-  if (characters.length === 0) {
-    return undefined;
-  }
-  return characters.length > serviceWordsMax
-    ? `${characters
-        .slice(0, serviceWordsMax)
-        .map(({ segment }) => segment)
-        .join("")}…`
-    : text;
+  return serviceWordsOf(output.slice(0, serviceOutputMaxUnits));
 };
 
 /**
@@ -507,7 +491,7 @@ export const errorMessage = (error: unknown): string => {
     codeOf(error),
     typeof message === "string" ? message : String(error)
   );
-  const said = serviceWordsOf(error);
+  const said = serviceWordsIn(error);
   return said === undefined
     ? text
     : `${text} ${i18n._(msg`The service said: ${said}`)}`;
