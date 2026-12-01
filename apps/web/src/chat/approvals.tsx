@@ -826,13 +826,37 @@ const refusedOf = (
   return stop === undefined ? undefined : failureText(stop);
 };
 
+/** What the card shows: the step's calls, and the App writes it saw. */
+interface Card {
+  group: Group | undefined;
+  apps: AppSeen[];
+}
+
+/** `card` after core sent `waits` (`groupAfter`, `appsAfter`). */
+const cardAfter = (
+  { group, apps }: Card,
+  waits: ChatWaits,
+  failed: ReadonlySet<string>
+): Card => ({
+  group: groupAfter(group, waits, failed),
+  apps: appsAfter(apps, waits),
+});
+
+/** `card` once its turn ended with nothing waiting: only the calls whose reason lasts. */
+const lastingOf = ({ group, apps }: Card, lasting: ReadonlySet<string>) => ({
+  group: group && {
+    ...group,
+    calls: group.calls.filter(({ id }) => lasting.has(id)),
+  },
+  apps: apps.filter(({ id }) => lasting.has(id)),
+});
+
 /**
- * Whether nothing of the card waits: no step, no App write core lists, and
+ * Whether nothing of `card` waits: no step, no App write core lists, and
  * none whose confirmation core is still carrying out.
  */
 const nothingWaits = (
-  group: Group | undefined,
-  apps: readonly AppSeen[],
+  { group, apps }: Card,
   carrying: ReadonlySet<string>
 ): boolean =>
   (group === undefined || group.ended) &&
@@ -872,8 +896,7 @@ const Approvals = ({
   const words = useWords();
   const presses = usePresses();
   const pauseId = useId();
-  const [group, setGroup] = useState<Group>();
-  const [apps, setApps] = useState<AppSeen[]>([]);
+  const [card, setCard] = useState<Card>({ group: undefined, apps: [] });
   // App writes whose confirmation core is still carrying out.
   const [carrying, setCarrying] = useState<ReadonlySet<string>>(new Set());
   // Whether the turn ran when last drawn: once it no longer does and
@@ -882,32 +905,31 @@ const Approvals = ({
   // What core sent last that the card took in: each new read once, as it
   // is drawn.
   const [taken, setTaken] = useState<ChatWaits>();
+  // What core sent, and the turn's end, taken in on the one card as this
+  // render has it: a write sent as the turn ends is waiting, never dropped.
+  let now = card;
   if (waits !== undefined && waits !== taken) {
     setTaken(waits);
-    const failed = new Set(presses.failures.keys());
-    setGroup((was) => groupAfter(was, waits, failed));
+    now = cardAfter(now, waits, new Set(presses.failures.keys()));
     presses.read(waits);
-    setApps((before) => appsAfter(before, waits));
   }
-  const stepRefused = refusedOf(taken, "step");
-  const appsRefused = refusedOf(taken, "appWrite");
-  const settled = !running && nothingWaits(group, apps, carrying);
+  const settled = !running && nothingWaits(now, carrying);
   if (running !== ran) {
     setRan(running);
     if (running) {
       presses.begin();
     } else if (settled) {
       // Only the calls whose reason stays keep their place.
-      const lasting = presses.lasting();
-      setGroup((was) =>
-        was === undefined
-          ? undefined
-          : { ...was, calls: was.calls.filter(({ id }) => lasting.has(id)) }
-      );
-      setApps((was) => was.filter(({ id }) => lasting.has(id)));
+      now = lastingOf(now, presses.lasting());
       presses.settle();
     }
   }
+  if (now !== card) {
+    setCard(now);
+  }
+  const { group, apps } = now;
+  const stepRefused = refusedOf(taken, "step");
+  const appsRefused = refusedOf(taken, "appWrite");
   const decideStep = async (decisions: CallDecision[]): Promise<void> => {
     if (group === undefined || group.ended) {
       return;

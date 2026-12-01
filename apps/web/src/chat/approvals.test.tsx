@@ -462,6 +462,16 @@ const shown = async (
       act(send);
       await settled();
     },
+    /** Core sends what waits now in the update that says the turn ended. */
+    endedWith: async () => {
+      act(() => {
+        send();
+        for (const set of runs) {
+          set(false);
+        }
+      });
+      await settled();
+    },
   };
 };
 
@@ -1099,6 +1109,18 @@ describe("a step's held calls", () => {
         { answers: [], status: "Create issue: Decided" },
       ],
     });
+  });
+
+  it("show an App write core sends first in the update that ends the turn", async () => {
+    const page = await shown([], { later: true });
+    page.holdApps([{ ...note, expiresAt: tomorrow() }]);
+    await page.endedWith();
+    await later(pauseMs);
+
+    expect(answersOf()).toStrictEqual([
+      "Decline: Make a change in this App",
+      "Approve: Make a change in this App",
+    ]);
   });
 
   it("say in one plain line how many more App writes wait than core sent", async () => {
