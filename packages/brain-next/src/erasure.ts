@@ -17,11 +17,7 @@ import type {
 import { foldIdentifier } from "./entities.ts";
 import { eraseEventsIn, tagSlices } from "./events.ts";
 import { hashOf, releaseVectors } from "./files.ts";
-import {
-  deleteMemories,
-  eraseMemoriesOfSource,
-  eraseMemoriesOn,
-} from "./forget.ts";
+import { deleteMemories, eraseMemoriesOn } from "./forget.ts";
 import {
   erasedBySql,
   lineageOfWriter,
@@ -100,10 +96,8 @@ import { removeVectorsOf, repackBlocks } from "./vectors.ts";
 //
 // Memories go with what they rest on (forget.ts): those drawn from a
 // version are hidden with it (memories.ts reads none whose version an
-// erasure holds) and deleted with it, and again by the replay at start
-// (`replayMemoryErasures`). An entity no
-// memory mentions any more goes with them, its names and identifiers
-// with it.
+// erasure holds) and deleted with it. An entity no memory mentions any
+// more goes with them, its names and identifiers with it.
 //
 // A writer's erasure (an App's memories when its data is reset or its
 // store deleted) covers the memories of the writer's lineage learned
@@ -230,19 +224,6 @@ const ledgerKeyOf = ({ at, kind, reason, subject }: LedgerEntry): string =>
 
 const ledgerKeyPattern =
   /^erasures\/(?<at>\d{15})-(?<kind>source|writer|person)-(?<reason>[a-z_]+)-(?<subject>[0-9a-f]{64})$/u;
-
-/**
- * One of the parts (`<key>/0000` on) of a person's entry, as the shared
- * store wrote them until it refused what only one person may read
- * (GRA-1822): a replay passes over them. A whole key of that kind is a
- * person's erasure of the shared store now (`erasePersonShared`), which
- * `ledgerKeyPattern` reads first. Nothing released holds one, and
- * a store written since holds nothing such an entry hid; one restored
- * from before keeps what it hid (GRA-1903). Removed once staging's Brain
- * is reset (GRA-1907).
- */
-const personEntryPattern =
-  /^erasures\/\d{15}-person-[a-z_]+-[0-9a-f]{64}(?:\/\d+)?$/u;
 
 const isReason = (reason: string): reason is ErasureReason =>
   erasureReasons.some((known) => known === reason);
@@ -380,9 +361,7 @@ const isKnownGroup = (sql: SqlStorage, subject: string): boolean =>
 
 /**
  * A source entry's body (its ledger object's text): `{"group":true}` when
- * the key was erased as a group's (`groupBody`), empty otherwise. Older
- * entries are all empty, and an older release never reads a source
- * entry's body: it applies a group's entry as its key's alone.
+ * the key was erased as a group's (`groupBody`), empty otherwise.
  */
 const groupBody = JSON.stringify({ group: true });
 
@@ -616,23 +595,15 @@ type WriterBody = z.infer<typeof writerBodySchema>;
 /**
  * The body of a person's entry (`erasePersonShared`): what it closed
  * (people.ts), their identifiers by SHA-256, never a plain value, and
- * their entities by the store's id. Or, as the shared store wrote a
- * person's entry until it refused what only one person may read
- * (GRA-1822: `{ parts }`, its parts under `<key>/0000` on, which
- * `personEntryPattern` passes over): nothing is applied for it but its
- * record. That legacy body and `personEntryPattern` go together, once
- * staging's Brain is reset (GRA-1907, #2311).
+ * their entities by the store's id.
  */
-const personBodySchema = z.union([
-  z.strictObject({
-    subjects: z.array(
-      z.string().regex(/^(?:[0-9a-f]{64}|entity:[0-9a-f-]{36})$/u)
-    ),
-    /** Their events' tags and the host's key they were made under (events.ts). */
-    events: personEventsSchema.optional(),
-  }),
-  z.strictObject({ parts: z.int().nonnegative() }),
-]);
+const personBodySchema = z.strictObject({
+  subjects: z.array(
+    z.string().regex(/^(?:[0-9a-f]{64}|entity:[0-9a-f-]{36})$/u)
+  ),
+  /** Their events' tags and the host's key they were made under (events.ts). */
+  events: personEventsSchema.optional(),
+});
 type PersonBody = z.infer<typeof personBodySchema>;
 
 /**
@@ -640,15 +611,14 @@ type PersonBody = z.infer<typeof personBodySchema>;
  * `found` names (people.ts `applyPerson`), and to their events (`events`:
  * those deleted and their tags closed as of the erasure, events.ts
  * `eraseEventsIn`, the tags kept with it for its entry's body), in the
- * caller's transaction; none found (a legacy entry's body): its record
- * alone.
+ * caller's transaction.
  */
 const applyPersonEntry = (
   sql: SqlStorage,
   key: string,
   entry: LedgerEntry,
   confirmed: boolean,
-  found: PersonFound | undefined,
+  found: PersonFound,
   events: PersonEvents | undefined
 ): void => {
   sql.exec(
@@ -661,9 +631,7 @@ const applyPersonEntry = (
     entry.at,
     confirmed ? 1 : 0
   );
-  if (found !== undefined) {
-    applyPerson(sql, { key, subject: entry.subject }, found);
-  }
+  applyPerson(sql, { key, subject: entry.subject }, found);
   if (events !== undefined) {
     // Kept only until its entry is written (`confirm`), which a replay's
     // entry already is.
@@ -1780,16 +1748,12 @@ const readPersonBody = async (
   return personBodySchema.parse(JSON.parse(await textOf(bucket, key)));
 };
 
-/** Whether this copy of the store applied the ledger's entry `key` already. */
-const isApplied = (sql: SqlStorage, key: string): boolean =>
-  sql.exec("SELECT 1 FROM erasures WHERE key = ?", key).toArray().length > 0;
-
 /** What a replay read of an entry's body (`readEntry`). */
 interface EntryRead {
   group?: boolean;
   writer?: WriterBody;
-  /** A person's entry: what it names in this copy; undefined for a legacy body (`personBodySchema`). */
-  person?: { found: PersonFound | undefined; events?: PersonEvents };
+  /** A person's entry: what it names in this copy. */
+  person?: { found: PersonFound; events?: PersonEvents };
 }
 
 /**
@@ -1817,26 +1781,21 @@ const readEntry = async (
     replayMemos.set(storage, memo);
     return {
       person: {
-        ...("events" in body && body.events !== undefined
-          ? { events: body.events }
-          : {}),
-        found:
-          "subjects" in body
-            ? await foundForReplay(
-                storage.sql,
-                entry.subject,
-                body.subjects,
-                memo,
-                // Bounded by the hashes the step made, not the clock: it
-                // moves only on I/O, never while it hashes.
-                () => {
-                  if (step.hashes >= replayHashesPerStep) {
-                    throw new OutOfTimeError();
-                  }
-                  step.hashes += 1;
-                }
-              )
-            : undefined,
+        ...(body.events === undefined ? {} : { events: body.events }),
+        found: await foundForReplay(
+          storage.sql,
+          entry.subject,
+          body.subjects,
+          memo,
+          // Bounded by the hashes the step made, not the clock: it moves
+          // only on I/O, never while it hashes.
+          () => {
+            if (step.hashes >= replayHashesPerStep) {
+              throw new OutOfTimeError();
+            }
+            step.hashes += 1;
+          }
+        ),
       },
     };
   }
@@ -1873,84 +1832,56 @@ export const replayStep = async ({
   const step = { hashes: 0 };
   const stopped: string[] = [];
   let reads = 0;
-  // Where the listing goes on, in memory only: past a page that held no
-  // entry to apply (a person's entries, `personEntryPattern`), never past
-  // an entry not applied, so the store's mark moves with what it applied.
-  let startAfter = replayStart(sql);
-  for (;;) {
-    if (Date.now() >= stopAt) {
+  const page = await inTime(
+    bucket.list({
+      prefix: ledgerPrefix,
+      startAfter: replayStart(sql),
+      limit: ledgerPageSize,
+    })
+  );
+  for (const { key } of page.objects) {
+    const entry = entryOf(key);
+    if (entry === undefined) {
+      // A key this release can't read: never passed, so nothing after it
+      // is skipped.
+      throw new Error("A key of the erasure ledger can't be read");
+    }
+    if (
+      Date.now() >= stopAt ||
+      (readsEntry(entry, groups) && reads >= replayReadsPerStep)
+    ) {
       return { stopped, more: true };
     }
-    // oxlint-disable-next-line no-await-in-loop -- a page after a page with nothing to apply
-    const page = await inTime(
-      bucket.list({ prefix: ledgerPrefix, startAfter, limit: ledgerPageSize })
-    );
-    let applied = 0;
-    for (const { key } of page.objects) {
-      const entry = entryOf(key);
-      if (entry === undefined && !personEntryPattern.test(key)) {
-        // A key this release can't read (a later release's, kept through a
-        // rollback): never passed, so nothing after it is skipped.
-        throw new Error("A key of the erasure ledger can't be read");
-      }
-      const isNew = entry !== undefined && !isApplied(sql, key);
-      if (isNew) {
-        if (
-          Date.now() >= stopAt ||
-          (readsEntry(entry, groups) && reads >= replayReadsPerStep)
-        ) {
+    let read: EntryRead = {};
+    if (readsEntry(entry, groups)) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- in order, one entry at a time
+        read = await readEntry({ storage, bucket }, key, entry, stopAt, step);
+      } catch (error) {
+        if (error instanceof OutOfTimeError) {
           return { stopped, more: true };
         }
-        let read: EntryRead = {};
-        if (readsEntry(entry, groups)) {
-          try {
-            // oxlint-disable-next-line no-await-in-loop -- in order, one entry at a time
-            read = await readEntry(
-              { storage, bucket },
-              key,
-              entry,
-              stopAt,
-              step
-            );
-          } catch (error) {
-            if (error instanceof OutOfTimeError) {
-              return { stopped, more: true };
-            }
-            throw error;
-          }
-          reads += 1;
-        }
-        const { group = false, writer, person } = read;
-        for (const source of storage.transactionSync(() => {
-          // Kept as a group's before it applies: keys under it refused,
-          // though the copy restored predates the group's first add.
-          if (group) {
-            keepGroup(sql, entry.subject);
-          }
-          if (person !== undefined) {
-            applyPersonEntry(
-              sql,
-              key,
-              entry,
-              true,
-              person.found,
-              person.events
-            );
-            return [];
-          }
-          return apply(sql, key, entry, true, writer).stopped;
-        })) {
-          stopped.push(source);
-        }
-        applied += 1;
+        throw error;
       }
+      reads += 1;
     }
-    const last = page.objects.at(-1)?.key;
-    if (applied > 0 || !page.truncated || last === undefined) {
-      return stepEnded(storage, stopped, page.truncated);
+    const { group = false, writer, person } = read;
+    for (const source of storage.transactionSync(() => {
+      // Kept as a group's before it applies: keys under it refused,
+      // though the copy restored predates the group's first add.
+      if (group) {
+        keepGroup(sql, entry.subject);
+      }
+      if (person !== undefined) {
+        applyPersonEntry(sql, key, entry, true, person.found, person.events);
+        return [];
+      }
+      return apply(sql, key, entry, true, writer).stopped;
+    })) {
+      stopped.push(source);
     }
-    startAfter = last;
   }
+  return stepEnded(storage, stopped, page.truncated);
 };
 
 // A person's own store, erased whole (store.ts): when the person is
@@ -2047,67 +1978,4 @@ export const deleteStoreObjects = async (
     }
   }
   return true;
-};
-
-/**
- * Replays on memories what the erasures of sources the store recorded
- * since it last did covered (a writer's needs none: its record hides what
- * it covers, and the tick deletes it, `eraseWriterBatch`), as the store starts, in one transaction:
- * every memory drawn from each. So an erasure an older release recorded,
- * which knew no memories (an admin's rollback), reaches them after the
- * roll forward; one this release applied finds nothing more. Only those above the mark (`memory_erasure_replay`) are read, and
- * the mark moves past them, so a start with none recorded since reads one
- * row. (The mark orders by `erasures`' rowid: a column of its own would
- * be null on every row an older release writes.) Answers how many it
- * replayed.
- */
-export const replayMemoryErasures = (sql: SqlStorage): number => {
-  const through =
-    sql
-      .exec<{ through: number }>(
-        "SELECT through FROM memory_erasure_replay WHERE id = 1"
-      )
-      .toArray()
-      .at(0)?.through ?? 0;
-  // The mark moves past every row recorded since, a source's or not: a
-  // person's, which the shared store recorded until GRA-1903, covers
-  // nothing here.
-  const last = sql
-    .exec<{ rowid: number | null }>(
-      "SELECT max(rowid) AS rowid FROM erasures WHERE rowid > ?",
-      through
-    )
-    .one().rowid;
-  if (last === null) {
-    return 0;
-  }
-  const recorded = sql
-    .exec<{ subject: string }>(
-      `SELECT subject FROM erasures
-      WHERE rowid > ? AND kind = 'source' ORDER BY rowid`,
-      through
-    )
-    .toArray();
-  const sets: number[] = [];
-  for (const { subject } of recorded) {
-    // The source's, and those of each source added in it as a group.
-    for (const { source } of sql
-      .exec<{ source: string }>(
-        `SELECT ?1 AS source UNION
-        SELECT subject AS source FROM source_subjects WHERE group_subject = ?1`,
-        subject
-      )
-      .toArray()) {
-      sets.push(...eraseMemoriesOfSource(sql, source));
-    }
-  }
-  for (const readerSet of new Set(sets)) {
-    dropUnusedReaderSet(sql, readerSet);
-  }
-  sql.exec(
-    `INSERT INTO memory_erasure_replay (id, through) VALUES (1, ?1)
-    ON CONFLICT (id) DO UPDATE SET through = ?1`,
-    last
-  );
-  return recorded.length;
 };

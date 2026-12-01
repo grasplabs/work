@@ -40,7 +40,6 @@ import type { SessionCheck } from "./session-check.ts";
 import { watchEnds } from "./socket-watchers.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
-import { writeWorkflowDraft } from "./workflow-editor.ts";
 
 // A signed-in person's `drafts` (GRA-1665): each App's and workflow's one
 // draft (drafts.ts), which every builder of it and their chats' agents
@@ -163,8 +162,10 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       const over = draftErrors.parse("draft.invalid", revisionSchema, revision);
+      // A workflow's draft is written whole, and checked, through
+      // `workflowResources.edit`.
       if (kind === "workflow") {
-        return await writeWorkflowDraft(this.#env, by, id, over, changes);
+        throw draftErrors.create("draft.invalid");
       }
       return await writeAppDraft(this.#env, by, id, over, changes);
     });

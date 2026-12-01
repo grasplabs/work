@@ -187,8 +187,11 @@ const json: Json = { a: [1, { b: undefined }] };
 type First = Second;
 type Second = First;
 
+// Without end, in pairs: one that grows a tuple 1,000 deep, until
+// TypeScript stops it, takes 72 MiB and would leave a check no room
+// (tsrs-wasm/patches/max-memory.patch).
 type Counted<N extends number, Seen extends unknown[] = []> =
-  Seen["length"] extends N ? Seen : Counted<N, [...Seen, unknown]>;
+  Seen["length"] extends N ? Seen : Counted<N, [unknown, Seen]>;
 type TooMany = Counted<5000>;
 
 export function Mistaken() {

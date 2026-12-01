@@ -35,7 +35,9 @@ import { schemaOf } from "../src/common/value-schema.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";
 import notes from "./notes/.grasp/app.ts";
 import contractsText from "./notes/.grasp/contracts.json?raw";
-// oxlint-disable-next-line import/default, import/no-duplicates -- a ?raw import is the file's text
+// oxlint-disable-next-line import/default -- a ?raw import is the file's text
+import pageDataModelText from "./notes/.grasp/dataModel.ts?raw";
+// oxlint-disable-next-line import/default -- a ?raw import is the file's text
 import functionsText from "./notes/.grasp/functions.ts?raw";
 import { functions as builtFunctions } from "./notes/.grasp/functions.ts";
 import { archiveNotes, summarizeNote } from "./notes/grasp.config.ts";
@@ -121,6 +123,15 @@ const changed = (change: (data: unknown) => void): string => {
   return textOf(data);
 };
 
+/** The references' data in an `api.ts`: what follows the `api` tree's type. */
+const namesOf = (text = ""): string => text.slice(text.indexOf("} = frozen("));
+
+const createType = /readonly create: (?<type>.*);$/mu;
+
+/** The type an `api.ts` gives `notes.create`. */
+const createOf = (text = ""): string | undefined =>
+  createType.exec(text)?.groups?.type;
+
 describe("generated modules", () => {
   test("are what the host generates for the fixture, byte for byte", async () => {
     const files = await generateModules(
@@ -134,6 +145,7 @@ describe("generated modules", () => {
       "server/_generated/api.ts": referencesText,
       ".grasp/contracts.json": contractsText,
       ".grasp/functions.ts": functionsText,
+      ".grasp/dataModel.ts": pageDataModelText,
     });
   });
 
@@ -236,11 +248,12 @@ describe("generated modules", () => {
     });
   });
 
-  test("name functions the same whatever version, contract or pin they are generated for", async () => {
+  test("name functions the same whatever version, contract or pin they are generated for, and type each as its version declares it", async () => {
     const manifest = notesManifest();
-    // Another version, whose functions take and answer other values, and
-    // whose workflows were bound to other versions: the references are
-    // the code's names, and their types the code's own.
+    // Another version, whose `notes.create` takes another value and
+    // declares no `returns`, and whose workflows were bound to other
+    // versions: the references are the code's names, and their types what
+    // each version declares.
     const create = manifest.functions["notes.create"];
     if (create === undefined) {
       throw new Error("No notes.create");
@@ -265,13 +278,22 @@ describe("generated modules", () => {
         },
       ]),
     ]);
+    const apiPath = "server/_generated/api.ts";
     expect({
-      api:
-        other["server/_generated/api.ts"] === one["server/_generated/api.ts"],
+      names: namesOf(other[apiPath]) === namesOf(one[apiPath]),
       internal:
         other["server/_generated/internal.ts"] ===
         one["server/_generated/internal.ts"],
-    }).toStrictEqual({ api: true, internal: true });
+      declared: createOf(one[apiPath]),
+      changed: createOf(other[apiPath]),
+    }).toStrictEqual({
+      names: true,
+      internal: true,
+      declared:
+        'FunctionReference<"mutation", "public", { body?: string; title: string }, Id<"notes">>',
+      changed:
+        'FunctionReferenceFromExport<typeof import("../notes.ts").create>',
+    });
   });
 
   test("keep internal functions out of the browser's api", () => {
@@ -1236,6 +1258,7 @@ describe("symbolic references", () => {
   test("resolve against the registration by path, and never survive into generated modules", () => {
     const modules = symbolicModules();
     expect(Object.keys(modules).toSorted()).toStrictEqual([
+      ".grasp/dataModel.ts",
       ".grasp/functions.ts",
       "server/_generated/api.ts",
       "server/_generated/internal.ts",

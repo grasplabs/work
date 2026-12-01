@@ -248,13 +248,6 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         nextStartAt: sql<null>`NULL`.as("next_start"),
         failureCode: sql<null>`NULL`.as("failure"),
         sharesFencedThrough: sql<number>`0`.as("fenced"),
-        // False on every row: RELEASE WINDOW (contract after #2926: drop column
-        // workflow_resource_runs.restricted). An insert from a select
-        // names every column.
-        restricted: sql<number>`0`.as("restricted"),
-        // NULL on every row until GRA-1589 drops the column: an insert
-        // from a select names every column.
-        parentRunId: sql<null>`NULL`.as("parent"),
         rootRunId: sql<string | null>`${run.lineage?.rootRunId ?? null}`.as(
           "root"
         ),
@@ -947,6 +940,12 @@ const resultJson = (value: unknown): Json | undefined => {
     : undefined;
 };
 
+/** What a run whose result its version's output schema refuses fails with. */
+const outputInvalid = (): Error =>
+  workflowResourceErrors.create("workflow.output_invalid", {
+    remedy: "Return what the workflow's `returns` declares.",
+  });
+
 /**
  * `value`, from the isolate, if it is what the version's output schema
  * (`descriptor`) takes, by the SDK's own validator, and within what a
@@ -957,16 +956,16 @@ const resultJson = (value: unknown): Json | undefined => {
 const acceptedOutput = (descriptor: string, value: unknown): unknown => {
   const bounded = resultJson(value);
   if (bounded === undefined) {
-    throw workflowResourceErrors.create("workflow.output_invalid");
+    throw outputInvalid();
   }
   const checked =
     schemaFromDescriptor(descriptor)["~standard"].validate(bounded);
   if ("then" in checked || checked.issues !== undefined) {
-    throw workflowResourceErrors.create("workflow.output_invalid");
+    throw outputInvalid();
   }
   // As the validator answered it: its defaults filled in.
   if (resultJson(checked.value) === undefined) {
-    throw workflowResourceErrors.create("workflow.output_invalid");
+    throw outputInvalid();
   }
   return checked.value;
 };

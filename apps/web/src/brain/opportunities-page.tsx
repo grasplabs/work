@@ -358,12 +358,16 @@ const OpportunityCard = ({
               {
                 label: t`Cases a week`,
                 value: figure(opportunity.casesPerWeek),
-                // Sized from people's own counts: the range from a quiet week to a busy one.
+                // Sized from people's own counts: the team's figure going by the quietest
+                // person's count to the busiest's, or, for an older drawing, a quiet week to a busy one.
                 ...(opportunity.casesRange === null ||
                 opportunity.casesRange === undefined
                   ? {}
                   : {
-                      change: t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
+                      change:
+                        opportunity.casesRange.between === "people"
+                          ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
+                          : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
                     }),
               },
             ]}

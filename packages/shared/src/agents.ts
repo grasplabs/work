@@ -123,9 +123,6 @@ export interface AgentSettings {
   classes: { toolClass: CompanyToolClass; audience: AppClassAudience }[];
 }
 
-/** Most agents of their own one person keeps. */
-export const ownAgentsMax = 10;
-
 /**
  * Most text one agent's documents hold together, in UTF-8 bytes. It
  * protects core's database, which keeps every document's text and which
@@ -261,7 +258,7 @@ export interface AgentsApi {
   /**
    * Makes an agent of the person's own, for anyone: on, theirs alone, in
    * Grasp's own chat only, doing at most what the company lets its first
-   * agent do for them. Up to {@link ownAgentsMax} a person.
+   * agent do for them. Up to `ownAgentsMax` (agent-limits.ts) a person.
    */
   makeOwnAgent: (input: AgentInput) => Promise<Agent>;
   /**

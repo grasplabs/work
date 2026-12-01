@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema, identifierMaxLength } from "./ids.ts";
-import type { DependencyIntent, GraspLock } from "./packages.ts";
+import type { GraspLock } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 
 // npm packages an App asks for, and its builder's decision on them. The
@@ -159,17 +159,23 @@ export type DependencyDecision = z.input<typeof dependencyDecisionSchema>;
 /** Why a dependency call was refused. */
 export const dependencyErrors = defineErrorFamily({
   "dependency.invalid": "That isn't a valid dependency request.",
-  "dependency.not_found": "There's no such dependency request.",
+  "dependency.not_found": "This request no longer exists. Reload the page.",
   "dependency.forbidden":
-    "Only a builder of the App decides its packages, in their own session.",
+    "Only someone who builds this App can decide on this.",
   "dependency.stale":
-    "This request was decided or replaced since you opened it. Open it again before deciding.",
+    "This request changed since you opened it. Reload the page, then decide.",
   "dependency.approval_required":
-    "These packages aren't approved for this App. One of its builders decides.",
+    "This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat.",
   "dependency.malware":
-    "A package is known malware, so Grasp refuses it: no approval can admit it. Remove it, and whatever brings it in.",
+    "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it.",
   "dependency.revoked":
-    "These packages were revoked as malware and can't be used. Remove the package and ask again.",
+    "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.",
+  // Said of one package (packages/build.ts): "{name} is too large to use
+  // in an App.", or "{name} can't be added: the App's packages are too
+  // large together.", then what to do; the limit and its fact in details.
+  "dependency.too_large": "A package is too large to use in an App.",
+  "dependency.unchecked":
+    "The packages couldn't be checked right now. Try again in a minute.",
 });
 
 /**
@@ -178,12 +184,6 @@ export const dependencyErrors = defineErrorFamily({
  * agent, a workflow or App code.
  */
 export interface DependenciesApi {
-  /**
-   * Resolves what the source asks for into an exact graph from the npm
-   * registry and proposes it, for one of the subject's builders: a request
-   * that waits for a decision and allows nothing.
-   */
-  resolve: (intent: DependencyIntent) => Promise<DependencyRequest>;
   /** How an App's packages stand, for its builders. */
   status: (subject: DependencySubjectRef) => Promise<DependencyStatus>;
   /**

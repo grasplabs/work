@@ -437,7 +437,7 @@ const ensureMember = async (
   const join = db
     .insert(members)
     .select(
-      sql`SELECT ${memberId}, ${organizationId}, ${userId}, ${role}, ${now.getTime()}, NULL, NULL, NULL
+      sql`SELECT ${memberId}, ${organizationId}, ${userId}, ${role}, ${now.getTime()}, NULL, NULL
         WHERE ${notRemoved(userId)}`
     )
     .onConflictDoNothing();

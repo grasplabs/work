@@ -17,8 +17,6 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { i18n as pageI18n } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
@@ -26,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { inWords } from "../error-words.ts";
 import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { LinkConfirmDialog } from "../link-confirmation.tsx";
@@ -121,29 +120,25 @@ const styles = stylex.create({
   hidden: { display: "none" },
 });
 
-const linkAskingPaused = msg`Another link is waiting for an answer, or one was just turned down. Try again in a moment.`;
-
 /**
- * The refusal of a question asked while it may not be, by its kind: a
- * link's in the person's language, as the page's other link refusals are
- * (page-links.ts).
+ * The refusal of a question asked while it may not be, by its kind, in
+ * the page's words for its code.
  */
-const pausedFor = (question: FrameQuestion): Error => {
-  if (question.kind === "decision") {
-    return decisionErrors.create("decision.asking_paused");
-  }
-  const refusal = linkErrors.create("link.asking_paused");
-  refusal.message = pageI18n._(linkAskingPaused);
-  return refusal;
-};
+const pausedFor = (question: FrameQuestion): Error =>
+  inWords(
+    question.kind === "decision"
+      ? decisionErrors.create("decision.asking_paused")
+      : linkErrors.create("link.asking_paused")
+  );
 
 /**
  * What a frame is doing with a page that runs, besides showing it: its
  * preview fixing a problem, or showing an earlier build while the newest
  * comes (`behind`), or a new version waiting for its unsaved edits
- * (`updated`).
+ * (`updated`), or what its preview just did by itself: started afresh,
+ * having taken what one frame takes (`started-again`).
  */
-export type FrameStatus = "fixing" | "behind" | "updated";
+export type FrameStatus = "fixing" | "behind" | "updated" | "started-again";
 
 /** What a frame in `state` is doing besides showing its page, if anything. */
 const statusOf = (state: PageState): FrameStatus | undefined =>
@@ -152,6 +147,23 @@ const statusOf = (state: PageState): FrameStatus | undefined =>
   state.status === "updated"
     ? state.status
     : undefined;
+
+/**
+ * Whether a frame still says its preview started afresh by itself
+ * (`started-again`), once its page is in `next`: from a start of its
+ * own until the page does anything else.
+ */
+const saysStartedAgain = (said: boolean, next: PageState): boolean =>
+  next.status === "updated"
+    ? next.full === true
+    : said && (next.status === "running" || next.status === "loading");
+
+/** What a frame in `state` is doing besides showing its page, saying what its preview did by itself too. */
+const frameStatusOf = (
+  state: PageState,
+  startedAgain: boolean
+): FrameStatus | undefined =>
+  statusOf(state) ?? (startedAgain ? "started-again" : undefined);
 
 /** What a frame says of `status`; nothing while it does none of them. */
 const useStatusWords = (
@@ -170,6 +182,10 @@ const useStatusWords = (
     // Only a page holding unsaved edits shows this: one with nothing
     // to lose switches at once.
     return t`A new version is ready: it opens once your changes are saved.`;
+  }
+  if (status === "started-again") {
+    // Why the preview reloaded by itself, until the next change comes.
+    return t`The preview started again to stay fast after many changes.`;
   }
   return undefined;
 };
@@ -199,7 +215,11 @@ export const FrameStatusLine = ({
     >
       {status === undefined ? null : (
         <span {...stylex.props(styles.mark)}>
-          {status === "updated" ? <Icon icon={InfoIcon} /> : <Spinner />}
+          {status === "updated" || status === "started-again" ? (
+            <Icon icon={InfoIcon} />
+          ) : (
+            <Spinner />
+          )}
         </span>
       )}
       {words === undefined ? null : (
@@ -488,12 +508,12 @@ const FrameTop = ({
   bar,
   embedded,
   appName,
-  state,
+  status,
 }: {
   bar: FrameBar;
   embedded: boolean;
   appName: string;
-  state: PageState;
+  status: FrameStatus | undefined;
 }) => {
   if (bar.kind === "bare") {
     return null;
@@ -505,7 +525,7 @@ const FrameTop = ({
         {appName}
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
-        <FrameStatusLine status={statusOf(state)} />
+        <FrameStatusLine status={status} />
       </span>
     </header>
   );
@@ -584,7 +604,10 @@ const FramedPage = ({
   onPublish?: () => Promise<boolean>;
 }) => {
   const [state, setState] = useState<PageState>({ status: "loading" });
-  const status = statusOf(state);
+  // That the preview started afresh by itself, having taken what one
+  // frame takes: said until the page does anything else.
+  const [startedAgain, setStartedAgain] = useState(false);
+  const status = frameStatusOf(state, startedAgain);
   useEffect(() => {
     onStatus?.(status);
     return () => {
@@ -699,6 +722,7 @@ const FramedPage = ({
   // Another version went live: a page with nothing unsaved switches
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
+    setStartedAgain((said) => saysStartedAgain(said, next));
     if (next.status === "updated" && !guardedNow.current) {
       reload();
       return;
@@ -727,7 +751,12 @@ const FramedPage = ({
       : undefined;
   return (
     <div {...stylex.props(styles.page)}>
-      <FrameTop appName={appName} bar={bar} embedded={embedded} state={state} />
+      <FrameTop
+        appName={appName}
+        bar={bar}
+        embedded={embedded}
+        status={status}
+      />
       <DecisionConfirmDialog
         onCancel={(review) => {
           if (question?.kind === "decision" && question.review === review) {

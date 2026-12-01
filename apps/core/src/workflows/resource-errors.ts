@@ -83,7 +83,10 @@ const neverCaught: ReadonlySet<string> = new Set([
   // A branch a race or an `end` settled over (GRA-956): as a cancellation.
   "workflow.branch_cancelled",
   "connect.outcome_unknown",
-  "connect.outcome_unknown_unresolved",
+  // A step result of a format this release doesn't run (host.ts,
+  // `markerOf`): a catch or a retry would run the step again under
+  // another key, as the run never recorded.
+  "workflow.run_format_unsupported",
   // A test run's wait past what a test run may wait (a retry's backoff
   // past it too): production waits on, so a catch taking it would report
   // a path a run never takes.

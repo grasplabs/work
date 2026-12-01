@@ -15,19 +15,19 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
+  askIn,
   chatObjectOf,
   codeResults,
   codeStep,
   model,
   pausedReply,
   readApiStep,
+  returnedText,
   says,
   testRunOpening,
   transcript,
-  returnedText,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { chatsWith, runRecords } from "./agent-code-runs.ts";
@@ -36,6 +36,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -126,9 +127,6 @@ describe("chat agent", () => {
       answer: "You are the person this chat belongs to.",
       // It read nothing: nothing to label it with.
       provenance: { sources: [] },
-      // In Grasp's own app: no chat app's check line, nor its text.
-      check: null,
-      channelText: null,
     });
     // The code ran with the API core gave it, which knows whom it acts for.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
@@ -178,14 +176,14 @@ describe("chat agent", () => {
       },
       { ...says("42."), thinking: { text: read, tokens: 10 } }
     );
-    await stub.ask(chat.id, {
+    await askIn(stub, chat.id, {
       text: "What is six times seven?",
       model,
       effort: "max",
     });
     await evictDurableObject(stub);
     const later = await fakeProvider(says("What six times seven is."));
-    await stub.ask(chat.id, { text: "What did I ask?", model });
+    await askIn(stub, chat.id, { text: "What did I ask?", model });
 
     // What each request sent, in Anthropic's wire format.
     const requestSchema = z.object({
@@ -276,14 +274,11 @@ describe("chat agent", () => {
   it("names the chat platform a chat came through in the audit of its turns", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const agentId = chatAgentId;
-    const stub = workspace(env, personalWorkspaceId(userId));
-    const chat = await stub.createChat("Questions", userId, undefined, "teams");
     await fakeProvider(says("Hello."));
 
-    await stub.ask(chat.id, { text: "Hi.", model });
+    await conversationTurn(userId, "Hi.");
 
     const [event] = await modelCallsBy(userId, 1);
-    expect(chat.via).toBe("teams");
     expect(event?.actor).toStrictEqual({
       type: "agent",
       agentId,
@@ -396,29 +391,11 @@ describe("chat agent turns", () => {
     expect(event?.detail).toMatchObject({ outcome: "cancelled" });
   });
 
-  it("takes one question at a time per chat", async () => {
-    const { stub, chat, personId, provider, ask } = await newChat({
-      hang: true,
-    });
-
-    const first = ask("First.");
-    await vi.waitFor(
-      () => {
-        expect(provider.requests).toHaveLength(1);
-      },
-      { timeout: 10_000 }
-    );
-
-    await expect(codeOf(ask("Second."))).resolves.toBe("agent.busy");
-    await chatObjectOf(stub, chat.id).cancel(personId);
-    await expect(first).resolves.toMatchObject({ outcome: "cancelled" });
-  });
-
   it("refuses a model the organization didn't choose, before anything is kept", async () => {
     const { stub, chat } = await newChat();
 
     await expect(
-      codeOf(stub.ask(chat.id, { text: "Hi.", model: "openai/gpt-5.4" }))
+      codeOf(askIn(stub, chat.id, { text: "Hi.", model: "openai/gpt-5.4" }))
     ).resolves.toBe("model.not_allowed");
     await expect(transcript(stub, chat.id)).resolves.toStrictEqual([]);
   });
@@ -431,9 +408,9 @@ describe("chat agent turns", () => {
       says("Hi again."),
       says("Hi once more.")
     );
-    await stub.ask(chat.id, { text: "Hi.", model });
-    await stub.ask(chat.id, { text: "Hi again.", model: openai });
-    await stub.ask(chat.id, { text: "Hi once more.", model: openai });
+    await askIn(stub, chat.id, { text: "Hi.", model });
+    await askIn(stub, chat.id, { text: "Hi again.", model: openai });
+    await askIn(stub, chat.id, { text: "Hi once more.", model: openai });
 
     // OpenAI's responses carry the chat's conversation as their cache key,
     // the same on every turn (pi's session). (Anthropic's cache markers are
@@ -511,7 +488,7 @@ describe("chat agent turns", () => {
     const { stub, chat } = await newChat();
 
     await expect(
-      codeOf(stub.ask(chatId ?? chat.id, { text, model }))
+      codeOf(askIn(stub, chatId ?? chat.id, { text, model }))
     ).resolves.toBe(code);
   });
 });
@@ -647,14 +624,15 @@ describe("chat agent after a restart", () => {
 
   it("goes on from a turn a restart of both objects cut short once a note is the first call to reach its ChatSession, the note told though that call is reset too", async () => {
     const answer = pausedReply(says("42."), 1);
-    const { id, stub, chat, personId, provider, ask } = await newChat(
+    const { id, stub, chat, personId, provider } = await newChat(
       codeStep(
         "export default async () => { await scheduler.wait(2_000); return 6 * 7; };"
       ),
       answer.reply
     );
-    // The question's call breaks with the restarts: the turn goes on.
-    void ask("What is 6 * 7?").catch(() => "settled");
+    // Sent as the page sends it, and nothing asks after it: the turn goes
+    // on through the restarts by itself.
+    await stub.send(chat.id, personId, { text: "What is 6 * 7?", model });
     // The question, the recall before it (its call and result), and the
     // code step's call.
     await vi.waitFor(

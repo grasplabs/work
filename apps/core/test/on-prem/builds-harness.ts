@@ -37,17 +37,41 @@ export const Route = createFileRoute("/")({ component: Desk });
 });
 
 /**
- * Types each of which takes TypeScript's checker seconds to expand, a
- * union of 2^16 nested tuples, and none of which reuses another's work:
- * a few lines that hold the checker far past any deadline.
+ * A type whose expansion, a union of 2^16 nested tuples, takes TypeScript's
+ * checker about 270 MiB: past the most a check may grow to
+ * (packages/compiler/tsrs-wasm/patches/max-memory.patch), where it stops
+ * within a second.
  */
-export const recursiveTypes = `type Split<T, N extends unknown[]> = N extends [unknown, ...infer R] ? Split<[T, 0], R> | Split<[T, 1], R> : T;
+export const explodingTypes = `type Split<T, N extends unknown[]> = N extends [unknown, ...infer R] ? Split<[T, 0], R> | Split<[T, 1], R> : T;
 type Sixteen = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-${Array.from(
-  { length: 40 },
-  (_, index) =>
-    `export const held${index}: Split<"${index}", Sixteen> = ${index};`
-).join("\n")}`;
+export const held: Split<"0", Sixteen> = 0;`;
+
+/** A type checker whose check never ends, as the load can starve one. */
+const spinningChecker = `import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  check() {
+    for (;;) {}
+  }
+}
+`;
+
+/**
+ * Core's env as on-prem, its assets answering `spinningChecker` for the
+ * type checker's code: a build the sandbox stops only at its deadline,
+ * where no type can hold the real one (`explodingTypes`).
+ */
+export const endlessCheck = {
+  ...onPrem,
+  ASSETS: {
+    fetch: async (...args: Parameters<Fetcher["fetch"]>) =>
+      new Request(...args).url.endsWith("/checker.js")
+        ? new Response(spinningChecker, {
+            headers: { "content-type": "text/javascript" },
+          })
+        : await env.ASSETS.fetch(...args),
+    connect: env.ASSETS.connect.bind(env.ASSETS),
+  },
+};
 
 /** How long core takes to answer a request that builds nothing. */
 export const answerTime = async (): Promise<number> => {

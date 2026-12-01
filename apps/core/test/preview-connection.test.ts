@@ -23,9 +23,6 @@ import { openRpc, signedInApi } from "./sign-in.ts";
 //   connection of the preview's own checked it.
 // - One tab's preview missing a write another tab of theirs made, or
 //   taking the other's frame's updates in place of its own.
-// - A page of the release before, which opens its preview on a connection
-//   of its own beside its tab's, failing while a deploy reaches everyone:
-//   the calls are the same on either connection.
 
 const idp = mockIdp();
 
@@ -199,40 +196,6 @@ describe(
         update: "app.not_found",
         open: "app.not_found",
       });
-    });
-
-    it("opens and takes each write as before for a page of the release before, whose preview has a connection of its own beside its tab's", async () => {
-      const builder = await signedInApi(idp, "builder");
-      const app = await notesApp(builder);
-      const { revision, write } = await chatWithDraft(builder, app, {
-        "server/notes.ts": notesServer("drafted"),
-      });
-      // The tab follows the draft on its connection; its preview opens, and
-      // takes each write, on a second.
-      const heard: number[] = [];
-      await builder.api.drafts.watch(
-        { kind: "app", id: app },
-        (told: number) => {
-          heard.push(told);
-        }
-      );
-      const own = await reconnected(builder);
-      const opened = await own.api.apps.preview.open(app);
-      const written = await write(
-        { "server/notes.ts": notesServer("again") },
-        revision
-      );
-      await vi.waitFor(() => {
-        expect(heard.at(-1)).toBe(written);
-      });
-      const update = refreshed(
-        await own.api.apps.preview.update(app, written, {})
-      );
-
-      expect({
-        opened: opened.revision,
-        update: update.revision,
-      }).toStrictEqual({ opened: revision, update: written });
     });
   }
 );

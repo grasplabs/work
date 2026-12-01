@@ -14,6 +14,8 @@ import { frameFileMessageSchema } from "@grasp-os/shared/app-files";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { codeText } from "../error-words.ts";
+
 // The page's side of a page's file port (spec 10.7.5): what the page
 // does with the files the frame hands it, through core's file channel
 // (`FileChannel`, runtime/src/app/file-channel.ts), and what it answers. The
@@ -35,8 +37,9 @@ import { msg } from "@lingui/core/macro";
 /** What a frame has under way: each call's stop, by number. */
 type Calls = Map<number, AbortController>;
 
-// The page's own refusals, in the person's language; core's are its own.
-const failedRequest = msg`The request failed.`;
+// The page's own refusals, in the person's language; core's in the page's
+// words for their code (error-words.ts).
+const failedRequest = msg`This didn't reach Grasp. Try again.`;
 const notAFileCall = msg`That isn't a file call.`;
 const uploadCancelled = msg`The upload was cancelled.`;
 const clickToDownload = msg`A file is downloaded only when you ask for it, with a click.`;
@@ -52,7 +55,7 @@ const failureOf = (error: unknown): FileFailure => {
     typeof error.code === "string" &&
     error instanceof Error
   ) {
-    return { code: error.code, message: error.message };
+    return { code: error.code, message: codeText(error.code, error.message) };
   }
   // A lost answer, as the client reads one (`internal.unexpected`).
   return { code: "internal.unexpected", message: i18n._(failedRequest) };

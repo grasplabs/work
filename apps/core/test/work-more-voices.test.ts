@@ -48,8 +48,6 @@ describe(
           sourceId: "onb-src-0123456789abcdef0123456789abcdef",
           date: "2026-10-20",
           state: "mapping",
-          // Fewer than five so far: more voices are wanted.
-          people: 2,
           starts: "",
           steps: [],
           waits: [],

@@ -14,30 +14,33 @@ import { retriedBatch } from "./db/d1.ts";
 // (requested, started, completed, its token use): times, counts and
 // identifiers, never what was said. Built from what pi committed of the
 // turn and from what the model gateway charged and told the chat as it
-// went (models.ts `onWait`); nothing here sits on the turn's path, and a
-// record that can't be written is logged and lost, as a usage row is
-// (model-usage.ts).
+// went (models.ts `onWait`); nothing here sits on the turn's path. The
+// chat's object keeps each record until it is written, and writes it
+// again from its alarm while core's database is out of reach
+// (agent-conversation.ts `keepTurnRecord`).
 
 /** A turn's record, as `chat_turns` keeps it. */
 export type ChatTurn = typeof chatTurns.$inferInsert;
 
 /**
  * Writes `record` once, by its turn's ID: a write tried again keeps the
- * first. Never throws.
+ * first. Whether it was written; never throws.
  */
 export const recordTurn = async (
   env: Pick<Env, "DB">,
   record: ChatTurn
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   try {
     await retriedBatch(async () => {
       await db.insert(chatTurns).values(record).onConflictDoNothing();
     });
+    return true;
   } catch (error) {
-    log.error("chat.turn_unrecorded", {
+    log.warn("chat.turn_record_deferred", {
       ...errorFields(error),
       turnId: record.id,
     });
+    return false;
   }
 };

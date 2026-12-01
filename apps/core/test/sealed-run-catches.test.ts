@@ -357,7 +357,7 @@ try {
         ended: {
           code: "workflow.arguments_too_deep",
           message:
-            "This step's arguments are nested deeper than 34 levels, so its call wasn't made.",
+            "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.",
         },
         tampered: [],
       },

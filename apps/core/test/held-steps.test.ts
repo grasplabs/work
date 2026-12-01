@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  askIn,
   chatOf,
   codeResults,
   codeStep,
@@ -114,16 +115,16 @@ const decline = ({ id }: PendingAction) => ({
 });
 
 /**
- * What the turn `asked` in `chat` ends in: its ask answers as its step
- * waits on its person, and the turn goes on in the chat's object once
- * they decided, with nobody's call waiting on it (`turnEnded`).
+ * What the turn `asked` in `chat` ends in: its ask answered as its step
+ * waited on its person, before they decided, and the turn goes on in the
+ * chat's object once they did, with nobody's call waiting on it
+ * (`turnEnded`).
  */
 const endOf = async (
   chat: Awaited<ReturnType<typeof setUp>>["chat"],
-  asked: Promise<{ outcome: string }>
+  asked: { outcome: string }
 ): Promise<string> => {
-  const waiting = await asked;
-  expect(waiting.outcome).toBe("waiting");
+  expect(asked.outcome).toBe("waiting");
   return await turnEnded(chat);
 };
 
@@ -161,7 +162,7 @@ const toldAfter = async (told: () => number, than: number): Promise<number> =>
 describe("a step that held calls", setUpTime, () => {
   it("asks the model nothing until its last call is decided, then once, with every call's answer", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("All sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const {
       step,
@@ -207,7 +208,7 @@ describe("a step that held calls", setUpTime, () => {
 
   it("goes on once with Approve all, and runs each call once", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const { step, held } = await waitingStep(person, chat.chat.id, 3);
     const decided = await person.api.chats.decide(
@@ -231,7 +232,7 @@ describe("a step that held calls", setUpTime, () => {
 
   it("runs what was approved, and hands the model a plain refusal for what was declined", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Two sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const {
       step,
@@ -268,7 +269,7 @@ describe("a step that held calls", setUpTime, () => {
       says("Sent.")
     );
     const told = await heldTold(person, chat.chat.id);
-    const asked = chat.ask("Send Ben the two mails.");
+    const asked = await chat.ask("Send Ben the two mails.");
     const {
       step,
       held: [one, two],
@@ -292,7 +293,7 @@ describe("a step that held calls", setUpTime, () => {
       says("Not all sent.")
     );
     const told = await heldTold(person, chat.chat.id);
-    const asked = chat.ask("Send Ben the two mails.");
+    const asked = await chat.ask("Send Ben the two mails.");
     const {
       step,
       held: [one, two],
@@ -329,7 +330,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 2)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the two mails.");
+    const asked = await chat.ask("Send Ben the two mails.");
 
     const {
       step,
@@ -376,7 +377,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("Here is the draft instead.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
 
     await waitingStep(person, chat.chat.id, 1);
     // Sent as the page sends it while the turn runs: queued into it.
@@ -411,7 +412,7 @@ describe("a step that held calls", setUpTime, () => {
       visitStep,
       says("The page lists it.")
     );
-    const asked = chat.ask("Look the invoice up.");
+    const asked = await chat.ask("Look the invoice up.");
 
     const {
       step,
@@ -464,7 +465,7 @@ describe("a step that held calls", setUpTime, () => {
       visitStep,
       says("I won't open it.")
     );
-    const asked = chat.ask("Look the invoice up.");
+    const asked = await chat.ask("Look the invoice up.");
 
     const {
       held: [held],
@@ -591,12 +592,12 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("goes on with the answer connect has when a page of the release before confirms through pendingActions", async () => {
+  it("goes on with the answer connect has when the Inbox confirms through pendingActions", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
 
     const {
       held: [held],
@@ -616,12 +617,12 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("hands on what a call answered when the person writes instead just as a page of the release before confirms it", async () => {
+  it("hands on what a call answered when the person writes instead just as the Inbox confirms it", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Done.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
@@ -718,7 +719,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -730,7 +731,7 @@ describe("a step that held calls", setUpTime, () => {
 
     // Another chat of theirs knows no step of this one's.
     const other = await chat.stub.createChat("Questions", person.userId);
-    await chat.stub.ask(other.id, { text: "Hi.", model }).catch(() => null);
+    await askIn(chat.stub, other.id, { text: "Hi.", model }).catch(() => null);
     const refused = await person.api.chats.decide(other.id, step.step, [
       { id: crypto.randomUUID(), decision: "decline" },
     ]);
@@ -742,7 +743,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("It wasn't sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -792,7 +793,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -957,7 +958,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("It ended.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],

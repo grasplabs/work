@@ -458,8 +458,6 @@ export const createTriggerResource = async (
         ${chosen === undefined ? sql`` : sql`AND NOT ${addressTaken([chosen])}`})`,
       ownerId: by.userId,
       kind,
-      // Unused, and NOT NULL until a later release drops it.
-      currentVersion: 1,
       enabled: true,
       createdAt: now,
       emailAddress: kind === "email" ? (chosen ?? randomEmailAddress()) : null,

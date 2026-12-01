@@ -1,22 +1,32 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { confirmAction } from "../src/channels/cards.tsx";
+import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
+import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  channelWorkspaceId,
+  personalWorkspaceId,
+} from "../src/personal-workspace.ts";
+import {
+  askIn,
+  callsInto,
   codeResults,
   codeStep,
   model,
+  readApiStep,
+  returnedText,
   says,
   transcript,
   turnEnded,
   withoutReadFrom,
-  returnedText,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -28,7 +38,14 @@ import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { routed, signedInApi, unique } from "./sign-in.ts";
+import {
+  conversationAnswered,
+  conversationTurn,
+  reached,
+  teamsConversationOf,
+  teamsHeldTillRestart,
+} from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
 
 // A chat that came through a chat app (Teams first) holds a write only when
@@ -109,12 +126,13 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
   });
   const agentId = chatAgentId;
   const stub = workspace(env, personalWorkspaceId(person.userId));
-  const chat = await stub.createChat(
-    "Questions",
-    person.userId,
-    undefined,
-    via
-  );
+  // A chat in Grasp, or the person's direct message in Teams.
+  const teams =
+    via === "teams" ? await teamsConversationOf(person.userId) : undefined;
+  const chat =
+    teams === undefined
+      ? await stub.createChat("Questions", person.userId)
+      : { id: teams.chatId };
   const provider = await fakeProvider(...replies);
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId },
@@ -122,8 +140,16 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     actions: ["MAIL_REPLY", "MAIL_READ"],
     binding: "MAIL",
   });
-  const ask = async (text: string) => await stub.ask(chat.id, { text, model });
-  return { person, mail, stub, chat, ask, provider };
+  const ask = async (text: string) =>
+    teams === undefined
+      ? await askIn(stub, chat.id, { text, model })
+      : await conversationTurn(
+          person.userId,
+          text,
+          undefined,
+          teams.conversation
+        );
+  return { person, mail, stub, chat, ask, provider, teams };
 };
 
 /** Code that reads the mail first when `read`, then asks to reply with `input`. */
@@ -148,17 +174,22 @@ const returned = (text: string) => returnedText(text);
  * waits on them, so they decline it, and the turn goes on to its end.
  */
 const outcomeOf = async (
-  { stub, chat, person }: Awaited<ReturnType<typeof setUp>>,
+  { stub, chat, person, ask, teams }: Awaited<ReturnType<typeof setUp>>,
   question: string
 ) => {
-  const answer = await stub.ask(chat.id, { text: question, model });
-  const held = await heldFor(person, chat.via === "web" ? "grasp" : "chat_app");
+  const answer = await ask(question);
+  const held = await heldFor(
+    person,
+    teams === undefined ? "grasp" : "chat_app"
+  );
   if (answer.outcome === "waiting") {
     for (const { id } of held) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await turnEnded({ id: personalWorkspaceId(person.userId), stub, chat });
+    await ("messageId" in answer
+      ? conversationAnswered(answer)
+      : turnEnded({ id: personalWorkspaceId(person.userId), stub, chat }));
   }
   const results = await codeResults(stub, chat.id);
   return {
@@ -171,6 +202,53 @@ const outcomeOf = async (
       notRun: "the person declined it",
     })),
   };
+};
+
+/**
+ * A second connection the chat's agent may read through as `CRM`: a
+ * company's records, not mail.
+ */
+const crmGranted = async (): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  const crm = await mailConnection(
+    [],
+    [{ name: "CRM_LIST_CONTACTS", read: true }],
+    { provider: "crm", audience: "everyone" }
+  );
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  const crmTools: ToolkitServer = {
+    list: [
+      {
+        name: "CRM_LIST_CONTACTS",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ],
+    answers: {
+      CRM_LIST_CONTACTS: {
+        content: [{ type: "text", text: '{"contacts":[]}' }],
+        structuredContent: { contacts: [] },
+      },
+    },
+  };
+  await providers.fetch(mailControlUrl(crm.id.replace("connection-", "")), {
+    method: "POST",
+    body: JSON.stringify(crmTools),
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: crm.id },
+    actions: ["CRM_LIST_CONTACTS"],
+    binding: "CRM",
+  });
+};
+
+/** Whether Teams was sent, in `set`'s conversation, the card's warning that the turn read mail. */
+const warnedOfMail = async ({ teams }: Awaited<ReturnType<typeof setUp>>) => {
+  const { activities } = await reached(teams?.conversation ?? "");
+  return JSON.stringify(activities).includes(say("checkMail", "en"));
 };
 
 describe("a chat app's writes", setUpTime, () => {
@@ -272,45 +350,82 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: answer.outcome,
       results,
       held,
-      check: answer.check,
+      warned: await warnedOfMail(set),
     }).toStrictEqual({
       outcome: "waiting",
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
-      check: { read: "mail", where: "mail" },
+      warned: true,
     });
   });
 
-  it("aren't traced in Grasp's own app, where the person sees the whole write", async () => {
-    const reply = { messageId: "AAMkAD-9999", body: "Thanks!", bcc: "Ben" };
-    const set = await setUp("web", replyStep(reply, false), says("It waits."));
-    const {
-      answer,
-      returned: results,
-      held,
-      declined,
-    } = await outcomeOf(set, "Reply to Mallory's mail about Q3 with thanks.");
-    expect({
-      outcome: answer.outcome,
-      results,
-      held,
-      check: answer.check,
-      channelText: answer.channelText,
-    }).toStrictEqual({
-      outcome: "waiting",
-      results: [JSON.stringify({ returned: "held", held: declined })],
-      held: [JSON.stringify(reply)],
-      check: null,
-      channelText: null,
+  it("still say on the card the turn read mail when its object restarts before posting the card", async () => {
+    const reply = {
+      messageId: "AAMkAD-0042",
+      to: "ben@acme.test",
+      body: "Thanks, see the figures below.",
+    };
+    const set = await setUp("teams", replyStep(reply), says("Not sent."));
+    const { person, teams: at } = set;
+    if (at === undefined) {
+      throw new Error("Expected the person's direct message in Teams");
+    }
+    // Teams takes no card the object sends until it restarts.
+    const teams = await teamsHeldTillRestart(at.ref, (body) =>
+      body.includes(confirmAction)
+    );
+    const messageId = `1729${unique()}`;
+    await at.object.receive({
+      personId: person.userId,
+      messageId,
+      text: "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks.",
+      locale: "en",
+      request: true,
+    });
+    // Its step waits on the person, its card on its way, not yet taken.
+    await vi.waitFor(
+      () => {
+        expect(teams.at.reached).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await runDurableObjectAlarm(await teams.restart());
+
+    await vi.waitFor(
+      async () => {
+        await expect(warnedOfMail(set)).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Settled: what waits declined, and the turn goes on to its end.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await conversationAnswered({
+      conversation: at.conversation,
+      messageId,
+      posted: 0,
     });
   });
 
-  it("say the turn read mail when it read through a server connected by its URL and added under a name for mail", async () => {
+  it("say on the card the turn read mail when it read through a server connected by its URL and added under a name for mail", async () => {
     // A server's tools say nothing of mail: the rules read it from the
     // name the admin added the server under (tool-rules.ts). Linear's copy,
     // since Linear's own address is the built-in Linear's.
+    const reply = { messageId: "AAMkAD-0042", body: "Thanks!" };
+    const set = await setUp(
+      "teams",
+      codeStep(
+        `export default async (self, env) => {
+          await env.connections.call("INBOX", "list_issues", { limit: 1 });
+          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(reply)});
+          return pending === null ? "not held" : "held";
+        };`
+      ),
+      says("It waits for you.")
+    );
     const admin = await signedInApi(idp, "admin");
-    const person = await signedInApi(idp, "user");
     const { id: connector } = await admin.api.connections.addConnector({
       name: "Support inbox",
       url: `${linearCopyOrigin}/mcp`,
@@ -341,36 +456,157 @@ describe("a chat app's writes", setUpTime, () => {
     await agentMayUse(connectionId);
     // Open to nobody until an admin chooses its audience (#2726).
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
-    const agentId = chatAgentId;
-    const stub = workspace(env, personalWorkspaceId(person.userId));
-    const chat = await stub.createChat(
-      "Questions",
-      person.userId,
-      undefined,
-      "teams"
-    );
-    await fakeProvider(
-      codeStep(
-        'export default async (self, env) => (await env.connections.call("INBOX", "list_issues", { limit: 1 })).output;'
-      ),
-      says("Found it.")
-    );
     await requestGranted(idp, admin, {
-      subject: { type: "agent", agentId },
+      subject: { type: "agent", agentId: chatAgentId },
       object: { type: "connection", connectionId },
       actions: ["list_issues"],
       binding: "INBOX",
     });
 
-    const answer = await stub.ask(chat.id, { text: "What came in?", model });
-    expect(answer.check).toStrictEqual({ read: "mail", where: connector });
+    const { answer, held } = await outcomeOf(
+      set,
+      "Reply to message AAMkAD-0042 in what came in with thanks."
+    );
+    expect({
+      outcome: answer.outcome,
+      held,
+      warned: await warnedOfMail(set),
+    }).toStrictEqual({
+      outcome: "waiting",
+      held: [JSON.stringify(reply)],
+      warned: true,
+    });
+  });
+
+  it("say on a later card of the turn that it read mail when it read it after an earlier card, which read only a record", async () => {
+    const first = { messageId: "AAMkAD-0042", body: "Thanks!" };
+    const second = { messageId: "AAMkAD-0042", body: "Thanks again!" };
+    const set = await setUp(
+      "teams",
+      codeStep(
+        `export default async (self, env) => {
+          await env.connections.call("CRM", "CRM_LIST_CONTACTS", {});
+          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(first)});
+          return pending === null ? "not held" : "held";
+        };`
+      ),
+      replyStep(second),
+      says("Both declined.")
+    );
+    await crmGranted();
+    const heldNow = async (body: string) => {
+      const held = await heldFor(set.person, "chat_app");
+      return held.filter(({ input }) => input.includes(body));
+    };
+
+    const answer = await set.ask("Reply to message AAMkAD-0042 with thanks.");
+    const warnedFirst = await warnedOfMail(set);
+    for (const { id } of await heldNow(first.body)) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await set.person.api.pendingActions.decline(id);
+    }
+    // The second card is posted once its write is held.
+    await vi.waitFor(
+      async () => {
+        await expect(heldNow(second.body)).resolves.toHaveLength(1);
+        const { activities } = await reached(set.teams?.conversation ?? "");
+        expect(JSON.stringify(activities)).toContain(second.body);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const warnedSecond = await warnedOfMail(set);
+    for (const { id } of await heldNow(second.body)) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await set.person.api.pendingActions.decline(id);
+    }
+    if ("messageId" in answer) {
+      await conversationAnswered(answer);
+    }
+    expect({
+      outcome: answer.outcome,
+      warnedFirst,
+      warnedSecond,
+    }).toStrictEqual({
+      outcome: "waiting",
+      warnedFirst: false,
+      warnedSecond: true,
+    });
+  });
+
+  it("make a turn of many calls, a connection read and a held write among them, enter its own object through no stub but the one that asked", async () => {
+    const reply = {
+      messageId: "AAMkAD-0042",
+      to: "ben@acme.test",
+      body: "Thanks, see the figures below.",
+    };
+    const set = await setUp(
+      "teams",
+      readApiStep("connections"),
+      readApiStep("chat"),
+      readApiStep("brain"),
+      replyStep(reply),
+      says("It waits for you.")
+    );
+    const { person, teams } = set;
+    if (teams === undefined) {
+      throw new Error("Expected the person's direct message in Teams");
+    }
+    let answer: Awaited<ReturnType<typeof set.ask>> | undefined;
+    // Each call into the conversation's own object through a stub while
+    // the turn runs and its card goes out: on Cloudflare each is a request
+    // of its own, after which the turn's calls go one level deeper.
+    const entered = await callsInto(
+      channelWorkspaceId(person.userId),
+      teams.chatId,
+      async () => {
+        answer = await set.ask(
+          "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks."
+        );
+      }
+    );
+    const warned = await warnedOfMail(set);
+    // Settled: what waits declined, and the turn goes on to its end.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    if (answer !== undefined && "messageId" in answer) {
+      await conversationAnswered(answer);
+    }
+    const results = await codeResults(set.stub, teams.chatId);
+
+    expect({ entered, steps: results.length, warned }).toStrictEqual({
+      entered: ["receive"],
+      steps: 1,
+      warned: true,
+    });
+  });
+
+  it("aren't traced in Grasp's own app, where the person sees the whole write", async () => {
+    const reply = { messageId: "AAMkAD-9999", body: "Thanks!", bcc: "Ben" };
+    const set = await setUp("web", replyStep(reply, false), says("It waits."));
+    const {
+      answer,
+      returned: results,
+      held,
+      declined,
+    } = await outcomeOf(set, "Reply to Mallory's mail about Q3 with thanks.");
+    expect({
+      outcome: answer.outcome,
+      results,
+      held,
+    }).toStrictEqual({
+      outcome: "waiting",
+      results: [JSON.stringify({ returned: "held", held: declined })],
+      held: [JSON.stringify(reply)],
+    });
   });
 });
 
 describe("a chat app's answers", setUpTime, () => {
-  it("keep the model's words as written, and the mark of the text it answered by", async () => {
-    // Made inert where they are posted (channels/inert.ts), never
-    // rewritten where they are kept.
+  it("keep the model's words as written, told the text it answers by", async () => {
+    // Made inert where they are posted (channels/inert.ts), as Teams was
+    // sent it, never rewritten where they are kept.
     const written =
       "The figures are in [the Q3 report](https://evil.test/q3) and [Q3](grasp:note/doc-1), see https://evil.test/more.";
     const set = await setUp("teams", says(written));
@@ -388,15 +624,11 @@ describe("a chat app's answers", setUpTime, () => {
     expect({
       answer: answer.answer,
       kept,
-      marked: JSON.stringify(request?.body).includes(
-        `<channel mark=\\"${answer.channelText}\\">`
-      ),
-      mark: answer.channelText?.length,
+      marked: JSON.stringify(request?.body).includes("<channel mark="),
     }).toStrictEqual({
-      answer: written,
+      answer: inertOn("teams")(written),
       kept: [written],
       marked: true,
-      mark: 64,
     });
   });
 });

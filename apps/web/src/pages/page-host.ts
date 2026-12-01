@@ -23,6 +23,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
+import { answerInWords, codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -129,7 +130,11 @@ export type PageState =
    * newest change is on its way: it comes in place once built.
    */
   | { status: "behind" }
-  | { status: "updated" }
+  /**
+   * Another version to show, or the App's preview starting afresh: `full`
+   * once its frame took what one frame takes (preview-updates.ts).
+   */
+  | { status: "updated"; full?: true }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -186,12 +191,11 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.invalid": "not-found",
   "app.not_running": "not-running",
   "page.build_failed": "broken",
-  "page.not_sealed": "broken",
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
   "auth.principal_changed": "principal-changed",
-  // A sealed version's page, refused as it is opened (`sealedPage`).
+  // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",
   "version.manifest_corrupt": "corrupt",
   "version.not_sealed": "not-sealed",
@@ -505,7 +509,8 @@ export const callFunction = async (
     throw callFailed();
   }
   if (response.ok) {
-    return answer;
+    // An App function's own failure comes back in a 200 answer.
+    return answerInWords(answer);
   }
   const payload = errorPayloadSchema.safeParse(answer);
   if (!payload.success) {
@@ -514,10 +519,15 @@ export const callFunction = async (
   // Of the details, only how long to wait before asking again: what the
   // page's client needs to wait for its budget.
   const retryAfterMs = payload.data.details?.retryAfterMs;
-  throw Object.assign(new Error(payload.data.message), {
-    code: payload.data.code,
-    ...(typeof retryAfterMs === "number" ? { details: { retryAfterMs } } : {}),
-  });
+  throw Object.assign(
+    new Error(codeText(payload.data.code, payload.data.message)),
+    {
+      code: payload.data.code,
+      ...(typeof retryAfterMs === "number"
+        ? { details: { retryAfterMs } }
+        : {}),
+    }
+  );
 };
 
 /** What core pushes a query's subscriber: a refusal ends it. */
@@ -561,7 +571,7 @@ const seeingRefusals = (
       if (refusal !== undefined) {
         sawRefusal(refusal);
       }
-      return await toFrame(push);
+      return await toFrame(answerInWords(push));
     },
     {
       [Symbol.dispose]: () => {
@@ -669,7 +679,7 @@ const appTarget = (
       // capability is bound to its connection's session, whose person
       // never changes; someone else's cookie shows on a connection made
       // again (core-connection.ts) or a plain request (`plain`).
-      throw error;
+      throw inWords(error);
     }
   };
   /**
@@ -688,7 +698,7 @@ const appTarget = (
       if (authErrors.codeOf(error) === "auth.principal_changed") {
         refused("principal-changed");
       }
-      throw error;
+      throw inWords(error);
     }
   };
   return {
@@ -742,7 +752,7 @@ const appTarget = (
         return review.decision;
       }
       if (!(await confirm(review))) {
-        throw decisionErrors.create("decision.cancelled");
+        throw inWords(decisionErrors.create("decision.cancelled"));
       }
       const { confirmation } = await framed(
         async (frame) =>
@@ -788,7 +798,7 @@ const appTarget = (
  */
 const refusedInPreview = async (): Promise<never> => {
   await Promise.resolve();
-  throw appErrors.create("app.preview_side_effect");
+  throw inWords(appErrors.create("app.preview_side_effect"));
 };
 
 /**
@@ -824,10 +834,7 @@ const failedByDraft = (answer: unknown): boolean => {
  * How the preview's store refuses a change of the draft's data model its
  * test data doesn't fit: until a builder resets the test data.
  */
-const testDataRefusals: ReadonlySet<string> = new Set([
-  "migration.required",
-  "migration.backfill_failed",
-]);
+const testDataRefusals: ReadonlySet<string> = new Set(["migration.required"]);
 
 /** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */
 const refusedForTestData = (answer: unknown): boolean => {
@@ -912,7 +919,7 @@ export const previewTarget = (
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
-      throw appErrors.create("app.preview_outdated");
+      throw inWords(appErrors.create("app.preview_outdated"));
     }
     return hold;
   };
@@ -967,7 +974,7 @@ export const previewTarget = (
         if (typeof at === "number") {
           watch.handed = Math.max(watch.handed, at);
         }
-        return await watch.toFrame(numbered);
+        return await watch.toFrame(answerInWords(numbered));
       },
       {
         [Symbol.dispose]: () => {
@@ -1604,8 +1611,7 @@ export const previewPage = (
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
-        const opened = bundle.refresh;
-        if (opened === undefined || revisions === undefined) {
+        if (bundle.refresh === undefined || revisions === undefined) {
           const target = previewTarget(link, bundle, location);
           cleanups.push(target.close);
           return { target };
@@ -1613,7 +1619,7 @@ export const previewPage = (
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
           bundle.app,
-          opened,
+          bundle.refresh,
           {
             // What the frame shows: the App's version, if one. Asked
             // again on the connection made after one that dropped:
@@ -1634,14 +1640,19 @@ export const previewPage = (
                 onState(healthOf());
               }
             },
-            reset: () => {
-              onState({ status: "updated" });
+            reset: (why) => {
+              onState(
+                why === "full"
+                  ? { status: "updated", full: true }
+                  : { status: "updated" }
+              );
             },
             moved: (next) => {
               moves.to?.(next);
             },
           },
           {
+            token: bundle.moduleToken,
             fallback: bundle.fallback === true,
             behind: bundle.behind === true,
           }
@@ -1673,7 +1684,7 @@ export const previewPage = (
         revisions.listener = (next) => {
           updates.revise(next);
         };
-        updates.revise(revisions.latest ?? opened.revision);
+        updates.revise(revisions.latest ?? bundle.refresh.revision);
         cleanups.push(() => {
           revisions.listener = undefined;
           updates.close();
@@ -1705,7 +1716,7 @@ const reportStart = async (
       ...(refresh === undefined
         ? {}
         : {
-            modules: Object.keys(refresh.modules).length + refresh.kit.length,
+            modules: Object.keys(refresh.modules).length + refresh.kitOpened,
           }),
       ...(cold === true ? { cold } : {}),
     });

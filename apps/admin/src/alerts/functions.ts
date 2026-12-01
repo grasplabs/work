@@ -8,7 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { alertChannelIds } from "./alert-channels.ts";
+import { alertChannelIds } from "../db/schema.ts";
 import {
   alertChannelStates,
   sendTestAlert,

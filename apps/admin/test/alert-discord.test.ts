@@ -40,7 +40,7 @@ const deployFailed: AlertEvent = {
   kind: "deploy_failed",
   clientId: "acme",
   releaseId: "26.11.7",
-  code: "release_rolled_back",
+  code: "d1_migration_failed",
 };
 
 /** `text` as Discord shows it: each escape its character. */
@@ -249,13 +249,13 @@ describe("the Discord alert card", () => {
     expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
       title: "Deploy failed: Acme",
       description: [
-        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It failed its signed health check once live, so it was put back on the release before by itself: find out why before releasing it again.",
+        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A step of the deploy stopped it: the code says why.",
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
         `[Open in the admin dashboard](${link})`,
       ].join("\n\n"),
       fields: [
         "Organization ID: `acme`",
-        "Code: `release_rolled_back`",
+        "Code: `d1_migration_failed`",
         "Stage: staging",
       ],
       color: red,

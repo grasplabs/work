@@ -55,6 +55,7 @@ import {
   kitModuleName,
   packageModuleIn,
   packageRefusal,
+  pageDataModel,
   pageFunctions,
   serverRunner,
 } from "./kit.ts";
@@ -268,8 +269,9 @@ export const appCodeKind = (path: string): AppCodeKind | undefined => {
   if (schemaFiles.has(path)) {
     return "schema";
   }
-  // The release's functions are the pages': no server code reads them.
-  if (path === pageFunctions.path) {
+  // The release's functions and the pages' data model are the pages':
+  // no server code reads them.
+  if (path === pageFunctions.path || path === pageDataModel.path) {
     return undefined;
   }
   if (generatedFile.test(path)) {
@@ -412,8 +414,12 @@ const resolveRelative = (
     .find((candidate) => files.has(candidate));
 };
 
-const isRelative = (specifier: string): boolean =>
-  specifier.startsWith("./") || specifier.startsWith("../");
+/**
+ * Whether `specifier` names a path relative to its file, as TypeScript and
+ * bundlers read one: `./x`, `../x`, or a folder alone, `.` or `..`.
+ */
+export const isRelative = (specifier: string): boolean =>
+  /^\.\.?(?:\/|$)/u.test(specifier);
 
 /**
  * The SDK's entries (`@grasp-os/sdk`): of the platform's own packages,

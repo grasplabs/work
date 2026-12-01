@@ -1,4 +1,5 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
 import { and, eq, sql } from "drizzle-orm";
@@ -37,7 +38,7 @@ import {
   runSourceInUse,
 } from "./brain-run-sources.ts";
 import { brainHandOvers, workflowStartReceipts } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
+import { channelConversation, workspace } from "./durable-objects.ts";
 import { opinionSource } from "./onboarding/company-opinions.ts";
 import {
   claimOf,
@@ -50,7 +51,10 @@ import {
   rosterSource,
 } from "./onboarding/new-brain.ts";
 import { claimSource } from "./onboarding/team-claims.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import {
+  channelWorkspaceId,
+  personalWorkspaceId,
+} from "./personal-workspace.ts";
 import { proposeAfterRun } from "./skill-proposals.ts";
 import { resultOf, runOf } from "./workflows/resource-runs.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
@@ -203,13 +207,35 @@ const runOfId = async (env: Env, id: string): Promise<Handed> => {
   };
 };
 
-/** Turn `id` of a person's own chat, as their Workspace holds it now. */
-const chatTurnOfId = async (env: Env, id: string): Promise<Handed> => {
+/** How a producer of a person's own conversation turns reads one (`ownTurnOfId`). */
+interface OwnTurns {
+  said: (
+    env: Env,
+    turn: { personId: string; chatId: string; answerId: number }
+  ) => Promise<
+    | { kind: "question"; question: string }
+    | { kind: "skipped"; reason: "deleted" | "no_text" }
+    | { kind: "deleting" }
+  >;
+  group: (personId: string, chatId: string) => SourceRef;
+  whenTooLarge: string;
+}
+
+/**
+ * Turn `id` of one of a person's own conversations with the platform's
+ * assistant, as `said` reads it where it is kept now: a chat, by their
+ * Workspace, or a direct message in a chat app, by its own object.
+ */
+const ownTurnOfId = async (
+  env: Env,
+  id: string,
+  { said, group, whenTooLarge }: OwnTurns
+): Promise<Handed> => {
   const turn = chatTurnOf(id);
   if (turn === undefined) {
     return { kind: "gone", skipped: "deleted" };
   }
-  const { personId, chatId, answerId } = turn;
+  const { personId, chatId } = turn;
   const readers = { kind: "owner", personId } as const;
   if (await erasureBegun(env, personId)) {
     return { kind: "erased", readers };
@@ -217,28 +243,47 @@ const chatTurnOfId = async (env: Env, id: string): Promise<Handed> => {
   if ((await memberRole(env.DB, personId)) === undefined) {
     return { kind: "gone", skipped: "not_a_member" };
   }
-  const said = await workspace(env, personalWorkspaceId(personId)).turnForBrain(
-    chatId,
-    personId,
-    answerId
-  );
-  if (said.kind === "deleting") {
+  const read = await said(env, turn);
+  if (read.kind === "deleting") {
     // Neither kept nor gone yet: a throw, so the queue tries it again by
     // its own rules (later, and parked after too many), and it ends as
     // the deletion did: skipped as `deleted`, or handed over.
     throw new Error("The chat is being deleted: handed over later");
   }
-  if (said.kind === "skipped") {
-    return { kind: "gone", skipped: said.reason };
+  if (read.kind === "skipped") {
+    return { kind: "gone", skipped: read.reason };
   }
   return {
     kind: "source",
     change: "answer",
-    text: said.question,
-    whenTooLarge: "A question asked in a chat, too large to keep.",
+    text: read.question,
+    whenTooLarge,
     readers,
-    group: chatSource(personId, chatId),
+    group: group(personId, chatId),
   };
+};
+
+/** A person's own chats' turns, as their Workspace holds them now. */
+const chatTurns: OwnTurns = {
+  said: async (env, { personId, chatId, answerId }) =>
+    await workspace(env, personalWorkspaceId(personId)).turnForBrain(
+      chatId,
+      personId,
+      answerId
+    ),
+  group: chatSource,
+  whenTooLarge: "A question asked in a chat, too large to keep.",
+};
+
+/** A person's direct message in a chat app, as its own object holds it now. */
+const channelTurns: OwnTurns = {
+  said: async (env, { personId, chatId, answerId }) =>
+    await channelConversation(env, {
+      workspaceId: channelWorkspaceId(personId),
+      chatId: chatIdSchema.parse(chatId),
+    }).turnForBrain(personId, answerId),
+  group: (personId, chatId) => chatSource(personId, chatId, "channel"),
+  whenTooLarge: "A question asked in a chat app, too large to keep.",
 };
 
 /**
@@ -261,7 +306,12 @@ const producers: Record<
   chat: {
     // The id as noted: its parts are read back when it is handed over.
     source: (id) => ({ producer: "chat", id }),
-    read: chatTurnOfId,
+    read: async (env, id) => await ownTurnOfId(env, id, chatTurns),
+    ofPerson: chatsOf,
+  },
+  channel: {
+    source: (id) => ({ producer: "channel", id }),
+    read: async (env, id) => await ownTurnOfId(env, id, channelTurns),
     ofPerson: chatsOf,
   },
   // A team claim's id is minted by the onboarding and names nobody. A

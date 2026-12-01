@@ -28,7 +28,7 @@ import {
 } from "./ids.ts";
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
-import type { CodeSubject, WorkContext } from "./permissions.ts";
+import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -125,9 +125,7 @@ export interface ConnectResult {
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
    * finds the same held action while it waits, and is held as a new one
-   * once that is decided. A workflow run's call is never
-   * answered so: it fails with `connect.held`, and core waits for the
-   * person's decision before running the step again.
+   * once that is decided.
    */
   pending?: PendingReference;
 }
@@ -543,42 +541,61 @@ export const connectVersionSchema = z.string().regex(/^[0-9a-f]{8}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
+/** Longest value a person gives a login's field (a user name, a password). */
+export const loginFieldMaxLength = 1024;
+
 /**
- * Connects an app that signs in with an API key, which the person typed:
- * connect checks it with the app (its provider record's account lookup)
- * and seals it in the token vault, as it does OAuth tokens. It never comes
- * back out, and never reaches the connector's code.
+ * Connects an app that signs in with what the person typed: an API key,
+ * which connect checks with the app (its provider record's account
+ * lookup), or a login's fields, which connect logs in with. Either is
+ * sealed in the token vault, as OAuth tokens are, never comes back out,
+ * and never reaches the connector's code.
  */
-export const connectWithKeySchema = z.strictObject({
-  person: connectionPersonSchema,
-  /**
-   * An app's provider, or an HR platform's read-only admin connection,
-   * which no connector's calls use.
-   */
-  provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
-  scope: connectionScopeSchema,
-  /** Printable ASCII only: it goes into a request header as it is. */
-  key: z
-    .string()
-    .min(1)
-    .max(apiKeyMaxLength)
-    .regex(/^[\u0021-\u007E]+$/u, "Not an API key"),
-  /**
-   * For an app's shared connection to a system inside the company's own
-   * network: the one address its requests go to, through the
-   * deployment's company network, as an http or https origin with its
-   * port (`http://10.0.0.8:8080`). Sealed with the key, so another
-   * address takes the key again (GRA-2327). A connector made from a URL
-   * names its own (`AddConnector.companyNetwork`).
-   */
-  companyNetwork: z.string().max(connectorUrlMaxLength).optional(),
-  /**
-   * The host for each of the app's connector's host templates, such as
-   * `{ "{host}": "erp.example.com" }`: sealed with the key, so another
-   * host takes signing in again. Connect checks each against its template.
-   */
-  hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
-});
+export const connectWithKeySchema = z
+  .strictObject({
+    person: connectionPersonSchema,
+    /**
+     * An app's provider, or an HR platform's read-only admin connection,
+     * which no connector's calls use.
+     */
+    provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
+    scope: connectionScopeSchema,
+    /** Printable ASCII only: it goes into a request header as it is. */
+    key: z
+      .string()
+      .min(1)
+      .max(apiKeyMaxLength)
+      .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
+      .optional(),
+    /**
+     * For an app that signs in with a call (`auth.login`), in place of a
+     * key: each field its login asks for, by name, as the person gave it.
+     * Sealed, and sent only in its login.
+     */
+    fields: z
+      .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
+      .optional(),
+    /**
+     * For an app's shared connection to a system inside the company's own
+     * network: the one address its requests go to, through the
+     * deployment's company network, as an http or https origin with its
+     * port (`http://10.0.0.8:8080`). Sealed with the key or fields, so
+     * another address takes them again (GRA-2327). A connector made from a
+     * URL names its own (`AddConnector.companyNetwork`).
+     */
+    companyNetwork: z.string().max(connectorUrlMaxLength).optional(),
+    /**
+     * The host for each of the app's connector's host templates, such as
+     * `{ "{host}": "erp.example.com" }`: sealed with the key or fields, so
+     * another host takes signing in again. Connect checks each against its
+     * template.
+     */
+    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+  })
+  .refine(
+    ({ key, fields }) => (key === undefined) !== (fields === undefined),
+    "A key or a login's fields, one of them"
+  );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
 /**
@@ -1890,16 +1907,124 @@ export interface ActionDescription {
    * so: the exact input (`PendingAction.input`) holds more.
    */
   complete: boolean;
-  /** What the call makes, as its tool declares (`ActionShows`): its card shows it as that. */
+  /**
+   * What the call makes, as its tool declares (`ActionShows`): its card
+   * shows it as that. A card reads it with `actionShowsSchema`: connect of
+   * another release may say it otherwise.
+   */
   shows?: ActionShows;
 }
 
 /**
- * What a held call makes, when its tool says a person knows it by its
- * look: an email it sends, an event it puts in a calendar, a task it
- * adds.
+ * Where a value sits in a tool's input, as its tool declares it: the
+ * property names from the input's top, `Top` being its own, each list on
+ * the way read item by item. `["subject"]` is the input's `subject`;
+ * `["message", "toRecipients", "emailAddress", "address"]` the address of
+ * each of its message's recipients.
  */
-export type ActionShows = "email" | "event" | "task";
+export type InputPath<Top extends string = string> = readonly [
+  Top,
+  ...string[],
+];
+
+/**
+ * What a held call makes, when its tool says a person knows it by its
+ * look, and where its input holds each of its values (`InputPath`): an
+ * email it sends, an event it puts in a calendar, a task it adds. Its card
+ * shows it as that thing, read from those values alone, whatever the
+ * vendor names them. What each value means (which is the subject, who is
+ * copied) is trusted to the declaration; the card guarantees only that
+ * every text of a property it shows is on it. Only the values a kind
+ * has several of (`to`, `cc`, `bcc`, `attendees`) are read through lists.
+ */
+export type ActionShows<Path extends readonly string[] = readonly string[]> =
+  | {
+      kind: "email";
+      /** Its addresses, each a text: a list of them, or one in each item of lists. */
+      to: Path;
+      cc?: Path;
+      bcc?: Path;
+      subject: Path;
+      body: Path;
+    }
+  | {
+      kind: "event";
+      title: Path;
+      /**
+       * When it starts and ends: a wall-clock time (`2026-12-04T14:30`,
+       * seconds and their fraction allowed) in the zone its `…TimeZone`
+       * names, a time with its offset (RFC 3339), or, all day, a day
+       * (`2026-12-04`). Both ends are times or both days, in one zone
+       * with one offset. An end day is the input's own, which some
+       * vendors count as the first day after the event.
+       */
+      start: Path;
+      end: Path;
+      /**
+       * Where a vendor that keeps an all-day event's day apart from a time
+       * holds it, a day only: each end of a call holds its time or its
+       * day, never both.
+       */
+      startDay?: Path;
+      endDay?: Path;
+      /** The time zone the input names for `start` (an IANA name), shown apart from any offset its time carries. */
+      startTimeZone?: Path;
+      endTimeZone?: Path;
+      /** The addresses it invites, as an email's `to`. */
+      attendees?: Path;
+      location?: Path;
+      notes?: Path;
+    }
+  | {
+      kind: "task";
+      title: Path;
+      /** The day it is due (`2026-12-07`), or a time on that day as `start` takes one. */
+      due?: Path;
+      notes?: Path;
+    };
+
+/** Most property names in one `InputPath`. */
+const maxInputPath = 16;
+
+const inputPathSchema = z
+  .array(z.string().min(1).max(128))
+  .min(1)
+  .max(maxInputPath)
+  .readonly();
+
+/** An `ActionShows`, as a manifest holds it and a card reads it. */
+export const actionShowsSchema: z.ZodType<ActionShows> = z.discriminatedUnion(
+  "kind",
+  [
+    z.strictObject({
+      kind: z.literal("email"),
+      to: inputPathSchema,
+      cc: inputPathSchema.optional(),
+      bcc: inputPathSchema.optional(),
+      subject: inputPathSchema,
+      body: inputPathSchema,
+    }),
+    z.strictObject({
+      kind: z.literal("event"),
+      title: inputPathSchema,
+      start: inputPathSchema,
+      end: inputPathSchema,
+      startDay: inputPathSchema.optional(),
+      endDay: inputPathSchema.optional(),
+      startTimeZone: inputPathSchema.optional(),
+      endTimeZone: inputPathSchema.optional(),
+      attendees: inputPathSchema.optional(),
+      location: inputPathSchema.optional(),
+      notes: inputPathSchema.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("task"),
+      title: inputPathSchema,
+      due: inputPathSchema.optional(),
+      notes: inputPathSchema.optional(),
+    }),
+  ]
+);
 
 /**
  * Where a held action was held: in Grasp (a chat in Grasp, an App, a
@@ -1910,8 +2035,8 @@ export const heldInSchema = z.enum(["grasp", "chat_app"]);
 export type HeldIn = z.infer<typeof heldInSchema>;
 
 /**
- * Why a held action's or an unknown outcome's input isn't shown
- * (`PendingAction.withheld`): `revoked` once the run that made the call
+ * Why an unknown outcome's input isn't shown (`UnknownOutcome.withheld`):
+ * `revoked` once the run that made the call
  * may no longer read what it read; `unchecked` while that can't be checked
  * (Grasp can't reach what it needs right now), until a later read shows
  * it.
@@ -1950,8 +2075,8 @@ export interface PendingAction {
   appVersion: number | null;
   /** Asked for with the person there, or by a workflow run. */
   mode: "interactive" | "workflow";
-  /** The chat, App or run it came from. */
-  context: WorkContext;
+  /** The chat or App it came from (`heldContextSchema`). */
+  context: HeldContext;
   /**
    * Only as core lists it, what to warn the person of before they confirm
    * it: `privateRead`, it comes from a chat that read what only its person
@@ -1990,22 +2115,14 @@ export interface PendingAction {
   idempotencyKey: string;
   /**
    * The exact input it runs with once confirmed, as JSON text: there for
-   * the person to see, whatever `description` shows; empty while
-   * `withheld`.
+   * the person to see, whatever `description` shows.
    */
   input: string;
   /**
    * SHA-256 of its resource and input: confirming names it, so only what
-   * the person was shown runs. Empty while `withheld`.
+   * the person was shown runs.
    */
   inputHash: string;
-  /**
-   * Present when its input isn't shown (no `description`, `input`,
-   * `inputHash` or `attachments` with it), its run having read what it may
-   * no longer read, or that not checked: it can't be confirmed, only
-   * declined, which sends nothing.
-   */
-  withheld?: InputWithheld;
   /**
    * The files it attaches, each by name, type, size and digest (GRA-887):
    * only a native action that takes files has any. Confirming it needs
@@ -2021,11 +2138,6 @@ export interface PendingAction {
    * until it is decided.
    */
   endsAt?: string;
-  /**
-   * Asked for by a turn nobody was there for (an agent woken by a
-   * schedule or an event): what shows it says so. Absent otherwise.
-   */
-  unattended?: true;
   /**
    * The App's approved resource binding it came through, as it served then
    * (`HeldBinding`); null for any other call; `unreadable` when what connect
@@ -2164,18 +2276,6 @@ export const refuseConfirmationSchema = z.strictObject({
     .max(64),
 });
 export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
-
-/** The held side effects of one workflow run's step, by the step's key. */
-export const pendingKeySchema = z.strictObject({
-  onBehalfOf: identifierSchema,
-  idempotencyKey: identifierSchema,
-  /**
-   * Count a call of unknown outcome connect could recover now as waiting
-   * too: past a hold's deadline, nothing is recovered on its own.
-   */
-  orRecoverable: z.literal(true).optional(),
-});
-export type PendingKey = z.input<typeof pendingKeySchema>;
 
 /**
  * The held actions waiting for a signed-in person, over `/rpc`: only
@@ -2822,14 +2922,9 @@ export interface ConnectApi
    */
   heldOutcome: (request: HeldOutcomeRequest) => Promise<HeldOutcome>;
   /**
-   * Drops a workflow run's held action whose run has ended, found when its
-   * person came to confirm it.
-   */
-  dropForEndedRun: (request: HeldRequest) => Promise<void>;
-  /**
-   * Drops every held action of the workflow runs `runs`, which have ended
-   * for their retention (core's src/workflows/retention.ts): nothing may
-   * keep their inputs past it. Dropping again drops nothing.
+   * Drops the inputs connect keeps of the calls of unknown outcome of the
+   * workflow runs `runs`, which have ended for their retention (core's
+   * src/workflows/retention.ts). Dropping again drops nothing.
    */
   dropForEndedRuns: (request: EndedRuns) => Promise<void>;
   /**
@@ -2857,13 +2952,6 @@ export interface ConnectApi
    * chat being deleted): how many it declined.
    */
   declineChatActions: (request: DeclineChatActions) => Promise<number>;
-  /**
-   * Whether any side effect with idempotency key `idempotencyKey`, acting
-   * for `onBehalfOf`, still waits for that person: held for them, or of
-   * unknown outcome, unresolved and not recoverable now. A workflow run
-   * waits before running a step whose side effect was held again.
-   */
-  anyPending: (request: PendingKey) => Promise<boolean>;
   /**
    * The calls of unknown outcome that acted for `person`, newest first (at
    * most 200 a page, the next `before` the last one's cursor), those
@@ -3218,8 +3306,6 @@ export const connectErrors = defineErrorFamily({
     "A call with this idempotency key is still running. Try again shortly.",
   "connect.outcome_unknown":
     "A call with this idempotency key was interrupted after it was sent, so it may or may not have taken effect. It won't be sent again blindly: where its connector can find what it did, or can't do it twice, trying again later (after `retryAfterSeconds`, when given) recovers it; otherwise check the outside system to see whether it did.",
-  "connect.outcome_unknown_unresolved":
-    "A call of this step was interrupted after it was sent, so it may or may not have taken effect, and the person it acted for didn't say what became of it in time: the step stopped waiting. It's still theirs to resolve.",
   "connect.resolved_done":
     "A call with this idempotency key was interrupted after it was sent, and the person it acted for said it took effect: it won't be sent again, and what it returned isn't known.",
   "connect.resolved_not_done":
@@ -3237,10 +3323,6 @@ export const connectErrors = defineErrorFamily({
     "This isn't the action you were shown, so nothing was done. Look at it again.",
   "connect.files_changed":
     "The files this action attaches aren't the ones you were shown (a file was deleted, or isn't the same), so nothing was done.",
-  "connect.held":
-    "This action waits for the person it acts for to confirm it. Try again once they have.",
-  "connect.run_ended":
-    "The workflow run this action was held for has ended, so it was dropped and won't run.",
   "connect.declined":
     "The person this action acts for declined it, or it was dropped when its connection or person went, so it won't run.",
   "connect.connection_changed":

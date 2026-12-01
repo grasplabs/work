@@ -214,6 +214,7 @@ describe("the console's provisioning probe", () => {
           ACTION_INVOCATIONS: true,
           CHAT_STATE: true,
           CHAT_SESSIONS: true,
+          CHANNEL_CONVERSATIONS: true,
           BRAIN_STORE: true,
           EMBEDDER: true,
           // Connect's own, as connect answered for them.

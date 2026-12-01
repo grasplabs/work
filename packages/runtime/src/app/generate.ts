@@ -14,23 +14,30 @@ import {
   contractsFormatVersion,
   generatedPaths,
 } from "./codegen-contracts.ts";
-import { dataModelSource, serverModuleSource } from "./codegen-server.ts";
+import {
+  dataModelSource,
+  pageDataModelText,
+  serverModuleSource,
+} from "./codegen-server.ts";
 
 // The modules the host generates for an App, as Convex generates
 // `convex/_generated/`:
 //
 // - `server/_generated/`, part of the App's own files: regenerated on
 //   every save, from the App's code and definition alone
-//   (`generateServerModules`), never from running the code, so it is the
+//   (`generateServerModules`, with the definition's manifest, which
+//   declares no function), never from running the code, so it is the
 //   same bytes for the same files and definition. Nothing builds from the
-//   copy: a seal generates it again (core's app-releases.ts).
+//   copy: a draft's check and a seal generate it again from the manifest
+//   inspection read (core's draft-references.ts, app-releases.ts).
 //   - `server.ts` (`@server/_generated/server`): the server constructors
 //     and `doc`, specialized to the App's schema and permissions. Its code
 //     is the same for every App (`serverModule(schema, config)`); the
 //     specialization is in its types, which come from `server/schema.ts`
 //     and `grasp.config.ts`.
 //   - `dataModel.ts` (`@server/_generated/dataModel`): the data model's
-//     types (`Doc`, `Id`, `TableNames`), from the schema too.
+//     types (`DataModel`, `Doc`, `Id`, `TableNames`), from the schema
+//     too.
 //   - `internal.ts` (`@server/_generated/internal`): the `internal` tree,
 //     for the App's own server code only.
 //   - `api.ts` (`@server/_generated/api`): the public `api`, `workflows`
@@ -42,12 +49,16 @@ import { dataModelSource, serverModuleSource } from "./codegen-server.ts";
 //   the functions each module's syntax declares (`ServerFunctions`):
 //   `export const list = query(…)`, `mutation(…)` or `action(…)` in
 //   `api`, their `internal…` builders' in `internal`, so no internal
-//   function's name reaches a browser. Each is typed per name, from the
-//   function's own code (`typeof import("../tasks.ts").list`, imported
-//   for its type only): its kind, arguments and answer. Typed per name,
-//   never by filtering a module's exports by type (Convex's `FilterApi`),
-//   which makes every handler that calls a sibling through `api` or
-//   `internal` a circular type. A function registered some other way (an
+//   function's name reaches a browser. Each is typed per name: from the
+//   function's descriptors where it declares `returns`, the types its
+//   `args` and `returns` infer, as plain types; otherwise from its own
+//   code (`typeof import("../tasks.ts").list`, imported for its type
+//   only), the one way to say what its handler answers
+//   (`appReferenceTypeOf`). So a check of pages that call only functions
+//   that declare `returns` reads none of the App's server code. Typed per
+//   name, never by filtering a module's exports by type (Convex's
+//   `FilterApi`), which makes every handler that calls a sibling through
+//   `api` or `internal` a circular type. A function registered some other way (an
 //   alias of a builder, a wrapper) has no reference, and a seal refuses
 //   it (core's app-releases.ts). `workflows` holds each workflow's
 //   names, typed as the App's definition declares it
@@ -64,20 +75,28 @@ import { dataModelSource, serverModuleSource } from "./codegen-server.ts";
 //   - `contracts.json`: the App's manifest, each function's fingerprint
 //     and the workflow each binding names, canonical: what the
 //     release's contract hash covers.
+//   - `dataModel.ts`: the data model's types a page imports as
+//     `@server/_generated/dataModel`, written from the schema's table
+//     descriptors as plain types (`pageDataModelText`), so a check of a
+//     page that names a record reads neither the schema nor server code.
 
 /**
  * `server/_generated/`, by path (`generatedPaths`): from the functions
  * the App's server modules declare (`functions`, read from their syntax)
- * and the permissions its definition declares (`declared`, its
- * workflows, files and links), nothing else.
+ * and what its manifest declares (`declared`): its permissions (its
+ * workflows, files and links) and its functions' descriptors, which
+ * type their references; nothing else.
  */
 export const generateServerModules = (
   functions: ServerFunctions,
-  declared: Pick<AppManifest, "permissions">
+  declared: Pick<AppManifest, "permissions" | "functions">
 ): Record<string, string> => ({
   [generatedPaths.server]: serverModuleSource,
   [generatedPaths.dataModel]: dataModelSource,
-  [generatedPaths.internal]: serverReferencesText(functions),
+  [generatedPaths.internal]: serverReferencesText(
+    functions,
+    declared.functions
+  ),
   [generatedPaths.api]: referencesText(
     functions,
     declared,
@@ -109,6 +128,7 @@ const generateReleaseModules = async (
       manifest,
       declaredWorkflows(manifest, bound)
     ),
+    [generatedPaths.pageDataModel]: pageDataModelText(manifest.schema),
   };
 };
 

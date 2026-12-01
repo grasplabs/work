@@ -29,7 +29,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   connection_tokens: { erased: "connect" },
   // Goes with its grant's `connection_tokens` row (ON DELETE CASCADE).
-  connection_tenant_tokens: { erased: "connect" },
   connector_events: { erased: "connect" },
   // What a connector's server listed for a connection of theirs.
   connection_tools: { erased: "connect" },

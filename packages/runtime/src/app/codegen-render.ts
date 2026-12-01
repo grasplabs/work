@@ -60,6 +60,24 @@ const scalarTypeOf = (descriptor: ValueDescriptor): string => {
 };
 
 /**
+ * The members of an object type whose fields are `fields`, each field's
+ * type as `render` (`typeOf`) writes it for `mode`, in name order: a
+ * descriptor's own order means nothing, and the same contract must make
+ * the same text.
+ */
+const membersOf = (
+  fields: Readonly<Record<string, ValueDescriptor>>,
+  mode: Mode,
+  render: (descriptor: ValueDescriptor, mode: Mode) => string
+): string[] =>
+  Object.entries(fields)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(
+      ([name, field]) =>
+        `${key(name)}${omittable(field, mode) ? "?" : ""}: ${render(field, mode)}`
+    );
+
+/**
  * The TypeScript type of the values `descriptor` accepts, as a caller
  * passes them (`input`: a field with a default may be left out) or as
  * they normalize (`output`): the same types `InferInput` and `Infer` give
@@ -74,14 +92,7 @@ const typeOf = (
 ): string => {
   let type: string;
   if (descriptor.kind === "object") {
-    // In name order: a descriptor's own order means nothing, and the same
-    // contract must make the same text.
-    const fields = Object.entries(descriptor.fields)
-      .toSorted(([a], [b]) => (a < b ? -1 : 1))
-      .map(
-        ([name, field]) =>
-          `${key(name)}${omittable(field, mode) ? "?" : ""}: ${typeOf(field, mode)}`
-      );
+    const fields = membersOf(descriptor.fields, mode, typeOf);
     type =
       fields.length === 0 ? "Record<never, never>" : `{ ${fields.join("; ")} }`;
   } else if (descriptor.kind === "array") {
@@ -108,6 +119,15 @@ const typeOf = (
  */
 export const valueTypeOf = (descriptor: ValueDescriptor, mode: Mode): string =>
   typeOf(descriptor, mode, true);
+
+/**
+ * The members of the object type whose fields are `fields`, as a value
+ * of it is passed (`input`) or normalizes (`output`), in name order.
+ */
+export const fieldTypesOf = (
+  fields: Readonly<Record<string, ValueDescriptor>>,
+  mode: Mode
+): string[] => membersOf(fields, mode, typeOf);
 
 /** A tree of entries, by the segments of their dotted paths. */
 type Tree<Leaf> = Map<string, { leaf: Leaf } | { tree: Tree<Leaf> }>;
@@ -187,22 +207,11 @@ export const dataOf = (value: unknown, depth: number): string => {
 export const referenceOf = (path: string) => ({ name: path });
 
 /**
- * The type of the reference to the App's function at `path`: the
- * function's own, from the module that exports it (`tasks.list` is
- * `server/tasks.ts`'s `list`), as seen from `server/_generated/`. It
- * depends on the path alone, so it is the same for every release.
- */
-export const referenceTypeOf = (path: string): string => {
-  const segments = path.split(".");
-  const name = segments.pop() ?? path;
-  return `FunctionReferenceFromExport<typeof import(${JSON.stringify(`../${segments.join("/")}.ts`)}).${name}>`;
-};
-
-/**
- * The type of the reference to a function the host makes itself, which
- * no App module exports (a workflow reference's queries and mutations,
- * workflow-functions.ts): from its descriptors, `unknown` where it
- * declares no `returns`.
+ * The type of the reference to a function from its descriptors: what a
+ * function the host makes itself is typed with (a workflow reference's
+ * queries and mutations, workflow-functions.ts), `unknown` where it
+ * declares no `returns`, and an App function that declares one
+ * (`appReferenceTypeOf`).
  */
 export const descriptorReferenceTypeOf = (fn: FunctionManifest): string => {
   const parts = [
@@ -215,6 +224,29 @@ export const descriptorReferenceTypeOf = (fn: FunctionManifest): string => {
     parts.push(valueTypeOf(fn.stream, "output"));
   }
   return `FunctionReference<${parts.join(", ")}>`;
+};
+
+/**
+ * The type of the reference to the App's function at `path`
+ * (`tasks.list` is `server/tasks.ts`'s `list`), `fn` as the release's
+ * manifest holds it, if it does. One that declares `returns` is typed
+ * from its descriptors (`descriptorReferenceTypeOf`), the types its
+ * `args` and `returns` infer, so a check of what calls it never reads
+ * the App's server code. Any other answers what its handler answers,
+ * which only its code says: typed as its own export, as seen from
+ * `server/_generated/` (`typeof import("../tasks.ts").list`), which
+ * brings its module, and what that imports, into the check.
+ */
+export const appReferenceTypeOf = (
+  path: string,
+  fn: FunctionManifest | undefined
+): string => {
+  if (fn !== undefined && fn.returns !== null) {
+    return descriptorReferenceTypeOf(fn);
+  }
+  const segments = path.split(".");
+  const name = segments.pop() ?? path;
+  return `FunctionReferenceFromExport<typeof import(${JSON.stringify(`../${segments.join("/")}.ts`)}).${name}>`;
 };
 
 export const banner =

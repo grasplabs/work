@@ -35,7 +35,14 @@ import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { pin } from "./edge.ts";
-import { client, db, destination, release, staff } from "./hosting.ts";
+import {
+  client,
+  db,
+  destination,
+  onChannel,
+  release,
+  staff,
+} from "./hosting.ts";
 import { ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
 import { ended, startsOf } from "./runs.ts";
@@ -265,13 +272,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
   it("provisions a new client with its channel's release, not a newer one only Edge has", async () => {
     const clientId = await client();
     const stable = await importedRelease();
-    await db
-      .insert(channels)
-      .values({ id: "stable", releaseId: stable, updatedAt: new Date() })
-      .onConflictDoUpdate({
-        target: channels.id,
-        set: { releaseId: stable },
-      });
+    await onChannel(stable);
     // Newer, on Edge alone.
     await importedRelease();
     using attempts = followAttempts();

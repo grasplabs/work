@@ -44,18 +44,20 @@ export const Route = createFileRoute("/")({ component: Desk });
 `,
   "src/routes/inbox.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { Badge } from "@grasp-os/app-kit/components/badge";
 import { Input } from "@grasp-os/app-kit/components/input";
-import { type LucideProps, InboxIcon } from "lucide-react";
+import { type LucideProps, InboxIcon, LucideIcon } from "lucide-react";
 
 import { Greeting } from "../components/greeting";
 import { Mail } from "../components/icons";
 
 const iconProps: LucideProps = { "aria-hidden": true };
+// LucideIcon is a type imported as a value: compiling drops it, as TypeScript's emit does.
+const Badged: LucideIcon = InboxIcon;
 
 function Inbox() {
   return (
     <main className="flex flex-col gap-4 p-6">
       <Greeting name="inbox" />
-      <Badge variant="secondary"><InboxIcon {...iconProps} /> 3 new</Badge>
+      <Badge variant="secondary"><Badged {...iconProps} /> 3 new</Badge>
       <Mail {...iconProps} />
       <Input placeholder="Search" />
     </main>
@@ -568,7 +570,6 @@ export const Route = createFileRoute("/")({ component: Desk });
         'src/routes/index.tsx:3 imports: "@grasp-os/app-kit/components/nope" is outside the kit'
       ),
       'src/routes/index.tsx:4 imports: "../../outside" is not a file in this App.',
-      'src/routes/index.tsx:5 imports: "NotAnIcon" is not a lucide-react icon.',
       expect.stringContaining(
         "src/routes/index.tsx:6 imports: import or export icons from lucide-react by name"
       ),
@@ -578,6 +579,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       expect.stringContaining(
         'src/routes/index.tsx:9 imports: "https://example.com/remote.js" is outside the kit'
       ),
+      // Which names are icons, the compiled code says, once nothing else
+      // stops it; lucide-react's declarations say it has no such name.
+      `src/routes/index.tsx:5 TS2305: Module '"lucide-react"' has no exported member 'NotAnIcon'.`,
     ]);
   });
 

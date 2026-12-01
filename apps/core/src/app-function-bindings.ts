@@ -214,6 +214,8 @@ export const requireBoundFunctionsServed = async (
   });
   if (issues.length > 0) {
     throw versionErrors.create("version.functions_in_use", {
+      remedy:
+        "Keep each function the issues name as it is (renaming one in the App's definition keeps it), or have an admin revoke the workflow's permission first.",
       issues: issues.slice(0, namedMax),
     });
   }

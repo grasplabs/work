@@ -224,7 +224,7 @@ const fakeApps = ({
             conflicts -= 1;
             throw Object.assign(
               new Error(
-                "Someone else changed the draft at the same time. Read it again and retry."
+                "Someone else changed this at the same time. Check the changes, then try again."
               ),
               { code: "draft.conflict" }
             );
@@ -893,12 +893,14 @@ const deskOfVersion1: PreviewBundle = {
   revision: 0,
   artifact: "a".repeat(64),
   frameToken: "token",
+  moduleToken: "1800000000000.modules",
   refresh: {
     revision: 0,
     entry: "b".repeat(64),
     modules: {},
     css: "",
     kit: [],
+    kitOpened: 0,
     appVersion: 1,
   },
 };
@@ -1301,6 +1303,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: true,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -1348,7 +1351,7 @@ describe(AppWorkspace, () => {
       expect(says("The preview didn't start")).toBeTruthy();
     });
     const said = {
-      why: says("The draft's code doesn't build."),
+      why: says("The draft has errors. Ask Grasp in the chat to fix them."),
       details: button("Technical details") instanceof HTMLButtonElement,
       cover: previewShown().preparing,
     };
@@ -1781,6 +1784,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -1838,6 +1842,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 0,
       });
@@ -1867,7 +1872,7 @@ describe(AppWorkspace, () => {
       async () => {
         await Promise.resolve();
         // Core's answer for a chat that is gone, or not the person's.
-        throw Object.assign(new Error("There's no such chat."), {
+        throw Object.assign(new Error("This chat no longer exists."), {
           code: "agent.chat_not_found",
         });
       }
@@ -1887,9 +1892,7 @@ describe(AppWorkspace, () => {
         // The chat is the person's, but too many of their pages follow
         // chats at once.
         throw Object.assign(
-          new Error(
-            "Too many of your pages follow chats at once. Close some, then try again."
-          ),
+          new Error("Too much is open on this page at once. Reload the page."),
           { code: "agent.too_many_watches" }
         );
       }
@@ -1901,14 +1904,12 @@ describe(AppWorkspace, () => {
         await Promise.resolve();
       });
       expect(
-        says(
-          "Too many of your pages follow chats at once. Close some, then try again."
-        )
+        says("Too much is open on this page at once. Reload the page.")
       ).toBeTruthy();
     });
 
     const said = says(
-      "Too many of your pages follow chats at once. Close some, then try again."
+      "Too much is open on this page at once. Reload the page."
     );
     await press(button("More"));
 
@@ -1933,7 +1934,7 @@ describe(AppWorkspace, () => {
       undefined,
       async () => {
         await Promise.resolve();
-        throw Object.assign(new Error("There's no such chat."), {
+        throw Object.assign(new Error("This chat no longer exists."), {
           code: "agent.chat_not_found",
         });
       }
@@ -2130,6 +2131,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: false,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -2379,7 +2381,9 @@ describe(AppWorkspace, () => {
 
     await press(publishButton());
     const slow = {
-      said: says("The App's pages are still building. Try again in a moment."),
+      said: says(
+        "The App's pages are still being prepared. Try again in a moment."
+      ),
       problems: says("It can't be published yet"),
       publish: off(panelButton("Publish")),
     };
@@ -2390,7 +2394,7 @@ describe(AppWorkspace, () => {
       slow,
       again: {
         facts: facts(),
-        said: says("still building"),
+        said: says("still being prepared"),
         publish: off(panelButton("Publish")),
       },
     }).toStrictEqual({
@@ -2601,6 +2605,7 @@ describe(AppWorkspace, () => {
         partial: null,
         running: true,
         stopped: null,
+        cutOff: false,
         held: 0,
         worked: 1,
       });
@@ -2630,7 +2635,7 @@ describe(AppWorkspace, () => {
         await Promise.resolve();
         throw Object.assign(
           new Error(
-            "Someone else changed the draft at the same time. Read it again and retry."
+            "Someone else changed this at the same time. Check the changes, then try again."
           ),
           { code: "draft.conflict" }
         );
@@ -2647,7 +2652,7 @@ describe(AppWorkspace, () => {
 
     expect({
       said: says(
-        "Someone changed it since you opened this. Look at the changes again, then share."
+        "Someone else changed this at the same time. Check the changes, then try again."
       ),
       reads,
       calls: fake.calls,
@@ -2847,6 +2852,7 @@ describe(AppWorkspace, () => {
           partial: null,
           running: true,
           stopped: null,
+          cutOff: false,
           held: 0,
           worked: 0,
         });
@@ -2934,6 +2940,7 @@ describe(AppWorkspace, () => {
                   partial: null,
                   running: false,
                   stopped: null,
+                  cutOff: false,
                   held: 0,
                   worked: 1,
                 }
@@ -2962,6 +2969,7 @@ describe(AppWorkspace, () => {
                   partial: null,
                   running: false,
                   stopped: null,
+                  cutOff: false,
                   held: 0,
                   worked: 1,
                 }
@@ -3038,7 +3046,13 @@ describe(AppWorkspace, () => {
     const core = new PreviewingCore();
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;
-    const turn = { messages: [], partial: null, stopped: null, held: 0 };
+    const turn = {
+      messages: [],
+      partial: null,
+      stopped: null,
+      cutOff: false,
+      held: 0,
+    };
     await opened(
       fakeApps().apps,
       identityOf(false),

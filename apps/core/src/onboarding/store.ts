@@ -221,8 +221,18 @@ import type { MailState, MailToQueue } from "../mail-outbox.ts";
 import { mailDomain, mailSends, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
-import { intakeIds, intakeOf, withoutNames } from "./brain-intake.ts";
-import type { IntakeClaim, IntakeDrawing, TeamIntake } from "./brain-intake.ts";
+import {
+  checkedOwnCounts,
+  intakeIds,
+  intakeOf,
+  withoutNames,
+} from "./brain-intake.ts";
+import type {
+  IntakeClaim,
+  IntakeDrawing,
+  OwnCount,
+  TeamIntake,
+} from "./brain-intake.ts";
 import {
   candidateId,
   candidateInputOf,
@@ -508,6 +518,15 @@ const openingSeconds = 60;
  */
 const unjoinedSeconds = 10 * 60;
 
+/**
+ * How long a held conversation may still run, from when it was held: its
+ * token may join it until `unjoinedSeconds`, and it runs the longest a
+ * conversation does from then. Until ElevenLabs reports it over, it counts
+ * as live that long (`reserveListening`): core never learns when it was
+ * joined.
+ */
+const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
+
 /** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
 const secondsBefore = (time: number, seconds: number): string =>
   new Date(time - seconds * 1000).toISOString();
@@ -753,28 +772,10 @@ const keptNumbersSchema = z.object({
   agreed: z.record(z.string(), z.string()),
 });
 
-/** As much of a drawn work as its people's own counts need (`ownCountsOfWorkflows`). */
-const drawnCountsSchema = z.object({
-  per: z.enum(["week", "month"]),
-  told: z.record(
-    z.string(),
-    z.object({
-      volumeOf: z.enum(["me", "team", "unknown"]).optional(),
-      gave: z
-        .object({
-          quiet: z.number().nullable(),
-          busy: z.number().nullable(),
-          per: z.enum(["week", "month"]).nullable(),
-          takes: z.tuple([
-            z.number().nullable(),
-            z.number().nullable(),
-            z.number().nullable(),
-          ]),
-        })
-        .optional(),
-    })
-  ),
-});
+/** A drawing's own counts as checked (`drawnWorks.counts`). */
+const ownCountsSchema = z.array(
+  z.object({ weekly: z.number(), minutes: z.number().nullable() })
+);
 
 /** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
 const teamOpenedEvent = "links.opened";
@@ -5256,7 +5257,7 @@ export class Onboarding extends DurableObject<Env> {
    * opened side by side each find what the others held:
    *
    * - `elsewhere`: one of the link's is still live, as a link has one at a
-   *   time: a hold younger than the longest conversation, not in `over`
+   *   time: a hold that may still run (`liveSeconds`), not in `over`
    *   (those ElevenLabs reported over as this one was asked for), and
    *   named, or still opening (`openingSeconds`) when unnamed.
    * - `busy`: the deployment holds `deploymentConversations` already,
@@ -5267,8 +5268,9 @@ export class Onboarding extends DurableObject<Env> {
    *
    * `hold` names the conversation, as its pass does. What it held stays
    * held until ElevenLabs reports how long it ran (`settleListening`), or
-   * the day is over: a page saying it left gives nothing back. The day
-   * they are held on, or why nothing was held.
+   * the day is over and it can't still run: a call from before midnight
+   * counts as live after it. A page saying it left gives nothing back. The
+   * day they are held on, or why nothing was held.
    */
   reserveListening(
     who: string,
@@ -5289,22 +5291,24 @@ export class Onboarding extends DurableObject<Env> {
   ): { day: string } | { refused: ListeningRefusal } {
     return this.ctx.storage.transactionSync(() => {
       const day = now.slice(0, 10);
+      const time = Date.parse(now);
+      const mayRun = secondsBefore(time, liveSeconds);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
+      // A day before's hold goes once it can't still run.
       this.#db
         .delete(voiceConversations)
-        .where(lt(voiceConversations.day, day))
+        .where(
+          and(
+            lt(voiceConversations.day, day),
+            lt(voiceConversations.at, mayRun)
+          )
+        )
         .run();
-      const time = Date.parse(now);
       const opening = secondsBefore(time, openingSeconds);
       const live = this.#db
         .select()
         .from(voiceConversations)
-        .where(
-          gt(
-            voiceConversations.at,
-            secondsBefore(time, platformAi.agent.maxConversationSeconds)
-          )
-        )
+        .where(gt(voiceConversations.at, mayRun))
         .all()
         .filter((row) => !over.includes(row.hold));
       if (
@@ -5325,7 +5329,12 @@ export class Onboarding extends DurableObject<Env> {
         const unsettled = this.#db
           .select({ seconds: voiceConversations.seconds })
           .from(voiceConversations)
-          .where(eq(voiceConversations.who, who))
+          .where(
+            and(
+              eq(voiceConversations.who, who),
+              eq(voiceConversations.day, day)
+            )
+          )
           .all()
           .reduce((sum, row) => sum + row.seconds, 0);
         return {
@@ -5412,14 +5421,13 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
-   * The conversations held for `who` today that ElevenLabs named, so it can
-   * be asked how each stands (voice.ts); only
-   * `hold`, when named.
+   * The conversations held for `who` that ElevenLabs named, today's and a
+   * day before's that may still run (`reserveListening`), so it can be
+   * asked how each stands (voice.ts); only `hold`, when named.
    */
   heldConversations(
     who: string,
-    hold?: string,
-    now: string = new Date().toISOString()
+    hold?: string
   ): { hold: string; conversation: string }[] {
     return this.#db
       .select({
@@ -5430,7 +5438,6 @@ export class Onboarding extends DurableObject<Env> {
       .where(
         and(
           eq(voiceConversations.who, who),
-          eq(voiceConversations.day, now.slice(0, 10)),
           isNotNull(voiceConversations.conversation),
           hold === undefined ? undefined : eq(voiceConversations.hold, hold)
         )
@@ -7257,7 +7264,6 @@ export class Onboarding extends DurableObject<Env> {
     mapped: string[];
     links: Omit<
       typeof links.$inferSelect,
-      | "keyMark"
       | "version"
       | "ledTeam"
       | "takenAt"
@@ -8428,7 +8434,10 @@ export class Onboarding extends DurableObject<Env> {
       .onConflictDoUpdate({
         target: drawnWorks.work,
         set: {
-          ...(kept === null ? {} : { drawn: JSON.stringify(kept) }),
+          // Drawn anew: its counts wait for the next check.
+          ...(kept === null
+            ? {}
+            : { drawn: JSON.stringify(kept), counts: null }),
           agreed,
           at,
         },
@@ -8886,6 +8895,29 @@ export class Onboarding extends DurableObject<Env> {
               people: restingOn(drawing.record),
             }))
           );
+          // Each drawing's own counts as checked, never as drawn: what an
+          // opportunity is sized by (`ownCountsOfWorkflows`), while that
+          // drawing stands.
+          for (const work of intake.works) {
+            const support = supports.get(work.id);
+            this.#db
+              .update(drawnWorks)
+              .set({
+                counts:
+                  support === undefined
+                    ? null
+                    : JSON.stringify(
+                        checkedOwnCounts(work.drawn, support.numbers)
+                      ),
+              })
+              .where(
+                and(
+                  eq(drawnWorks.work, work.id),
+                  sql`json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at}`
+                )
+              )
+              .run();
+          }
         }
         // Whoever's interview went meanwhile no longer backs a claim of it.
         this.#recountStanding([teamId]);
@@ -9919,61 +9951,29 @@ export class Onboarding extends DurableObject<Env> {
    */
   /**
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
-   * week, and how many minutes one takes them when they said, from its drawing as drawn. For
-   * Grasp's admins alone, as a figure over everyone who gave one (opportunities.ts), never as
-   * anyone's. A count someone gave as the whole team's is not one of these.
+   * week, and how many minutes one takes them when they said, as the brain's intake checked them
+   * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
+   * over everyone who gave one (opportunities.ts), never as anyone's. A count someone gave as the
+   * whole team's is not one of these.
    */
-  async ownCountsOfWorkflows(): Promise<
-    Record<string, { weekly: number; minutes: number | null }[]>
-  > {
+  async ownCountsOfWorkflows(): Promise<Record<string, OwnCount[]>> {
     const rows = this.#db
       .select({
         work: drawnWorks.work,
-        drawn: drawnWorks.drawn,
+        counts: drawnWorks.counts,
         team: works.team,
       })
       .from(drawnWorks)
       .innerJoin(works, eq(works.id, drawnWorks.work))
       .all();
-    const out: Record<string, { weekly: number; minutes: number | null }[]> =
-      {};
+    const out: Record<string, OwnCount[]> = {};
     for (const row of rows) {
-      const parsed = drawnCountsSchema.safeParse(
-        row.drawn === null ? null : JSON.parse(row.drawn)
+      const parsed = ownCountsSchema.safeParse(
+        row.counts === null ? null : JSON.parse(row.counts)
       );
-      if (!parsed.success) {
-        continue;
-      }
-      const counts = Object.values(parsed.data.told).flatMap(
-        ({ gave, volumeOf }) => {
-          // Not said whose: taken as their own, the smaller reading, so as much as can be is
-          // sized (Northwind's delay notifications stood unsized on one, 2026-11-30).
-          if (gave === undefined || volumeOf === "team") {
-            return [];
-          }
-          const given = [gave.quiet, gave.busy].filter(
-            (value): value is number => value !== null
-          );
-          if (given.length === 0) {
-            return [];
-          }
-          const count =
-            given.reduce((sum, value) => sum + value, 0) / given.length;
-          const per = gave.per ?? parsed.data.per;
-          const [quickest, normal, longest] = gave.takes;
-          const minutes =
-            normal ??
-            (quickest !== null && longest !== null
-              ? (quickest + longest) / 2
-              : null);
-          return [
-            { weekly: per === "month" ? count / (52 / 12) : count, minutes },
-          ];
-        }
-      );
-      if (counts.length > 0) {
+      if (parsed.success && parsed.data.length > 0) {
         // oxlint-disable-next-line no-await-in-loop -- a hash each
-        out[await intakeIds.workflow(row.team, row.work)] = counts;
+        out[await intakeIds.workflow(row.team, row.work)] = parsed.data;
       }
     }
     return out;

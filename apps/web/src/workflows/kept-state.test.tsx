@@ -235,7 +235,7 @@ describe("what a workflow keeps between its runs, on its page", () => {
     expect(rows).toStrictEqual([
       [
         "lead",
-        "Withheld: the run that kept it read something that is no longer there to read, so later runs start without it.",
+        "Not available: it came from something that has since been removed, so later runs start without it.",
       ],
       ["summary", "Can't be shown right now."],
       ["count", "3"],

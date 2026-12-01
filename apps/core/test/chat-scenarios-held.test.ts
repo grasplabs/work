@@ -1,7 +1,7 @@
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { codeStep, pausedReply, says } from "./agent-chat.ts";
+import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import {
   answered,
   ask,
@@ -21,7 +21,7 @@ import type { Chats, Person, Tab } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
-import type { Answer } from "./model-provider.ts";
+import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 
 // A call the chat's agent makes that needs its person's yes, end to end:
@@ -55,18 +55,31 @@ const waitingCall = async (
     { timeout: 20_000, interval: 20 }
   );
 
-/** A held send set up and asked for, waiting on its person's decision. */
+/**
+ * A held send set up and asked for, waiting on its person's decision; the
+ * model's replies after the step are `last`, then those `later` makes with
+ * the send's binding.
+ */
 const sendHeld = async (
   person: Person,
   {
     plan = [],
     last = says("Done."),
-  }: { plan?: MailAnswer[]; last?: Answer } = {}
+    later = () => [],
+  }: {
+    plan?: MailAnswer[];
+    last?: ProviderReply;
+    later?: (binding: string) => ProviderReply[];
+  } = {}
 ) => {
   // The chat's agent is every test's: a binding name of this test's own.
   const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
   const mail = await heldMail(idp, binding, plan);
-  const provider = await fakeProvider(codeStep(sendMailCode(binding)), last);
+  const provider = await fakeProvider(
+    codeStep(sendMailCode(binding)),
+    last,
+    ...later(binding)
+  );
   const chatId = await startChat(person.api.chats, "Send Ben the invoice.");
   const tab = await openTab(person.api.chats, chatId);
   const step = await waitingCall(person.api.chats, chatId);
@@ -84,6 +97,37 @@ const sendHeld = async (
 const lastSaid = async (tab: Tab) => {
   await settled(tab);
   return tab.shown().at(-1);
+};
+
+/** The model refuses the request: the turn ends failed, cut off. */
+const refused = { status: 400, errorType: "invalid_request_error" } as const;
+
+/**
+ * Has `person` continue chat `chatId` once `tab` offers it, and answers
+ * what the page shows once the continued turn answered `text`.
+ */
+const continued = async (
+  person: Person,
+  chatId: string,
+  tab: Tab,
+  text: string
+) => {
+  await vi.waitFor(
+    () => {
+      expect(tab.state().running).toBeFalsy();
+      expect(tab.cutOff()).toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  await person.api.chats.continueTurn(chatId, { model });
+  await vi.waitFor(
+    () => {
+      expect(tab.shown().at(-1)?.text).toBe(text);
+      expect(tab.state().running).toBeFalsy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  return tab.shown();
 };
 
 describe("a call held for its person", slow, () => {
@@ -235,6 +279,120 @@ describe("a call held for its person", slow, () => {
       said: { role: "assistant", text: "Done.", end: "done" },
       added: 1,
       carries: true,
+    });
+  });
+
+  it("is never carried out by continuing the turn that failed after its person declined it: the model reads it declined once, and nothing waits", async () => {
+    const ann = await member(idp);
+    const { mail, provider, chatId, tab, step } = await sendHeld(ann, {
+      last: refused,
+      later: () => [says("I didn't send it.")],
+    });
+    await ann.api.chats.decide(
+      chatId,
+      step.step,
+      step.calls.map(({ id }) => ({ id, decision: "decline" as const }))
+    );
+
+    const shown = await continued(ann, chatId, tab, "I didn't send it.");
+    const [, failed, again] = provider.requests;
+
+    expect({
+      steps: shown.filter(({ role }) => role === "result").length,
+      asked: provider.requests.length,
+      told: [failed, again].map(
+        (sent) =>
+          sentText(sent === undefined ? [] : [sent]).split(
+            "the person declined it"
+          ).length - 1
+      ),
+      sent: await mail.did(),
+      inbox: await ann.api.pendingActions.list(),
+      waiting: await ann.api.chats.heldStep(chatId),
+    }).toStrictEqual({
+      steps: 1,
+      asked: 3,
+      told: [1, 1],
+      sent: { calls: 0, sent: [] },
+      inbox: [],
+      waiting: null,
+    });
+  });
+
+  it("is sent once when approved before its turn failed, and never again by continuing that turn", async () => {
+    const ann = await member(idp);
+    const { mail, provider, chatId, tab, approve, step } = await sendHeld(ann, {
+      last: refused,
+      later: () => [says("Sent it.")],
+    });
+    await ann.api.chats.decide(chatId, step.step, [approve]);
+
+    const shown = await continued(ann, chatId, tab, "Sent it.");
+
+    expect({
+      steps: shown.filter(({ role }) => role === "result").length,
+      asked: provider.requests.length,
+      sent: await mail.did(),
+      inbox: await ann.api.pendingActions.list(),
+    }).toStrictEqual({
+      steps: 1,
+      asked: 3,
+      sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
+      inbox: [],
+    });
+  });
+
+  it("is held again for a new yes when the model tries it again in the turn that continues one cut off after it was declined", async () => {
+    const ann = await member(idp);
+    const { mail, chatId, tab, step, approve } = await sendHeld(ann, {
+      last: refused,
+      later: (binding) => [
+        codeStep(sendMailCode(binding)),
+        says("Sent it now."),
+      ],
+    });
+    await ann.api.chats.decide(chatId, step.step, [
+      { id: approve.id, decision: "decline" },
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(tab.state().running).toBeFalsy();
+        expect(tab.cutOff()).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    // The model sends it again: connect holds it again, as a new call.
+    const again = await waitingCall(ann.api.chats, chatId);
+    const [held] = await ann.api.pendingActions.list();
+    const meanwhile = {
+      sent: await mail.did(),
+      newCall: held !== undefined && held.id !== approve.id,
+    };
+    await ann.api.chats.decide(chatId, again.step, [
+      {
+        id: held?.id ?? "",
+        decision: "approve",
+        inputHash: held?.inputHash ?? "",
+      },
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(tab.shown().at(-1)?.text).toBe("Sent it now.");
+        expect(tab.state().running).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    expect({
+      meanwhile,
+      sent: await mail.did(),
+      inbox: await ann.api.pendingActions.list(),
+    }).toStrictEqual({
+      meanwhile: { sent: { calls: 0, sent: [] }, newCall: true },
+      sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
+      inbox: [],
     });
   });
 });

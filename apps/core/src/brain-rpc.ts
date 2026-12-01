@@ -984,8 +984,7 @@ const witnessed = (teams: readonly Team[], source: Source): Source => {
 
 /**
  * `records` without the kickoff's teams it no longer names: one a
- * replaced kickoff named, or an earlier release's (its record removed by
- * migration 0259), named by an admin's source, tool or statement. Such a
+ * replaced kickoff named, named by an admin's source, tool or statement. Such a
  * team is no one's to read, so it is left out, never shown by its bare
  * id, as its counts and stakeholders already are (`teamsOf`).
  */

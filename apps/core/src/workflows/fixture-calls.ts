@@ -47,7 +47,10 @@ const answersSchema = z.record(z.string(), z.json());
 const callDenied = () => workflowResourceErrors.create("workflow.call_denied");
 
 const unfixtured = () =>
-  workflowResourceErrors.create("workflow.test_unfixtured");
+  workflowResourceErrors.create("workflow.test_unfixtured", {
+    remedy:
+      "In the fixture's workflows, give each model binding the run calls an answer.",
+  });
 
 /** `name`'s own entry of `record`, never one of its prototype. */
 const ownOf = <Value>(

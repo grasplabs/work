@@ -15,6 +15,13 @@
       "when": 1796030138591,
       "tag": "0001_checkpoint_kinds_and_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796073499531,
+      "tag": "0002_gate_builds",
+      "breakpoints": true
     }
   ]
 }

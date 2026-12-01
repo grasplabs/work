@@ -184,15 +184,10 @@ export const setArchived = async (
           ? {
               archivedAt: now,
               archivedBy: { userId: by.userId, staff: by.staff },
-              // Kept for one release, for the release before (schema.ts).
-              status: "archived" as const,
             }
           : {
               archivedAt: null,
               archivedBy: null,
-              status: sql<
-                "draft" | "published"
-              >`CASE WHEN ${apps.currentVersion} IS NULL THEN 'draft' ELSE 'published' END`,
             }
       )
       .where(

@@ -1,8 +1,12 @@
 import { log } from "@grasp-os/shared/log";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 
 import { usableConnections } from "./agent-connections.ts";
-import { auditedCall, chatAuthority, requireOpenRun } from "./agent-scope.ts";
+import {
+  auditedCall,
+  chatAuthority,
+  requireOpenRun,
+  RunApi,
+} from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { forSandbox } from "./bindings.ts";
 import {
@@ -78,7 +82,7 @@ export const heldIn =
 type SkillsScope = AgentScope & { reach: SkillsReach };
 
 /** Skills, as a chat's code reads them. */
-export class SkillsApi extends WorkerEntrypoint<Env, SkillsScope> {
+export class SkillsApi extends RunApi<SkillsScope> {
   /** The skills that apply to a task, best first, each at its version. */
   async select(input: unknown): Promise<{ skills: SkillCard[] }> {
     return await this.#call(
@@ -87,7 +91,7 @@ export class SkillsApi extends WorkerEntrypoint<Env, SkillsScope> {
         skills: await selectSkillsFor(
           this.env,
           authority,
-          this.ctx.props.reach,
+          this.scope.reach,
           this.#held,
           input
         ),
@@ -104,7 +108,7 @@ export class SkillsApi extends WorkerEntrypoint<Env, SkillsScope> {
         await readSkillFor(
           this.env,
           authority,
-          this.ctx.props.reach,
+          this.scope.reach,
           this.#held,
           input
         ),
@@ -114,7 +118,7 @@ export class SkillsApi extends WorkerEntrypoint<Env, SkillsScope> {
 
   /** What the chat's agent holds, asked only when a skill needs anything. */
   get #held(): HeldNow {
-    return heldIn(this.env, this.ctx.props, this.ctx.props.reach);
+    return heldIn(this.env, this.scope, this.scope.reach);
   }
 
   /** One call, as the chat's agent, audited however it ends. */
@@ -123,7 +127,7 @@ export class SkillsApi extends WorkerEntrypoint<Env, SkillsScope> {
     run: (authority: ReturnType<typeof chatAuthority>) => Promise<T>,
     detailOf: (result: T) => Record<string, number>
   ): Promise<T> {
-    const scope = this.ctx.props;
+    const { scope } = this;
     try {
       await requireOpenRun(this.env, scope, method);
       return await auditedCall(
@@ -190,10 +194,8 @@ export const skillsApi: AgentApi = {
   summary,
   types: skillsTypes(true),
   declaration: skillsDeclaration(true),
-  stub: (scope) =>
-    exports.SkillsApi({
-      props: { ...scope, reach: skillsReachOf(scope, false) },
-    }),
+  serve: (env, scope) =>
+    new SkillsApi(env, { ...scope, reach: skillsReachOf(scope, false) }),
 };
 
 /** `env.skills` in a chat others share: Grasp's and the company's alone. */
@@ -202,8 +204,6 @@ export const sharedSkillsApi: AgentApi = {
   summary,
   types: skillsTypes(false),
   declaration: skillsDeclaration(false),
-  stub: (scope) =>
-    exports.SkillsApi({
-      props: { ...scope, reach: skillsReachOf(scope, true) },
-    }),
+  serve: (env, scope) =>
+    new SkillsApi(env, { ...scope, reach: skillsReachOf(scope, true) }),
 };

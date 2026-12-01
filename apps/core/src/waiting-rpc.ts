@@ -310,9 +310,7 @@ const parts: Parts = {
         // What asked for it waits on the answer.
         urgent: true,
         waitsOn: forMe,
-        // Nobody approves what they can't read (`withheld`).
-        verdicts:
-          action.withheld === undefined ? ["approve", "decline"] : ["decline"],
+        verdicts: ["approve", "decline"],
         action,
       })),
     };

@@ -14,7 +14,7 @@ import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import type { SettleChoice } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import type { Took } from "./store.ts";
 
 // A piece of work, drawn from the facts everyone who told it agreed to
@@ -471,7 +471,7 @@ export const drawWork = async (
   brief: WorkBrief,
   count: (took: Took) => void
 ): Promise<DrawnWork> => {
-  const model = modelForRole(await modelSettings(env), "careful");
+  const model = defaultModelOf(await modelSettings(env));
   // The model knows each person by a neutral label alone (`P2`), never
   // their id or their title (GRA-1084): it is told what was said, not by
   // whom. Its answer names them by those labels, read back here.

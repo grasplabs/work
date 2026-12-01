@@ -215,8 +215,7 @@ const sendersOf = (
     owner.accountName,
     owner.accountEmail,
     // Those it receives at among them: Microsoft 365 lists each as both.
-    // None from a connect deployed behind this core, which lacks the field.
-    ...(owner.accountSenders ?? []),
+    ...owner.accountSenders,
   ].flatMap((sender) =>
     sender === null || sender.trim() === "" ? [] : [sender.trim().toLowerCase()]
   );

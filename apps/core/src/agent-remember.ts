@@ -23,7 +23,7 @@ import {
 } from "./brain-next.ts";
 import type { Remembered } from "./brain-next.ts";
 import { resultLimits } from "./code-mode.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { models } from "./models.ts";
 
 // The agent remembers on its own (GRA-1814, the plan's decision 13): in a
 // person's own chat, in a turn they started, it may keep what they said
@@ -210,7 +210,6 @@ export const statedByThem = async (
 ): Promise<boolean> => {
   const authority = chatAuthority(scope);
   const { output } = await models(env).call({
-    model: modelForRole(await modelSettings(env), "quick"),
     system: checkInstructions,
     input: JSON.stringify({
       message: said,

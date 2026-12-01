@@ -54,9 +54,6 @@ export const buildPackageBuilder = async (): Promise<string> => {
     mode: "production",
     resolve: {
       conditions: ["workerd", "worker", "browser"],
-      // Node's CommonJS lexer as JavaScript: its default build compiles
-      // WebAssembly from bytes, which the builder's isolate can't.
-      alias: { "cjs-module-lexer": require.resolve("cjs-module-lexer") },
     },
     ssr: { noExternal: true, target: "webworker" },
     define: production,

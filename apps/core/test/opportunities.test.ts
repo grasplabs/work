@@ -349,7 +349,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       doing: true,
       // Each one's own week is the middle of their quiet and busy one: 40 to 44, 42 in the middle.
       casesPerWeek: 42 * doing,
-      casesRange: { low: 40 * doing, high: 44 * doing },
+      casesRange: { low: 40 * doing, high: 44 * doing, between: "people" },
       countFrom: 5,
     });
   });
@@ -386,11 +386,37 @@ describe("opportunities", { timeout: 120_000 }, () => {
       casesPerWeek: tickets?.casesPerWeek,
       hoursPerWeek: tickets?.hoursPerWeek,
       countFrom: tickets?.countFrom,
+      // One person's count spans nothing.
+      casesRange: tickets?.casesRange,
     }).toStrictEqual({
       casesPerWeek: 15 * doing,
       hoursPerWeek: 7.5 * doing,
       countFrom: 1,
+      casesRange: null,
     });
+  });
+
+  it("size no routine from own counts the interviews don't back", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, but no fact of theirs says it.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(
+      ids,
+      [zendeskClaim],
+      (part) => !part.startsWith("They themselves do about")
+    );
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect({
+      casesPerWeek: tickets?.casesPerWeek,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({ casesPerWeek: null, countFrom: null });
   });
 
   it("list a routine at once with no form proposed yet, two lists at once asking nothing", async () => {

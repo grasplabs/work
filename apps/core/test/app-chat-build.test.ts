@@ -3,16 +3,18 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  callsInto,
+  askIn,
   chatObjectOf,
   codeResults,
   codeStep,
   model,
   personalChatsOf,
+  returnedOf,
   says,
   toolResults,
   toolStep,
   turnChecks,
-  returnedOf,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -186,10 +188,11 @@ const examples = (app: string) =>
   };`;
 
 /**
- * Code that adds a card in a list of calls whose next call throws (an
- * input past what plain data may be), before a card after it, then makes
- * a list longer than a list may be: what each threw, which call the first
- * names and the answers it carries, and the cards by title then.
+ * Code that sends a list of calls one of whose inputs is deeper than any
+ * call of a run may carry, then makes a list longer than a list may be:
+ * what each threw, and the cards by title then. The first is refused as
+ * the run's call arrives (code-mode.ts `ApiBridge`), before any of its
+ * calls runs; the second by the API itself.
  */
 const failing = (app: string) =>
   `export default async (self, env) => {
@@ -230,6 +233,35 @@ const failing = (app: string) =>
 /** What a code step returned, as JSON. */
 const returned = (text: string | undefined): unknown =>
   z.unknown().parse(returnedOf(text));
+
+/** How many tool calls the long turn makes, one a step. */
+const longTurnCalls = 40;
+
+/**
+ * The long turn's steps: a file written every tenth, and between them
+ * the file read, by the tool, by code alone, and with the draft's files.
+ */
+const longTurn = (app: string) =>
+  Array.from({ length: longTurnCalls }, (_, at) => {
+    const path = `src/lib/note-${Math.floor(at / 10)}.ts`;
+    if (at % 10 === 0) {
+      return toolStep("writeFile", {
+        app,
+        files: { [path]: `export const note = ${at};\n` },
+      });
+    }
+    if (at % 3 === 0) {
+      return codeStep(
+        `export default async (self, env) => (await env.build.file(${JSON.stringify(app)}, ${JSON.stringify(path)})).content;`
+      );
+    }
+    if (at % 3 === 1) {
+      return toolStep("readFile", { app, path });
+    }
+    return codeStep(
+      `export default async (self, env) => Object.keys((await env.build.files(${JSON.stringify(app)})).files).length;`
+    );
+  });
 
 describe("an App's chat building its App", { timeout: 180_000 }, () => {
   it("reads the docs, defines the board's table with the tools, hears exactly what a guess got wrong, and drafts a board that passes", async () => {
@@ -272,7 +304,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     );
     const chat = await startedChat(builder, "App changes");
 
-    await stub.ask(chat.id, {
+    await askIn(stub, chat.id, {
       text: "Build a kanban with four columns.",
       model,
     });
@@ -357,9 +389,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       first: [onApp("failed"), onApp("ok")],
       listed: [
         onApp("failed"),
-        ...Array.from({ length: 7 }, () => onApp("ok")),
-        // The call that threw, and the two it cancelled.
-        ...Array.from({ length: 3 }, () => onApp("refused")),
+        ...Array.from({ length: 6 }, () => onApp("ok")),
       ],
     });
     expect({
@@ -368,24 +398,16 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       // and read by every read after it.
       tried: returned(tried?.text),
       // The turn's check of the draft, as it answered, found nothing.
-      // A call that throws fails the list: nothing after it changes the
-      // store, the cards it added before it stay.
       failed: returned(failed?.text),
       checks: turnChecks(provider),
     }).toStrictEqual({
       called: { ok: true, answer: [] },
       failed: {
-        // The call that threw, by its place and function, and what the
-        // call before it answered: its card stays.
-        refused: {
-          code: "app.invalid",
-          names: true,
-          call: 1,
-          method: "cards.list",
-          answers: [true],
-        },
+        // Refused whole as it arrived: none of its calls ran, its card
+        // before the deep one added nothing.
+        refused: { code: "request.too_deep", names: false },
         tooMany: "app.invalid",
-        titles: ["First", "Second", "Third"],
+        titles: ["First", "Second"],
       },
       tried: [
         "string",
@@ -415,5 +437,32 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         ],
       },
     ]);
+  });
+
+  it(`reads and writes its App's files through ${longTurnCalls} tool calls in one turn, and nothing it does enters the chat's own object`, async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await builder.api.apps.create({ name: `Notes ${unique()}` });
+    const { stub } = await personalChatsOf(
+      builder.userId,
+      ...longTurn(app.id),
+      says("The notes are written.")
+    );
+    const chat = await startedChat(builder, "App changes");
+    // Each call into the chat's own object through a stub while the turn
+    // runs. On Cloudflare each is a request of its own, into the object
+    // that runs the turn, after which the turn's calls go one level
+    // deeper: a turn whose calls enter it fails once enough of them have.
+    const entered = await callsInto(stub.id.name ?? "", chat.id, async () => {
+      await askIn(stub, chat.id, { text: "Write the notes.", model });
+    });
+
+    const results = await toolResults(stub, chat.id);
+    expect({
+      calls: results.length,
+      failed: results.filter(({ isError }) => isError),
+      // The one call that asked, from the chat's Workspace: none from the
+      // turn's tools, its code runs or its model requests, however many.
+      entered,
+    }).toStrictEqual({ calls: longTurnCalls, failed: [], entered: ["send"] });
   });
 });

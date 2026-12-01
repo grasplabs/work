@@ -11,7 +11,6 @@ import type {
   OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
@@ -46,13 +45,13 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { AppLogo } from "./app-logo.tsx";
 import type { Integration } from "./integrations.ts";
-import { calendlyTools } from "./permissions/calendly-tools.ts";
 import { sortTools, startingChoice } from "./permissions/model.ts";
 import type { SortedTool } from "./permissions/model.ts";
 import { TrustLine, useTallyWords } from "./permissions/parts.tsx";
@@ -654,16 +653,12 @@ const disconnectReplaced = async (
   );
 };
 
-/**
- * A toolkit's tools, sorted. Where core can't list Calendly's tools in
- * development, its tools as Composio's catalog lists them stand in.
- */
+/** A toolkit's tools, sorted, or why core couldn't list them. */
 const useSortedTools = (
   integration: Integration
 ): {
   sorted: SortedTool[] | undefined;
   failure: string | undefined;
-  sample: boolean;
 } => {
   const { i18n } = useLingui();
   const { source, id } = integration;
@@ -686,20 +681,13 @@ const useSortedTools = (
       left.abort();
     };
   }, [core, source, id]);
-  const sample =
-    import.meta.env.DEV &&
-    listed !== undefined &&
-    listed.state !== "ready" &&
-    id === "calendly";
   const tools = listed?.state === "ready" ? listed.data : undefined;
-  const shown: readonly CatalogTool[] | undefined =
-    tools ?? (sample ? calendlyTools : undefined);
-  const sorted = shown === undefined ? undefined : sortTools(shown, id);
+  const sorted = tools === undefined ? undefined : sortTools(tools, id);
   const failure =
-    listed === undefined || listed.state === "ready" || sample
+    listed === undefined || listed.state === "ready"
       ? undefined
       : (notLoadedText(listed, i18n) ?? undefined);
-  return { sorted, failure, sample };
+  return { sorted, failure };
 };
 
 /** The fields a toolkit that takes a key asks for; none read for one that signs in. */
@@ -811,7 +799,7 @@ const ToolkitConnect = ({
   const app = integration.name;
   const { id } = integration;
   const key = integration.auth === "key";
-  const { sorted, failure: notListed, sample } = useSortedTools(integration);
+  const { sorted, failure: notListed } = useSortedTools(integration);
   const entry = useKeyEntry(id, key);
   const allowed =
     chosen ?? (sorted === undefined ? [] : startOf(sorted, startFrom));
@@ -875,11 +863,6 @@ const ToolkitConnect = ({
         />
       }
     >
-      {sample ? (
-        <Text color="subtle" size="xs">
-          {t`Sample: Calendly's tools as Composio lists them.`}
-        </Text>
-      ) : null}
       {sorted === undefined && notListed === undefined ? (
         <LoadingLines />
       ) : null}

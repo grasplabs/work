@@ -1,0 +1,1 @@
+ALTER TABLE `drawn_works` ADD `counts` text;

@@ -11,40 +11,26 @@
  * no trigger tells of, such as shared secrets copied into the store.
  *
  * Each pass, while it holds the `reconciler` lease (src/db/lease.ts):
- * 1. self-heals each channel's rollout row (`healRollouts`): one the
- *    channel's release lacks is started by `system`, and a live one of
- *    a release the channel no longer has is superseded, as after an older
- *    admin moved a channel;
- * 2. settles deploys whose run ended without recording how (`run_ended`);
- * 3. halts a running rollout or calls it done, its counts kept on its row;
- * 4. starts runs in the plan's order while slots and budget last, each
+ * 1. settles deploys whose run ended without recording how (`run_ended`);
+ * 2. halts a running rollout or calls it done, its counts kept on its row;
+ * 3. starts runs in the plan's order while slots and budget last, each
  *    through `startOrganisationRun`;
- * 5. runs once more when a deploy ended while it ran, so no refill is lost
+ * 4. runs once more when a deploy ended while it ran, so no refill is lost
  *    to the lease: the cron is the backstop, a minute later.
+ *
+ * Each channel's rollout row is written with the move that points the
+ * channel at its release (src/rollout/channels.ts), so the pass finds one
+ * for every channel's release.
  *
  * Safe to cut off anywhere: it keeps nothing of its own, and acts only
  * through compare-and-set claims on the client (`claim`), each of which
  * also checks that the rollout it's for still runs. A pass that read the
  * client before a run came and went, or a rollout before it halted or was
- * superseded, starts nothing. An older admin's reconciler, during one
- * deploy of the admin, takes the same lease and claims through the same
- * rows: its claims have no rollout, which then neither fill nor halt one,
- * but count against the fleet's slots.
+ * superseded, starts nothing.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  ne,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
@@ -66,7 +52,6 @@ import {
 import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { currentRun, hasEnded, instanceStatus } from "../runners.ts";
-import type { RunStatus } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
 import { channelIds } from "./channel-ids.ts";
@@ -244,41 +229,6 @@ const organizationRuns = (env: Env) =>
   adminWorkflow<OrgRolloutParams>(env, adminWorkflows.orgRollout);
 
 /**
- * The workflows an organization's deploy may be a run of: a rollout, a
- * step a phase (src/rollout/org-rollout.ts), or a deploy in one step
- * (src/rollout/deploy.ts), until the last of those has ended and that
- * definition goes. Each kind's run is its own object, so a run is looked
- * for under each: an admin that starts one kind settles the other's runs
- * as theirs, never as gone, while both are out.
- */
-const organizationWorkflows = [
-  adminWorkflows.orgRollout,
-  adminWorkflows.deploy,
-] as const;
-
-/** Where run `runId`, claimed at `since`, is, of whichever `organizationWorkflows` it's a run of. */
-const runStatusOf = async (
-  env: Env,
-  runId: string,
-  since: Date
-): Promise<RunStatus> => {
-  let status: RunStatus = "gone";
-  for (const workflow of organizationWorkflows) {
-    // oxlint-disable-next-line no-await-in-loop -- the first that has it
-    const found = await instanceStatus(
-      adminWorkflow(env, workflow),
-      runId,
-      since
-    );
-    if (found.instance !== null) {
-      return found.status;
-    }
-    ({ status } = found);
-  }
-  return status;
-};
-
-/**
  * Client `row` once its deploy is settled: one whose run ended without
  * recording how is recorded failed (`recordRunEnded`: `run_ended`, or
  * `restore_failed` when its restore stopped short), and read so; one whose
@@ -297,7 +247,11 @@ const settled = async (
   }
   let code: string;
   try {
-    const status = await runStatusOf(env, row.run.runId, row.run.startedAt);
+    const { status } = await instanceStatus(
+      organizationRuns(env),
+      row.run.runId,
+      row.run.startedAt
+    );
     if (!hasEnded(status)) {
       return row;
     }
@@ -502,33 +456,6 @@ const deploysOut = async (db: AdminDatabase): Promise<number> => {
   return row?.out ?? 0;
 };
 
-/**
- * Gives every channel's release a rollout row, in one batch: a live
- * rollout of a release its channel no longer has is superseded, and a
- * channel whose release has no row but superseded ones gets one, started
- * by `system`. Nothing while every row is as the channels' moves left
- * them, which write their rows in the batch that moves them
- * (src/rollout/channels.ts); this mends what an older admin's moves left.
- */
-const healRollouts = async (db: AdminDatabase, now: Date): Promise<void> => {
-  await db.batch([
-    db
-      .update(rollouts)
-      .set({ status: "superseded", endedAt: now })
-      .where(
-        and(
-          inArray(rollouts.status, liveRolloutStatuses),
-          sql`${rollouts.releaseId} IS NOT (SELECT ${channels.releaseId} FROM ${channels} WHERE ${channels.id} = ${rollouts.channel})`
-        )
-      ),
-    db
-      .insert(rollouts)
-      .select(
-        sql`SELECT lower(hex(randomblob(16))), ${channels.id}, ${channels.releaseId}, 'running', 'system', ${now.getTime()}, NULL, NULL, NULL, 0, 0 FROM ${channels} WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.channel} = ${channels.id} AND ${rollouts.releaseId} = ${channels.releaseId} AND ${rollouts.status} != 'superseded')`
-      ),
-  ]);
-};
-
 /** A channel's current rollout, as its row keeps it. */
 interface RolloutRow extends Rollout {
   done: number;
@@ -555,52 +482,74 @@ const asRead = (rollout: RolloutRow, status: Rollout["status"]) =>
 
 /**
  * Each channel's current rollout: its live one of the channel's release,
- * else its latest done one.
+ * else its latest done one; none for a channel that moved since the pass
+ * read `releases`. A channel with a release and no rollout of it can't
+ * happen, as every move writes the channel's rollout with it
+ * (src/rollout/channels.ts); should one turn up, its organizations would
+ * wait with nothing starting them, so it is logged as an error each pass
+ * (`rollout.channel_without_rollout`). The channel's release is read again
+ * in the same statement as its rollouts, so a move between the pass's
+ * reads is never taken for one.
  */
 const currentRollouts = async (
   db: AdminDatabase,
   releases: ChannelReleases
 ): Promise<RolloutRow[]> => {
   const rows = await Promise.all(
-    channelIds.map(async (channel) => {
+    channelIds.map(async (channel): Promise<RolloutRow[]> => {
       const releaseId = releases[channel];
       if (releaseId === null) {
         return [];
       }
-      return await db
-        .select()
-        .from(rollouts)
-        .where(
+      const ofChannel = await db
+        .select({ releaseId: channels.releaseId, rollout: rollouts })
+        .from(channels)
+        .leftJoin(
+          rollouts,
           and(
-            eq(rollouts.channel, channel),
-            eq(rollouts.releaseId, releaseId),
+            eq(rollouts.channel, channels.id),
+            eq(rollouts.releaseId, channels.releaseId),
             ne(rollouts.status, "superseded")
           )
         )
+        .where(eq(channels.id, channel))
         .orderBy(desc(rollouts.startedAt));
+      if (
+        ofChannel.length === 0 ||
+        ofChannel.some((read) => read.releaseId !== releaseId)
+      ) {
+        // Moved since the pass read it: the next pass takes it.
+        return [];
+      }
+      const found = ofChannel.flatMap(({ rollout }) =>
+        rollout === null ? [] : [rollout]
+      );
+      const row =
+        found.find(({ status }) =>
+          liveRolloutStatuses.some((live) => live === status)
+        ) ?? found[0];
+      if (row === undefined) {
+        log.error("rollout.channel_without_rollout", { channel, releaseId });
+        return [];
+      }
+      if (row.status === "superseded") {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          channel: row.channel,
+          releaseId: row.releaseId,
+          status: row.status,
+          done: row.done,
+          failed: row.failed,
+          resumedAt: row.resumedAt,
+          since: row.resumedAt ?? row.startedAt,
+        },
+      ];
     })
   );
-  return rows.flatMap((ofChannel) => {
-    const row =
-      ofChannel.find(({ status }) =>
-        liveRolloutStatuses.some((live) => live === status)
-      ) ?? ofChannel[0];
-    if (row === undefined || row.status === "superseded") {
-      return [];
-    }
-    return [
-      {
-        id: row.id,
-        channel: row.channel,
-        releaseId: row.releaseId,
-        status: row.status,
-        done: row.done,
-        failed: row.failed,
-        resumedAt: row.resumedAt,
-        since: row.resumedAt ?? row.startedAt,
-      },
-    ];
-  });
+  return rows.flat();
 };
 
 /** The deployer token's budget now: unknown without a row, or once its window reset. */
@@ -642,8 +591,7 @@ const alertHalt = async (
 
 /**
  * Halts running rollout `rollout` (`failed`), audited (`rollout.halt`)
- * and alerted once, and says so on its channel (`channels.stopped_by`,
- * which an older admin reads). Nothing when it's no longer as read.
+ * and alerted once. Nothing when it's no longer as read.
  */
 const recordHalt = async (
   db: AdminDatabase,
@@ -667,15 +615,6 @@ const recordHalt = async (
         failed,
       },
     }),
-    db
-      .update(channels)
-      .set({ stoppedBy: reason })
-      .where(
-        and(
-          eq(channels.id, rollout.channel),
-          sql`EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.id} = ${rollout.id} AND ${rollouts.status} = 'halted')`
-        )
-      ),
   ]);
   if (recorded.length > 0) {
     await alertHalt(db, rollout, { done, failed });
@@ -742,18 +681,6 @@ const recordRollouts = async (
       // between the halt and its alert never loses it.
       // oxlint-disable-next-line no-await-in-loop -- as above
       await alertHalt(db, rollout, counts);
-      // Said again each pass: an older admin's reconciler clears it.
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await db
-        .update(channels)
-        .set({ stoppedBy: "failed" })
-        .where(
-          and(
-            eq(channels.id, rollout.channel),
-            eq(channels.releaseId, rollout.releaseId),
-            isNull(channels.stoppedBy)
-          )
-        );
     }
   }
 };
@@ -867,14 +794,13 @@ const alertSetAside = async (
   }
 };
 
-/** One pass over every channel at `now`: steps 1 to 4 of the file's comment. */
+/** One pass over every channel at `now`: steps 1 to 3 of the file's comment. */
 const passOnce = async (
   env: Env,
   db: AdminDatabase,
   renew: () => Promise<boolean>,
   now: Date
 ): Promise<void> => {
-  await healRollouts(db, now);
   const releases = await channelReleases(db);
   // Before the clients: a rollout resumed after this is read as halted,
   // never counted with the failures its resume cleared.
@@ -920,10 +846,9 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
 
 /**
  * The rollout pass, while it holds the lease: once, and once more when a
- * deploy ended as it ran. Nothing while another pass (or an older admin's
- * reconciler) holds it, or while the admin has no CLIENT_DOMAIN, so no
- * client can be deployed. `clock` says what time it is: which
- * maintenance windows are open.
+ * deploy ended as it ran. Nothing while another pass holds it, or while
+ * the admin has no CLIENT_DOMAIN, so no client can be deployed. `clock`
+ * says what time it is: which maintenance windows are open.
  */
 export const rolloutPass = async (
   env: Env,

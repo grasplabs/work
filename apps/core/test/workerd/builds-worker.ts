@@ -4,6 +4,7 @@ import { sha512Integrity } from "@grasp-os/shared/encoding";
 import {
   packageBuildAnswerSchema,
   packageLimits,
+  wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { GraspLock, PackageTarball } from "@grasp-os/shared/packages";
 
@@ -444,7 +445,9 @@ export default {
         await outcomeOf(async () => {
           for (const _ of [1, 2]) {
             // oxlint-disable-next-line no-await-in-loop -- one after the other
-            await runBuilder(builderEnv, whose, lock, [tarball], "worker");
+            await runBuilder(builderEnv, whose, lock, [tarball], "worker", {
+              [lock.entries[0] ?? ""]: [wholeEntry],
+            });
           }
           return reads.builder;
         })
@@ -453,7 +456,9 @@ export default {
     return Response.json(
       await outcomeOf(async () =>
         builtModules(
-          await runBuilder(builderEnv, whose, lock, [tarball], "worker")
+          await runBuilder(builderEnv, whose, lock, [tarball], "worker", {
+            [lock.entries[0] ?? ""]: [wholeEntry],
+          })
         )
       )
     );

@@ -5,7 +5,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   dependencyDecisionSchema,
   dependencyErrors,
-  packageKey,
 } from "@grasp-os/shared/dependencies";
 import type {
   DependencyFinding,
@@ -32,7 +31,13 @@ import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
 import { preparePreview } from "../drafts.ts";
-import { callObject, chatSession, workspace } from "../durable-objects.ts";
+import {
+  callObject,
+  channelConversation,
+  chatSession,
+  workspace,
+} from "../durable-objects.ts";
+import { isChannelWorkspace } from "../personal-workspace.ts";
 import {
   latest,
   ofSubject,
@@ -137,10 +142,24 @@ const chatsOf = (
   row.requestedIn ?? (row.requestedVia === null ? [] : [row.requestedVia]);
 
 /**
+ * What the agent that asked for packages is told of how they were
+ * decided: a notice for its turn under way or its next (`tellChats`).
+ */
+export const packagesDecidedNote: Readonly<
+  Record<"approved" | "denied", string>
+> = {
+  approved:
+    "The npm packages you asked for were approved: code that imports them builds now.",
+  denied:
+    "The npm packages you asked for were denied. Don't ask for them again unless the person says so.",
+};
+
+/**
  * Tells `chats`, whose agents asked for a request, that something about
  * it changed: each page shows the card at once, mid-turn too, and with
- * `decided` each agent is told how it was decided. A failure is logged:
- * what changed stands.
+ * `decided` each agent is told how it was decided; a chat app's
+ * conversation, which has no page, only that. A failure is logged: what
+ * changed stands.
  */
 const tellChats = async (
   env: Env,
@@ -158,6 +177,15 @@ const tellChats = async (
         // Again on a stub of its own should the object reset under the
         // call: a second notice of the same decision tells nothing new.
         await callObject(async () => {
+          if (isChannelWorkspace(ref.workspaceId)) {
+            if (decided !== undefined) {
+              await channelConversation(env, ref).packagesDecided(
+                via.onBehalfOf,
+                decided
+              );
+            }
+            return;
+          }
           await chatSession(env, ref).heldChanged(via.onBehalfOf);
           if (decided !== undefined) {
             await workspace(env, ref.workspaceId).packagesDecided(
@@ -250,35 +278,20 @@ export const propose = async (
       id: crypto.randomUUID(),
       subjectType: subject.type,
       subjectId: subject.id,
-      sourceRevision: "",
       graphHash,
-      targets: "[]",
       purpose,
       snapshot: JSON.stringify({ lock, findings, removed }),
-      summary: {
-        direct: Object.entries(lock.direct).map(([name, version]) =>
-          packageKey({ name, version })
-        ),
-        findings: findings.slice(0, 5),
-      },
-      direct: Object.keys(lock.direct).length,
       packages: Object.keys(lock.packages).length,
       findings: findings.length,
-      refused: 0,
-      previous: null,
       status: "pending",
       requestedBy: by.userId,
       requestedVia: by.via ?? null,
       requestedIn: by.via === undefined ? null : [by.via],
       requestedAt: new Date(),
-      policyGeneration: 0,
       decidedBy: null,
       decidedAt: null,
-      decidedGeneration: null,
       reason: null,
-      endedBy: null,
       endedAt: null,
-      endedGeneration: null,
       endedReason: null,
       malwareCheckedAt: null,
       malwareAttemptedAt: null,
@@ -496,7 +509,6 @@ export const decideDependency = async (
         status,
         decidedBy: by.userId,
         decidedAt,
-        decidedGeneration: 0,
         reason: reason ?? null,
         advisories: approved ? [...new Set(known)] : null,
       })

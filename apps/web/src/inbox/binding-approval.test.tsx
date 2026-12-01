@@ -232,7 +232,7 @@ describe("a workflow's bindings in the inbox", () => {
     expect({
       approve: [button("Approve crm"), button("Approve docs")],
       grant: document.body.textContent.includes(
-        "Nothing the workflow may use serves it now: grant the workflow what it needs, or try again later."
+        "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
       ),
       leads: [...document.querySelectorAll("a")]
         .filter(
@@ -252,7 +252,7 @@ describe("a workflow's bindings in the inbox", () => {
     const arrived = {
       disabled: button("Approve summary")?.disabled,
       pause: document.body.textContent.includes(
-        "Its answers can be used in a moment"
+        "You can answer this in a moment"
       ),
     };
     await act(async () => {

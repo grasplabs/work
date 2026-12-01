@@ -1,11 +1,16 @@
 import type { ChatPlan } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, pausedReply, says, toolStep } from "./agent-chat.ts";
+import {
+  chatOf,
+  pausedReply,
+  says,
+  toolStep,
+  transcriptIn,
+} from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
@@ -39,14 +44,11 @@ const chatFor = async (...replies: ProviderReply[]) => {
   const object = chatSession(env, ref);
   const asked = async (text: string, callId: string) => {
     await made.ask(text);
-    // The chat's transcript holds the call once its turn is copied.
+    // The chat's transcript holds the call once its turn is shown.
     await vi.waitFor(
       async () => {
-        const held = await runInDurableObject(object, (_instance, state) =>
-          state.storage.sql
-            .exec<{ message: string }>("SELECT message FROM messages")
-            .toArray()
-            .some(({ message }) => message.includes(callId))
+        const held = JSON.stringify(await transcriptIn(object)).includes(
+          callId
         );
         expect(held).toBeTruthy();
       },

@@ -832,7 +832,7 @@ const restoreMemory = async (
         line.validUntil,
         line.learnedAt,
         line.retiredAt,
-        line.retiredChange ?? null,
+        line.retiredChange,
         readerSetKeyOf(line.access),
         line.extractor === undefined || line.extractor === null
           ? null
@@ -1210,9 +1210,8 @@ const restorePart = async (
   // What it needs of each part is in rows, never one value that grows
   // with how many parts there are.
   const parts = manifestPartsOf(sql, id);
-  // Started by an older release, which restores no memories: its parts
-  // have no count of them. Failed, never finished without them; the admin
-  // restores a new export.
+  // A part with no count of memories: failed, never finished without
+  // them; the admin restores a new export.
   if (parts === undefined) {
     settleNow(storage, id, "failed");
     return;

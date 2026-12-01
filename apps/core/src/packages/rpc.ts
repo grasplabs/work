@@ -5,13 +5,11 @@ import type {
   DependencyStatus,
   DependencySubjectRef,
 } from "@grasp-os/shared/dependencies";
-import type { DependencyIntent } from "@grasp-os/shared/packages";
 
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { decideDependency, dependencyStatus } from "./requests.ts";
-import { resolveDependencies } from "./resolve.ts";
 
 /**
  * A signed-in person's `dependencies`. Every call checks the session
@@ -26,13 +24,6 @@ export class DependenciesRpc extends CoreRpcTarget implements DependenciesApi {
     super();
     this.#env = env;
     this.#check = check;
-  }
-
-  async resolve(intent: DependencyIntent): Promise<DependencyRequest> {
-    return await withPerson(
-      this.#check,
-      async (by) => await resolveDependencies(this.#env, by, intent)
-    );
   }
 
   async status(subject: DependencySubjectRef): Promise<DependencyStatus> {

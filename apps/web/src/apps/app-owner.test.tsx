@@ -117,7 +117,7 @@ describe("an App's owner in its settings", () => {
       retried: onRetry.mock.calls.length,
     }).toStrictEqual({
       picker: { owner: "Ada", disabled: true },
-      alert: "Couldn't load who may answer for it.",
+      alert: "The App's owner couldn't be loaded.",
       retried: 1,
     });
   });

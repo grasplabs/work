@@ -101,6 +101,13 @@ export interface PreviewLoad {
    * code the frame ran before registers anew with Refresh.
    */
   visit: number;
+  /**
+   * The token the frame asks for its modules with (core's page-frame.ts
+   * `previewModuleToken`): the one core handed with this version, fresh as
+   * its window turns, so a frame open past its first token's life still
+   * loads it. A new token is a new visit's.
+   */
+  token: string;
   css: string;
 }
 

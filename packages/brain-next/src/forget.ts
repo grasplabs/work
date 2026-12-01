@@ -144,28 +144,3 @@ export const eraseMemoriesOn = (
     ),
   ];
 };
-
-/**
- * Deletes the memories and extraction marks of the source the ledger
- * names `subject`, every version: what a source's erasure covered. Answers
- * the sets of readers they named.
- */
-export const eraseMemoriesOfSource = (
-  sql: SqlStorage,
-  subject: string
-): number[] => {
-  const marks = sql
-    .exec<{ readers: string }>(
-      "DELETE FROM memory_extractions WHERE subject = ? RETURNING readers",
-      subject
-    )
-    .toArray()
-    .map(({ readers }) => readers);
-  return [
-    ...setsOf(sql, marks),
-    ...deleteMemories(
-      sql,
-      rowsOf(sql, "SELECT row FROM memories WHERE subject = ?", subject)
-    ),
-  ];
-};

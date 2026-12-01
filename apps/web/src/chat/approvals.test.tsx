@@ -5,7 +5,10 @@ import type {
   ChatHeldStep,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ActionDescription,
+  PendingAction,
+} from "@grasp-os/shared/connect";
 import {
   agentIdSchema,
   chatIdSchema,
@@ -134,16 +137,47 @@ const email = action({
       { input: "body", label: "Body", value: mailInput.body },
     ],
     complete: true,
-    shows: "email",
+    shows: {
+      kind: "email",
+      to: ["to"],
+      cc: ["cc"],
+      bcc: ["bcc"],
+      subject: ["subject"],
+      body: ["body"],
+    },
   },
 });
 
-/** What a calendar or task tool says of a call of it: that it makes `kind`. */
-const describing = (kind: "task" | "event") => ({
+/**
+ * What a calendar or task tool says of a call of it: that it makes `kind`,
+ * and where its input holds each value.
+ */
+const describing = (kind: "task" | "event"): ActionDescription => ({
   title: kind === "task" ? "Add a task" : "Put an event in your calendar",
   fields: [],
   complete: false,
-  shows: kind,
+  shows:
+    kind === "task"
+      ? { kind, title: ["title"], due: ["due"] }
+      : {
+          kind,
+          title: ["subject"],
+          start: ["start"],
+          end: ["end"],
+          startTimeZone: ["timeZone"],
+          endTimeZone: ["timeZone"],
+          location: ["location"],
+        },
+});
+
+/** What a tool that names no values says of a call of it: what it makes, and where. */
+const declared = (
+  shows: NonNullable<ActionDescription["shows"]>
+): ActionDescription => ({
+  title: "Make it",
+  fields: [],
+  complete: false,
+  shows,
 });
 
 /** A write to an App the chat holds for the person, decided one by one. */
@@ -609,19 +643,6 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show nothing of a withheld visit's addresses, as of any withheld input", async () => {
-    await shown([{ ...visit, input: "", inputHash: "", withheld: "revoked" }]);
-
-    const text = pageText();
-    expect({
-      host: text.includes("example.com"),
-      withheld: text.includes(
-        "Its details are withheld, so it can only be declined."
-      ),
-      approves: approves().map(({ usable }) => usable),
-    }).toStrictEqual({ host: false, withheld: true, approves: [false] });
-  });
-
   it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {
     const endsAt = "2026-11-15T23:00:00.000Z";
     const long = "jan.devries@noordkade-holding.example-mail-relay.test";
@@ -676,7 +697,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
+  it("show a draft whose day isn't on the calendar, or whose ends carry different offsets, as its row, every value in Details, and an event whose time is as itself, its seconds as written, its year, zone and place named", async () => {
     const event = (id: string, start: string) =>
       action({
         id,
@@ -715,7 +736,9 @@ describe("a step's held calls", () => {
       utc: values.has("2027-01-08T14:00:00Z"),
       // The input's own day, with its year, and wall-clock times, never
       // moved to the reader's zone.
-      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(pageText()),
+      time: /Fri, Jan 8, 2027 · 14:00:30 → 3:00\sPM Time zone: Europe\/Amsterdam/u.test(
+        pageText()
+      ),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
     }).toStrictEqual({
@@ -724,6 +747,160 @@ describe("a step's held calls", () => {
       utc: true,
       time: true,
       place: "Room 4",
+    });
+  });
+
+  it("show an email, an event and a task as themselves, each value read where its tool says its input holds it, nested and in lists", async () => {
+    await shown([
+      action({
+        id: "pending-20",
+        inputHash: "1".repeat(64),
+        action: "users.sendMail.create",
+        input: JSON.stringify({
+          message: {
+            subject: "Invoice INV-7",
+            body: { contentType: "text", content: "The invoice is attached." },
+            toRecipients: ["ben@acme.test", "cleo@acme.test"].map(
+              (address) => ({ emailAddress: { address } })
+            ),
+          },
+        }),
+        description: declared({
+          kind: "email",
+          to: ["message", "toRecipients", "emailAddress", "address"],
+          subject: ["message", "subject"],
+          body: ["message", "body", "content"],
+        }),
+      }),
+      action({
+        id: "pending-21",
+        inputHash: "2".repeat(64),
+        action: "users.events.create",
+        input: JSON.stringify({
+          subject: "Review",
+          start: { dateTime: "2027-01-08T14:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2027-01-08T15:00:00.0000000", timeZone: "UTC" },
+          location: { displayName: "Room 4" },
+          attendees: [{ emailAddress: { address: "dana@acme.test" } }],
+        }),
+        description: declared({
+          kind: "event",
+          title: ["subject"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+          attendees: ["attendees", "emailAddress", "address"],
+          location: ["location", "displayName"],
+        }),
+      }),
+      action({
+        id: "pending-23",
+        inputHash: "4".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Offsite",
+          start: { date: "2027-01-12" },
+          end: { date: "2027-01-14" },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startDay: ["start", "date"],
+          endDay: ["end", "date"],
+        }),
+      }),
+      action({
+        id: "pending-22",
+        inputHash: "3".repeat(64),
+        action: "tasks.insert",
+        input: JSON.stringify({
+          task: { title: "Chase Kestrel", due: "2027-01-11T00:00:00.000Z" },
+        }),
+        description: declared({
+          kind: "task",
+          title: ["task", "title"],
+          due: ["task", "due"],
+        }),
+      }),
+      action({
+        id: "pending-24",
+        inputHash: "5".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Call",
+          start: {
+            dateTime: "2027-01-09T10:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+          end: {
+            dateTime: "2027-01-09T11:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+        }),
+      }),
+    ]);
+
+    const text = pageText();
+    expect({
+      drafts: [...document.querySelectorAll("button")]
+        .map((each) => each.textContent)
+        .filter((words) =>
+          ["Send", "Create event", "Add task"].includes(words)
+        ),
+      recipients: [
+        ...document.querySelectorAll("dl:first-of-type dd > span"),
+      ].map((each) => each.textContent),
+      subject: text.includes("Invoice INV-7"),
+      body: text.includes("The invoice is attached."),
+      // Times that name seconds and their fraction, as written, and the
+      // zone the input names, as that.
+      time: text.includes(
+        "Fri, Jan 8, 2027 · 14:00:00.0000000 → 15:00:00.0000000 Time zone: UTC"
+      ),
+      // Each time beside the offset it carries, the zone named apart.
+      offset: text.includes(
+        "Sat, Jan 9, 2027 · 10:00:00 +01:00 → 11:00:00 +01:00 Time zone: America/New_York"
+      ),
+      place: document.querySelector("[role=img][aria-label=Where]")
+        ?.nextElementSibling?.textContent,
+      invited: [
+        ...(document.querySelector("[role=img][aria-label=Invited]")
+          ?.nextElementSibling?.firstElementChild?.children ?? []),
+      ].map((each) => each.textContent),
+      // Its days as the input writes them, the end day too.
+      allDay: text.includes("Tue, Jan 12, 2027 → Thu, Jan 14, 2027"),
+      task: text.includes("Chase Kestrel"),
+      // Its time as written, beside its day.
+      due: text.includes("Due Jan 11, 2027 00:00:00.000Z"),
+    }).toStrictEqual({
+      drafts: [
+        "Send",
+        "Create event",
+        "Create event",
+        "Add task",
+        "Create event",
+      ],
+      recipients: ["ben@acme.test", "cleo@acme.test"],
+      subject: true,
+      body: true,
+      time: true,
+      offset: true,
+      place: "Room 4",
+      invited: ["dana@acme.test"],
+      allDay: true,
+      task: true,
+      due: true,
     });
   });
 
@@ -783,80 +960,6 @@ describe("a step's held calls", () => {
     ]);
   });
 
-  it("keep Approve all from a call whose input is withheld, say why, and send nothing when it is pressed", async () => {
-    const { decides } = await shown([
-      issue,
-      action({
-        id: "pending-7",
-        withheld: "revoked",
-        input: "",
-        inputHash: "",
-      }),
-    ]);
-
-    const all = button("Approve all");
-    const reason = document.querySelector(
-      `#${CSS.escape(all.getAttribute("aria-describedby") ?? "")}`
-    );
-    const held = {
-      disabled: all.getAttribute("aria-disabled") ?? String(all.disabled),
-      reason: reason?.textContent,
-      approves: approves().filter(({ usable }) => usable).length,
-    };
-    await press("Approve all");
-
-    expect({ held, decides }).toStrictEqual({
-      held: {
-        disabled: "true",
-        reason: "Its details are withheld, so it can only be declined.",
-        approves: 1,
-      },
-      decides: [],
-    });
-  });
-
-  it("read a call's input again while it couldn't be checked, and once it is, let it be approved", async () => {
-    const unchecked = action({
-      id: "pending-7",
-      withheld: "unchecked",
-      input: "",
-      inputHash: "",
-    });
-    const { hold } = await shown([issue, unchecked]);
-    const before = button("Approve all").getAttribute("aria-disabled");
-    hold([issue, action({ id: "pending-7" })]);
-    await later(60_000);
-    // Its row changed: every answer holds a moment.
-    await later(pauseMs);
-
-    expect({
-      before,
-      after: button("Approve all").getAttribute("aria-disabled"),
-      approves: approves().filter(({ usable }) => usable).length,
-    }).toStrictEqual({ before: "true", after: null, approves: 2 });
-  });
-
-  it("drop all of a call's input at once when core says it changed and connect withholds it since", async () => {
-    const { hold, changed } = await shown([issue]);
-    const before = pageText().includes("Send the invoice");
-    hold([{ ...issue, input: "", inputHash: "", withheld: "revoked" }]);
-    await changed();
-
-    expect({
-      before,
-      after: pageText().includes("Send the invoice"),
-      withheld: pageText().includes(
-        "Its details are withheld, so it can only be declined."
-      ),
-      approves: approves().map(({ usable }) => usable),
-    }).toStrictEqual({
-      before: true,
-      after: false,
-      withheld: true,
-      approves: [false],
-    });
-  });
-
   it("flip a call as it is pressed, before core answers, and leave the others to answer", async () => {
     const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
     await shown([issue, visit], { answer: async () => await promise });
@@ -896,7 +999,7 @@ describe("a step's held calls", () => {
     expect({
       reason: pageText().includes("It waited past its day."),
       older: pageText().includes(
-        "This App or agent has no permission to do that."
+        "Grasp doesn't have access to do this, so nothing was done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
@@ -907,7 +1010,7 @@ describe("a step's held calls", () => {
 
     expect({
       reason: pageText().includes(
-        "This App or agent has no permission to do that."
+        "Grasp doesn't have access to do this, so nothing was done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, approve: "Approve" });
@@ -1023,71 +1126,6 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("keep a row's Decline and Approve in their places while its input can't be checked, once it is, and while it can only be declined", async () => {
-    const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
-    const { hold, changed } = await shown([unchecked]);
-    const before = answersOf();
-    hold([issue]);
-    await later(60_000);
-    const checked = answersOf();
-    hold([{ ...issue, input: "", withheld: "revoked" }]);
-    await changed();
-
-    expect({ before, checked, revoked: answersOf() }).toStrictEqual({
-      before: ["Decline: Create issue", "Approve: Create issue"],
-      checked: ["Decline: Create issue", "Approve: Create issue"],
-      revoked: ["Decline: Create issue", "Approve: Create issue"],
-    });
-  });
-
-  it("read again only while a call can't be checked and the tab is seen, and never once it is gone", async () => {
-    const checked = await shown([issue]);
-    const before = checked.lists();
-    await later(60_000);
-    const whileChecked = checked.lists() - before;
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-
-    const unchecked = await shown([
-      { ...issue, input: "", withheld: "unchecked" },
-    ]);
-    // Hidden: no read until it is seen again.
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "hidden",
-    });
-    const atHide = unchecked.lists();
-    await later(60_000);
-    const whileHidden = unchecked.lists() - atHide;
-    Reflect.deleteProperty(document, "visibilityState");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await settled();
-    const onShow = unchecked.lists() - atHide;
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    const atUnmount = unchecked.lists();
-    await later(60_000);
-
-    expect({
-      whileChecked,
-      whileHidden,
-      onShow,
-      afterUnmount: unchecked.lists() - atUnmount,
-    }).toStrictEqual({
-      whileChecked: 0,
-      whileHidden: 0,
-      onShow: 1,
-      afterUnmount: 0,
-    });
-  });
-
   it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
     const { step, changed } = await shown([issue, visit]);
     await press("Approve: Create issue");
@@ -1126,7 +1164,7 @@ describe("a step's held calls", () => {
       reasons: { [issue.id]: "permission.denied" },
       answer: async () => await promise,
     });
-    const reason = "This App or agent has no permission to do that.";
+    const reason = "Grasp doesn't have access to do this, so nothing was done.";
     const before = {
       reason: pageText().includes(reason),
       approve: approves().find(({ name }) => name === "Approve: Create issue")
@@ -1240,7 +1278,7 @@ describe("a step's held calls", () => {
       reads: appReads(),
       shown: marks().includes("Notes"),
       refused: pageText().includes(
-        "The writes to Apps waiting here can't be shown right now."
+        "The App changes waiting for you can't be shown right now."
       ),
     }).toStrictEqual({ reads: 2, shown: true, refused: false });
   });
@@ -1255,7 +1293,7 @@ describe("a step's held calls", () => {
     ];
     const neutral = (): boolean =>
       pageText().includes(
-        "The writes to Apps waiting here can't be shown right now."
+        "The App changes waiting for you can't be shown right now."
       );
     const before = content();
     refuse("apps", "This chat can't be checked against an erasure right now.");

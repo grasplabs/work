@@ -445,9 +445,10 @@ describe("Settings › Interviews", () => {
       fakeOf({ links: [link("oli", "Oli Berg", { team: "Ops", path: null })] })
     );
 
+    // Most waiting first, as the table starts: Ops's six before Sales's four.
     expect(rowsOf("Teams")).toStrictEqual([
-      "Sales1064",
       "OpsLea SmitHasn’t talked yetSend their links now606Quiet",
+      "Sales1064",
       "Nobody has been asked yet.Legal000",
     ]);
   });

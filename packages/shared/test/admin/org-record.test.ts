@@ -8,9 +8,7 @@ import {
   dueLinks,
   sendsFrom,
   metered,
-  keyMark,
   NOTHING_SAID,
-  opensFor,
   OrgRecordError,
   parsePlan,
   parseProgress,
@@ -648,35 +646,6 @@ describe("a plan with an hour and teams of its own", () => {
         now
       )
     ).toThrow("A team that goes later cannot go before the first links.");
-  });
-});
-
-describe("whose a link is", () => {
-  it("is the device that opened it first, and nobody else who holds the link", async () => {
-    const mine = await keyMark("the-key-of-my-phone");
-    const link = { key: mine };
-    expect(opensFor(link, mine, false)).toBe("mine");
-    // The company's admin handed the link out and still has it: with the link alone, or with another key, nothing opens.
-    expect(opensFor(link, null, false)).toBe("elsewhere");
-    expect(opensFor(link, await keyMark("another-device"), false)).toBe(
-      "elsewhere"
-    );
-    expect(opensFor(link, await keyMark("the-key-of-my-phone"), true)).toBe(
-      "mine"
-    );
-  });
-
-  it("is whoever opens it first while no device has, but never once the interview was agreed to", () => {
-    expect(opensFor({}, null, false)).toBe("new");
-    expect(opensFor({}, null, true)).toBe("elsewhere");
-  });
-
-  it("keeps a mark of the key, not the key", async () => {
-    const mark = await keyMark("abc");
-    expect(mark).toMatch(/^[0-9a-f]{64}$/u);
-    expect(mark).not.toContain("abc");
-    await expect(keyMark("abc")).resolves.toBe(mark);
-    await expect(keyMark("abd")).resolves.not.toBe(mark);
   });
 });
 

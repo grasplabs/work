@@ -15,7 +15,6 @@ import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -50,7 +49,6 @@ import {
   releaseOfEntry,
   requireApprovedPackages,
   sealOfSource,
-  sealedEntry,
 } from "./draft-seals.ts";
 import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
@@ -165,46 +163,13 @@ const keepSealed = (key: string, release: Release): void => {
 };
 
 /**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY: delete this function and
- * `sealedHereWhileObjectsUpdate`, and their one use in `fromPreview`, in
- * the release after the one that added `AppPreview.seal`, once that runs
- * on every organisation.
- *
- * For the 15 minutes a deploy takes to reach every object, a Worker of
- * this release may reach an `AppPreview` of the release before, which has
- * no `seal` (workerd's refusal of a method an object lacks): the draft is
- * then sealed here, as that release sealed it, shared with no one and kept
- * nowhere. Any other failure is the object's to answer.
- */
-const lacksSeal = (error: unknown): boolean =>
-  error instanceof Error &&
-  error.message === 'The RPC receiver does not implement the method "seal".';
-
-/** See `lacksSeal`: the seal of the release before, in this request. */
-const sealedHereWhileObjectsUpdate = async (
-  env: Env,
-  seal: DraftSeal,
-  error: unknown
-): Promise<string> => {
-  log.warn("draft.sealed_here", { app: seal.app, ...errorFields(error) });
-  return await sealedEntry(env, seal);
-};
-
-/**
  * The entry of `seal` as the App's preview object answers it, kept or
  * sealed there (`AppPreview.seal`), asked again should the object restart
  * under the call (`callObject`). Throws as the seal does.
  */
 const fromPreview = async (env: Env, seal: DraftSeal): Promise<string> => {
   const { app, ...draft } = seal;
-  try {
-    return await callObject(async () => await appPreview(env, app).seal(draft));
-  } catch (error) {
-    if (!lacksSeal(error)) {
-      throw error;
-    }
-    return await sealedHereWhileObjectsUpdate(env, seal, error);
-  }
+  return await callObject(async () => await appPreview(env, app).seal(draft));
 };
 
 /**
@@ -312,24 +277,38 @@ const sealedDraft = async (
 /**
  * The release `draft`, a draft of `app`, seals to (`sealed`), the very one
  * its calls run on: what a review of the draft reads its manifest from
- * (app-review.ts). Null for a draft that holds nothing; throws as the
- * seal does.
+ * (app-review.ts), and the draft's gate its pages' references and its
+ * server check's registration (app-gate.ts), sealed by `sealer` when no
+ * isolate or R2 holds it. Null for a draft that holds nothing; throws as
+ * the seal does.
  */
 export const draftRelease = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  sealer?: Sealer
 ): Promise<Release | null> => {
-  const drafted = await sealedDraft(env, app, draft);
+  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
   return drafted?.release ?? null;
 };
+
+/**
+ * The page modules `release` generates for pages of `files`, the code it
+ * was sealed from (`draftReferences`). Null when it generates none.
+ */
+export const releaseReferences = async (
+  release: Release,
+  files: Readonly<Record<string, string>>
+): Promise<PageModules | null> =>
+  pageModulesOf(await generateModules(release.app, serverFunctionsIn(files))) ??
+  null;
 
 /**
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on:
- * sealed by `sealer` when no isolate or R2 holds it. Null when it
+ * release the draft seals to (`sealed`), the very one its calls run on,
+ * sealed by `sealer` inside the App's preview object. Null when it
  * generates none; throws as the seal does.
  */
 export const draftReferences = async (
@@ -343,11 +322,7 @@ export const draftReferences = async (
     return null;
   }
   const { source, release } = drafted;
-  const generated = await generateModules(
-    release.app,
-    serverFunctionsIn(Object.fromEntries(source.files))
-  );
-  return pageModulesOf(generated) ?? null;
+  return await releaseReferences(release, Object.fromEntries(source.files));
 };
 
 /**

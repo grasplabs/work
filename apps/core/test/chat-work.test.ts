@@ -144,26 +144,6 @@ describe("what a chat worked on, in its own object", () => {
   );
 
   it(
-    "refuses a write that names no subject, as a release before would send it",
-    slow,
-    async () => {
-      const chat = await chatFor();
-      const run = await chat.runIn("turn-1", "call-1");
-      const object = chat.object();
-      // As an older Worker calls it: without the subject.
-      const unnamed: unknown = Reflect.apply(object.codeRunOf, object, [
-        chat.person.userId,
-        run,
-      ]);
-
-      expect({
-        refused: await outcome(Promise.resolve(unnamed)),
-        worked: await chat.worked(),
-      }).toStrictEqual({ refused: "agent.invalid_request", worked: [] });
-    }
-  );
-
-  it(
     "lists what Build it made before the agent writes it, as made from the plan",
     slow,
     async () => {

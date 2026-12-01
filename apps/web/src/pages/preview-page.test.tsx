@@ -140,7 +140,12 @@ describe("a preview's pages as their updates come", () => {
     for (const code of ["edited", "renamed"]) {
       // oxlint-disable-next-line no-await-in-loop -- one update after another
       await act(async () => {
-        await receive({ entry: addressOf(code), visit: 0, css: "" });
+        await receive({
+          entry: addressOf(code),
+          visit: 0,
+          token: "1800000000000.modules",
+          css: "",
+        });
       });
       shown.push(container.textContent ?? "");
     }

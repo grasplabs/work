@@ -5,12 +5,11 @@ import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import type { CodeRunAdmission, CodeRunCall } from "./agent-scope.ts";
-import type { TurnCheck } from "./channels/stephen-rules.ts";
 import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { codeLimits, cutMarker, cutToBytes, utf8Bytes } from "./code-mode.ts";
@@ -231,6 +230,18 @@ export const outputOf = (
 /** Where the chat keeps what it read that its writes are traced to (`keepRead`). */
 const traceKey = "trace";
 
+/** The turn whose runs last read mail through a connection (`keepRead`). */
+const mailReadKey = "mail-read";
+
+/**
+ * The writes held for the chat's person after their turn read mail
+ * (`heldNow`), by their IDs, while they wait: what a card of them warns
+ * of, whichever turn's card it is.
+ */
+const mailedKey = "mailed";
+
+const mailedSchema = z.array(z.string());
+
 /**
  * Where the chat keeps the calls its latest code run had held for its
  * person, by the run: kept as each is held (`keepHeld`), for the run's
@@ -264,14 +275,10 @@ export class ChatCodeRuns {
 
   /**
    * What each turn's runs gathered for it, by turn, while it runs: the
-   * calls its code made, as the chat shows them, and what it read through
-   * connections, for its check line. Taken by the turn as it ends
-   * (`gathered`).
+   * calls its code made, as the chat shows them. Taken by the turn as it
+   * ends (`gathered`).
    */
-  readonly #gathered = new Map<
-    string,
-    { calls: ToolCall[]; reads: TurnCheck[] }
-  >();
+  readonly #gathered = new Map<string, { calls: ToolCall[] }>();
 
   constructor(
     db: DrizzleSqliteDODatabase,
@@ -377,6 +384,7 @@ export class ChatCodeRuns {
         ids: [...ids, z.uuid().parse(id)],
       });
     }
+    this.heldNow(id);
     return call;
   }
 
@@ -533,15 +541,15 @@ export class ChatCodeRuns {
   }
 
   /** What turn `turnId`'s runs gathered for it, taken: gone from here after. */
-  gathered(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
-    const gathered = this.#gathered.get(turnId) ?? { calls: [], reads: [] };
+  gathered(turnId: string): { calls: ToolCall[] } {
+    const gathered = this.#gathered.get(turnId) ?? { calls: [] };
     this.#gathered.delete(turnId);
     return gathered;
   }
 
   /** What turn `turnId` gathers, made on its first use. */
-  #gathering(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
-    const gathered = this.#gathered.get(turnId) ?? { calls: [], reads: [] };
+  #gathering(turnId: string): { calls: ToolCall[] } {
+    const gathered = this.#gathered.get(turnId) ?? { calls: [] };
     this.#gathered.set(turnId, gathered);
     return gathered;
   }
@@ -707,17 +715,19 @@ export class ChatCodeRuns {
   /**
    * Keeps what a connection read of run `runId` returned (`values`, its
    * text values), that the chat's later writes are traced to, up to
-   * {@link traceCharsMax}, newest first, and what it read for its turn's
-   * check line (`check`). The caller admits the run first.
+   * {@link traceCharsMax}, newest first, and, when it read `mail`, that
+   * its turn did (`heldNow`). The caller admits the run first.
    */
-  keepRead(runId: string, values: readonly string[], check: TurnCheck): void {
-    const run = this.#db
-      .select({ turnId: codeRuns.turnId })
-      .from(codeRuns)
-      .where(eq(codeRuns.id, runId))
-      .get();
-    if (run !== undefined && run.turnId !== null) {
-      this.#gathering(run.turnId).reads.push(check);
+  keepRead(runId: string, values: readonly string[], mail: boolean): void {
+    const turnId = mail
+      ? this.#db
+          .select({ turnId: codeRuns.turnId })
+          .from(codeRuns)
+          .where(eq(codeRuns.id, runId))
+          .get()?.turnId
+      : undefined;
+    if (turnId !== undefined && turnId !== null) {
+      this.#storage.kv.put(mailReadKey, turnId);
     }
     const trace: string[] = [];
     let chars = 0;
@@ -729,6 +739,62 @@ export class ChatCodeRuns {
       trace.push(value);
     }
     this.#storage.kv.put(traceKey, trace);
+  }
+
+  /**
+   * The turn of the chat's latest code run, by its ID, and when its first
+   * run kept began (ms): the turn whose held writes a card shows, as only
+   * code holds a write.
+   */
+  latestTurn(): { turnId: string; since: number } | undefined {
+    const latest = this.#db
+      .select({ turnId: codeRuns.turnId })
+      .from(codeRuns)
+      .orderBy(desc(codeRuns.startedAt))
+      .limit(1)
+      .get()?.turnId;
+    if (latest === undefined || latest === null) {
+      return undefined;
+    }
+    const first = this.#db
+      .select({ startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(eq(codeRuns.turnId, latest))
+      .orderBy(asc(codeRuns.startedAt))
+      .limit(1)
+      .get();
+    return { turnId: latest, since: first?.startedAt.getTime() ?? 0 };
+  }
+
+  /**
+   * Keeps that the write `id`, held now in the chat's latest turn, was
+   * held after that turn read mail through a connection (`keepRead`), if
+   * it was (`mailed`).
+   */
+  heldNow(id: string): void {
+    const turn = this.latestTurn();
+    const mailed = this.mailed();
+    if (
+      turn !== undefined &&
+      this.#storage.kv.get(mailReadKey) === turn.turnId &&
+      !mailed.includes(id)
+    ) {
+      this.#storage.kv.put(mailedKey, [...mailed, id]);
+    }
+  }
+
+  /** The writes held after their turn read mail (`heldNow`), by their IDs. */
+  mailed(): string[] {
+    return mailedSchema.safeParse(this.#storage.kv.get(mailedKey)).data ?? [];
+  }
+
+  /** Forgets of `mailed` the writes `decided`. */
+  forgetMailed(decided: readonly string[]): void {
+    const mailed = this.mailed();
+    const still = mailed.filter((id) => !decided.includes(id));
+    if (still.length !== mailed.length) {
+      this.#storage.kv.put(mailedKey, still);
+    }
   }
 
   /** What the chat read that its writes are traced to (`keepRead`). */

@@ -57,6 +57,7 @@ const firstUpdate: ChatUpdate = {
   partial: null,
   running: false,
   stopped: null,
+  cutOff: false,
   held: 0,
   worked: 0,
 };

@@ -689,7 +689,7 @@ export const series = (random: () => number): Event[] => {
 /**
  * Runs `events` against the store as it is and a twin for each subset of
  * `groups`' readers, then `disrupt` (a change to the whole store, as a
- * restore or a release rolled back makes; it answers how many events the
+ * restore makes; it answers how many events the
  * sides now hold), then compares every reader with their twin (`before`:
  * until a source is judged, what a reader reads of it depends on nothing
  * they can't read either), then `settle` (the catch-up), then compares

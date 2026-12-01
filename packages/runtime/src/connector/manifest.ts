@@ -1,5 +1,6 @@
 import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
 import {
+  actionShowsSchema,
   appProviderSchema,
   connectorKeyHeaderSchema,
   connectorProviderSchema,
@@ -8,6 +9,7 @@ import {
   toolReachSchema,
 } from "@grasp-os/shared/connect";
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
@@ -159,11 +161,47 @@ const actionDescribeSchema = z.strictObject({
     .max(32),
   /**
    * What the call makes, when it makes something a person knows by its
-   * look (`ActionShows`): its card shows it as that thing.
+   * look, and where its input holds each value (`ActionShows`): its card
+   * shows it as that thing.
    */
-  shows: z.enum(["email", "event", "task"]).optional(),
+  shows: actionShowsSchema.optional(),
 });
 export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
+
+/**
+ * Whether `path` reaches a text in what the JSON Schema `node` allows,
+ * through any list, as a card reads it (`ActionShows`), in one branch of
+ * each union at least. A text is a string, or one fixed string (`const`,
+ * as `jsonSchemaOf` writes a literal).
+ */
+const reachesText = (node: unknown, path: readonly string[]): boolean => {
+  if (!isRecord(node)) {
+    return false;
+  }
+  const branches = [node.anyOf, node.oneOf].flatMap((each): unknown[] =>
+    Array.isArray(each) ? each : []
+  );
+  if (branches.some((branch) => reachesText(branch, path))) {
+    return true;
+  }
+  if (node.items !== undefined) {
+    return reachesText(node.items, path);
+  }
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    return (
+      typeof node.const === "string" ||
+      (Array.isArray(node.type)
+        ? node.type.includes("string")
+        : node.type === "string")
+    );
+  }
+  return (
+    isRecord(node.properties) &&
+    Object.hasOwn(node.properties, name) &&
+    reachesText(node.properties[name], rest)
+  );
+};
 
 /** A JSON Schema of a tool's input or output, as plain JSON data. */
 const jsonSchemaObject = z.record(z.string(), z.json());
@@ -428,7 +466,7 @@ export const connectorManifestSchema = z
       (signIn.kind === "oauth2"
         ? scopes.every((scope) => signIn.scopes.includes(scope))
         : scopes.length === 0),
-    "A connector's scopes are among those its record asks for; an API key has none"
+    "A connector's scopes are among those its record asks for; an API key or a login has none"
   )
   .refine(
     ({ mcp, credentialHosts }) =>
@@ -443,9 +481,17 @@ export const connectorManifestSchema = z
   .refine(
     ({ signIn, credentialHosts }) =>
       signIn?.account === undefined ||
+      typeof signIn.account === "string" ||
       credentialHosts.includes(endpointHost(signIn.account.url) ?? ""),
     // The lookup carries the token or key: only where the credential goes.
     "The account lookup goes to one of the hosts the credential goes to"
+  )
+  .refine(
+    ({ signIn, credentialHosts }) =>
+      signIn?.kind !== "login" ||
+      credentialHosts.includes(endpointHost(signIn.request.url) ?? ""),
+    // It carries the password: only where the session it answers goes.
+    "The login goes to one of the hosts the credential goes to"
   )
   .refine(
     ({ signIn, hosts }) =>
@@ -454,14 +500,16 @@ export const connectorManifestSchema = z
         return (
           template === undefined ||
           signIn?.kind === "api_key" ||
+          signIn?.kind === "login" ||
           (signIn?.kind === "oauth2" &&
             template.suffix !== null &&
             Object.hasOwn(signIn.hostsFrom ?? {}, host))
         );
       }),
-    // Given with the key when a connection signs in, or named by the token
-    // response under a fixed name: a whole host only an admin types.
-    "A host template is filled by an API key's sign-in, or by the token response (hostsFrom) under a fixed name"
+    // Given with the key or the login's fields when a connection signs
+    // in, or named by the token response under a fixed name: a whole host
+    // only an admin types.
+    "A host template is filled by an API key's sign-in or a login's, or by the token response (hostsFrom) under a fixed name"
   )
   .refine(
     ({ hosts }) => {
@@ -503,6 +551,16 @@ export const connectorManifestSchema = z
               describe.fields.length)
       ),
     "An action describes only its own input properties, each once"
+  )
+  .refine(
+    ({ actions }) =>
+      Object.values(actions).every(({ describe, contract }) =>
+        Object.values(describe?.shows ?? {}).every(
+          (path) =>
+            typeof path === "string" || reachesText(contract.input, path)
+        )
+      ),
+    "An action shows only texts its own input holds"
   )
   .refine(
     ({ actions }) =>

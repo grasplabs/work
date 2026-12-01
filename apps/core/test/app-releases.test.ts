@@ -186,8 +186,6 @@ describe("sealing a release", { timeout: 120_000 }, () => {
         // A store's binding names no contract key.
         contractId: null,
         // Unused columns, kept until a later release drops them.
-        targetPath: null,
-        approvalId: null,
       },
     ]);
     const events = await allEvents();

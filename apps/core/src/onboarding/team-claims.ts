@@ -7,7 +7,7 @@ import { parseModelRef } from "../model-catalog.ts";
 import {
   estimatedTokens,
   modelSettings,
-  modelForRole,
+  defaultModelOf,
   models,
   usableAnswerTokens,
 } from "../models.ts";
@@ -507,7 +507,7 @@ export const backingOf = async (
   if (asked.length === 0) {
     return backing;
   }
-  const model = modelForRole(await modelSettings(checks.env), "quick");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const limits = limitsOf(model);
   const dataOf = (run: readonly CheckItem[]) => {
     const shown = new Set(run.flatMap(({ lines: own }) => own));
@@ -605,7 +605,7 @@ export const verdictsOf = async <Entry extends { id: string }>(
   if (items.length === 0) {
     return verdicts;
   }
-  const model = modelForRole(await modelSettings(checks.env), "quick");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const limits = limitsOf(model);
   for (const run of runsOf(
     items,
@@ -721,7 +721,7 @@ export const teamClaims = async (
   if (facts.length === 0) {
     return [];
   }
-  const model = modelForRole(await modelSettings(env), "careful");
+  const model = defaultModelOf(await modelSettings(env));
   const { output, usage } = await models(env).call({
     model,
     purpose: "onboarding.claims",

@@ -1,0 +1,41 @@
+Shrinks tsrs's table of source texts from 1,048,576 slots to 16,384,
+on 32-bit targets (wasm32) only (crates/tsrs_ast/src/identifier.rs,
+SOURCE_TEXTS_CAP). This file is the notice that the line was changed
+(Apache-2.0, section 4): build.sh applies it to tsrs's source at the
+pinned commit, after tsrs's own module has been built unchanged and
+compared with npm's, and before ours is built. The release ships it
+beside tsrs.wasm.
+
+Why: the table is a static array of 8 bytes a slot on wasm32, zeroed:
+8 MiB of the module's initial memory. tsrs counts on untouched pages
+costing nothing, which holds natively; an isolate is charged for every
+byte of a WebAssembly memory, touched or not. A check takes one slot
+for each file it parses: the App's, the kit's it reads and TypeScript's
+libraries. At an App's limits that is at most about 1,800 (its 200
+files, the host's 8 generated modules, all 1,521 of the kit's and the
+71 libraries a check loads), so 16,384 is 9 times that. Every check
+starts with 7.9 MiB (8.3 MB) less WebAssembly memory, with the same
+diagnostics (measured in workerd, November 2026).
+
+Past the last slot nothing breaks: a file parsed once the table is full
+gets no slot, and its identifiers keep their own text (40 bytes a node
+instead of 32), as natively past 1,048,576 files. The diagnostics are
+the same; wasm.test.ts checks 17,000 files to hold it.
+
+On a new tsrs: if this no longer applies, see what identifier.rs does
+with SOURCE_TEXTS_CAP now, and make the change again against it (or
+drop this file if tsrs sizes the table for wasm32 itself).
+
+diff --git a/crates/tsrs_ast/src/identifier.rs b/crates/tsrs_ast/src/identifier.rs
+index aacdacc2..1170673c 100644
+--- a/crates/tsrs_ast/src/identifier.rs
++++ b/crates/tsrs_ast/src/identifier.rs
+@@ -27,7 +27,7 @@ use crate::kind::Kind;
+ /// No source text: the text index of flow nodes the checker makes, and of parses whose text is not registered.
+ pub const NO_SOURCE_TEXT: u32 = u32::MAX;
+ 
+-const SOURCE_TEXTS_CAP: usize = 1 << 20;
++const SOURCE_TEXTS_CAP: usize = if cfg!(target_pointer_width = "32") { 1 << 14 } else { 1 << 20 };
+ 
+ struct SourceTextSlot {
+     ptr: AtomicPtr<u8>,

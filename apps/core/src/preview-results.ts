@@ -1,11 +1,11 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 
-import type { StageFields } from "./build-stages.ts";
 import { sealedBy } from "./draft-seals.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
-// every open and update of it: built and staged once per change of the
-// draft (`prepare`), by the object, for every builder, as chats' objects
+// every open and update of it: built through the gate and staged once per
+// change of the draft (`prepare`, app-gate.ts), by the object, for every
+// builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
 // the viewer's own frame token and lease (app-preview-rpc.ts). A build of
@@ -19,14 +19,19 @@ import { sealedBy } from "./draft-seals.ts";
 // with the App (`discard`): a small record naming the staged frame. The
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
-// bundles still approved). One record is kept, the last build that built:
-// it stands in while a newer change builds, or doesn't build. It names the
-// package graphs it bundles, which are checked still approved every time
-// it is handed out (app-preview.ts), as its frame's document checks them:
-// a revocation the object never heard of hands out nothing of it either.
+// bundles still approved). One record is kept, the last build that passed
+// the gate, or the App's version built for its frames: it stands in while a newer change builds, or is refused (the
+// gate's verdict is kept beside it, app-gate.ts), whichever release built
+// it, while its frame is staged. So a release whose gate refuses the draft
+// as it was leaves its last good build running, as a change of the
+// draft's that is refused does; only the verdict is the release's own.
+// It names the package graphs it bundles, which are checked still approved
+// every time it is handed out (app-preview.ts), as its frame's document
+// checks them: a revocation the object never heard of hands out nothing of
+// it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 2;
+export const previewResultFormat = 3;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -59,21 +64,23 @@ interface Failed {
 }
 
 /** How an ask is answered: with what the build that covered it said of itself. */
-type Answer = (said?: StageFields) => void;
+type Answer<Said> = (said?: Said) => void;
 
 /**
- * The builds of one App's preview, in its object: the last that built,
+ * The builds of one App's preview, in its object: the last that passed,
  * kept in the object's storage, why the latest didn't, kept in memory (a
- * restart builds it again), and the one build running. One prepare at a
- * time: a change while one runs has the draft read again once it settled,
- * so of a burst of writes only the first and the last are built.
+ * restart reads it from the gate's verdict, app-preview.ts), and the one
+ * build running. One prepare at a time: a change while one runs has the
+ * draft read again once it settled, so of a burst of writes only the
+ * first and the last are built. What a build says of itself (`Said`) is
+ * its line and its gate's answer.
  */
-export class PreviewResults {
+export class PreviewResults<Said> {
   readonly #storage: SyncKvStorage;
   #running: Promise<void> | undefined;
   #again = false;
   /** The asks the next build answers, each with what that build said of itself. */
-  readonly #asking: Answer[] = [];
+  readonly #asking: Answer<Said>[] = [];
   #failed: Failed | undefined;
   /** How often what decides a build changed under the same revision (`drop`). */
   #generation = 0;
@@ -102,6 +109,14 @@ export class PreviewResults {
   }
 
   /**
+   * Whether a build begun at `generation` (`begin`) still stands for what
+   * decides it: the App is there, and nothing changed it since (`drop`).
+   */
+  holds(generation: number): boolean {
+    return !this.#discarded && generation === this.#generation;
+  }
+
+  /**
    * Keeps `result` as the last build that built, unless the App was
    * removed, or what decides it changed since its build began at
    * `generation` (`drop`): then it is of what no longer holds.
@@ -110,7 +125,7 @@ export class PreviewResults {
     result: Omit<PreviewResult, "format" | "toolchain">,
     generation: number
   ): void {
-    if (this.#discarded || generation !== this.#generation) {
+    if (!this.holds(generation)) {
       return;
     }
     this.#storage.put(resultKey, {
@@ -123,10 +138,8 @@ export class PreviewResults {
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
-   * `generation` (`keep`). Its own failure, by the toolchain now, leaves a
-   * build of another toolchain standing for nothing: that one is shown
-   * only while the draft builds again for this one, never in place of a
-   * draft that doesn't, so it goes.
+   * `generation` (`keep`). The build kept, of whichever toolchain, stands
+   * in for it.
    */
   fail(
     revision: number,
@@ -136,9 +149,6 @@ export class PreviewResults {
   ): void {
     if (generation !== this.#generation) {
       return;
-    }
-    if (own && this.kept()?.toolchain !== sealedBy) {
-      this.#storage.delete(resultKey);
     }
     this.#failed = {
       revision,
@@ -152,9 +162,13 @@ export class PreviewResults {
    * approved packages, one revoked as malware among them): nothing built
    * or failed before stands for it any more, so no frame is handed a
    * build that bundles what is no longer approved, and the next build
-   * builds the draft again.
+   * builds the draft again: one under way builds once more after it, so
+   * the asks it overtook are answered by that build.
    */
   drop(): void {
+    if (this.#running !== undefined) {
+      this.#again = true;
+    }
     this.#generation += 1;
     this.#storage.delete(resultKey);
     this.#failed = undefined;
@@ -179,11 +193,9 @@ export class PreviewResults {
    * removed); `once` never throws.
    */
   async prepare(
-    once: () => Promise<StageFields | undefined>
-  ): Promise<StageFields | undefined> {
-    const { promise, resolve } = Promise.withResolvers<
-      StageFields | undefined
-    >();
+    once: () => Promise<Said | undefined>
+  ): Promise<Said | undefined> {
+    const { promise, resolve } = Promise.withResolvers<Said | undefined>();
     this.#asking.push((said) => {
       resolve(said);
     });
@@ -192,7 +204,7 @@ export class PreviewResults {
       return await promise;
     }
     const run = async (): Promise<void> => {
-      let asked: Answer[] = [];
+      let asked: Answer<Said>[] = [];
       try {
         do {
           this.#again = false;

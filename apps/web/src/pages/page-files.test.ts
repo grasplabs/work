@@ -110,13 +110,49 @@ const refusalSchema = z.object({
   error: z.object({ code: z.string() }),
 });
 
-/** The frame's end of a port the page answers through `channel`. */
-const frameOf = (channel: ReturnType<typeof fileChannel>) => {
+/**
+ * A count of what happened, and a wait until it reaches a number: a port
+ * delivers in order but takes its own time, so a test waits on what it
+ * needs to have happened, never on a time.
+ */
+const counted = () => {
+  const seen = { count: 0 };
+  const waiting: { at: number; reached: (value: null) => void }[] = [];
+  return {
+    add: () => {
+      seen.count += 1;
+      for (const { at, reached } of waiting) {
+        if (seen.count >= at) {
+          reached(null);
+        }
+      }
+    },
+    reached: async (at: number): Promise<void> => {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      waiting.push({ at, reached: resolve });
+      if (seen.count >= at) {
+        resolve(null);
+      }
+      await promise;
+    },
+  };
+};
+
+/**
+ * The frame's end of a port the page answers through `channel`, admitting
+ * a download as `take` says.
+ */
+const frameOf = (
+  channel: ReturnType<typeof fileChannel>,
+  take?: () => boolean
+) => {
   const { port1: port, port2: page } = new MessageChannel();
-  const close = openFilePort(page, channel);
+  const close = openFilePort(page, channel, take);
   const answers: unknown[] = [];
+  const answered = counted();
   port.addEventListener("message", (event: MessageEvent<unknown>) => {
     answers.push(event.data);
+    answered.add();
   });
   port.start();
   return {
@@ -124,20 +160,13 @@ const frameOf = (channel: ReturnType<typeof fileChannel>) => {
       port.postMessage(message);
     },
     answers,
+    /** Resolves once the frame has had `count` answers. */
+    answered: answered.reached,
     close: () => {
       close();
       port.close();
     },
   };
-};
-
-/** Lets the ports deliver what was posted. */
-const settle = async (): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<null>();
-  setTimeout(() => {
-    resolve(null);
-  }, 20);
-  await promise;
 };
 
 /** Call `call`'s file: an ID as core mints them. */
@@ -279,21 +308,20 @@ describe("a page's file port", () => {
 
   it("downloads only what the person asked for in this frame, one per click, and again once that click's activation can't last", async () => {
     const { channel, release } = heldChannel();
-    const { port1: port, port2: page } = new MessageChannel();
-    const frame = {};
+    const self = {};
     const clock = { now: 0, active: false };
-    const gesture = frameGesture(frame, {
+    const gesture = frameGesture(self, {
       events: new EventTarget(),
       active: () => clock.active,
-      focused: () => frame,
+      focused: () => self,
       now: () => clock.now,
     });
-    const close = openFilePort(page, channel, gesture.take);
-    const answers: unknown[] = [];
-    port.addEventListener("message", (event: MessageEvent<unknown>) => {
-      answers.push(event.data);
+    // Each download the page decided, admitted or refused, as it decides.
+    const decided = counted();
+    const frame = frameOf(channel, () => {
+      decided.add();
+      return gesture.take();
     });
-    port.start();
     const download = (call: number) => ({
       type: "download",
       call,
@@ -302,24 +330,25 @@ describe("a page's file port", () => {
     });
     try {
       // Not asked for: no activation.
-      port.postMessage(download(1));
-      await settle();
+      frame.post(download(1));
+      await decided.reached(1);
       // A click in the frame: the first of two made at once is admitted.
       clock.active = true;
-      port.postMessage(download(2));
-      port.postMessage(download(3));
-      await settle();
+      frame.post(download(2));
+      frame.post(download(3));
+      await decided.reached(3);
       // The person clicks on: that click is spent until it can't last.
       clock.now += 4999;
-      port.postMessage(download(4));
-      await settle();
+      frame.post(download(4));
+      await decided.reached(4);
       clock.now += 1;
-      port.postMessage(download(5));
-      await settle();
+      frame.post(download(5));
+      await decided.reached(5);
       // Admitted downloads answer only once released: what answered is
-      // what was refused.
+      // what was refused, each refusal sent as its download was decided.
+      await frame.answered(3);
       expect(
-        answers.map((answer) => {
+        frame.answers.map((answer) => {
           const { type, call, error } = refusalSchema.parse(answer);
           return [type, call, error.code];
         })
@@ -330,20 +359,23 @@ describe("a page's file port", () => {
       ]);
     } finally {
       release();
-      close();
+      frame.close();
       gesture.close();
-      port.close();
     }
   });
 
   it("starts no save for a download whose page stopped it while its bytes were assembled", async () => {
+    const { promise: assembling, resolve: haveAssembling } =
+      Promise.withResolvers<null>();
+    const { promise: stopping, resolve: haveStopping } =
+      Promise.withResolvers<null>();
     const { promise: stopped, resolve: haveStopped } =
       Promise.withResolvers<null>();
     const channel = fileChannel({
       app: "app",
       lease: "lease",
       person: async () => await Promise.resolve("person"),
-      fetch: async (path) => {
+      fetch: async (path, init) => {
         if (!path.endsWith("/content")) {
           return Response.json({
             id: path.split("/").at(-2) ?? "",
@@ -352,6 +384,11 @@ describe("a page's file port", () => {
             size: 2,
           });
         }
+        // The page's stop reaches its request as the request's signal.
+        init.signal?.addEventListener("abort", () => {
+          haveStopping(null);
+        });
+        haveAssembling(null);
         // Its bytes end only once the page stopped the download.
         const body = new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -365,36 +402,26 @@ describe("a page's file port", () => {
       },
     });
     const saved = vi.spyOn(URL, "createObjectURL");
-    const { port1: port, port2: page } = new MessageChannel();
-    const close = openFilePort(page, channel, () => true);
-    // The page answers the call once its download is over, however it
-    // ended: after its bytes came and whatever it did with them.
-    const { promise: ended, resolve: end } = Promise.withResolvers<null>();
-    port.addEventListener("message", (event: MessageEvent<unknown>) => {
-      const { data } = event;
-      if (typeof data === "object" && data !== null && "call" in data) {
-        end(null);
-      }
-    });
-    port.start();
+    const frame = frameOf(channel, () => true);
     try {
-      port.postMessage({
+      frame.post({
         type: "download",
         call: 1,
         resource: "attachments",
         file: fileOf(1),
       });
-      await settle();
-      port.postMessage({ type: "stop", call: 1 });
-      await settle();
+      await assembling;
+      frame.post({ type: "stop", call: 1 });
+      await stopping;
       haveStopped(null);
-      await ended;
+      // The page answers the call once its download is over, however it
+      // ended: after its bytes came and whatever it did with them.
+      await frame.answered(1);
       // Its bytes all came, after the stop: no URL was made to save them.
       expect(saved).toHaveBeenCalledTimes(0);
     } finally {
       saved.mockRestore();
-      close();
-      port.close();
+      frame.close();
     }
   });
 
@@ -538,7 +565,8 @@ describe("a page's file port", () => {
       for (let call = 1; call <= most + 1; call += 1) {
         frame.post(read(call));
       }
-      await settle();
+      // The first answer: every call before it runs or waits, held.
+      await frame.answered(1);
       expect(frame.answers).toMatchObject([
         { type: "failed", call: most + 1, error: { code: "file.busy" } },
       ]);

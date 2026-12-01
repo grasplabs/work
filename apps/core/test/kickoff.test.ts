@@ -4,7 +4,7 @@ import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { modelForRole } from "../src/models.ts";
+import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
@@ -191,13 +191,13 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const chosen = { models: [mistral, euModel] };
     let unchosen;
     try {
-      modelForRole({ models: [] }, "careful");
+      defaultModelOf({ models: [] });
     } catch (error) {
       unchosen = modelErrors.codeOf(error);
     }
     expect({
-      quick: modelForRole(chosen, "quick"),
-      careful: modelForRole(chosen, "careful"),
+      quick: defaultModelOf(chosen),
+      careful: defaultModelOf(chosen),
       unchosen,
     }).toStrictEqual({
       quick: mistral,

@@ -3,7 +3,6 @@ import { schemaFromDescriptor, schemaHash } from "@grasp-os/runtime/host";
 import type { ManifestTable } from "@grasp-os/runtime/host";
 import {
   appDataErrors,
-  appDataExportMaxRecords,
   appDataImportLimits,
   appDataImportSchema,
   appDataPageSize,
@@ -27,6 +26,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { appDataExportMaxRecords } from "@grasp-os/shared/store-limits";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import { dataErrors, storedFieldsSchema } from "@grasp-os/shared/stores";

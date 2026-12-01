@@ -125,7 +125,7 @@ const regionOf = (whereItRuns: string): string | undefined => {
 
 /** The key goes to core, the model answers one tiny question, and is chosen once it has. */
 const useConnect = (listing: AiProvidersListing | undefined) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const { run } = useCoreAction();
   return async ({
     provider: id,
@@ -167,7 +167,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
       throw new Error(
         tested.code === "model.provider_key_failed"
           ? t`${label} refused that key. Check it in your provider’s console and paste it again.`
-          : failureMessage(tested.code, i18n)
+          : failureMessage(tested.code)
       );
     }
   };

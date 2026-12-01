@@ -11,10 +11,14 @@ import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { chatObjectOf, codeStep, model, says } from "./agent-chat.ts";
+import { askIn, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
+import { mailControlUrl } from "./mail-server.ts";
+import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -29,13 +33,19 @@ import {
 } from "./notes-app.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
+  failsOnce,
+  handOver,
+  holdsBack,
   member,
   messageFrom,
   post,
   reached,
+  retriedUntil,
+  teamsConversationOf,
   teamsPerson,
   watched,
 } from "./teams-door.ts";
+import { testBinding } from "./test-env.ts";
 
 // A write to an App held in a Teams direct message (GRA-1929): once the
 // chat recalled something only its person may read, its write to an App
@@ -167,6 +177,29 @@ const kindOf = ({ shown }: PostedCard) => ({
 
 /**
  * A builder on Teams with a live Notes App the Teams agent may write to,
+ * each of whose turns does what `steps` says in turn, then says `said`.
+ */
+const notesInTeams = async (steps: readonly Step[], said: string) => {
+  const builder = await signedInApi(idp, "builder");
+  const { app, release } = await liveNotes(builder);
+  await requestGranted(idp, builder, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "app", appId: app },
+    actions: ["read", "write"],
+    binding: bindingOf("NOTES"),
+  });
+  await fakeProvider(
+    ...steps.flatMap((step) => [step(app, release), says(said)])
+  );
+  const { oid } = builder.person;
+  if (typeof oid !== "string") {
+    throw new TypeError("Expected an Entra object id");
+  }
+  return { person: { ...builder, teams: teamsPerson(oid) }, app, release };
+};
+
+/**
+ * A builder on Teams with a live Notes App the Teams agent may write to,
  * whose direct message, asked about a depot only their own store knows,
  * writes a note titled `title` (or does `first`), and on each later
  * question what `later` says in turn: the cards the first turn sent, the
@@ -177,30 +210,24 @@ const heldInTeams = async (
   {
     first = (app, release) => writesNote(app, release, title),
     later = [],
-  }: { first?: Step; later?: readonly Step[] } = {}
+    refused,
+  }: {
+    first?: Step;
+    later?: readonly Step[];
+    /** What the first post holding it, refused once as Teams throttles, holds. */
+    refused?: string;
+  } = {}
 ) => {
-  const builder = await signedInApi(idp, "builder");
-  const { app, release } = await liveNotes(builder);
-  await requestGranted(idp, builder, {
-    subject: { type: "agent", agentId: chatAgentId },
-    object: { type: "app", appId: app },
-    actions: ["read", "write"],
-    binding: bindingOf("NOTES"),
-  });
-  await fakeProvider(
-    ...[first, ...later].flatMap((step) => [
-      step(app, release),
-      says("It waits for you to confirm it."),
-    ])
+  const { person, app, release } = await notesInTeams(
+    [first, ...later],
+    "It waits for you to confirm it."
   );
-  const { oid } = builder.person;
-  if (typeof oid !== "string") {
-    throw new TypeError("Expected an Entra object id");
-  }
-  const person = { ...builder, teams: teamsPerson(oid) };
   const depot = word();
   await ownSource(person.userId, `Depot ${depot} opens at seven.`);
   const question = `When does depot ${depot} open? Note it.`;
+  if (refused !== undefined) {
+    await failsOnce(person.teams.conversation, refused, 429);
+  }
   /** Asks in the direct message: the cards of held writes that turn sent. */
   const ask = async (): Promise<PostedCard[]> => {
     const { sent } = await reached(person.teams.conversation);
@@ -213,20 +240,12 @@ const heldInTeams = async (
     throw new Error("Expected a card of held writes");
   }
   const ownWorkspace = workspace(env, personalWorkspaceId(person.userId));
-  const [direct] = await runInDurableObject(ownWorkspace, (_instance, state) =>
-    state.storage.sql
-      .exec<{
-        id: string;
-      }>(
-        "SELECT id FROM chats WHERE person_id = ? AND via = 'teams'",
-        person.userId
-      )
-      .toArray()
+  // Their direct message's own object, which keeps the hold.
+  const { object: ownChat } = await teamsConversationOf(
+    person.userId,
+    { kind: "direct" },
+    person.teams.conversation
   );
-  if (direct === undefined) {
-    throw new Error("Expected the direct message's chat");
-  }
-  const ownChat = chatObjectOf(ownWorkspace, direct.id);
   return {
     person,
     app,
@@ -238,7 +257,7 @@ const heldInTeams = async (
     /** Asks the same again in the same direct message: the cards that turn sent. */
     askAgain: ask,
     /** The App's notes, as its builder reads them. */
-    titles: async () => await noteTitles(builder.userId, app, release),
+    titles: async () => await noteTitles(person.userId, app, release),
     /** The person's own Workspace, which keeps their chats. */
     ownWorkspace,
     /** The direct message's own object, which keeps the hold. */
@@ -520,6 +539,40 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
   );
 
   it(
+    "posts each card of an ended turn's writes once when Teams throttles the second, at the alarm's next try",
+    slow,
+    async () => {
+      const titles = Array.from(
+        { length: 11 },
+        (_, at) => `n${at}-${unique()}`
+      );
+      const held = await heldInTeams(undefined, {
+        first: writesNotes(titles),
+        refused: titles.at(-1),
+      });
+      let cards: Awaited<ReturnType<typeof cardsIn>> = [];
+      await retriedUntil(held.ownChat, async () => {
+        cards = await cardsIn(held.person.teams.conversation);
+        expect(cards).toHaveLength(2);
+      });
+      // Settled: Cancel on each card decides what it shows.
+      for (const card of cards) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        await post({
+          ...messageFrom(held.person.teams, { text: undefined }),
+          replyToId: card.cardId,
+          value: { actionId: cancelAction, value: card.cancel },
+        });
+      }
+
+      expect({
+        writes: cards.map(({ shown }) => shown.facts.length),
+        waiting: await held.waiting(),
+      }).toStrictEqual({ writes: [10, 1], waiting: [] });
+    }
+  );
+
+  it(
     "runs a confirmed card's writes in the order asked, whatever order the press lists them in",
     slow,
     async () => {
@@ -640,7 +693,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         "Questions",
         held.person.userId
       );
-      await held.ownWorkspace.ask(web.id, {
+      await askIn(held.ownWorkspace, web.id, {
         text: `When does depot ${depot} open? Note it.`,
         model,
       });
@@ -778,7 +831,59 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
   );
 });
 
+describe("a write to an App in a new Teams direct message", () => {
+  it(
+    "runs at once while the turn handed over nothing only its person may read, and the conversation isn't marked as having done so",
+    slow,
+    async () => {
+      const title = `unheld-${unique()}`;
+      const { person, app, release } = await notesInTeams(
+        [(notes, live) => writesNote(notes, live, title)],
+        "Noted."
+      );
+      const { conversation } = person.teams;
+      await post(messageFrom(person.teams, { text: `Note "${title}".` }));
+      // Its own object, which keeps what the conversation is (its facts)
+      // and whether it read something only its person may.
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+
+      expect({
+        privateRead: await object.isPrivateRead(),
+        cards: await cardsIn(conversation),
+        titles: await noteTitles(person.userId, app, release),
+      }).toStrictEqual({
+        privateRead: false,
+        cards: [],
+        titles: [title],
+      });
+    }
+  );
+});
+
 describe("a held write to an App in Teams", () => {
+  it(
+    "is on the card of a later turn whose model writes no code, as it still waits",
+    slow,
+    async () => {
+      const held = await heldInTeams(undefined, {
+        later: [() => says("Nothing new to note.")],
+      });
+      const [again] = await held.askAgain();
+
+      expect({
+        again: again !== undefined,
+        sameHold: again?.value,
+      }).toStrictEqual({
+        again: true,
+        sameHold: held.value,
+      });
+    }
+  );
+
   it(
     "shows on the card the App, the function, why it waits and the exact request, and Confirm runs exactly that, once, recorded as in Grasp",
     slow,
@@ -914,6 +1019,220 @@ describe("a held write to an App in Teams", () => {
         confirm: true,
         titles: [hiddenTitle],
       });
+    }
+  );
+});
+
+/** What the mail the agent reads says, and a reply to it. */
+const mailTools: ToolkitServer = {
+  list: [
+    {
+      name: "MAIL_READ",
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+      },
+    },
+    {
+      name: "MAIL_REPLY",
+      inputSchema: {
+        type: "object",
+        properties: { messageId: { type: "string" }, body: { type: "string" } },
+      },
+      annotations: { readOnlyHint: false },
+    },
+  ],
+  answers: {
+    MAIL_READ: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ messages: [{ id: "AAMkAD-0042" }] }),
+        },
+      ],
+      structuredContent: { messages: [{ id: "AAMkAD-0042" }] },
+    },
+  },
+};
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** A mail connection the Teams agent may read and reply through as `MAIL`. */
+const mailGranted = async (): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection(
+    [],
+    ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
+    { audience: "everyone" }
+  );
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  await providers.fetch(mailControlUrl(mail.id.replace("connection-", "")), {
+    method: "POST",
+    body: JSON.stringify(mailTools),
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_REPLY", "MAIL_READ"],
+    binding: "MAIL",
+  });
+};
+
+/**
+ * A code step that reads the mail, then, when `reply`, asks to reply to
+ * it, which connect holds, and writes a note titled `title`.
+ */
+const readsMailThenWrites =
+  (title: string, reply = false): Step =>
+  (app, release) =>
+    codeStep(
+      `export default async (self, env) => {
+        await env.connections.call("MAIL", "MAIL_READ", { query: "depot" });
+        ${reply ? 'await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: "Thanks!" });' : ""}
+        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+          callOf(release, "notes.create", { title })
+        )}]).stream());
+      };`
+    );
+
+/** Code that asks to reply `body` to the mail, which connect holds. */
+const replies = (body: string): string =>
+  `await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} });`;
+
+/** Whether `card` warns that the writes on it came after mail was read. */
+const warnsOfMail = (card: PostedCard | undefined): boolean =>
+  card?.shown.texts.includes(say("checkMail", "en")) === true;
+
+describe("a held write to an App beside mail in Teams", () => {
+  it(
+    "warns of the mail read before it was held on a later turn's card too, whose turn read none",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `mailed-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: readsMailThenWrites(title),
+        later: [holdsNothing],
+      });
+      const [again] = await held.askAgain();
+
+      expect({
+        first: warnsOfMail(held.cards[0]),
+        again: warnsOfMail(again),
+        sameHold: again?.value === held.value,
+      }).toStrictEqual({ first: true, again: true, sameHold: true });
+    }
+  );
+
+  it(
+    "is shown once in its turn when a message joins it while a connection's write held beside it waits",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `joined-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: readsMailThenWrites(title, true),
+      });
+      // Written instead of deciding: it joins the turn, which declines the
+      // reply that waits and goes on to its end.
+      await post(
+        messageFrom(held.person.teams, { text: "Leave the reply, thanks." })
+      );
+      const cards = await cardsIn(held.person.teams.conversation);
+      const waiting = await held.waiting();
+
+      expect({
+        cards: cards.filter(({ shown: { facts } }) =>
+          facts.some(({ value }) => value.includes(title))
+        ).length,
+        waiting: waiting.length,
+      }).toStrictEqual({ cards: 1, waiting: 1 });
+    }
+  );
+
+  it(
+    "warns of the mail read before a write held while the turn's earlier card was on its way to Teams",
+    slow,
+    async () => {
+      await mailGranted();
+      const person = await member(
+        idp,
+        codeStep(
+          `export default async (self, env) => { ${replies("FIRST-WRITE")} return "held"; };`
+        ),
+        codeStep(
+          `export default async (self, env) => { await env.connections.call("MAIL", "MAIL_READ", { query: "depot" }); ${replies("SECOND-WRITE")} return "held"; };`
+        ),
+        says("Neither reply was sent.")
+      );
+      const { conversation } = person.teams;
+      const teams = await holdsBack(conversation, "FIRST-WRITE");
+      await handOver(
+        messageFrom(person.teams, {
+          text: "Reply FIRST-WRITE to the depot mail AAMkAD-0042.",
+        })
+      );
+      await vi.waitFor(
+        async () => {
+          const { held } = await reached(conversation);
+          expect(held).toStrictEqual(["FIRST-WRITE"]);
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      // Declined in the Inbox while its card is on its way: the turn goes
+      // on, reads mail, and holds another write, kept as held after it.
+      const [first] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(first?.id ?? "");
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+      await vi.waitFor(
+        async () => {
+          const [second] = await heldFor(person, "chat_app");
+          const mailed = await runInDurableObject(object, (_instance, state) =>
+            state.storage.kv.get("mailed")
+          );
+          expect(
+            second?.id !== undefined && second.id !== first?.id
+          ).toBeTruthy();
+          expect(mailed).toStrictEqual([second?.id]);
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      await teams.letGo();
+      const card = async () => {
+        const cards = await cardsIn(conversation);
+        return cards.find(({ shown }) =>
+          shown.facts.some(({ value }) => value.includes("SECOND-WRITE"))
+        );
+      };
+      await vi.waitFor(
+        async () => {
+          await expect(card()).resolves.toBeDefined();
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      const warns = warnsOfMail(await card());
+      // Settled: the second declined too, and the turn goes on to its end.
+      const [second] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(second?.id ?? "");
+      await vi.waitFor(
+        async () => {
+          const { activities } = await reached(conversation);
+          expect(JSON.stringify(activities)).toContain(
+            "Neither reply was sent."
+          );
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+
+      expect(warns).toBeTruthy();
     }
   );
 });

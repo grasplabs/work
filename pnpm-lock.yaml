@@ -223,9 +223,6 @@ catalogs:
     chat:
       specifier: 4.43.0
       version: 4.43.0
-    cjs-module-lexer:
-      specifier: 2.3.0
-      version: 2.3.0
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
@@ -453,6 +450,7 @@ overrides:
   vitest: 4.1.11
 
 patchedDependencies:
+  esbuild-wasm@0.28.2: 0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89
   miniflare@5.20261113.0-beta: 97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1
 
 importers:
@@ -1263,15 +1261,15 @@ importers:
       '@tybys/wasm-util':
         specifier: 'catalog:'
         version: 0.10.4
-      cjs-module-lexer:
-        specifier: 'catalog:'
-        version: 2.3.0
       es-module-lexer:
         specifier: 'catalog:'
         version: 3.0.4
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.2
+        version: 0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       lucide-react:
         specifier: 'catalog:'
         version: 1.47.0(react@19.3.0)
@@ -1395,6 +1393,16 @@ importers:
         version: 5.20261113.1
 
   packages/connectors/notion:
+    dependencies:
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+
+  packages/connectors/sentry:
     dependencies:
       '@grasp-os/sdk':
         specifier: workspace:*
@@ -6913,9 +6921,6 @@ packages:
 
   cjs-module-lexer@1.2.3:
     resolution: {integrity: sha512-0TNiGstbQmCFwt4akjjBg5pLRTSyj/PkWQ1ZoO2zntmg9yLqSRxwEa4iCfQLGjqhiqBfOJa7W/E8wfGrTDmlZQ==}
-
-  cjs-module-lexer@2.3.0:
-    resolution: {integrity: sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==}
 
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
@@ -16314,8 +16319,6 @@ snapshots:
 
   cjs-module-lexer@1.2.3: {}
 
-  cjs-module-lexer@2.3.0: {}
-
   class-variance-authority@0.7.1:
     dependencies:
       clsx: 2.1.1
@@ -16977,7 +16980,7 @@ snapshots:
 
   es-toolkit@1.52.0: {}
 
-  esbuild-wasm@0.28.2: {}
+  esbuild-wasm@0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89): {}
 
   esbuild@0.18.20:
     optionalDependencies:

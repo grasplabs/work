@@ -274,7 +274,8 @@ const frameCodeResponse = async (
     );
   }
   return (
-    (await kitFileResponse(env, url)) ?? (await pageModuleResponse(env, url))
+    (await kitFileResponse(env, request)) ??
+    (await pageModuleResponse(env, url))
   );
 };
 

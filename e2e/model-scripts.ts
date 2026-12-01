@@ -373,6 +373,20 @@ export const modelScripts = {
   asksPackages: {
     opener: "Use an npm package for this App's page.",
     replies: [
+      (said) =>
+        calls("askpackages", "executeCode", {
+          code: `export default async (self, env) => {
+  const request = await env.build.resolveDependencies(${JSON.stringify(readIn(said, ownApp))}, {
+    purpose: "Draw and count the totals.",
+    dependencies: [
+      { name: "react-minimal-pie-chart", range: "8.4.0" },
+      { name: "lodash", range: "4.18.1" },
+      { name: "date-fns", range: "4.4.0" },
+    ],
+  });
+  return request.id;
+};`,
+        }),
       says("I asked for the packages it needs: approve them on the card."),
       says("They are approved, so the page uses them now."),
     ],

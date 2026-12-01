@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEventIf } from "./audit.ts";
+import { outbound } from "./company-network.ts";
 import { pastAddressesAfter } from "./connections.ts";
 import {
   providerConfigFor,
@@ -20,7 +21,12 @@ import {
   tokenRevocations,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { isInvalidGrant, refreshTokens, revokeToken } from "./oauth-client.ts";
+import {
+  expirySkewMs,
+  isInvalidGrant,
+  refreshTokens,
+  revokeToken,
+} from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke, revocable } from "./owed-revokes.ts";
 import {
@@ -33,18 +39,20 @@ import {
 import type {
   ConnectorServer,
   Credential,
+  LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
 } from "./providers.ts";
+import { minSessionMs } from "./session-login.ts";
 import { resealBatchSize, VaultError, vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
-// The token vault: each connection's tokens, or its API key, sealed
-// (src/vault.ts), in connect's D1. Nothing here is reachable over RPC:
-// tokens and keys never leave connect, except as the credential of one
-// call, which a connector's egress handler adds to the call's requests
-// (threat model R1). A refresh token never leaves at all: only its token
-// endpoint sees it.
+// The token vault: each connection's tokens, its API key, or its login's
+// fields and session, sealed (src/vault.ts), in connect's D1. Nothing
+// here is reachable over RPC: tokens and keys never leave connect, except
+// as the credential of one call, which a connector's egress handler adds
+// to the call's requests (threat model R1). A refresh token never leaves
+// at all: only its token endpoint sees it.
 
 /**
  * The host a connection signed in with for each of its connector's host
@@ -71,9 +79,18 @@ const storedTokensSchema = z.union([
     companyNetwork: z.string().min(1).optional(),
     hosts: connectionHostsSchema,
   }),
+  // A login's fields, by name, as the person gave them, and the session
+  // the last login answered with (session-login.ts).
+  z.strictObject({
+    login: z.record(z.string(), z.string()),
+    session: z.string().min(1),
+    companyNetwork: z.string().min(1).optional(),
+    hosts: connectionHostsSchema,
+  }),
 ]);
 type StoredTokens = z.infer<typeof storedTokensSchema>;
 type StoredOAuthTokens = Extract<StoredTokens, { refreshToken: string }>;
+type StoredLogin = Extract<StoredTokens, { login: unknown }>;
 
 /**
  * When an API key's "access" expires: never, as far as connect goes. A key
@@ -85,8 +102,6 @@ export const apiKeyExpiresAt = Date.UTC(9999, 11, 31);
 /** A connection's tokens are sealed for that connection only. */
 const sealContext = (connectionId: string): string => `token:${connectionId}`;
 
-/** An access token this close to expiry is refreshed first. */
-const expirySkewMs = 60_000;
 /**
  * How long one refresh holds its lease: past the token request's own
  * timeout, so a lease only lapses when its holder is gone.
@@ -132,6 +147,21 @@ const accessTokenOf = async (
   return accessToken;
 };
 
+/** What of a sign-in's tokens, key or login is sealed. */
+const sealedOf = (tokens: StoredTokens): StoredTokens => {
+  const { hosts } = tokens;
+  if ("apiKey" in tokens) {
+    const { apiKey, companyNetwork } = tokens;
+    return { apiKey, companyNetwork, hosts };
+  }
+  if ("login" in tokens) {
+    const { login, session, companyNetwork } = tokens;
+    return { login, session, companyNetwork, hosts };
+  }
+  const { accessToken, refreshToken } = tokens;
+  return { accessToken, refreshToken, hosts };
+};
+
 /**
  * The row that stores the tokens of a new grant: a new connection's, or a
  * reconnected one's. Its generation starts at the time, which no earlier
@@ -145,21 +175,7 @@ export const firstTokens = async (
   now: Date
 ): Promise<TokenRow> => ({
   connectionId,
-  sealed: await sealTokens(
-    vault,
-    connectionId,
-    "apiKey" in tokens
-      ? {
-          apiKey: tokens.apiKey,
-          companyNetwork: tokens.companyNetwork,
-          hosts: tokens.hosts,
-        }
-      : {
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-          hosts: tokens.hosts,
-        }
-  ),
+  sealed: await sealTokens(vault, connectionId, sealedOf(tokens)),
   accessExpiresAt: new Date(tokens.expiresAt),
   generation: now.getTime(),
   refreshUntil: null,
@@ -282,6 +298,18 @@ const releaseLease = async (db: D1Database, row: TokenRow): Promise<void> => {
     .where(unchanged(row));
 };
 
+/** Why a connection's tokens are no use any more (`markDead`). */
+type DeadReason =
+  | "invalid_grant"
+  | "unreadable"
+  | "scopes_changed"
+  | "scopes_missing"
+  | "login_refused";
+
+/** Whether a connection marked for `reason` still holds a valid grant. */
+const grantStillValid = (reason: DeadReason): boolean =>
+  reason === "scopes_changed" || reason === "scopes_missing";
+
 /**
  * The connection's tokens are no use any more (the grant is gone, or they
  * don't open): it needs the person to connect again, and they go. Only if
@@ -290,16 +318,11 @@ const releaseLease = async (db: D1Database, row: TokenRow): Promise<void> => {
  * and that connection is fine. Recorded only when it changed something.
  * Whether it did.
  */
-/** Whether a connection marked for `reason` still holds a valid grant. */
-const grantStillValid = (
-  reason: "invalid_grant" | "unreadable" | "scopes_changed" | "scopes_missing"
-): boolean => reason === "scopes_changed" || reason === "scopes_missing";
-
 const markDead = async (
   env: Env,
   provider: string,
   row: TokenRow,
-  reason: "invalid_grant" | "unreadable" | "scopes_changed" | "scopes_missing"
+  reason: DeadReason
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const owesRevoke =
@@ -610,60 +633,43 @@ const refreshUnderLease = async (
   }
 };
 
-/**
- * A fresh access token, refreshing it first when it is about to expire.
- * One refresh at a time per connection, in this isolate or any other: the
- * first call takes a lease in D1 and refreshes; the others wait for its
- * result. A lease whose holder died lapses, and the next call takes it.
- */
-const refreshed = async (
-  context: RefreshContext,
-  connectionId: string
-): Promise<string> => {
-  const deadline = Date.now() + refreshLeaseMs + refreshPollMs;
-  while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
-    const row = await readRow(context.env.DB, connectionId);
-    // Gone, or its connection stopped meanwhile.
-    const stopped =
-      row === undefined ||
-      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      (await disconnected(context.env.DB, connectionId));
-    if (stopped) {
-      throw connectErrors.create("connect.connection_inactive");
-    }
-    const now = Date.now();
-    if (isFresh(row, now)) {
-      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      return await accessTokenOf(context.vault, row);
-    }
-    if (
-      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      await takeLease(context.env.DB, row, context.provider.connector, now)
-    ) {
-      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      const token = await refreshUnderLease(context, row);
-      if (token !== undefined) {
-        return token;
-      }
-      // Lost to a change: what is stored now decides.
-      continue;
-    }
-    // Its connector moved since its provider was read: no lease is ever
-    // taken for it.
-    // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-    if (!(await stillServes(context.env.DB, context.provider.connector))) {
-      throw connectErrors.create("connect.server_unavailable");
-    }
-    // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
-    await scheduler.wait(refreshPollMs);
-  }
-  throw connectionErrors.create("connection.refresh_failed");
-};
-
 /** The whole seconds left until `until`, at least one. */
 const secondsUntil = (until: Date, now: number): number =>
   Math.max(Math.ceil((until.getTime() - now) / 1000), 1);
+
+/**
+ * Pauses connection `connectionId` as `pauseFor` does, only while its
+ * tokens' row is the one `where` names: the seconds the pause in force
+ * has left, and whether that row was gone (`lost`), and nothing paused.
+ */
+const pauseWhere = async (
+  db: D1Database,
+  connectionId: string,
+  where: SQL,
+  asked: number
+): Promise<{ seconds: number; lost: boolean }> => {
+  const seconds = Math.min(Math.ceil(asked), maxRetryAfterSeconds);
+  const now = Date.now();
+  try {
+    const [row] = await drizzle(db)
+      .update(connectionTokens)
+      .set({
+        pausedUntil: sql`max(coalesce(${connectionTokens.pausedUntil}, 0), ${now + seconds * 1000})`,
+      })
+      .where(where)
+      .returning({ pausedUntil: connectionTokens.pausedUntil });
+    return {
+      seconds: row?.pausedUntil ? secondsUntil(row.pausedUntil, now) : seconds,
+      lost: row === undefined,
+    };
+  } catch (error) {
+    log.error("connection.pause_failed", {
+      connection: connectionId,
+      ...errorFields(error),
+    });
+    return { seconds, lost: false };
+  }
+};
 
 /**
  * Pauses connection `connectionId` for `seconds` from now, for every
@@ -684,24 +690,13 @@ export const pauseFor = async (
   if (asked <= 0) {
     return 0;
   }
-  const seconds = Math.min(Math.ceil(asked), maxRetryAfterSeconds);
-  const now = Date.now();
-  try {
-    const [row] = await drizzle(db)
-      .update(connectionTokens)
-      .set({
-        pausedUntil: sql`max(coalesce(${connectionTokens.pausedUntil}, 0), ${now + seconds * 1000})`,
-      })
-      .where(eq(connectionTokens.connectionId, connectionId))
-      .returning({ pausedUntil: connectionTokens.pausedUntil });
-    return row?.pausedUntil ? secondsUntil(row.pausedUntil, now) : seconds;
-  } catch (error) {
-    log.error("connection.pause_failed", {
-      connection: connectionId,
-      ...errorFields(error),
-    });
-    return seconds;
-  }
+  const { seconds } = await pauseWhere(
+    db,
+    connectionId,
+    eq(connectionTokens.connectionId, connectionId),
+    asked
+  );
+  return seconds;
 };
 
 /**
@@ -782,6 +777,398 @@ const activeConnection = async (env: Env, connectionId: string) => {
 
 type Active = Awaited<ReturnType<typeof activeConnection>>;
 
+/**
+ * What a connection's stored row gives once it needs no renewal (`done`),
+ * renewing it first where it does (`renew`). One renewal at a time per
+ * connection, in this isolate or any other: the first call takes a lease
+ * in D1 and renews; the others wait for its result. A lease whose holder
+ * died lapses, and the next call takes it. A connection paused meanwhile
+ * (a vendor's 429, or a login that couldn't be made) refuses its waiters
+ * too, so they don't each try again. A lease is taken only while its
+ * connector's row still holds `server` (`takeLease`).
+ */
+const leased = async <Value>(
+  db: D1Database,
+  connectionId: string,
+  server: ConnectorServer | undefined,
+  {
+    done,
+    read,
+    renew,
+  }: {
+    done: (row: TokenRow, now: number) => boolean;
+    read: (row: TokenRow) => Promise<Value>;
+    /** `undefined` when it lost to a change: what is stored now decides. */
+    renew: (row: TokenRow) => Promise<Value | undefined>;
+  }
+): Promise<Value> => {
+  const deadline = Date.now() + refreshLeaseMs + refreshPollMs;
+  while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
+    const row = await readRow(db, connectionId);
+    // Gone, or its connection stopped meanwhile.
+    const stopped =
+      row === undefined ||
+      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
+      (await disconnected(db, connectionId));
+    if (stopped) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+    refuseIfPaused(row.pausedUntil);
+    const now = Date.now();
+    if (done(row, now)) {
+      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
+      return await read(row);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
+    if (await takeLease(db, row, server, now)) {
+      // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
+      const value = await renew(row);
+      if (value !== undefined) {
+        return value;
+      }
+      // Lost to a change: what is stored now decides.
+      continue;
+    }
+    // Its connector moved since its provider was read: no lease is ever
+    // taken for it.
+    // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
+    if (!(await stillServes(db, server))) {
+      throw connectErrors.create("connect.server_unavailable");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
+    await scheduler.wait(refreshPollMs);
+  }
+  throw connectionErrors.create("connection.refresh_failed");
+};
+
+/** A fresh access token, refreshing it first when it is about to expire. */
+const refreshed = async (
+  context: RefreshContext,
+  connectionId: string
+): Promise<string> =>
+  await leased(context.env.DB, connectionId, context.provider.connector, {
+    done: isFresh,
+    read: async (row) => await accessTokenOf(context.vault, row),
+    renew: async (row) => await refreshUnderLease(context, row),
+  });
+
+/**
+ * The shortest and the longest a login that couldn't be made pauses its
+ * connection (`logInUnderLease`), unless the vendor asked for longer.
+ */
+const loginBackoffSeconds = { min: 60, max: 60 * 60 };
+
+/**
+ * Where a session login's call's requests go: the company network's
+ * address and the hosts sealed with the session it was given
+ * (`connectorCredentialFor`).
+ */
+export interface SessionRoute {
+  companyNetwork: string | undefined;
+  connectionHosts: Readonly<Record<string, string>>;
+}
+
+/** A session login's connection's current session, which it is, and its route. */
+interface Session {
+  session: string;
+  generation: number;
+  route: SessionRoute;
+}
+
+/** A session as a call's requests carry it, and which it is (egress.ts). */
+export interface SessionCredential {
+  credential: Credential & { secret: string };
+  generation: number;
+}
+
+/**
+ * What a request of a session login's call goes with (egress.ts): a newer
+ * session; `undefined`, and the call's own goes; or `refused`, and
+ * nothing goes: the connection was disconnected, needs a person to sign
+ * it in again, or was connected again to another address or host since
+ * the call began, whose session never goes to this call's.
+ */
+type SessionFor = SessionCredential | undefined | "refused";
+
+/** Whether `route` is `to`: the same address, and the same hosts. */
+const sameRoute = (route: SessionRoute, to: SessionRoute): boolean => {
+  const hosts = Object.entries(route.connectionHosts);
+  return (
+    route.companyNetwork === to.companyNetwork &&
+    hosts.length === Object.keys(to.connectionHosts).length &&
+    hosts.every(
+      ([template, host]) =>
+        Object.hasOwn(to.connectionHosts, template) &&
+        to.connectionHosts[template] === host
+    )
+  );
+};
+
+/** The route a login's tokens were sealed with. */
+const routeOf = ({ companyNetwork, hosts }: StoredLogin): SessionRoute => ({
+  companyNetwork,
+  connectionHosts: hosts ?? {},
+});
+
+interface LoginContext {
+  env: Env;
+  vault: Vault;
+  provider: LoginProviderConfig;
+}
+
+/** The login a row holds; any other row's has none. */
+const openLogin = async (
+  vault: Vault,
+  row: Pick<TokenRow, "connectionId" | "sealed">
+): Promise<StoredLogin> => {
+  const tokens = await openTokens(vault, row);
+  if (!("login" in tokens)) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
+  return tokens;
+};
+
+const sessionOf = async (vault: Vault, row: TokenRow): Promise<Session> => {
+  const tokens = await openLogin(vault, row);
+  return {
+    session: tokens.session,
+    generation: row.generation,
+    route: routeOf(tokens),
+  };
+};
+
+/**
+ * When a login that couldn't be made but was judged (`LoginAnswer`) was
+ * last known to work: when its session ran out, if it did (the renewal
+ * of an expired one), else when it was kept, the last login that worked
+ * (`updatedAt` moves only then); for a session a call's 401 refused,
+ * which may have stopped long after, that is all connect knows.
+ */
+const workedUntil = (row: TokenRow, now: number): number => {
+  const ranOut = row.accessExpiresAt.getTime() - expirySkewMs;
+  return ranOut <= now
+    ? Math.max(row.updatedAt.getTime(), ranOut)
+    : row.updatedAt.getTime();
+};
+
+/**
+ * Logs in again under the lease just taken on `row`, with the fields it
+ * holds, because its session ran out or was refused (`reason`), and keeps
+ * the new session with one `connection.session_renewed` event, only if
+ * `row` is still the current generation of a connection not
+ * disconnected: a session minted for one disconnected meanwhile is never
+ * kept. A login the vendor refuses (threat model LG5) marks the
+ * connection for a person to give its fields again, and its fields go, so
+ * nothing logs in with them again. One answered without a session pauses
+ * the connection, so no call logs in until then, and keeps the fields: a
+ * minute where the vendor judged nothing (a 5xx, a 408, no answer); where
+ * it judged the fields and gave no session, as long as it has been since
+ * the session was last known to work (`workedUntil`), a minute to an hour;
+ * as long as the vendor asked, either way, if that is longer. Each of
+ * those only while `row` is still stored: fields given anew meanwhile are
+ * never marked or paused for a login made with the old. `undefined` when
+ * it lost to a change meanwhile. The lease is let go whatever goes wrong.
+ */
+const logInUnderLease = async (
+  { env, vault, provider }: LoginContext,
+  row: TokenRow,
+  reason: "expired" | "refused"
+): Promise<Session | undefined> => {
+  try {
+    // A session refused this soon after its login wasn't refused for
+    // being old: a new one would be too, and every call would log in.
+    // The call gets the vendor's refusal; one after the floor logs in.
+    const age = Date.now() - row.updatedAt.getTime();
+    if (reason === "refused" && age < minSessionMs) {
+      throw connectErrors.create("connect.rate_limited", {
+        retryAfterSeconds: Math.ceil((minSessionMs - age) / 1000),
+      });
+    }
+    const stored = await openLogin(vault, row);
+    const { login, companyNetwork, hosts = {} } = stored;
+    const answer = await provider.logIn(
+      login,
+      outbound(env, companyNetwork),
+      hosts
+    );
+    if ("refused" in answer) {
+      if (answer.refused) {
+        if (!(await markDead(env, provider.id, row, "login_refused"))) {
+          return undefined;
+        }
+        throw connectErrors.create("connect.connection_inactive");
+      }
+      // A wrong password the vendor doesn't answer as refused (a page, a
+      // redirect, a 422, a lockout's 429) keeps the fields, so each such
+      // try waits as long again as the session has been gone, a minute to
+      // an hour: the tries thin out, to one an hour at most, and don't
+      // lock the account at the vendor. One the vendor judged nothing of
+      // (a 5xx, a timeout) waits a minute: it can't lock an account, and
+      // it passes.
+      const now = Date.now();
+      const backoff = answer.judged
+        ? Math.min(
+            Math.max(
+              Math.ceil((now - workedUntil(row, now)) / 1000),
+              loginBackoffSeconds.min
+            ),
+            loginBackoffSeconds.max
+          )
+        : loginBackoffSeconds.min;
+      const paused = await pauseWhere(
+        env.DB,
+        row.connectionId,
+        unchanged(row),
+        Math.max(answer.retryAfterSeconds ?? 0, backoff)
+      );
+      if (paused.lost) {
+        return undefined;
+      }
+      throw connectErrors.create("connect.rate_limited", {
+        retryAfterSeconds: paused.seconds,
+      });
+    }
+    const current = sql`${unchanged(row)} AND ${notDisconnected(row)}`;
+    const kept = await recordEventIf(
+      env,
+      {
+        actor: { type: "system" },
+        action: "connection.session_renewed",
+        target: { type: "connection", id: row.connectionId },
+        detail: { provider: provider.id, reason },
+      },
+      { from: connectionTokens, where: current },
+      [
+        drizzle(env.DB)
+          .update(connectionTokens)
+          .set({
+            sealed: await sealTokens(vault, row.connectionId, {
+              login,
+              session: answer.session,
+              companyNetwork,
+              hosts: Object.keys(hosts).length === 0 ? undefined : hosts,
+            }),
+            accessExpiresAt: new Date(answer.expiresAt),
+            generation: row.generation + 1,
+            refreshUntil: null,
+            updatedAt: new Date(),
+          })
+          .where(current),
+      ]
+    );
+    return kept
+      ? {
+          session: answer.session,
+          generation: row.generation + 1,
+          route: routeOf(stored),
+        }
+      : undefined;
+  } catch (error) {
+    await releaseLease(env.DB, row);
+    throw error;
+  }
+};
+
+/** A session login's connection's session, logging in again once it ran out. */
+const freshSession = async (
+  context: LoginContext,
+  connectionId: string
+): Promise<Session> =>
+  await leased(context.env.DB, connectionId, context.provider.connector, {
+    done: isFresh,
+    read: async (row) => await sessionOf(context.vault, row),
+    renew: async (row) => await logInUnderLease(context, row, "expired"),
+  });
+
+/**
+ * What a call of session login's connection `connectionId` sends its
+ * requests with once the vendor refused its session of `generation` (a
+ * 401, egress.ts): a session logged in for anew, once for that generation,
+ * however many calls were refused it; or the one another call already
+ * logged in for. A session refused again by a call that got the new one
+ * is answered with the same, never logged in for again by that call
+ * (threat model LG5, LG9). `undefined` when there is none: the
+ * connection needs its fields again, is paused or stopped, or was
+ * connected again to another address or host than the call's `route`,
+ * whose session never goes to this call's.
+ */
+export const sessionAfterRefusal = async (
+  env: Env,
+  connectionId: string,
+  generation: number,
+  route: SessionRoute
+): Promise<SessionCredential | undefined> => {
+  try {
+    const active = await activeConnection(env, connectionId);
+    const { provider, vault } = active;
+    if (provider.kind !== "login") {
+      return undefined;
+    }
+    const context = { env, vault, provider };
+    const renewed = await leased(env.DB, connectionId, provider.connector, {
+      done: (row) => row.generation !== generation,
+      read: async (row) => await sessionOf(vault, row),
+      renew: async (row) => await logInUnderLease(context, row, "refused"),
+    });
+    if (!sameRoute(renewed.route, route)) {
+      return undefined;
+    }
+    return {
+      credential: {
+        ...provider.credential(renewed.session),
+        secret: renewed.session,
+      },
+      generation: renewed.generation,
+    };
+  } catch (error) {
+    log.warn("login.renewal_failed", {
+      connection: connectionId,
+      ...errorFields(error),
+    });
+    return undefined;
+  }
+};
+
+/**
+ * The session a request of a call of session login's connection
+ * `connectionId` that was given its session of `generation`, for
+ * `route`, goes with: the one another request logged in for since, if one
+ * did, so a read isn't refused the old one first, and a write, never sent
+ * again once refused, isn't refused it at all (egress.ts); else
+ * `undefined`, and the call's own goes, a paused connection's too.
+ * `refused` once the connection was disconnected, needs a person to sign
+ * it in again, or was connected again for another route (`SessionFor`).
+ */
+export const sessionSince = async (
+  env: Env,
+  connectionId: string,
+  generation: number,
+  route: SessionRoute
+): Promise<SessionFor> => {
+  try {
+    const { provider, row, vault } = await activeConnection(env, connectionId);
+    if (provider.kind !== "login" || row.generation === generation) {
+      return undefined;
+    }
+    const now = await sessionOf(vault, row);
+    if (!sameRoute(now.route, route)) {
+      return "refused";
+    }
+    return {
+      credential: {
+        ...provider.credential(now.session),
+        secret: now.session,
+      },
+      generation: now.generation,
+    };
+  } catch (error) {
+    return connectErrors.codeOf(error) === "connect.connection_inactive"
+      ? "refused"
+      : undefined;
+  }
+};
+
 /** An active OAuth connection's access token, refreshed if it must be. */
 const freshAccessToken = async (
   env: Env,
@@ -835,11 +1222,34 @@ export const connectorCredentialFor = async (
   credential: Credential & { secret: string };
   connectionHosts: Record<string, string>;
   companyNetwork: string | undefined;
+  /** A session login's: which session the credential is (`sessionAfterRefusal`). */
+  session?: number;
 }> => {
   const active = await activeConnection(env, connectionId);
   const { provider, row, vault } = active;
   const tokens = await openTokens(vault, row);
   const connectionHosts = tokens.hosts ?? {};
+  if (provider.kind === "login") {
+    if (!("login" in tokens)) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+    // The session and its route, of the one row it was read from: a
+    // renewal may come back with a row the fields were given anew to,
+    // for another address, since `tokens` was read.
+    const { session, generation, route } = isFresh(row, Date.now())
+      ? {
+          session: tokens.session,
+          generation: row.generation,
+          route: routeOf(tokens),
+        }
+      : await freshSession({ env, vault, provider }, connectionId);
+    return {
+      credential: { ...provider.credential(session), secret: session },
+      connectionHosts: route.connectionHosts,
+      companyNetwork: route.companyNetwork,
+      session: generation,
+    };
+  }
   if (provider.kind === "oauth") {
     const accessToken = await freshAccessToken(env, active);
     return {

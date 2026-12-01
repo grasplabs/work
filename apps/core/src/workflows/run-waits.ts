@@ -31,9 +31,8 @@ import type { SealedSteps } from "./sealed-steps.ts";
 //   rounds, under core's prefix by the retried step's key
 //   (`$grasp:wait:<key>:retry:<round>:wait`, host.ts, `#retried`), of the
 //   task whose step has that key in the run's journal;
-// - a hold of the platform's (`blocked`): a call connect held for the
-//   person it acts for to confirm (`policy`), once a round; or a step
-//   waiting for a share of what runs at once (`quota`), as core's own
+// - a hold of the platform's (`blocked`): a step waiting for a share of
+//   what runs at once (`quota`), as core's own
 //   steps of that are named (`$grasp:wait:<key>:busy:<round>…`, host.ts),
 //   or for the time an outside system asked its call to wait (`quota`,
 //   `…:throttled:<round>`), once a step; each of the task whose step has the key it goes by, or
@@ -66,14 +65,13 @@ const waitPrefix = `${coreStepPrefix.replaceAll("$", "\\$")}wait:`;
 
 /**
  * One of core's own steps a run waits in while it holds a step for load
- * (host.ts, `#waitBefore`): a round's sleep or wait (`<round>`), its first
- * wait (`<round>:first`), its waits between checks (`<round>:<check>`)
- * and its checks (`<round>:<check>:check`). Anchored at the end, so the
- * round's other steps (`:run`, the held step running again) are not the
- * hold: a retry of one is a retry (`retryOf`).
+ * or for the time its call named (host.ts, `#waitBefore`): a round's
+ * sleep (`<round>`). Anchored at the end, so the round's other steps
+ * (`:run`, the step running again) are not the hold: a retry of one is a
+ * retry (`retryOf`).
  */
 const holdStep = new RegExp(
-  `^${waitPrefix}(?<key>[0-9a-f]{16}):(?<kind>busy|held|throttled|unknown):\\d+(?::(?:first|\\d+(?::check)?))?$`,
+  `^${waitPrefix}(?<key>[0-9a-f]{16}):(?<kind>busy|throttled):\\d+$`,
   "u"
 );
 
@@ -82,18 +80,6 @@ const coreWaitStep = new RegExp(`^${waitPrefix}(?<key>[0-9a-f]{16}):`, "u");
 
 /** What each kind of hold is, as a page reads it. */
 const holds = {
-  held: {
-    reason: "policy",
-    title: "Waiting for confirmation",
-    message:
-      "A call of this run waits for the person it acts for to confirm it.",
-  },
-  unknown: {
-    reason: "uncertain",
-    title: "Outcome unknown",
-    message:
-      "A call of this run may or may not have taken effect: it waits until that is known.",
-  },
   busy: {
     reason: "quota",
     title: "Waiting for capacity",
@@ -244,14 +230,13 @@ const awaitedOf = (
 };
 
 /**
- * The waits one pending wait of core's own steps of a hold is:
- * its hold, once a held step (`holding`); a retry of its step's run again;
- * none otherwise. Each of the task `taskOf` names by its step's key, or
- * of the run.
+ * The waits one pending wait of core's own steps of a hold is: its hold
+ * (a step sleeps out one round at a time, so one hold of a step is open
+ * at most); a retry of its step's run again; none otherwise. Each of the
+ * task `taskOf` names by its step's key, or of the run.
  */
 const coreWaitsOf = (
   wait: Pending,
-  holding: Set<string>,
   taskOf?: (key: string) => string | undefined
 ): Json[] => {
   if (wait.openedAt === null) {
@@ -260,15 +245,8 @@ const coreWaitsOf = (
   const hold = holdStep.exec(wait.name)?.groups;
   if (
     hold?.key !== undefined &&
-    (hold.kind === "busy" ||
-      hold.kind === "held" ||
-      hold.kind === "throttled" ||
-      hold.kind === "unknown")
+    (hold.kind === "busy" || hold.kind === "throttled")
   ) {
-    if (holding.has(hold.key)) {
-      return [];
-    }
-    holding.add(hold.key);
     return [holdWait(hold.kind, wait, taskOf?.(hold.key) ?? "$run")];
   }
   const key = coreWaitStep.exec(wait.name)?.groups?.key;
@@ -330,13 +308,12 @@ const keyedWaitsOf = (
  * placed by its build's table of tasks (`steps`): a task's sleep, a retry
  * of any of its steps, a decision's wait, a listen's or a run's own; core's
  * own steps of a task's step (`keyedWaitsOf`) or of a wait for load
- * (`coreWaitsOf`), each hold once (`holding`); none otherwise.
+ * (`coreWaitsOf`); none otherwise.
  */
 const sealedWaitsOf = (
   wait: Pending,
   steps: SealedSteps,
-  context: WaitContext,
-  holding: Set<string>
+  context: WaitContext
 ): Json[] => {
   if (wait.openedAt === null) {
     return [];
@@ -348,7 +325,7 @@ const sealedWaitsOf = (
   const step = sealedStepOf(wait.name, steps);
   const task = step === undefined ? undefined : context.tasks.get(step.task);
   if (step === undefined || task === undefined) {
-    return coreWaitsOf(wait, holding, (key) => context.keyed?.get(key));
+    return coreWaitsOf(wait, (key) => context.keyed?.get(key));
   }
   if (wait.type === "retry") {
     return [retryWait(wait, step.task, step.task)];
@@ -372,14 +349,10 @@ const sealedWaitsOf = (
 export const shownWaits = (
   pending: readonly Pending[],
   context: WaitContext
-): Json[] => {
-  const waits: Json[] = [];
-  const holding = new Set<string>();
-  for (const wait of pending) {
-    waits.push(...sealedWaitsOf(wait, context.tasks, context, holding));
-  }
-  return waits.slice(0, maxWaits);
-};
+): Json[] =>
+  pending
+    .flatMap((wait) => sealedWaitsOf(wait, context.tasks, context))
+    .slice(0, maxWaits);
 
 /** The tasks run `run`'s version's sealed build declares; none if unreadable. */
 const sealedTasks = async (

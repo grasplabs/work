@@ -844,12 +844,16 @@ const carrySession = async (
   });
 };
 
-/** Gives a browser context the person's session. */
+/**
+ * Gives a browser context the person's session. A persistent context has
+ * no browser to ask its engine of, so its opener names it (`engine`).
+ */
 export const signInTo = async (
   context: BrowserContext,
-  person: Person
+  person: Person,
+  engine = context.browser()?.browserType().name()
 ): Promise<void> => {
-  if (context.browser()?.browserType().name() === "webkit") {
+  if (engine === "webkit") {
     await carrySession(context, person);
   }
   await context.addCookies([

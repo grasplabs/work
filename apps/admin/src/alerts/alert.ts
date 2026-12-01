@@ -34,11 +34,10 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
-import { alerts, clients } from "../db/schema.ts";
+import { alertChannelIds, alerts, clients } from "../db/schema.ts";
+import type { AlertChannel } from "../db/schema.ts";
 import { importRefusals } from "../releases/import-refusals.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
-import { alertChannelIds } from "./alert-channels.ts";
-import type { AlertChannel } from "./alert-channels.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
@@ -531,11 +530,8 @@ const settle = async (
     eq(alerts.key, row.key),
     eq(alerts.changedAt, row.changedAt)
   );
-  // A row it can't read (a format before this one) that told no channel
-  // yet is dropped, so the next failure is recorded, and told, again.
-  const untoldUnreadable = facts === null && row.told === "[]";
   // A notice is gone once every channel it was for took it.
-  await ((pending.length === 0 && (!row.failing || notice)) || untoldUnreadable
+  await (pending.length === 0 && (!row.failing || notice)
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)

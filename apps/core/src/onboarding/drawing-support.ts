@@ -75,8 +75,9 @@ export interface Support {
     /** How many the whole team does, quiet and busy apart. */
     volume: { quiet: string[]; busy: string[] };
     /**
-     * How many they themselves do, quiet and busy apart: never shown as anyone's, only as the
-     * middle of three or more, times how many do the work (brain-intake.ts `volumesOf`).
+     * How many they themselves do, quiet and busy apart: never shown with anyone's name, only as
+     * the middle of those who gave one, from one up, times how many do the work (brain-intake.ts
+     * `volumesOf`, `ownCountsLeast`).
      */
     own: { quiet: string[]; busy: string[] };
     /** The quickest, the normal and the longest apart. */
@@ -125,10 +126,15 @@ const numbersSaid = (drawn: DrawnWork) => {
         ? null
         : `The whole team does about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
     );
-  // A count someone gave as their own: asked apart, for the middle of several (`own`).
+  // A count someone gave as their own: asked apart, for the middle of several (`own`). One they
+  // didn't say whose is taken as their own (so it sizes the work at that times how many do it),
+  // and one without its period as the drawing's, as opportunities size them (brain-intake.ts
+  // `checkedOwnCounts`).
   const ownCount = (value: "quiet" | "busy") =>
     given((gave, each) =>
-      gave[value] === null || gave.per !== drawn.per || each.volumeOf !== "me"
+      gave[value] === null ||
+      (gave.per ?? drawn.per) !== drawn.per ||
+      each.volumeOf === "team"
         ? null
         : `They themselves do about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
     );
@@ -400,8 +406,9 @@ export const checkedSupport = async (
         quiet: givers(asked.volume.quiet),
         busy: givers(asked.volume.busy),
       },
-      // Someone's own count, checked as any number is: only ever used as the middle of three or
-      // more, times how many do the work, so no one's own shows (Grasp's owner, 2026-11-29).
+      // Someone's own count, checked as any number is: only ever used as the middle of those who
+      // gave one, from one up, times how many do the work, never with their name (Grasp's owner,
+      // 2026-11-29; brain-intake.ts `ownCountsLeast`).
       own: {
         quiet: givers(asked.own.quiet),
         busy: givers(asked.own.busy),

@@ -44,7 +44,11 @@ import {
   catalogContracts,
   publishCatalogContract,
 } from "./workflow-catalog.ts";
-import { editWorkflowStep, workflowDraft } from "./workflow-editor.ts";
+import {
+  editWorkflowDraft,
+  editWorkflowStep,
+  workflowDraft,
+} from "./workflow-editor.ts";
 import { WorkflowMembersRpc } from "./workflow-members.ts";
 import { workflowActivity, workflowFiles } from "./workflow-own.ts";
 import { setWorkflowParams, workflowParams } from "./workflow-params.ts";
@@ -167,6 +171,13 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) => await workflowDraft(this.#env, person, id)
+    );
+  }
+
+  async edit(id: string, input: unknown): Promise<WorkflowDraft> {
+    return await withPerson(
+      this.#check,
+      async (person) => await editWorkflowDraft(this.#env, person, id, input)
     );
   }
 

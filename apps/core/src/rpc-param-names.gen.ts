@@ -152,6 +152,7 @@ export const rpcParamNames: ParamNames = {
     "cancel": ["chatId"],
     "confirmHeldCall": ["chatId","id","requestHash"],
     "connectionRequests": ["chatId"],
+    "continueTurn": ["chatId","model"],
     "decide": ["chatId","step","decisions"],
     "declineHeldCall": ["chatId","id"],
     "denyConnection": ["chatId","id"],
@@ -259,7 +260,6 @@ export const rpcParamNames: ParamNames = {
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],
-    "resolve": ["intent"],
     "status": ["subject"],
   },
   "DirectoryGroupsRpc": {
@@ -514,6 +514,7 @@ export const rpcParamNames: ParamNames = {
     "define": ["id","input"],
     "delete": ["id"],
     "draft": ["id"],
+    "edit": ["id","input"],
     "files": ["id"],
     "get": ["id"],
     "itemTest": ["id","testId"],

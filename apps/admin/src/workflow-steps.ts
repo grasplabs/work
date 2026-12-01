@@ -7,32 +7,25 @@
  * a run's journal keeps both (threat model R17, CO3).
  */
 import "@tanstack/react-start/server-only";
+import type { WorkflowDelayFunction } from "@grasp-os/workerflow/contracts";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 
-import { CloudflareApiError, isRefused } from "./cloudflare/api.ts";
+import {
+  CloudflareApiError,
+  isRefused,
+  rateLimitBlockMs,
+} from "./cloudflare/api.ts";
 import { MissingStoreSecretError } from "./deploy/context.ts";
 import { errorCode, DeployError } from "./deploy/errors.ts";
 import type { DeployErrorCode } from "./deploy/errors.ts";
 import { InventoryError } from "./hosting/inventory.ts";
 import { ProvisionOperationError } from "./hosting/operation.ts";
+import { rateLimitedPrefix } from "./rollout/plan.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {
   retries: { limit: 3, delay: "10 seconds", backoff: "exponential" },
   timeout: "2 minutes",
-} as const;
-
-/**
- * A deploy, or a phase of one: uploads, migrations and a smoke check of
- * up to about 80 s. A retry resumes the same deploy, so it's retried less
- * often, and later. Its timeout is the longest a Workerflow attempt runs
- * (its 14-minute handler budget). An attempt that runs out goes on beside
- * its retry, so each attempt takes the client for itself first
- * (src/runners.ts, `takeAttempt`), and one that timed out acts no more.
- */
-export const deployStepConfig = {
-  retries: { limit: 2, delay: "1 minute", backoff: "exponential" },
-  timeout: "14 minutes",
 } as const;
 
 /** Deploy failures a retry can fix: a new version still starting, a name race, a flaky query, static files part uploaded. */
@@ -116,3 +109,36 @@ export const stopReason = (error: unknown): string =>
   error instanceof Error
     ? error.message.replace(errorNamePrefix, "")
     : "unexpected";
+
+/** Whether a step failed for a 429: its code, as `asStepError` leaves it. */
+const isRateLimitedStep = (error: Error): boolean =>
+  stopReason(error).startsWith(rateLimitedPrefix);
+
+/**
+ * The wait before a step's retry: past a 429's block, Cloudflare's five
+ * minutes, so the retry isn't refused again and doesn't extend the block
+ * on the stage's one deployer token; otherwise `baseMs`, doubling with
+ * each failure. With a constant backoff, this is the wait.
+ */
+export const retryDelay =
+  (baseMs: number): WorkflowDelayFunction =>
+  ({ ctx, error }) =>
+    isRateLimitedStep(error)
+      ? rateLimitBlockMs
+      : baseMs * 2 ** ctx.failedAttempts;
+
+/**
+ * The step that runs a client's operation for applying its settings
+ * (src/clients/apply.ts) or provisioning it (src/hosting/workflow.ts):
+ * uploads, migrations and a smoke check of up to about 80 s. A retry
+ * resumes the same operation, so it's retried less often, and later:
+ * 1 minute, then 2, or past a 429's block (`retryDelay`). Its timeout is
+ * the longest a Workerflow attempt runs (its 14-minute handler budget).
+ * An attempt that runs out goes on beside its retry, so each attempt
+ * takes the client for itself first (src/runners.ts, `takeAttempt`), and
+ * one that timed out acts no more.
+ */
+export const deployStepConfig = {
+  retries: { limit: 2, delay: retryDelay(60_000), backoff: "constant" },
+  timeout: "14 minutes",
+} as const;

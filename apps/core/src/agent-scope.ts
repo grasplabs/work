@@ -27,13 +27,13 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
-// run is still open. Core sets it in each stub's props; the code can call
-// the stub but never read or change them.
+// run is still open. Core sets it as it serves the API for one code run
+// (`RunApi`); the code can call the API but never read or change it.
 
 /**
  * The platform's assistant, which every chat and every chat app's
@@ -99,8 +99,33 @@ export interface AgentApi {
    * comments.
    */
   declaration: string;
-  /** Its stub for one code run. */
-  stub: (scope: AgentScope) => Fetcher;
+  /**
+   * The API for one code run, served in the chat's own object, which runs
+   * the run's turn (`RunApi`).
+   */
+  serve: (env: Env, scope: AgentScope) => RunApi;
+}
+
+/**
+ * One API of a chat's code, served for one code run in the chat's own
+ * object (chat-session.ts), the one that runs the run's turn, as pi's code
+ * mode serves a script's tools in the session that runs it: the code's
+ * isolate reaches it only through the one capability its run is handed
+ * (code-mode.ts `apiBridge`), and everything the API keeps with the chat
+ * (the run's lease, the calls it shows, what it read) is kept in that same
+ * object, in process (`withOwnChat` in durable-objects.ts), never through
+ * a call back into it. Its public methods are what the code may call.
+ */
+export abstract class RunApi<S extends AgentScope = AgentScope> {
+  /** The chat's object's env (`withOwnChat`). */
+  protected readonly env: Env;
+  /** Whom and where the run acts for, as core set it. */
+  protected readonly scope: S;
+
+  constructor(env: Env, scope: S) {
+    this.env = env;
+    this.scope = scope;
+  }
 }
 
 /**
@@ -147,7 +172,7 @@ export const chatContext = ({
 > => ({ type: "chat", workspaceId, chatId });
 
 /**
- * What the Workspace object says of one API call of a code run: it may go
+ * What the chat's object says of one API call of a code run: it may go
  * on (with when the run opened), the run has made all the calls it may, a
  * revocation closed it, or it has ended; and whether it is the run's first
  * call refused so, which alone is audited.
@@ -201,7 +226,7 @@ export const recordSources = async (
    */
   runReads?: readonly string[]
 ): Promise<void> => {
-  const recorded = await chatSession(env, {
+  const recorded = await conversation(env, {
     workspaceId,
     chatId,
   }).recordSources(personId, runId, sources, runReads);
@@ -226,11 +251,10 @@ export const noteOutsideText = async (
   if (told.length === 0) {
     return;
   }
-  const noted = await chatSession(env, { workspaceId, chatId }).noteOutsideText(
-    personId,
-    runId,
-    told
-  );
+  const noted = await conversation(env, {
+    workspaceId,
+    chatId,
+  }).noteOutsideText(personId, runId, told);
   if (noted !== "open") {
     throw runRefusal(noted);
   }
@@ -257,7 +281,7 @@ export const recordRunReads = async (
     at += auditProvenanceMaxItems
   ) {
     // oxlint-disable-next-line no-await-in-loop -- in order, each admitted
-    const recorded = await chatSession(env, {
+    const recorded = await conversation(env, {
       workspaceId,
       chatId,
     }).recordRunReads(
@@ -390,7 +414,7 @@ export const recordToolCall = async (
       .slice(0, toolSummaryEntriesMax)
   );
   try {
-    await chatSession(env, scope).recordToolCall(scope.personId, scope.runId, {
+    await conversation(env, scope).recordToolCall(scope.personId, scope.runId, {
       method,
       target: target ?? null,
       summary,
@@ -449,7 +473,7 @@ export const revokedSince = async (
         // margin before it: a revocation just before a run opened is in
         // the grants the run's calls read, and a margin would end the
         // next run after any revoke. The accepted residual is clock skew
-        // between machines: the Workspace object's clock and the one of
+        // between machines: the chat's object's clock and the one of
         // the request that revoked may differ by a few milliseconds.
         gte(permissions.revokedAt, new Date(since)),
         // Granted once: both ways a permission becomes active set
@@ -479,7 +503,7 @@ const revocationOf = async (
   if (!(await revokedSince(env, scope, openedAt))) {
     return "open";
   }
-  const closed = await chatSession(env, scope).revokeCodeRun(
+  const closed = await conversation(env, scope).revokeCodeRun(
     scope.personId,
     scope.runId
   );
@@ -487,7 +511,7 @@ const revocationOf = async (
 };
 
 /**
- * Counts the call with the Workspace object, and refuses it from a code
+ * Counts the call with the chat's object, and refuses it from a code
  * run that has ended (the turn moved on, or the run was cancelled or timed
  * out while its code kept running), made all the calls it may, or was
  * closed by a revocation of one of its agent's permissions, found here
@@ -500,7 +524,7 @@ export const requireOpenRun = async (
   scope: AgentScope,
   method: string
 ): Promise<void> => {
-  const counted = await chatSession(env, scope).callFromCodeRun(
+  const counted = await conversation(env, scope).callFromCodeRun(
     scope.personId,
     scope.runId
   );
@@ -531,7 +555,7 @@ export const requireOpenRun = async (
  * whether it ended, was cancelled, ran out of time or lost a permission
  * meanwhile. Counts no call. The slow read of revocations comes first and
  * the lease's own check last, right before the effect. A write into the
- * Workspace object checks the lease once more in its own transaction.
+ * chat's object checks the lease once more in its own transaction.
  *
  * With `method`, a refusal is recorded here (for a call that nothing else
  * records): the one that found a revocation, or one from a run that had
@@ -543,7 +567,7 @@ export const admitEffect = async (
   scope: AgentScope,
   method?: string
 ): Promise<void> => {
-  const chat = chatSession(env, scope);
+  const chat = conversation(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "ended" | "revoked" | undefined;
   let record = false;

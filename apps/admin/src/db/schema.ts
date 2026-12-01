@@ -3,9 +3,13 @@
  * account (live Worker versions, secrets) is read from that account; the
  * token that reaches client accounts lives in Secrets Store, never here
  * (threat model R17).
+ *
+ * Unmarked server-only on purpose: the browser's build refuses `src/db/**`
+ * already (vite.config.ts, server-only-check.ts), and drizzle-kit loads
+ * this module, which can't resolve the marker. So it imports nothing
+ * marked either.
  */
 
-import "@tanstack/react-start/server-only";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -17,7 +21,6 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { alertChannelIds } from "../alerts/alert-channels.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -42,24 +45,6 @@ export const releases = sqliteTable("releases", {
    */
   bundleDeletedAt: timestamp("bundle_deleted_at"),
 });
-
-/**
- * Which blobs each published release named, for the bundle deletion the
- * admin no longer does. Neither read nor written: kept only for the admin
- * before, which writes it in the minutes it still runs after a deploy,
- * and dropped in the release after (expand, then contract).
- */
-export const releaseBlobs = sqliteTable(
-  "release_blobs",
-  {
-    releaseId: text("release_id").notNull(),
-    blobKey: text("blob_key").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.releaseId, table.blobKey] }),
-    index("release_blobs_blob_idx").on(table.blobKey),
-  ]
-);
 
 /**
  * A published release the import has tried and not imported yet, and when
@@ -103,14 +88,6 @@ export const channels = sqliteTable("channels", {
     .notNull()
     .references(() => releases.id),
   updatedAt: timestamp("updated_at").notNull(),
-  /**
-   * Why nothing new deploys on the channel: its rollout's halt reason
-   * (src/rollout/scheduler.ts), or, from an older admin, an error code;
-   * null once it's resumed or the channel moves. Shown in "Needs Grasp
-   * today" at each of its organizations. Kept while an older admin may
-   * read it.
-   */
-  stoppedBy: text("stopped_by"),
 });
 
 /**
@@ -157,11 +134,8 @@ export const rollouts = sqliteTable(
     startedAt: timestamp("started_at").notNull(),
     /** When it was done or superseded; null while it runs or is halted. */
     endedAt: timestamp("ended_at"),
-    /**
-     * Why it halted: `failed`, 3 failed. Null while it never halted.
-     * `own_failed` is no longer written: a later contract can drop it.
-     */
-    haltedReason: text("halted_reason", { enum: ["own_failed", "failed"] }),
+    /** Why it halted: `failed`, 3 failed. Null while it never halted. */
+    haltedReason: text("halted_reason", { enum: ["failed"] }),
     /** When staff last resumed it; null while they never did. */
     resumedAt: timestamp("resumed_at"),
     /** Organizations it took to the release. */
@@ -372,11 +346,10 @@ export const clientRuns = sqliteTable("client_runs", {
    * Which Workflow the runner is an instance of: `provision_placed`
    * provisions a client placed in a hosting destination
    * (src/hosting/workflow.ts); `rollout` takes it to a release, a step a
-   * phase (src/rollout/org-rollout.ts); `deploy`, the same in one step
-   * (src/rollout/deploy.ts), until that goes.
+   * phase (src/rollout/org-rollout.ts).
    */
   kind: text({
-    enum: ["deploy", "apply", "provision_placed", "rollout"],
+    enum: ["apply", "provision_placed", "rollout"],
   }).notNull(),
   /**
    * The runner's attempt that holds the client, for a runner on Workerflow
@@ -442,7 +415,7 @@ export const clientDeploys = sqliteTable("client_deploys", {
   releaseId: text("release_id")
     .notNull()
     .references(() => releases.id),
-  /** The deploy's run (src/rollout/deploy.ts). */
+  /** The deploy's run (src/rollout/org-rollout.ts). */
   runId: text("run_id").notNull(),
   status: text({ enum: ["deploying", "done", "failed"] }).notNull(),
   /** Why it failed: a code, never a message or a response body. */
@@ -741,6 +714,15 @@ export const clientWatch = sqliteTable("client_watch", {
   /** `WatchedSignals` (src/clients/watch.ts), as JSON. */
   signals: text().notNull(),
 });
+
+/**
+ * Where the admin alerts staff (src/alerts/alert.ts): mail through
+ * Cloudflare's Email Sending, and a Discord channel through its webhook.
+ * Defined here, beside the table that stores them, for the alerts'
+ * modules alike; pages take only the type.
+ */
+export const alertChannelIds = ["mail", "discord"] as const;
+export type AlertChannel = (typeof alertChannelIds)[number];
 
 /**
  * Whether each alert channel is on (src/alerts/alert.ts), as staff set it

@@ -265,6 +265,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
   "CHAT_SESSIONS",
+  // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
+  "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
   // The Brain's store (core's src/brain-next.ts).
   "BRAIN_STORE",
@@ -678,9 +680,15 @@ export type Authority = z.infer<typeof authoritySchema>;
  * (`workflowRun`, core's workflows/resource-calls.ts). The host sets it,
  * like the authority.
  */
+const chatContextSchema = chatRefSchema.extend({ type: z.literal("chat") });
+const appContextSchema = z.strictObject({
+  type: z.literal("app"),
+  appId: appIdSchema,
+});
+
 export const workContextSchema = z.discriminatedUnion("type", [
-  chatRefSchema.extend({ type: z.literal("chat") }),
-  z.strictObject({ type: z.literal("app"), appId: appIdSchema }),
+  chatContextSchema,
+  appContextSchema,
   z.strictObject({
     type: z.literal("workflowRun"),
     workflowId: workflowResourceIdSchema,
@@ -695,17 +703,29 @@ export const workContextSchema = z.discriminatedUnion("type", [
 ]);
 export type WorkContext = z.infer<typeof workContextSchema>;
 
+/**
+ * Where a held call came from: a chat or an App. Connect holds a call
+ * for a person there (`interactive`), which an independent workflow's
+ * never is, or of an agent's turn nobody asked for (`unattended`), and
+ * refuses to hold one of a run's.
+ */
+export const heldContextSchema = z.discriminatedUnion("type", [
+  chatContextSchema,
+  appContextSchema,
+]);
+export type HeldContext = z.infer<typeof heldContextSchema>;
+
 /** Why a permission call was refused. */
 export const permissionErrors = defineErrorFamily({
-  "permission.denied": "This App or agent has no permission to do that.",
+  "permission.denied":
+    "Grasp doesn't have access to do this, so nothing was done.",
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
   "permission.person_inactive":
     "The person this acts for no longer has access to this deployment.",
   "permission.invalid": "That isn't a valid permission request.",
-  "permission.not_found": "There's no such permission.",
-  "permission.not_requested":
-    "This request was answered already, so it can no longer be granted or declined.",
+  "permission.not_found": "This request no longer exists. Reload the page.",
+  "permission.not_requested": "Someone already answered this request.",
   "permission.conflict":
     "This App or agent already has a permission with that binding name.",
   "permission.denied_before":

@@ -219,6 +219,54 @@ export const writeNotes = tool({
 });
 ```
 
+A write that makes something a person knows by its look says so in `describe.shows`: an email it sends, an event it puts in a calendar or a task it adds, and where its args hold each of its values, as the property names from the args down. A list on the way is read item by item, so a path can reach the address of each recipient; only addresses are read through lists, and a value the card shows one of (a subject, a time) is never in one. The card then shows the call as that thing, read from those values of the call's own args, whatever the vendor names them. What each value means, such as which is the subject or who is copied, is the declaration's to say, and the card trusts it: what the card guarantees is that every text of a property it shows is on the card. A path at which the args hold no text fails the build. Connect describes a held call only for a connector bundled in Grasp's release, by that release's own copy of its declaration, as it does `describe`.
+
+- `kind: "email"`: `to`, `subject` and `body`, and `cc` and `bcc` where it takes them. Each address is a text: a list of them, or one in each item of lists.
+- `kind: "event"`: `title`, `start` and `end`, and `startDay`, `endDay`, `startTimeZone`, `endTimeZone`, `attendees`, `location` and `notes` where it takes them. A time is a wall-clock time (`2026-12-04T14:30`, with seconds and their fraction or without) or a time with its offset (RFC 3339, with seconds). Its day is written out in the reader's language, its time of day too unless it names seconds, when it is shown as written; each time is followed by the offset it carries, and the time zone the input names is shown apart, as that. An all-day event's ends are days (`2026-12-04`), at `start` and `end` or, where the vendor keeps them apart from times, only days at `startDay` and `endDay`; its days are written out in the reader's language, the end day the input's own, which some vendors count as the first day after the event. Both ends are days or both times, in the same time zone with the same offset. `attendees` are addresses, as an email's `to`.
+- `kind: "task"`: `title`, and `due` and `notes` where it takes them. `due` is a day (`2026-12-07`), written out in the reader's language, or a time on it, whose time of day and offset are shown as written.
+
+A call whose args don't read as that, such as a day that isn't on the calendar, an email to nobody, a recipient or an attendee without an address, or an event whose ends are in different zones, shows as rows of its values instead.
+
+```ts mail-tools.ts
+import { tool, v } from "@grasp-os/sdk/connector";
+
+const recipients = v.array(
+  v.object({ emailAddress: v.object({ address: v.string() }) })
+);
+
+/** Sends a message from the person's own mailbox. */
+export const sendMail = tool({
+  description: "Sends a message",
+  readOnly: false,
+  reach: "others",
+  routes: ["POST /v1/me/sendMail"],
+  args: {
+    message: v.object({
+      subject: v.string(),
+      body: v.object({ content: v.string() }),
+      toRecipients: recipients,
+      ccRecipients: recipients.optional(),
+    }),
+  },
+  describe: {
+    title: "Send an email",
+    fields: [{ label: "Message", arg: "message" }],
+    shows: {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      cc: ["message", "ccRecipients", "emailAddress", "address"],
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    },
+  },
+  returns: v.object({ sent: v.boolean() }),
+  handler: async ({ message }, api) => {
+    await api.post("/v1/me/sendMail", { body: { message } });
+    return { sent: true };
+  },
+});
+```
+
 ## Files
 
 A read that answers a file says `answersFile: true`. It takes an `as` arg of `"text"` or `"base64"` and answers `name`, `contentType`, `encoding` and `content`, as `contentAs(bytes, as)` makes the last two. A workflow may then keep the answer as a file of its run instead of passing the bytes on.
@@ -307,6 +355,7 @@ Connect runs the sign-in the connector declares, and keeps the token or key:
 
 - `auth.apiKey({ header, prefix, account })`: a key the person pastes, sent in `header` on every request, after `prefix` (such as `"Bearer "`) if there is one.
 - `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only.
+- `auth.login({ fields, account, request, token, expiresIn })`: a sign-in with a call, for a system with no API key or OAuth, such as an ERP that takes a user name and a password and answers with a session. See [Session logins](#session-logins).
 
 ```ts oauth.ts
 import { auth } from "@grasp-os/sdk/connector";
@@ -354,7 +403,7 @@ Before the connector's code reads an answer, connect drops its `Set-Cookie` and 
 A host that differs from one connection to the next is a template in `hosts`:
 
 - `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.boards.example`.
-- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` only. Only an admin gives it: its connections are shared ones.
+- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` or `auth.login` only. Only an admin gives it: its connections are shared ones.
 
 Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.boards.example.invalid` for `{company}.boards.example` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
 
@@ -376,6 +425,37 @@ export const companySignIn = auth.oauth2({
 ```
 
 A filled host is read as a URL parser reads it, in lower case, and must fit its template: a DNS name with no address, port, userinfo or path, and for `{name}.<host>` one label in front of the fixed name. Connect checks this before anything is sent there, the account lookup included. A sign-in whose host doesn't fit connects nothing. The hosts are sealed with the credential, so a connection's host never changes: the same account at another host is another connection, and moving to another host means connecting again.
+
+### Session logins
+
+`auth.login` declares the call that signs in, and connect makes it: with the fields the person gave, and again whenever the session runs out. The connector's code never sees the fields, the login's answer or the session.
+
+```ts login.ts
+import { auth, v } from "@grasp-os/sdk/connector";
+
+// The connector's one host is erp.example.
+export const erpLogin = auth.login({
+  fields: { userName: v.string(), password: v.string() },
+  account: "userName",
+  request: {
+    url: "https://erp.example/api/auth/login",
+    json: { userName: "{userName}", password: "{password}" },
+  },
+  token: { from: "/token", header: "authorization", prefix: "Bearer " },
+  expiresIn: "/expires_in",
+});
+```
+
+- `fields`: what the person gives, each a plain `v.string()`. `account` names the one that names the account, which is shown; every other field is a secret. The account is that field's value, so the same user name is the same connection.
+- `request`: one POST to `url`, on a host the credential goes to, over HTTPS, with no query string. Its body is `json` or `form` (form-encoded). Each value is a field's placeholder, such as `"{password}"`, replaced by the whole of what the person gave, or a constant without braces. Every field is sent, and nothing is ever spliced into text, so a password holding quotes or braces is sent as it is.
+- `token`: where the answer holds the session. `{ from, header, prefix }` reads a token at a JSON Pointer into the answer and sends it in `header` after `prefix`, as an API key is. `{ cookie }` reads the cookie of that name the answer sets and sends it as that one cookie. Its `Domain`, `Path` and other attributes are ignored, and no other cookie is kept.
+- `expiresIn`: a JSON Pointer to how many seconds the session lasts, as a number or a string of digits. Without it, a session that is a JWT lasts until its `exp`. Otherwise, it lasts a day. Whatever it says, connect logs in again after two minutes at the earliest and a day at the latest.
+
+A login answered `400`, `401` or `403` marks the connection as needing sign-in. Its fields are deleted, so nothing logs in with them again until a person gives them anew. A login answered anything else without a session, or not at all, keeps the fields and pauses the connection, or longer if the vendor's `retry-after` says so, up to an hour. Where the vendor judged nothing (a `5xx`, a `408`, no answer), the pause is a minute. Where it answered the login any other way without a session (a `2xx` without one, a redirect, which is never followed, or another `4xx`, such as a `404`, a `422` or a `429`), as some vendors answer a wrong password or lock an account, the pause is as long as the session has been gone, from a minute to an hour: counted from when it ran out, or, after a `401` refused it, from the last login that worked, so a login of that kind long after the last good one pauses the connection for up to an hour at once. Such a password is tried again ever more rarely, down to once an hour, but still tried: to stop it, disconnect the connection, or give it the new password, which also ends the pause.
+
+When the vendor refuses a session with a `401`, connect logs in once more, however many calls were refused that session at once. A read (a `GET` or `HEAD`) is sent again with the new session; a write, refused the same way, logs in once more too, but is not sent again: it fails with the `401`, its caller decides, and the call's next request goes with the new session. A call refused the new session too gets the `401`, and doesn't log in again. Nor does any call refused a session within two minutes of its login: a vendor that refuses every session, or refuses for another reason, sees one login every two minutes at most.
+
+A login's connections are shared ones, made by an admin: the account it names has no address that would prove it a person's own. As with an API key, the admin gives each [host template](#hosts-set-per-connection)'s host with the fields, and may reach the connection through the company network: the login and every call then go to the address the admin gave.
 
 ### A suite's sign-in
 

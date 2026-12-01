@@ -2,7 +2,6 @@ import type {
   BrainForgetPreview,
   BrainForgetTarget,
 } from "@grasp-os/shared/brain";
-import { failureText } from "@grasp-os/shared/errors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import {
   AlertDialog,
@@ -31,6 +30,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
+import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { useBrainData } from "./brain-data.ts";

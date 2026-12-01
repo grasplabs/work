@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import {
   buildingApisIn,
+  callsInto,
   chatOf,
   codeResults,
   codeStep,
@@ -26,7 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { checkerDown, publishOverRpc } from "./workflow-publishing.ts";
 
 // `env.workflowBuild` and `env.workflows`' independent runs in a chat's
 // code: the chat's agent building an independent workflow for its person,
@@ -234,6 +235,99 @@ describe("the agent building an independent workflow", () => {
     expect(
       new Set(events.map(({ actor }) => JSON.stringify(actor)))
     ).toStrictEqual(new Set([JSON.stringify(agentActor)]));
+  });
+
+  it("writes its workflow's draft step after step in one turn, and nothing it does enters the chat's own object", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`steps-${unique()}`);
+    const writes = 12;
+    // Each step reads the draft and writes it over the revision it read:
+    // a code run, or the tool that saves a workflow's draft alone.
+    const steps = Array.from({ length: writes }, (_, at) =>
+      codeStep(`export default async (self, env) => {
+        const read = await env.workflowBuild.draft(${JSON.stringify(made.id)});
+        const saved = await env.workflowBuild.write(
+          ${JSON.stringify(made.id)},
+          ${JSON.stringify(definitionOf(`step ${String(at)}`))},
+          { revision: read.revision },
+        );
+        return saved.problems.length;
+      };`)
+    );
+    await fakeProvider(...steps, says("Written."));
+
+    // Each call into the chat's own object through a stub while its turn
+    // runs: on Cloudflare, each makes the turn's later calls go deeper.
+    const entered = await callsInto(chat.id, chat.chat.id, async () => {
+      await chat.ask("Write the workflow step by step.");
+    });
+
+    const results = await codeResults(chat.stub, chat.chat.id);
+    const draft = await person.api.drafts.get({
+      kind: "workflow",
+      id: made.id,
+    });
+    expect({
+      problems: results.map(({ text }) => returned(text)),
+      revision: draft.revision,
+      // The one call that asked, from the chat's Workspace: none from the
+      // turn's own code runs or model requests.
+      entered,
+    }).toStrictEqual({
+      problems: Array.from({ length: writes }, () => 0),
+      revision: writes,
+      entered: ["send"],
+    });
+  });
+
+  it("writes and reads a draft whose check can't run as not checked yet, and test-runs it only once checked", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`down-${unique()}`);
+    // An expression no check has met: only the type checker can check it.
+    const source = JSON.stringify({
+      ...JSON.parse(definitionOf()),
+      result: { status: { $expr: `args.who + "${unique()}"` } },
+    });
+    const build = `export default async (self, env) => {
+      const id = ${JSON.stringify(made.id)};
+      const started = await env.workflowBuild.draft(id);
+      const saved = await env.workflowBuild.write(id, ${JSON.stringify(source)}, { revision: started.revision });
+      const read = await env.workflowBuild.draft(id);
+      let test;
+      try {
+        await env.workflowBuild.startTest(id, { revision: saved.revision, args: { who: "Ada" }, fixtures: {} });
+        test = "started";
+      } catch (error) {
+        test = error.message;
+      }
+      return {
+        saved: [saved.revision - started.revision, saved.problems.map(({ code }) => code)],
+        read: [read.revision === saved.revision, read.source === ${JSON.stringify(source)}, read.problems.map(({ code }) => code)],
+        test,
+      };
+    };`;
+    await fakeProvider(codeStep(build), says("It isn't checked yet."));
+    const { LOADER: loader } = env;
+    env.LOADER = checkerDown(loader);
+    try {
+      await chat.ask("Write the workflow");
+    } finally {
+      env.LOADER = loader;
+    }
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const checked = await person.api.workflowResources.draft(made.id);
+    expect({
+      written: returned(result?.text),
+      checked: [checked.revision, checked.problems],
+    }).toStrictEqual({
+      written: {
+        saved: [1, ["definition.unchecked"]],
+        read: [true, true, ["definition.unchecked"]],
+        test: workflowResourceErrors.create("workflow.build_slow").message,
+      },
+      checked: [1, []],
+    });
   });
 
   it("drafts a model step from the catalog it reads, one step at a time as the canvas does, which publishes as a catalog binding, not code", async () => {

@@ -334,7 +334,7 @@ const appOf = async (owner: Person): Promise<string> => {
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
     ).bind(app, owner.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
     ).bind(app, owner.userId, Date.now()),
   ]);
   return app;

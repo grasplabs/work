@@ -1,29 +1,38 @@
+import type { SavedBuild } from "@grasp-os/shared/apps";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { wholeEntry } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { createApp } from "../../src/apps.ts";
+import { appPreview } from "../../src/durable-objects.ts";
 import { runBuilder } from "../../src/packages/build.ts";
 import { buildPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
-import { draftLintBuild } from "../../src/save-builds.ts";
+import { setObjectEnv } from "../agent-chat.ts";
+import { savedVerdict } from "../draft-verdicts.ts";
+import { person } from "../sealed-apps.ts";
 import {
   ANSWER_MS,
   DEADLINE_MS,
   answerTime,
+  endlessCheck,
+  explodingTypes,
+  noLoader,
   onPrem,
   page,
   probing,
-  recursiveTypes,
 } from "./builds-harness.ts";
 
 // The App compiler on-prem: it runs on the sandbox host this project
 // starts (src/platform-sandbox.ts), never in core's own process, whose
-// Loader here throws if a build reaches for it. A type built to recurse
-// holds TypeScript's checker for good: the supervisor ends it at its
-// deadline, and core answers meanwhile. Gone with App workflows: a save
+// Loader here throws if a build reaches for it. A type built to explode
+// stops the check at its memory ceiling, as on Cloudflare; a check that
+// never ends (`endlessCheck`) the supervisor ends at its deadline, and core
+// answers meanwhile. Gone with App workflows: a save
 // compiling its pages and its workflows at once, in the App's part of
 // the builders' share; a build waiting for its part is "builds once a
 // place held a moment … comes free" in builds-asks.test.ts.
@@ -68,7 +77,8 @@ describe("a build task's CPU on-prem", () => {
         packages: {},
       },
       [],
-      "worker"
+      "worker",
+      { missing: [wholeEntry] }
     );
     expect({
       built: built.ok,
@@ -110,11 +120,26 @@ describe("the App compiler on-prem", () => {
     );
   });
 
-  it("stops a page whose types recurse without end at its deadline, and core answers meanwhile", async () => {
+  it("says a page whose types explode is past the App's limit, as it does on Cloudflare", async () => {
+    const built = await buildPages(onPrem, page(explodingTypes), "app-test");
+
+    expect(
+      built.ok
+        ? []
+        : built.diagnostics.map(({ rule, message }) => [rule, message])
+    ).toStrictEqual([
+      [
+        "limits",
+        expect.stringContaining("needs more memory than one check may use"),
+      ],
+    ]);
+  });
+
+  it("stops a page whose type check never ends at its deadline, and core answers meanwhile", async () => {
     const started = Date.now();
     const building = buildPages(
-      { ...onPrem, SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
-      page(recursiveTypes),
+      { ...endlessCheck, SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
+      page(`// never checked ${crypto.randomUUID()}`),
       "app-test"
     );
     // Asked while the checker spins on the sandbox host.
@@ -139,7 +164,7 @@ describe("the App compiler on-prem", () => {
     // stop.
     let kept = 0;
     const counting = {
-      ...onPrem,
+      ...endlessCheck,
       // Stopped at the deadline here rather than the 30 s a build may
       // take otherwise: a limit all the same.
       SANDBOX_DEADLINE_MS: String(DEADLINE_MS),
@@ -154,7 +179,7 @@ describe("the App compiler on-prem", () => {
         },
       },
     };
-    const files = page(`${recursiveTypes}\n// viewed`);
+    const files = page(`// viewed ${crypto.randomUUID()}`);
     // Three views at once, then one more once they're done.
     const views = await Promise.all(
       [1, 2, 3].map(async () => await buildPages(counting, files, "app-test"))
@@ -203,8 +228,8 @@ describe("the App compiler on-prem", () => {
   });
 
   it("builds the same page again once the sandbox stopped it at its deadline, as that stop isn't cached", async () => {
-    const files = page(`${recursiveTypes}\n// again`);
-    const stopped = { ...onPrem, SANDBOX_DEADLINE_MS: "1500" };
+    const files = page(`// again ${crypto.randomUUID()}`);
+    const stopped = { ...endlessCheck, SANDBOX_DEADLINE_MS: "1500" };
     const first = await buildPages(stopped, files, "app-test");
     const started = Date.now();
     const second = await buildPages(stopped, files, "app-test");
@@ -230,13 +255,18 @@ export default class extends WorkerEntrypoint {
   }
 }
 `;
-    const { SANDBOX_HOST: host } = env;
+    const { SANDBOX_HOST: host, ASSETS: assets } = env;
     if (host === undefined) {
       throw new Error("The on-prem project binds SANDBOX_HOST.");
     }
+    const owner = await person("builder");
+    const { id } = await createApp(env, owner, { name: "Lint" });
+    const app = appIdSchema.parse(id);
     let sessions = 0;
-    const stopped = {
-      ...onPrem,
+    // The App's object as on-prem, the lint never ending on the sandbox
+    // host: its gate lints its draft there (app-gate.ts).
+    const restore = await setObjectEnv(appPreview(env, app), {
+      LOADER: noLoader,
       SANDBOX_DEADLINE_MS: "1500",
       SANDBOX_HOST: {
         fetch: async (...args: Parameters<Fetcher["fetch"]>) => {
@@ -253,21 +283,29 @@ export default class extends WorkerEntrypoint {
             ? new Response(spinning, {
                 headers: { "content-type": "text/javascript" },
               })
-            : await env.ASSETS.fetch(...args),
-        connect: env.ASSETS.connect.bind(env.ASSETS),
+            : await assets.fetch(...args),
+        connect: assets.connect.bind(assets),
       },
-    };
-
-    const linted = await draftLintBuild(stopped, {
-      app: appIdSchema.parse(crypto.randomUUID()),
-      version: 0,
-      files: Object.fromEntries(
-        Array.from({ length: 4 }, (_, at) => [
-          `src/components/same-${at}.ts`,
-          `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
-        ])
-      ),
     });
+    let linted: SavedBuild;
+    try {
+      // Saved by its builder: code that is neither pages nor server code,
+      // so the lint is the gate's one build, and its one on the host.
+      ({
+        builds: { lint: linted },
+      } = await savedVerdict(
+        app,
+        owner,
+        Object.fromEntries(
+          Array.from({ length: 4 }, (_, at) => [
+            `lib/same-${at}.ts`,
+            `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
+          ])
+        )
+      ));
+    } finally {
+      await restore();
+    }
 
     expect({
       status: linted.status,

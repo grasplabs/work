@@ -1,18 +1,20 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { packageLimits } from "@grasp-os/shared/packages";
-import type { NpmAdvisories } from "@grasp-os/shared/packages";
+import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
+import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { addMember, removeMember } from "../src/app-members.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { buildPackages } from "../src/packages/build.ts";
+import { buildPackages, checkPackages } from "../src/packages/build.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -33,14 +35,15 @@ import {
   failure,
   manifestEntry,
   named,
+  noise,
   osvAnswers,
   plain,
   publish,
-  refusalsOf,
   reportToOsv,
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import type { Entries } from "./npm.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
@@ -91,6 +94,10 @@ const removing = async (
     remove: names,
   });
 
+/** Every one of `entries` taken whole, as `import * as` takes one: what these tests build. */
+const whole = (entries: readonly string[]): PackageImports =>
+  Object.fromEntries(entries.map((entry) => [entry, [wholeEntry]]));
+
 /** What building App `app`'s graph `graphHash` comes to. */
 const builds = async (by: Acting, app: string, graphHash: string) =>
   await outcome(
@@ -99,7 +106,8 @@ const builds = async (by: Acting, app: string, graphHash: string) =>
       actorOf(by),
       { type: "app", id: app },
       graphHash,
-      "worker"
+      "worker",
+      whole
     )
   );
 
@@ -125,6 +133,10 @@ const approvedOf = async (by: Acting, app: string) => {
   const { approved } = await dependencyStatus(env, by, { app });
   return approved?.id ?? null;
 };
+
+/** Text that gzips to about `megabytes`: random base64, which gzip takes to three quarters. */
+const gzipped = (megabytes: number): string =>
+  noise(Math.ceil((megabytes * 1024 * 1024) / 0.75));
 
 /** A package `name` that was published three days ago and more. */
 const published = async (base = "dates"): Promise<string> => {
@@ -181,6 +193,295 @@ describe("asking for packages", () => {
       direct: { [name]: "1.0.0" },
       approved: null,
       audited: ["dependency.requested"],
+    });
+  });
+
+  it("picks the version npm installs: the latest tag's where the range takes it, moved back past a release too new as pnpm moves it, else the newest it takes, passing over deprecated versions and prereleases", async () => {
+    const [
+      retagged,
+      recent,
+      above,
+      deprecated,
+      onlyDeprecated,
+      beta,
+      candidate,
+    ] = [
+      named("retagged"),
+      named("recent"),
+      named("above"),
+      named("deprecated"),
+      named("only-deprecated"),
+      named("beta"),
+      named("candidate"),
+    ];
+    // An older major line published on under higher numbers, under a tag
+    // of its own: the range takes those too, `latest` names the one meant.
+    await publish(plain(retagged, "6.0.2"));
+    await publish({ ...plain(retagged, "6.65.7"), tag: "legacy" });
+    // The same, with `latest` moved to a release too new to resolve to.
+    await publish(plain(recent, "6.0.2"));
+    await publish({ ...plain(recent, "6.65.7"), tag: "legacy" });
+    await publish({ ...plain(recent, "6.0.3"), publishedAt: daysAgo(1) });
+    await publish(plain(above, "1.0.0"));
+    await publish(plain(above, "1.2.0"));
+    await publish(plain(above, "1.3.0", { deprecated: "Broken, use 1.2.0" }));
+    await publish(plain(above, "2.0.0"));
+    await publish(plain(deprecated, "1.0.0"));
+    await publish(plain(deprecated, "1.1.0", { deprecated: "Broken" }));
+    await publish(plain(onlyDeprecated, "1.0.0", { deprecated: "Unkept" }));
+    await publish(plain(beta, "1.0.0"));
+    await publish({ ...plain(beta, "1.1.0-beta.1"), tag: "next" });
+    await publish(plain(candidate, "1.0.0"));
+    await publish(plain(candidate, "2.0.0-rc.1"));
+    const { builder, app } = await appOfBuilder();
+
+    const { lock } = await asked(builder, app, {
+      [retagged]: "^6.0.0",
+      [recent]: "^6.0.0",
+      [above]: "^1.0.0",
+      [deprecated]: "^1.0.0",
+      [onlyDeprecated]: "^1.0.0",
+      [beta]: "^1.0.0",
+      [candidate]: "*",
+    });
+
+    expect(lock.direct).toStrictEqual({
+      [retagged]: "6.0.2",
+      [recent]: "6.0.2",
+      [above]: "1.2.0",
+      [deprecated]: "1.0.0",
+      [onlyDeprecated]: "1.0.0",
+      [beta]: "1.0.0",
+      // `*` takes whatever `latest` names, as npm reads it.
+      [candidate]: "2.0.0-rc.1",
+    });
+  });
+
+  it("links peers as npm does: an optional one only to the package the graph has for another reason, a required one installed when nothing brings it, and one outside its range to the package there is", async () => {
+    const [styled, engine, theme, brings, absent] = [
+      named("styled"),
+      named("engine"),
+      named("theme"),
+      named("brings"),
+      named("absent"),
+    ];
+    await publish(plain(engine, "1.0.0"));
+    await publish(plain(engine, "2.0.0"));
+    await publish(plain(theme, "1.0.0"));
+    await publish(plain(theme, "2.0.0"));
+    await publish(
+      plain(brings, "1.0.0", { dependencies: { [engine]: "^1.0.0" } })
+    );
+    // `absent` is never published: nothing asks the registry for it.
+    await publish(
+      plain(styled, "1.0.0", {
+        peerDependencies: {
+          [engine]: "^1.0.0",
+          [theme]: "^1.0.0",
+          [absent]: "^1.0.0",
+        },
+        peerDependenciesMeta: {
+          [engine]: { optional: true },
+          [absent]: { optional: true },
+        },
+      })
+    );
+    const { builder, app } = await appOfBuilder();
+    const edgesOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies, [styled]);
+      return {
+        styled: lock.packages[`${styled}@1.0.0`]?.dependencies,
+        packages: Object.keys(lock.packages).toSorted(),
+      };
+    };
+
+    const alone = await edgesOf({ [styled]: "^1.0.0" });
+    const askedFor = await edgesOf({ [styled]: "^1.0.0", [engine]: "^1.0.0" });
+    const brought = await edgesOf({ [styled]: "^1.0.0", [brings]: "^1.0.0" });
+    const outside = await edgesOf({
+      [styled]: "^1.0.0",
+      [engine]: "^2.0.0",
+      [theme]: "^2.0.0",
+    });
+
+    expect({ alone, askedFor, brought, outside }).toStrictEqual({
+      alone: {
+        styled: { [theme]: "1.0.0" },
+        packages: [`${styled}@1.0.0`, `${theme}@1.0.0`].toSorted(),
+      },
+      askedFor: {
+        styled: { [engine]: "1.0.0", [theme]: "1.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${engine}@1.0.0`,
+          `${theme}@1.0.0`,
+        ].toSorted(),
+      },
+      brought: {
+        styled: { [engine]: "1.0.0", [theme]: "1.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${brings}@1.0.0`,
+          `${engine}@1.0.0`,
+          `${theme}@1.0.0`,
+        ].toSorted(),
+      },
+      // One of each, as npm overrides a peer conflict deep in a graph.
+      outside: {
+        styled: { [engine]: "2.0.0", [theme]: "2.0.0" },
+        packages: [
+          `${styled}@1.0.0`,
+          `${engine}@2.0.0`,
+          `${theme}@2.0.0`,
+        ].toSorted(),
+      },
+    });
+  });
+
+  it("links a peer only to a package of its range or the App's own, never another package's own dependency, and resolves the same set to the same graph in any order", async () => {
+    const [holder, plugin, shared, first, second, wide, narrow, both] = [
+      named("holder"),
+      named("plugin"),
+      named("shared"),
+      named("first"),
+      named("second"),
+      named("wide"),
+      named("narrow"),
+      named("both"),
+    ];
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    await publish(plain(both, "1.0.0"));
+    await publish(plain(both, "2.0.0"));
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [shared]: "^1.0.0" } })
+    );
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [shared]: "^2.0.0" } })
+    );
+    await publish(
+      plain(first, "1.0.0", { peerDependencies: { [both]: "^1.0.0" } })
+    );
+    await publish(
+      plain(second, "1.0.0", { peerDependencies: { [both]: "^2.0.0" } })
+    );
+    await publish(plain(wide, "1.0.0", { dependencies: { [both]: "*" } }));
+    await publish(
+      plain(narrow, "1.0.0", { dependencies: { [both]: "^1.0.0" } })
+    );
+    const { builder, app } = await appOfBuilder();
+    const graphOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return { direct: lock.direct, packages: lock.packages };
+    };
+
+    const held = await graphOf({ [holder]: "^1.0.0", [plugin]: "^1.0.0" });
+    const peers = await graphOf({ [first]: "^1.0.0", [second]: "^1.0.0" });
+    const peersAgain = await graphOf({ [second]: "^1.0.0", [first]: "^1.0.0" });
+    const deps = await graphOf({ [wide]: "^1.0.0", [narrow]: "^1.0.0" });
+    const depsAgain = await graphOf({ [narrow]: "^1.0.0", [wide]: "^1.0.0" });
+
+    expect({
+      holder: held.packages[`${holder}@1.0.0`]?.dependencies,
+      plugin: held.packages[`${plugin}@1.0.0`]?.dependencies,
+      first: peers.packages[`${first}@1.0.0`]?.dependencies,
+      second: peers.packages[`${second}@1.0.0`]?.dependencies,
+      peersInEitherOrder: peersAgain,
+      depsInEitherOrder: depsAgain,
+    }).toStrictEqual({
+      holder: { [shared]: "1.0.0" },
+      plugin: { [shared]: "2.0.0" },
+      first: { [both]: "1.0.0" },
+      second: { [both]: "2.0.0" },
+      peersInEitherOrder: peers,
+      depsInEitherOrder: deps,
+    });
+  });
+
+  it("links a peer to the App's own package when it meets the range, before another package's own copy, a prerelease one included", async () => {
+    const [shared, holder, pinner, plugin] = [
+      named("shared"),
+      named("holder"),
+      named("pinner"),
+      named("plugin"),
+    ];
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    await publish({ ...plain(shared, "3.0.0-rc.1"), tag: "next" });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [shared]: "^2.0.0" } })
+    );
+    await publish(
+      plain(pinner, "1.0.0", { dependencies: { [shared]: "3.0.0-rc.1" } })
+    );
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [shared]: "*" } })
+    );
+    const { builder, app } = await appOfBuilder();
+    const pluginGets = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return lock.packages[`${plugin}@1.0.0`]?.dependencies;
+    };
+
+    expect({
+      beside: await pluginGets({
+        [shared]: "^1.0.0",
+        [holder]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+      besidePrerelease: await pluginGets({
+        [shared]: "^1.0.0",
+        [pinner]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+    }).toStrictEqual({
+      beside: { [shared]: "1.0.0" },
+      besidePrerelease: { [shared]: "1.0.0" },
+    });
+  });
+
+  it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, and three through peers", async () => {
+    const [one, two, self, peerA, peerB, peerC] = [
+      named("one"),
+      named("two"),
+      named("self"),
+      named("peer-a"),
+      named("peer-b"),
+      named("peer-c"),
+    ];
+    const rc = "1.0.0-rc.1";
+    await publish(plain(one, rc, { dependencies: { [two]: "*" } }));
+    await publish(plain(two, rc, { dependencies: { [one]: "*" } }));
+    await publish(plain(self, rc, { dependencies: { [self]: "*" } }));
+    await publish(plain(peerA, rc, { peerDependencies: { [peerB]: "*" } }));
+    await publish(plain(peerB, rc, { peerDependencies: { [peerC]: "*" } }));
+    await publish(plain(peerC, rc, { peerDependencies: { [peerA]: "*" } }));
+    const { builder, app } = await appOfBuilder();
+    const edgesOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return Object.fromEntries(
+        Object.entries(lock.packages).map(([key, entry]) => [
+          key,
+          entry.dependencies,
+        ])
+      );
+    };
+
+    expect({
+      pair: await edgesOf({ [one]: "*" }),
+      alone: await edgesOf({ [self]: "*" }),
+      peers: await edgesOf({ [peerA]: "*" }),
+    }).toStrictEqual({
+      pair: {
+        [`${one}@${rc}`]: { [two]: rc },
+        [`${two}@${rc}`]: { [one]: rc },
+      },
+      alone: { [`${self}@${rc}`]: { [self]: rc } },
+      peers: {
+        [`${peerA}@${rc}`]: { [peerB]: rc },
+        [`${peerB}@${rc}`]: { [peerC]: rc },
+        [`${peerC}@${rc}`]: { [peerA]: rc },
+      },
     });
   });
 
@@ -588,7 +889,8 @@ describe("building approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       )
     ).resolves.toBe("dependency.approval_required");
@@ -605,7 +907,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        "worker"
+        "worker",
+        whole
       ));
     });
 
@@ -620,24 +923,16 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses a tarball that isn't the one the lock's integrity names", async () => {
+  it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
     const name = named("swapped");
     await publish({
       ...plain(name, "1.0.0"),
       integrity: `sha512-${"C".repeat(86)}==`,
     });
-    const { builder, app, request } = await approvedPackage(name);
+    const { builder, app } = await appOfBuilder();
 
     await expect(
-      outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker"
-        )
-      )
+      outcome(asked(builder, app, { [name]: "^1.0.0" }))
     ).resolves.toBe("package.integrity_mismatch");
   });
 
@@ -691,7 +986,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
     const entry = (base: string) => `${name}/${base}`;
 
@@ -758,7 +1054,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
 
     expect({ built: Object.keys(modules), refused }).toStrictEqual({
@@ -800,7 +1097,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        target
+        target,
+        whole
       );
       return {
         web: modules[name]?.includes("for the web"),
@@ -840,7 +1138,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect({
@@ -849,7 +1148,7 @@ describe("building approved packages", () => {
     }).toStrictEqual({ built: true, refused: {} });
   });
 
-  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, and refuses one it imports statically", async () => {
+  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, refuses one it imports statically naming the package to ask for, and builds it once the App asks for that package", async () => {
     const [name, optional, peer] = [
       named("extras"),
       named("optional"),
@@ -881,7 +1180,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect({
@@ -894,20 +1194,125 @@ describe("building approved packages", () => {
       refused: {
         [`${name}/now`]: [
           expect.stringContaining(
-            `${peer}, an optional dependency of its, which isn't installed`
+            `needs ${peer}, which the App's approved packages don't give it. Ask for ${peer} as one of the App's packages.`
           ),
         ],
       },
     });
+
+    await publish(plain(peer, "1.0.0"));
+    const both = await asked(
+      builder,
+      app,
+      { [name]: "^1.0.0", [peer]: "^1.0.0" },
+      [`${name}/later`, `${name}/now`]
+    );
+    await decided(builder, both);
+    const linked = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      both.graphHash,
+      "browser",
+      whole
+    );
+
+    expect({
+      built: Object.keys(linked.modules).toSorted(),
+      refused: linked.refused,
+    }).toStrictEqual({
+      built: [`${name}/later`, `${name}/now`],
+      refused: {},
+    });
   });
 
-  it("refuses an archive bomb, unpacking it only as far as a graph may", async () => {
-    const name = named("bomb");
+  it("names the package asked for when the App's packages together are too large, though another approved before brings the larger part, as a third check at once is told to try again", async () => {
+    const [holder, left, right] = [
+      named("holder"),
+      named("left"),
+      named("right"),
+    ];
+    // Each within one package's limit, the two past the graph's: the
+    // larger one brought by a package approved before.
     await publish({
-      name,
+      ...plain(left),
+      files: { "index.js": "export {};", "data.txt": gzipped(14) },
+    });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [left]: "^1.0.0" } })
+    );
+    await publish({
+      ...plain(right),
+      files: { "index.js": "export {};", "data.txt": gzipped(11) },
+    });
+    const { builder, app } = await appOfBuilder();
+    const approved = await asked(builder, app, { [holder]: "^1.0.0" });
+    await decided(builder, approved);
+    let refused: unknown;
+    try {
+      await asked(builder, app, { [right]: "^1.0.0" });
+    } catch (error) {
+      refused = error;
+    }
+    // Each check counts itself before it awaits anything: two run, a
+    // third at once is turned away.
+    const checks = await Promise.allSettled(
+      [1, 2, 3].map(async () => {
+        await checkPackages(env, { type: "app", id: app }, approved.lock, [
+          holder,
+        ]);
+      })
+    );
+
+    expect({
+      code: dependencyErrors.codeOf(refused),
+      details: z
+        .object({ details: z.object({ package: z.string() }) })
+        .safeParse(refused).data?.details.package,
+      said: refused instanceof Error ? refused.message : "",
+      checks: checks.map((check) =>
+        check.status === "fulfilled"
+          ? "checked"
+          : dependencyErrors.codeOf(check.reason)
+      ),
+    }).toStrictEqual({
+      code: "dependency.too_large",
+      details: right,
+      said: `${right} can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.`,
+      checks: ["checked", "checked", "dependency.unchecked"],
+    });
+  });
+
+  it("refuses packages too large to build as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past the graph's, an archive bomb, and code past what a build holds", async () => {
+    const [bringer, huge, left, right, bomb, copies] = [
+      named("bringer"),
+      named("huge"),
+      named("left"),
+      named("right"),
+      named("bomb"),
+      named("copies"),
+    ];
+    await publish({
+      ...plain(huge),
+      files: { "index.js": "export {};", "data.txt": gzipped(16.5) },
+    });
+    await publish(
+      plain(bringer, "1.0.0", { dependencies: { [huge]: "^1.0.0" } })
+    );
+    // Each within one package's limit, the two past the graph's.
+    await publish({
+      ...plain(left),
+      files: { "index.js": "export {};", "data.txt": gzipped(14) },
+    });
+    await publish({
+      ...plain(right),
+      files: { "index.js": "export {};", "data.txt": gzipped(11) },
+    });
+    await publish({
+      name: bomb,
       version: "1.0.0",
       entries: [
-        manifestEntry(name, { type: "module", main: "index.js" }),
+        manifestEntry(bomb, { type: "module", main: "index.js" }),
         { path: "package/index.js", content: "export const answer = 42;" },
         // Zeros gzip shrinks a thousandfold, in a file no build reads.
         {
@@ -916,66 +1321,187 @@ describe("building approved packages", () => {
         },
       ],
     });
-    const { builder, app, request } = await approvedPackage(name);
+    // One module of random text, four thousand times: gzip finds each
+    // copy in the one before, deflating each on its own can't.
+    const module = `export default ${JSON.stringify(noise(14_900))};`;
+    await publish({
+      ...plain(copies),
+      files: Object.fromEntries(
+        Array.from({ length: 4000 }, (_, at) => [`m${at}.js`, module])
+      ),
+    });
+    const { builder, app } = await appOfBuilder();
+    /** Why asking for `dependencies` is refused, and whether its details say `fact`. */
+    const refused = async (
+      dependencies: Record<string, string>,
+      fact: string
+    ) => {
+      const { code, details } = await failure(
+        asked(builder, app, dependencies)
+      );
+      const { fact: said, ...rest } = details;
+      return { code, ...rest, fact: String(said).includes(fact) };
+    };
 
-    await expect(
-      refusalsOf(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker"
-        )
-      )
-    ).resolves.toStrictEqual([expect.stringContaining("unpack to more than")]);
+    expect({
+      tarball: await refused(
+        { [bringer]: "^1.0.0" },
+        `The download of ${huge}@1.0.0 is more than 16 MB`
+      ),
+      tarballs: await refused(
+        { [left]: "^1.0.0", [right]: "^1.0.0" },
+        "more than 24 MB"
+      ),
+      unpacked: await refused({ [bomb]: "^1.0.0" }, "more than 256 MB"),
+      held: await refused({ [copies]: "^1.0.0" }, "more than 40 MB to hold"),
+      said: await asked(builder, app, { [bomb]: "^1.0.0" }).then(
+        () => "asked",
+        (error: unknown) => (error instanceof Error ? error.message : "")
+      ),
+      pending: await pendingOf(builder, app),
+    }).toStrictEqual({
+      tarball: {
+        code: "dependency.too_large",
+        package: bringer,
+        limit: "tarball",
+        fact: true,
+      },
+      tarballs: {
+        code: "dependency.too_large",
+        package: left,
+        limit: "tarballs",
+        fact: true,
+      },
+      unpacked: {
+        code: "dependency.too_large",
+        package: bomb,
+        limit: "unpackedBytes",
+        fact: true,
+      },
+      held: {
+        code: "dependency.too_large",
+        package: copies,
+        limit: "codeBytes",
+        fact: true,
+      },
+      said: `${bomb} is too large to use in an App. Choose a smaller package, or one that does less.`,
+      pending: null,
+    });
   });
 
-  it("builds a package large only for its source maps, TypeScript and docs, and refuses one with more code than a build holds", async () => {
+  it("builds a package large only for its source maps, TypeScript, docs and a code file past what a build loads, which it never holds, and refuses an entry that imports that file", async () => {
     const megabyte = 1024 * 1024;
-    const [mapped, coded] = [named("mapped"), named("coded")];
+    const name = named("mapped");
     await publish({
-      name: mapped,
+      name,
       version: "1.0.0",
       entries: [
-        manifestEntry(mapped, { type: "module", main: "index.js" }),
+        manifestEntry(name, {
+          type: "module",
+          exports: { ".": "./index.js", "./all": "./dist/everything.js" },
+        }),
         { path: "package/index.js", content: "export const answer = 42;" },
         { path: "package/index.js.map", zeros: 30 * megabyte },
         { path: "package/src/index.ts", zeros: 8 * megabyte },
         { path: "package/README.md", zeros: 4 * megabyte },
+        // Read past and never held: no build can load a file this large.
+        { path: "package/dist/everything.js", zeros: 200 * megabyte },
       ],
     });
-    await publish({
-      name: coded,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(coded, { type: "module", main: "index.js" }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        {
-          path: "package/dist/everything.js",
-          zeros: packageLimits.codeBytes + megabyte,
-        },
-      ],
-    });
-    const built = async (name: string) => {
-      const { builder, app, request } = await approvedPackage(name);
-      return await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "worker"
-      );
-    };
+    const { builder, app, request } = await approvedPackage(name, [
+      name,
+      `${name}/all`,
+    ]);
 
-    const { modules } = await built(mapped);
+    const { modules, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      whole
+    );
 
     expect({
-      built: modules[mapped]?.includes("42"),
-      refused: await refusalsOf(built(coded)),
+      built: modules[name]?.includes("42"),
+      refused: refused[`${name}/all`],
     }).toStrictEqual({
       built: true,
-      refused: [expect.stringContaining("of JavaScript and JSON")],
+      refused: [expect.stringContaining("more than 1000 modules or 3 MB")],
+    });
+  });
+
+  it("builds a package whose package.json is larger than a module a build loads: it is read as metadata, never loaded", async () => {
+    const name = named("described");
+    await publish({
+      name,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(name, {
+          type: "module",
+          main: "index.js",
+          description: "x".repeat(packageLimits.entryBytes + 1024),
+        }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+      ],
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      whole
+    );
+
+    expect(modules[name]?.includes("42")).toBeTruthy();
+  });
+
+  it("counts what holding each file costs, its name and bytes aside: room for 500 empty modules, not for 1,000", async () => {
+    // Names that fill what a build holds but for 200,000 bytes, each file
+    // also costing what holding it takes (340 bytes), then empty modules.
+    const fileBytes = 340;
+    const filled = (name: string, modules: number) => {
+      const entries: Entries = [
+        manifestEntry(name, { type: "module", main: "m0.js" }),
+      ];
+      let left =
+        packageLimits.codeBytes - 200_000 - ("package.json".length + fileBytes);
+      for (let at = 0; left > 0; at += 1) {
+        const length = Math.min(left - fileBytes, 8_000_000);
+        entries.push(
+          {
+            path: "package/PaxHeader",
+            type: "x",
+            pax: { path: `package/${String(at).padEnd(length - 3, "n")}.md` },
+          },
+          { path: "package/name.md", content: "" }
+        );
+        left -= length + fileBytes;
+      }
+      for (let at = 0; at < modules; at += 1) {
+        entries.push({ path: `package/m${at}.js`, content: "" });
+      }
+      return { name, version: "1.0.0", entries };
+    };
+    const [room, past] = [named("room"), named("past")];
+    await publish(filled(room, 500));
+    await publish(filled(past, 1000));
+    const { builder, app } = await appOfBuilder();
+
+    const fits = await asked(builder, app, { [room]: "^1.0.0" });
+    const { code, details } = await failure(
+      asked(builder, app, { [past]: "^1.0.0" })
+    );
+
+    expect({
+      fits: fits.status,
+      past: { code, limit: details.limit },
+    }).toStrictEqual({
+      fits: "pending",
+      past: { code: "dependency.too_large", limit: "codeBytes" },
     });
   });
 
@@ -1003,7 +1529,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect(modules[name]?.includes("from foo.js")).toBeTruthy();
@@ -1029,46 +1556,11 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect(modules[name]?.includes("found itself")).toBeTruthy();
-  });
-
-  it("counts the names of a package's files against what a build holds", async () => {
-    const name = named("named");
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, { type: "module", main: "index.js" }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        // Code just under the limit, and names past it.
-        {
-          path: "package/dist/everything.js",
-          zeros: packageLimits.codeBytes - 100 * 1024,
-        },
-        ...Array.from({ length: 2000 }, (_, at) => ({
-          path: `package/docs/${"x".repeat(70)}-${at}.md`,
-          content: "",
-        })),
-      ],
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    await expect(
-      refusalsOf(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker"
-        )
-      )
-    ).resolves.toStrictEqual([
-      expect.stringContaining("of JavaScript and JSON"),
-    ]);
   });
 
   it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
@@ -1087,13 +1579,14 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
 
     expect(modules[name]?.includes("process")).toBeFalsy();
   });
 
-  it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off", async () => {
+  it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off, or that the packages couldn't be checked when it cut off their check", async () => {
     const name = await published();
     const { builder, app, request } = await approvedPackage(name);
     const build = async (stop: Parameters<typeof sandboxStopping>[0]) =>
@@ -1102,8 +1595,21 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        "worker"
+        "worker",
+        whole
       );
+
+    const checkCrashed = await outcome(
+      resolveDependencies(
+        { ...env, SANDBOX_HOST: sandboxStopping({ verdict: "crashed" }).host },
+        builder,
+        {
+          app,
+          purpose: "Double the quarter's total.",
+          dependencies: [{ name: await published(), range: "^1.0.0" }],
+        }
+      )
+    );
 
     expect({
       memory: await outcome(build({ verdict: "memory" })),
@@ -1111,7 +1617,12 @@ describe("building approved packages", () => {
         () => "built",
         (error: unknown) => error instanceof SandboxUnavailableError
       ),
-    }).toStrictEqual({ memory: "package.refused", crashed: true });
+      checkCrashed,
+    }).toStrictEqual({
+      memory: "dependency.too_large",
+      crashed: true,
+      checkCrashed: "dependency.unchecked",
+    });
   });
 });
 
@@ -1212,7 +1723,8 @@ describe("rescanning approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       ),
     }).toStrictEqual({

@@ -1136,7 +1136,8 @@ const tabOverSockets = (outcomes: Outcome[]) => {
           return await Promise.resolve(`${call} answered on ${index}`);
         }
         if (outcome === "hangs") {
-          // As a socket the network died under: nothing comes back.
+          // Nothing comes back: core too slow to answer, or a socket the
+          // network died under, which look the same to the page.
           return await Promise.withResolvers<never>().promise;
         }
         if (outcome === "ends") {
@@ -1223,6 +1224,25 @@ describe("a call on its way when the tab's connection drops", () => {
         asChange: "Grasp can't be reached right now. Try again in a moment.",
       },
       took: ["chats.list on 0", "chats.list on 1"],
+    });
+  });
+
+  it("says Grasp is taking longer than usual, not that it can't be reached, when the read went out on an open connection and no answer came in time", async () => {
+    const { core, took } = tabOverSockets(["hangs"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(timeoutMs);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "CoreTimeoutError",
+        message: "Grasp is taking longer than usual. Try again in a moment.",
+        code: undefined,
+        asChange: "Grasp is taking longer than usual. Try again in a moment.",
+      },
+      took: ["chats.list on 0"],
     });
   });
 

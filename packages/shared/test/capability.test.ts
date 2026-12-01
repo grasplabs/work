@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
-  capabilityClaimsSchema,
   capabilityClockSkewMs,
   capabilityTtlMs,
   signCapability,
@@ -349,75 +348,5 @@ describe("capabilities", () => {
       after: "mac",
       withBadPrevious: "none",
     });
-  });
-});
-
-/**
- * `token`, its claims with `extra` among them, signed again with `key` as
- * every capability is (HMAC-SHA256 over its payload): a capability as a
- * core a release behind signs it.
- */
-const resigned = async (
-  token: string,
-  extra: Record<string, unknown>
-): Promise<string> => {
-  const [payload = ""] = token.split(".");
-  const claims: unknown = JSON.parse(
-    Buffer.from(payload, "base64url").toString()
-  );
-  const altered = Buffer.from(
-    JSON.stringify({
-      ...z.record(z.string(), z.unknown()).parse(claims),
-      ...extra,
-    })
-  ).toString("base64url");
-  const macKey = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    macKey,
-    new TextEncoder().encode(`grasp-os capability v1\n${altered}`)
-  );
-  return `${altered}.${Buffer.from(mac).toString("base64url")}`;
-};
-
-// For up to 15 minutes after a deploy, a core and a connect a release
-// apart call each other. The release that retired restricted mode
-// (GRA-1940) no longer signs `restricted`; the one before signs it on
-// every capability and reads it as false when it is left out.
-describe("capabilities across a deploy that retired restricted mode", () => {
-  it("verify as a core a release behind signs them, saying restricted or not", async () => {
-    const token = await signCapability(key, authority, scope, now);
-    const said = await Promise.all(
-      [true, false].map(async (restricted) => {
-        const claims = await verifyCapability(
-          [key],
-          await resigned(token, { restricted }),
-          scope,
-          now
-        );
-        return claims.restricted;
-      })
-    );
-    expect(said).toStrictEqual([true, false]);
-  });
-
-  it("are read as unrestricted by a connect a release behind, as this release signs them", async () => {
-    const token = await signCapability(key, authority, scope, now);
-    const [payload = ""] = token.split(".");
-    // That connect's claims: `restricted` a boolean, false when left out.
-    const releaseBehind = capabilityClaimsSchema.extend({
-      restricted: z.boolean().default(false),
-    });
-    expect(
-      releaseBehind.parse(
-        JSON.parse(Buffer.from(payload, "base64url").toString())
-      ).restricted
-    ).toBeFalsy();
   });
 });

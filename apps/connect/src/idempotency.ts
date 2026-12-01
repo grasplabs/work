@@ -291,14 +291,6 @@ const storedOriginSchema = z.strictObject({
   permissionId: z.string().min(1).nullable(),
   context: workContextSchema,
   /**
-   * Recovering it needs its person: a recovery was refused since for
-   * needing their confirmation (`requireConfirmation`), or its capability
-   * said `restricted` (call.ts `mustHold`, the retired restricted mode,
-   * GRA-1940), as a core before the retirement, or a release behind in
-   * the window, signs it.
-   */
-  restricted: z.boolean(),
-  /**
    * The App's approved resource binding the call came through, if it
    * did: core checks it would still serve the call before it signs a
    * resolution, as for confirming a held call.
@@ -314,7 +306,6 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,
-    restricted: claims.restricted === true,
     ...(claims.origin.binding === undefined
       ? {}
       : { binding: claims.origin.binding }),
@@ -325,9 +316,7 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
  * Where the call `row` records came from, as kept, or null when nothing
  * readable is: such a call can't be resolved.
  */
-export const originOf = (
-  row: Row
-): (UnknownOutcomeOrigin & { restricted: boolean }) | null => {
+export const originOf = (row: Row): UnknownOutcomeOrigin | null => {
   if (row.origin === null) {
     return null;
   }
@@ -704,20 +693,6 @@ export const idempotencyStore = (
         throw connectErrors.create("connect.call_in_progress");
       }
       mine = at;
-    },
-
-    /**
-     * Records on the row that recovering its call needs its person to
-     * confirm it now (a call connect holds, `mustHold`): `recoverableNow`
-     * then reads it as never recoverable.
-     */
-    requireConfirmation: async (): Promise<void> => {
-      await db
-        .update(idempotentCalls)
-        .set({
-          origin: sql`json_set(${idempotentCalls.origin}, '$.restricted', json('true'))`,
-        })
-        .where(and(key, isNotNull(idempotentCalls.origin)));
     },
 
     /**

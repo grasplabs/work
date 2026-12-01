@@ -1,3 +1,8 @@
+import { auditEventSchema } from "@grasp-os/shared/audit";
+import type { AuditEvent } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+
+import { uuidFromHash } from "./audit-outbox.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./brain-next.ts";
 import type { SourceReaders, SourceRef } from "./brain-next.ts";
 
@@ -58,15 +63,27 @@ export const removeRunSources = async (
 const isKeyPart = (id: string): boolean => id !== "" && !id.includes("/");
 
 /**
- * The group of `personId`'s chat `chatId`: what each of its turns is added
- * in, and what erasing the chat erases. Throws for an id holding "/",
- * which could make one chat's group another's turn: core's ids never do.
+ * Who adds the turns of a person's own conversations with the platform's
+ * assistant: `chat` for their chats in Grasp, `channel` for their direct
+ * message in a chat app (channel-conversation.ts). Both are keyed alike.
  */
-export const chatSource = (personId: string, chatId: string): SourceRef => {
+type OwnProducer = "chat" | "channel";
+
+/**
+ * The group of `personId`'s chat `chatId` (or chat app conversation, by
+ * `producer`): what each of its turns is added in, and what erasing it
+ * erases. Throws for an id holding "/", which could make one chat's group
+ * another's turn: core's ids never do.
+ */
+export const chatSource = (
+  personId: string,
+  chatId: string,
+  producer: OwnProducer = "chat"
+): SourceRef => {
   if (!(isKeyPart(personId) && isKeyPart(chatId))) {
     throw new Error("A chat's key is made of ids without /");
   }
-  return { producer: "chat", id: `${personId}/${chatId}` };
+  return { producer, id: `${personId}/${chatId}` };
 };
 
 /**
@@ -88,11 +105,47 @@ export const chatsOf = (personId: string): string => {
 export const chatTurnSource = (
   personId: string,
   chatId: string,
-  answerId: number
+  answerId: number,
+  producer: OwnProducer = "chat"
 ): SourceRef => ({
-  producer: "chat",
+  producer,
   id: `${chatSource(personId, chatId).id}/${answerId}`,
 });
+
+/**
+ * The event that hands turn `answerId` of `personId`'s conversation
+ * `chatId` to their own Brain (brain-hand-overs.ts, by `producer`), kept
+ * once by its ID: made from the turn's source, with the answer's time, so
+ * every delivery of the same capture makes the same event.
+ */
+export const turnNotedEvent = async ({
+  producer,
+  personId,
+  chatId,
+  answerId,
+  answeredAt,
+  workspace,
+}: {
+  producer: OwnProducer;
+  personId: string;
+  chatId: string;
+  answerId: number;
+  answeredAt: number;
+  workspace: string | null;
+}): Promise<AuditEvent> => {
+  const source = chatTurnSource(personId, chatId, answerId, producer).id;
+  const action =
+    producer === "chat" ? "chat.turn_noted" : "chat.channel_turn_noted";
+  return auditEventSchema.parse({
+    actor: { type: "system" },
+    action,
+    target: { type: `${producer}_turn`, id: source },
+    detail: { workspace },
+    id: uuidFromHash(await sha256Hex(`${action}:${source}`)),
+    at: new Date(answeredAt).toISOString(),
+    source: "core",
+  });
+};
 
 /** A chat turn's source, read back into its parts: undefined for any other id. */
 export const chatTurnOf = (
@@ -127,10 +180,11 @@ export const chatTurnOf = (
 export const eraseChat = async (
   env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
   personId: string,
-  chatId: string
+  chatId: string,
+  producer: OwnProducer = "chat"
 ): Promise<void> => {
   await eraseSource(env, {
-    source: chatSource(personId, chatId),
+    source: chatSource(personId, chatId, producer),
     readers: { kind: "owner", personId },
     reason: "deleted",
     // Erased as a group though no turn of it was kept yet, so none can be

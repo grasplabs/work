@@ -6,11 +6,12 @@ import { z } from "zod";
 import { personalWorkspaceId } from "../../src/chats-rpc.ts";
 import { workspace } from "../../src/durable-objects.ts";
 import {
+  askIn,
   codeResults,
   codeStep,
   model,
-  says,
   returnedOf,
+  says,
 } from "../agent-chat.ts";
 import { testApp, withoutDefinition } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
@@ -109,7 +110,7 @@ describe(
         says("Checked.")
       );
 
-      await stub.ask(chatIdSchema.parse(chat.id), {
+      await askIn(stub, chatIdSchema.parse(chat.id), {
         text: "Try the invoice desk's notes",
         model,
       });

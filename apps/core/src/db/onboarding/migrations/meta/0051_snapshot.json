@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fcf1995e-3edf-474c-b6a8-54f531896f4e",
-  "prevId": "63af27cb-f888-40ff-933b-633834dd2865",
+  "id": "84300a43-7b6a-4f0b-b9fb-e37752644004",
+  "prevId": "ce07fa46-f0f0-4d74-bcb2-c101dbe0d87f",
   "tables": {
     "approvals": {
       "name": "approvals",
@@ -423,13 +423,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "parent": {
-          "name": "parent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -466,13 +459,6 @@
         },
         "due_at": {
           "name": "due_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "sent_at": {
-          "name": "sent_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -636,13 +622,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "check_mark": {
-          "name": "check_mark",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -793,30 +772,6 @@
         "named": {
           "name": "named",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "forget_lines": {
-      "name": "forget_lines",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "queued": {
-          "name": "queued",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -1104,6 +1059,30 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "forget_lines": {
+      "name": "forget_lines",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "queued": {
+          "name": "queued",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "link_codes": {
       "name": "link_codes",
       "columns": {
@@ -1169,13 +1148,6 @@
         },
         "reminded_at": {
           "name": "reminded_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "key_mark": {
-          "name": "key_mark",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

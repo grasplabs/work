@@ -217,7 +217,7 @@ const encoder = new TextEncoder();
  * `seal` sealed (`sealDraftRelease`), as the text its entry keeps: throws
  * as the seal does, a draft's own failure (`draftSealFailures`) included.
  */
-export const sealedEntry = async (
+const sealedEntry = async (
   env: Env,
   { app, version, files, definition }: DraftSeal
 ): Promise<string> => {

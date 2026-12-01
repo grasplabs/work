@@ -119,30 +119,6 @@ describe("a page's watch of an object", () => {
     reopenJitter.draw = draw;
   });
 
-  it("holds, quietly and telling nothing, an App's page a Worker of the release before follows on a workflow's draft object", async () => {
-    const subject = { kind: "app" as const, id: crypto.randomUUID() };
-    // What that object kept of the App's draft before it moved.
-    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
-      state.storage.kv.put("told", { seq: 80, revision: 57 });
-    });
-    const frames: unknown[] = [];
-    const response = await draftWatch(env, subject).fetch(
-      `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
-      { headers: { Upgrade: "websocket" } }
-    );
-    response.webSocket?.addEventListener("message", (event) => {
-      frames.push(event.data);
-    });
-    response.webSocket?.accept();
-    await scheduler.wait(200);
-
-    expect({ status: response.status, frames }).toStrictEqual({
-      status: 101,
-      frames: [],
-    });
-    response.webSocket?.close(1000, "Done");
-  });
-
   it("hands a frame the page couldn't take for a moment over again, once, and goes on live", async () => {
     const subject = newSubject();
     const taken: number[] = [];

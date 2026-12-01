@@ -31,7 +31,6 @@ import {
   callRunsEvidence,
   requireCallRunEvidenceReadable,
 } from "./workflows/resource-reads.ts";
-import { wakingHeld } from "./workflows/wakes.ts";
 
 // Calls of unknown outcome (spec 14.3), as core shows them to the person
 // each acted for and lets them say what became of it. Connect keeps them;
@@ -163,20 +162,7 @@ export const resolveUnknownOutcome = async (
     });
     throw error;
   }
-  // The run's step that waits on it is woken once it is resolved, whatever
-  // happened, once it no longer waits (workflows/wakes.ts).
-  await wakingHeld(
-    env,
-    {
-      subject: found.key.subject,
-      idempotencyKey: found.key.idempotencyKey,
-    },
-    async () => {
-      await env.CONNECT.resolveOutcome({ ...request, capability });
-    },
-    async () =>
-      (await env.CONNECT.unknownOutcome({ person, key: found.key })) !== null
-  );
+  await env.CONNECT.resolveOutcome({ ...request, capability });
 };
 
 /** `before`, a list's cursor, as connect takes it; `connect.invalid` if not one. */

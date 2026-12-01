@@ -18,6 +18,9 @@ const ALLOWED = [
   /^apps\/docs\/content\//u,
   // The pages of the stand-in docs core's tests serve, as Markdown.
   /^apps\/core\/test\/fixtures\/assets\/docs\//u,
+  // The App kit's surface report and changelog, which the agent reads to
+  // move an App to a newer kit (scripts/check-kit-changelog.ts).
+  /^packages\/app-kit\/(?:kit\.api|CHANGELOG)\.md$/u,
 ];
 
 const files = execFileSync(

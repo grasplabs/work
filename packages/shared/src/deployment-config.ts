@@ -188,9 +188,9 @@ export const staffWindowOpen = (
 /**
  * What core's own features ask the gateway for, rather than a model:
  * `quick` for a line someone is waiting to hear, `careful` for reading and
- * writing that must be right. Each resolves against the organization's
- * chosen models, its default first, then its fallbacks (core's
- * `modelForRole`).
+ * writing that must be right. Both go to the organization's default
+ * model (core's `defaultModelOf`): it chooses its models, not one for
+ * each kind of work.
  */
 export const modelRoles = ["quick", "careful"] as const;
 export type ModelRole = (typeof modelRoles)[number];

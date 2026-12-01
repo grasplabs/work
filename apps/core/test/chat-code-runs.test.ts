@@ -11,7 +11,13 @@ import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { codeLimits, cutMarker, utf8Bytes } from "../src/code-mode.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, personalChatsOf, says, testRunOpening } from "./agent-chat.ts";
+import {
+  chatOf,
+  personalChatsOf,
+  says,
+  testRunOpening,
+  transcriptIn,
+} from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -139,10 +145,6 @@ describe("a chat's code runs in its own object", () => {
         "connection-1",
       ]),
       reads: await chat.object.recordRunReads(chat.userId, run, ["handbook"]),
-      read: await chat.object.keepRead(chat.userId, run, ["text"], {
-        read: "record",
-        where: "salesforce",
-      }),
       told: await chat.object.noteOutsideText(chat.userId, run, [
         { connectionId: "connection-1", told: "account" },
       ]),
@@ -150,7 +152,6 @@ describe("a chat's code runs in its own object", () => {
     }).toStrictEqual({
       sources: "ended",
       reads: "ended",
-      read: "ended",
       told: "ended",
       held: [],
     });
@@ -392,12 +393,7 @@ const recalled = async () => {
   const object = chatSession(env, ref);
   /** Whether the chat's transcript in its object holds `marker`. */
   const held = async () =>
-    await runInDurableObject(object, (_instance, state) =>
-      state.storage.sql
-        .exec<{ message: string }>("SELECT message FROM messages")
-        .toArray()
-        .some(({ message }) => message.includes(marker))
-    );
+    JSON.stringify(await transcriptIn(object)).includes(marker);
   return { object, marker, held, erase, userId: person.userId, ref };
 };
 
@@ -502,39 +498,6 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         unseen: "agent.erasure_unchecked",
         after: [after.id],
         withdrawn: [before.id],
-      });
-    }
-  );
-
-  it(
-    "drops what its chat read that its writes are traced to once a source it read is erased, and keeps no read landing after until its model is kept from it",
-    slow,
-    async () => {
-      const { object, marker, erase, userId } = await recalled();
-      const runId = await object.openCodeRun(
-        userId,
-        crypto.randomUUID(),
-        testRunOpening
-      );
-      const check = { read: "record" as const, where: "notes" };
-      const kept = await object.keepRead(
-        userId,
-        runId,
-        [`Code ${marker}`],
-        check
-      );
-      await erase();
-      // Any check of what the chat read finds it, here the chat opened.
-      await object.firstPage(userId, null);
-      const late = await object.keepRead(userId, runId, [marker], check);
-      const trace = await runInDurableObject(object, (_instance, state) =>
-        state.storage.kv.get("trace")
-      );
-
-      expect({ kept, late, trace }).toStrictEqual({
-        kept: "open",
-        late: "revoked",
-        trace: undefined,
       });
     }
   );

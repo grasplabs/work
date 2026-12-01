@@ -1052,18 +1052,37 @@ export const shellStatus = async (
  * for the answer, and, the connection dropping under it, the wait for the
  * next and its answer there, as a read is safe twice (`repeatable`); a
  * page's loader is made again on every reload anyway. Given up on while it
- * waits for a connection, `read` isn't sent, once core is back; sent
- * already, only its answer is no longer waited for.
+ * waits for a connection, `read` isn't sent, once core is back, and core
+ * counts as out of reach; sent already on a connection that looked open,
+ * only its answer is no longer waited for, and the timeout says it was
+ * asked (`CoreTimeoutError.asked`).
  */
 export const readWithin = async <T>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session) => Promise<T>,
   signal = deadline()
-): Promise<T> =>
-  await unlessAborted(
-    core.withSession(read, signal, { repeatable: true }),
-    signal
-  );
+): Promise<T> => {
+  // How many tries of `read` went out and haven't been answered yet.
+  let waitingOnCore = 0;
+  const sent = async (session: Session): Promise<T> => {
+    waitingOnCore += 1;
+    try {
+      return await read(session);
+    } finally {
+      waitingOnCore -= 1;
+    }
+  };
+  try {
+    return await unlessAborted(
+      core.withSession(sent, signal, { repeatable: true }),
+      signal
+    );
+  } catch (error) {
+    throw error instanceof CoreTimeoutError && waitingOnCore > 0
+      ? new CoreTimeoutError(error.ms, { asked: true })
+      : error;
+  }
+};
 
 /**
  * Ends this browser's session and the tab's connection, which stops every

@@ -369,8 +369,8 @@ export const connectionTools = sqliteTable(
  * is out, `done` once its result is stored, `failed` once the tool's error
  * is stored (a tool may have acted before it failed, so that is final too),
  * `unknown` when the call failed after it may have reached the server,
- * `declined` when a workflow run's held side effect was declined or
- * dropped (`output` says why): its step's retry fails, never asks again;
+ * `declined` when its held side effect was declined (`output` says
+ * why): the same call made again fails, never asks again;
  * and, for a call of unknown outcome its person resolved, `resolved` when
  * they said it happened (never sent again) and `freed` when they said it
  * didn't (one more send of the same input takes the key, `running` again).
@@ -440,11 +440,7 @@ export const idempotentCalls = sqliteTable(
      * Where the call came from, as its capability said (mode, App version,
      * permission, context and the App's resource binding, if any), as
      * JSON, kept as long as `input`: what core checks again before it signs
-     * a resolution of it, and connect compares the resolution with. Its
-     * `restricted` says a recovery of the call needs its person: a
-     * recovery was refused since for needing their confirmation
-     * (`requireConfirmation`), or its capability said `restricted`
-     * (idempotency.ts `keptOf`).
+     * a resolution of it, and connect compares the resolution with.
      */
     origin: text(),
     /**
@@ -493,10 +489,9 @@ export const idempotentCalls = sqliteTable(
 
 /**
  * Side effects held until the person they act for confirms them (threat
- * model R7, CN7, CN15): those from chat or from a person using an App,
- * and every one of a turn nobody was there for. The exact
- * call, and everything its confirmation is checked against. One per
- * subject, person, connection, action and idempotency key, like the
+ * model R7, CN7, CN15): those from chat or from a person using an App.
+ * The exact call, and everything its confirmation is checked against.
+ * One per subject, person, connection, action and idempotency key, like the
  * answers above, so a repeat of the call finds the same one. A row exists
  * only while it waits: confirming, declining or dropping it deletes it, in
  * one batch with its audit event.
@@ -529,13 +524,6 @@ export const pendingActions = sqliteTable(
     /** Null for a read that needs no grant (core's ungranted-reads.ts). */
     permissionId: text("permission_id"),
     context: text().notNull(),
-    /**
-     * RELEASE WINDOW (contract after #2926: drop column pending_actions.restricted).
-     * Restricted mode is retired (GRA-1940): nothing reads it, and every
-     * row is written false. A connect a release behind still writes and
-     * reads it while a deploy rolls out.
-     */
-    restricted: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),
     /**
      * The App's approved resource binding the call came through, as JSON
@@ -557,11 +545,6 @@ export const pendingActions = sqliteTable(
      * decided, as every other does.
      */
     endsAt: timestamp("ends_at"),
-    /**
-     * Asked for by a turn nobody was there for
-     * (`CapabilityClaims.unattended`): its person is told so when shown it.
-     */
-    unattended: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * Held in a chat app's conversation (`CapabilityClaims.chatApp`), which
      * Grasp never shows as a chat: decided on its card there, and left out
@@ -754,24 +737,6 @@ export const connectionTokens = sqliteTable("connection_tokens", {
    * `pauseFor`). Null until it first asks.
    */
   pausedUntil: timestamp("paused_until"),
-});
-
-/**
- * No longer read or written (GRA-2207): a shared connection's places are
- * read by its Brain audience, not by the readers SharePoint names, so no
- * token for a company's SharePoint host is asked for. The table stays
- * until a later release drops it (expand, then contract), so a release
- * before this one, after a rollback, finds it as it left it. A row still
- * in it goes with its grant's `connection_tokens` row (ON DELETE CASCADE).
- */
-export const connectionTenantTokens = sqliteTable("connection_tenant_tokens", {
-  connectionId: text("connection_id")
-    .primaryKey()
-    .references(() => connectionTokens.connectionId, { onDelete: "cascade" }),
-  host: text().notNull(),
-  sealed: text().notNull(),
-  accessExpiresAt: timestamp("access_expires_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
 });
 
 /**

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { clientGrid } from "../src/clients/grid.ts";
 import { getClientSetup } from "../src/clients/setup.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
@@ -32,18 +33,18 @@ import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
 import { weekdays } from "../src/rollout/weekdays.ts";
 import type { MaintenanceWindow } from "../src/rollout/windows.ts";
-import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
+import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
-import { db, staff } from "./hosting.ts";
+import { db, onChannel, staff } from "./hosting.ts";
 import {
   livePlacedClient,
   placedClientRecord,
   placedRelease,
   scriptsOf,
 } from "./placed.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingDb, racingRead } from "./racing-db.ts";
 import { onPi } from "./releases.ts";
 import { ended, followAdminRuns, wrapBindingOf } from "./runs.ts";
 import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
@@ -55,7 +56,7 @@ import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 // rollout's order. How it can fail, each tried below:
 // - a new release never reaching Edge, or reaching clients beyond it;
 // - a move of a channel without its rollout, or leaving the one before
-//   live; a channel an older admin moved left without one;
+//   live;
 // - a promotion deploying a pinned client;
 // - a release skipping a channel, or promoted past one where it halted;
 // - a channel set back to a release that can't read the chats its
@@ -70,12 +71,10 @@ import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 //   none while its channel has none;
 // - two passes at once deploying one client twice, or more than slow
 //   start allows between them, or more than the fleet's slots across
-//   channels, an older admin's runs among them;
+//   channels, deploys outside a rollout among them;
 // - a pass cut off mid-way losing what it didn't start, or starting a
 //   client twice once run again;
 // - a rollout halted or superseded mid-pass, still claimed for;
-// - an older admin's reconciler and run beside the pass: both acting at
-//   once, or its run taken over;
 // - clients another runner has taking the rollout's slots for good.
 
 const token = "test-deployer-token-channels-3b7f2c";
@@ -149,14 +148,10 @@ const startedOf = async (clientIds: readonly string[]): Promise<number> =>
     )
   );
 
-/** Why nothing new deploys on `channel`; null while something may. */
-const stoppedByOf = async (channel: Channel): Promise<string | null> => {
-  const row = await db
-    .select({ stoppedBy: channels.stoppedBy })
-    .from(channels)
-    .where(eq(channels.id, channel))
-    .get();
-  return row?.stoppedBy ?? null;
+/** Why nothing new deploys on client `clientId`'s channel, as its grid row tells staff; null while something may. */
+const channelStoppedAt = async (clientId: string): Promise<string | null> => {
+  const grid = await clientGrid(env);
+  return grid.find(({ id }) => id === clientId)?.rollout.channelStopped ?? null;
 };
 
 /** How many deploys of client `clientId` started, as the audit log keeps them. */
@@ -484,7 +479,7 @@ describe("release channels", () => {
     });
   });
 
-  it("starts a rollout with each move of a channel, approved by who moved it, and gives one to a channel an older admin moved", async () => {
+  it("starts a rollout with each move of a channel, approved by who moved it", async () => {
     const first = await placedRelease("feat(core): first");
     const second = await placedRelease("feat(core): second");
     await releaseToEdge(env, [first]);
@@ -493,38 +488,19 @@ describe("release channels", () => {
     await promote(env, staff, { channel: "beta", releaseId: second });
     // Set back by staff: a rollout of its own, approved by them.
     await promote(env, staff, { channel: "edge", releaseId: first });
-    const moved = {
-      edge: await rolloutsOf("edge", [first, second]),
-      beta: await rolloutsOf("beta", [first, second]),
-    };
-    // An older admin moves Beta back with no rollout row.
-    await db
-      .update(channels)
-      .set({ releaseId: first })
-      .where(eq(channels.id, "beta"));
-
-    await rolloutPass(env);
 
     expect({
-      moved,
-      healed: await rolloutsOf("beta", [first, second]),
+      edge: await rolloutsOf("edge", [first, second]),
+      beta: await rolloutsOf("beta", [first, second]),
     }).toStrictEqual({
-      moved: {
-        edge: [
-          { releaseId: first, status: "superseded", startedBy: "system" },
-          { releaseId: second, status: "superseded", startedBy: "system" },
-          { releaseId: first, status: "running", startedBy: staff.email },
-        ],
-        beta: [
-          { releaseId: first, status: "superseded", startedBy: staff.email },
-          { releaseId: second, status: "running", startedBy: staff.email },
-        ],
-      },
-      healed: [
+      edge: [
+        { releaseId: first, status: "superseded", startedBy: "system" },
+        { releaseId: second, status: "superseded", startedBy: "system" },
+        { releaseId: first, status: "running", startedBy: staff.email },
+      ],
+      beta: [
         { releaseId: first, status: "superseded", startedBy: staff.email },
-        { releaseId: second, status: "superseded", startedBy: staff.email },
-        // No client on Beta: done in the pass that started it.
-        { releaseId: first, status: "done", startedBy: "system" },
+        { releaseId: second, status: "running", startedBy: staff.email },
       ],
     });
   });
@@ -795,10 +771,7 @@ describe("release channels", () => {
 
     await leave(promoted, urgent, noon, {
       ...env,
-      DB: landing(
-        "UPDATE channels SET release_id = ? WHERE id = 'stable'",
-        later
-      ),
+      DB: racingDb(async () => await onChannel(later)),
     });
     await leave(pinned, urgent, noon, {
       ...env,
@@ -809,10 +782,7 @@ describe("release channels", () => {
       ),
     });
     // Stable set back to the urgent release: nothing lets it through.
-    await db
-      .update(channels)
-      .set({ releaseId: urgent })
-      .where(eq(channels.id, "stable"));
+    await onChannel(urgent);
 
     expect({
       promoted: await leaveOf(promoted),
@@ -919,7 +889,7 @@ describe("release channels", () => {
         })
       ),
       largest: await releasesOf(largest.clientId),
-      stoppedBy: await stoppedByOf("stable"),
+      stopped: await channelStoppedAt(largest.clientId),
       halts: await eventsOf("rollout.halt", id),
       told: await haltAlertsOf(id),
     };
@@ -935,7 +905,7 @@ describe("release channels", () => {
           async ({ clientId }) => await releasesOf(clientId)
         )
       ),
-      stoppedBy: await stoppedByOf("stable"),
+      stopped: await channelStoppedAt(largest.clientId),
       resumed: await db
         .select({ actor: auditEvents.actor, detail: auditEvents.detail })
         .from(auditEvents)
@@ -961,7 +931,7 @@ describe("release channels", () => {
         // One at a time while none was done, then halted: the largest
         // never started.
         largest: on(before),
-        stoppedBy: "failed",
+        stopped: "failed",
         halts: 1,
         told: 1,
       },
@@ -975,7 +945,7 @@ describe("release channels", () => {
         failed: 0,
       },
       everyone: [on(release), on(release), on(release), on(release)],
-      stoppedBy: null,
+      stopped: null,
       resumed: [
         {
           actor: staff.email,
@@ -984,6 +954,121 @@ describe("release channels", () => {
       ],
       told: 1,
     });
+  });
+
+  it("stops telling staff a channel is stopped once it moves past its halted rollout", async () => {
+    const first = await placedRelease("feat(core): halts on edge");
+    const client = await live("edge", first);
+    await releaseToEdge(env, [first]);
+    await db
+      .update(rollouts)
+      .set({ status: "halted", haltedReason: "failed" })
+      .where(and(eq(rollouts.channel, "edge"), eq(rollouts.releaseId, first)));
+    const halted = await channelStoppedAt(client.clientId);
+    const next = await placedRelease("feat(core): next on edge");
+    await using runs = followRuns();
+
+    await releaseToEdge(env, [next]);
+    await runs.converge();
+
+    expect({
+      halted,
+      moved: await channelStoppedAt(client.clientId),
+      rollouts: await rolloutsOf("edge", [first, next]),
+    }).toStrictEqual({
+      halted: "failed",
+      moved: null,
+      rollouts: [
+        { releaseId: first, status: "superseded", startedBy: "system" },
+        { releaseId: next, status: "done", startedBy: "system" },
+      ],
+    });
+  });
+
+  it("logs a channel with a release and no rollout of it as an error, and starts nothing on it", async () => {
+    const before = await placedRelease("feat(core): before");
+    const waiting = await live("beta", before);
+    const release = await placedRelease("feat(core): no rollout");
+    // What no move in the admin leaves: Beta on a release, with no
+    // rollout of it.
+    const now = new Date();
+    await db
+      .insert(channels)
+      .values({ id: "beta", releaseId: release, updatedAt: now })
+      .onConflictDoUpdate({
+        target: channels.id,
+        set: { releaseId: release, updatedAt: now },
+      });
+    const entries: unknown[] = [];
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation((entry: unknown) => {
+        entries.push(entry);
+      });
+    try {
+      await rolloutPass(env);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect({
+      logged: entries.filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "rollout.channel_without_rollout"
+      ),
+      started: await startedOf([waiting.clientId]),
+    }).toStrictEqual({
+      logged: [
+        {
+          event: "rollout.channel_without_rollout",
+          channel: "beta",
+          releaseId: release,
+        },
+      ],
+      started: 0,
+    });
+  });
+
+  it("logs no channel without its rollout when a promotion lands between the pass's read of the channels and of their rollouts", async () => {
+    const before = await placedRelease("feat(core): before");
+    await promoteTo("beta", before);
+    const next = await placedRelease("feat(core): promoted mid-pass");
+    await releaseToEdge(env, [next]);
+    // Beta moves to the next release, its rollout of the one before
+    // superseded, after the pass read Beta's release.
+    let promoted = false;
+    const racing = racingRead(
+      (query) => /^select/iu.test(query) && query.includes('"rollouts"'),
+      async () => {
+        await promote(env, staff, { channel: "beta", releaseId: next });
+        promoted = true;
+      }
+    );
+    const entries: unknown[] = [];
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation((entry: unknown) => {
+        entries.push(entry);
+      });
+    try {
+      await rolloutPass({ ...env, DB: racing });
+    } finally {
+      errors.mockRestore();
+    }
+    const pointing = await channelReleases(db);
+
+    expect({
+      promoted,
+      beta: pointing.beta,
+      logged: entries.filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "rollout.channel_without_rollout"
+      ),
+    }).toStrictEqual({ promoted: true, beta: next, logged: [] });
   });
 
   it("goes on past two failures, halts at the third, never counts a platform fault, and counts from 0 once resumed", async () => {
@@ -1332,14 +1417,14 @@ describe("release channels", () => {
     });
   });
 
-  it(`takes turns across channels, and starts no more than ${rolloutLimits.maxInFlight} out across the fleet, an older admin's runs counted`, async () => {
+  it(`takes turns across channels, and starts no more than ${rolloutLimits.maxInFlight} out across the fleet, deploys outside a rollout counted`, async () => {
     const release = await placedRelease("feat(core): two channels at once");
     const edge = await waitingClients("edge", "e-edge", 10);
     const beta = await waitingClients("beta", "f-beta", 10);
     // Each has 10 on the release, so slow start leaves room for 11.
     await runOn(await waitingClients("edge", "e-on", 10), release);
     await runOn(await waitingClients("beta", "f-on", 10), release);
-    // 4 deploys out already, as an older admin started them: no rollout's.
+    // 4 deploys out already outside any rollout (a pin, new shared secrets).
     const busy = await waitingClients("stable", "g-busy", 4);
     const now = new Date();
     await db.insert(clientDeploys).values(
@@ -1360,7 +1445,7 @@ describe("release channels", () => {
         edge: await startedOf(edge),
         beta: await startedOf(beta),
       }).toStrictEqual({
-        // The slots the older admin's runs leave, one each in turn.
+        // The slots the deploys outside a rollout leave, one each in turn.
         edge: (rolloutLimits.maxInFlight - busy.length) / 2,
         beta: (rolloutLimits.maxInFlight - busy.length) / 2,
       });
@@ -1417,7 +1502,7 @@ describe("release channels", () => {
       const waiting = await waitingClients("edge", "q-unknown", 4);
       // 10 on the release, so slow start leaves room for 11.
       await runOn(await waitingClients("edge", "q-on", 10), release);
-      // 14 deploys out already, as an older admin started them.
+      // 14 deploys out already outside any rollout.
       const busy = await waitingClients("stable", "q-busy", 14);
       const now = new Date();
       await db.insert(clientDeploys).values(
@@ -1544,7 +1629,7 @@ describe("release channels", () => {
         orphans.map((clientId) => ({
           clientId,
           runId: `deploy-never-${clientId}`,
-          kind: "deploy" as const,
+          kind: "rollout" as const,
           claimedAt,
         }))
       ),
@@ -1599,14 +1684,9 @@ describe("release channels", () => {
       // On the rollout's channel, so their failures count toward its halt.
       const failing = await waitingClients("edge", `n-${what}-fails`, 3);
       const newer = await placedRelease(`feat(core): after ${what}`);
-      // Right before each write after the pass's first (its self-heal):
-      // the rollout halts, Edge moves on, or a third deploy of it fails.
-      let writes = 0;
+      // Right before each of the pass's writes: the rollout halts, Edge
+      // moves on, or a third deploy of it fails.
       const racing = racingDb(async (database) => {
-        writes += 1;
-        if (writes < 2) {
-          return;
-        }
         const raced = adminDatabase(database);
         if (what === "halted") {
           await raced
@@ -1642,107 +1722,6 @@ describe("release channels", () => {
       await expect(startedOf([...waiting, ...failing])).resolves.toBe(0);
     }
   );
-
-  it("waits for an older admin's reconciler to give the lease back, and leaves the deploy run it started to finish, counted done for the rollout", async () => {
-    const before = await placedRelease("feat(core): before");
-    const older = await live("edge", before);
-    const fresh = await live("edge", before);
-    const release = await placedRelease("feat(core): deployed across versions");
-    await releaseToEdge(env, [release]);
-    // An older admin's reconciler holds the lease as it claims `older`:
-    // with no rollout, for a `deploy` run of its own.
-    await db.insert(leases).values({
-      id: "reconciler",
-      holder: "older-admin",
-      expiresAt: new Date(Date.now() + 15 * 60_000),
-    });
-    await using runs = followRuns();
-    const runId = `deploy-older-${crypto.randomUUID().slice(0, 8)}`;
-    const now = new Date();
-    await db.batch([
-      db
-        .insert(clientRuns)
-        .values({
-          clientId: older.clientId,
-          runId,
-          kind: "deploy",
-          claimedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: clientRuns.clientId,
-          set: {
-            runId,
-            kind: "deploy",
-            claimedAt: now,
-            attempt: 0,
-            attemptKey: null,
-          },
-        }),
-      db.insert(clientDeploys).values({
-        clientId: older.clientId,
-        releaseId: release,
-        runId,
-        status: "deploying",
-        startedAt: now,
-      }),
-    ]);
-    // Its core upload held until released.
-    let held = false;
-    const released = Promise.withResolvers<unknown>();
-    cloudflare.afterAnswering(await coreUpload(older.clientId), async () => {
-      held = true;
-      await released.promise;
-    });
-    await adminWorkflow(env, adminWorkflows.deploy).create({
-      id: runId,
-      params: { clientId: older.clientId, releaseId: release },
-    });
-    await vi.waitFor(() => {
-      if (!held) {
-        throw new Error("The older run hasn't reached core yet");
-      }
-    });
-
-    await rolloutPass(env);
-    const whileLeased = await deploysStarted(fresh.clientId);
-    // The older reconciler's tick ends: it gives the lease back.
-    await db.delete(leases).where(eq(leases.holder, "older-admin"));
-    await rolloutPass(env);
-    const beside = await deploysStarted(fresh.clientId);
-    released.resolve(true);
-    await ended(adminWorkflows.deploy, runId);
-    await runs.settle();
-    await runs.converge();
-    const edgeRollout = await rolloutOf("edge");
-
-    expect({
-      whileLeased,
-      beside,
-      older: await releasesOf(older.clientId),
-      olderStarted: await deploysStarted(older.clientId),
-      fresh: await releasesOf(fresh.clientId),
-      olderDeploy: await db
-        .select({
-          runId: clientDeploys.runId,
-          status: clientDeploys.status,
-          rolloutId: clientDeploys.rolloutId,
-        })
-        .from(clientDeploys)
-        .where(eq(clientDeploys.clientId, older.clientId))
-        .get(),
-      rollout: edgeRollout?.status,
-    }).toStrictEqual({
-      whileLeased: 0,
-      // Slow start: the older admin's run is no rollout's, so 1 out.
-      beside: 1,
-      older: on(release),
-      // Its own run's, never the pass's.
-      olderStarted: 0,
-      fresh: on(release),
-      olderDeploy: { runId, status: "done", rolloutId: null },
-      rollout: "done",
-    });
-  });
 
   it("starts nothing while a 429 blocks the deployer token, telling it once a block, nor past the budget's reserve", async () => {
     const release = await placedRelease("feat(core): over the budget");

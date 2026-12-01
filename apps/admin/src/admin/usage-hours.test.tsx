@@ -124,7 +124,9 @@ describe("an organization's AI use and hours", () => {
 
   it("splits what it cost into five parts at most, the four costliest and the rest together, by model or, once pressed, by use", async () => {
     const empty = emptyAdminSnapshot("Acme");
-    // Six priced models, each costing less than the one before.
+    // Six priced models, each costing less than the one before at Grasp's
+    // prices (@grasp-os/shared/admin/admin-usage): €30, €9, €4.63, €3.60,
+    // and €0.15 and €0.12 together.
     const base = await liveClient({
       ...empty,
       usage: [
@@ -134,7 +136,7 @@ describe("an organization's AI use and hours", () => {
             reading: { "claude-opus-5-5": calls(4_000_000, 400_000) },
             interviews: {
               "claude-sonnet-5-5": calls(2_000_000, 200_000),
-              conversation: calls(0, 0, 6000),
+              conversation: calls(0, 0, 3000),
               voice: calls(0, 0, 3000),
               transcription: calls(0, 0, 1200),
             },

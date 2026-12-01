@@ -177,7 +177,7 @@ const shown = async (
       if (revision !== revisionNow) {
         throw Object.assign(
           new Error(
-            "Someone else changed the draft at the same time. Read it again and retry."
+            "Someone else changed this at the same time. Check the changes, then try again."
           ),
           { code: "draft.conflict" }
         );

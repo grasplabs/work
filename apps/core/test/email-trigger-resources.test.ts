@@ -1030,7 +1030,7 @@ describe(
         byTrigger,
         async () =>
           await env.DB.prepare(
-            "INSERT INTO trigger_resources (id, owner_id, kind, current_version, enabled, created_at, email_address) VALUES (?, ?, 'email', 1, 1, ?, ?)"
+            "INSERT INTO trigger_resources (id, owner_id, kind, enabled, created_at, email_address) VALUES (?, ?, 'email', 1, ?, ?)"
           )
             .bind(crypto.randomUUID(), builder.userId, Date.now(), byTrigger)
             .run()

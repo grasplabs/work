@@ -52,11 +52,6 @@ const appBucket = "app";
  */
 const serverLinesLimit = { burst: 200, perMinute: 200 } as const;
 /**
- * RELEASE WINDOW (contract #2926: delete, with `isRestricted` and `restrict`).
- * Where the App kept its restricted mode, retired (GRA-1940).
- */
-const restrictedKey = "restricted";
-/**
  * A connection's callback for the App's revocations (`followAccess`):
  * called with `true` when its person's role in the App may have dropped,
  * so it checks their access again now (query-subscriptions.ts), and with
@@ -159,25 +154,6 @@ export class App extends DurableObject<Env> {
 
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
-  }
-
-  /**
-   * RELEASE WINDOW (contract #2926: delete). For up to 15 minutes after a
-   * deploy, a core a release behind still reads and sets the App's
-   * restricted mode here, as that release did; this release never calls
-   * it, and reads nothing it set.
-   */
-  async isRestricted(): Promise<boolean> {
-    return (await this.ctx.storage.get(restrictedKey)) === true;
-  }
-
-  /** RELEASE WINDOW (contract #2926: delete): see `isRestricted`. */
-  async restrict(): Promise<void> {
-    if (await this.isRestricted()) {
-      return;
-    }
-    await this.ctx.storage.put(restrictedKey, true);
-    this.workflowPolicyChanged();
   }
 
   /**

@@ -4,7 +4,6 @@ import type {
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import { connectionErrors } from "@grasp-os/shared/connect";
-import { failureText } from "@grasp-os/shared/errors";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -39,6 +38,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { InfoTip } from "../frame/info-tip.tsx";
 import { useCore } from "../use-core.ts";
 import { RowAlert } from "./app/rows.tsx";

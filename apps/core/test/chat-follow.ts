@@ -28,7 +28,13 @@ const frameSchema = z.looseObject({
   held: z.int(),
   worked: z.int(),
   checking: z.boolean(),
-  stopped: z.string().nullable(),
+  stopped: z
+    .object({
+      code: z.string(),
+      message: z.string(),
+      details: z.object({ requestId: z.string() }).optional(),
+    })
+    .nullable(),
   provenance: z.object({ sources: z.array(z.string()) }).optional(),
 });
 

@@ -147,7 +147,8 @@ const knownMissing = async (bucket: R2Bucket, ms: number): Promise<boolean> => {
  * files. Once they are found missing the embedder isn't asked again, each
  * failing call an error of its own, until they are there: then each
  * question costs a look at the bucket instead, and the first after they
- * arrive is embedded. Every look at the bucket is inside the same limit.
+ * arrive is embedded. Every look at the bucket is inside the same limit,
+ * and one that takes all of it leaves the embedder unasked.
  */
 export const questionVectorOf = async (
   env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
@@ -160,6 +161,11 @@ export const questionVectorOf = async (
       return { kind: "files_missing" };
     }
     filesMissing = false;
+  }
+  if (left() <= 0) {
+    // The look at the bucket took the whole limit: a call now would reach
+    // the embedder after this recall gave up on it, for nothing.
+    return { kind: "none", reason: "timed_out" };
   }
   const embedded = await embedQuestion(questionEmbedderOf(env), question, {
     timeoutMs: Math.max(0, left()),

@@ -1,9 +1,10 @@
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AgentScope } from "../src/agent-scope.ts";
+import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
@@ -97,7 +98,7 @@ const chatOf = async (
       runId,
       ...(via === undefined ? {} : { via }),
     };
-    return exports.WorkflowsApi({ props: scope });
+    return new WorkflowsApi(env, scope);
   };
   return { chatId, workflows: await inRun(), inRun };
 };
@@ -633,75 +634,6 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       // may have carried, never leaves it.
       revoked: { status: "failed", code: "brain.revoked" },
       pinned: [{ source: read, chat: chatId }],
-    });
-  });
-
-  it("refuses a start held under another agent than the chat's, before chats ran as the platform's assistant alone, and starts nothing", async () => {
-    const person = await signedInApi(idp, "user");
-    const { workflow, builder } = await workflowFor(person.userId);
-    const chats = await personalChatsOf(person.userId);
-    await grantStart(builder, chats.agent.agentId, workflow.id);
-    const { workflows } = await chatOf(chats, person);
-    const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
-    // As the release before kept one an agent of the company's asked for.
-    await env.DB.prepare(
-      "UPDATE agent_held_starts SET agent_id = 'agent-claire' WHERE id = ?"
-    )
-      .bind(held.held)
-      .run();
-    const listed = await person.api.heldStarts.list();
-    const shown = listed.find(({ id }) => id === held.held);
-
-    const confirmed = await outcome(
-      person.api.heldStarts.confirm(held.held, shown?.argsHash ?? "")
-    );
-    const kept = await env.DB.prepare(
-      "SELECT decision, start_id AS start FROM agent_held_starts WHERE id = ?"
-    )
-      .bind(held.held)
-      .first();
-
-    expect({ confirmed, kept }).toStrictEqual({
-      confirmed: "permission.context_invalid",
-      kept: { decision: null, start: null },
-    });
-  });
-
-  it("runs a confirmed start to its end when its chat's run carries the Brain grant's pin an earlier release wrote", async () => {
-    const person = await signedInApi(idp, "user");
-    const { workflow, builder } = await workflowFor(person.userId);
-    const chats = await personalChatsOf(person.userId);
-    await grantStart(builder, chats.agent.agentId, workflow.id);
-    const { chatId, workflows } = await chatOf(chats, person);
-    // What the chat had read before its agent asked, under the grant an
-    // earlier release checked, which its start pins onto the run.
-    await runInDurableObject(
-      chatObjectOf(chats.stub, chatId),
-      (_object, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', 'brain-grant', NULL)"
-        );
-      }
-    );
-    const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
-    const listed = await person.api.heldStarts.list();
-    const shown = listed.find(({ id }) => id === held.held);
-    const confirmed = await person.api.heldStarts.confirm(
-      held.held,
-      shown?.argsHash ?? ""
-    );
-    const pinned = await env.DB.prepare(
-      "SELECT DISTINCT source_id AS source FROM run_chat_sources WHERE agent_id = ? AND chat_id = ?"
-    )
-      .bind(chats.agent.agentId, chatId)
-      .all<{ source: string }>();
-
-    expect({
-      ended: await endOf(confirmed.run ?? confirmed.start),
-      pinned: pinned.results,
-    }).toStrictEqual({
-      ended: { status: "completed", code: null },
-      pinned: [{ source: "brain-grant" }],
     });
   });
 

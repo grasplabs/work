@@ -9,6 +9,8 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { codeText } from "../error-words.ts";
+
 // The page's side of a page's link port (spec 10.7.7): what the page
 // does with a link the frame asks it to open, through core's link channel
 // (`LinkChannel`, runtime/src/app/link-channel.ts), and what it answers. Core
@@ -49,9 +51,10 @@ export interface LinkPage {
   readonly open: (url: string) => void;
 }
 
-// The page's own refusals, in the person's language; core's are its own.
-const failedRequest = msg`The request failed.`;
-const notALink = msg`That isn't a link that can be opened.`;
+// The page's own refusals, in the person's language; core's in the page's
+// words for their code (error-words.ts).
+const failedRequest = msg`This didn't reach Grasp. Try again.`;
+const notALink = msg`This link can't be opened.`;
 const noLinksHere = msg`Links can't be opened here.`;
 const notOpened = msg`The link wasn't opened.`;
 
@@ -84,7 +87,7 @@ const failureOf = (error: unknown): LinkFailure => {
     "code" in error &&
     typeof error.code === "string"
   ) {
-    return { code: error.code, message: error.message };
+    return { code: error.code, message: codeText(error.code, error.message) };
   }
   return { code: "internal.unexpected", message: i18n._(failedRequest) };
 };

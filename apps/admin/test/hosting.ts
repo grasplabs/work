@@ -7,11 +7,18 @@ import type { Stage } from "@grasp-os/shared/names";
  */
 import type { ReleaseManifest } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { adminDatabase } from "../src/db/act.ts";
-import { channels, clients, hostingDestinations } from "../src/db/schema.ts";
+import {
+  channels,
+  clients,
+  hostingDestinations,
+  rollouts,
+} from "../src/db/schema.ts";
 import { placeClient } from "../src/hosting/inventory.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
+import { liveRolloutStatuses } from "../src/rollout/plan.ts";
 import { buildRelease } from "./releases.ts";
 
 export const db = adminDatabase(env.DB);
@@ -93,18 +100,54 @@ export const placedClient = async (destinationId: string) => {
 
 /**
  * Points `channel` at release `releaseId`, as promoting it there leaves
- * it: what a client following the channel is provisioned on. Stable by
- * default, which a new client follows.
+ * it, in one batch: its live rollout of another release superseded, a
+ * rollout of this one started by `system` unless it has one, and the
+ * channel moved. What a client following the channel is provisioned on.
+ * Stable by default, which a new client follows. Returns the rollout's
+ * id, for a deploy it made.
  */
 export const onChannel = async (
   releaseId: string,
   channel: Channel = "stable"
-): Promise<void> => {
-  await db
-    .insert(channels)
-    .values({ id: channel, releaseId, updatedAt: new Date() })
-    .onConflictDoUpdate({
-      target: channels.id,
-      set: { releaseId, updatedAt: new Date() },
-    });
+): Promise<string> => {
+  const now = new Date();
+  await db.batch([
+    db
+      .update(rollouts)
+      .set({ status: "superseded", endedAt: now })
+      .where(
+        and(
+          eq(rollouts.channel, channel),
+          inArray(rollouts.status, liveRolloutStatuses),
+          ne(rollouts.releaseId, releaseId)
+        )
+      ),
+    db
+      .insert(rollouts)
+      .select(
+        sql`SELECT ${crypto.randomUUID()}, ${channel}, ${releaseId}, 'running', 'system', ${now.getTime()}, NULL, NULL, NULL, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.channel} = ${channel} AND ${rollouts.releaseId} = ${releaseId} AND ${rollouts.status} != 'superseded')`
+      ),
+    db
+      .insert(channels)
+      .values({ id: channel, releaseId, updatedAt: now })
+      .onConflictDoUpdate({
+        target: channels.id,
+        set: { releaseId, updatedAt: now },
+      }),
+  ]);
+  const rollout = await db
+    .select({ id: rollouts.id })
+    .from(rollouts)
+    .where(
+      and(
+        eq(rollouts.channel, channel),
+        eq(rollouts.releaseId, releaseId),
+        ne(rollouts.status, "superseded")
+      )
+    )
+    .get();
+  if (rollout === undefined) {
+    throw new Error(`${channel} has no rollout of ${releaseId}`);
+  }
+  return rollout.id;
 };

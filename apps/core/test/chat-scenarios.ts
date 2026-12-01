@@ -2,6 +2,7 @@ import { applyPartial } from "@grasp-os/shared/chat";
 import type {
   ChatMessage,
   ChatPartial,
+  ChatStop,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -129,7 +130,9 @@ interface TabView {
   messages: ChatMessage[];
   partial: ChatPartial | null;
   running: boolean;
-  stopped: string | null;
+  stopped: ChatStop | null;
+  /** Whether it offers Continue for a turn cut off. */
+  cutOff: boolean;
   /** The questions it shows waiting for the agent, by their words. */
   queued: string[];
 }
@@ -153,6 +156,7 @@ export const openTab = async (chats: Chats, chatId: string) => {
     partial: null,
     running: false,
     stopped: null,
+    cutOff: false,
     queued: [],
   };
   /** Every update the tab took, as it came, oldest first. */
@@ -177,6 +181,7 @@ export const openTab = async (chats: Chats, chatId: string) => {
     view.partial = applyPartial(view.partial, update.partial);
     view.running = update.running;
     view.stopped = update.stopped;
+    view.cutOff = update.cutOff;
     view.queued = (update.queued ?? []).map(({ text }) => text);
   };
   /** Takes `update` once the tab takes updates again. */
@@ -217,6 +222,8 @@ export const openTab = async (chats: Chats, chatId: string) => {
     state: () => ({ running: view.running, stopped: view.stopped }),
     /** The questions the tab shows waiting for the agent, by their words. */
     queued: (): string[] => view.queued,
+    /** Whether the tab offers Continue for a turn cut off. */
+    cutOff: (): boolean => view.cutOff,
     /**
      * Every update the tab took, oldest first, as JSON: from `from`, the
      * count it had then.

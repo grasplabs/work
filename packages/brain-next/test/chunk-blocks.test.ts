@@ -5,7 +5,6 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { chunkBlockRows } from "../src/chunk-blocks.ts";
 import { recallBudgetMax } from "../src/contract.ts";
-import { indexWords } from "../src/words.ts";
 import { asMigrated } from "./blocks-migrated.ts";
 import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
@@ -16,16 +15,13 @@ import type { Copy } from "./store-copy.ts";
 // Where each set of readers' chunks are kept (chunk-blocks.ts): recall asks
 // its indexes only within the reader's blocks, so every way of putting a
 // chunk in the store must leave it in a block of its set, or recall misses
-// it. An add places it in its set's own block; these hold the two other
-// ways: a release before the blocks, after a rollback, adds a chunk after
-// the last row, wherever that is (the trigger of migration 0026 records
-// its block); and a restore places its chunks as an add does, so a hidden
-// chunk costs the restored store's recalls nothing either. And for random
-// stores of adds, new versions under other readers, erasures (whose sets
-// may be dropped and made again), those older releases' adds and a store
-// migrated from before the blocks, every recall answers as it does with
-// every block opened to every set: no readable chunk is ever outside its
-// set's blocks. What recall reads of hidden chunks on a store of adds is
+// it. An add places it in its set's own block; this holds the other way:
+// a restore places its chunks as an add does, so a hidden chunk costs the
+// restored store's recalls nothing either. And for random stores of adds,
+// new versions under other readers, erasures (whose sets may be dropped
+// and made again) and a store migrated from before the blocks, every
+// recall answers as it does with every block opened to every set: no
+// readable chunk is ever outside its set's blocks. What recall reads of hidden chunks on a store of adds is
 // recall-cost.test.ts's.
 
 const shared = (): Store => env.BRAIN_STORE.getByName("brain");
@@ -47,54 +43,6 @@ const sourcesFound = async (question: string): Promise<string[]> => {
     budget: { tokens: recallBudgetMax },
   });
   return items.map(({ source }) => source);
-};
-
-/** A chunk as the move reads and writes it. */
-interface Chunk extends Record<string, SqlStorageValue> {
-  row: number;
-  version_row: number;
-  position: number;
-  text: string;
-  hash: string | null;
-}
-
-/**
- * The current chunks of `source` as a release before the blocks writes
- * them after a rollback: each moved after the last row, wherever that is
- * (another set's block too), its words indexed there.
- */
-const addedByOlderRelease = async (source: string): Promise<void> => {
-  await runInDurableObject(shared(), (_instance, state) => {
-    const { sql } = state.storage;
-    state.storage.transactionSync(() => {
-      const chunks = sql
-        .exec<Chunk>(
-          `SELECT chunks.row AS row, chunks.version_row AS version_row,
-            chunks.position AS position, chunks.text AS text,
-            chunks.hash AS hash
-          FROM chunks
-          JOIN current_versions
-            ON current_versions.version_row = chunks.version_row
-          WHERE current_versions.source = ?`,
-          source
-        )
-        .toArray();
-      for (const chunk of chunks) {
-        sql.exec("DELETE FROM chunks WHERE row = ?", chunk.row);
-        const { row } = sql
-          .exec<{ row: number }>(
-            `INSERT INTO chunks (version_row, position, text, hash)
-            VALUES (?, ?, ?, ?) RETURNING row`,
-            chunk.version_row,
-            chunk.position,
-            chunk.text,
-            chunk.hash
-          )
-          .one();
-        indexWords(sql, row, chunk.text, new Map());
-      }
-    });
-  });
 };
 
 /** The Park–Miller generator's modulus and multiplier (MINSTD). */
@@ -210,7 +158,7 @@ const seeds = [101, 102];
 
 /**
  * Makes the random store of `seed`: adds, new versions under other
- * readers, erasures, older releases' adds, and for an even seed a store
+ * readers, erasures, and for an even seed a store
  * migrated from before the blocks. Answers whether every reader's packs,
  * now and as of the first adds, are the same as with every block opened
  * to every set.
@@ -261,10 +209,6 @@ const answersAsOpen = async (seed: number): Promise<boolean> => {
     await tick(shared());
     // oxlint-disable-next-line no-await-in-loop -- one tick at a time
     await tick(shared());
-    if (random() < 0.5) {
-      // oxlint-disable-next-line no-await-in-loop -- one add at a time
-      await addedByOlderRelease(`upload:s${Math.floor(random() * sources)}`);
-    }
     for (let index = 0; index < 5; index += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one add at a time
       await shared().addSource({
@@ -294,29 +238,6 @@ describe("where a chunk is kept", () => {
   beforeAll(async () => {
     await reset();
     empty = await copyOf(shared());
-  });
-
-  it("finds a passage a release before the blocks added after the last row, in another set's block", async () => {
-    await reset();
-    await shared().addSource({
-      source: "upload:ledger",
-      change: "1",
-      text: "The lighthouse ledger is kept in the harbour office.",
-      access: own,
-    });
-    await shared().addSource({
-      source: "upload:other",
-      change: "1",
-      text: "Something else, for someone else.",
-      access: someoneElse(0),
-    });
-    // An older release's add: the chunk after the last row, inside the
-    // other set's block.
-    await addedByOlderRelease("upload:ledger");
-
-    await expect(sourcesFound("lighthouse ledger")).resolves.toContain(
-      "upload:ledger"
-    );
   });
 
   it("reads after a restore what it read before: no row of a hidden chunk", async () => {

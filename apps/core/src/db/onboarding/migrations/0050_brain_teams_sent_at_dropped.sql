@@ -1,0 +1,1 @@
+ALTER TABLE `brain_teams` DROP COLUMN `sent_at`;

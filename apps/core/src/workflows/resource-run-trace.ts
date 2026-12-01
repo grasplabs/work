@@ -44,11 +44,6 @@ import type { SealedSteps } from "./sealed-steps.ts";
 //   decided in a step of its own (`…:decide`): each round more attempts of
 //   the same step, waiting while it backs off, its state the latest
 //   round's;
-// - a call connect held for its person to confirm ends its round held:
-//   core checks and waits in steps of the round's, then runs the step
-//   again (`…:held:<n>:run`): the task's step, waiting until its person
-//   decided, then its run again an attempt more, reached once confirmed,
-//   or failed once declined;
 // - a decision task's step opens its decision, then asks and waits in the
 //   SDK's steps past it (`<task>:task#ask`, `#asked`, `#answer`) and
 //   core's by that wait's key (`…:reached|woken|again`, host.ts,
@@ -80,13 +75,10 @@ const pageRecords = 500;
  * (`:timed_out`), failed with the step's error; a catch's retry of the
  * step (`retry`) too: its decision (`:decide`), its
  * backoff (`:wait`) and its run again (`:run`), whose own waits go by its
- * name's key; and a call connect held for its person (`held`) or on an
- * unknown outcome (`unknown`, host.ts, `#waitWhileHeld`): when it was
- * first held, its first wait, its checks, its waits between them and its
- * record of waiting, then its run again (`:run`).
+ * name's key.
  */
 const coreWait = new RegExp(
-  `^${waitStepPrefix.replaceAll("$", "\\$")}(?<key>[0-9a-f]{16}):(?:(?:busy|key|throttled):\\d+(?<rest>:waiting|:run|:timed_out)?|(?:held|unknown):\\d+(?<held>:since|:first|:\\d+(?::check)?|:waiting:held|:run)|retry:[1-9]\\d*:(?<retry>decide|wait|run))$`,
+  `^${waitStepPrefix.replaceAll("$", "\\$")}(?<key>[0-9a-f]{16}):(?:(?:busy|key|throttled):\\d+(?<rest>:waiting|:run|:timed_out)?|retry:[1-9]\\d*:(?<retry>decide|wait|run))$`,
   "u"
 );
 
@@ -112,11 +104,10 @@ const answerAfter: Readonly<Record<string, string>> = { "#ask": "#answer" };
 
 /**
  * What a step is of the task step it is part of: a round of it (its own
- * attempts, a retry's, or a held call's run again), a retry's backoff,
- * its decision's wait, its held call's wait for its person, or its
- * decision's recorded outcome.
+ * attempts, or a retry's), a retry's backoff, its decision's wait, a
+ * wait of its round (`waiting`), or its decision's recorded outcome.
  */
-type Role = "round" | "backoff" | "decision" | "held" | "outcome";
+type Role = "round" | "backoff" | "decision" | "waiting" | "outcome";
 
 /** The more telling of two states of one task's steps. */
 const rank: Readonly<Record<TraceState, number>> = {
@@ -232,17 +223,7 @@ const placeOf = (name: string, steps: SealedSteps): Place | undefined => {
   if (waited?.key === undefined) {
     return sealedPlaceOf(name, steps);
   }
-  const { key, retry, held } = waited;
-  if (held !== undefined) {
-    // Waiting for its person, or its outcome, until it runs again (an
-    // attempt more of the step), unless a check fails it.
-    return {
-      kind: "wait",
-      key,
-      role: held === ":run" ? "round" : "held",
-      keyed: false,
-    };
-  }
+  const { key, retry } = waited;
   if (retry !== undefined) {
     // A retry's run again is a round of the step, its backoff its own;
     // its decision tells nothing.
@@ -262,7 +243,7 @@ const placeOf = (name: string, steps: SealedSteps): Place | undefined => {
   return {
     kind: "wait",
     key,
-    role: waited.rest === ":run" ? "round" : "held",
+    role: waited.rest === ":run" ? "round" : "waiting",
     keyed: false,
   };
 };
@@ -299,8 +280,9 @@ const fold = (
   } else if (role === "outcome") {
     state = stateAfter[record.type] ?? known.state;
   } else {
-    // Waiting for its decision until its call runs, or for its person, its
-    // AI provider or its turn until it runs again, unless a check failed.
+    // Waiting for its decision until its call runs, or for its AI
+    // provider, its turn or its outside system until it runs again, unless
+    // a check failed.
     state = record.type === "step_errored" ? "failed" : "waiting";
   }
   const ended = state === "reached" || state === "failed";
@@ -350,7 +332,7 @@ const placed = async (
     return into;
   }
   const { ordinal } = record.step;
-  // A round of its own, a retry, a held call or a decision's wait goes on
+  // A round of its own, a retry, a round's wait or a decision's wait goes on
   // the task step it is of (`Place.starts`).
   const own = place.role === "round" && place.starts;
   const latest = reading.current.get(place.base);

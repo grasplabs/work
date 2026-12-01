@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { PendingAction, UnknownOutcome } from "@grasp-os/shared/connect";
+import type { UnknownOutcome } from "@grasp-os/shared/connect";
 import {
   connectionIdSchema,
   runIdSchema,
@@ -24,11 +24,10 @@ import { ItemDetail } from "./item-detail.tsx";
 import { inboxItems } from "./items.ts";
 import type { Waiting } from "./waiting.ts";
 
-// A run's held write and its call of unknown outcome in the inbox, as core
-// lists them (GRA-1999): while the run may still read what it read, their
-// input is there to read and confirm; once core withholds it, the inbox
-// shows why, nothing of it, and only what sends nothing: Decline, with
-// Confirm held, or "It happened".
+// A run's call of unknown outcome in the inbox, as core lists it
+// (GRA-1999): while the run may still read what it read, its input is
+// there to read; once core withholds it, the inbox shows why, nothing of
+// it, and only what sends nothing: "It happened".
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -42,25 +41,6 @@ const context = {
   runId: runIdSchema.parse("run-1"),
 };
 const input = JSON.stringify({ to: "ben@acme.test", subject: "Invoice 42" });
-
-/** A send of a run's held for its person, as core lists it. */
-const heldSend: PendingAction = {
-  id: "pending-1",
-  subject: { type: "workflow", workflowId },
-  appVersion: null,
-  mode: "workflow",
-  context,
-  permissionId: "permission-1",
-  binding: null,
-  connectionId: "connection-1",
-  connectionName: "Outlook",
-  resource: null,
-  action: "mail.send",
-  idempotencyKey: "run-1:send:task",
-  input,
-  inputHash: "c".repeat(64),
-  requestedAt: "2026-11-17T10:00:00.000Z",
-};
 
 /** A send of the run whose answer was lost, as core lists it. */
 const lostSend: UnknownOutcome = {
@@ -144,16 +124,10 @@ const rendered = async (node: () => React.ReactNode) => {
   };
 };
 
-/** The inbox item of `held` or `lost`, opened. */
-const opened = async ({
-  held = [],
-  lost = [],
-}: {
-  held?: PendingAction[];
-  lost?: UnknownOutcome[];
-}) => {
+/** The inbox item of `lost`, opened. */
+const opened = async ({ lost = [] }: { lost?: UnknownOutcome[] }) => {
   const waiting = {
-    held: { state: "ready", data: held },
+    held: { state: "ready", data: [] },
     outcomes: { state: "ready", data: lost },
     notifications: {
       state: "ready",
@@ -185,52 +159,13 @@ const opened = async ({
   ));
 };
 
-describe("a run's held or lost write in the inbox", () => {
+describe("a run's lost write in the inbox", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("shows what a held write would send and takes Confirm, and once withheld shows why, nothing of it, and Confirm held", async () => {
-    const open = await opened({ held: [heldSend] });
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    const withheld = await opened({
-      held: [
-        {
-          ...heldSend,
-          input: "",
-          inputHash: "",
-          withheld: "revoked",
-        },
-      ],
-    });
-
-    expect({
-      open: { shows: open.text.includes("Invoice 42"), actions: open.actions },
-      withheld: {
-        shows: withheld.text.includes("Invoice 42"),
-        says: withheld.text.includes(
-          "the run that asked for it may no longer read what it read"
-        ),
-        actions: withheld.actions,
-      },
-    }).toStrictEqual({
-      open: {
-        shows: true,
-        actions: { Confirm: false, Decline: false },
-      },
-      withheld: {
-        shows: false,
-        says: true,
-        actions: { Confirm: true, Decline: false },
-      },
-    });
   });
 
   it("says a lost write can't be shown for now while it can't be checked, and only takes that it happened", async () => {

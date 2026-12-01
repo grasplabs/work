@@ -95,6 +95,11 @@ export type NpmVersion = z.infer<typeof npmVersionSchema>;
 export const npmMetadataSchema = z.strictObject({
   name: packageNameSchema,
   versions: z.array(npmVersionSchema).max(registryLimits.versions),
+  /**
+   * The version the registry's `latest` tag names, which npm prefers
+   * among those a range allows; null when it names none.
+   */
+  latest: exactVersionSchema.nullable(),
 });
 export type NpmMetadata = z.infer<typeof npmMetadataSchema>;
 
@@ -209,16 +214,17 @@ export interface PackageRegistryApi {
 /** Why fetching, resolving or building a package was refused. */
 export const packageErrors = defineErrorFamily({
   "package.invalid": "That isn't a package name, version or integrity hash.",
-  "package.not_found": "The registry has no such package or version.",
+  "package.not_found":
+    "This code package doesn't exist. Ask Grasp in the chat to use another.",
   "package.registry_unavailable":
-    "The package registry couldn't be reached. Try again in a minute.",
+    "The code package library can't be reached right now. Try again in a minute.",
   "package.registry_busy":
     "Too many packages are being read from the registry at once. Try again in a moment.",
   "package.redirect_refused":
     "The registry sent the request somewhere other than the registry.",
-  "package.too_large": "The package is larger than Grasp takes.",
+  "package.too_large": "This code package is too large for Grasp.",
   "package.malware_unchecked":
-    "Known malware couldn't be checked: OSV.dev couldn't be reached or answered unreadably. Try again in a minute.",
+    "Grasp couldn't check these code packages for harmful code just now. Try again in a minute.",
   "package.advisories_unchecked":
     "Advisories can't be checked for constructor: the npm registry refuses to answer for a package of that name.",
   "package.integrity_mismatch":
@@ -226,11 +232,12 @@ export const packageErrors = defineErrorFamily({
   "package.unsupported_source":
     "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
   "package.unresolvable":
-    "No version of a package meets what is asked of it and is at least three days old.",
-  "package.quota": "The dependencies are larger than Grasp takes.",
-  "package.refused": "The packages couldn't be built.",
+    "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.",
+  "package.quota": "These code packages are too large together.",
+  "package.refused":
+    "The code packages couldn't be set up. Ask Grasp in the chat to try another way.",
   "package.scan_overdue":
-    "The packages' security check couldn't be completed: no check for malware of theirs has succeeded in more than six hours. It is retried on its own; build again later.",
+    "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later.",
 });
 
 /**
@@ -253,9 +260,33 @@ export const packageLimits = {
    * sources, docs and other builds count only against this.
    */
   unpackedBytes: 256 * 1024 * 1024,
-  /** What a build holds of them, together: their JavaScript and JSON. */
+  /**
+   * What a build holds of them, together: every file's name and entry,
+   * and their JavaScript and JSON, each file deflated as it is unpacked
+   * (about a quarter of its size) and inflated as a build reads it.
+   */
   codeBytes: 40 * 1024 * 1024,
+  /**
+   * What one entry's build may load, in modules and in bytes of code,
+   * counted as esbuild asks for each: esbuild parses every module a build
+   * reaches, kept or not, in memory that grows with each module and each
+   * byte. Measured with the builder's own code, esbuild's memory at both
+   * limits (1,000 modules, 3 MB) is about 82 MB; at 1,000 modules of 0.5
+   * MB, 48 MB; at a few modules of 3 MB, 43 MB. Beside it the builder
+   * holds some 12 MB of heap and the graph's code: a build at both limits
+   * leaves some 14 MB of the isolate's 128 while its graph holds 20 MB of
+   * code, none when it holds all `codeBytes` allows. Every package measured that built
+   * taken whole still does: @mui/material (886 modules, 2.1 MB, 77.5 MB
+   * of memory), three (2 MB), recharts (1.8 MB), zod, date-fns,
+   * lodash-es. lucide-react taken whole (1,862 modules, 130 to 141 MB)
+   * did not, and is refused.
+   */
+  entryModules: 1000,
+  entryBytes: 3 * 1024 * 1024,
 } as const;
+
+/** `bytes` as a size a person reads, as the limits are written. */
+export const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
 /**
  * What code imports of its packages: a direct dependency's name, or a
@@ -325,8 +356,10 @@ const lockedPackageSchema = z.strictObject({
   /** When the registry says it was published: why it was mature enough. */
   publishedAt: z.iso.datetime({ offset: true }),
   /**
-   * The exact version each of its dependencies and required peers
-   * resolved to, by name: peers are installed, as npm 7 and later do.
+   * The exact version each of its dependencies and peers resolved to, by
+   * name, as npm 7 and later install them: a required peer is installed
+   * when nothing else brings it; an optional dependency or peer is here
+   * only when the graph has that package for another reason.
    */
   dependencies: z.record(packageNameSchema, exactVersionSchema),
 });
@@ -389,6 +422,45 @@ export const graspLockHash = async ({
   ...graph
 }: GraspLock): Promise<string> => await sha256Hex(canonicalJson(graph));
 
+/**
+ * What an App's code takes of each approved entry it imports, by entry,
+ * sorted: the names it imports or re-exports by name, `default`, and `*`
+ * where it takes the entry whole (`import * as`, `export *`, `import()`),
+ * as no name says what it reads, and `entryLoads` where the code imports
+ * it for what it does as it loads. One nobody imports isn't listed. The
+ * builder builds each entry down to these, as the bundler's tree shaking
+ * does for an App bundled whole.
+ */
+export type PackageImports = Readonly<Record<string, readonly string[]>>;
+
+/** What `PackageImports` names for a whole entry: every name. */
+export const wholeEntry = "*";
+
+/**
+ * What `PackageImports` holds for an entry the code imports for what it
+ * does as it loads (`import "x"`, `import {} from "x"`, `export {} from
+ * "x"`), whatever names it takes besides: its side effects then run. A
+ * lone surrogate, which no import or export can name, as a module's
+ * names are well-formed Unicode (ECMA-262, IsStringWellFormedUnicode).
+ */
+export const entryLoads = "\uD800";
+
+/**
+ * The text of a name an import or export statement takes or gives, as an
+ * ESTree `ModuleExportName` holds it: an identifier's name, or a string's
+ * value (`export { a as "b" }`); undefined for any other node.
+ */
+export const moduleExportNameOf = (node: unknown): string | undefined => {
+  if (typeof node !== "object" || node === null) {
+    return undefined;
+  }
+  const name: unknown =
+    Reflect.get(node, "type") === "Literal"
+      ? Reflect.get(node, "value")
+      : Reflect.get(node, "name");
+  return typeof name === "string" ? name : undefined;
+};
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;
@@ -405,10 +477,14 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
+    commonJs: z.array(packageEntrySchema),
   }),
   z.strictObject({
     ok: z.literal(false),
     refusals: z.array(z.string().max(500)).min(1).max(50),
+    /** The limit of `packageLimits` the packages are past, when that is why. */
+    limit: z.enum(["unpackedBytes", "codeBytes"]).optional(),
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;

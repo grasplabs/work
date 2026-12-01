@@ -50,10 +50,6 @@ import { runView } from "./workflows/run-view.ts";
 // uses it, even people who can't open the counted App: the grant exists to
 // publish these counts company-wide, and the admin's grant page says so
 // before they approve.
-//
-// An App's own measures are its own tables: `app_statistics` and
-// `app_statistic_steps`, which held them before, are read and written by
-// nothing now, and dropped in a later release (expand, then contract).
 
 /** A day, in milliseconds. */
 const dayMs = 24 * 60 * 60 * 1000;

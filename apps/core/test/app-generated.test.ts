@@ -5,13 +5,14 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
 import type { Release } from "../src/app-releases.ts";
 import { createApp, findVersion, readTree, versionFiles } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { draftServerBuild } from "../src/save-builds.ts";
 import { definitionOf, redefined, withFiles } from "./app-definitions.ts";
 import { notesFiles } from "./app-releases-harness.ts";
 import { commitDefined } from "./apps.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { appWith, artifactKey, failure, person, seal } from "./sealed-apps.ts";
 
 // `server/_generated/` as part of an App's own files (app-definition.ts
@@ -64,7 +65,7 @@ const storedAsIs = async (
   const { definition, definitionHash } = await findVersion(env, app, of);
   await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Stored as is', 0)"
+    "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"
   )
     .bind(
       app,
@@ -193,8 +194,8 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
       { ...files, [extra]: 'export const leaked = "secret";\n' },
       1
     );
-    const sealed = await Promise.all(
-      [2, 3, 4].map(async (version) => {
+    const [untouched, ...sealed] = await Promise.all(
+      [1, 2, 3, 4].map(async (version) => {
         const release = await seal(fixture, version);
         return {
           api: await sealedText(release, api),
@@ -210,15 +211,13 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     );
     // The version's tree stays as it was stored.
     const kept = await filesOf(app, 2);
+    // Each sealed as the version whose copy is Grasp's own seals it.
     expect({ sealed, kept: kept[api] === forged }).toStrictEqual({
-      sealed: [2, 3, 4].map(() => ({
-        api: files[api],
-        internal: files[internal],
-        extra: false,
-        leaked: false,
-      })),
+      sealed: [2, 3, 4].map(() => untouched),
       kept: true,
     });
+    expect(untouched).toMatchObject({ extra: false, leaked: false });
+    expect(untouched?.api).not.toContain("notes.count");
   });
 
   it("seals the references a version's definition gives, whatever its copy says", async () => {
@@ -243,7 +242,7 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     const tree = await sha256Hex(json);
     await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, 2, 1, ?, ?, ?, ?, ?, 'Definition only', 0)"
+      "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, 1, ?, ?, ?, ?, ?, 0)"
     )
       .bind(
         app,
@@ -292,12 +291,11 @@ export const secret = query({ args: {}, returns: v.string(), handler: () => "sec
     );
     const { tree } = await findVersion(env, fixture.app, 1);
     const files = await readTree(env, fixture.app, tree);
-    // The draft's check says so first, by name.
-    const checked = await draftServerBuild(env, {
-      app: fixture.app,
-      version: 1,
-      files: Object.fromEntries(files),
-    });
+    // The draft's gate says so first, by name: its draft, which changes
+    // nothing yet, shows the version.
+    const { revision } = await draftOf(env, fixture.app);
+    const { builds } = await gateVerdict(fixture.app, revision);
+    const checked = builds.server;
     let refused: object = {};
     try {
       await seal(fixture);

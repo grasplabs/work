@@ -27,7 +27,11 @@ import { identifierSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { stableIdPattern, storeMaxTables } from "@grasp-os/shared/store-limits";
+import {
+  cascadeJobMaxRecords,
+  stableIdPattern,
+  storeMaxTables,
+} from "@grasp-os/shared/store-limits";
 import {
   readRequestSchema,
   readScopeSchema,
@@ -37,7 +41,6 @@ import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import {
   claimSchema,
   commitSchema,
-  cascadeJobMaxRecords,
   commitMaxCascade,
   committedSchema,
   dataErrors,
@@ -94,7 +97,6 @@ import {
   importRows,
   migrationRows,
   outbox,
-  preferences,
   receipts,
   recordChanges,
   recordRefs,
@@ -570,18 +572,11 @@ const purgedTables = [
   "sdk_record_refs",
   "sdk_records",
   "sdk_search_docs",
-  "sdk_schemas",
-  "sdk_schema_backfills",
-  "sdk_reserved_fields",
-  "sdk_abandoned_targets",
   "sdk_change_outbox",
-  "sdk_commit_writers",
   "sdk_cascade_members",
   "sdk_cascade_jobs",
   "sdk_mutation_receipts",
-  "sdk_preferences",
   "sdk_record_changes",
-  "sdk_rules_owed",
   "sdk_import_rows",
   "sdk_migration_rows",
   "sdk_tables",
@@ -594,7 +589,6 @@ const purgedTables = [
 const resetTables = [
   "sdk_change_outbox",
   "sdk_mutation_receipts",
-  "sdk_commit_writers",
   "sdk_file_refs",
   "sdk_record_refs",
   "sdk_cascade_members",
@@ -1255,6 +1249,8 @@ export class StoreHost {
     );
     if (plan.refused.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: plan.refused
           .slice(0, refusalsListed)
           .map((refusal) => ({ ...refusal })),
@@ -1305,6 +1301,8 @@ export class StoreHost {
     );
     if (lacking.length > 0) {
       throw migrationErrors.create("migration.required", {
+        remedy:
+          "Each refused change needs a migration in code, and each lacking field needs a value for existing records (an answer) or a migration.",
         refused: [],
         lacking,
       });
@@ -2368,37 +2366,30 @@ export class StoreHost {
 
   /**
    * Forgets what this store keeps of `personId` alone, as core asks once
-   * an admin erased them (GRA-903, core's person-erasure.ts): their rows
-   * of `sdk_preferences`, which nothing writes since App preferences were
-   * removed (dropped with GRA-1550), and the values of the forms they sent kept in the outbox for the App's
-   * webhooks, handed over or not (core queues none of theirs after). A
-   * store never set up holds none, and is set up by nothing here. The
-   * values the store's change history kept of changes made for them, or
-   * by them, and an import of theirs never landed, go too. Answers
-   * how many `sdk_preferences` rows went (0 or 1).
+   * an admin erased them (GRA-903, core's person-erasure.ts): the values
+   * of the forms they sent kept in the outbox for the App's webhooks,
+   * handed over or not (core queues none of theirs after). A store never
+   * set up holds none, and is set up by nothing here. The values the
+   * store's change history kept of changes made for them, or by them, and
+   * an import of theirs never landed, go too.
    */
-  forgetPerson(storeId: StoreId, personId: string): { forgotten: number } {
+  forgetPerson(storeId: StoreId, personId: string): void {
     const id = storeIdSchema.parse(storeId);
     const person = dataErrors.parse("data.invalid", personIdOf, personId);
     if (this.ctx.id.name !== id) {
       throw new Error("This object holds another store");
     }
-    return this.ctx.storage.transactionSync(() => {
+    this.ctx.storage.transactionSync(() => {
       const bound = this.#db
         .select({ storeId: store.storeId })
         .from(store)
         .get();
       if (bound === undefined) {
-        return { forgotten: 0 };
+        return;
       }
       if (bound.storeId !== id) {
         throw new Error("This object holds another store");
       }
-      const gone = this.#db
-        .delete(preferences)
-        .where(eq(preferences.personId, person))
-        .returning({ personId: preferences.personId })
-        .all();
       this.#db
         .update(outbox)
         .set({ intent: formValuesCleared })
@@ -2429,7 +2420,6 @@ export class StoreHost {
         .run();
       // An import of theirs staged and never landed: its values go.
       this.#db.delete(importRows).where(eq(importRows.principal, person)).run();
-      return { forgotten: gone.length };
     });
   }
 

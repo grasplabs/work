@@ -1,4 +1,8 @@
-import type { ToolReach } from "@grasp-os/shared/connect";
+import type {
+  ActionShows,
+  InputPath,
+  ToolReach,
+} from "@grasp-os/shared/connect";
 import {
   attachmentLimits,
   attachmentRefsJsonSchema,
@@ -8,6 +12,8 @@ import {
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { isRecord } from "@grasp-os/shared/json";
 import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
+
+import { builtOnce } from "#connector-manifest";
 
 import { jsonSchemaOf } from "../common/json-schema.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
@@ -241,11 +247,15 @@ interface WriteTool<
    * How a call reads to the person asked to confirm it: a title ("Send an
    * email") and the args that matter, each under a label, shown exactly as
    * the call holds them. They are told when a call holds more than these
-   * show, so list every arg that changes what it does.
+   * show, so list every arg that changes what it does. `shows`: what the
+   * call makes when a person knows it by its look (an email, an event, a
+   * task), and where its args hold each value, which its card then shows
+   * it as.
    */
   describe?: {
     title: string;
     fields: readonly { label: string; arg: Extract<keyof Args, string> }[];
+    shows?: ActionShows<InputPath<Extract<keyof Args, string>>>;
   };
   /**
    * It attaches files: its `attachments` arg is exactly `attachments`,
@@ -458,6 +468,35 @@ export type OAuth2Declaration = {
   | { idToken: IdTokenDeclaration; account?: never }
 );
 
+/**
+ * A sign-in with a call (`auth.login`): the fields the person gives, each a
+ * `v.string()`; the one that names the account, shown where the others
+ * never are; the POST that signs in, to `url` with a body as JSON or as a
+ * form, whose values are a field's placeholder (`"{password}"`, replaced by
+ * the whole of what the person gave) or a constant; and where its answer
+ * holds the session: a token at a JSON Pointer, sent in `header` after
+ * `prefix`, or a cookie, sent as that cookie alone. `expiresIn` points at
+ * the seconds the answer says it lasts.
+ */
+export interface LoginDeclaration<
+  Fields extends Readonly<Record<string, AnySchema>>,
+> {
+  fields: Fields;
+  account: Extract<keyof Fields, string>;
+  request: { url: string } & (
+    | {
+        json: Readonly<Record<string, string | number | boolean | null>>;
+        form?: never;
+      }
+    | { form: Readonly<Record<string, string>>; json?: never }
+  );
+  token: { from: string; header: string; prefix?: string } | { cookie: string };
+  expiresIn?: string;
+}
+
+/** What `v.string()` declares, which each login field is, with nothing added. */
+const plainText = JSON.stringify(v.string().descriptor);
+
 /** The sign-ins connect runs for a connector. Connector code never sees a token. */
 export const auth = Object.freeze({
   /** OAuth 2.0 with the authorization code, PKCE and refresh. */
@@ -497,6 +536,27 @@ export const auth = Object.freeze({
     ...(hosts === undefined ? {} : { hosts }),
     signIn: { kind: "api_key", ...declaration },
   }),
+  /**
+   * A sign-in with a call (`LoginDeclaration`), which connect makes, holding
+   * the fields and the session, and makes again when the session runs out.
+   * Throws for a field that isn't a plain `v.string()`.
+   */
+  login: <const Fields extends Readonly<Record<string, AnySchema>>>({
+    fields,
+    hosts,
+    ...declaration
+  }: LoginDeclaration<Fields> &
+    Pick<ConnectorAuth, "hosts">): ConnectorAuth => {
+    for (const [name, schema] of Object.entries(fields)) {
+      if (JSON.stringify(schema.descriptor) !== plainText) {
+        throw new Error(`${name}: a login field is a plain v.string()`);
+      }
+    }
+    return {
+      ...(hosts === undefined ? {} : { hosts }),
+      signIn: { kind: "login", fields: Object.keys(fields), ...declaration },
+    };
+  },
 });
 
 /**
@@ -805,7 +865,6 @@ const resultOf = (
   };
 };
 
-/** A declared tool as the runtime's server serves it. */
 /**
  * A tool's card, as its manifest holds it, if it declares one. Throws for
  * a field whose arg isn't among its args, or names one twice.
@@ -813,7 +872,11 @@ const resultOf = (
 const describeOf = (
   name: string,
   describe:
-    | { title: string; fields: readonly { label: string; arg: string }[] }
+    | {
+        title: string;
+        fields: readonly { label: string; arg: string }[];
+        shows?: ActionShows;
+      }
     | undefined,
   properties: Readonly<Record<string, unknown>>
 ): Pick<ActionManifest, "describe"> => {
@@ -833,11 +896,13 @@ const describeOf = (
     describe: {
       title: describe.title,
       fields: describe.fields.map(({ label, arg }) => ({ label, input: arg })),
+      ...(describe.shows === undefined ? {} : { shows: describe.shows }),
     },
   };
 };
 
-const toolOf = <
+/** A declared tool as the runtime's server serves it, built whole. */
+const builtTool = <
   Args extends ValueShape,
   Returns extends AnySchema,
   Routes extends readonly RouteText[],
@@ -1008,6 +1073,36 @@ const toolOf = <
 };
 
 /**
+ * A declared tool as the runtime's server serves it. Outside a connector's
+ * isolate it is built here, so `defineConnector` throws for a tool that
+ * breaks the contract before it checks where the connector's credential
+ * goes (manifest-check.ts). In the isolate it is built when first read: an
+ * isolate serves one call, and builds only the tool it calls (or every
+ * description, for `tools/list`).
+ */
+const toolOf = <
+  Args extends ValueShape,
+  Returns extends AnySchema,
+  Routes extends readonly RouteText[],
+>(
+  connector: ToolConnector,
+  name: string,
+  declaration: ToolDeclaration<Args, Returns, Routes>
+): Tool => {
+  const build = builtOnce(() => builtTool(connector, name, declaration));
+  return {
+    name,
+    get action() {
+      return build().action;
+    },
+    get description() {
+      return build().description;
+    },
+    call: async (input, sent) => await build().call(input, sent),
+  };
+};
+
+/**
  * A tool: one route of the vendor's API. Throws if it declares more than
  * one write, both `repeatable` and `find`, or redirects for anything but
  * a GET route of its own.
@@ -1106,8 +1201,10 @@ export const defineConnector = (
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
     );
   }
-  return {
-    ...serveConnector(
+  // Assigned, not spread: spreading would read the manifest, which an
+  // isolate builds only when it is read.
+  return Object.assign(
+    serveConnector(
       {
         name,
         title,
@@ -1121,6 +1218,6 @@ export const defineConnector = (
       },
       served
     ),
-    declaration,
-  };
+    { declaration }
+  );
 };

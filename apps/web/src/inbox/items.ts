@@ -146,19 +146,11 @@ const heldName = (action: PendingAction): string => {
   return t`${title} on ${connection}`;
 };
 
-/**
- * Where a held write came from: its chat, or its App (its own or a run
- * of its workflow's). An independent workflow's run has no page to go to.
- */
-const heldAbout = ({ context }: PendingAction): Target | undefined => {
-  if (context.type === "chat") {
-    return { kind: "chat", chat: context.chatId };
-  }
-  if (context.type === "workflowRun") {
-    return undefined;
-  }
-  return { kind: "app", app: context.appId };
-};
+/** Where a held write came from: its chat, or its App. */
+const heldAbout = ({ context }: PendingAction): Target =>
+  context.type === "chat"
+    ? { kind: "chat", chat: context.chatId }
+    : { kind: "app", app: context.appId };
 
 /** A change an agent or App wants to make, held until the person approves it. */
 const heldItems = (
@@ -426,7 +418,7 @@ const packageNoticeItems = (
         body: [
           revoked
             ? t`${found} was reported as malware, so Grasp revoked the packages approved with it: nothing of ${name} that uses them is built or started. Remove the package, then ask for a new set to be approved.`
-            : t`${found}, approved for ${name}, has an advisory it didn't have when it was approved. The approval stands: decide whether to update or remove the package.`,
+            : t`${found}, approved for ${name}, now has a known security issue. It stays approved until you update or remove it.`,
         ],
         facts: [
           { label: t`Package`, value: found },

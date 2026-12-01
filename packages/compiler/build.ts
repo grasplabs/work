@@ -22,6 +22,7 @@ import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import {
   EXIT_CRASHED,
   NotFoundError,
@@ -55,6 +56,7 @@ import {
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
 import { serverSdkImports } from "./src/app-code.ts";
+import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
@@ -92,6 +94,8 @@ const sdk = realpathSync(path.join(modules, "@grasp-os/sdk"));
  * module of the kit is built from, App code's SDK entries included.
  */
 const runtime = realpathSync(path.join(sdk, "node_modules/@grasp-os/runtime"));
+/** The SDK's connector catalog: the release's connectors, as types. */
+const catalogFile = path.join(runtime, "src/app/connector-catalog.gen.ts");
 /**
  * The runtime's own dependency: its types name `@grasp-os/shared`'s (a
  * workflow's `Json`, a run's errors), so the kit's type chunks
@@ -487,9 +491,8 @@ export default m;`;
  * Markdown's entity decoder (`decode-named-character-reference`, under
  * the Markdown's Streamdown) makes an element as it loads, so its module
  * fails wherever no document exists (core's pages tests load every kit
- * module in workerd), and decodes each entity with `innerHTML`, which an
- * App page's frame refuses (Trusted Types with no policy); its own build
- * decodes from a table instead.
+ * module in workerd), and decodes each entity with `innerHTML`; its own
+ * build decodes from a table instead.
  */
 const loadsWithoutDom: Readonly<Record<string, string>> = {
   "decode-named-character-reference": "index.js",
@@ -1248,13 +1251,21 @@ const kitOptions = {
 };
 
 /**
- * tsrs, the checker App code is checked with (type-check.ts), which every
- * build-time check and emit of the kit runs on too: its WebAssembly, as
- * pinned (tsrs-wasm/: tsrs's own build with a smaller stack and smaller
- * arena chunks), compiled once.
+ * tsrs, the checker App code is checked with (type-check.ts): its
+ * WebAssembly as pinned (tsrs-wasm/: tsrs's own build with a smaller
+ * stack and small patches), which a release ships.
  */
 const tsrsBytes = await tsrsWasm();
-const tsrsModule = new NodeModule(tsrsBytes);
+/**
+ * The same tsrs as its package ships it, compiled once, which every
+ * build-time check and emit of the kit runs on: they read the kit's
+ * sources whole, here in Node, and need more memory than the pinned
+ * module lets one check of an App take (tsrs-wasm/patches/max-memory.patch).
+ * Both check alike (tsrs-wasm/wasm.test.ts).
+ */
+const tsrsModule = new NodeModule(
+  readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
+);
 /** What a release ships beside it: what it changes, tsrs's NOTICE and LICENSE. */
 const tsrsNotice = tsrsWasmNotice();
 
@@ -1738,6 +1749,13 @@ const resolver = new ResolverFactory({
   extensions: [".d.ts", ".d.mts", ".d.cts"],
 });
 
+/** The package a bare specifier names: `@base-ui/react/button` is `@base-ui/react`. */
+const packageNameOf = (specifier: string): string =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
 const resolveType = (specifier: string): string | undefined => {
   const typed = (name: string): string | undefined => {
     const found = resolver.sync(root, name).path;
@@ -1747,7 +1765,7 @@ const resolveType = (specifier: string): string | undefined => {
   };
   const scoped = specifier.startsWith("@") ? 2 : 1;
   const [scope = "", ...rest] = specifier.split("/");
-  const packageName = specifier.split("/").slice(0, scoped).join("/");
+  const packageName = packageNameOf(specifier);
   const definitelyTyped = `@types/${scoped === 2 ? `${scope.slice(1)}__${rest[0] ?? ""}` : packageName}${specifier.slice(packageName.length)}`;
   return typed(specifier) ?? typed(definitelyTyped);
 };
@@ -2356,6 +2374,130 @@ const pruneReleases = (assets: string): void => {
   }
 };
 
+/** Where the kit's surface report goes, beside the kit's changelog. */
+const surfaceReportFile = path.join(appKit, "kit.api.md");
+
+/** What the report reads of a library's package.json. */
+const libraryManifest = z.object({ version: z.string() });
+
+/** A file of the kit's types by its package: `/node_modules/x/y` is `x/y`. */
+const packagePathOf = (file: string): string =>
+  file.slice("/node_modules/".length);
+
+/** The part of a version whose change may break its users: the major, the minor below 1.0.0. */
+const breakingPartOf = (version: string): string => {
+  const [major = "", minor = ""] = version.split(".");
+  return major === "0" ? `0.${minor}` : major;
+};
+
+/** `node`'s field `key`, if `node` is an object. */
+const fieldOf = (node: unknown, key: string): unknown =>
+  typeof node === "object" && node !== null
+    ? Reflect.get(node, key)
+    : undefined;
+
+/** The modules a type chunk imports: by an import, an export or `import("…")`. */
+const importsOf = (file: string, text: string): string[] => {
+  const imports: string[] = [];
+  const pending: unknown[] = [parseSync(file, text).program];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node !== "object" || node === null) {
+      continue;
+    }
+    const specifier = fieldOf(fieldOf(node, "source"), "value");
+    if (typeof specifier === "string") {
+      imports.push(specifier);
+    }
+    const inner: unknown[] = Object.values(node);
+    pending.push(...inner);
+  }
+  return imports;
+};
+
+/**
+ * The kit's surface report (`surfaceReportFile`): what an App page can
+ * import from the kit and the page-side SDK. The libraries a page can
+ * name (`specifiers` and what `chunks` import) at the part of their
+ * version whose change may break it, from the package.json the kit's
+ * types read (`types`); then each own module among `specifiers` as one
+ * declaration, and the chunks they share, from `chunks`, the type chunks
+ * of those alone. A change to it needs a new entry in the kit's changelog
+ * beside it (scripts/check-kit-changelog.ts).
+ */
+const surfaceReport = (
+  chunks: Readonly<Record<string, string>>,
+  specifiers: readonly string[],
+  types: Readonly<Record<string, string>>
+): string => {
+  const own = new Map(
+    specifiers.flatMap((specifier) => {
+      const file = ownModuleOf(specifier)
+        ? resolveKitType(chunks, specifier)
+        : undefined;
+      return file === undefined ? [] : [[file, specifier] as const];
+    })
+  );
+  const named = new Set(specifiers);
+  const sections: [string, string][] = [];
+  for (const [file, text] of Object.entries(chunks)) {
+    if (path.posix.basename(file) === "package.json") {
+      continue;
+    }
+    const at = packagePathOf(file);
+    for (const specifier of importsOf(file, text)) {
+      named.add(specifier);
+    }
+    const block = `\`\`\`ts\n${text.replaceAll(/[ \t]+$/gmu, "").trim()}\n\`\`\``;
+    const specifier = own.get(file);
+    sections.push(
+      specifier === undefined
+        ? [at, `## Shared: \`${at}\`\n\n${block}`]
+        : [specifier, `## \`${specifier}\` (\`${at}\`)\n\n${block}`]
+    );
+  }
+  const libraries = [
+    ...new Set(
+      [...named]
+        .filter(
+          (specifier) =>
+            !specifier.startsWith(".") && ownModuleOf(specifier) === undefined
+        )
+        .map(packageNameOf)
+    ),
+  ]
+    .toSorted()
+    .map((name) => {
+      const manifest = types[`/node_modules/${name}/package.json`];
+      if (manifest === undefined) {
+        throw new Error(`The kit's types don't read ${name}'s package.json`);
+      }
+      const { version } = libraryManifest.parse(JSON.parse(manifest));
+      return `- \`${name}\` ${breakingPartOf(version)}`;
+    });
+  return `# The App kit's surface
+
+<!-- Generated by packages/compiler/build.ts: don't edit it. -->
+
+What an App page can import from the kit and the page-side SDK, as its
+type check gets them: the libraries a page can name, at the part of
+their version whose change may break it (the major; the minor below
+1.0.0), then each module of \`@grasp-os/app-kit\`, \`@grasp-os/sdk\` and
+\`@grasp-os/sdk/react\` rolled up into one declaration without doc
+comments, and the chunks they share. The connector catalog is the
+release's, not the kit's, so its \`ConnectorCatalog\` is empty here.
+When this changes, add an entry to CHANGELOG.md beside it.
+
+## Libraries
+
+${libraries.join("\n")}
+
+${sections
+  .toSorted(([a], [b]) => (a < b ? -1 : 1))
+  .map(([, section]) => section)
+  .join("\n\n")}
+`;
+};
+
 /**
  * Builds the kit, then the compiler: its files into `assets`, and the
  * version that names them into `versionModule`.
@@ -2420,11 +2562,12 @@ const buildAppCompiler = async (
     sdkRoot,
   ];
   const stylesheets = collectStylesheets();
-  // Generated workflow code is type-checked against its SDK entries too,
-  // and an App's server code against the SDK's server side.
+  // A page is type-checked against its imports and lucide-react's icons;
+  // generated workflow code against its SDK entries too, and an App's
+  // server code against the SDK's server side.
+  const pageTyped = [...imports, "lucide-react"];
   const typed = [
-    ...imports,
-    "lucide-react",
+    ...pageTyped,
     ...generatedWorkflowSdkImports,
     // An App's server code is type-checked against what it and its
     // generated modules import (app-code.ts).
@@ -2447,6 +2590,21 @@ const buildAppCompiler = async (
   };
   const kitJson = JSON.stringify(kit);
   const chunks = await typeChunks(typeSources, typed, replaced);
+  // The kit's surface report: a page's imports rolled up on their own, so
+  // a change to the server's types alone leaves it as it is, and with no
+  // connector in the catalog, which is the release's (and core's tests'
+  // own), never the kit's.
+  writeFileSync(
+    surfaceReportFile,
+    surfaceReport(
+      await rollUpTypes(
+        pageTyped.filter((specifier) => ownModuleOf(specifier) !== undefined),
+        { [catalogFile]: connectorCatalogSource(new Map()) }
+      ),
+      pageTyped,
+      typeSources
+    )
+  );
   const encoder = new TextEncoder();
   const { blob: typesBlob, ...types } = kitTypesOf(
     Object.fromEntries(
@@ -2505,7 +2663,7 @@ const buildAppCompiler = async (
     [compilerAssets.kit]: kitJson,
     [compilerAssets.kitFiles]: JSON.stringify(kitFiles),
     [compilerAssets.kitPreviewFiles]: JSON.stringify(kitPreviewFiles),
-    ...kitChunkFiles(kitBuild, previewKitBuild),
+    ...(await withBrotliTwins(kitChunkFiles(kitBuild, previewKitBuild))),
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.packageBuilder]: packageBuilder,
@@ -2552,8 +2710,7 @@ await withBuildLock(assets, async () => {
     testCatalog === undefined
       ? {}
       : {
-          [path.join(runtime, "src/app/connector-catalog.gen.ts")]:
-            readText(testCatalog),
+          [catalogFile]: readText(testCatalog),
         };
   await buildAppCompiler(assets, versionModule, replaced);
 });

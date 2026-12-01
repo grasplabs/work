@@ -126,6 +126,7 @@ describe("a chat in a tab the person left", () => {
           partial: null,
           running: false,
           stopped: null,
+          cutOff: false,
           held: 0,
           worked: 0,
         });

@@ -112,7 +112,7 @@ describe("a run's page, following its run", () => {
       await router.load();
     });
     const waitingLine =
-      "Waiting for Anthropic, which is refusing the key, since";
+      "Waiting for Anthropic, which has been refusing its key since";
     const before = pageText().includes(waitingLine);
 
     now = { ...running, aiProvider: wait };

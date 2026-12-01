@@ -243,7 +243,7 @@ const admin = async () => {
 const callOf = async (
   model: string,
   fields: Partial<ModelCall<undefined>> = {}
-): Promise<ModelCall<undefined>> => {
+): Promise<Extract<ModelCall<undefined>, { model: string }>> => {
   const { work } = await admin();
   return {
     model,

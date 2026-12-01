@@ -774,13 +774,11 @@ export const testWorkspace = (): Workspace => ({
       id: "group-front",
       name: "Front office",
       teamIds: ["team-service", "team-mortgage", "team-onboarding"],
-      confirmed: true,
     },
     {
       id: "group-back",
       name: "Back office",
       teamIds: ["team-finance", "team-compliance"],
-      confirmed: true,
     },
   ],
   // The interviews the brain learned from, five or more a week.

@@ -36,3 +36,6 @@ export {
   serverFunctionsIn,
   undeclaredFunctions,
 } from "./server-syntax.ts";
+// What an App's code takes of its approved npm packages, read from its
+// syntax as oxc parses it: what the package builder builds them down to.
+export { packageImportsOf } from "./package-imports.ts";

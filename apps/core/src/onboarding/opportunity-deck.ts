@@ -18,7 +18,7 @@ import { z } from "zod";
 import { staffLetIn } from "../admin-kickoff.ts";
 import { signInConfig } from "../auth/config.ts";
 import { organizationName } from "../brain-rpc.ts";
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import {
   languageNames,
@@ -113,7 +113,7 @@ const ask = async <T>(
   by: AuditActor,
   call: { system: string; input: string; schema: z.ZodType<T> }
 ): Promise<T> => {
-  const model = modelForRole(await modelSettings(env), "careful");
+  const model = defaultModelOf(await modelSettings(env));
   const { output } = await models(env).call({
     model,
     purpose: "onboarding.opportunity_map",

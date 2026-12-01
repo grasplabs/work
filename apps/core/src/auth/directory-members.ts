@@ -110,7 +110,7 @@ export const madeMemberStatements = (
     db
       .insert(members)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL, NULL
+        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL
           FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
       )
       .onConflictDoNothing(),

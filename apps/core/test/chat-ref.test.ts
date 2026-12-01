@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
@@ -13,6 +14,7 @@ import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
 import {
+  askIn,
   codeStep,
   model,
   personalChatsOf,
@@ -39,10 +41,12 @@ const person = async () => await signedInApi(idp, "user");
 type Person = Awaited<ReturnType<typeof person>>;
 
 /**
- * Tables that hold a `chat_id` that isn't a person's chat: a guest chat's
- * (`guest_chats`, its own table's ID).
+ * The column that scopes a table's chat ID: its workspace, or, for a chat
+ * app conversation, its person, whose workspace it is (`channel:<user_id>`,
+ * channel-threads.ts).
  */
-const notAPersonsChat = new Set(["guest_messages"]);
+const scope = (table: string): string =>
+  table === "channel_threads" ? "user_id" : "workspace_id";
 
 /** The columns `create`, a table's or an index's SQL, lists, in order. */
 const columnsIn = (create: string): string[] =>
@@ -166,10 +170,7 @@ describe("a chat outside its Workspace object", () => {
       "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL"
     ).all<{ type: string; name: string; tableName: string; sql: string }>();
     const naming = results.filter(
-      ({ type, tableName, sql }) =>
-        type === "table" &&
-        !notAPersonsChat.has(tableName) &&
-        columnsIn(sql).includes("chat_id")
+      ({ type, sql }) => type === "table" && columnsIn(sql).includes("chat_id")
     );
     // Each key that holds the chat: its primary key, and its indexes.
     const keys = [
@@ -213,23 +214,22 @@ describe("a chat outside its Workspace object", () => {
         })),
     ].filter(({ columns }) => columns.includes("chat_id"));
     const byIdAlone = keys.filter(
-      ({ columns }) =>
-        columns[columns.indexOf("chat_id") - 1] !== "workspace_id"
+      ({ table, columns }) =>
+        columns[columns.indexOf("chat_id") - 1] !== scope(table)
     );
     expect({
       tables: naming.map(({ name }) => name).toSorted(),
       withoutWorkspace: naming
-        .filter(({ sql }) => !columnsIn(sql).includes("workspace_id"))
+        .filter(({ name, sql }) => !columnsIn(sql).includes(scope(name)))
         .map(({ name }) => name),
       byIdAlone: byIdAlone.map(({ key }) => key),
     }).toStrictEqual({
       tables: [
         "agent_held_starts",
-        "agent_wakes",
+        "channel_threads",
         "chat_audiences",
         "chat_turns",
         "chat_workflow_offers",
-        "draft_checkpoints",
         "permissions",
         "run_chat_sources",
       ],
@@ -259,7 +259,7 @@ describe("a chat outside its Workspace object", () => {
     >().toExtend<Halves>();
   });
 
-  it("is taken by its ref alone where code reaches what is kept of it outside its object, never by a bare ID or the halves the release before passed", () => {
+  it("is taken by its ref alone where code reaches what is kept of it outside its object, never by a bare ID or its halves", () => {
     // What each took before, by the chat's ID or by unbranded strings, is
     // refused now: each line fails against those signatures.
     interface Halves {
@@ -367,7 +367,7 @@ describe("a chat outside its Workspace object", () => {
       }),
     ]);
     await chatUnder(ben, chatId);
-    await chats.stub.ask(chatId, { text: "Find the invoice.", model });
+    await askIn(chats.stub, chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
       ben.api.chats.connectionRequests(chatId),
       ann.api.chats.connectionRequests(chatId),
@@ -504,7 +504,7 @@ describe("a chat's Workspace object", () => {
     expect({
       made: await anns.createChat("Ben's", ben.userId).then(
         () => "made",
-        (error: unknown) => (error instanceof Error ? error.message : "")
+        (error: unknown) => agentErrors.codeOf(error)
       ),
       started: await anns
         .startChat(crypto.randomUUID(), ben.userId, {
@@ -514,12 +514,12 @@ describe("a chat's Workspace object", () => {
         })
         .then(
           () => "made",
-          (error: unknown) => (error instanceof Error ? error.message : "")
+          (error: unknown) => agentErrors.codeOf(error)
         ),
       annsChats: await ann.api.chats.list(),
     }).toStrictEqual({
-      made: "There's no such chat.",
-      started: "There's no such chat.",
+      made: "agent.chat_not_found",
+      started: "agent.chat_not_found",
       annsChats: [],
     });
   });

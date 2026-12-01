@@ -185,8 +185,8 @@ export const titles = action({
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returned(result?.text)).toStrictEqual({
-      // It compiles: the write says nothing fails.
-      written: 0,
+      // Its check finds the two unused names: the write says so.
+      written: 2,
       lint: [
         {
           file: "server/notes.ts",

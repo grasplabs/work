@@ -1,14 +1,4 @@
-import {
-  compilerVersion,
-  lintKey,
-  lintRecordOf,
-  moduleRecordOf,
-} from "@grasp-os/compiler";
-import type {
-  Diagnostic,
-  Increments,
-  pageIncrementKeys,
-} from "@grasp-os/compiler";
+import { compilerVersion } from "@grasp-os/compiler";
 import {
   fromBase64Url,
   sha256Hex,
@@ -22,8 +12,9 @@ import { derivedHmacKey } from "./derived-keys.ts";
 
 // What the toolchain makes of App code, kept in R2 (in the EU) under the
 // hash of what it was made from and the toolchain's version: a whole
-// build, an inspected manifest, a JSON workflow's expression check, one
-// module's transform (the compiler's increments.ts) or one file's lint.
+// build, an inspected manifest or a JSON workflow's expression check. A
+// draft's own module transforms and lint are its App's gate's, kept in
+// the App's object (app-gate.ts).
 // The same input makes the same output, so whichever isolate makes an
 // entry first keeps it, and any other making it meanwhile writes the same.
 // A release with a new toolchain (`compilerVersion`: its kit, SDKs and
@@ -237,150 +228,4 @@ export const throughCache = async (
     keepInCache(env, [[key, made.text]]);
   }
   return { text: made.text, outcome: "built" };
-};
-
-/**
- * How long one record's read (a module's, a file's lint) may take before
- * it is taken for a miss. A build reads one per module, and the slowest
- * read sets its time: on staging cold reads took a median of 270 to 320 ms
- * and at most 2.8 s, but one took 39.8 s and held its build past the build
- * wait (pages.ts, `buildWaitMs`). A miss costs only that record's work
- * again, a module's transform or a file's lint, in the same call as the
- * rest. The read itself isn't cancelled: R2's `get` takes no signal, so it
- * answers into nothing.
- */
-const recordReadMs = 2000;
-
-/** The parsed entry under `key`, or nothing, once `recordReadMs` passed. */
-const readJson = async (env: CacheEnv, key: string): Promise<unknown> => {
-  const text = await Promise.race([
-    readCache(env, key),
-    scheduler.wait(recordReadMs).then(() => null),
-  ]);
-  if (typeof text !== "string") {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * The keys of what a pages build of some files may reuse and keep, by
- * path (`pageIncrementKeys`): the compiler's, which it checks again on
- * reuse.
- */
-export type IncrementKeys = Awaited<ReturnType<typeof pageIncrementKeys>>;
-
-/** Where the transform the compiler keys `key` is kept. */
-const moduleCacheKey = async (key: string): Promise<string> =>
-  await cacheKeyOf("module", [key]);
-
-/**
- * What earlier builds kept of a pages build whose modules have `keys`:
- * each module's transform, by its key, shaped as a record of its own file.
- */
-export const readModules = async (
-  env: CacheEnv,
-  keys: IncrementKeys
-): Promise<Increments> => {
-  const found: Increments = { modules: {} };
-  await mapConcurrently(
-    Object.entries(keys.modules),
-    concurrency,
-    async ([path, key]) => {
-      const record = moduleRecordOf(
-        await readJson(env, await moduleCacheKey(key)),
-        path
-      );
-      if (record !== undefined) {
-        found.modules[key] = record;
-      }
-    }
-  );
-  return found;
-};
-
-/**
- * Keeps what a pages build whose modules have `keys` transformed now
- * (`fresh`): only a record of one of its own files under the key `keys`
- * gives it, so nothing is kept under a key it doesn't stand for.
- */
-export const keepModules = async (
-  env: CacheEnv,
-  keys: IncrementKeys,
-  fresh: Increments
-): Promise<number> => {
-  const kept = Object.entries(fresh.modules).filter(
-    ([key, record]) =>
-      keys.modules[record.path] === key &&
-      moduleRecordOf(record, record.path) !== undefined
-  );
-  keepInCache(
-    env,
-    await Promise.all(
-      kept.map(
-        async ([key, record]) =>
-          [await moduleCacheKey(key), JSON.stringify(record)] as const
-      )
-    )
-  );
-  return kept.length;
-};
-
-/** Where the lint of `path` (`source`) is kept (`lintKey`). */
-const lintCacheKey = async (path: string, source: string): Promise<string> =>
-  await cacheKeyOf("lint", [await lintKey(path, source)]);
-
-/**
- * What earlier lints found in each of `files` (by path) whose result is
- * kept under the key of its content: the rest are linted again.
- */
-export const readLints = async (
-  env: CacheEnv,
-  files: Readonly<Record<string, string>>
-): Promise<Record<string, Diagnostic[]>> => {
-  const found: Record<string, Diagnostic[]> = {};
-  await mapConcurrently(
-    Object.entries(files),
-    concurrency,
-    async ([path, source]) => {
-      const record = lintRecordOf(
-        await readJson(env, await lintCacheKey(path, source)),
-        path
-      );
-      if (record !== undefined) {
-        found[path] = record.diagnostics;
-      }
-    }
-  );
-  return found;
-};
-
-/** Keeps what the lint found in each of `files` (`linted`, by path). */
-export const keepLints = async (
-  env: CacheEnv,
-  files: Readonly<Record<string, string>>,
-  linted: Readonly<Record<string, Diagnostic[]>>
-): Promise<void> => {
-  keepInCache(
-    env,
-    await Promise.all(
-      Object.entries(linted).flatMap(([path, diagnostics]) => {
-        const source = files[path];
-        return source === undefined
-          ? []
-          : [
-              (async () =>
-                [
-                  await lintCacheKey(path, source),
-                  JSON.stringify({ path, diagnostics }),
-                ] as const)(),
-            ];
-      })
-    )
-  );
 };

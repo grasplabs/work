@@ -1,14 +1,23 @@
+import { appCodeKind, sourceCode } from "@grasp-os/compiler";
 import type { PackageTarget } from "@grasp-os/compiler";
+import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {
+  megabytes,
   packageBuildAnswerSchema,
   packageErrors,
   packageLimits,
+  registryLimits,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, PackageTarball } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  PackageImports,
+  PackageTarball,
+} from "@grasp-os/shared/packages";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -77,8 +86,9 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
 };
 
 /**
- * What the package builder answers for building `lock` from `tarballs`,
- * for `whose` (`app:<id>`, its sub-owner on the sandbox
+ * What the package builder answers for building `lock` from `tarballs`
+ * for `target`, each entry down to what the App's code takes of it
+ * (`imports`), for `whose` (`app:<id>`, its sub-owner on the sandbox
  * host): the modules, or why not; checked by its caller.
  */
 export const runBuilder = async (
@@ -86,11 +96,17 @@ export const runBuilder = async (
   whose: string,
   lock: GraspLock,
   tarballs: PackageTarball[],
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports
 ): Promise<unknown> => {
   const { inCore, run } = platformRunner(env, whose);
   if (inCore) {
-    return await run("package-builder", "build", [lock, tarballs, target]);
+    return await run("package-builder", "build", [
+      lock,
+      tarballs,
+      target,
+      imports,
+    ]);
   }
   // On the sandbox host neither the tarballs nor the modules fit one of a
   // session's messages: they go a chunk at a time, each read once, in order.
@@ -112,6 +128,7 @@ export const runBuilder = async (
     inOrderReader(tarballs.map(({ key, tarball }) => [key, tarball] as const)),
     write,
     target,
+    imports,
   ]);
   const parsed = packageBuildAnswerSchema.safeParse(answer);
   if (!parsed.success || !parsed.data.ok) {
@@ -121,6 +138,7 @@ export const runBuilder = async (
   return {
     ok: true,
     refused: parsed.data.refused,
+    commonJs: parsed.data.commonJs,
     modules: Object.fromEntries(
       Object.keys(parsed.data.modules).map((entry) => [
         entry,
@@ -130,30 +148,88 @@ export const runBuilder = async (
   };
 };
 
-/** What one build of a graph makes: each entry's module, or why not. */
+/**
+ * What one build of a graph makes: each entry's module, or why not, and
+ * which modules stand in for a CommonJS entry.
+ */
 interface Bundled {
   modules: Record<string, string>;
   refused: Record<string, string[]>;
+  commonJs: string[];
 }
 
 /**
- * Each entry of `lock` built into one ES module for `target`, from
- * tarballs checked against the lock's integrity, in the package builder's
- * isolate for `subject`.
+ * Each entry of `lock` built into one ES module for `target`, down to
+ * what the App's code takes of it (`imports`), from tarballs checked
+ * against the lock's integrity, in the package builder's isolate for
+ * `subject`. Past a limit of the graph's size, `dependency.too_large`
+ * names one of `asked` (the App's own packages unless said): the one that
+ * brings the package past it, or the largest. With no imports it only
+ * fetches and unpacks the graph, under the same limits.
  */
 const bundle = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   lock: GraspLock,
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports,
+  asked: readonly string[] = Object.keys(lock.direct)
 ): Promise<Bundled> => {
   const locked = Object.values(lock.packages);
   const tarballs: PackageTarball[] = [];
   let archived = 0;
+  // What each package asked for brings, and the bytes of its tarballs so far.
+  const brings = asked.toSorted().map((asking) => {
+    const keys = new Set<string>();
+    const visit = (name: string, version: string | undefined) => {
+      const key = `${name}@${version}`;
+      if (version !== undefined && !keys.has(key)) {
+        keys.add(key);
+        for (const [next, at] of Object.entries(
+          lock.packages[key]?.dependencies ?? {}
+        )) {
+          visit(next, at);
+        }
+      }
+    };
+    visit(asking, lock.direct[asking]);
+    return { name: asking, keys, bytes: 0 };
+  });
+  // One plain sentence about one package: the one that is too large, or,
+  // past a limit of the whole set, the one that tips it over.
+  const tooLarge = (limit: string, fact: string, key?: string) => {
+    const one = brings.find(({ keys }) => key !== undefined && keys.has(key));
+    const [largest] = brings.toSorted((a, b) => b.bytes - a.bytes);
+    // Never empty: what is checked or built asks for a package.
+    const name = (one ?? largest)?.name ?? "";
+    const alone = one !== undefined || Object.keys(lock.direct).length === 1;
+    return Object.assign(
+      dependencyErrors.create("dependency.too_large", {
+        package: name,
+        limit,
+        fact,
+      }),
+      {
+        message: `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} Choose a smaller package, or one that does less.`,
+      }
+    );
+  };
   for (const { name, version, integrity } of locked) {
-    // One at a time: connect reads each whole.
-    // oxlint-disable-next-line no-await-in-loop
-    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    const key = `${name}@${version}`;
+    let tarball: Uint8Array;
+    try {
+      // One at a time: connect reads each whole.
+      // oxlint-disable-next-line no-await-in-loop
+      tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    } catch (error) {
+      throw packageErrors.codeOf(error) === "package.too_large"
+        ? tooLarge(
+            "tarball",
+            `The download of ${key} is more than ${megabytes(registryLimits.archiveBytes)}, the limit for one package.`,
+            key
+          )
+        : error;
+    }
     // oxlint-disable-next-line no-await-in-loop
     if ((await sha512Integrity(tarball)) !== integrity) {
       throw packageErrors.create("package.integrity_mismatch", {
@@ -161,10 +237,14 @@ const bundle = async (
       });
     }
     archived += tarball.byteLength;
+    for (const each of brings) {
+      each.bytes += each.keys.has(key) ? tarball.byteLength : 0;
+    }
     if (archived > packageLimits.archiveBytes) {
-      throw packageErrors.create("package.quota", {
-        limit: packageLimits.archiveBytes,
-      });
+      throw tooLarge(
+        "tarballs",
+        `Together the packages are more than ${megabytes(packageLimits.archiveBytes)} to download, the limit.`
+      );
     }
     tarballs.push({ key: `${name}@${version}`, tarball });
   }
@@ -175,7 +255,8 @@ const bundle = async (
       `${subject.type}:${subject.id}`,
       lock,
       tarballs,
-      target
+      target,
+      imports
     );
   } catch (error) {
     if (!(error instanceof PlatformBoundError)) {
@@ -184,11 +265,10 @@ const bundle = async (
     // A stop the packages reach whatever the load is theirs; one the load
     // can cause is the sandbox's, to try again.
     if (error.own) {
-      throw packageErrors.create("package.refused", {
-        refusals: [
-          "Building these packages took more memory or time than a build has: they are too large to build.",
-        ],
-      });
+      throw tooLarge(
+        "build",
+        "The package builder stopped on them: they took more memory or time than it has."
+      );
     }
     throw new SandboxUnavailableError(
       `The package builder was stopped before it finished: ${error.message}`,
@@ -200,11 +280,12 @@ const bundle = async (
     throw new Error("The package builder answered in another shape.");
   }
   if (!built.data.ok) {
-    throw packageErrors.create("package.refused", {
-      refusals: built.data.refusals,
-    });
+    const { refusals, limit } = built.data;
+    throw limit === undefined
+      ? packageErrors.create("package.refused", { refusals })
+      : tooLarge(limit, refusals.join(" "));
   }
-  const { modules, refused } = built.data;
+  const { modules, refused, commonJs } = built.data;
   if (
     lock.entries.some(
       (entry) =>
@@ -213,32 +294,79 @@ const bundle = async (
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return { modules, refused };
+  return { modules, refused, commonJs };
+};
+
+/** Most checks one isolate runs at once (`checkPackages`). */
+const maxChecks = 2;
+
+/** Checks running in this isolate now. */
+let checking = 0;
+
+/**
+ * Checks, as `subject`'s packages are asked for (`asked`, by name), that
+ * `lock` can be built at all, by its build's own check: every tarball
+ * fetched against its integrity and within the size limits, then unpacked
+ * by the package builder within the size of what it unpacks and holds
+ * (`bundle`, with no imports). Past a limit it is `dependency.too_large`,
+ * naming the asked package to change; a builder that couldn't be reached
+ * is `dependency.unchecked`, to try again. What it can't know is decided
+ * at build, and refused there the same way: what each entry the App
+ * imports loads, and the bundler's memory.
+ */
+export const checkPackages = async (
+  env: PackageBuildEnv,
+  subject: DependencySubject,
+  lock: GraspLock,
+  asked: readonly string[]
+): Promise<void> => {
+  // Each check holds a graph's tarballs, up to `archiveBytes`, here and on
+  // their way to the builder: a few at once in one isolate would pass its
+  // memory, so one past `maxChecks` is told to try again.
+  if (checking >= maxChecks) {
+    throw dependencyErrors.create("dependency.unchecked");
+  }
+  checking += 1;
+  try {
+    // Without a sandbox to build in, as a build would be: unavailable.
+    sessionHost(env);
+    await bundle(env, subject, lock, "browser", {}, asked);
+  } catch (error) {
+    throw error instanceof SandboxUnavailableError
+      ? dependencyErrors.create("dependency.unchecked")
+      : error;
+  } finally {
+    checking -= 1;
+  }
 };
 
 /** A cached build's text, read back as it was written. */
 const bundledSchema = z.object({
   modules: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
+  commonJs: z.array(z.string()),
 });
 
 /**
  * `bundle`, its bytes kept in the build cache under graph `graphHash`'s
- * hash, which covers every tarball's integrity, and `target`: the same
- * graph makes the same modules, whichever App asked first.
+ * hash, which covers every tarball's integrity, `target` and what is
+ * taken of each entry (`imports`, sorted by entry and name): the same
+ * graph and imports make the same modules, whichever App asked first; a
+ * name taken anew builds again.
  */
 const bundleCached = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   lock: GraspLock,
   graphHash: string,
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports
 ): Promise<Bundled> => {
   const { text } = await throughCache(
     env,
-    await cacheKeyOf("package-modules", [graphHash, target]),
+    await cacheKeyOf("package-modules", [graphHash, target, imports]),
     async () => ({
-      text: JSON.stringify(await bundle(env, subject, lock, target)),
+      text: JSON.stringify(await bundle(env, subject, lock, target, imports)),
       cache: true,
     })
   );
@@ -247,12 +375,14 @@ const bundleCached = async (
 
 /**
  * Each entry of `subject`'s current approved graph `graphHash`, built into
- * one ES module for `target`, by entry, audited as an install by `actor`
- * (`dependency.built`); and the approval it stands on, which must have
- * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
- * past it). With `cached`, the bytes may come from, and go to, the build
- * cache under the graph's hash and `target`: the approval and its scan's
- * age are checked, and the build audited, all the same.
+ * one ES module for `target`, by entry, down to what `taken` says is
+ * taken of each of the graph's entries (`PackageImports`), audited as an
+ * install by `actor` (`dependency.built`); and the approval it stands on,
+ * which must have been found clean at most `cleanScanMaxAgeMs` ago
+ * (`package.scan_overdue` past it). With `cached`, the bytes may come
+ * from, and go to, the build cache under the graph's hash, `target` and
+ * what is taken: the approval and its scan's age are checked, and the
+ * build audited, all the same.
  */
 export const buildPackages = async (
   env: PackageBuildEnv,
@@ -260,6 +390,7 @@ export const buildPackages = async (
   subject: DependencySubject,
   graphHash: string,
   target: PackageTarget,
+  taken: (entries: readonly string[]) => PackageImports,
   cached = false
 ): Promise<Bundled & { approval: string }> => {
   // Refused at once where nothing bounds the builder, before any tarball
@@ -283,9 +414,10 @@ export const buildPackages = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
-  const { modules, refused } = cached
-    ? await bundleCached(env, subject, lock, graphHash, target)
-    : await bundle(env, subject, lock, target);
+  const imports = taken(lock.entries);
+  const { modules, refused, commonJs } = cached
+    ? await bundleCached(env, subject, lock, graphHash, target, imports)
+    : await bundle(env, subject, lock, target, imports);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -301,14 +433,26 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, refused };
+  return { approval, modules, refused, commonJs };
 };
 
 /**
- * What an App's page (`browser`) or server (`worker`) build is handed of
- * its approved packages (the compiler's `packageModulesFile`): its
- * current approval's graph, each entry bundled for `target`, the bytes
- * cached by graph and target; none while it has no approval. Each build
+ * Which of a build's files it compiles for `target`, where it imports
+ * packages from: a page build, the App's front end (`src/`, the server
+ * code it reads for the references' types aside); a server build, its
+ * server code and tests. Declarations hold types alone.
+ */
+const compiledFor: Record<PackageTarget, (path: string) => boolean> = {
+  browser: (path) => sourceCode.isFile(path) && !path.endsWith(".d.ts"),
+  worker: (path) => appCodeKind(path) !== undefined,
+};
+
+/**
+ * What an App's page (`browser`) or server (`worker`) build of `files` is
+ * handed of its approved packages (the compiler's `packageModulesFile`):
+ * its current approval's graph, each entry bundled for `target` down to
+ * what the files take of it (`packageImportsOf`), the bytes cached by
+ * graph, target and that; none while it has no approval. Each build
  * checks the approval and its last clean scan's age again, and is
  * audited for the App. A graph revoked since is no approval: the next build refuses
  * what imports it, as not approved.
@@ -316,22 +460,28 @@ export const buildPackages = async (
 export const appPackageModules = async (
   env: PackageBuildEnv,
   app: string,
-  target: PackageTarget
+  target: PackageTarget,
+  files: Readonly<Record<string, string>>
 ): Promise<string | undefined> => {
   const subject: DependencySubject = { type: "app", id: app };
   const graphHash = await latestApproval(env, subject);
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules, refused } = await buildPackages(
+  const { modules, refused, commonJs } = await buildPackages(
     env,
     { type: "system" },
     subject,
     graphHash,
     target,
+    (entries) =>
+      packageImportsOf(
+        Object.entries(files).filter(([path]) => compiledFor[target](path)),
+        entries
+      ),
     true
   );
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
-  return JSON.stringify({ graphHash, modules, refused });
+  return JSON.stringify({ graphHash, modules, refused, commonJs });
 };

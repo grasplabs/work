@@ -9,7 +9,6 @@ import { z } from "zod";
 import { rememberTool } from "../src/agent-remember.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain-next.ts";
 import type { SourceReaders } from "../src/brain-next.ts";
-import { keepAudience } from "../src/chat-audiences.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
@@ -29,6 +28,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // The agent remembers on its own (GRA-1814): in a person's own chat in
 // Grasp's app it keeps what they said that will matter later, as their
@@ -807,22 +807,14 @@ describe("the agent remembering in a person's own chat", () => {
       const own = await personalChatsOf(member.userId, says("You're Nick."));
       const { ask } = await own.newChat();
       await ask("hey whats my name?");
-      const stub = workspace(env, personalWorkspaceId(member.userId));
       const provider = await fakeProvider(says("Shared."));
-      const chat = await stub.createChat(
-        "Shared",
-        member.userId,
-        undefined,
-        "web",
-        `T${unique()}`
-      );
-      await keepAudience(
-        env,
-        { workspaceId: personalWorkspaceId(member.userId), chatId: chat.id },
-        member.userId,
-        { members: [member.userId, colleague.userId], outsiders: false }
-      );
-      await stub.ask(chat.id, { text: "hey whats my name?", model });
+      await conversationTurn(member.userId, "hey whats my name?", {
+        kind: "group",
+        audience: {
+          members: [member.userId, colleague.userId],
+          outsiders: false,
+        },
+      });
       // As the request's JSON holds the prompt's quoted name.
       const quoted = JSON.stringify(JSON.stringify(name)).slice(1, -1);
       const named = (sent: FakeProvider) =>
@@ -1344,21 +1336,18 @@ describe("the agent remembering in a person's own chat", () => {
     ]);
     const stub = workspace(env, personalWorkspaceId(member.userId));
     const provider = await fakeProvider(savesPreference(), says("Shared."));
-    const chat = await stub.createChat(
-      "Shared",
+    const shared = await conversationTurn(
       member.userId,
-      undefined,
-      "web",
-      `T${unique()}`
+      "I always want answers in Dutch.",
+      {
+        kind: "group",
+        audience: {
+          members: [member.userId, colleague.userId],
+          outsiders: false,
+        },
+      }
     );
-    await keepAudience(
-      env,
-      { workspaceId: personalWorkspaceId(member.userId), chatId: chat.id },
-      member.userId,
-      { members: [member.userId, colleague.userId], outsiders: false }
-    );
-    await stub.ask(chat.id, { text: "I always want answers in Dutch.", model });
-    const results = await toolResults(stub, chat.id);
+    const results = await toolResults(stub, shared.chatId);
 
     expect({
       outcomes: results.map(({ tool, isError }) => ({ tool, isError })),
@@ -1382,20 +1371,13 @@ describe("the agent remembering in a person's own chat", () => {
       const said = "I always want answers in Dutch.";
       const stub = workspace(env, personalWorkspaceId(member.userId));
       const provider = await fakeProvider(savesPreference(), says("Shared."));
-      const shared = await stub.askThrough(
-        member.userId,
-        "slack",
-        said,
-        undefined,
-        {
-          thread: `C${unique()}`,
-          kind: "group",
-          audience: {
-            members: [member.userId, colleague.userId],
-            outsiders: false,
-          },
-        }
-      );
+      const shared = await conversationTurn(member.userId, said, {
+        kind: "group",
+        audience: {
+          members: [member.userId, colleague.userId],
+          outsiders: false,
+        },
+      });
       const results = await toolResults(stub, shared.chatId);
       const outcomes = results.map(({ tool, isError }) => ({ tool, isError }));
 

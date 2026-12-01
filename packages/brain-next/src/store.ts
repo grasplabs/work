@@ -193,7 +193,6 @@ import {
   subjectsOver,
   writerSubjectOf,
   keepMissingSubjects,
-  replayMemoryErasures,
   ledgerPrefix,
   readLedgerStart,
   recordStoreErased,
@@ -236,7 +235,6 @@ import {
   isErasedPerson,
   personSubjectOf,
 } from "./people.ts";
-import { rebuildMissingSets } from "./reader-sets.ts";
 import {
   countingInto,
   countWithoutMeaning,
@@ -643,13 +641,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       releaseInterrupted(this.ctx.storage);
       markWordsCurrentIfEmpty(this.ctx.storage.sql);
       await keepMissingSubjects(this.ctx.storage);
-      // What erasures covered of memories, replayed: one an older release
-      // recorded (an admin's rollback) reaches them now; and the sets of
-      // readers it dropped are made again from their keys.
-      this.ctx.storage.transactionSync(() => {
-        replayMemoryErasures(this.ctx.storage.sql);
-        rebuildMissingSets(this.ctx.storage.sql);
-      });
       this.#opened = true;
       this.#schema = true;
     }

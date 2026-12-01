@@ -85,12 +85,16 @@ export const bundle = (
     bundled.set(key, target);
   }
   const main = worker.replace(/\.ts$/u, ".js");
-  // Durable Object migrations and Grasp skills come along as text modules.
+  // Durable Object migrations and Grasp skills come along as text modules,
+  // and the WebAssembly it imports (core's parser) as compiled ones.
   return [
     `(name = "worker.js", esModule = embed "bundle/${main}")`,
     ...readdirSync(target)
       .filter((file) => file.endsWith(".sql") || file.endsWith(".md"))
       .map((file) => `(name = "${file}", text = embed "bundle/${file}")`),
+    ...readdirSync(target)
+      .filter((file) => file.endsWith(".wasm"))
+      .map((file) => `(name = "${file}", wasm = embed "bundle/${file}")`),
   ];
 };
 

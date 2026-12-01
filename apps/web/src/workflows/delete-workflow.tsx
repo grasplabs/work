@@ -109,7 +109,7 @@ export const DeleteWorkflow = ({
                   }}
                 />
                 <FieldLabel>
-                  {t`Also release its name, so a new workflow can take it.`}
+                  {t`Also free up its name, so a new workflow can use it.`}
                 </FieldLabel>
               </Field>
             ) : null}
@@ -132,7 +132,7 @@ export const DeleteWorkflow = ({
     >
       {reason === undefined ? null : (
         <ErrorText>
-          {t`The workflow is deleted, but its name wasn't released: ${reason}`}
+          {t`The workflow is deleted, but its name couldn't be freed up: ${reason}`}
         </ErrorText>
       )}
     </SectionCard>

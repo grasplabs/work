@@ -80,7 +80,6 @@ describe("the agent builder", setUpTime, () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM agents"),
       env.DB.prepare("DELETE FROM agent_reach"),
-      env.DB.prepare("DELETE FROM agent_places"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
       env.DB.prepare("DELETE FROM agent_wakes"),
     ]);

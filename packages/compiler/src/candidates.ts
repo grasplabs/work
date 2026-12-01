@@ -28,13 +28,18 @@ const unwrap = (token: string): string => {
  * Tailwind skips tokens that aren't classes. Each whitespace-separated token
  * counts as it is, without the quotes and punctuation around it (which keeps
  * quotes inside a class, as in `[&_svg:not([class*='size-'])]:size-4`), and
- * split at quotes (for `className="flex`).
+ * split at quotes (for `className="flex`). Each once: a build keeps
+ * them and Tailwind reads them, and one file can repeat a word 100,000
+ * times.
  */
-export const extractCandidates = (source: string): string[] =>
-  source
-    .split(whitespace)
-    .flatMap((token) => [token, unwrap(token), ...token.split(quotes)])
-    .filter(
-      (candidate) =>
-        candidate.length > 0 && candidate.length <= longestCandidate
-    );
+export const extractCandidates = (source: string): string[] => [
+  ...new Set(
+    source
+      .split(whitespace)
+      .flatMap((token) => [token, unwrap(token), ...token.split(quotes)])
+      .filter(
+        (candidate) =>
+          candidate.length > 0 && candidate.length <= longestCandidate
+      )
+  ),
+];

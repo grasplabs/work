@@ -56,10 +56,16 @@ export interface Opportunity {
   /** How many come in a week, for the whole team: none when nobody said. */
   casesPerWeek: number | null;
   /**
-   * The same in a quiet week and a busy one, when it is sized from people's own counts (their
-   * middle, times how many do the work): the range it lies in. None otherwise.
+   * When it is sized from people's own counts (their middle, times how many do the work), the
+   * range it lies in: going by the quietest person's count to the busiest's (`people`), or, for a
+   * drawing whose counts weren't kept per person, by a quiet week to a busy one (`weeks`). None
+   * otherwise.
    */
-  casesRange?: { low: number; high: number } | null;
+  casesRange?: {
+    low: number;
+    high: number;
+    between: "people" | "weeks";
+  } | null;
   /**
    * How many people's own counts the size rests on (for "based on 1 person"): none when it is a
    * count for the whole team, or nobody gave one.

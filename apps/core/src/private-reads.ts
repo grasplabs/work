@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 
 // What a chat wrote for others after it used something only its person
 // may read (GRA-1843; the threat model and the decisions are on the
@@ -102,7 +102,7 @@ export const markPrivateRead = async (
   scope: ChatScope,
   read: PrivateRead
 ): Promise<void> => {
-  const marked = await chatSession(env, scope).markPrivateRead(
+  const marked = await conversation(env, scope).markPrivateRead(
     privateReadEntry(scope, read)
   );
   if (marked === undefined) {
@@ -120,4 +120,4 @@ export const mustConfirmForOthers = async (
   env: Env,
   scope: Pick<AgentScope, "workspaceId" | "chatId">
 ): Promise<boolean> =>
-  (await chatSession(env, scope).isPrivateRead()) !== false;
+  (await conversation(env, scope).isPrivateRead()) !== false;

@@ -73,6 +73,14 @@ const bundling = [
 describe("the onboarding store's local-stack shortcuts, bundled as core ships", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "dev-shortcuts-bundle-"));
 
+  /**
+   * The compiler's `#version`, which its build writes into its dist/ and
+   * this project (in Node, with nothing built) doesn't have: the store
+   * imports the compiler, and its version is no part of what is tried here.
+   */
+  const versionModule = path.join(dir, "version.js");
+  writeFileSync(versionModule, 'export const version = "dev-shortcuts";\n');
+
   /** The store bundled into `<dir>/<name>/out`, with `args` added. */
   const bundled = async (name: string, args: string[]): Promise<void> => {
     const fixture = path.join(dir, name);
@@ -83,6 +91,7 @@ describe("the onboarding store's local-stack shortcuts, bundled as core ships", 
         ...Object.fromEntries(bundling.map((key) => [key, config[key]])),
         name: "dev-shortcuts-bundle",
         main: store,
+        alias: { "#version": versionModule },
       })
     );
     await wranglerRun([

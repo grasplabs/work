@@ -38,11 +38,11 @@ import { outcome, unique } from "./sign-in.ts";
 
 // A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),
 // from its threat model: it follows what core's database made live, also
-// when a Worker of the release before made it (the 15 minutes after a
-// deploy), refuses a call read at an older generation, answers a change
-// sent again under its key as landed and refuses its key with another,
-// writes nothing once erased, and is erased by the clock when its
-// deletion's erasure failed. Each test makes its own people and workflows.
+// when its object heard nothing of it, refuses a call read at an older
+// generation, answers a change sent again under its key as landed and
+// refuses its key with another, writes nothing once erased, and is erased
+// by the clock when its deletion's erasure failed. Each test makes its own
+// people and workflows.
 
 /** Writes `text` into workflow `id`'s draft over the revision it is at. */
 const saved = async (by: Identity, id: string, text: string) => {
@@ -111,29 +111,7 @@ const objectsFailing = (method: string, failure: () => Error): Env => ({
 });
 
 describe("a workflow's draft in its own object", () => {
-  it("starts from the version live, whatever the central draft tables still hold for it", async () => {
-    const ada = await person("builder");
-    const first = greetingOf(undefined, "v1");
-    const workflow = await publishedWorkflow(ada, first);
-    // As a Worker of the release before writes it, in the minutes after
-    // a deploy: never read by this one.
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, 1, 7, NULL, ?, ?)"
-      ).bind(workflow.id, Date.now(), ada.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', ?)"
-      ).bind(workflow.id, greetingOf(undefined, "Old")),
-    ]);
-    const draft = await workflowDraft(env, ada, workflow.id);
-
-    expect({ source: draft.source, revision: draft.revision }).toStrictEqual({
-      source: first,
-      revision: 2,
-    });
-  });
-
-  it("keeps what a Worker of the release before made live, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
+  it("keeps what core's database made live without its object hearing, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
@@ -141,8 +119,8 @@ describe("a workflow's draft in its own object", () => {
     await publish(env, workflowKind, ada, workflow.id, two.revision);
     const mine = greetingOf(undefined, "Mine");
     await saved(ada, workflow.id, mine);
-    // That release goes back to version 1, saying nothing of who did or
-    // of a draft revision.
+    // Core's database goes back to version 1, saying nothing of who did
+    // or of a draft revision.
     await env.DB.prepare(
       "UPDATE workflow_resources SET current_version = 1 WHERE id = ?"
     )
@@ -996,44 +974,6 @@ describe("a workflow's draft in its own object", () => {
     ).resolves.toStrictEqual([0, 0, 0]);
   });
 
-  it("reads a draft never written for a caller of the release before, which names no version the workflow was made with", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const drafted = await workflowDrafted(env, ada, workflow.id);
-    // Its first call keeps the draft's row, over nothing.
-    await draftOfObject(drafted);
-    const { madeWith: _none, ...before } = drafted.live;
-
-    const read = await draftWatch(env, drafted.subject).draft(before);
-
-    expect({ base: read.base, revision: read.revision }).toStrictEqual({
-      base: null,
-      revision: 0,
-    });
-  });
-
-  it("takes the central draft a release before kept of it with its workflow", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, NULL, 3, NULL, ?, ?)"
-      ).bind(workflow.id, Date.now(), ada.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', 'Secret default')"
-      ).bind(workflow.id),
-    ]);
-
-    await deleteWorkflowResource(env, ada, workflow.id);
-    const left = await env.DB.prepare(
-      "SELECT (SELECT count(*) FROM drafts WHERE subject_id = ?1) + (SELECT count(*) FROM draft_files WHERE subject_id = ?1) AS n"
-    )
-      .bind(workflow.id)
-      .first<{ n: number }>();
-
-    expect(left?.n).toBe(0);
-  });
-
   it("is erased by the clock when its erasure at the deletion failed", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
@@ -1056,20 +996,6 @@ describe("a workflow's draft in its own object", () => {
       left: await rowsOf(workflow.id, "checkpoints"),
       erased: erased?.erased,
     }).toStrictEqual({ owed: 1, left: 0, erased: 1 });
-  });
-
-  it("is unavailable, to try again, from an object still on the release before", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const lacking = objectsFailing(
-      "files",
-      () =>
-        new TypeError('The RPC receiver does not implement the method "files".')
-    );
-
-    await expect(
-      outcome(workflowDraft(lacking, ada, workflow.id))
-    ).resolves.toBe("draft.unavailable");
   });
 
   it("answers a publish whose batch landed but whose answer was lost as made, the draft emptied over it once", async () => {

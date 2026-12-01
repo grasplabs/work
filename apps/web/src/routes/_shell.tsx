@@ -1,17 +1,14 @@
-import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { failingUpFront, providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { PageError } from "../frame/page-states.tsx";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
-import { RouteError } from "../route-error.tsx";
 import { signInErrorSearch } from "../sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
@@ -68,32 +65,6 @@ const returnPathOf = (pathname: string, searchStr: string): string => {
   return rest === "" ? pathname : `${pathname}?${rest}`;
 };
 
-/** Core failed or stayed out of reach while the shell asked who is in. */
-class CoreUnreachableError extends Error {
-  constructor() {
-    // Not shown: ShellError says it in the page's language.
-    super("Grasp can't be reached right now.");
-    this.name = "CoreUnreachableError";
-  }
-}
-
-/**
- * Says core can't be reached, with a way to ask again (not a fault, so
- * not reported), as every page shows a failure; any other error as every
- * page shows it.
- */
-const ShellError = ({ error, reset, info }: ErrorComponentProps) => {
-  const { t } = useLingui();
-  if (!(error instanceof CoreUnreachableError)) {
-    return <RouteError error={error} reset={reset} info={info} />;
-  }
-  return (
-    <PageError
-      reason={t`Grasp can't be reached right now. Try again in a moment.`}
-    />
-  );
-};
-
 export const Route = createFileRoute("/_shell")({
   // Before any page's loader, so each runs for someone signed in, with
   // their identity in its context.
@@ -108,8 +79,9 @@ export const Route = createFileRoute("/_shell")({
     ]);
     if (!connected) {
       // Nobody can tell who is signed in: sending them to sign in again
-      // would say they were signed out.
-      throw new CoreUnreachableError();
+      // would say they were signed out. The page's error says core can't
+      // be reached, with a way to ask again, and reports no fault.
+      throw new CoreTimeoutError(timeoutMs);
     }
     if (identity === undefined) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
@@ -161,5 +133,4 @@ export const Route = createFileRoute("/_shell")({
         : undefined,
   }),
   component: Shell,
-  errorComponent: ShellError,
 });
