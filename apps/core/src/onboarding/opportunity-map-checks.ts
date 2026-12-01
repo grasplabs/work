@@ -243,15 +243,30 @@ interface Written {
   year: boolean;
 }
 
+/**
+ * The value of digits as written: with both a point and a comma, the last
+ * of them is the decimal and the other sets thousands apart ("1.234,5",
+ * "1,234.5"); with one of them, it sets thousands apart only in groups of
+ * three ("57.000", "57,000"), and is the decimal otherwise ("4,5").
+ */
+const valueOf = (digits: string): number => {
+  const plain = digits.replaceAll(spaces, "");
+  if (plain.includes(".") && plain.includes(",")) {
+    const decimal = Math.max(plain.lastIndexOf("."), plain.lastIndexOf(","));
+    return Number(
+      `${plain.slice(0, decimal).replaceAll(/[.,]/gu, "")}.${plain.slice(decimal + 1)}`
+    );
+  }
+  return plain === digits && thousands.test(digits)
+    ? Number(digits.replaceAll(/[.,]/gu, ""))
+    : Number(plain.replace(",", "."));
+};
+
 const writtenIn = (text: string): Written[] =>
   [...text.matchAll(numberPattern)].map((match) => {
     const digits = match.groups?.digits ?? "";
     const scale = match.groups?.scale;
-    const unspaced = digits.replaceAll(spaces, "");
-    const value =
-      unspaced === digits && thousands.test(digits)
-        ? Number(digits.replaceAll(/[.,]/gu, ""))
-        : Number(unspaced.replace(",", "."));
+    const value = valueOf(digits);
     return {
       value: value * scaleOf(scale),
       year: scale === undefined && plainYear.test(digits),

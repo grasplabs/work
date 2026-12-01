@@ -335,6 +335,22 @@ describe("the opportunity map's checks", () => {
     });
   });
 
+  it("reads a decimal with thousands set apart, as each of the map's languages writes it", () => {
+    expect({
+      nl: numbersIn("1.234,5 uur"),
+      en: numbersIn("1,234.5 hours"),
+      de: numbersIn("1.234,56 €"),
+      es: numbersIn("1.234.567,8 h"),
+      fr: numbersIn("1\u202F234,5 h"),
+    }).toStrictEqual({
+      nl: [1234.5],
+      en: [1234.5],
+      de: [1234.56],
+      es: [1_234_567.8],
+      fr: [1234.5],
+    });
+  });
+
   it("reads figures as they are written, with separators, decimals and thousands", () => {
     expect(
       numbersIn(
