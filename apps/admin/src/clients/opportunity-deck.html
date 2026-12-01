@@ -1,0 +1,2900 @@
+<meta charset="utf-8" />
+<title>Opportunity map</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<style>
+  /* VOICE work: a deck Grasp presents to a company's leadership, one point per slide
+   IDEA the brand's own slides (serif statement on Paper or Night) crossed with a workflow canvas
+   PICTURE each process drawn as it runs, numbered steps on a spine, branches where it goes wrong, then the same canvas with Grasp's part lit
+   COLOUR Paper ground, Ink text, Night for the opening and closing, Lime for what runs by itself, Mint for what a person approves
+   TYPE Geist Serif for statements and names, Geist for everything else, Geist Mono for systems
+   LAYOUT 1600 by 900 slides scaled to the screen with an overview grid; on a phone the slides stack and reflow */
+  /*FONTS*/
+  :root {
+    color-scheme: light dark;
+    --paper: #f3fbec;
+    --lime: #d9f9ad;
+    --sea: #9fecc4;
+    --mint: #21dea4;
+    --pine: #0b5e4e;
+    --ink: #062d22;
+    --night: #03140e;
+    --muted: #4f6d62;
+    --line: rgba(6, 45, 34, 0.1);
+    --line2: rgba(6, 45, 34, 0.18);
+    --wire: rgba(6, 45, 34, 0.26);
+    --panel: #fbfef8;
+    --paper2: #e8f2e1;
+    --stage: light-dark(#dfe8d9, #010a07);
+    --stage-ink: light-dark(#062d22, #d7e6dc);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --serif: "Geist Serif", Georgia, serif;
+    --sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--stage);
+    color: var(--ink);
+    font: 17px/1.5 var(--sans);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  .ic {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .mark {
+    width: 22px;
+    height: 19px;
+    flex: none;
+    color: currentColor;
+  }
+  .stage {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+  .track {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .slide {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1600px;
+    height: 900px;
+    transform-origin: 0 0;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    transition:
+      transform 0.6s var(--ease),
+      opacity 0.6s var(--ease),
+      box-shadow 0.25s var(--ease);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    box-shadow:
+      0 1px 2px rgba(3, 20, 14, 0.06),
+      0 8px 32px rgba(3, 20, 14, 0.1);
+  }
+  .slide.cur {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  body.ov .stage {
+    overflow-y: auto;
+  }
+  body.ov .slide {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  body.ov .slide * {
+    pointer-events: none;
+  }
+  body.ov .slide:hover {
+    box-shadow:
+      0 0 0 6px var(--mint),
+      0 8px 32px rgba(3, 20, 14, 0.16);
+  }
+  body.ov .slide.cur {
+    box-shadow: 0 0 0 6px var(--pine);
+  }
+  .slide.night {
+    background: var(--night);
+    color: var(--paper);
+  }
+  .pad {
+    position: absolute;
+    inset: 56px 64px 72px;
+  }
+  .kicker {
+    font-size: 16px;
+    color: var(--muted);
+    letter-spacing: 0;
+  }
+  .night .kicker {
+    color: rgba(243, 251, 236, 0.82);
+  }
+  .pad > .kicker {
+    margin-bottom: 14px;
+  }
+  .ph .kicker {
+    margin-bottom: 10px;
+  }
+  .title {
+    font: 400 52px/1.06 var(--serif);
+    letter-spacing: -0.02em;
+    max-width: 1100px;
+  }
+  .title .q {
+    color: #5f8577;
+  }
+  .sf {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    bottom: 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .sf span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sf .mark {
+    width: 18px;
+    height: 15px;
+    color: var(--ink);
+  }
+  .night .sf {
+    color: rgba(243, 251, 236, 0.55);
+  }
+  .night .sf .mark {
+    color: var(--paper);
+  }
+  .head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 48px;
+    align-items: end;
+  }
+  /* cover and close */
+  .glass {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 52%;
+    -webkit-mask: linear-gradient(90deg, transparent 0, #000 46%);
+    mask: linear-gradient(90deg, transparent 0, #000 46%);
+  }
+  .band {
+    position: absolute;
+    left: -120px;
+    right: -120px;
+    background: linear-gradient(
+      90deg in oklch,
+      var(--night) 0%,
+      var(--ink) 18%,
+      var(--pine) 36%,
+      var(--mint) 56%,
+      var(--sea) 70%,
+      var(--lime) 84%,
+      var(--paper) 100%
+    );
+  }
+  .band::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    mix-blend-mode: soft-light;
+    background:
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.16) 0 1px,
+        transparent 1px 7px,
+        rgba(0, 0, 0, 0.2) 7px 10px,
+        transparent 10px 12px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        transparent 0,
+        rgba(255, 255, 255, 0.14) 24px,
+        transparent 48px,
+        rgba(0, 0, 0, 0.06) 72px,
+        transparent 96px
+      );
+  }
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      var(--night) 0%,
+      transparent 16%,
+      transparent 84%,
+      var(--night) 100%
+    );
+  }
+  .brand {
+    position: absolute;
+    left: 64px;
+    top: 56px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 500 22px/1 var(--sans);
+    letter-spacing: -0.01em;
+  }
+  .brand .mark {
+    width: 28px;
+    height: 24px;
+  }
+  .statement {
+    font: 400 76px/1.04 var(--serif);
+    letter-spacing: -0.025em;
+    max-width: 1000px;
+  }
+  .night .statement .q {
+    color: var(--lime);
+  }
+  .cv-body {
+    position: absolute;
+    left: 64px;
+    top: 250px;
+    width: 1000px;
+  }
+  .cv-meta {
+    position: absolute;
+    left: 64px;
+    bottom: 56px;
+    font-size: 16px;
+    color: rgba(243, 251, 236, 0.6);
+  }
+  .cv-body.close {
+    top: 200px;
+  }
+  .asks {
+    margin: 56px 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: a;
+    display: grid;
+    gap: 22px;
+  }
+  .asks li {
+    counter-increment: a;
+    display: flex;
+    gap: 22px;
+    align-items: baseline;
+    font-size: 26px;
+    line-height: 1.3;
+  }
+  .asks li::before {
+    content: counter(a);
+    font: 400 26px var(--serif);
+    color: var(--lime);
+    width: 22px;
+    flex: none;
+  }
+  .cv-body .kicker {
+    margin-bottom: 28px;
+    font-size: 18px;
+  }
+  .stats {
+    position: absolute;
+    left: 64px;
+    bottom: 96px;
+    display: flex;
+    gap: 72px;
+  }
+  .stat b {
+    display: block;
+    font: 400 48px/1 var(--serif);
+    letter-spacing: -0.02em;
+  }
+  .stat span {
+    display: block;
+    margin-top: 10px;
+    font-size: 17px;
+    color: rgba(243, 251, 236, 0.84);
+  }
+  .close-note {
+    position: absolute;
+    left: 64px;
+    bottom: 96px;
+    width: 900px;
+    font-size: 16px;
+    line-height: 1.55;
+    color: rgba(243, 251, 236, 0.66);
+  }
+  .close-note p + p {
+    margin-top: 6px;
+  }
+  /* audit */
+  .audit {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    margin-top: 60px;
+    height: 540px;
+  }
+  .ac {
+    background: var(--panel);
+    border-radius: 20px;
+    box-shadow: 0 0 0 1px var(--line);
+    padding: 32px 30px;
+    display: flex;
+    flex-direction: column;
+  }
+  .ac.dark {
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: none;
+  }
+  .ac-l {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--pine);
+  }
+  .ac.dark .ac-l {
+    color: var(--lime);
+  }
+  .ac-n {
+    font: 400 80px/1 var(--serif);
+    letter-spacing: -0.03em;
+    margin-top: auto;
+  }
+  .ac-c {
+    font-size: 15px;
+    color: var(--muted);
+    margin-top: 8px;
+    min-height: 44px;
+  }
+  .ac.dark .ac-c,
+  .ac.dark li {
+    color: rgba(243, 251, 236, 0.72);
+  }
+  .ac-s {
+    margin: 24px 0 0;
+    display: grid;
+    gap: 18px;
+  }
+  .ac-s div {
+    display: grid;
+    gap: 5px;
+  }
+  .ac-s dt {
+    font: 400 42px/1 var(--serif);
+    letter-spacing: -0.02em;
+  }
+  .ac-s dd {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .ac.dark .ac-s dd {
+    color: rgba(243, 251, 236, 0.8);
+  }
+  .ac-t {
+    margin-top: auto;
+    min-height: 92px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font-size: 17px;
+    line-height: 1.4;
+    color: var(--ink);
+  }
+  .ac.dark .ac-t {
+    color: var(--paper);
+  }
+  .ac.dark .ac-t {
+    border-color: rgba(243, 251, 236, 0.14);
+  }
+  .ac ul {
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 10px;
+  }
+  .ac li {
+    font-size: 15.5px;
+    line-height: 1.45;
+    color: var(--muted);
+    padding-left: 16px;
+    position: relative;
+  }
+  .ac li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.62em;
+    width: 6px;
+    height: 6px;
+    background: var(--mint);
+  }
+  /* time */
+  .big {
+    text-align: right;
+  }
+  .big b {
+    display: block;
+    font: 400 72px/1 var(--serif);
+    letter-spacing: -0.025em;
+  }
+  .big span {
+    display: block;
+    font-size: 16px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+  .rows {
+    margin-top: 44px;
+    display: grid;
+    gap: 9px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    height: 38px;
+  }
+  .row-n {
+    font-size: 17px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-n small {
+    font-weight: 400;
+    font-size: 15px;
+    color: var(--muted);
+    margin-left: 8px;
+  }
+  .bar {
+    position: relative;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .bar canvas {
+    flex: none;
+    height: 28px;
+  }
+  .bv {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    white-space: nowrap;
+  }
+  .bv b {
+    font: 400 26px/1 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  .whisk {
+    position: absolute;
+    top: 50%;
+    height: 1.5px;
+    background: var(--ink);
+    opacity: 0.55;
+  }
+  .whisk::before,
+  .whisk::after {
+    content: "";
+    position: absolute;
+    top: -6px;
+    width: 1.5px;
+    height: 13px;
+    background: var(--ink);
+  }
+  .whisk::before {
+    left: 0;
+  }
+  .whisk::after {
+    right: 0;
+  }
+  .empty {
+    height: 28px;
+    border-radius: 6px;
+    border: 1.5px dashed var(--line2);
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .row-v {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 10px;
+    white-space: nowrap;
+  }
+  .row-v b {
+    font: 400 26px/1 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  .tag {
+    font-size: 14px;
+    line-height: 1;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: var(--paper2);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .note {
+    margin-top: 30px;
+    font-size: 16px;
+    color: var(--muted);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  /* map list */
+  .legend {
+    display: flex;
+    gap: 22px;
+    font-size: 15px;
+    color: var(--muted);
+    padding-bottom: 6px;
+  }
+  .legend span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .sq {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    flex: none;
+    display: inline-block;
+  }
+  .sq.auto {
+    background: var(--lime);
+    box-shadow: inset 0 0 0 1px rgba(11, 94, 78, 0.28);
+  }
+  .sq.assist {
+    background: #fff;
+    box-shadow: inset 0 0 0 2px var(--mint);
+  }
+  .sq.person {
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+  .list {
+    margin-top: 40px;
+    border-top: 1px solid var(--line);
+  }
+  .li {
+    display: grid;
+    grid-template-columns: 36px 320px minmax(0, 1fr) 110px;
+    align-items: center;
+    gap: 20px;
+    height: 41px;
+    border-bottom: 1px solid var(--line);
+    width: 100%;
+    text-align: left;
+    transition: background 0.15s var(--ease);
+  }
+  .li:hover {
+    background: rgba(6, 45, 34, 0.035);
+  }
+  .li-k {
+    font: 400 15px var(--mono);
+    color: var(--muted);
+  }
+  .li-t {
+    font-size: 17px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .li-t small {
+    font-weight: 400;
+    font-size: 15px;
+    color: var(--muted);
+    margin-left: 10px;
+  }
+  .strip {
+    display: flex;
+    gap: 6px;
+  }
+  .strip .sq {
+    width: 21px;
+    height: 21px;
+  }
+  .li-h {
+    text-align: right;
+    white-space: nowrap;
+    font-size: 16px;
+    color: var(--muted);
+  }
+  .li-h b {
+    font: 400 22px var(--serif);
+    color: var(--ink);
+    margin-right: 4px;
+  }
+  /* systems grid */
+  .mx {
+    margin-top: 48px;
+    display: grid;
+    grid-template-columns: 300px repeat(8, minmax(0, 1fr));
+    column-gap: 6px;
+    row-gap: 5px;
+    position: relative;
+  }
+  .mx-h {
+    font-size: 15px;
+    color: var(--muted);
+    text-align: center;
+    align-self: end;
+    padding-bottom: 10px;
+    line-height: 1.2;
+  }
+  .mx-h.hi {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .mx-r {
+    font-size: 16px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    align-self: center;
+  }
+  .mx-c {
+    height: 30px;
+    border-radius: 5px;
+    background: var(--paper2);
+  }
+  .mx-c.on {
+    background: var(--ink);
+  }
+  .mx-c.own {
+    background:
+      repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 6px),
+      var(--paper2);
+  }
+  .mx-col {
+    position: absolute;
+    top: 0;
+    bottom: -10px;
+    border-radius: 12px;
+    background: var(--lime);
+    z-index: 0;
+  }
+  .mx > *:not(.mx-col) {
+    position: relative;
+    z-index: 1;
+  }
+  /* process */
+  .ph {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 40px;
+    align-items: end;
+    height: 112px;
+  }
+  .proc .pad {
+    top: 40px;
+  }
+  .ph .title {
+    font-size: 52px;
+  }
+  .fig {
+    text-align: right;
+  }
+  .fig-n {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .fig-n b {
+    font: 400 56px/1 var(--serif);
+    letter-spacing: -0.02em;
+  }
+  .fig-n span {
+    font-size: 17px;
+    color: var(--muted);
+  }
+  .fig-s {
+    font-size: 16px;
+    color: var(--muted);
+    margin-top: 8px;
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .fig-un {
+    display: inline-block;
+    font-size: 17px;
+    font-weight: 500;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1.5px dashed var(--line2);
+  }
+  .cvs {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    top: 176px;
+    height: 620px;
+    border-radius: 20px;
+    background-color: var(--panel);
+    background-image: radial-gradient(
+      rgba(6, 45, 34, 0.13) 0.9px,
+      transparent 1.2px
+    );
+    background-size: 16px 16px;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 1px 2px rgba(3, 20, 14, 0.03),
+      0 2px 4px rgba(3, 20, 14, 0.03);
+    overflow: hidden;
+  }
+  .cvs::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(var(--mint) 0.9px, transparent 1.3px);
+    background-size: 48px 48px;
+    background-position: 16px 32px;
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .cbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px 0 24px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(251, 254, 248, 0.86);
+  }
+  .cst {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 16px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .cst .cnt {
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .cst .gr,
+  .proc.grasp .cst .td {
+    display: none;
+  }
+  .proc.grasp .cst .gr {
+    display: flex;
+  }
+  .seg {
+    display: flex;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--paper2);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .seg button {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--muted);
+    transition:
+      background 0.15s var(--ease),
+      color 0.15s var(--ease),
+      box-shadow 0.15s var(--ease);
+  }
+  .seg button[aria-pressed="true"] {
+    background: #fff;
+    color: var(--ink);
+    box-shadow:
+      0 1px 2px rgba(3, 20, 14, 0.08),
+      0 0 0 1px var(--line);
+  }
+  .proc.grasp .seg button[aria-pressed="true"] {
+    background: var(--lime);
+  }
+  .seg button:focus-visible,
+  .card:focus-visible,
+  .li:focus-visible,
+  .ctl button:focus-visible {
+    outline: 2px solid var(--pine);
+    outline-offset: 2px;
+  }
+  .flow {
+    position: absolute;
+    left: 28px;
+    right: 28px;
+    top: 80px;
+    bottom: 16px;
+  }
+  .wires {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .wires path {
+    fill: none;
+    stroke: var(--wire);
+    stroke-width: 1.5;
+  }
+  .trig {
+    position: absolute;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px 0 6px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--line2),
+      0 1px 2px rgba(3, 20, 14, 0.05);
+    font-size: 15.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .trig i {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: rgba(33, 222, 164, 0.18);
+    color: var(--pine);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .trig i .ic {
+    width: 16px;
+    height: 16px;
+  }
+  .mk {
+    position: absolute;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--line2),
+      0 1px 2px rgba(3, 20, 14, 0.05);
+    display: grid;
+    place-items: center;
+    font: 500 15px var(--sans);
+  }
+  .card {
+    position: absolute;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 12px 0 11px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--line2),
+      0 1px 2px rgba(3, 20, 14, 0.04),
+      0 2px 4px rgba(3, 20, 14, 0.03);
+    text-align: left;
+    transition:
+      background 0.3s var(--ease) calc(var(--k, 0) * 30ms),
+      box-shadow 0.3s var(--ease) calc(var(--k, 0) * 30ms),
+      transform 0.15s var(--ease);
+  }
+  .card:hover {
+    transform: translateY(-1px);
+  }
+  .c-ic {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: var(--paper2);
+    color: var(--pine);
+    transition: background 0.3s var(--ease);
+  }
+  .c-ic .ic {
+    width: 18px;
+    height: 18px;
+  }
+  .c-ic .mark {
+    width: 17px;
+    height: 15px;
+  }
+  .c-ic .g {
+    display: none;
+  }
+  .c-t {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+  .c-l {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .c-s {
+    font: 400 13.5px/1.3 var(--mono);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 3px;
+  }
+  .c-s .g {
+    display: none;
+    font-family: var(--sans);
+    font-size: 14px;
+  }
+  .proc.grasp .c-s .t,
+  .proc.grasp .c-ic .t {
+    display: none;
+  }
+  .proc.grasp .c-s .g,
+  .proc.grasp .c-ic .g {
+    display: inline;
+  }
+  .proc.grasp .card[data-f="auto"] {
+    background: var(--lime);
+    box-shadow: 0 0 0 1px rgba(11, 94, 78, 0.22);
+  }
+  .proc.grasp .card[data-f="auto"] .c-ic {
+    background: rgba(255, 255, 255, 0.66);
+  }
+  .proc.grasp .card[data-f="auto"] .c-s {
+    color: var(--pine);
+  }
+  .proc.grasp .card[data-f="assist"] {
+    box-shadow:
+      0 0 0 2px var(--mint),
+      0 0 0 6px rgba(33, 222, 164, 0.16);
+  }
+  .proc.grasp .card[data-f="assist"] .c-ic {
+    background: rgba(33, 222, 164, 0.18);
+  }
+  .proc.grasp .card[data-f="person"] {
+    box-shadow: 0 0 0 1.5px var(--ink);
+  }
+  .proc.grasp .chip,
+  .proc.grasp .wires .br {
+    display: none;
+  }
+  .fig .gr,
+  .proc.grasp .fig .td {
+    display: none;
+  }
+  .proc.grasp .fig .gr {
+    display: block;
+  }
+  .fig-n.back b {
+    color: var(--pine);
+  }
+  .fig-l {
+    font: 400 31px/1.22 var(--serif);
+    letter-spacing: -0.015em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .fig-l b {
+    font-weight: 400;
+    color: var(--ink);
+  }
+  .gr .fig-l b {
+    color: var(--pine);
+  }
+  .fig .td .fig-s {
+    margin-top: 10px;
+    font-size: 15px;
+  }
+  .lg {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+  .lg span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .lg b {
+    font-weight: 500;
+  }
+  .pf .note2 {
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .chip {
+    position: absolute;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px 0 8px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 0 0 1px var(--line2);
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    color: var(--ink);
+  }
+  .chip .ic {
+    width: 15px;
+    height: 15px;
+    color: #a36a12;
+  }
+  .chip b {
+    font-weight: 500;
+    color: #8a5a10;
+    flex: none;
+  }
+  .chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip .more {
+    color: var(--muted);
+    flex: none;
+  }
+  .insp {
+    position: absolute;
+    right: 16px;
+    top: 76px;
+    bottom: 16px;
+    width: 400px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--line2),
+      0 4px 5px rgba(3, 20, 14, 0.02),
+      0 8px 32px rgba(3, 20, 14, 0.1);
+    padding: 22px 24px;
+    overflow: auto;
+    z-index: 5;
+  }
+  .insp h3 {
+    font: 400 26px/1.15 var(--serif);
+    letter-spacing: -0.01em;
+    padding-right: 36px;
+  }
+  .insp p {
+    font-size: 16px;
+    line-height: 1.5;
+    margin-top: 12px;
+  }
+  .insp dl {
+    margin: 16px 0 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 16px;
+    font-size: 15px;
+  }
+  .insp dt {
+    color: var(--muted);
+  }
+  .insp dd {
+    margin: 0;
+  }
+  .insp ul {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+    font-size: 15px;
+  }
+  .insp h4 {
+    margin: 18px 0 0;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .insp .x {
+    position: absolute;
+    right: 14px;
+    top: 14px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+  .insp .x:hover {
+    background: var(--paper2);
+  }
+  .pf {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    top: 806px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 36px;
+    font-size: 15.5px;
+    color: var(--muted);
+  }
+  .pf > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .pf .ic {
+    color: var(--pine);
+    width: 18px;
+    height: 18px;
+  }
+  .pf b {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .pf span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pf .g {
+    display: none;
+  }
+  .proc.grasp .pf .t {
+    display: none;
+  }
+  .proc.grasp .pf .g {
+    display: flex;
+  }
+  .pf .g .mark {
+    width: 18px;
+    height: 15px;
+    color: var(--pine);
+  }
+  .pf .g span {
+    white-space: normal;
+  }
+  .pf .t span {
+    font-size: 17px;
+  }
+  /* one-line process drawing */
+  .flow .wires path {
+    stroke-width: 1.75;
+  }
+  .ls {
+    position: absolute;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 0 0 1.5px var(--wire);
+    display: grid;
+    place-items: center;
+    font: 500 14px var(--sans);
+    transition:
+      background 0.3s var(--ease) calc(var(--k, 0) * 30ms),
+      box-shadow 0.3s var(--ease),
+      opacity 0.2s var(--ease);
+  }
+  .ls:hover {
+    box-shadow: 0 0 0 2px var(--pine);
+  }
+  .ll {
+    position: absolute;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.25;
+    transition: opacity 0.2s var(--ease);
+  }
+  .ll .ex,
+  .ex {
+    display: inline-block;
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #8a5a10;
+    background: #fdf1d8;
+    border-radius: 999px;
+    padding: 3px 8px;
+    line-height: 1;
+  }
+  .proc.grasp .ex {
+    display: none;
+  }
+  .lp {
+    position: absolute;
+    font: 400 20px/1 var(--serif);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .lp i {
+    display: block;
+    margin-top: 9px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+  .proc.grasp .ls[data-f="auto"] {
+    background: var(--lime);
+    box-shadow: 0 0 0 1px rgba(11, 94, 78, 0.3);
+  }
+  .proc.grasp .ls[data-f="assist"] {
+    background: #fff;
+    box-shadow:
+      0 0 0 2.5px var(--mint),
+      0 0 0 7px rgba(33, 222, 164, 0.16);
+  }
+  .proc.grasp .ls[data-f="person"] {
+    background: #fff;
+    box-shadow: 0 0 0 2px var(--ink);
+  }
+  .flow[data-agent],
+  .proc.agent .flow {
+    display: none;
+  }
+  .proc.agent .flow[data-agent] {
+    display: block;
+  }
+  .cst .ag,
+  .proc.agent .cst .gr {
+    display: none;
+  }
+  .proc.agent .cst .ag {
+    display: flex;
+  }
+  .lg .lead {
+    padding-right: 22px;
+    border-right: 1px solid var(--line2);
+  }
+  .sq.agent {
+    background: var(--lime);
+    box-shadow: inset 0 0 0 1px rgba(11, 94, 78, 0.28);
+  }
+  .ls[data-f^="agent"] {
+    width: 52px;
+    height: 52px;
+    font-size: 16px;
+    background: var(--lime);
+    box-shadow:
+      0 0 0 1px rgba(11, 94, 78, 0.3),
+      0 0 0 7px rgba(217, 249, 173, 0.55);
+    color: var(--pine);
+  }
+  .ls[data-f="agentok"] {
+    box-shadow:
+      0 0 0 2.5px var(--mint),
+      0 0 0 8px rgba(33, 222, 164, 0.16);
+  }
+  .sq.agentok {
+    background: var(--lime);
+    box-shadow: inset 0 0 0 2px var(--mint);
+  }
+  .lp.c {
+    text-align: center;
+  }
+  .pop .ok {
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1.5px var(--mint);
+    margin-left: 4px;
+  }
+  .ls[data-f="agent"] .ic {
+    width: 20px;
+    height: 20px;
+  }
+  .ll .n {
+    display: inline-block;
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--pine);
+    background: rgba(217, 249, 173, 0.7);
+    border-radius: 999px;
+    padding: 3px 8px;
+    line-height: 1;
+  }
+  .proc.agent .seg button[aria-pressed="true"] {
+    background: var(--lime);
+  }
+  .pop ol {
+    margin: 10px 0 0;
+    padding-left: 20px;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .ls.on {
+    outline: 2px solid var(--pine);
+    outline-offset: 4px;
+  }
+  .ls.dim {
+    opacity: 0.22;
+  }
+  .ls.dim + .ll {
+    opacity: 0.3;
+  }
+  .tps {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tp {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 11px 0 8px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 0 0 1px var(--line2);
+    font-size: 14.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .tp img {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: 4px;
+    object-fit: contain;
+  }
+  .lgs {
+    display: inline-flex;
+    flex: none;
+  }
+  .lgs img + img {
+    margin-left: -3px;
+  }
+  .tp .gen {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+  .mx-h .gen {
+    width: 24px;
+    height: 24px;
+    color: var(--muted);
+  }
+  .tp b {
+    font-weight: 500;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .tp.on {
+    box-shadow: 0 0 0 2px var(--pine);
+  }
+  .mx-h {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .mx-h img {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    object-fit: contain;
+  }
+  .pop {
+    position: absolute;
+    z-index: 6;
+    width: 340px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--line2),
+      0 10px 30px rgba(3, 20, 14, 0.14);
+  }
+  .pop h3 {
+    margin: 0 34px 0 0;
+    font: 400 23px/1.15 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  .pop p {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .pop .m {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .pop .m .tp {
+    cursor: default;
+  }
+  .pop .f {
+    font-size: 13.5px;
+    font-weight: 500;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--paper2);
+    color: var(--ink);
+  }
+  .pop .f.auto {
+    background: var(--lime);
+  }
+  .pop .f.assist {
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px var(--mint);
+  }
+  .pop .f.person {
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+  .pop .e {
+    margin-top: 10px;
+    font-size: 14px;
+    color: #8a5a10;
+  }
+  .pop .x {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+  .pop .x:hover {
+    background: var(--paper2);
+  }
+  .pop .x .ic {
+    width: 16px;
+    height: 16px;
+  }
+  body.read .pop {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    top: auto !important;
+    width: auto;
+  }
+  body.read .ls,
+  body.read .ll,
+  body.read .lp {
+    position: absolute;
+  }
+  body.read .lp {
+    font-size: 18px;
+  }
+  body.read .lp i {
+    display: none;
+  }
+  /* roadmap */
+  .steps {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    bottom: 84px;
+    height: 500px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+  }
+  .stp {
+    padding: 26px 26px 24px;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper2);
+  }
+  .stp:nth-child(1) {
+    height: 52%;
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .stp:nth-child(2) {
+    height: 66%;
+    background: #dde9d6;
+  }
+  .stp:nth-child(3) {
+    height: 82%;
+    background: #e6f0e0;
+  }
+  .stp:nth-child(4) {
+    height: 100%;
+    background: #eef6e8;
+  }
+  .stp-l {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--pine);
+  }
+  .stp:nth-child(1) .stp-l {
+    color: var(--lime);
+  }
+  .stp-t {
+    font: 400 28px/1.2 var(--serif);
+    letter-spacing: -0.01em;
+    margin-top: 14px;
+  }
+  .stp-n {
+    margin-top: auto;
+    font-size: 15px;
+    color: var(--muted);
+    padding-top: 14px;
+  }
+  .stp:nth-child(1) .stp-n {
+    color: rgba(243, 251, 236, 0.66);
+  }
+  /* entry motion */
+  .cur.enter [data-in] {
+    animation: rise 0.6s var(--ease) both;
+    animation-delay: calc(var(--d, 0) * 90ms);
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* controls */
+  .ctl {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right, 0px));
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background: light-dark(rgba(251, 254, 248, 0.9), rgba(3, 20, 14, 0.9));
+    color: var(--stage-ink);
+    box-shadow:
+      0 0 0 1px light-dark(rgba(6, 45, 34, 0.12), rgba(243, 251, 236, 0.14)),
+      0 4px 16px rgba(3, 20, 14, 0.12);
+    z-index: 10;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .ctl button {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+  }
+  .ctl button:hover {
+    background: light-dark(rgba(6, 45, 34, 0.07), rgba(243, 251, 236, 0.1));
+  }
+  .ctl .n {
+    font: 500 15px var(--mono);
+    padding: 0 8px;
+    min-width: 76px;
+    text-align: center;
+  }
+  .prog {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--mint);
+    transition: width 0.6s var(--ease);
+    z-index: 10;
+  }
+  body.ov .prog {
+    opacity: 0;
+  }
+  .boot .slide,
+  .boot .prog {
+    transition: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .slide,
+    .card,
+    .prog {
+      transition: none;
+    }
+    .cur.enter [data-in] {
+      animation: none;
+    }
+  }
+  /* phone and narrow panes: the slides stack and reflow */
+  body.read {
+    overflow: auto;
+    height: auto;
+  }
+  body.read .stage {
+    position: static;
+    overflow: visible;
+  }
+  body.read .track {
+    height: auto;
+    display: grid;
+    gap: 16px;
+    padding: 16px max(16px, env(safe-area-inset-left, 0px)) 40px
+      max(16px, env(safe-area-inset-right, 0px));
+  }
+  body.read .slide {
+    position: relative;
+    width: auto;
+    height: auto;
+    transform: none !important;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    border-radius: 16px;
+    padding: 28px 20px 64px;
+  }
+  body.read .ctl,
+  body.read .prog {
+    display: none;
+  }
+  body.read .pad,
+  body.read .cvs,
+  body.read .pf,
+  body.read .steps,
+  body.read .cv-body,
+  body.read .stats,
+  body.read .note,
+  body.read .close-note,
+  body.read .brand {
+    position: relative;
+    inset: auto;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    width: auto;
+    height: auto;
+  }
+  body.read .brand {
+    margin-bottom: 130px;
+  }
+  body.read .glass {
+    width: auto;
+    left: 0;
+    bottom: auto;
+    height: 150px;
+    -webkit-mask: linear-gradient(90deg, transparent, #000 40%);
+    mask: linear-gradient(90deg, transparent, #000 40%);
+  }
+  body.read .statement {
+    font-size: clamp(34px, 8.4vw, 52px);
+  }
+  body.read .stats {
+    flex-wrap: wrap;
+    gap: 24px 40px;
+    margin-top: 40px;
+  }
+  body.read .cv-meta {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    margin-top: 32px;
+  }
+  body.read .asks li {
+    font-size: 20px;
+  }
+  body.read .close-note {
+    margin-top: 32px;
+    font-size: 15px;
+  }
+  body.read .head,
+  body.read .ph {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    gap: 20px;
+  }
+  body.read .title {
+    font-size: clamp(28px, 6.6vw, 40px);
+  }
+  body.read .big,
+  body.read .fig {
+    text-align: left;
+  }
+  body.read .fig-n,
+  body.read .fig-s {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  body.read .fig-l {
+    font-size: 24px;
+    white-space: normal;
+  }
+  body.read .lg {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  body.read .lg > span {
+    white-space: nowrap;
+  }
+  body.read .lg .lead {
+    border: 0;
+    padding: 0;
+    width: 100%;
+  }
+  body.read .audit {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  body.read .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    row-gap: 6px;
+  }
+  body.read .row .bar,
+  body.read .row .empty {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  body.read .li {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    height: auto;
+    padding: 10px 0;
+    row-gap: 8px;
+  }
+  body.read .li .strip {
+    grid-column: 2/-1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+  body.read .legend {
+    flex-wrap: wrap;
+    gap: 10px 18px;
+  }
+  body.read .mxw {
+    overflow-x: auto;
+  }
+  body.read .mx {
+    min-width: 760px;
+  }
+  body.read .cvs {
+    margin-top: 24px;
+  }
+  body.read .cbar {
+    position: relative;
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding: 12px 14px;
+  }
+  body.read .cst {
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 4px;
+  }
+  body.read .flow {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    margin: 20px 12px 16px;
+  }
+  body.read .pf {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 20px;
+  }
+  body.read .pf span {
+    white-space: normal;
+  }
+  body.read .steps {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 28px;
+    gap: 8px;
+  }
+  body.read .stp {
+    height: auto !important;
+    border-radius: 14px;
+  }
+  body.read .sf {
+    left: 20px;
+    right: 20px;
+    bottom: 20px;
+  }
+  body.read .insp {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: auto;
+    bottom: 12px;
+    width: auto;
+    max-height: 70vh;
+  }
+  /* print and PDF: one slide per page, backgrounds kept, process slides in the Grasp view with both footer lines */
+  @page {
+    size: 1600px 900px;
+    margin: 0;
+  }
+  @media print {
+    * {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    html,
+    body {
+      height: auto;
+      overflow: visible;
+      background: #fff;
+    }
+    .stage {
+      position: static;
+      overflow: visible;
+    }
+    .track {
+      height: auto !important;
+    }
+    .slide {
+      position: relative;
+      transform: none !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      box-shadow: none !important;
+      transition: none !important;
+      break-after: page;
+      page-break-after: always;
+      break-inside: avoid;
+    }
+    .slide:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+    .slide [data-in] {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .ctl,
+    .prog,
+    .insp,
+    .seg {
+      display: none !important;
+    }
+    .proc .pf .t {
+      display: flex;
+    }
+  }
+</style>
+<div class="stage" id="stage"><div class="track" id="track"></div></div>
+<nav class="ctl" aria-label="Slides">
+  <button id="bGrid" title="All slides (G)" aria-label="All slides"></button>
+  <button id="bPrev" title="Back (left arrow)" aria-label="Back"></button>
+  <span class="n" id="nOf" aria-live="polite"></span>
+  <button id="bNext" title="Next (right arrow)" aria-label="Next"></button>
+</nav>
+<div class="prog" id="prog"></div>
+<script type="application/json" id="data">
+  __DATA__
+</script>
+<script type="application/json" id="icons">
+  __ICONS__
+</script>
+<script type="application/json" id="phases">
+  __PHASES__
+</script>
+<script type="application/json" id="agentl">
+  __AGENTL__
+</script>
+<script type="application/json" id="logos">
+  __LOGOS__
+</script>
+<script>
+  {
+    const D = JSON.parse(document.getElementById("data").textContent);
+    const IC = JSON.parse(document.getElementById("icons").textContent);
+    const PH = JSON.parse(document.getElementById("phases").textContent);
+    const AL = JSON.parse(document.getElementById("agentl").textContent);
+    const LOGO = JSON.parse(document.getElementById("logos").textContent);
+    const BRANDS = [
+      ...D.brands.map(([name, source]) => [name, new RegExp(source, "i")]),
+      ["Carrier portals", /carrier portal/i],
+    ];
+    const brandOf = (t) => {
+      if (t && /maersk/i.test(t) && /\bmsc\b/i.test(t))
+        return "Carrier portals";
+      if (!t) return null;
+      let best = null,
+        at = Infinity;
+      for (const [k, re] of BRANDS) {
+        const m = t.search(re);
+        if (m >= 0 && m < at) {
+          at = m;
+          best = k;
+        }
+      }
+      return best ?? t;
+    };
+    const logoOf = (b) => {
+      const ks = (b === "Carrier portals" ? ["Maersk", "MSC"] : [b]).filter(
+        (k) => LOGO[k]
+      );
+      if (ks.length) {
+        const im = ks.map((k) => `<img src="${LOGO[k]}" alt="">`).join("");
+        return ks.length > 1 ? `<span class="lgs">${im}</span>` : im;
+      }
+      return `<svg class="ic gen" viewBox="0 0 24 24" fill="none" aria-hidden="true">${IC[/copier|print|scan/i.test(b) ? "printer" : "table"]}</svg>`;
+    };
+    const toolPill = (b, n) =>
+      `<span class="tp" data-b="${esc(b)}">${logoOf(b)}<span>${esc(b)}</span>${n ? `<b>${n}</b>` : ""}</span>`;
+    const phasesOf = (p) =>
+      PH[p.title] || [{ name: "", from: 1, to: p.steps.length }];
+    // A process as stops: every step (Today, With Grasp), or with each run of steps that run by themselves folded into one agent stop (New flow)
+    const nodesOf = (p, agent) => {
+      const phs = phasesOf(p);
+      const one = (i) => ({
+        i,
+        ids: [i],
+        f: p.steps[i].future,
+        label: p.steps[i].short || p.steps[i].label,
+        b: brandOf(p.steps[i].tool),
+      });
+      if (!agent) return { items: p.steps.map((s, i) => one(i)), phs };
+      const items = [],
+        nphs = [];
+      for (const x of phs) {
+        const from = items.length + 1;
+        let i = x.from - 1;
+        while (i < x.to) {
+          if (p.steps[i].future === "person") {
+            items.push(one(i));
+            i++;
+            continue;
+          }
+          let j = i;
+          while (j + 1 < x.to && p.steps[j + 1].future !== "person") j++;
+          const ids = [];
+          for (let k = i; k <= j; k++) ids.push(k);
+          const ok = ids.some((k) => p.steps[k].future === "assist");
+          items.push({
+            i,
+            ids,
+            f: ok ? "agentok" : "agent",
+            label:
+              j > i
+                ? AL[`${p.title}|${i}-${j}`] || x.name
+                : p.steps[i].short || p.steps[i].label,
+            b: "",
+          });
+          i = j + 1;
+        }
+        nphs.push({ name: x.name, from, to: items.length });
+      }
+      return { items, phs: nphs };
+    };
+
+    const esc = (s) =>
+      String(s ?? "").replace(
+        /[&<>"']/g,
+        (c) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[c]
+      );
+    const icon = (k) =>
+      `<svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">${IC[k]}</svg>`;
+    const MARK =
+      '<svg class="mark" viewBox="0 0 29.2 24.7" aria-hidden="true"><path fill="currentColor" d="M5.73655 0L4.92188 4.55021H26.6572L27.4668 0H5.73655ZM15.1424 6.70117H2.0083L1.19531 11.2497H14.3277L15.1424 6.70117ZM13.9454 13.4023H0.812992L0 17.9509H13.1324L13.9454 13.4023ZM17.5191 6.70117L15.5077 17.9794H20.1365L21.3366 11.2497H23.6982L22.1193 20.1056H2.148L1.33838 24.6524H25.9352L29.1383 6.70117H17.5191Z"/></svg>';
+    const RATE = 40,
+      WEEKS = 46;
+    const num = (x) => x.toLocaleString("en-GB");
+    const hrs = (h) =>
+      h >= 20 ? num(Math.round(h)) : String(Math.round(h * 10) / 10);
+    const eur = (e) => "€" + num(e);
+    const eurShort = (e) =>
+      e >= 1e6
+        ? "€" + Math.round(e / 1e4) / 100 + "m"
+        : "€" + Math.round(e / 1000) + "k";
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    const P = D.processes
+      .slice()
+      .sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
+    const sized = P.filter((p) => p.hours !== null);
+    const total = sized.reduce((s, p) => s + p.hours, 0);
+    const totalH = Math.round(total);
+    const totalE = Math.round((total * RATE * WEEKS) / 100) * 100;
+    const count = (ps, f) =>
+      ps.reduce((s, p) => s + p.steps.filter((x) => x.future === f).length, 0);
+    const allSteps = P.reduce((s, p) => s + p.steps.length, 0);
+    const allAuto = count(P, "auto");
+    const sizedSteps = sized.reduce((s, p) => s + p.steps.length, 0);
+    const sizedAuto = count(sized, "auto");
+    const onePerson = sized.filter((p) => p.basedOn === 1).length;
+    const unsized = P.length - sized.length;
+    const top = P[0];
+    const KIND_ICON = {
+      retype: "retype",
+      lookup: "lookup",
+      check: "check",
+      chase: "chase",
+      communicate: "communicate",
+      admin: "admin",
+      decide: "decide",
+    };
+    const FUT = {
+      auto: "Runs by itself",
+      assist: "Prepared, a person approves",
+      person: "Stays with a person",
+    };
+    const basisTag = (p) =>
+      p.basis === "team"
+        ? ""
+        : p.basedOn === 1
+          ? "Based on 1 person"
+          : `Based on ${p.basedOn} people`;
+    const unsizedWhy = (p) =>
+      p.dropped
+        ? "The one count given came to more than a working week"
+        : p.timesOnly
+          ? "People gave how long it takes, not how often"
+          : "Nobody gave a count or a time yet";
+
+    const slides = [];
+    const foot = () =>
+      `<footer class="sf"><span>${MARK}</span><span class="pg"></span></footer>`;
+    const glass = (offs) =>
+      `<div class="glass" aria-hidden="true">${offs.map((o, i) => `<div class="band" style="top:${(i * 100) / 6}%;height:${100 / 6 + 0.2}%;transform:translateX(${o}px)"></div>`).join("")}</div>`;
+    const company = D.company.split(" ")[0];
+    const list = (xs) =>
+      xs.length < 2
+        ? xs.join("")
+        : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+    const SYSRE = {
+      CargoWise: /cargowise/i,
+      Outlook: /outlook|mailbox/i,
+      Excel: /excel/i,
+      Teams: /\bteams\b/i,
+      HubSpot: /hubspot/i,
+      Portbase: /portbase/i,
+      "Carrier portals": /maersk|msc|carrier portal/i,
+      "Exact Online": /exact/i,
+    };
+
+    const pct = (a, b) => Math.round((a / b) * 100);
+    const inTen = (a, b) => Math.round((a / b) * 10);
+    const orList = (xs) =>
+      xs.length < 2
+        ? xs.join("")
+        : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
+    const lc = (t) =>
+      /^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+    const eye = (t, d = 0) =>
+      `<p class="kicker" data-in style="--d:${d}">${esc(t)}</p>`;
+
+    // 1. Cover: the answer in one sentence, three figures under it
+    slides.push({
+      night: true,
+      label: "Cover",
+      html: `${glass([0, -46, 28, -70, 12, -30])}
+<div class="brand" data-in style="--d:0">${MARK}Grasp</div>
+<div class="cv-body"><p class="kicker" data-in style="--d:0">Opportunity map · ${esc(D.company)} · ${esc(D.date)}</p>
+<h1 class="statement" data-in style="--d:1">${esc(company)} spends at least ${num(totalH)} hours a week on ${P.length} processes. <span class="q">${allAuto} of their ${allSteps} steps can run by themselves.</span></h1></div>
+<div class="stats" data-in style="--d:2">
+<div class="stat"><b>${D.talked} / ${D.asked}</b><span>people interviewed</span></div>
+<div class="stat"><b>${sized.length} of ${P.length}</b><span>processes sized so far</span></div>
+<div class="stat"><b>${eurShort(totalE)}</b><span>staff cost a year, at €${RATE} an hour</span></div>
+</div>`,
+    });
+
+    // 2. How the audit went: a headline that no card repeats, then a stat strip and one or two lines per card
+    // The four cards come with the deck (core's onboarding/opportunity-deck.ts): one figure and one line each
+    const AUD = D.summary.map((c, i) => ({
+      l: c.label,
+      s: [c.stat],
+      t: c.points[0] ?? c.title,
+      dark: i === 3,
+    }));
+    slides.push({
+      label: "How the audit went",
+      html: `<div class="pad">
+${eye("How the audit went")}
+<h2 class="title" data-in style="--d:0">${pct(D.talked, D.asked)}% of ${esc(company)}'s team shared how the work actually gets done.</h2>
+<div class="audit">${AUD.map((c, i) => `<article class="ac${c.dark ? " dark" : ""}" data-in style="--d:${i + 1}"><p class="ac-l">${esc(c.l)}</p><dl class="ac-s">${c.s.map(([n, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(t)}</dd></div>`).join("")}</dl><p class="ac-t">${esc(c.t)}</p></article>`).join("")}</div>
+</div>${foot()}`,
+    });
+
+    // 3. Where the time goes: each figure sits at the end of its bar
+    const maxH = top.hours;
+    const top2 = (sized[0]?.hours ?? 0) + (sized[1]?.hours ?? 0);
+    const openOnes = P.filter((p) => p.hours === null).map((p) => p.title);
+    slides.push({
+      label: "Where the time goes",
+      html: `<div class="pad">
+${eye("Where the time goes")}
+<h2 class="title" data-in style="--d:0">${sized.length < 2 ? `${esc(top.title)} takes ${num(Math.round(top.hours ?? 0))} hours a week.` : `${esc(sized[0].title)} and ${esc(lc(sized[1].title))} take ${inTen(top2, total)} in 10 of the ${num(totalH)} hours a week.`}</h2>
+<div class="rows" data-in style="--d:1">${sized.map((p, i) => `<div class="row"><div class="row-n">${esc(p.title)}</div><div class="bar" data-w="${p.hours / maxH}" data-lo="" data-hi="" data-top="${i < 2 ? 1 : 0}"><canvas></canvas><span class="bv"><b>${hrs(p.hours)} h</b>${p.basedOn === 1 ? '<span class="tag">1 person</span>' : ""}</span></div></div>`).join("")}</div>
+<p class="note" data-in style="--d:2"><span class="tag">1 person</span> sized from one person's count so far. Not sized yet: ${esc(list(openOnes))}.</p>
+</div>${foot()}`,
+    });
+
+    // 4. The map: every process as a strip of its steps
+    const firstProc = 5;
+    const allPerson = count(P, "person");
+    slides.push({
+      label: "The map",
+      html: `<div class="pad">
+${eye("The processes")}
+<div class="head" data-in style="--d:0"><h2 class="title">Only ${allPerson} of the ${allSteps} steps have to stay with a person.</h2>
+<div class="legend"><span><i class="sq auto"></i>Runs by itself</span><span><i class="sq assist"></i>A person approves</span><span><i class="sq person"></i>Stays with a person</span></div></div>
+<div class="list" data-in style="--d:1">${P.map((p, i) => `<button class="li" data-go="${firstProc + i}" aria-label="Open ${esc(p.title)}"><span class="li-k">${i + 1}</span><span class="li-t">${esc(p.title)}</span><span class="strip">${p.steps.map((s) => `<i class="sq ${s.future}" title="${esc(s.short || s.label)}"></i>`).join("")}</span><span class="li-h">${p.hours === null ? '<span class="tag">Not sized</span>' : `<b>${hrs(p.hours)}</b> h`}</span></button>`).join("")}</div>
+</div>${foot()}`,
+    });
+
+    // 5. Systems: where to connect first
+    const inSys = (s) =>
+      P.filter((p) => p.systems[s] || (s === "Excel" && p.ownExcel)).length;
+    const SYS = D.systems
+      .filter((s) => inSys(s) > 0)
+      .sort((a, b) => inSys(b) - inSys(a));
+    const top3 = SYS.slice(0, 3);
+    const reach = P.filter((p) =>
+      top3.some((s) => p.systems[s] || (s === "Excel" && p.ownExcel))
+    ).length;
+    slides.push({
+      label: "Systems",
+      html: `<div class="pad">
+${eye("Systems")}
+<h2 class="title" data-in style="--d:0">${reach === P.length ? `All ${P.length}` : `${reach} of ${P.length}`} processes run through ${esc(orList(top3))}.</h2>
+<div class="mxw" data-in style="--d:1"><div class="mx" style="grid-template-columns:300px repeat(${SYS.length},minmax(0,1fr))">
+<span></span>${SYS.map((s, k) => `<span class="mx-h${k < 3 ? " hi" : ""}">${logoOf(s)}${esc(s)}</span>`).join("")}
+${P.map((p) => `<span class="mx-r">${esc(p.title)}</span>${SYS.map((s) => `<span class="mx-c${p.systems[s] || (s === "Excel" && p.ownExcel) ? " on" : ""}" title="${esc(p.title)}: ${esc(s)}"></span>`).join("")}`).join("")}
+</div></div>
+</div>${foot()}`,
+      hiCols: 3,
+    });
+
+    // 6+. One slide per process: title, figure, the drawing, one line
+    // Hours back, an assumption stated on the slide: every step takes the same time;
+    // a step that runs by itself gives all of it back, one a person approves half.
+    const backOf = (p) => {
+      if (p.hours === null) return null;
+      const c = { auto: 0, assist: 0 };
+      for (const s of p.steps) if (s.future in c) c[s.future]++;
+      return (p.hours * (c.auto + 0.5 * c.assist)) / p.steps.length;
+    };
+    const BACK_NOTE =
+      "Hours back assume every step takes the same time: one that runs by itself gives all of it back, one a person approves half.";
+    P.forEach((p, i) => {
+      const c = { auto: 0, assist: 0, person: 0 };
+      for (const s of p.steps) c[s.future]++;
+      const n = p.steps.length;
+      const nSys = Object.keys(p.systems).length;
+      const tag = basisTag(p);
+      const back = backOf(p);
+      const sub =
+        p.hours === null
+          ? ""
+          : `${p.range ? `${num(p.range[0])}–${num(p.range[1])} h · ` : ""}${eurShort(p.euros)} staff cost a year`;
+      const backEur =
+        back === null ? 0 : Math.round((back * RATE * WEEKS) / 100) * 100;
+      const fig =
+        p.hours === null
+          ? `<span class="fig-un">Not sized yet</span><div class="fig-s">${esc(unsizedWhy(p))}</div>`
+          : `<div class="td"><p class="fig-l"><b>${hrs(p.hours)}</b> hours a week</p><p class="fig-l"><b>${eurShort(p.euros)}</b> staff cost a year</p>${tag || p.range ? `<div class="fig-s">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${p.range ? `<span>people's counts run ${num(p.range[0])}–${num(p.range[1])} h</span>` : ""}</div>` : ""}</div>
+<div class="gr"><p class="fig-l"><b>${hrs(back)}</b> of ${hrs(p.hours)} hours a week back</p><p class="fig-l">worth <b>${eurShort(backEur)}</b> a year</p></div>`;
+      const waits = p.waits.slice(0, 2).map((w) => lc(w.short));
+      const tools = new Map();
+      for (const st of p.steps) {
+        const b = brandOf(st.tool);
+        if (b) tools.set(b, (tools.get(b) || 0) + 1);
+      }
+      const today = [...tools]
+        .sort((a, b) => b[1] - a[1])
+        .map(([b, k]) => toolPill(b, k))
+        .join("");
+      const ag = nodesOf(p, true).items;
+      const ca = { agent: 0, agentok: 0, person: 0 };
+      for (const x of ag) ca[x.f]++;
+      const agLegend =
+        `<span class="lead"><span><b>${n}</b> steps become <b>${ag.length}</b></span></span>` +
+        [
+          [
+            "agent",
+            ca.agent,
+            ca.agent === 1 ? "runs by itself" : "run by themselves",
+          ],
+          ["agentok", ca.agentok, "a person approves once"],
+          [
+            "person",
+            ca.person,
+            ca.person === 1 ? "stays with a person" : "stay with a person",
+          ],
+        ]
+          .filter(([, k]) => k)
+          .map(
+            ([f, k, t]) =>
+              `<span><i class="sq ${f}"></i><span><b>${k}</b> ${t}</span></span>`
+          )
+          .join("");
+      const legend = [
+        ["auto", c.auto, "run by themselves"],
+        ["assist", c.assist, "a person approves"],
+        [
+          "person",
+          c.person,
+          c.person === 1 ? "stays with a person" : "stay with a person",
+        ],
+      ]
+        .filter(([, k]) => k)
+        .map(
+          ([f, k, t]) =>
+            `<span><i class="sq ${f}"></i><span><b>${k}</b> ${t}</span></span>`
+        )
+        .join("");
+      slides.push({
+        proc: i,
+        label: p.title,
+        html: `<div class="pad" style="bottom:auto">
+<header class="ph" data-in style="--d:0"><div><p class="kicker">${i + 1} of ${P.length} · ${esc(p.team)}</p><h2 class="title">${esc(p.title)}</h2></div><div class="fig">${fig}</div></header></div>
+<div class="cvs" data-in style="--d:1">
+<div class="cbar"><div class="cst"><span class="td tps">${today}</span><span class="gr lg">${legend}</span><span class="ag lg">${agLegend}</span></div>
+<div class="seg" role="group" aria-label="View"><button data-v="today" aria-pressed="true">Today</button><button data-v="grasp" aria-pressed="false">With Grasp</button><button data-v="agent" aria-pressed="false">New flow</button></div></div>
+<div class="flow" data-p="${i}"></div><div class="flow" data-p="${i}" data-agent="1"></div>
+</div>
+<div class="pf" data-in style="--d:2">
+${waits.length ? `<div class="t">${icon("wait")}<span>Waits for ${esc(list(waits))}</span></div>` : ""}
+${back === null ? "" : `<div class="g"><span class="note2">${esc(BACK_NOTE)}</span></div>`}
+</div>${foot()}`,
+      });
+    });
+
+    // Next 90 days
+    const firm = P.filter((p) => p.basedOn === 1).length;
+    const lead = sized[0] ?? P[0],
+      second = sized[1] ?? null;
+    const back3 = sized.slice(0, 3).reduce((s, p) => s + (backOf(p) ?? 0), 0);
+    const firstLine = (x) => {
+      const s = x.split(/(?<=[.!?])\s/u)[0] ?? x;
+      return s.length > 140 ? `${s.slice(0, s.lastIndexOf(" ", 138))}…` : s;
+    };
+    const STAGES = [
+      "Weeks 1 to 4",
+      "Weeks 5 to 8",
+      "Weeks 9 to 12",
+      "Alongside",
+    ];
+    const RM = D.roadmap.slice(0, 4).map((x, i) => {
+      const m = x.match(/^([^:]{3,28}):\s*([\s\S]+)$/u);
+      return m
+        ? { l: m[1], t: firstLine(m[2]) }
+        : { l: STAGES[i], t: firstLine(x) };
+    });
+    if (RM.length < 4 && (firm > 0 || unsized > 0))
+      RM.push({
+        l: "Alongside",
+        t: `Firm up the ${firm} figures that rest on one person, and size the last ${unsized}`,
+      });
+    slides.push({
+      label: "The next 90 days",
+      html: `<div class="pad">
+${eye("The next 90 days")}
+<h2 class="title" data-in style="--d:0">${esc(lead.title)} first${second ? `, then ${esc(lc(second.title))}` : ""}. ${back3 > 0 ? `<span class="q">About ${num(Math.round(back3 / 10) * 10)} hours a week back.</span>` : ""}</h2></div>
+<div class="steps">
+${RM.map((r, i) => `<div class="stp" data-in style="--d:${i + 1}"><p class="stp-l">${esc(r.l)}</p><p class="stp-t">${esc(r.t)}</p></div>`).join("")}
+</div>${foot()}`,
+    });
+
+    // Close: what it takes to start
+    const leadSys = Object.keys(lead.systems).slice(0, 3);
+    const ASKS = [
+      `Confirm ${lc(lead.title)} goes first`,
+      "Name one person to check the first results",
+      leadSys.length > 0
+        ? `Open ${list(leadSys)} to Grasp`
+        : "Open the systems it runs on to Grasp",
+      second
+        ? `Name a lead for ${lc(second.title)}, next`
+        : "Pick the next process to map",
+    ];
+    slides.push({
+      night: true,
+      label: "What we need",
+      html: `${glass([10, -36, 40, -60, 0, -24])}
+<div class="brand" data-in style="--d:0">${MARK}Grasp</div>
+<div class="cv-body close"><h2 class="statement" data-in style="--d:1">To start, we need four things.</h2>
+<ol class="asks" data-in style="--d:2">
+${ASKS.map((x) => `<li>${esc(x)}</li>`).join("")}
+</ol></div>${foot()}`,
+    });
+
+    // Render
+    document.title = `${D.company} opportunity map`;
+    const track = document.getElementById("track");
+    track.innerHTML = slides
+      .map(
+        (s, i) =>
+          `<section class="slide${s.night ? " night" : ""}${s.proc !== undefined ? " proc" : ""}" id="s${i + 1}" aria-roledescription="slide" aria-label="${esc(s.label)}">${s.html}</section>`
+      )
+      .join("");
+    const els = [...track.children];
+    const N = els.length;
+    els.forEach((el, i) => {
+      const pg = el.querySelector(".pg");
+      if (pg) pg.textContent = `${i + 1} / ${N}`;
+    });
+
+    // Systems: one lime band behind the three most used systems
+    {
+      const s = slides.findIndex((x) => x.hiCols !== undefined);
+      const mx = els[s].querySelector(".mx");
+      const col = document.createElement("span");
+      col.className = "mx-col";
+      mx.prepend(col);
+      const place = () => {
+        const hs = mx.querySelectorAll(".mx-h");
+        const a = hs[0],
+          b = hs[slides[s].hiCols - 1];
+        if (!a || !b) return;
+        col.style.left = a.offsetLeft - 6 + "px";
+        col.style.width =
+          b.offsetLeft + b.offsetWidth - a.offsetLeft + 12 + "px";
+        col.style.top = "-10px";
+      };
+      place();
+      new ResizeObserver(place).observe(mx);
+    }
+
+    // Dithered bars: ordered 4x4 Bayer cells, dense at the start, thinner towards the end
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    const drawBars = (root) => {
+      for (const bar of root.querySelectorAll(".bar")) {
+        const W = bar.clientWidth - 200,
+          H = 28;
+        if (W <= 0) continue;
+        const w = Math.max(6, Math.round(W * Number(bar.dataset.w)));
+        const cv = bar.querySelector("canvas");
+        const dpr =
+          Math.min(2, window.devicePixelRatio || 1) *
+          (document.body.classList.contains("read") ? 1 : 1.5);
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(H * dpr);
+        cv.style.width = w + "px";
+        const g = cv.getContext("2d");
+        g.scale(dpr, dpr);
+        g.fillStyle = bar.dataset.top === "1" ? "#0b5e4e" : "#5f8577";
+        const cell = 3;
+        for (let x = 0; x < w; x += cell) {
+          const t = x / Math.max(w, 1);
+          const density = 1 - 0.55 * t;
+          for (let y = 0; y < H; y += cell) {
+            if (BAYER[((y / cell) % 4) * 4 + ((x / cell) % 4)] / 16 < density)
+              g.fillRect(x, y, cell - 0.6, cell - 0.6);
+          }
+        }
+        bar.querySelector(".whisk")?.remove();
+        if (bar.dataset.lo !== "") {
+          const wk = document.createElement("span");
+          wk.className = "whisk";
+          wk.style.left = Number(bar.dataset.lo) * W + "px";
+          wk.style.width =
+            Math.max(2, (Number(bar.dataset.hi) - Number(bar.dataset.lo)) * W) +
+            "px";
+          bar.appendChild(wk);
+        }
+      }
+    };
+
+    const rounded = (pts, r = 10) => {
+      let d = `M${pts[0][0]},${pts[0][1]}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [x0, y0] = pts[i - 1],
+          [x1, y1] = pts[i],
+          [x2, y2] = pts[i + 1];
+        const a = Math.min(r, Math.hypot(x1 - x0, y1 - y0) / 2),
+          b = Math.min(r, Math.hypot(x2 - x1, y2 - y1) / 2);
+        const ux = Math.sign(x1 - x0),
+          uy = Math.sign(y1 - y0),
+          vx = Math.sign(x2 - x1),
+          vy = Math.sign(y2 - y1);
+        d += ` L${x1 - ux * a},${y1 - uy * a} Q${x1},${y1} ${x1 + vx * b},${y1 + vy * b}`;
+      }
+      const last = pts[pts.length - 1];
+      return d + ` L${last[0]},${last[1]}`;
+    };
+    const arrow = (x, y, dir) =>
+      dir === "down"
+        ? `M${x - 4},${y - 5} L${x},${y} L${x + 4},${y - 5}`
+        : `M${x - 5},${y - 4} L${x},${y} L${x - 5},${y + 4}`;
+    // Process drawing: every step on one line, broken only where a phase ends
+    const freqOf = (e) =>
+      e.outOfTen === null || e.outOfTen < 1 ? null : `${e.outOfTen} in 10`;
+    const exAt = (p) => {
+      const m = new Map();
+      p.exceptions
+        .filter((e) => e.outOfTen !== null && e.outOfTen >= 1)
+        .sort((a, b) => b.outOfTen - a.outOfTen)
+        .forEach((e) => {
+          const at = Math.max(0, Math.min(p.steps.length - 1, e.after));
+          if (m.size < 2 && !m.has(at)) m.set(at, e);
+        });
+      return m;
+    };
+    const layoutFlow = (flow) => {
+      const p = P[Number(flow.dataset.p)];
+      const agent = flow.dataset.agent === "1";
+      const { items, phs } = nodesOf(p, agent);
+      const n = items.length,
+        ex = agent ? new Map() : exAt(p);
+      const read = document.body.classList.contains("read");
+      const stop = (k, style) => {
+        const it = items[k];
+        return `<button class="ls st" data-i="${it.i}" data-k="${k}" data-f="${it.f}" data-b="${esc(it.b ?? "")}" style="${style}" aria-label="Stop ${k + 1}: ${esc(it.label)}">${k + 1}</button>`;
+      };
+      const tail = (k, br) => {
+        const it = items[k],
+          e = ex.get(it.i);
+        return `${esc(it.label)}${e ? `${br}<b class="ex">${freqOf(e)}</b>` : ""}${it.ids.length > 1 ? `${br}<b class="n">${it.ids.length} steps in one</b>` : ""}`;
+      };
+      let paths = "",
+        html = "";
+      const rad = (k) => (items[k].f.startsWith("agent") ? 26 : 18);
+      if (read) {
+        // phone: the same line, standing up
+        let y = 0;
+        const pos = [];
+        for (const x of phs) {
+          if (x.name) {
+            html += `<div class="lp" style="left:0;top:${y}px">${esc(x.name)}</div>`;
+            y += 40;
+          }
+          for (let k = x.from - 1; k < x.to; k++) {
+            const R = rad(k);
+            pos[k] = y;
+            html +=
+              stop(k, `left:${26 - R}px;top:${y}px`) +
+              `<div class="ll" style="left:${agent ? 70 : 56}px;top:${y + R - 10}px;right:0;text-align:left">${tail(k, " ")}</div>`;
+            y += 2 * R + (agent ? 34 : 20);
+          }
+        }
+        for (let k = 0; k < n - 1; k++)
+          paths += `<path d="M26,${pos[k] + 2 * rad(k)} L26,${pos[k + 1]}"/>`;
+        flow.innerHTML = `<div style="position:relative;height:${y}px"><svg class="wires" width="40" height="${y}">${paths}</svg>${html}</div>`;
+        flow.style.height = y + "px";
+        return;
+      }
+      const W = flow.clientWidth,
+        H = flow.clientHeight;
+      if (!W || !H) return;
+      const rows = n > 10 ? 2 : 1;
+      let cut = n;
+      if (rows === 2) {
+        const ends = phs.map((x) => x.to).filter((t) => t < n);
+        cut = ends.length
+          ? ends.reduce((a, b) =>
+              Math.abs(b - n / 2) < Math.abs(a - n / 2) ? b : a
+            )
+          : Math.ceil(n / 2);
+      }
+      const per = Math.max(cut, n - cut),
+        mx = agent ? 110 : 76;
+      const sp = per > 1 ? (W - 2 * mx) / (per - 1) : 0;
+      const ys =
+        rows === 1
+          ? [Math.round(H * 0.5)]
+          : [Math.round(H * 0.33), Math.round(H * 0.78)];
+      const pos = items.map((s, k) => {
+        const r = k < cut ? 0 : 1,
+          c = r ? k - cut : k;
+        return { x: per === 1 ? W / 2 : mx + c * sp, y: ys[r], r };
+      });
+      if (p.trigger)
+        html += `<span class="trig" style="left:0;top:0"><i>${icon("bolt")}</i><span>${esc(p.trigger)}</span></span>`;
+      for (let k = 0; k < n - 1; k++) {
+        const a = pos[k],
+          b = pos[k + 1];
+        if (a.r === b.r)
+          paths += `<path d="M${a.x + rad(k)},${a.y} L${b.x - rad(k + 1)},${b.y}"/>`;
+        else {
+          const yb = Math.round((ys[0] + ys[1]) / 2) + 6;
+          paths += `<path d="${rounded(
+            [
+              [a.x + rad(k), a.y],
+              [a.x + 52, a.y],
+              [a.x + 52, yb],
+              [b.x - 52, yb],
+              [b.x - 52, b.y],
+              [b.x - rad(k + 1), b.y],
+            ],
+            14
+          )}"/>`;
+        }
+      }
+      for (const x of phs) {
+        if (!x.name || x.to < x.from) continue;
+        let k = x.from - 1;
+        while (k < x.to) {
+          const r = pos[k].r;
+          let j = k;
+          while (j + 1 < x.to && pos[j + 1].r === r) j++;
+          let l = pos[k].x - 26,
+            w = pos[j].x + 26 - l;
+          if (agent && w < 220) {
+            l -= (220 - w) / 2;
+            w = 220;
+          }
+          html += `<div class="lp${agent ? " c" : ""}" style="left:${l}px;top:${pos[k].y - (agent ? 72 : 64)}px;width:${w}px">${k === x.from - 1 ? esc(x.name) : ""}<i></i></div>`;
+          k = j + 1;
+        }
+      }
+      const lw = Math.min(agent ? 240 : 170, Math.max(84, sp - 10));
+      items.forEach((it, k) => {
+        const { x, y } = pos[k],
+          R = rad(k);
+        html += stop(k, `left:${x - R}px;top:${y - R}px`);
+        html += `<div class="ll" style="left:${x - lw / 2}px;top:${y + R + 10}px;width:${lw}px">${tail(k, "<br>")}</div>`;
+      });
+      flow.innerHTML = `<svg class="wires" width="${W}" height="${H}">${paths}</svg>${html}`;
+      flow.style.height = "";
+    };
+
+    // Pop-up for one step: its name, one sentence, its tool, what Grasp does, at most two exceptions
+    const inspect = (slide, el) => {
+      const cvs = slide.querySelector(".cvs");
+      const p = P[Number(slide.querySelector(".flow").dataset.p)];
+      const i = Number(el.dataset.i),
+        s = p.steps[i];
+      if (el.dataset.f.startsWith("agent")) {
+        const it = nodesOf(p, true).items[Number(el.dataset.k)];
+        cvs.querySelector(".pop")?.remove();
+        slide
+          .querySelectorAll(".st.on")
+          .forEach((x) => x.classList.remove("on"));
+        const brands = [
+          ...new Set(
+            it.ids.map((k) => brandOf(p.steps[k].tool)).filter(Boolean)
+          ),
+        ];
+        const box = document.createElement("div");
+        box.className = "pop";
+        box.innerHTML = `<button class="x" aria-label="Close">${icon("close")}</button><h3>${esc(it.label)}</h3><p>${it.ids.length === 1 ? "An agent runs this step" : `An agent runs these ${it.ids.length} steps in one go`}${it.f === "agentok" ? ". A person approves what it prepared once, before it goes out:" : ". Nobody has to touch them:"}</p><ol>${it.ids.map((k) => `<li>${esc(p.steps[k].short || p.steps[k].label)}${p.steps[k].future === "assist" ? ` <span class="ok">approve</span>` : ""}</li>`).join("")}</ol>
+<div class="m">${brands.map((b) => toolPill(b)).join("")}</div>`;
+        return placePop(slide, cvs, el, box);
+      }
+      cvs.querySelector(".pop")?.remove();
+      slide.querySelectorAll(".st.on").forEach((x) => x.classList.remove("on"));
+      const exs = p.exceptions
+        .filter((e) => Math.max(0, Math.min(p.steps.length - 1, e.after)) === i)
+        .sort((a, b) => (b.outOfTen ?? 0) - (a.outOfTen ?? 0))
+        .slice(0, 2);
+      const b = brandOf(s.tool);
+      const box = document.createElement("div");
+      box.className = "pop";
+      box.innerHTML = `<button class="x" aria-label="Close">${icon("close")}</button><h3>${esc(s.short || s.label)}</h3><p>${esc(s.text)}</p>
+<div class="m">${b ? toolPill(b) : ""}${s.minutes ? `<span>about ${s.minutes} min</span>` : ""}<span class="f ${s.future}">${FUT[s.future]}</span></div>
+${exs.map((e) => `<p class="e">${esc(freqOf(e) || "Sometimes")}: ${esc(e.when)}</p>`).join("")}`;
+      placePop(slide, cvs, el, box);
+    };
+    const placePop = (slide, cvs, el, box) => {
+      cvs.appendChild(box);
+      el.classList.add("on");
+      if (!document.body.classList.contains("read")) {
+        const c = cvs.getBoundingClientRect(),
+          r = el.getBoundingClientRect(),
+          k = c.width / cvs.offsetWidth;
+        let x = (r.right - c.left) / k + 14,
+          y = (r.top - c.top) / k - 10;
+        if (x + 340 > cvs.offsetWidth - 14) x = (r.left - c.left) / k - 354;
+        box.style.left = Math.max(14, x) + "px";
+        box.style.top =
+          Math.max(70, Math.min(cvs.offsetHeight - box.offsetHeight - 14, y)) +
+          "px";
+      }
+      box.querySelector(".x").onclick = (ev) => {
+        ev.stopPropagation();
+        box.remove();
+        el.classList.remove("on");
+      };
+    };
+    const closePops = (slide) => {
+      slide.querySelector(".pop")?.remove();
+      slide.querySelectorAll(".st.on").forEach((x) => x.classList.remove("on"));
+    };
+
+    // Deck
+    let cur = 0,
+      ov = false;
+    const reading = window.matchMedia("(max-width: 899px)");
+    const stage = document.getElementById("stage");
+    const VIEWS = ["today", "grasp", "agent"];
+    const viewOf = (el) =>
+      el.classList.contains("agent")
+        ? "agent"
+        : el.classList.contains("grasp")
+          ? "grasp"
+          : "today";
+    const setView = (el, v) => {
+      if (!el.classList.contains("proc")) return;
+      el.classList.toggle("grasp", v !== "today");
+      el.classList.toggle("agent", v === "agent");
+      closePops(el);
+      for (const b of el.querySelectorAll(".seg button"))
+        b.setAttribute("aria-pressed", String(b.dataset.v === v));
+    };
+    const place = () => {
+      if (document.body.classList.contains("read")) return;
+      const vw = stage.clientWidth,
+        vh = window.innerHeight;
+      if (ov) {
+        const gap = 28,
+          pad = 40;
+        const colsN = Math.max(
+          2,
+          Math.min(5, Math.floor((vw - 2 * pad + gap) / (320 + gap)))
+        );
+        const tw = (vw - 2 * pad - (colsN - 1) * gap) / colsN,
+          t = tw / 1600,
+          th = 900 * t;
+        els.forEach((el, i) => {
+          const c = i % colsN,
+            r = Math.floor(i / colsN);
+          el.style.transform = `translate(${pad + c * (tw + gap)}px,${pad + r * (th + gap)}px) scale(${t})`;
+        });
+        track.style.height = 2 * pad + Math.ceil(N / colsN) * (th + gap) + "px";
+      } else {
+        const s = Math.min((vw - 48) / 1600, (vh - 96) / 900);
+        const x = (vw - 1600 * s) / 2,
+          y = Math.max(16, (vh - 76 - 900 * s) / 2);
+        els.forEach((el) => {
+          el.style.transform = `translate(${x}px,${y}px) scale(${s})`;
+        });
+        track.style.height = "";
+      }
+    };
+    const show = () => {
+      els.forEach((el, i) => el.classList.toggle("cur", i === cur));
+      document.getElementById("nOf").textContent = `${cur + 1} / ${N}`;
+      document.getElementById("prog").style.width = `${((cur + 1) / N) * 100}%`;
+      try {
+        history.replaceState(null, "", `#s${cur + 1}`);
+      } catch (e) {}
+    };
+    const enter = (el) => {
+      el.classList.remove("enter");
+      void el.offsetWidth;
+      el.classList.add("enter");
+    };
+    const go = (i, dir = 0) => {
+      i = Math.max(0, Math.min(N - 1, i));
+      if (i === cur && !ov) return;
+      const el = els[i];
+      if (dir > 0) setView(el, "today");
+      if (dir < 0) setView(el, "agent");
+      cur = i;
+      show();
+      if (!ov) enter(el);
+    };
+    const next = () => {
+      const el = els[cur];
+      if (el.classList.contains("proc") && viewOf(el) !== "agent") {
+        setView(el, VIEWS[VIEWS.indexOf(viewOf(el)) + 1]);
+        return;
+      }
+      go(cur + 1, 1);
+    };
+    const prev = () => {
+      const el = els[cur];
+      if (el.classList.contains("proc") && viewOf(el) !== "today") {
+        setView(el, VIEWS[VIEWS.indexOf(viewOf(el)) - 1]);
+        return;
+      }
+      go(cur - 1, -1);
+    };
+    const overview = (on) => {
+      ov = on;
+      document.body.classList.toggle("ov", on);
+      place();
+      if (on) {
+        const t = els[cur].getBoundingClientRect();
+        if (t.bottom > window.innerHeight) stage.scrollTop += t.top - 80;
+      } else {
+        stage.scrollTop = 0;
+        enter(els[cur]);
+      }
+    };
+    document.getElementById("bGrid").innerHTML = icon("grid");
+    document.getElementById("bPrev").innerHTML = icon("prev");
+    document.getElementById("bNext").innerHTML = icon("next");
+    document.getElementById("bGrid").onclick = () => overview(!ov);
+    document.getElementById("bPrev").onclick = prev;
+    document.getElementById("bNext").onclick = next;
+    track.addEventListener("click", (ev) => {
+      const slide = ev.target.closest(".slide");
+      if (!slide) return;
+      if (ov) {
+        const i = els.indexOf(slide);
+        cur = i;
+        show();
+        overview(false);
+        return;
+      }
+      const seg = ev.target.closest(".seg button");
+      if (seg) {
+        setView(slide, seg.dataset.v);
+        return;
+      }
+      const st = ev.target.closest(".st");
+      if (st) {
+        inspect(slide, st);
+        return;
+      }
+      const tp = ev.target.closest(".cbar .tp");
+      if (tp) {
+        const on = slide.dataset.hl === tp.dataset.b;
+        if (on) delete slide.dataset.hl;
+        else slide.dataset.hl = tp.dataset.b;
+        for (const x of slide.querySelectorAll(".cbar .tp"))
+          x.classList.toggle("on", !on && x.dataset.b === tp.dataset.b);
+        for (const x of slide.querySelectorAll(".st"))
+          x.classList.toggle("dim", !on && x.dataset.b !== tp.dataset.b);
+        return;
+      }
+      if (slide.classList.contains("proc") && !ev.target.closest(".pop"))
+        closePops(slide);
+      const li = ev.target.closest(".li");
+      if (li) {
+        const target = Number(li.dataset.go);
+        if (document.body.classList.contains("read"))
+          els[target].scrollIntoView({ behavior: "smooth" });
+        else go(target, 1);
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (
+        ev.metaKey ||
+        ev.ctrlKey ||
+        ev.altKey ||
+        document.body.classList.contains("read")
+      )
+        return;
+      const k = ev.key;
+      if (k === "Escape") {
+        if (els[cur].querySelector(".pop")) {
+          closePops(els[cur]);
+          return;
+        }
+        overview(!ov);
+        return;
+      }
+      if (k === "g" || k === "G") {
+        overview(!ov);
+        return;
+      }
+      if (ov) return;
+      if (
+        k === "ArrowRight" ||
+        k === "PageDown" ||
+        (k === " " && !ev.target.closest("button"))
+      ) {
+        ev.preventDefault();
+        next();
+      } else if (k === "ArrowLeft" || k === "PageUp") {
+        ev.preventDefault();
+        prev();
+      } else if (k === "Home") go(0, -1);
+      else if (k === "End") go(N - 1, 1);
+      else if (k === "w" || k === "W")
+        setView(els[cur], VIEWS[(VIEWS.indexOf(viewOf(els[cur])) + 1) % 3]);
+    });
+    const mode = () => {
+      document.body.classList.toggle("read", reading.matches);
+      if (reading.matches) {
+        document.body.classList.remove("ov");
+        ov = false;
+      }
+      place();
+      for (const f of track.querySelectorAll(".flow")) layoutFlow(f);
+      drawBars(track);
+    };
+    reading.addEventListener("change", mode);
+    const forPrint = () => els.forEach((el) => setView(el, "grasp"));
+    window.addEventListener("beforeprint", forPrint);
+    window.matchMedia("print").addEventListener("change", (e) => {
+      if (e.matches) forPrint();
+    });
+    window.addEventListener("resize", place);
+    const flowsRO = new ResizeObserver((entries) => {
+      for (const e of entries) layoutFlow(e.target);
+    });
+    for (const f of track.querySelectorAll(".flow")) flowsRO.observe(f);
+    const barsRO = new ResizeObserver(() => drawBars(track));
+    barsRO.observe(els[2]);
+    const start = Number((location.hash.match(/^#s(\d+)$/) || [])[1] || 1) - 1;
+    cur = Math.max(0, Math.min(N - 1, start));
+    document.body.classList.add("boot");
+    mode();
+    show();
+    enter(els[cur]);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.body.classList.remove("boot"))
+    );
+    (document.fonts?.ready ?? Promise.resolve()).then(() => {
+      for (const f of track.querySelectorAll(".flow")) layoutFlow(f);
+      drawBars(track);
+    });
+  }
+</script>

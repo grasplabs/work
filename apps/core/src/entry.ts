@@ -33,6 +33,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { LogFields } from "@grasp-os/shared/log";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
+import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
 import { pageFramePath } from "@grasp-os/shared/pages";
 import {
   connectVersionPath,
@@ -41,6 +42,7 @@ import {
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { adminCommandResponse } from "./admin-command.ts";
+import { adminDeckResponse } from "./admin-deck.ts";
 import { adminKickoffResponse } from "./admin-kickoff.ts";
 import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
@@ -377,6 +379,7 @@ const pathHandlers: ReadonlyMap<
   [brainRestorePath, brainRestoreResponse],
   [adminSnapshotPath, adminSnapshotResponse],
   [adminKickoffPath, adminKickoffResponse],
+  [adminDeckPath, adminDeckResponse],
   [adminCommandPath, adminCommandResponse],
   [mailIngressPath, mailIngressResponse],
 ]);

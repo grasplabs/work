@@ -78,6 +78,7 @@ import { GateControls } from "./commands.tsx";
 import type { GateState } from "./commands.tsx";
 import { elsewhereOf, stageShown, stagesIn } from "./flow-stages.ts";
 import { Kickoff } from "./kickoff.tsx";
+import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
 import { formatDate, stageWords } from "./words.ts";
 
@@ -711,6 +712,10 @@ export const OrgSteps = ({
       {stage === "connected" ? <Company view={view} /> : null}
       {stage === "open" ? (
         <Opens clientId={clientId} gate={gate} paused={paused} view={view} />
+      ) : null}
+      {stage === "open" ? (
+        // Keyed by the company: another's state never carries over.
+        <OpportunityDeck clientId={clientId} key={clientId} />
       ) : null}
     </div>
   );

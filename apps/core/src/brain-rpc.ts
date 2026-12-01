@@ -676,7 +676,7 @@ const kickoffTeamsOf = async (
  * The company's name: its row's, never the placeholder core made it with
  * (`companyNameOf`); empty when nothing names it.
  */
-const organizationName = async (env: Env): Promise<string> => {
+export const organizationName = async (env: Env): Promise<string> => {
   const row = await drizzle(env.DB)
     .select({ name: organizations.name })
     .from(organizations)

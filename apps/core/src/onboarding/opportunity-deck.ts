@@ -1,0 +1,556 @@
+import type { AuditActor } from "@grasp-os/shared/audit";
+import type { InterviewLocale } from "@grasp-os/shared/onboarding";
+import type { Opportunity } from "@grasp-os/shared/opportunities";
+import {
+  deckFutures,
+  opportunityDeckSchema,
+} from "@grasp-os/shared/opportunity-deck";
+import type {
+  DeckFuture,
+  DeckProcess,
+  OpportunityDeck,
+} from "@grasp-os/shared/opportunity-deck";
+import { eurosPerYear, mapHours } from "@grasp-os/shared/opportunity-map";
+import type { OpportunityMap } from "@grasp-os/shared/opportunity-map";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { z } from "zod";
+
+import { staffLetIn } from "../admin-kickoff.ts";
+import { signInConfig } from "../auth/config.ts";
+import { organizationName } from "../brain-rpc.ts";
+import { modelForRole, modelSettings, models } from "../models.ts";
+import { listOpportunities } from "../opportunities.ts";
+import {
+  languageNames,
+  mapInputOf,
+  writeOpportunityMap,
+} from "./opportunity-map.ts";
+import { onboardingStore } from "./store.ts";
+import type { StandingDrawing } from "./store.ts";
+
+// The opportunity deck (`@grasp-os/shared/opportunity-deck`): the map
+// (opportunity-map.ts) with every piece of work drawn as its team does it
+// today, for Grasp's staff to present. Put together in the onboarding's
+// alarm, never in a request, as writing the map takes minutes.
+//
+// The words on each drawing are a model's, in two calls: one writes each
+// step's short label, what it becomes once Grasp takes over and the
+// phases the steps fall in; once the code has folded the steps an agent
+// can take over into runs, the other names each run. Every figure, and
+// what a step may become, is the code's: a step that touches money, legal
+// matters or customers is never one that runs by itself
+// (`personApproves`). A label that comes back wrong is replaced with the
+// drawing's own words, never left out.
+
+/** How long one labelling call may take. */
+const callTimeoutMs = 180_000;
+
+/** The most pieces of work the deck draws, the largest first. */
+const processesMax = 20;
+
+/** The longest short label. */
+const shortMax = 26;
+
+/** Step text cut to a label's length, at a word. */
+const cut = (text: string, max: number): string => {
+  const one = text.trim().replaceAll(/\s+/gu, " ").replace(/[.]$/u, "");
+  if (one.length <= max) {
+    return one;
+  }
+  const at = one.lastIndexOf(" ", max - 1);
+  return `${one.slice(0, at > 8 ? at : max - 1)}…`;
+};
+
+const labelsSchema = z.strictObject({
+  processes: z.array(
+    z.strictObject({
+      id: z.string(),
+      trigger: z.string().max(80),
+      own: z.string().max(80).nullable(),
+      steps: z.array(
+        z.strictObject({
+          short: z.string().max(60),
+          future: z.enum(deckFutures),
+        })
+      ),
+      waits: z.array(z.string().max(100)),
+      exceptions: z.array(z.string().max(80)),
+      phases: z.array(
+        z.strictObject({
+          name: z.string().max(40),
+          from: z.int(),
+          to: z.int(),
+        })
+      ),
+    })
+  ),
+});
+type Labels = z.infer<typeof labelsSchema>["processes"][number];
+
+const runLabelsSchema = z.strictObject({
+  runs: z.array(z.strictObject({ id: z.string(), label: z.string().max(60) })),
+});
+
+const labelSystem = (language: string): string =>
+  `You label processes for a slide deck a consulting team presents to a company's leadership. Each process is a piece of work as its team does it today, step by step. Write everything in ${language}, plain words, sentence case.
+
+For each process answer:
+- trigger: what starts one, at most 40 characters ("Invoice email lands in customs mailbox").
+- own: the private list or notebook people keep for it, at most 40 characters, or null when there is none.
+- steps: one per step, in order, the same number as given. short: the step in at most ${shortMax} characters, verb first ("Check MSC portal ETA"). future: what the step becomes once an AI agent takes the work over: "auto" when the agent can do it alone (reading, looking up, copying, filing, updating a system, sending a routine message); "assist" when the agent prepares it and a person approves (a decision, a judgement, anything that commits money, a legal matter or what a customer is told); "person" only when it must stay with a person (a phone call, a physical action, a negotiation). A step marked approves is never "auto".
+- waits: one per wait given, at most 50 characters each, what it waits for ("Client's missing documents").
+- exceptions: one per case given, at most 40 characters each, when it happens ("No shipment reference in email").
+- phases: 2 to 4 phases of consecutive steps, numbered from 1, covering every step exactly once, in order. Name each in 1 to 3 words, a verb first where it reads well ("Take it in", "Check", "Declare", "Release and close"), at most 18 characters. A process of 4 steps or fewer has one phase.
+
+Use only what the process says. Answer with JSON only.`;
+
+const runSystem = (language: string): string =>
+  `You label stops on a process slide. Each run is consecutive steps an AI agent now does in one go (steps marked approves are prepared by the agent and approved once by a person), so the slide shows them as one stop. Write one label per run in ${language}: what the agent does, verb first, plain words, sentence case, at most ${shortMax} characters, no "agent", drop articles ("Reads and files invoice", "Checks and declares", "Releases and closes file"). Cover the whole run, not only its first steps. Use only what the steps say. Answer with JSON only.`;
+
+/** One call to the fast model, with its answer checked against `schema`. */
+const ask = async <T>(
+  env: Env,
+  by: AuditActor,
+  call: { system: string; input: string; schema: z.ZodType<T> }
+): Promise<T> => {
+  const model = modelForRole(await modelSettings(env), "careful");
+  const { output } = await models(env).call({
+    model,
+    purpose: "onboarding.opportunity_map",
+    trigger: by,
+    work: { onboarding: true },
+    effort: "low",
+    system: call.system,
+    input: call.input,
+    schema: call.schema,
+    maxTokens: 16_000,
+    timeoutMs: callTimeoutMs,
+  });
+  return output;
+};
+
+/** A drawing's piece of work, with what it is sized at. */
+interface Drawn {
+  id: string;
+  title: string;
+  team: string | null;
+  opportunity: Opportunity;
+  drawing: StandingDrawing["drawing"];
+}
+
+/** The phases `given` when they cover `n` steps once, in order; else none. */
+const phasesOf = (
+  given: Labels["phases"],
+  n: number
+): DeckProcess["phases"] => {
+  let next = 1;
+  for (const phase of given) {
+    if (
+      phase.from !== next ||
+      phase.to < phase.from ||
+      phase.name.trim() === ""
+    ) {
+      return [];
+    }
+    next = phase.to + 1;
+  }
+  return next === n + 1 && given.length <= 5
+    ? given.map(({ name, from, to }) => ({ name: cut(name, 24), from, to }))
+    : [];
+};
+
+/** A step's future, never "auto" where a person approves it. */
+const futureOf = (
+  given: DeckFuture | undefined,
+  approves: boolean
+): DeckFuture => {
+  if (approves) {
+    return given === "person" ? "person" : "assist";
+  }
+  return given ?? "assist";
+};
+
+/**
+ * The runs the New flow folds into one stop: in each phase, consecutive
+ * steps that don't stay with a person, by their first and last step
+ * (from 0). As the deck draws them (the admin's opportunity-deck.html).
+ */
+export const runsOf = (
+  steps: readonly { future: DeckFuture }[],
+  phases: DeckProcess["phases"]
+): [number, number][] => {
+  const spans =
+    phases.length > 0
+      ? phases.map(({ from, to }) => [from - 1, to - 1] as const)
+      : [[0, steps.length - 1] as const];
+  const runs: [number, number][] = [];
+  for (const [from, to] of spans) {
+    let i = from;
+    while (i <= to) {
+      if (steps[i]?.future === "person") {
+        i += 1;
+        continue;
+      }
+      let j = i;
+      while (j + 1 <= to && steps[j + 1]?.future !== "person") {
+        j += 1;
+      }
+      if (j > i) {
+        runs.push([i, j]);
+      }
+      i = j + 1;
+    }
+  }
+  return runs;
+};
+
+/** The hours' range, from the count's range, sized the same way. */
+const rangeOf = (each: Opportunity): [number, number] | null => {
+  const { hoursPerWeek, casesPerWeek, casesRange } = each;
+  if (
+    hoursPerWeek === null ||
+    casesPerWeek === null ||
+    casesPerWeek <= 0 ||
+    casesRange === undefined ||
+    casesRange === null ||
+    casesRange.low === casesRange.high
+  ) {
+    return null;
+  }
+  return [
+    Math.round((hoursPerWeek * casesRange.low) / casesPerWeek),
+    Math.round((hoursPerWeek * casesRange.high) / casesPerWeek),
+  ];
+};
+
+/** The model's words where it gave any, else `own`. */
+const said = (text: string | null | undefined, own: string): string =>
+  text === undefined || text === null || text.trim() === "" ? own : text;
+
+/** The model's label `k` when it labelled every item, else `own`. */
+const labelAt = (
+  labels: readonly string[] | undefined,
+  count: number,
+  k: number,
+  own: string
+): string => (labels?.length === count ? (labels[k] ?? own) : own);
+
+/** Whom the hours are counted from: the team, the people asked, or none when unsized. */
+const basisOf = (
+  hours: number | null,
+  countFrom: number | null
+): "team" | "people" | null => {
+  if (hours === null) {
+    return null;
+  }
+  return countFrom === null ? "team" : "people";
+};
+
+/** Each run of steps an agent would take, labelled. */
+const agentLabelsOf = (
+  id: string,
+  steps: readonly DeckProcess["steps"][number][],
+  phases: DeckProcess["phases"],
+  runLabels: ReadonlyMap<string, string>
+): Record<string, string> => {
+  const labelled: Record<string, string> = {};
+  for (const [i, j] of runsOf(steps, phases)) {
+    const key = `${i}-${j}`;
+    labelled[key] = cut(
+      runLabels.get(`${id}|${key}`) ??
+        phases.find(({ from, to }) => from - 1 <= i && j <= to - 1)?.name ??
+        steps[i]?.short ??
+        "",
+      shortMax
+    );
+  }
+  return labelled;
+};
+
+/** The steps as the deck shows them, from the labels when they fit. */
+const stepsOf = (
+  each: Drawn,
+  fit: Labels | undefined
+): DeckProcess["steps"] => {
+  const approves = new Set(each.opportunity.personApproves);
+  return each.drawing.steps.map((step, i) => ({
+    text: step.text,
+    short: cut(said(fit?.steps[i]?.short, step.text), shortMax),
+    tool: step.tool.trim() === "" ? null : step.tool,
+    future: futureOf(fit?.steps[i]?.future, approves.has(i + 1)),
+    minutes: step.minutes?.normal ?? null,
+  }));
+};
+
+/** One drawn piece of work as the deck shows it, from the model's labels where they fit. */
+const processOf = (
+  each: Drawn,
+  labels: Labels | undefined,
+  runLabels: ReadonlyMap<string, string>
+): DeckProcess => {
+  const { drawing, opportunity } = each;
+  const fit =
+    labels?.steps.length === drawing.steps.length ? labels : undefined;
+  const steps = stepsOf(each, fit);
+  const phases = phasesOf(fit?.phases ?? [], steps.length);
+  const hours =
+    opportunity.hoursPerWeek === null
+      ? null
+      : mapHours(opportunity.hoursPerWeek);
+  const countFrom = opportunity.countFrom ?? null;
+  return {
+    title: cut(each.title, 120),
+    team: each.team,
+    hours,
+    range: rangeOf(opportunity),
+    basis: basisOf(hours, countFrom),
+    basedOn: countFrom,
+    euros: hours === null ? null : eurosPerYear(hours),
+    timesOnly: false,
+    dropped: false,
+    trigger:
+      drawing.starts.trim() === ""
+        ? null
+        : cut(said(labels?.trigger, drawing.starts), 60),
+    steps,
+    exceptions: drawing.differently.map((one, k) => ({
+      short: cut(
+        labelAt(labels?.exceptions, drawing.differently.length, k, one.when),
+        50
+      ),
+      when: one.when,
+      outOfTen: one.outOfTen,
+      after: Math.min(one.after, steps.length - 1),
+    })),
+    waits: drawing.waits.map((text, k) => ({
+      short: cut(labelAt(labels?.waits, drawing.waits.length, k, text), 60),
+      text,
+    })),
+    own:
+      drawing.own.trim() === ""
+        ? null
+        : cut(said(labels?.own, drawing.own), 60),
+    phases,
+    agentLabels: agentLabelsOf(each.id, steps, phases, runLabels),
+  };
+};
+
+/** The process as the labeller reads it. */
+const briefOf = (each: Drawn): unknown => ({
+  id: each.id,
+  name: each.title,
+  starts: each.drawing.starts,
+  steps: each.drawing.steps.map((step, i) => ({
+    n: i + 1,
+    text: step.text,
+    tool: step.tool,
+    ...(each.opportunity.personApproves.includes(i + 1)
+      ? { approves: true }
+      : {}),
+  })),
+  waits: each.drawing.waits,
+  cases: each.drawing.differently.map(({ when }) => when),
+  own: each.drawing.own,
+});
+
+/** The four cards on how the audit went, from the map's slides and its figures. */
+const cardsOf = (
+  map: OpportunityMap,
+  drawn: number,
+  listed: number
+): OpportunityDeck["summary"] => {
+  const slide = (kind: OpportunityMap["slides"][number]["kind"]) =>
+    map.slides.find((one) => one.kind === kind);
+  const { coverage } = map;
+  const cards: {
+    kind: OpportunityMap["slides"][number]["kind"];
+    label: string;
+    stat: [string, string];
+  }[] = [
+    {
+      kind: "method",
+      label: "How it was done",
+      stat: [`${coverage.talked} of ${coverage.asked}`, "people interviewed"],
+    },
+    {
+      kind: "asked",
+      label: "What leadership asked",
+      stat: [
+        `${map.themes.length}`,
+        map.themes.length === 1 ? "theme" : "themes",
+      ],
+    },
+    {
+      kind: "gap",
+      label: "Where views differ",
+      stat: [`${coverage.teamsHeard} of ${coverage.teams}`, "teams heard from"],
+    },
+    {
+      kind: "deepDive",
+      label: "Worth knowing",
+      stat: [`${drawn} of ${listed}`, "pieces of work drawn"],
+    },
+  ];
+  return cards.flatMap(({ kind, label, stat }) => {
+    const one = slide(kind);
+    return one === undefined
+      ? []
+      : [
+          {
+            label,
+            title: cut(one.title, 160),
+            stat,
+            points: one.points.slice(0, 4).map(({ text }) => cut(text, 400)),
+          },
+        ];
+  });
+};
+
+/** The day as the cover says it. */
+const dayOf = (at: Date, locale: InterviewLocale): string =>
+  at.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
+/** What putting the deck together came to: the deck, or why it was held back. */
+export type DeckOutcome = { deck: OpportunityDeck } | { heldBack: string[] };
+
+/**
+ * Puts the opportunity deck together, as the staff member `staff` asked:
+ * the map written (opportunity-map.ts), every piece of work it rests on
+ * drawn and labelled. Held back with the map's reasons when it is too
+ * early or the map's last draft failed its checks. Throws when no model
+ * may be asked.
+ */
+export const makeOpportunityDeck = async (
+  env: Env,
+  staff: Identity,
+  by: AuditActor,
+  company: string
+): Promise<DeckOutcome> => {
+  const input = await mapInputOf(env, staff);
+  if (typeof input === "string") {
+    return { heldBack: [input] };
+  }
+  const written = await writeOpportunityMap(env, input, by);
+  if (written.status !== "ready") {
+    return {
+      heldBack:
+        written.status === "blocked" ? written.problems : [written.reason],
+    };
+  }
+  const { map } = written;
+  const language = languageNames[input.locale];
+  const [listed, drawings] = await Promise.all([
+    listOpportunities(env, staff),
+    onboardingStore(env).standingDrawings(),
+  ]);
+  const teamOf = new Map(input.opportunities.map(({ id, team }) => [id, team]));
+  const drawingOf = new Map(drawings.map((one) => [one.workflow, one]));
+  const drawn: Drawn[] = listed
+    .filter(({ dismissed }) => !dismissed)
+    .flatMap((opportunity): Drawn[] => {
+      const standing = drawingOf.get(opportunity.routine);
+      if (standing === undefined || standing.drawing.steps.length === 0) {
+        return [];
+      }
+      const id = `opportunity:${opportunity.routine}`;
+      return [
+        {
+          id,
+          title: opportunity.local ?? opportunity.name,
+          team: teamOf.get(id) ?? null,
+          opportunity,
+          drawing: standing.drawing,
+        },
+      ];
+    })
+    .toSorted(
+      (a, b) =>
+        (b.opportunity.hoursPerWeek ?? -1) - (a.opportunity.hoursPerWeek ?? -1)
+    )
+    .slice(0, processesMax);
+  const labelled = await ask(env, by, {
+    system: labelSystem(language),
+    input: `<processes>\n${JSON.stringify(drawn.map(briefOf))}\n</processes>`,
+    schema: labelsSchema,
+  });
+  const labelsOf = new Map(labelled.processes.map((one) => [one.id, one]));
+  // The runs as the deck will fold them, from the labels as the code takes them.
+  const runs = drawn.flatMap((each) => {
+    const first = processOf(each, labelsOf.get(each.id), new Map());
+    return runsOf(first.steps, first.phases).map(([i, j]) => ({
+      id: `${each.id}|${i}-${j}`,
+      steps: first.steps
+        .slice(i, j + 1)
+        .map(({ short, future }) =>
+          future === "assist" ? `${short} (approves)` : short
+        ),
+    }));
+  });
+  const named =
+    runs.length === 0
+      ? { runs: [] }
+      : await ask(env, by, {
+          system: runSystem(language),
+          input: `<runs>\n${JSON.stringify(runs)}\n</runs>`,
+          schema: runLabelsSchema,
+        });
+  const runLabels = new Map(
+    named.runs
+      .filter(({ label }) => label.trim() !== "")
+      .map(({ id, label }) => [id, label])
+  );
+  const roadmap = map.slides.find(({ kind }) => kind === "roadmap");
+  return {
+    deck: opportunityDeckSchema.parse({
+      company: cut(company === "" ? "Your company" : company, 160),
+      date: dayOf(new Date(map.at), input.locale),
+      talked: map.coverage.talked,
+      asked: map.coverage.asked,
+      summary: cardsOf(map, drawn.length, listed.length),
+      processes: drawn.map((each) =>
+        processOf(each, labelsOf.get(each.id), runLabels)
+      ),
+      roadmap: (roadmap?.points ?? []).slice(0, 6).map(({ text }) => text),
+      footnote: map.footnote,
+      at: new Date().toISOString(),
+    }),
+  };
+};
+
+/**
+ * How the onboarding's alarm puts the deck together for the staff member
+ * who asked from the admin (`email`): as Grasp's staff are in a staff
+ * session here (auth/identity.ts), reaching the onboarding alone, in the
+ * role the company's sign-in config gives them. Held back when the
+ * company keeps Grasp's staff out now.
+ */
+export const deckMakerOf =
+  (env: Env) =>
+  async (email: string): Promise<DeckOutcome> => {
+    const config = signInConfig(env);
+    if (!(config?.staff && (await staffLetIn(env)))) {
+      return { heldBack: ["staff_not_let_in"] };
+    }
+    const now = new Date();
+    const staff: Identity = {
+      userId: `console:${email}`,
+      email,
+      name: email,
+      role: config.staff.role,
+      teams: [],
+      staff: true,
+      onboardingOnly: true,
+      expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
+    };
+    const by: AuditActor = { type: "staff", userId: email, via: "console" };
+    return await makeOpportunityDeck(
+      env,
+      staff,
+      by,
+      await organizationName(env)
+    );
+  };

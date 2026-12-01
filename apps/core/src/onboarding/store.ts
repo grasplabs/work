@@ -117,6 +117,11 @@ import type {
   StephenSetup,
   StephenSetupView,
 } from "@grasp-os/shared/onboarding-staff";
+import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
+import type {
+  AdminDeckView,
+  OpportunityDeck,
+} from "@grasp-os/shared/opportunity-deck";
 import { companyNameOf } from "@grasp-os/shared/organization";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -343,6 +348,34 @@ const queuedKey = "forget_lines_queued";
  * no change since reads the same key and text and adds nothing.
  */
 const kickoffChangesKey = "kickoff_changes";
+
+/**
+ * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
+ * the last one put together, the staff member's ask the alarm owes (by
+ * email, since when, and the purge mark it began at), and why the last
+ * attempt was held back. A purge drops all three (`#purged`).
+ */
+const deckKey = "opportunity_deck";
+const deckOwedKey = "opportunity_deck_owed";
+const deckHeldKey = "opportunity_deck_held";
+
+/** The deck's ask, as the alarm owes it (`deckOwedKey`). */
+const deckOwedSchema = z.strictObject({
+  email: z.string(),
+  since: z.string(),
+  mark: z.int(),
+});
+
+/** Why the last deck was held back (`deckHeldKey`). */
+const deckHeldSchema = z.strictObject({
+  at: z.string(),
+  reasons: z.array(z.string()),
+});
+
+/** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
+export type DeckMaker = (
+  email: string
+) => Promise<{ deck: OpportunityDeck } | { heldBack: string[] }>;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -1472,17 +1505,26 @@ export class Onboarding extends DurableObject<Env> {
    */
   readonly #arrange: (() => Promise<void>) | undefined;
 
+  /**
+   * How the opportunity deck is put together for the staff member who
+   * asked, by email (core's onboarding/opportunity-deck.ts): given by the
+   * Worker (onboarding/object.ts); without one, an ask stays owed.
+   */
+  readonly #makeDeck: DeckMaker | undefined;
+
   constructor(
     ctx: DurableObjectState,
     env: Env,
     removeFallen?: SourceRemover,
     proposer?: Proposer,
-    arrange?: () => Promise<void>
+    arrange?: () => Promise<void>,
+    makeDeck?: DeckMaker
   ) {
     super(ctx, env);
     this.#removeFallen = removeFallen;
     this.#proposer = proposer;
     this.#arrange = arrange;
+    this.#makeDeck = makeDeck;
     migrateOnWake(ctx, migrations);
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
@@ -6110,6 +6152,88 @@ export class Onboarding extends DurableObject<Env> {
   /** Notes that the kickoff was deleted from what the onboarding holds (`purgesKey`). */
   #purged(): void {
     this.ctx.storage.kv.put(purgesKey, this.purgeMark() + 1);
+    this.ctx.storage.kv.delete(deckKey);
+    this.ctx.storage.kv.delete(deckOwedKey);
+    this.ctx.storage.kv.delete(deckHeldKey);
+  }
+
+  /** Where the opportunity deck stands, as the admin shows it. */
+  deckView(): AdminDeckView {
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    const kept = opportunityDeckSchema.safeParse(
+      this.ctx.storage.kv.get(deckKey)
+    );
+    const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
+    return {
+      making: owed.success ? owed.data.since : null,
+      deck: kept.success ? kept.data : null,
+      heldBack: held.success ? held.data : null,
+    };
+  }
+
+  /**
+   * Owes the opportunity deck to the staff member `email`, for the alarm,
+   * which puts it together (`deckNext`): an ask while one is owed changes
+   * nothing. One audit event.
+   */
+  async askDeck(email: string, by: AuditActor): Promise<AdminDeckView> {
+    if (
+      !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
+    ) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.put(deckOwedKey, {
+          email,
+          since: new Date().toISOString(),
+          mark: this.purgeMark(),
+        });
+        this.#changed(by, "onboarding.opportunity_deck.asked", {});
+      });
+      this.#deliverAudit();
+      await this.#alarmBy(Date.now());
+    }
+    return this.deckView();
+  }
+
+  /**
+   * Puts the deck owed together, if one is (`askDeck`), and keeps it, or
+   * why it was held back. Kept only while nothing was purged since it was
+   * asked; a failure is kept as held back too, so the ask isn't tried
+   * forever, and staff ask again.
+   */
+  async deckNext(): Promise<void> {
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    if (!owed.success || this.#makeDeck === undefined) {
+      return;
+    }
+    let outcome: { deck: OpportunityDeck } | { heldBack: string[] };
+    try {
+      outcome = await this.#makeDeck(owed.data.email);
+    } catch (error) {
+      log.error("onboarding.opportunity_deck_failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      outcome = { heldBack: ["failed"] };
+    }
+    this.ctx.storage.transactionSync(() => {
+      const still = deckOwedSchema.safeParse(
+        this.ctx.storage.kv.get(deckOwedKey)
+      );
+      if (!still.success || still.data.mark !== this.purgeMark()) {
+        return;
+      }
+      this.ctx.storage.kv.delete(deckOwedKey);
+      if ("deck" in outcome) {
+        this.ctx.storage.kv.put(deckKey, outcome.deck);
+        this.ctx.storage.kv.delete(deckHeldKey);
+      } else {
+        this.ctx.storage.kv.put(deckHeldKey, {
+          at: new Date().toISOString(),
+          reasons: outcome.heldBack
+            .slice(0, 12)
+            .map((one) => one.slice(0, 800)),
+        });
+      }
+    });
   }
 
   /**
@@ -7095,6 +7219,9 @@ export class Onboarding extends DurableObject<Env> {
       // (GRA-1750): after the intake that notes it, never in a request.
       await this.proposeNext();
       await this.opinionsNext();
+      // The deck staff asked for from the admin (GRA-2930's map and every
+      // drawing): many model calls, so after everything people wait on.
+      await this.deckNext();
     } finally {
       // Set again whatever failed above, so what is left is tried again.
       await this.#armLinks();
