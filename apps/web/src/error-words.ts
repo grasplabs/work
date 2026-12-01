@@ -104,7 +104,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "page.not_found": msg`This page doesn't exist in the App.`,
   "page.build_failed": msg`This App's pages have errors. Ask Grasp in the chat to fix them.`,
   "page.build_slow": msg`The App's pages are still being prepared. Try again in a moment.`,
-  "page.not_sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
   "page.too_many_subscriptions": msg`Too many Apps are open in this tab. Close some, then try again.`,
   "page.too_many_queries": msg`You have too many App pages open. Close some, then try again.`,
   "page.answer_too_large": msg`This App tried to show more data than fits on one page. Tell the person who built it.`,

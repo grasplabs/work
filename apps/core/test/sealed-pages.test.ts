@@ -1,5 +1,9 @@
 import { appModuleName, pageIcons } from "@grasp-os/compiler";
-import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
+import {
+  sha256Hex,
+  sha256HexOfBytes,
+  toBase64,
+} from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -12,6 +16,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import {
   heldManifest,
   loadRelease,
+  sealedPages,
   versionManifest,
 } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
@@ -477,19 +482,65 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     ];
     const pages = await sealedPagesKey(id);
     const { artifact } = await sealedPagesOf(id);
-
-    const opened = await touching(
-      { pages, manifest: frameKey(artifact) },
-      async () =>
-        await Promise.all(
-          people.map(async (person) => await person.api.pages.open(app))
-        )
+    const manifest = frameKey(artifact);
+    // Each open looks whether the frame is staged before it stages it.
+    // The one reading the pages is held until every open has looked, and
+    // a turn longer, so all of them reach that one staging while it runs.
+    const counted = { looked: 0, read: 0, staged: 0 };
+    const looked = Promise.withResolvers<boolean>();
+    const { head, get, put } = {
+      head: env.FILES.head.bind(env.FILES),
+      get: env.FILES.get.bind(env.FILES),
+      put: env.FILES.put.bind(env.FILES),
+    };
+    Reflect.set(env.FILES, "head", async (key: string) => {
+      const found = await head(key);
+      if (key === manifest) {
+        counted.looked += 1;
+        if (counted.looked === people.length) {
+          setTimeout(() => {
+            looked.resolve(true);
+          }, 0);
+        }
+      }
+      return found;
+    });
+    Reflect.set(
+      env.FILES,
+      "get",
+      async (key: string, options?: R2GetOptions) => {
+        if (key === pages) {
+          counted.read += 1;
+          await looked.promise;
+        }
+        return await get(key, options);
+      }
     );
+    Reflect.set(
+      env.FILES,
+      "put",
+      async (...args: Parameters<R2Bucket["put"]>) => {
+        if (args[0] === manifest) {
+          counted.staged += 1;
+        }
+        return await put(...args);
+      }
+    );
+    let opened: { artifact: string }[];
+    try {
+      opened = await Promise.all(
+        people.map(async (person) => await person.api.pages.open(app))
+      );
+    } finally {
+      Reflect.set(env.FILES, "head", head);
+      Reflect.set(env.FILES, "get", get);
+      Reflect.set(env.FILES, "put", put);
+    }
 
     expect({
-      read: opened.read.pages,
-      staged: opened.written.manifest,
-      artifacts: opened.answer.map((bundle) => bundle.artifact),
+      read: counted.read,
+      staged: counted.staged,
+      artifacts: opened.map((bundle) => bundle.artifact),
     }).toStrictEqual({
       read: 1,
       staged: 1,
@@ -556,7 +607,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps the kit artifacts another App's version names when an App that shared them deletes its release and is removed", async () => {
+  it("keeps the kit artifacts another App's version names, read back whole, when an App that shared them deletes its release and is removed", async () => {
     const gone = await published(withHello);
     const kept = await published(own("kept"));
     const keptFiles = await sealedKitFiles(kept.id);
@@ -576,16 +627,27 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     await env.FILES.delete(frameKey(keptOpened.artifact));
 
     const frame = await loadFrame(await kept.builder.api.pages.open(kept.app));
+    // Each shared kit file read back through the release that names it:
+    // its row, its bytes, and their hash.
+    const keptSealed = await sealedPages(env, kept.id, 1);
+    if (keptSealed === undefined) {
+      throw new Error("The kept App seals its pages");
+    }
 
     expect({
       shares: shared.length > 0,
       deleted: await failure(async () => await loadRelease(env, gone.id, 1)),
-      stored: await Promise.all(shared.map(async (file) => await keysOf(file))),
+      read: await Promise.all(
+        shared.map(
+          async (file) =>
+            (await sha256HexOfBytes(await keptSealed.kitFile(file))) === file
+        )
+      ),
       starts: frame === null ? null : await evaluateFrame(frame),
     }).toStrictEqual({
       shares: true,
       deleted: "version.not_sealed",
-      stored: shared.map(() => 1),
+      read: shared.map(() => true),
       starts: { routeTree: "object" },
     });
   });

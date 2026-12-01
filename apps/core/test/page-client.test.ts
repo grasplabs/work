@@ -12,7 +12,6 @@ import { readFunctionRequest } from "../src/app-functions.ts";
 import { versionManifest } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { withReferencesFrom } from "../src/draft-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -29,6 +28,7 @@ import {
   titles,
   mockSessionIdp,
 } from "./page-client.ts";
+import { withReferencesFrom } from "./page-references.ts";
 import { withSandbox } from "./sandbox-holds.ts";
 import { person as sealedPerson } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";

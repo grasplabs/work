@@ -897,7 +897,7 @@ const archiveKitFiles = async (env: Env, kit: KitSource): Promise<void> => {
   const unarchived = await unarchivedKitFiles(env, kit.files);
   await Promise.all(
     unarchived.map(async ({ file, key, mac, released }) => {
-      const bytes = new Uint8Array(await kit.bytesOf(file));
+      const bytes = await kit.bytesOf(file);
       if ((await sha256HexOfBytes(bytes)) !== file) {
         throw new Error(`The kit's file ${file} holds other bytes.`);
       }
@@ -1216,16 +1216,19 @@ const stagingsRunning = new Map<string, SharedRun<boolean>>();
 /** How long one staging may take before another starts in its place. */
 const stagingMs = 60 * 1000;
 
-/** `stageFrame`, its kit files read from `kit`. */
+/**
+ * `stageFrame`, of the build `load` reads (its code, and its kit files'
+ * source), read only once this isolate isn't staging it already.
+ */
 const stageBuild = async (
   env: Env,
   artifact: string,
-  code: SealedCode,
-  kit: KitSource,
+  load: () => Promise<{ code: SealedCode; kit: KitSource }>,
   options: { preview?: boolean; scope?: string; now?: Date }
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
+    const { code, kit } = await load();
     const [staged] = await Promise.all([
       frameStaged(env, artifact, now),
       archiveKitFiles(env, kit),
@@ -1275,7 +1278,12 @@ export const stageFrame = async (
     bytesOf: async (file) =>
       await Promise.resolve(encoder.encode(code.kitCode[file] ?? "")),
   };
-  return await stageBuild(env, artifact, code, kit, options);
+  return await stageBuild(
+    env,
+    artifact,
+    async () => await Promise.resolve({ code, kit }),
+    options
+  );
 };
 
 /** Where the sweep left off: which prefix, and R2's cursor in it. */
@@ -1957,20 +1965,18 @@ const storedManifest = async (
 };
 
 /**
- * Whether the published build of `artifact` is ready for its frame as it
- * is: staged in full and recently (`frameStaged`), its manifest core's
+ * The kit files the published build of `artifact` loads, when it is
+ * staged in full and recently (`frameStaged`), its manifest core's
  * (`storedManifest`, which deletes one that isn't, so it is staged again)
- * and of a published build in a scope of its own, and every kit file it
- * loads archived (`unarchivedKitFiles`). What staging it again would
- * find, without its code.
+ * and of a published build in a scope of its own; undefined otherwise.
  */
-const frameReady = async (
+const stagedKitFiles = async (
   env: Env,
   artifact: string,
   now: Date
-): Promise<boolean> => {
+): Promise<string[] | undefined> => {
   if (!(await frameStaged(env, artifact, now))) {
-    return false;
+    return undefined;
   }
   const manifest = await storedManifest(env, frameKey(artifact), artifact);
   if (
@@ -1979,28 +1985,21 @@ const frameReady = async (
     manifest.preview ||
     manifest.scope !== artifact
   ) {
-    return false;
+    return undefined;
   }
-  const unarchived = await unarchivedKitFiles(env, [
-    ...new Set(Object.values(manifest.kit)),
-  ]);
-  return unarchived.length === 0;
+  return [...new Set(Object.values(manifest.kit))];
 };
-
-/** The stagings of published versions' sealed pages running now in this isolate, by artifact (`stageSealedFrame`). */
-const sealedStagings = new Map<string, SharedRun<boolean>>();
 
 /**
  * Keeps the published build of `artifact` where its frame loads it, as
  * `stageFrame` does, from what its release sealed (app-releases.ts
- * `sealedPages`): its code (`read`), read, hashed and parsed only when its
- * frame isn't ready as it is (`frameReady`): at the build's first open,
- * and once its frame expired, was swept or dropped as not what core
- * staged, or a kit file of it is gone; each kit file it loads (`kitFile`)
- * only when it isn't archived. Every other open reads none of its code.
- * Opens of one build at once in this isolate share one read and staging
- * (`sharedRun`), so its pages are read once; what is refused is refused
- * to each.
+ * `sealedPages`). A build staged already (`stagedKitFiles`) reads none of
+ * its code: each kit file it loads that isn't archived is put back from
+ * the release's artifact of it (`kitFile`, `archiveKitFiles`). Otherwise
+ * (its first open, or its frame expired, swept or dropped as not what
+ * core staged) its code is read (`read`), hashed and parsed, and staged,
+ * once for every open of it at once in this isolate (`stageBuild`), so
+ * its pages are read once; what is refused is refused to each.
  */
 export const stageSealedFrame = async (
   env: Env,
@@ -2011,17 +2010,21 @@ export const stageSealedFrame = async (
   }
 ): Promise<void> => {
   const now = new Date();
-  if (await frameReady(env, artifact, now)) {
+  const staged = await stagedKitFiles(env, artifact, now);
+  if (staged !== undefined) {
+    await archiveKitFiles(env, { files: staged, bytesOf: sealed.kitFile });
     return;
   }
-  await sharedRun(sealedStagings, artifact, stagingMs, async () => {
-    const code = await sealed.read();
-    const kit = {
-      files: [...new Set(Object.values(code.kit))],
-      bytesOf: sealed.kitFile,
-    };
-    return await stageBuild(env, artifact, code, kit, { now });
-  });
+  await stageBuild(
+    env,
+    artifact,
+    async () => {
+      const code = await sealed.read();
+      const files = [...new Set(Object.values(code.kit))];
+      return { code, kit: { files, bytesOf: sealed.kitFile } };
+    },
+    { now }
+  );
 };
 
 /** What a frame's document names of the kit: its import map's names, its files, and its policy's sources. */

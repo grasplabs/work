@@ -24,7 +24,6 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { withReferencesFrom } from "../src/draft-references.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { buildPages } from "../src/pages.ts";
@@ -58,6 +57,7 @@ import {
   startCommand,
 } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
+import { withReferencesFrom } from "./page-references.ts";
 import {
   resumed,
   runInstance,

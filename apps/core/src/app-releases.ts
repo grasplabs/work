@@ -363,11 +363,9 @@ const kitArtifactPath = (file: string): string => `kit/${file}.js`;
  */
 const olderPagesPath = "pages.json";
 
-/** Whether `path` is of a release's sealed pages: their build, its kit files, or the older format's. */
+/** Whether `path` is of a release's sealed pages: their build, or its kit files. */
 const isPagesPath = (path: string): boolean =>
-  path === olderPagesPath ||
-  sealedPagesPattern.test(path) ||
-  path.startsWith("kit/");
+  sealedPagesPattern.test(path) || path.startsWith("kit/");
 
 /**
  * Where the surfaces those pages declare are, apart: what the host lists
@@ -775,6 +773,10 @@ export const sealedPages = async (
     const path = kitArtifactPath(file);
     const named = manifest.artifacts.find((each) => each.path === path);
     if (named?.sha256 !== file) {
+      log.error("release.artifact_corrupt", {
+        path,
+        sha256: named?.sha256,
+      });
       throw versionErrors.create("version.artifact_corrupt", { path });
     }
     return await artifactBytes(await stored(), named);
