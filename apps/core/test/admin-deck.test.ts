@@ -8,11 +8,12 @@ import {
 } from "@grasp-os/shared/opportunity-deck";
 import type { AdminDeckAsk } from "@grasp-os/shared/opportunity-deck";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { runDurableObjectAlarm } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
@@ -211,5 +212,33 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
       events: [{ action: "onboarding.opportunity_deck.asked", by: staffEmail }],
       after: { making: null, deck: null, heldBack: ["no_kickoff"] },
     });
+  });
+
+  it("puts every answer that holds the deck on record as read, a make's too", async () => {
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.kv.put("opportunity_deck", deckFixture);
+      state.storage.kv.delete("opportunity_deck_owed");
+      state.storage.kv.put("opportunity_deck_asks", {
+        day: new Date().toISOString().slice(0, 10),
+        count: 3,
+      });
+    });
+    const held: boolean[] = [];
+    const answer = async (kind: AdminDeckAsk["kind"]): Promise<void> => {
+      const response = await asAdmin({ kind });
+      held.push(adminDeckViewSchema.parse(await response.json()).deck !== null);
+    };
+    const events = await auditedDuring(async () => {
+      await answer("make");
+      await answer("read");
+    });
+    expect({
+      held,
+      read: events
+        .filter(({ action }) => action === "admin.opportunity_deck.read")
+        .map(({ actor }) =>
+          actor.type === "staff" ? actor.userId : actor.type
+        ),
+    }).toStrictEqual({ held: [true, true], read: [staffEmail, staffEmail] });
   });
 });
