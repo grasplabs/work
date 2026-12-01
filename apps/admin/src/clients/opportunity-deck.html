@@ -2237,15 +2237,19 @@ ${eye(P.length < D.drawnOf ? `The ${P.length} largest of ${D.drawnOf} processes`
     });
 
     // 5. Systems: where to connect first
-    const inSys = (s) =>
-      P.filter((p) => p.systems[s] || (s === "Excel" && p.ownExcel)).length;
+    // Whether process p is on system s: past the columns, under "Other systems"
+    const onSys = (p, s) =>
+      p.systems[s] ||
+      (s === "Other systems" && p.other) ||
+      (s === "Excel" && p.ownExcel);
+    const inSys = (s) => P.filter((p) => onSys(p, s)).length;
+    // "Other systems", when there is one, last and never in the title
+    const isOther = (s) => (s === "Other systems" ? 1 : 0);
     const SYS = D.systems
       .filter((s) => inSys(s) > 0)
-      .sort((a, b) => inSys(b) - inSys(a));
-    const top3 = SYS.slice(0, 3);
-    const reach = P.filter((p) =>
-      top3.some((s) => p.systems[s] || (s === "Excel" && p.ownExcel))
-    ).length;
+      .sort((a, b) => isOther(a) - isOther(b) || inSys(b) - inSys(a));
+    const top3 = SYS.filter((s) => !isOther(s)).slice(0, 3);
+    const reach = P.filter((p) => top3.some((s) => onSys(p, s))).length;
     D.systemPages.forEach((page, k) => {
       slides.push({
         label: pageLabel("Systems", k, D.systemPages),
@@ -2257,7 +2261,7 @@ ${eye("Systems")}
 ${page
   .map((i) => {
     const p = P[i];
-    return `<span class="mx-r">${esc(p.title)}</span>${SYS.map((s) => `<span class="mx-c${p.systems[s] || (s === "Excel" && p.ownExcel) ? " on" : ""}" title="${esc(p.title)}: ${esc(s)}"></span>`).join("")}`;
+    return `<span class="mx-r">${esc(p.title)}</span>${SYS.map((s) => `<span class="mx-c${onSys(p, s) ? " on" : ""}" title="${esc(p.title)}: ${esc(s)}"></span>`).join("")}`;
   })
   .join("")}
 </div></div>

@@ -1,6 +1,7 @@
 import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
 import type { OpportunityDeck } from "@grasp-os/shared/opportunity-deck";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   deckHtml,
@@ -31,7 +32,90 @@ const pageScripts = (html: string): string[] =>
 const scriptTags = (html: string): number =>
   html.match(/<\/?script\b/giu)?.length ?? 0;
 
+/** What the systems slide reads of the deck as the page has it (`D`). */
+const pageSystemsSchema = z.object({
+  systems: z.array(z.string()),
+  processes: z.array(
+    z.object({ systems: z.record(z.string(), z.number()), other: z.boolean() })
+  ),
+});
+
+/** The deck as the page reads it (`D`), from the file `deckHtml` makes. */
+const dataOf = (html: string): z.infer<typeof pageSystemsSchema> =>
+  pageSystemsSchema.parse(
+    JSON.parse(
+      /<script[^>]*id="data"[^>]*>(?<json>.*?)<\/script>/su.exec(html)?.groups
+        ?.json ?? "null"
+    )
+  );
+
+/** `deck` with each process's steps all on the tool `tools` gives it, by its place. */
+const onTools = (tools: readonly string[]): OpportunityDeck => ({
+  ...deck,
+  processes: deck.processes.map((process, index) => ({
+    ...process,
+    steps: process.steps.map((step) => ({
+      ...step,
+      tool: tools[index % tools.length] ?? null,
+    })),
+  })),
+});
+
 describe("the opportunity deck as one HTML file", () => {
+  it("shows every tool a step names on the systems slide, one the deck has no logo for by its name, and folds what doesn't fit into one column", () => {
+    const unlisted = dataOf(
+      deckHtml(onTools(["Zendesk", "Jira", "zendesk"]), {})
+    );
+    const many = dataOf(
+      deckHtml(
+        {
+          ...deck,
+          processes: deck.processes.map((process, index) => ({
+            ...process,
+            steps: process.steps.map((step, k) => ({
+              ...step,
+              tool: `Tool ${index}-${k}`,
+            })),
+          })),
+        },
+        {}
+      )
+    );
+    const ownTools = dataOf(deckHtml(deck, {}));
+    expect({
+      unlisted: {
+        systems: unlisted.systems,
+        processes: unlisted.processes.map(({ systems }) => systems),
+      },
+      many: {
+        columns: many.systems.length,
+        last: many.systems.at(-1),
+        // Each process is in a column shown: none of its tools vanishes.
+        everyProcess: many.processes.every(
+          ({ systems, other }) =>
+            other ||
+            Object.keys(systems).some((system) => many.systems.includes(system))
+        ),
+      },
+      // The fixture's own tools without a brand: each counted, in a column or folded.
+      fixture: ["Copier", "Tariff tool"].filter(
+        (tool) => !ownTools.processes.some(({ systems }) => tool in systems)
+      ),
+    }).toStrictEqual({
+      unlisted: {
+        systems: ["Zendesk", "Jira"],
+        processes: [
+          { Zendesk: deck.processes[0]?.steps.length },
+          { Jira: deck.processes[1]?.steps.length },
+          { Zendesk: deck.processes[2]?.steps.length },
+          { Zendesk: deck.processes[3]?.steps.length },
+        ],
+      },
+      many: { columns: 8, last: "Other systems", everyProcess: true },
+      fixture: [],
+    });
+  });
+
   it("carries the deck, its fonts and its logos inside, and fetches nothing", () => {
     const html = deckHtml(deck, { CargoWise: "data:image/png;base64,AAAA" });
 

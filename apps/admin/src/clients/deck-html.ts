@@ -52,12 +52,33 @@ const fonts = (): string =>
 /** The carriers' portals, one column and one pill with both carriers' logos. */
 const carriers = "Carrier portals";
 
-/** The system a tool counts under on the systems slide, if it is one the deck names. */
-const systemOf = (tool: string): string | null => {
+/** Where the systems slide puts every system past its columns. */
+const otherSystems = "Other systems";
+
+/** The most columns the systems slide has (`.mx`, opportunity-deck.html). */
+const systemsMost = 8;
+
+/**
+ * The system a tool counts under on the systems slide: a brand the deck
+ * knows by its name, any other by its own words, the first way `named`
+ * met them written (by lower case), so "Zendesk" and "zendesk" are one.
+ */
+const systemOf = (tool: string, named: Map<string, string>): string | null => {
   if (/maersk|\bmsc\b|carrier portal/iu.test(tool)) {
     return carriers;
   }
-  return deckBrands.find(({ match }) => match.test(tool))?.name ?? null;
+  const brand = deckBrands.find(({ match }) => match.test(tool))?.name;
+  if (brand !== undefined) {
+    return brand;
+  }
+  const words = tool.trim().replaceAll(/\s+/gu, " ");
+  if (words === "") {
+    return null;
+  }
+  const key = words.toLocaleLowerCase();
+  const first = named.get(key) ?? words;
+  named.set(key, first);
+  return first;
 };
 
 /**
@@ -92,11 +113,12 @@ const scriptJson = (value: unknown): string =>
 /** The deck as the page reads it (`D`, `PH`, `AL` in opportunity-deck.html). */
 const pageData = (deck: OpportunityDeck) => {
   const used = new Map<string, number>();
+  const named = new Map<string, string>();
   // Each process by its place in the deck (`key`): two teams may name their work alike.
-  const processes = deck.processes.map((process, index) => {
+  const counted = deck.processes.map((process, index) => {
     const systems: Record<string, number> = {};
     for (const { tool } of process.steps) {
-      const system = tool === null ? null : systemOf(tool);
+      const system = tool === null ? null : systemOf(tool, named);
       if (system !== null) {
         systems[system] = (systems[system] ?? 0) + 1;
       }
@@ -111,6 +133,19 @@ const pageData = (deck: OpportunityDeck) => {
       ownExcel: /excel|spreadsheet|sheet/iu.test(process.own ?? ""),
     };
   });
+  // The most used systems, each a column; past the columns, the rest in
+  // one, so no tool a step names drops off the slide.
+  const ranked = [...used]
+    .toSorted((a, b) => b[1] - a[1])
+    .map(([name]) => name);
+  const shown =
+    ranked.length > systemsMost ? ranked.slice(0, systemsMost - 1) : ranked;
+  const rest = new Set(ranked.slice(shown.length));
+  const processes = counted.map((process) => ({
+    ...process,
+    // On a system past the columns: marked under `otherSystems`.
+    other: Object.keys(process.systems).some((name) => rest.has(name)),
+  }));
   const phases = Object.fromEntries(
     deck.processes.flatMap((process, index) =>
       process.phases.length > 0 ? [[String(index), process.phases]] : []
@@ -134,10 +169,7 @@ const pageData = (deck: OpportunityDeck) => {
         processes.filter(({ hours }) => hours !== null).length,
         listRowsMost.time
       ),
-      systems: [...used]
-        .toSorted((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([name]) => name),
+      systems: rest.size > 0 ? [...shown, otherSystems] : shown,
       brands: deckBrands.map(({ name, match }) => [name, match.source]),
     },
     phases,
