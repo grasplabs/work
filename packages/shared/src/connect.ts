@@ -1347,8 +1347,8 @@ export interface CatalogEntry {
   companyNetwork?: string;
 
   /**
-   * For a connector made from a URL whose server signs in with OAuth, the
-   * host its sign-in page is on (its authorization endpoint's), shown
+   * For a native one, or a connector whose server signs in with OAuth,
+   * the host its sign-in page is on (its authorization endpoint's), shown
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;

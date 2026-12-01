@@ -1,3 +1,4 @@
+import { endpointHost } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
   catalogLogoUrl,
@@ -74,8 +75,9 @@ export const providerName = ({
 /**
  * The native providers whose connector is in this release, as their
  * connectors declare them: by title, in the group, with the categories
- * and the products their manifests name. They carry no description: the
- * web words them in each of its languages, by their ids.
+ * and the products their manifests name, and the host of their sign-in's
+ * authorization endpoint. They carry no description: the web words them
+ * in each of its languages, by their ids.
  */
 const nativeEntries = (): CatalogEntry[] =>
   oauthProviderSchema.options.flatMap((id) => {
@@ -83,7 +85,12 @@ const nativeEntries = (): CatalogEntry[] =>
     if (manifest === undefined) {
       return [];
     }
-    const { catalog: shown } = manifest;
+    const { catalog: shown, signIn } = manifest;
+    // `{tenant}` stands only past an endpoint's host (sign-in.ts).
+    const signInHost =
+      signIn?.kind === "oauth2"
+        ? endpointHost(signIn.authorizationEndpoint)
+        : undefined;
     return [
       {
         source: "native",
@@ -97,6 +104,7 @@ const nativeEntries = (): CatalogEntry[] =>
         description: null,
         // Connect holds the deployment's own app for each provider.
         auth: "managed",
+        ...(signInHost === undefined ? {} : { signInHost }),
       },
     ];
   });

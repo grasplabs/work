@@ -8,7 +8,6 @@ import type {
   CatalogTool,
   ConnectionScope,
   ListedConnection,
-  OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
@@ -365,31 +364,6 @@ const Parts = ({
   </>
 );
 
-/**
- * Where a native provider's sign-in page is, shown as the prototype shows
- * it: the host connect sends the browser to (apps/connect/src/providers.ts).
- */
-const signInHosts: Readonly<Record<OAuthProvider, string>> = {
-  microsoft: "login.microsoftonline.com",
-  google: "accounts.google.com",
-};
-
-/**
- * The sign-in host of `integration`: a native provider's, or the one the
- * catalog names for a connector made from a URL, as any public host can
- * draw a look-alike sign-in page.
- */
-export const signInHostOf = (integration: Integration): string | undefined => {
-  if (integration.source === "connector") {
-    return integration.signInHost;
-  }
-  if (integration.source !== "native") {
-    return undefined;
-  }
-  const provider = oauthProviderSchema.safeParse(integration.id);
-  return provider.success ? signInHosts[provider.data] : undefined;
-};
-
 /** An admin's choice: connect for themselves, or for everyone, on one control. */
 const ScopeChoice = ({
   scope,
@@ -498,7 +472,9 @@ const NativeConnect = ({
   const [key, setKey] = useState("");
   const withKey = integration.auth === "key";
   const app = integration.name;
-  const host = signInHostOf(integration);
+  // Where its sign-in page is, as the catalog names it: any public host
+  // can draw a look-alike one.
+  const host = integration.signInHost;
   const start = async (): Promise<void> => {
     await begin(async (session) =>
       withKey
