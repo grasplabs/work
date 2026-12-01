@@ -736,7 +736,10 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       env,
       await connectionOf(),
       "list_issues",
-      "read-own"
+      "read-own",
+      async () => {
+        await Promise.resolve();
+      }
     );
     await startLinear("linear", someone());
     await connectLinear("linear", anna, "personal", linearItself);
@@ -782,7 +785,10 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         env,
         loaded,
         "list_issues",
-        "read-own"
+        "read-own",
+        async () => {
+          await Promise.resolve();
+        }
       );
       await connectLinear("linear", anna, "personal", linearItself);
       const server = await open();

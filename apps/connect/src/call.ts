@@ -67,7 +67,6 @@ import type {
   McpToolResult,
 } from "./mcp.ts";
 import { heldFilesOf, hold, waitingUnder } from "./pending.ts";
-import { asChosen, requireChosen } from "./tool-choices.ts";
 import type { HeldAction } from "./pending.ts";
 import {
   checkResourceScope,
@@ -79,6 +78,7 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import { asChosen, requireChosen } from "./tool-choices.ts";
 
 /** What a call's server is used for: calling its tool. */
 type CallServer = Pick<McpServer, "call">;
@@ -334,10 +334,13 @@ const actionFor = async (
   }
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
-  // is looked up when nobody chose one, or it is Never.
-  const chosen = await requireChosen(env.DB, claims, connection, action);
+  // is sent when nobody chose one, or it is Never; a suite's once its
+  // release is found to declare it, a connector's after its admin's block.
+  const chosenNow = async () =>
+    await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = nativeAction(connection, action);
+    const chosen = await chosenNow();
     return {
       tool: asChosen(native.tool, chosen),
       recovery: native.declared.recovery,
@@ -375,15 +378,16 @@ const actionFor = async (
   }
   if (connection.serverKind === "connector") {
     // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, open } = await connectorAction(
+    const { tool, choice, open } = await connectorAction(
       env,
       connection,
       action,
-      claims.toolClass
+      claims.toolClass,
+      chosenNow
     );
     // A remote server's call of unknown outcome is never recovered.
     return {
-      tool: asChosen(tool, chosen),
+      tool: asChosen(tool, choice),
       recovery: "none",
       release: null,
       takesFiles: false,

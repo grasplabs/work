@@ -44,12 +44,14 @@ describe("a connector's tool choice", () => {
       "shared"
     );
 
+    const user = await set(someone(), connectionId, "list_issues", "read");
+    const otherAdmin = await set(admin(), connectionId, "list_issues", "read");
+    const stored = await exports.default.toolChoices([connectionId]);
+
     expect({
-      user: await set(someone(), connectionId, "list_issues", "read"),
-      otherAdmin: await set(admin(), connectionId, "list_issues", "read"),
-      stored: (await exports.default.toolChoices([connectionId]))[
-        connectionId
-      ],
+      user,
+      otherAdmin,
+      stored: stored[connectionId],
     }).toStrictEqual({
       user: "role.forbidden",
       otherAdmin: "ok",

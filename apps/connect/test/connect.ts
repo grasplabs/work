@@ -1,3 +1,4 @@
+import { classByRules } from "@grasp-os/runtime/connector";
 /**
  * Calls connect the way core does: with a capability core signed for
  * exactly that call. Connections are set up in connect's registry directly,
@@ -21,7 +22,6 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { classByRules } from "@grasp-os/runtime/connector";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
@@ -35,7 +35,7 @@ import {
   connections,
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
-import { keptTools } from "../src/mcp-connectors.ts";
+import { currentTools, keptTools } from "../src/mcp-connectors.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
@@ -227,11 +227,21 @@ export const choose = async (
     });
 };
 
+/** What `promise` gives, or undefined when it fails. */
+const outcomeOf = async <T>(promise: Promise<T>): Promise<T | undefined> => {
+  try {
+    return await promise;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * What an admin or owner allowing `tool` of `connection` as what it is
  * would choose: Read for a tool that only reads, Write for one that may
  * change something. A suite's as its release declares it; a connector's
- * by the rules over its list as kept, and nothing for a tool not kept.
+ * by the rules over its list as kept, or as its server lists it now for a
+ * tool not kept; nothing for one it doesn't list.
  */
 const naturalChoice = async (
   connection: typeof connections.$inferSelect,
@@ -243,15 +253,19 @@ const naturalChoice = async (
       actions !== undefined && Object.hasOwn(actions, tool)
         ? actions[tool]
         : undefined;
-    return declared === undefined
-      ? undefined
-      : declared.readOnly
-        ? "read"
-        : "write";
+    if (declared === undefined) {
+      return undefined;
+    }
+    return declared.readOnly ? "read" : "write";
   }
-  const kept = (await keptTools(env.DB, connection.id)).find(
-    ({ name }) => name === tool
-  );
+  // As kept, or, for a tool not kept, as its server lists it now: read as
+  // the call itself would read it, which then finds it fresh.
+  const named = ({ name }: { name: string }) => name === tool;
+  const keptList = await keptTools(env.DB, connection.id);
+  const listedNow = keptList.some(named)
+    ? keptList
+    : await outcomeOf(currentTools(env, connection));
+  const kept = listedNow?.find(named);
   if (kept === undefined) {
     return undefined;
   }

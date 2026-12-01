@@ -919,19 +919,28 @@ const named = (
  * `connect.action_not_found` for one the server doesn't list now,
  * `connect.class_changed` when core let the call through as `checked`
  * (`CapabilityClaims.toolClass`) and the rules class it otherwise now, and
- * `connect.server_unavailable` when its list can't be read.
+ * `connect.server_unavailable` when its list can't be read. `chosen`, the
+ * call's choice for the tool (tool-choices.ts `requireChosen`), is asked
+ * right after the admin's block, the last word, and before the list is
+ * read, so a tool nobody chose sends nothing either.
  */
-export const connectorAction = async (
+export const connectorAction = async <Choice>(
   env: Env,
   connection: Connection,
   action: string,
-  checked: ToolClass | undefined
-): Promise<{ tool: McpTool; open: () => Promise<Pick<McpServer, "call">> }> => {
+  checked: ToolClass | undefined,
+  chosen: () => Promise<Choice>
+): Promise<{
+  tool: McpTool;
+  choice: Choice;
+  open: () => Promise<Pick<McpServer, "call">>;
+}> => {
   // Refused before its list is read: nothing goes out for it.
   const blocked = await blockedToolsOf(env.DB, connection.server);
   if (blocked.has(action)) {
     throw connectErrors.create("connect.tool_blocked");
   }
+  const choice = await chosen();
   // The server its tool is read from, before it is: the call goes to that
   // server or nowhere, should a release move its connector meanwhile.
   const admitted = await connectorRow(env.DB, connection.server);
@@ -959,6 +968,7 @@ export const connectorAction = async (
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
     },
+    choice,
     open: async () => {
       const server = await serverFor(
         env,

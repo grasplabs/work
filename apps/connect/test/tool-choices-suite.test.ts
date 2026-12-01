@@ -37,8 +37,10 @@ const set = async (
   );
 
 /** The choices stored for `connectionId`'s tools, by tool. */
-const stored = async (connectionId: string) =>
-  (await exports.default.toolChoices([connectionId]))[connectionId];
+const stored = async (connectionId: string) => {
+  const choices = await exports.default.toolChoices([connectionId]);
+  return choices[connectionId];
+};
 
 /** The calls `api` was sent to the sample provider since `before`. */
 const sentSince = (before: number): number => api.sent.length - before;
@@ -74,7 +76,11 @@ describe("a suite connection's tool, called by the chat's agent", () => {
 
   it("runs a Read only for a tool that only reads, at the call too, and holds a Write of a read for its person", async () => {
     const connection = await connectionTo("sample");
-    const chat = agentFor(connection.person.userId, "agent-chat", "interactive");
+    const chat = agentFor(
+      connection.person.userId,
+      "agent-chat",
+      "interactive"
+    );
     // Stored as it can't be set (`setToolChoice` refuses it): as a choice
     // made when the tool still only read would be, after a release made
     // it a change.
@@ -140,7 +146,8 @@ describe("a tool's choice", () => {
       owner: await set(owner, connection.id, "items.list", "read"),
       again: await set(owner, connection.id, "items.list", "read"),
     };
-    const chosen = (await audit.events()).filter(
+    const events = await audit.events();
+    const chosen = events.filter(
       ({ action, detail }) =>
         action === "connection.tool.chosen" && detail.outcome === "ok"
     );
@@ -190,5 +197,4 @@ describe("a tool's choice", () => {
       stored: { "items.send": "write", "items.list": "write" },
     });
   });
-
 });

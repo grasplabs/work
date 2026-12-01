@@ -324,7 +324,12 @@ const choiceWrite = (
     tool,
     choice,
     chosenBy,
-  }: { connectionId: string; tool: string; choice: ToolChoice; chosenBy: string },
+  }: {
+    connectionId: string;
+    tool: string;
+    choice: ToolChoice;
+    chosenBy: string;
+  },
   guard: ReturnType<typeof sql>
 ) => {
   const chosenAt = Date.now();
@@ -372,9 +377,8 @@ export const setToolChoice = async (
     );
     throw roleErrors.create("role.forbidden");
   }
-  const listed = (await choosableTools(env, connection)).find(
-    ({ name }) => name === tool
-  );
+  const tools = await choosableTools(env, connection);
+  const listed = tools.find(({ name }) => name === tool);
   if (choice !== "never") {
     if (isNeverTool(tool)) {
       throw connectErrors.create("connect.never");
@@ -417,10 +421,7 @@ export const setToolChoice = async (
   // Nothing recorded: the choice was already this, or the guard no longer
   // held (the connection changed, or an admin blocked the tool meanwhile),
   // which must not pass for done.
-  if (
-    !recorded &&
-    (await choiceOf(env.DB, connection.id, tool)) !== choice
-  ) {
+  if (!recorded && (await choiceOf(env.DB, connection.id, tool)) !== choice) {
     throw connectionErrors.create("connection.tools_changed");
   }
 };

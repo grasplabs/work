@@ -118,6 +118,9 @@ const companySystem = (): void => {
         "DELETE FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
       ),
       env.DB.prepare(
+        "DELETE FROM connection_tool_choices WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
+      ),
+      env.DB.prepare(
         "DELETE FROM connections WHERE provider IN ('sample-erp', 'sample-cookie')"
       ),
     ]);
