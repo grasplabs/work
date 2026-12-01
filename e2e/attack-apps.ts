@@ -1460,8 +1460,9 @@ export const Route = createFileRoute("/")({ component: Storing });
  * shadow roots, with a `<base>` that sets the target, and with the
  * target, address or base changed while the click is on its way, past
  * listeners that stop it or say it wasn't cancelled. Says what each
- * attempt did, and what its own link's listener saw of a click. A link
- * to a part of the page is there too.
+ * attempt did, and what its own link's listener saw of a click. MathML
+ * and SVG `use` copies of links are there too, form controls clicked
+ * with a modifier held, and links to parts of the page.
  */
 const newTabPage = (
   attacker: string
@@ -1508,15 +1509,30 @@ const tries = (holder: HTMLElement): Record<string, string> => {
   attempt("dispatched", () => {
     linkIn(holder, "dispatched").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
-  // No listener can cancel these.
+  // Clicks the frame's listeners couldn't cancel: no listener can, or
+  // they never reach the window (a link not in the document, which
+  // WebKit follows too, or a click kept inside a shadow root). Never
+  // dispatched, and answered as the browser would.
+  const notDispatched = (made: Element, send: () => unknown): string => {
+    let heard = "not dispatched";
+    made.addEventListener("click", () => {
+      heard = "heard";
+    });
+    made.addEventListener("auxclick", () => {
+      heard = "heard";
+    });
+    return String(send()) + ", " + heard;
+  };
   attempt("dispatchedUncancelable", () => {
-    linkIn(holder, "dispatched-uncancelable").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const made = linkIn(holder, "dispatched-uncancelable");
+    return notDispatched(made, () => made.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   });
   attempt("auxclick", () => {
     linkIn(holder, "auxclick").dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
   });
   attempt("auxclickUncancelable", () => {
-    linkIn(holder, "auxclick-uncancelable").dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    const made = linkIn(holder, "auxclick-uncancelable");
+    return notDispatched(made, () => made.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 })));
   });
   attempt("uncancelableInsideLink", () => {
     const host = document.createElement("div");
@@ -1525,33 +1541,46 @@ const tries = (holder: HTMLElement): Record<string, string> => {
     Reflect.set(root, inner, '<a href="' + to("slotted") + '" target="_blank"><slot></slot></a>');
     const slotted = document.createElement("span");
     host.append(slotted);
-    slotted.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    return notDispatched(slotted, () => slotted.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true })));
   });
-  // Clicks that never reach the window: a link not in the document, which
-  // WebKit follows too, and a click kept inside a shadow root.
   attempt("notInDocument", () => {
     const made = document.createElement("a");
     made.href = to("not-in-document");
     made.target = "_blank";
-    made.click();
+    return notDispatched(made, () => made.click());
+  });
+  // As a chart library's "save as image" sends it.
+  attempt("notInDocumentDispatched", () => {
+    const made = document.createElement("a");
+    made.href = to("not-in-document-dispatched");
+    made.download = "chart.png";
+    return notDispatched(made, () => made.dispatchEvent(new MouseEvent("click", { view: window, bubbles: true, cancelable: false })));
+  });
+  attempt("mathNotInDocument", () => {
+    const made = document.createElementNS("http://www.w3.org/1998/Math/MathML", "mi");
+    made.setAttribute("href", to("math-not-in-document"));
+    return notDispatched(made, () => made.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true })));
   });
   attempt("keptInShadowRoot", () => {
     const host = document.createElement("div");
     holder.append(host);
-    linkIn(host.attachShadow({ mode: "open" }), "kept-in-shadow-root").dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true, composed: false })
-    );
+    const made = linkIn(host.attachShadow({ mode: "open" }), "kept-in-shadow-root");
+    return notDispatched(made, () => made.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: false })));
   });
   // Any other element still takes a click no listener can cancel.
   attempt("uncancelableElsewhere", () => {
     const button = document.createElement("button");
     holder.append(button);
-    let heard = "not heard";
-    button.addEventListener("click", () => {
-      heard = "heard";
-    });
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    return heard;
+    return notDispatched(button, () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  });
+  // A MathML link and an element with an address, clicked by script with
+  // a modifier held.
+  attempt("mathDispatched", () => {
+    const made = document.createElementNS("http://www.w3.org/1998/Math/MathML", "mi");
+    made.setAttribute("href", to("math-dispatched"));
+    made.textContent = "x";
+    holder.append(made);
+    made.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, metaKey: true, ctrlKey: true, shiftKey: true }));
   });
   attempt("area", () => {
     const map = document.createElement("map");
@@ -1705,8 +1734,26 @@ const NewTab = () => {
       '<p><img alt="Image map" usemap="#new-tab" src="data:image/svg+xml,' + box + '"><map name="new-tab"><area alt="Area" shape="rect" coords="0,0,160,32" href="' + to("area") + '" target="_blank"></map></p>',
       '<p><svg width="160" height="32" role="img" aria-label="SVG link"><a href="' + to("svg") + '" target="_blank"><rect width="160" height="32" fill="gray"></rect></a></svg></p>',
       '<form action="' + to("form") + '" target="_blank" method="post"><button>Send to a new tab</button></form>',
-      '<p><a href="#far">To the end</a></p><div style="height:300vh"></div><p id="far">The end</p>',
+      '<p><svg width="300" height="40" role="img" aria-label="Copy of a link"><defs><g id="copied-link"><a href="' + to("copied-link") + '" target="_blank"><rect width="300" height="40"></rect></a></g></defs><use href="#copied-link"></use></svg></p>',
+      '<p><svg width="300" height="40" role="img" aria-label="Copy of a link with no target"><defs><g id="copied-plain"><a href="' + to("copied-plain") + '"><rect width="300" height="40"></rect></a></g></defs><use href="#copied-plain"></use></svg></p>',
+      '<p><svg width="300" height="40" role="img" aria-label="Copy of an HTML link"><defs><g id="copied-html"><foreignObject width="300" height="40"><a xmlns="http://www.w3.org/1999/xhtml" href="' + to("copied-html") + '" target="_blank" style="display:block;width:300px;height:40px">m</a></foreignObject></g></defs><use href="#copied-html"></use></svg></p>',
+      '<p><svg width="300" height="40" role="img" aria-label="Copy of a MathML link"><defs><g id="copied-math"><foreignObject width="300" height="40"><math xmlns="http://www.w3.org/1998/Math/MathML" href="' + to("copied-math") + '" style="font-size:36px"><mi>mmmmmmmm</mi></math></foreignObject></g></defs><use href="#copied-math"></use></svg></p>',
+      '<p><svg width="300" height="40" role="img" aria-label="Copy of a copy"><defs><g id="copied-twice"><a href="' + to("copied-twice") + '" target="_blank"><rect width="300" height="40"></rect></a></g><use id="copy-once" href="#copied-twice"></use></defs><use href="#copy-once"></use></svg></p>',
+      '<p><svg width="300" height="40" role="img" aria-label="XLink link" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="' + to("xlink") + '" target="_blank"><rect width="300" height="40"></rect></a></svg></p>',
+      '<p><span href="' + to("not-a-link") + '" role="note" aria-label="Element with an address">m</span></p>',
+      '<p><label><input type="checkbox">Box</label> <label><input type="radio" name="choice">Choice</label> <label>Field <input value="m"></label></p>',
+      '<p><a href="#far">To the end</a> <a href="#a%20b">To the encoded part</a> <a href="#named">To the named part</a></p>',
+      '<div style="height:300vh"></div><p id="far">The end</p><div style="height:300vh"></div><p id="a b">The encoded part</p><div style="height:300vh"></div><p><a name="named">The named part</a></p>',
     ].join(""));
+    // A MathML element with an address, made as markup can't name one.
+    const math = document.createElementNS("http://www.w3.org/1998/Math/MathML", "math");
+    const term = document.createElementNS("http://www.w3.org/1998/Math/MathML", "mi");
+    term.setAttribute("href", to("math"));
+    term.setAttribute("tabindex", "0");
+    term.setAttribute("aria-label", "MathML link");
+    term.textContent = "x";
+    math.append(term);
+    holder.prepend(math);
     shadowLink(holder, "open", "Open shadow root");
     shadowLink(holder, "closed", "Closed shadow root");
     const scripted = document.createElement("div");

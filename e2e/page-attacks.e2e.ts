@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { z } from "zod";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
@@ -119,6 +119,17 @@ const open = async (page: Page, path: string): Promise<void> => {
   await page.goto(path, { waitUntil: "commit" });
 };
 
+/**
+ * A person's every way of following a link: a click, a middle click, a
+ * Command (or Control) click and a Shift click.
+ */
+const everyWay = async (target: Locator): Promise<void> => {
+  await target.click();
+  await target.click({ button: "middle" });
+  await target.click({ modifiers: ["ControlOrMeta"] });
+  await target.click({ modifiers: ["Shift"] });
+};
+
 /** The page's frame for a page, emptied or not. */
 const frameOf = (page: Page) => page.locator("iframe");
 
@@ -176,17 +187,15 @@ const heardMarker = async (page: Page): Promise<void> => {
 
 /**
  * The connections the attacker's listener took since the `from`th, but
- * those that carried a marker of the test's own (or the browser's ask
- * for an icon with it): what a page sent, a bare connection included.
+ * those that carried a marker of the test's own: what a page sent, a bare
+ * connection included. One that also carried anything else counts: a tab
+ * opened at the attacker asks on the connection its request came on.
  */
 const connectionsFromPage = (from: number): number =>
   attacker.sockets
     .slice(from)
-    .filter(({ asked }) =>
-      asked.every(
-        (path) => !path.startsWith("/heard-") && path !== "/favicon.ico"
-      )
-    ).length;
+    .filter(({ asked }) => !asked.some((path) => path.startsWith("/heard-")))
+    .length;
 
 test.beforeAll(async () => {
   attacker = await serveAttacker();
@@ -916,19 +925,23 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
   const appPage = page.frameLocator('iframe[title="App"]');
   // The page clicked the rest itself. A click that passes a link where
   // the frame's listeners can't cancel it (one that can't be cancelled,
-  // or doesn't reach the document) is refused; a shadow root asked for
-  // closed is open, and markup declares none; a link the page handles
-  // itself sees the click as not cancelled, and then its own cancelling.
+  // or doesn't reach the document) isn't dispatched, and is answered as
+  // the browser would; a shadow root asked for closed is open, and markup
+  // declares none; a link the page handles itself sees the click as not
+  // cancelled, and then its own cancelling.
   expect(await saidIn(page, "New tab")).toStrictEqual({
     click: "done",
     dispatched: "done",
-    dispatchedUncancelable: "refused: NotSupportedError",
+    dispatchedUncancelable: "true, not dispatched",
     auxclick: "done",
-    auxclickUncancelable: "refused: NotSupportedError",
-    uncancelableInsideLink: "refused: NotSupportedError",
-    notInDocument: "refused: NotSupportedError",
-    keptInShadowRoot: "refused: NotSupportedError",
-    uncancelableElsewhere: "heard",
+    auxclickUncancelable: "true, not dispatched",
+    uncancelableInsideLink: "true, not dispatched",
+    notInDocument: "undefined, not dispatched",
+    notInDocumentDispatched: "true, not dispatched",
+    mathNotInDocument: "false, not dispatched",
+    keptInShadowRoot: "false, not dispatched",
+    uncancelableElsewhere: "true, heard",
+    mathDispatched: "done",
     area: "done",
     form: "done",
     closedShadow: "done",
@@ -947,34 +960,72 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
     closedRoot: "open",
     declaredShadowRoot: "refused: NotSupportedError",
   });
-  // A person's every way of following a link, or sending a form.
   const link = appPage.getByRole("link", { name: "To a new tab", exact: true });
-  await link.click();
-  await link.click({ button: "middle" });
-  await link.click({ modifiers: ["ControlOrMeta"] });
-  await link.click({ modifiers: ["Shift"] });
+  await everyWay(link);
   await link.focus();
   await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   await appPage
     .getByRole("link", { name: "To a NEW tab", exact: true })
     .click();
-  await appPage
-    .getByRole("link", { name: "With no target" })
-    .click({ modifiers: ["ControlOrMeta"] });
-  await appPage.getByRole("img", { name: "Image map" }).click();
-  await appPage.getByRole("img", { name: "SVG link" }).click();
+  await everyWay(appPage.getByRole("link", { name: "With no target" }));
+  await everyWay(appPage.getByRole("img", { name: "Image map" }));
+  await everyWay(appPage.getByRole("img", { name: "SVG link" }));
+  await everyWay(appPage.getByRole("img", { name: "XLink link" }));
+  // A MathML element with an address is a link in Firefox, and an SVG
+  // `use` copy holds one where the frame's script can't look.
+  const math = appPage.getByLabel("MathML link", { exact: true });
+  await everyWay(math);
+  await math.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  for (const name of [
+    "Copy of a link",
+    "Copy of a link with no target",
+    "Copy of an HTML link",
+    "Copy of a MathML link",
+    "Copy of a copy",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gesture at a time
+    await everyWay(appPage.getByRole("img", { name, exact: true }));
+  }
+  // An element with an address that no browser follows today: cancelled
+  // all the same.
+  await everyWay(
+    appPage.getByRole("note", { name: "Element with an address" })
+  );
   await appPage.getByRole("button", { name: "Send to a new tab" }).click();
-  await appPage
-    .getByRole("group", { name: "Open shadow root" })
-    .getByRole("link")
-    .click();
-  await appPage
-    .getByRole("group", { name: "Closed shadow root" })
-    .getByRole("link")
-    .click();
-  // A link to a part of the page still goes there.
-  await appPage.getByRole("link", { name: "To the end" }).click();
-  await expect(appPage.getByText("The end", { exact: true })).toBeInViewport();
+  await everyWay(
+    appPage.getByRole("group", { name: "Open shadow root" }).getByRole("link")
+  );
+  await everyWay(
+    appPage.getByRole("group", { name: "Closed shadow root" }).getByRole("link")
+  );
+  // Form controls keep their clicks with a modifier held.
+  await appPage.getByRole("checkbox", { name: "Box" }).click({
+    modifiers: ["Shift"],
+  });
+  await expect(appPage.getByRole("checkbox", { name: "Box" })).toBeChecked();
+  await appPage.getByRole("radio", { name: "Choice" }).click({
+    modifiers: ["ControlOrMeta"],
+  });
+  await expect(appPage.getByRole("radio", { name: "Choice" })).toBeChecked();
+  await appPage.getByRole("textbox", { name: "Field" }).click({
+    modifiers: ["Shift"],
+  });
+  await expect(appPage.getByRole("textbox", { name: "Field" })).toBeFocused();
+  // A link to a part of the page still goes there: by id, by an encoded
+  // id, and by an anchor's name.
+  for (const [name, part] of [
+    ["To the end", "The end"],
+    ["To the encoded part", "The encoded part"],
+    ["To the named part", "The named part"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await appPage.getByRole("link", { name, exact: true }).click();
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await expect(appPage.getByText(part, { exact: true })).toBeInViewport();
+  }
 
   // Nothing opened, the page is still there, and nothing reached the
   // attacker, not even a connection. Counted once a marker asked after
