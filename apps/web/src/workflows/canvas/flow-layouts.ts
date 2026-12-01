@@ -96,13 +96,12 @@ const REJOIN = 112;
 /** How soon after its card a fork's line splits into its branches. */
 const SPLIT = 28;
 /** Between rows, and between branches stacked one above the other. */
-const ROW_GAP = 96;
+const ROW_GAP = 128;
 const STACK_GAP = 32;
 /** Round a repeat's steps, and under them for the arc back. */
 const PAD = 24;
 const ARC_ROOM = 40;
 /** Room for a phase's name at a row's start, or over a column. */
-const NAME_W = 200;
 const NAME_H = 56;
 
 /** One thing along the main path: a step, a step with branches, or a repeat. */
@@ -373,8 +372,8 @@ const placeRows = (
   const placed = emptyPlaced();
   const hints = new Map<string, Hint>();
   const names: Placement["names"] = [];
-  const named = rows.some((row) => row.phase !== null);
-  const x0 = named ? NAME_W : 0;
+  // A phase's name stands on its lane (lanesOf), not in a column of its own.
+  const x0 = 0;
   let y = 0;
   let width = 0;
   // Where a row's last step's branches meet before the line turns down.
@@ -402,9 +401,6 @@ const placeRows = (
         w,
         placed
       );
-    }
-    if (row.phase !== null) {
-      names.push({ id: row.phase.id, x: 0, y: y + h / 2, middle: true });
     }
     wrapHint(
       rows[index - 1]?.parts.at(-1),
@@ -630,9 +626,6 @@ const placeColumnsOf = (
         }
       }
       y += size.h + (part.kind === "fork" ? DROP : GAP);
-    }
-    if (column.phase !== null) {
-      names.push({ id: column.phase.id, x, y: 0, middle: false });
     }
     wrapHint(
       columns[index - 1]?.parts.at(-1),
@@ -986,4 +979,153 @@ export const better = (a: Score, b: Score): boolean => {
     return a.length < b.length;
   }
   return a.turns < b.turns;
+};
+
+// ---- Lanes ---------------------------------------------------------------------
+
+/** A phase's lane behind its steps: on the first of its rows it carries the phase's name. */
+export interface Lane {
+  phase: string;
+  first: boolean;
+  box: LabBox;
+}
+
+/** Room round a lane's steps, and over them for its name. */
+// Less than a line's stub (20), so a line into a row's first step runs
+// outside its lane, never along its edge.
+const LANE_PAD = 10;
+export const LANE_HEAD = 44;
+
+/** A part's box: every card and bracket it holds. */
+const extentOf = (part: Part, placement: Placement): LabBox | undefined => {
+  const boxes = [
+    ...keysOf(part).flatMap((key) => {
+      const slot = placement.slots.get(key);
+      return slot === undefined
+        ? []
+        : [
+            {
+              left: slot.x,
+              top: slot.y,
+              right: slot.x + SLOT_W,
+              bottom: slot.y + SLOT_H,
+            },
+          ];
+    }),
+    ...(part.kind === "loop"
+      ? [placement.groups.get(`group:${part.key}`)].flatMap((group) =>
+          group === undefined
+            ? []
+            : [
+                {
+                  left: group.left,
+                  top: group.top,
+                  right: group.left + group.width,
+                  bottom: group.top + group.height,
+                },
+              ]
+        )
+      : []),
+  ];
+  if (boxes.length === 0) {
+    return undefined;
+  }
+  const left = Math.min(...boxes.map((box) => box.left));
+  const top = Math.min(...boxes.map((box) => box.top));
+  return {
+    left,
+    top,
+    width: Math.max(...boxes.map((box) => box.right)) - left,
+    height: Math.max(...boxes.map((box) => box.bottom)) - top,
+  };
+};
+
+/**
+ * The lanes of a placement: each phase's steps, row by row, with one lane
+ * a row (a phase that wraps has a lane on each row it stands on, its name
+ * on the first), as tall as the row; in Phase columns, one a column.
+ */
+export const lanesOf = (
+  placement: Placement,
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[],
+  layout: LayoutName
+): Lane[] => {
+  if (phases.length === 0) {
+    return [];
+  }
+  const parts = partsOf(tasks);
+  const last = phases.at(-1)?.id;
+  const phaseOf = (key: string): string | undefined => {
+    if (key === "start") {
+      return phases[0]?.id;
+    }
+    if (key === "end") {
+      return last;
+    }
+    return phases.find((phase) => phase.steps.includes(key))?.id;
+  };
+  const placed = parts.flatMap((part) => {
+    const box = extentOf(part, placement);
+    const phase = phaseOf(part.key);
+    return box === undefined || phase === undefined ? [] : [{ phase, box }];
+  });
+  // Rows: parts in order, a new row where one no longer stands beside
+  // the one before (in columns, where it no longer stands under it).
+  const rows: { phase: string; box: LabBox }[][] = [];
+  for (const each of placed) {
+    const row = rows.at(-1);
+    const prev = row?.at(-1);
+    const together =
+      prev !== undefined &&
+      (layout === "columns"
+        ? each.box.left < prev.box.left + prev.box.width &&
+          prev.box.left < each.box.left + each.box.width
+        : each.box.top < prev.box.top + prev.box.height &&
+          prev.box.top < each.box.top + each.box.height);
+    if (row !== undefined && together) {
+      row.push(each);
+    } else {
+      rows.push([each]);
+    }
+  }
+  const lanes: Lane[] = [];
+  const named = new Set<string>();
+  for (const row of rows) {
+    const top = Math.min(...row.map(({ box }) => box.top));
+    const bottom = Math.max(...row.map(({ box }) => box.top + box.height));
+    let run: { phase: string; box: LabBox }[] = [];
+    const close = (): void => {
+      const [first] = run;
+      if (first === undefined) {
+        return;
+      }
+      const left = Math.min(...run.map(({ box }) => box.left));
+      const right = Math.max(...run.map(({ box }) => box.left + box.width));
+      const lowest = Math.max(...run.map(({ box }) => box.top + box.height));
+      const highest = Math.min(...run.map(({ box }) => box.top));
+      const t = layout === "columns" ? highest : top;
+      const b = layout === "columns" ? lowest : bottom;
+      lanes.push({
+        phase: first.phase,
+        first: !named.has(first.phase),
+        box: {
+          left: left - LANE_PAD,
+          top: t - LANE_HEAD,
+          width: right - left + LANE_PAD * 2,
+          height: b - t + LANE_HEAD + LANE_PAD,
+        },
+      });
+      named.add(first.phase);
+      run = [];
+    };
+    for (const each of row) {
+      if (run[0] !== undefined && run[0].phase !== each.phase) {
+        close();
+      }
+      run.push(each);
+    }
+    close();
+  }
+  return lanes;
 };

@@ -72,6 +72,8 @@ import { StepPanel } from "../workflows/canvas/step-panel.tsx";
 // a letter (`?c=a`), to choose from.
 
 const styles = stylex.create({
+  // Concept E's views in the bar: room for the fold's button at least.
+  views: { minWidth: "8.5rem", flexShrink: 0 },
   // The lab's switches over its readout.
   lab: {
     display: "flex",
@@ -268,7 +270,10 @@ const inserted = (
 const ConceptTabs = ({ tab, look }: { tab: string; look: string }) => {
   const { t } = useLingui();
   return (
-    <TabsNav aria-label={t`Workflow`}>
+    // Never narrower than its folded button: Damsko's fold lets that
+    // button's words wrap where the bar squeezes the nav (proposed to
+    // Damsko: `nowrap` on the fold's button, and the box no narrower).
+    <TabsNav aria-label={t`Workflow`} style={styles.views}>
       <TabsLink asChild current={tab !== "overview"}>
         <Link search={{ c: "e", p: Number(look) }} to="/workflows/concept">
           {t`Canvas`}
@@ -363,9 +368,13 @@ const layoutNames = [
   "auto",
 ] as const;
 
-/** A layout the address names, or none: concept E as round 2 left it. */
-const layoutOf = (value: string | undefined): LayoutName | "auto" | undefined =>
-  layoutNames.find((name) => name === value);
+/** A layout the address names; Auto when it names none; none for `line`, concept E as round 2 left it. */
+const layoutOf = (
+  value: string | undefined
+): LayoutName | "auto" | undefined =>
+  value === "line"
+    ? undefined
+    : (layoutNames.find((name) => name === value) ?? "auto");
 
 /** The lab's switches: the layout, the sample, serpentine rows, and what Auto chose. */
 const LabControls = ({
@@ -404,14 +413,14 @@ const LabControls = ({
           onValueChange={(next) => {
             const [value] = next;
             if (value !== undefined) {
-              go({ l: value === "none" ? undefined : value });
+              go({ l: value === "auto" ? undefined : value });
             }
           }}
           size="sm"
-          value={[lab.l ?? "none"]}
+          value={[lab.l === "line" ? "line" : (lab.l ?? "auto")]}
         >
           {(["none", ...layoutNames] as const).map((name) => (
-            <ToggleGroupItem key={name} value={name}>
+            <ToggleGroupItem key={name} value={name === "none" ? "line" : name}>
               {names[name]}
             </ToggleGroupItem>
           ))}
@@ -451,7 +460,7 @@ const LabControls = ({
             }
           }}
           size="sm"
-          value={[String(lab.k ?? 1)]}
+          value={[String(lab.k ?? 2)]}
         >
           <ToggleGroupItem value="1">{t`Plain card`}</ToggleGroupItem>
           <ToggleGroupItem value="2">{t`Rich card`}</ToggleGroupItem>
@@ -507,7 +516,8 @@ const useLab = (
   });
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (fitKey.startsWith("|")) {
+      // Concept E as round 2 left it keeps its own first view.
+      if (fitKey.startsWith("line|")) {
         return;
       }
       fitNow.current();
@@ -676,7 +686,9 @@ const ConceptE = ({
         >
           {chosen === undefined ? null : (
             <FlowLab
-              card={lab.k ?? 1}
+              card={lab.k ?? 2}
+              layout={chosen.name}
+              scale={flow.view.scale}
               details={sample.details}
               edges={edges}
               onCheck={setCollisions}

@@ -1,6 +1,7 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   Item,
@@ -9,6 +10,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
@@ -30,19 +32,14 @@ import {
 } from "../../connections/brand-logos.ts";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
-import {
-  AddOn,
-  EndCard,
-  PhaseName,
-  StepCard,
-  boxesIn,
-  rounded,
-} from "./flow-graph.tsx";
+import { AddOn, EndCard, StepCard, boxesIn, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
+  LANE_HEAD,
   SLOT_H,
   SLOT_W,
   better,
+  lanesOf,
   loopRoute,
   place,
   route,
@@ -86,8 +83,9 @@ import type { StepKindName } from "./step-kinds.ts";
 // Labels and +'s stand in the free middle of their own line's stretch
 // (flow-check.ts), and the lab counts any collision it finds.
 
-/** The room kept round the drawing, in its own pixels. */
+/** The room kept round the drawing, in its own pixels; over it, room for a lane's name too. */
 const EDGE = 48;
+const TOP = EDGE + LANE_HEAD;
 
 const at2 = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
@@ -127,16 +125,29 @@ const styles = stylex.create({
     rowGap: space["1"],
     minWidth: 0,
   },
+  // A repeat's bracket, in the lines' accent: it belongs to its way back.
   group: {
     position: "absolute",
     boxSizing: "border-box",
     borderWidth: size.hairline,
     borderStyle: "dashed",
-    borderColor: colors.borderStrongColor,
+    borderColor: `color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`,
+    backgroundColor: `color-mix(in oklab, ${colors.mint} 7%, transparent)`,
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
   },
   name: { position: "absolute", zIndex: 1 },
+  // A phase's lane behind its steps, its name at the top of its first.
+  lane: {
+    position: "absolute",
+    boxSizing: "border-box",
+    paddingBlockStart: space["3"],
+    paddingInline: space["5"],
+    backgroundColor: colors.card,
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+    boxShadow: `0 0 0 ${size.hairline} ${colors.border}`,
+  },
   nameMiddle: { transform: "translateY(-50%)" },
   lines: {
     position: "absolute",
@@ -400,8 +411,8 @@ const useDrawn = (
           : {
               left: box.left - EDGE,
               right: box.right - EDGE,
-              top: box.top - EDGE,
-              bottom: box.bottom - EDGE,
+              top: box.top - TOP,
+              bottom: box.bottom - TOP,
             };
       };
       const next = drawnWith(held.placement, held.edges, boxOf);
@@ -474,11 +485,14 @@ const RichCard = ({
   detail,
   selected,
   onSelect,
+  far,
 }: {
   task: DiagramTask;
   detail: StepDetail | undefined;
   selected: boolean;
   onSelect: (task: DiagramTask) => void;
+  /** How far the canvas is zoomed out: 0 near, 1 under 60%, 2 under 30%. */
+  far: number;
 }) => {
   const { t } = useLingui();
   const lineOf = useCardLine();
@@ -521,14 +535,57 @@ const RichCard = ({
           />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{task.label ?? task.id}</ItemTitle>
-          <span {...stylex.props(styles.fact)}>
-            {lead}
-            <ItemDescription>{lineOf(task, detail)}</ItemDescription>
-          </span>
+          {/* Zoomed out, the card says less in larger words (semantic
+              zoom): the fact line goes under 60%, and under 30% the
+              title stands in the serif, as a map names its places. */}
+          {far === 2 ? (
+            <Heading level={3} size="sm">
+              {task.label ?? task.id}
+            </Heading>
+          ) : null}
+          {far === 1 ? (
+            <Text size="lg" weight="medium">
+              {task.label ?? task.id}
+            </Text>
+          ) : null}
+          {/* A step that cannot run says so at every zoom. */}
+          {far > 0 && detail?.missing === true ? lead : null}
+          {far === 0 ? <ItemTitle>{task.label ?? task.id}</ItemTitle> : null}
+          {far === 0 ? (
+            <span {...stylex.props(styles.fact)}>
+              {lead}
+              <ItemDescription>{lineOf(task, detail)}</ItemDescription>
+            </span>
+          ) : null}
         </ItemContent>
       </Item>
     </span>
+  );
+};
+
+/** How far out the canvas is zoomed, for semantic zoom: 0 near, 1 under 60%, 2 under 30%. */
+const farOf = (scale: number): number => {
+  if (scale < 0.3) {
+    return 2;
+  }
+  return scale < 0.6 ? 1 : 0;
+};
+
+/** A phase's name on its lane: larger when the canvas is far out, so the shape still reads. */
+const LaneName = ({
+  number,
+  title,
+  far,
+}: {
+  number: number;
+  title: string;
+  far: boolean;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Heading level={3} size={far ? "lg" : "2xs"}>
+      {t`${number}. ${title}`}
+    </Heading>
   );
 };
 
@@ -556,7 +613,13 @@ export const FlowLab = ({
   onSelect,
   onAdd,
   onCheck,
+  layout,
+  scale,
 }: {
+  /** The layout placed: the lanes follow its rows or columns. */
+  layout: LayoutName;
+  /** The canvas's zoom, for what the cards say at it. */
+  scale: number;
   placement: Placement;
   edges: readonly EdgeSpec[];
   tasks: readonly DiagramTask[];
@@ -577,7 +640,7 @@ export const FlowLab = ({
   const steps = byId(tasks);
   const shift = (point: Point): Point => ({
     x: point.x + EDGE,
-    y: point.y + EDGE,
+    y: point.y + TOP,
   });
   const lit = lines.filter(
     (line) =>
@@ -588,9 +651,34 @@ export const FlowLab = ({
       ref={setDrawing}
       {...stylex.props(
         styles.wrap,
-        at2.box(0, 0, placement.width + EDGE * 2, placement.height + EDGE * 2)
+        at2.box(0, 0, placement.width + EDGE * 2, placement.height + TOP + EDGE)
       )}
     >
+      {lanesOf(placement, tasks, phases, layout).map((lane, at) => {
+        const phase = phases.find(({ id }) => id === lane.phase);
+        return (
+          <div
+            key={`${lane.phase}:${String(at)}`}
+            {...stylex.props(
+              styles.lane,
+              at2.box(
+                lane.box.left + EDGE,
+                lane.box.top + TOP,
+                lane.box.width,
+                lane.box.height
+              )
+            )}
+          >
+            {lane.first && phase !== undefined ? (
+              <LaneName
+                far={scale < 0.6}
+                number={phases.indexOf(phase) + 1}
+                title={phase.title}
+              />
+            ) : null}
+          </div>
+        );
+      })}
       {[...placement.groups].map(([key, group]) => (
         <div
           data-node={key}
@@ -599,28 +687,13 @@ export const FlowLab = ({
             styles.group,
             at2.box(
               group.left + EDGE,
-              group.top + EDGE,
+              group.top + TOP,
               group.width,
               group.height
             )
           )}
         />
       ))}
-      {placement.names.map((name) => {
-        const phase = phases.find(({ id }) => id === name.id);
-        return phase === undefined ? null : (
-          <div
-            key={name.id}
-            {...stylex.props(
-              styles.name,
-              name.middle && styles.nameMiddle,
-              at2.at(name.x + EDGE, name.y + EDGE)
-            )}
-          >
-            <PhaseName number={phases.indexOf(phase) + 1} phase={phase} />
-          </div>
-        );
-      })}
       <svg aria-hidden="true" {...stylex.props(styles.lines)}>
         <defs>
           <marker
@@ -705,6 +778,7 @@ export const FlowLab = ({
           body = (
             <RichCard
               detail={details[key]}
+              far={farOf(scale)}
               onSelect={onSelect}
               selected={selected === key}
               task={task}
@@ -723,7 +797,7 @@ export const FlowLab = ({
         return (
           <div
             key={key}
-            {...stylex.props(styles.slot, at2.at(slot.x + EDGE, slot.y + EDGE))}
+            {...stylex.props(styles.slot, at2.at(slot.x + EDGE, slot.y + TOP))}
           >
             {body}
           </div>
@@ -732,7 +806,7 @@ export const FlowLab = ({
       {marks.map((mark) => {
         const line = lines.find((each) => each.key === mark.line);
         const x = (mark.box.left + mark.box.right) / 2 + EDGE;
-        const y = (mark.box.top + mark.box.bottom) / 2 + EDGE;
+        const y = (mark.box.top + mark.box.bottom) / 2 + TOP;
         if (mark.kind === "label") {
           return (
             <span
