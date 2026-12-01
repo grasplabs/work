@@ -11,6 +11,7 @@ import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { syncErrors } from "@grasp-os/shared/sync";
@@ -121,8 +122,7 @@ const areaCodes: [string, string][] = [
     "connect.resolved_not_done": false,
     "connect.outcome_not_kept": true,
     "connect.outcome_not_found": true,
-    // Its message carries what the service said (agent-connections.ts).
-    "connect.action_failed": false,
+    "connect.action_failed": true,
     "connect.pending_not_found": true,
     "connect.pending_expired": true,
     "connect.pending_changed": true,
@@ -230,6 +230,11 @@ const areaCodes: [string, string][] = [
     "auth.unauthenticated": true,
   }),
   ...personCodes(roleErrors, { "role.forbidden": true }),
+  // The one permission code a person reads where they sign in and work.
+  [
+    "permission.person_inactive",
+    permissionErrors.create("permission.person_inactive").message,
+  ],
   ...personCodes(interviewErrors, {
     "interview.link_invalid": true,
     "interview.not_yet": true,
@@ -246,6 +251,13 @@ const areaCodes: [string, string][] = [
     "interview.no_address": true,
   }),
 ];
+
+/** A tool's failure as connect sends it, with what its service said. */
+const failed = (output: string): Error =>
+  Object.assign(new Error("This action didn't work."), {
+    code: "connect.action_failed",
+    details: { output },
+  });
 
 /** A refusal as core sends it: its code, its English, its reference. */
 const refusal = (code: string, message: string): Error =>
@@ -276,13 +288,27 @@ describe("a refusal's text", () => {
 
   it("is core's own message for a code the page has no words for, or none", () => {
     expect([
-      failureText(refusal("connect.action_failed", "Core's words.")),
+      failureText(refusal("connect.invalid", "Core's words.")),
       failureText(refusal("constructor", "Core's words.")),
       failureText(new Error("Core's words.")),
     ]).toStrictEqual([
       "Core's words. Reference: r-1",
       "Core's words. Reference: r-1",
       "Core's words.",
+    ]);
+  });
+
+  it("says, after a failed tool's words, what its service said, cut", () => {
+    expect([
+      failureText(failed(JSON.stringify("Recipient unknown"))),
+      failureText(failed(JSON.stringify({ error: "quota" }))),
+      failureText(failed("  ")),
+      failureText(failed("x".repeat(900))).length,
+    ]).toStrictEqual([
+      "This action didn't work. The service said: Recipient unknown",
+      'This action didn\'t work. The service said: {"error":"quota"}',
+      "This action didn't work.",
+      "This action didn't work. The service said: ".length + 801,
     ]);
   });
 

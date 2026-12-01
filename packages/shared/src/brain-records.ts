@@ -556,5 +556,5 @@ export const brainGapErrors = defineErrorFamily({
     "This answer can't be saved. Check that it isn't empty or too long.",
   /** Nobody who can sign in holds the question's role on the staff list. */
   "brain.gap_no_owner":
-    "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to the role on the staff list first.",
+    "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in.",
 });

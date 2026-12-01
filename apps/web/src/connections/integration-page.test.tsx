@@ -462,7 +462,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     const said = document
       .querySelector('[role="alert"]')
       ?.textContent.includes(
-        "The service didn't accept this, so nothing changed."
+        "This didn't finish at the service, so nothing changed."
       );
     unmounted();
     // Cancelled: the browser comes back to the page as it left it.

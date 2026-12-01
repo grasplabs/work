@@ -2983,8 +2983,8 @@ msgid "An admin has blocked this action, so it wasn't done."
 msgstr "Un administrador ha bloqueado esta acción, así que no se ha hecho."
 
 #: src/error-words.ts
-msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read."
-msgstr "Un administrador ha limitado quién puede usar este servicio a través de Grasp, y no te incluye, así que no se ha leído nada."
+msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
+msgstr "Un administrador ha limitado quién puede usar este servicio a través de Grasp, y no te incluye, así que no se ha leído nada. Un administrador puede añadirte en su página, en Conectores."
 
 #: src/error-words.ts
 msgid "An admin hasn't approved this version of the App to use its data yet."
@@ -5224,10 +5224,6 @@ msgstr "Conecta primero: {systems}."
 msgid "Connect the apps your work runs on"
 msgstr "Conecta las apps con las que trabajas"
 
-#: src/error-words.ts
-msgid "Connect your own account: the one you sign in to Grasp with."
-msgstr "Conecta tu propia cuenta: la que usas para iniciar sesión en Grasp."
-
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr "Conecta tu cuenta de trabajo o sube una lista de personal."
@@ -5296,10 +5292,6 @@ msgstr "Conectada, a través de Composio"
 #: src/settings/ai-providers.tsx
 msgid "Connecting"
 msgstr "Conectando"
-
-#: src/onboarding/connection-return.ts
-msgid "Connecting didn't work, so nothing was connected. Try again, or choose another way."
-msgstr "La conexión no funcionó, así que no se conectó nada. Inténtalo de nuevo o elige otra forma."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Connecting your Microsoft 365"
@@ -8471,8 +8463,12 @@ msgid "Grasp can't be reached right now. Your conversation opens by itself once 
 msgstr "Ahora mismo no se puede acceder a Grasp. Tu conversación se abrirá sola en cuanto vuelvas a estar en línea."
 
 #: src/error-words.ts
-msgid "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs."
-msgstr "Grasp no puede conectarse a este servidor de forma segura: su inicio de sesión no cumple el estándar de seguridad que Grasp necesita."
+msgid "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
+msgstr "Grasp no puede conectar ni cambiar este servicio ahora mismo. Si sigue pasando, contacta con el soporte de Grasp."
+
+#: src/error-words.ts
+msgid "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that."
+msgstr "Grasp no puede conectarse a este servidor de forma segura: su inicio de sesión no cumple el estándar de seguridad que Grasp necesita. Solo el proveedor del servidor puede cambiarlo."
 
 #: src/error-words.ts
 msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
@@ -8491,8 +8487,8 @@ msgid "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx
 msgstr "Grasp no puede leer este tipo de archivo. Añade un archivo PDF, Word (.docx), Excel (.xlsx), Markdown, de texto, CSV o JSON."
 
 #: src/error-words.ts
-msgid "Grasp can't read this kind of file. Upload a PDF, a Word, Excel or PowerPoint file, a web page, or a text file such as .txt, .csv or .md."
-msgstr "Grasp no puede leer este tipo de archivo. Sube un PDF, un archivo de Word, Excel o PowerPoint, una página web o un archivo de texto como .txt, .csv o .md."
+msgid "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md."
+msgstr "Grasp no puede leer este tipo de archivo. Sube un PDF, un archivo de Word (.docx), Excel (.xlsx) o PowerPoint (.pptx), una página web o un archivo de texto como .txt, .csv o .md."
 
 #: src/error-words.ts
 msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
@@ -8505,10 +8501,6 @@ msgstr "Grasp no puede decir ahora cuánto ha avanzado. Sigue igualmente."
 #: src/error-words.ts
 msgid "Grasp can't show what this asks, so you can only reject it."
 msgstr "Grasp no puede mostrar lo que se pide, así que solo puedes rechazarlo."
-
-#: src/error-words.ts
-msgid "Grasp can't tell what kind of action this is, so it wasn't done. Admins choose which actions Grasp may use on the service's page under Connectors."
-msgstr "Grasp no sabe qué tipo de acción es esta, así que no se ha hecho. Los administradores eligen qué acciones puede usar Grasp en la página del servicio, en Conectores."
 
 #: src/error-words.ts
 msgid "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool."
@@ -8548,6 +8540,10 @@ msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp no pudo terminar de prepararlo esta vez."
 
 #: src/error-words.ts
+msgid "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support."
+msgstr "Grasp no ha podido terminar esto porque se rechazó su propio acceso, así que no ha cambiado nada. Contacta con el soporte de Grasp."
+
+#: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp no ha podido obtener una respuesta del modelo de IA. Vuelve a intentarlo."
 
@@ -8570,6 +8566,10 @@ msgstr "Grasp no ha podido iniciar tu sesión. Vuelve a intentarlo o pregunta a 
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't sign you in. Try again."
 msgstr "Grasp no ha podido iniciar tu sesión. Vuelve a intentarlo."
+
+#: src/frame/person-menu.tsx
+msgid "Grasp couldn't sign you out"
+msgstr "Grasp no ha podido cerrar tu sesión"
 
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't sign you out. Try again."
@@ -9222,10 +9222,6 @@ msgstr "No pude leer este archivo. Sirve un archivo CSV o Excel."
 #: src/onboarding/company-step.tsx
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "No pude leer en {signIn} quién trabaja dónde. Vuelve a conectarlo con una cuenta de administrador."
-
-#: src/onboarding/connection-return.ts
-msgid "I couldn't check your directory just now. Try again in a moment."
-msgstr "No he podido comprobar tu directorio ahora mismo. Inténtalo de nuevo en un momento."
 
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
@@ -12236,8 +12232,8 @@ msgid "Nobody in particular"
 msgstr "Nadie en particular"
 
 #: src/error-words.ts
-msgid "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to the role on the staff list first."
-msgstr "Nadie con este puesto puede iniciar sesión en Grasp todavía, así que no hay a quién preguntar. Añade primero a alguien con este puesto a la lista de personal."
+msgid "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in."
+msgstr "Nadie con este puesto puede iniciar sesión en Grasp todavía, así que no hay a quién preguntar. Añade a alguien con este puesto a la lista de personal o asegúrate de que pueda iniciar sesión."
 
 #: src/settings/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
@@ -16919,10 +16915,6 @@ msgctxt "kind of app"
 msgid "Signing"
 msgstr "Firma electrónica"
 
-#: src/frame/person-menu.tsx
-msgid "Signing out didn't work"
-msgstr "No se pudo cerrar la sesión"
-
 #: src/settings/staff-access.tsx
 msgid "Signs everyone from Grasp out of this workspace"
 msgstr "Cierra la sesión de todo el personal de Grasp en este espacio de trabajo"
@@ -17029,8 +17021,8 @@ msgid "Some connectors can't be loaded right now. Try again in a few minutes."
 msgstr "Ahora mismo no se pueden cargar algunos conectores. Vuelve a intentarlo dentro de unos minutos."
 
 #: src/error-words.ts
-msgid "Some of their connections are still being disconnected, so their data can't be erased yet. Try again later."
-msgstr "Algunas de sus conexiones todavía se están desconectando, así que sus datos aún no se pueden borrar. Vuelve a intentarlo más tarde."
+msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
+msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
 
 #: src/agents/setup/words.ts
 #: src/connections/chat-reads.tsx
@@ -18060,17 +18052,9 @@ msgstr "Gracias. Solo leeré lo que hayas compartido allí."
 msgid "That account can't open this interview. Sign in with the work account your link was sent to."
 msgstr "Esa cuenta no puede abrir esta entrevista. Inicia sesión con la cuenta del trabajo a la que se envió tu enlace."
 
-#: src/onboarding/connection-return.ts
-msgid "That account can't read your company's directory. Try again with an admin account, or use a staff list."
-msgstr "Esa cuenta no puede leer el directorio de tu empresa. Inténtalo de nuevo con una cuenta de administrador o usa una lista de personal."
-
 #: src/error-words.ts
 msgid "That account is already connected here. Disconnect it first to connect it again."
 msgstr "Esa cuenta ya está conectada aquí. Desconéctala primero para volver a conectarla."
-
-#: src/onboarding/connection-return.ts
-msgid "That account isn't in your organization. Try again with your work account."
-msgstr "Esa cuenta no pertenece a tu organización. Inténtalo de nuevo con tu cuenta de trabajo."
 
 #: src/sign-in-errors.ts
 msgid "That account's email address isn't verified."
@@ -18124,10 +18108,6 @@ msgstr "Esa clave no ha funcionado."
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Ese servidor solo acepta clientes registrados en él. Introduce el ID de cliente que su proveedor emitió para Grasp."
 
-#: src/onboarding/connection-return.ts
-msgid "That sign-in can't be reached right now. Try again in a moment, or choose another way."
-msgstr "Ese inicio de sesión no está disponible ahora mismo. Inténtalo de nuevo en un momento o elige otra forma."
-
 #: src/sign-in-errors.ts
 msgid "That staff account hasn't been given access here."
 msgstr "Esa cuenta de personal no tiene acceso aquí."
@@ -18165,8 +18145,8 @@ msgid "The {role}"
 msgstr "{role}"
 
 #: src/error-words.ts
-msgid "The access given didn't match what Grasp asked for, so nothing was connected. Connect again and approve everything it asks for."
-msgstr "El acceso concedido no coincide con lo que Grasp pidió, así que no se ha conectado nada. Vuelve a conectar y aprueba todo lo que se pide."
+msgid "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
+msgstr "El acceso concedido no coincide con lo que Grasp pidió, así que no se ha conectado nada. Pide al administrador de este servicio en tu empresa que lo apruebe y vuelve a conectar."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."
@@ -18911,32 +18891,24 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "Quien envía debe firmar con el secreto nuevo, que solo ves una vez."
 
 #: src/error-words.ts
-msgid "The service couldn't take this, so nothing was done. Try again later."
-msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde."
+msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
+msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde y contacta con el soporte de Grasp si sigue pasando."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."
 msgstr "El servicio no ha aceptado estos datos. Revísalos y vuelve a intentarlo."
 
 #: src/error-words.ts
-msgid "The service didn't accept this, so nothing changed. Try again."
-msgstr "El servicio no ha aceptado esto, así que no ha cambiado nada. Vuelve a intentarlo."
-
-#: src/error-words.ts
 msgid "The service didn't renew Grasp's access. Try again in a few minutes."
 msgstr "El servicio no ha renovado el acceso de Grasp. Vuelve a intentarlo dentro de unos minutos."
 
 #: src/error-words.ts
-msgid "The service didn't respond, so it couldn't be read just now."
-msgstr "El servicio no ha respondido, así que ahora no se ha podido leer."
+msgid "The service didn't respond, so it couldn't be read just now. Try again in a few minutes."
+msgstr "El servicio no ha respondido, así que ahora no se ha podido leer. Vuelve a intentarlo dentro de unos minutos."
 
 #: src/error-words.ts
-msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now."
-msgstr "El servicio limita cuántas veces puede leerlo Grasp, así que ahora no se ha podido leer."
-
-#: src/error-words.ts
-msgid "The service is limiting how often Grasp can use it, so nothing was sent. Try again later."
-msgstr "El servicio limita cuántas veces puede usarlo Grasp, así que no se ha enviado nada. Vuelve a intentarlo más tarde."
+msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
+msgstr "El servicio limita cuántas veces puede leerlo Grasp, así que ahora no se ha podido leer. Vuelve a intentarlo dentro de unos minutos."
 
 #: src/error-words.ts
 msgid "The service is still finishing the connection. Try connecting again in a minute."
@@ -18947,16 +18919,8 @@ msgid "The service isn't responding, so nothing was connected. Try again in a mi
 msgstr "El servicio no responde, así que no se ha conectado nada. Vuelve a intentarlo dentro de un minuto."
 
 #: src/error-words.ts
-msgid "The service refused Grasp's access, so nothing changed. Contact Grasp support."
-msgstr "El servicio ha rechazado el acceso de Grasp, así que no ha cambiado nada. Contacta con el soporte de Grasp."
-
-#: src/onboarding/connection-return.ts
-msgid "The sign-in didn't finish, so nothing was connected. Try again, or choose another way."
-msgstr "El inicio de sesión no terminó, así que no se conectó nada. Inténtalo de nuevo o elige otra forma."
-
-#: src/onboarding/connection-return.ts
-msgid "The sign-in took too long, so nothing was connected. Try again."
-msgstr "El inicio de sesión tardó demasiado, así que no se conectó nada. Inténtalo de nuevo."
+msgid "The service said: {said}"
+msgstr "El servicio dijo: {said}"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
@@ -19264,8 +19228,16 @@ msgid "This action changed since you saw it, so nothing was done. Look at it aga
 msgstr "Esta acción cambió desde que la viste, así que no se ha hecho nada. Vuelve a revisarla."
 
 #: src/error-words.ts
+msgid "This action didn't work."
+msgstr "Esta acción no ha funcionado."
+
+#: src/error-words.ts
 msgid "This action expired at the end of the day, so nothing was done. Ask for it again."
 msgstr "Esta acción caducó al final del día, así que no se ha hecho nada. Vuelve a pedirla."
+
+#: src/error-words.ts
+msgid "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors."
+msgstr "Esta acción no está permitida en Grasp, así que no se ha hecho. Un administrador puede elegir qué acciones están permitidas en la página del servicio, en Conectores."
 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
@@ -19531,6 +19503,10 @@ msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Este intento de conexión no se puede terminar. Vuelve a intentar conectar."
 
 #: src/error-words.ts
+msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
+msgstr "Esta conexión está en pausa durante un tiempo, así que no se ha enviado nada. Vuelve a intentarlo más tarde o vuelve a conectarla si sigue pasando."
+
+#: src/error-words.ts
 msgid "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do."
 msgstr "Esta conexión no puede hacer esto, así que no ha cambiado nada. Un administrador decide lo que puede hacer."
 
@@ -19543,8 +19519,8 @@ msgid "This connection no longer exists, or can no longer be read this way."
 msgstr "Esta conexión ya no existe o ya no se puede leer de esta manera."
 
 #: src/error-words.ts
-msgid "This connection no longer exists."
-msgstr "Esta conexión ya no existe."
+msgid "This connection no longer exists, or it can't be used here."
+msgstr "Esta conexión ya no existe o no se puede usar aquí."
 
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
@@ -19615,6 +19591,10 @@ msgstr "Este dispositivo"
 msgid "This did not load"
 msgstr "Esto no se cargó"
 
+#: src/error-words.ts
+msgid "This didn't finish at the service, so nothing changed. Try again."
+msgstr "Esto no se terminó en el servicio, así que no ha cambiado nada. Vuelve a intentarlo."
+
 #: src/connections/part-not-loaded.tsx
 msgid "This didn't load"
 msgstr "Esto no se cargó"
@@ -19637,8 +19617,8 @@ msgid "This earlier version is no longer available."
 msgstr "Esta versión anterior ya no está disponible."
 
 #: src/sign-in-errors.ts
-msgid "This email address already signs in another way. Sign in the way you did before."
-msgstr "Esta dirección de correo ya inicia sesión de otra forma. Inicia sesión como lo hiciste antes."
+msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
+msgstr "Esta dirección de correo ya pertenece a una cuenta que inicia sesión de otra forma. Inicia sesión de esa forma o pregunta a un administrador."
 
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
@@ -19743,6 +19723,10 @@ msgstr "Esta es tu nueva App, con datos de ejemplo."
 #: src/error-words.ts
 msgid "This isn't one of the places chosen for this connection."
 msgstr "Esto no es uno de los lugares elegidos para esta conexión."
+
+#: src/error-words.ts
+msgid "This isn't the account you sign in to Grasp with. Connect that one."
+msgstr "Esta no es la cuenta con la que inicias sesión en Grasp. Conecta esa."
 
 #: src/error-words.ts
 msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
@@ -20045,10 +20029,6 @@ msgstr "Este horario ya no existe."
 #: src/error-words.ts
 msgid "This server was already added."
 msgstr "Este servidor ya se añadió."
-
-#: src/error-words.ts
-msgid "This service can't be connected right now. If it keeps happening, contact Grasp support."
-msgstr "Ahora mismo no se puede conectar este servicio. Si sigue pasando, contacta con el soporte de Grasp."
 
 #: src/connections/integration-facts.ts
 #: src/error-words.ts
@@ -23131,8 +23111,8 @@ msgid "Your company has used this month's AI allowance from Grasp. It resets nex
 msgstr "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Se renueva el mes que viene, o un administrador puede conectar el proveedor de IA propio de tu empresa en Ajustes › IA y gasto."
 
 #: src/error-words.ts
-msgid "Your company hasn't allowed this kind of action for you, so it wasn't done. Admins decide what's allowed on the company's first agent's page, under Access."
-msgstr "Tu empresa no ha permitido este tipo de acción para ti, así que no se ha hecho. Los administradores deciden lo que está permitido en la página del primer agente de la empresa, en Acceso."
+msgid "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access."
+msgstr "Tu empresa no ha permitido este tipo de acción para ti, así que no se ha hecho. Un administrador puede cambiar lo que está permitido en la página del primer agente de la empresa, en Acceso."
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."

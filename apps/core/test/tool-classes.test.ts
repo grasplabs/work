@@ -1,13 +1,10 @@
-import {
-  connectErrors,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
+import { defaultToolClassAudiences } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { checkedClassOf } from "../src/tool-classes.ts";
+import { checkedClassOf, classOff } from "../src/tool-classes.ts";
 import {
   askSettled,
   chatOf,
@@ -181,7 +178,8 @@ const pointedAt = async (admin: Admin, mailbox: string): Promise<void> => {
 const answer = (answers: { list: string; send: string }) =>
   returnedText(answers);
 
-const off = connectErrors.create("connect.class_off").message;
+/** What the chat's agent reads of a class that is off. */
+const off = classOff().message;
 
 /** The calls connect saw of `connectionId`: none, when core refused them. */
 const connectCalls = async (connectionId: string) => {

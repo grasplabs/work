@@ -3066,12 +3066,13 @@ export const connectionErrors = defineErrorFamily({
   "connection.brain_erasing":
     "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
   /**
-   * This deployment can't connect it now: no sign-in, client, vault or
-   * Composio key set up for it, a tenant it doesn't serve, Composio's
-   * catalog not listed, or a login its service didn't answer.
+   * This deployment can't connect it, or change its tools, now: no
+   * sign-in, client, vault or Composio key set up for it, a tenant it
+   * doesn't serve, Composio's catalog not listed, or a login its service
+   * didn't answer.
    */
   "connection.provider_unavailable":
-    "This service can't be connected right now. If it keeps happening, contact Grasp support.",
+    "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support.",
   /**
    * The flow expired, was already used, was started by someone else, or
    * was dropped as its person's erasure began.
@@ -3080,14 +3081,15 @@ export const connectionErrors = defineErrorFamily({
     "This connection attempt can't be finished. Try connecting again.",
   /**
    * The provider or Composio didn't complete the connection or change: the
-   * person cancelled, the exchange failed, no refresh token came, or a key
-   * login was turned away.
+   * person cancelled at the provider, the answer came from another issuer,
+   * the exchange failed, no refresh token came, or a key login was turned
+   * away.
    */
   "connection.provider_refused":
-    "The service didn't accept this, so nothing changed. Try again.",
+    "This didn't finish at the service, so nothing changed. Try again.",
   /** Composio refused connect's own key (401 or 403): trying again won't help. */
   "connection.provider_forbidden":
-    "The service refused Grasp's access, so nothing changed. Contact Grasp support.",
+    "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.",
   "connection.provider_pending":
     "The service is still finishing the connection. Try connecting again in a minute.",
   "connection.provider_not_answering":
@@ -3104,25 +3106,26 @@ export const connectionErrors = defineErrorFamily({
   "connection.already_connected":
     "That account is already connected here. Disconnect it first to connect it again.",
   "connection.not_own_account":
-    "Connect your own account: the one you sign in to Grasp with.",
+    "This isn't the account you sign in to Grasp with. Connect that one.",
   "connection.staff_not_allowed":
     "Grasp staff can't connect accounts in a client's deployment.",
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
    * The access granted wasn't exactly what the connection asks for, no
-   * more and no less; an administrator of the Microsoft or Google account
-   * may have to grant it.
+   * more and no less (providers.ts `grantedAsAsked`): Microsoft 365's and
+   * Google Workspace's, and a connector's whose sign-in lists its rights.
    */
   "connection.scopes_refused":
-    "The access given didn't match what Grasp asked for, so nothing was connected. Connect again and approve everything it asks for.",
+    "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",
   /** It signs in only with an app of its own, which nobody registered for Grasp yet. */
   "connection.own_auth_required":
     "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
     "The service didn't accept these details. Check them and try again.",
+  /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
-    "Some of their connections are still being disconnected, so their data can't be erased yet. Try again later.",
+    "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
   /** It must be an https origin whose name leads only to public internet addresses. */
   "connection.http_origin_refused":
     "This web address can't be used. Use a public address that starts with https://.",
@@ -3141,7 +3144,7 @@ export const connectionErrors = defineErrorFamily({
    * authorization-server metadata, PKCE with S256).
    */
   "connection.sign_in_unsupported":
-    "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs.",
+    "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
   "connection.connector_exists": "This server was already added.",
@@ -3342,7 +3345,9 @@ export interface ConnectorContract {
 export const connectErrors = defineErrorFamily({
   "connect.invalid":
     "That isn't a valid call: an action name, JSON input and options.",
-  "connect.connection_not_found": "This connection no longer exists.",
+  /** Or it can't be used here: not offered to this chat, or not its person's. */
+  "connect.connection_not_found":
+    "This connection no longer exists, or it can't be used here.",
   "connect.connection_inactive":
     "This connection stopped working and needs to be connected again.",
   "connect.not_owner":
@@ -3381,7 +3386,12 @@ export const connectErrors = defineErrorFamily({
   /** It was resolved or recovered, or it isn't the caller's. */
   "connect.outcome_not_found":
     "This no longer needs your answer: it was already sorted out.",
-  "connect.action_failed": "The service returned an error.",
+  /**
+   * The tool said it failed (`details.output` holds what it said), or
+   * connect failed unexpectedly once it took the call (`markTaken`, no
+   * output). It may have done part of it.
+   */
+  "connect.action_failed": "This action didn't work.",
   /** It was confirmed or declined, or it isn't the caller's. */
   "connect.pending_not_found":
     "This is no longer waiting for you: it was already confirmed or declined.",
@@ -3402,10 +3412,15 @@ export const connectErrors = defineErrorFamily({
     "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again.",
   /** Its server didn't take the call, or no longer serves the connection. */
   "connect.server_unavailable":
-    "The service couldn't take this, so nothing was done. Try again later.",
-  /** Its details name the wait, `retryAfterSeconds`: up to an hour. */
+    "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening.",
+  /**
+   * The connection is paused: its vendor asked Grasp to slow down, or a
+   * login it keeps was turned away in a way the vendor doesn't call a
+   * refusal, which waits longer each time, up to an hour. Its details
+   * name the wait, `retryAfterSeconds`.
+   */
   "connect.rate_limited":
-    "The service is limiting how often Grasp can use it, so nothing was sent. Try again later.",
+    "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":
@@ -3421,14 +3436,14 @@ export const connectErrors = defineErrorFamily({
    * through them.
    */
   "connect.class_off":
-    "Your company hasn't allowed this kind of action for you, so it wasn't done. Admins decide what's allowed on the company's first agent's page, under Access.",
+    "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access.",
   /**
    * A tool of an app its admin didn't allow, or set to Never (each tool's
    * Never, Read or Write, on the app's page under Connectors), or one
-   * Grasp doesn't know.
+   * Grasp doesn't know, which no admin can allow.
    */
   "connect.class_unknown":
-    "Grasp can't tell what kind of action this is, so it wasn't done. Admins choose which actions Grasp may use on the service's page under Connectors.",
+    "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.",
   /** The app now describes it as another kind than when it was checked. */
   "connect.class_changed":
     "This action changed since Grasp checked it, so it wasn't done. Try again.",
@@ -3445,7 +3460,7 @@ export const connectErrors = defineErrorFamily({
   "connect.app_not_pointed":
     "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors.",
   "connect.app_reads_limited":
-    "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read.",
+    "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
   "connect.resource_not_pointed":
     "You have access to other parts of this service, not this one, so nothing was read.",
   /**

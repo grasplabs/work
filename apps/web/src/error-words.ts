@@ -315,10 +315,10 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "model.context_too_long": msg`This chat has become too long. Start a new chat to continue.`,
   "connection.audience_changed": msg`Someone else changed who can use this connection. Reload the page, then make your change.`,
   "connection.brain_erasing": msg`The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.`,
-  "connection.provider_unavailable": msg`This service can't be connected right now. If it keeps happening, contact Grasp support.`,
+  "connection.provider_unavailable": msg`Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support.`,
   "connection.flow_invalid": msg`This connection attempt can't be finished. Try connecting again.`,
-  "connection.provider_refused": msg`The service didn't accept this, so nothing changed. Try again.`,
-  "connection.provider_forbidden": msg`The service refused Grasp's access, so nothing changed. Contact Grasp support.`,
+  "connection.provider_refused": msg`This didn't finish at the service, so nothing changed. Try again.`,
+  "connection.provider_forbidden": msg`Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.`,
   "connection.provider_pending": msg`The service is still finishing the connection. Try connecting again in a minute.`,
   "connection.provider_not_answering": msg`The service isn't responding, so nothing was connected. Try again in a minute.`,
   "connection.wrong_account": msg`This account isn't from your company. Connect your work account.`,
@@ -326,24 +326,25 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.directory_unreadable": msg`This account can't read your company directory, so nothing changed. Connect it again with an admin account.`,
   "connection.directory_unchecked": msg`Grasp couldn't check this account just now, so nothing changed. Try again in a moment.`,
   "connection.already_connected": msg`That account is already connected here. Disconnect it first to connect it again.`,
-  "connection.not_own_account": msg`Connect your own account: the one you sign in to Grasp with.`,
+  "connection.not_own_account": msg`This isn't the account you sign in to Grasp with. Connect that one.`,
   "connection.not_offered": msg`Your company doesn't offer this connection. An admin can offer it.`,
-  "connection.scopes_refused": msg`The access given didn't match what Grasp asked for, so nothing was connected. Connect again and approve everything it asks for.`,
+  "connection.scopes_refused": msg`The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.`,
   "connection.own_auth_required": msg`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`,
   "connection.key_rejected": msg`The service didn't accept these details. Check them and try again.`,
-  "connection.erase_pending": msg`Some of their connections are still being disconnected, so their data can't be erased yet. Try again later.`,
+  "connection.erase_pending": msg`Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.`,
   "connection.http_origin_refused": msg`This web address can't be used. Use a public address that starts with https://.`,
   "connection.tools_changed": msg`Someone else changed this connection's tools at the same time. Reload the page, then make your change again.`,
   "connection.no_tools": msg`Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.`,
   "connection.server_refused": msg`This address can't be added. Use a public web address that starts with https://, not an IP address.`,
-  "connection.sign_in_unsupported": msg`Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs.`,
+  "connection.sign_in_unsupported": msg`Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.`,
   "connection.client_required": msg`That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.`,
   "connection.connector_exists": msg`This server was already added.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.connector_built_in": msg`Grasp already has a connector for this server. Connect it from Connectors.`,
-  "connect.connection_not_found": msg`This connection no longer exists.`,
+  "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,
+  "connect.action_failed": msg`This action didn't work.`,
   "connect.outcome_not_found": msg`This no longer needs your answer: it was already sorted out.`,
   "connect.pending_not_found": msg`This is no longer waiting for you: it was already confirmed or declined.`,
   "connect.pending_expired": msg`This action expired at the end of the day, so nothing was done. Ask for it again.`,
@@ -351,17 +352,17 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.files_changed": msg`The attached files changed since you saw them, so nothing was done. Look at it again.`,
   "connect.declined": msg`This action was declined or dropped, so it won't run.`,
   "connect.connection_changed": msg`This connection now uses a different account than when this was asked, so nothing was done. Ask for it again.`,
-  "connect.server_unavailable": msg`The service couldn't take this, so nothing was done. Try again later.`,
-  "connect.rate_limited": msg`The service is limiting how often Grasp can use it, so nothing was sent. Try again later.`,
+  "connect.server_unavailable": msg`The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening.`,
+  "connect.rate_limited": msg`This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.`,
   "connect.catalog_entry_not_found": msg`This connector isn't available.`,
   "connect.catalog_unavailable": msg`Some connectors can't be loaded right now. Try again in a few minutes.`,
-  "connect.class_off": msg`Your company hasn't allowed this kind of action for you, so it wasn't done. Admins decide what's allowed on the company's first agent's page, under Access.`,
-  "connect.class_unknown": msg`Grasp can't tell what kind of action this is, so it wasn't done. Admins choose which actions Grasp may use on the service's page under Connectors.`,
+  "connect.class_off": msg`Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access.`,
+  "connect.class_unknown": msg`This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.`,
   "connect.class_changed": msg`This action changed since Grasp checked it, so it wasn't done. Try again.`,
   "connect.tool_blocked": msg`An admin has blocked this action, so it wasn't done.`,
   "connect.never": msg`Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.`,
   "connect.app_not_pointed": msg`You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors.`,
-  "connect.app_reads_limited": msg`An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read.`,
+  "connect.app_reads_limited": msg`An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.`,
   "connect.resource_not_pointed": msg`You have access to other parts of this service, not this one, so nothing was read.`,
   "connect.http_refused": msg`This connection isn't allowed to do this, so nothing changed. An admin decides what it may do.`,
   "connect.mailbox_not_pointed": msg`This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.`,
@@ -371,14 +372,14 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "sync.picks_changed": msg`Someone else changed the chosen places. Look at them again.`,
   "sync.unacknowledged": msg`Confirm who will be able to read everything in these places before you save.`,
   "sync.not_shared": msg`You can choose places only on a connection shared with the company.`,
-  "sync.throttled": msg`The service is limiting how often Grasp can read it, so it couldn't be read just now.`,
-  "sync.provider_failed": msg`The service didn't respond, so it couldn't be read just now.`,
+  "sync.throttled": msg`The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes.`,
+  "sync.provider_failed": msg`The service didn't respond, so it couldn't be read just now. Try again in a few minutes.`,
   "brain.gap_not_found": msg`This question is no longer open. Reload the page.`,
   "brain.gap_closed": msg`This question is already closed.`,
   "brain.gap_invalid": msg`This answer can't be saved. Check that it isn't empty or too long.`,
-  "brain.gap_no_owner": msg`Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to the role on the staff list first.`,
+  "brain.gap_no_owner": msg`Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in.`,
   "upload.too_large": msg`This file is larger than ${uploadMax} MB. Upload a smaller file.`,
-  "upload.unsupported": msg`Grasp can't read this kind of file. Upload a PDF, a Word, Excel or PowerPoint file, a web page, or a text file such as .txt, .csv or .md.`,
+  "upload.unsupported": msg`Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md.`,
   "upload.unreadable": msg`The file's text couldn't be read. Check that it opens, then upload it again.`,
   "upload.text_too_large": msg`This file has too much text to save. Split it into smaller files.`,
   "upload.too_complex": msg`Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it.`,
@@ -458,16 +459,58 @@ export const codeText = (
   return known === undefined ? fallback : i18n._(known);
 };
 
+/** The most characters of what a service said that a failure shows. */
+const serviceWordsMax = 800;
+
+/**
+ * What the service itself said when its tool failed
+ * (`connect.action_failed`'s `details.output`, as JSON text or not), as
+ * plain text, cut; none when it said nothing.
+ */
+const serviceWordsOf = (error: unknown): string | undefined => {
+  if (codeOf(error) !== "connect.action_failed") {
+    return undefined;
+  }
+  const output = fieldOf(fieldOf(error, "details"), "output");
+  if (typeof output !== "string") {
+    return undefined;
+  }
+  let said: unknown = output;
+  try {
+    said = JSON.parse(output);
+  } catch {
+    // Not JSON: its words as they are.
+  }
+  const text = (typeof said === "string" ? said : JSON.stringify(said)).trim();
+  const characters = [
+    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
+  ];
+  if (characters.length === 0) {
+    return undefined;
+  }
+  return characters.length > serviceWordsMax
+    ? `${characters
+        .slice(0, serviceWordsMax)
+        .map(({ segment }) => segment)
+        .join("")}…`
+    : text;
+};
+
 /**
  * What a person reads of `error`, an `Error` or a refusal as data
- * (`{ code, message }`): the page's words for its code, or its message.
+ * (`{ code, message }`): the page's words for its code, or its message;
+ * for a tool that failed, then what its service said.
  */
 export const errorMessage = (error: unknown): string => {
   const message = fieldOf(error, "message");
-  return codeText(
+  const text = codeText(
     codeOf(error),
     typeof message === "string" ? message : String(error)
   );
+  const said = serviceWordsOf(error);
+  return said === undefined
+    ? text
+    : `${text} ${i18n._(msg`The service said: ${said}`)}`;
 };
 
 /**

@@ -306,11 +306,24 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "agent.held_call_failed": "stoppedApp",
 };
 
-/** `stopReasons`' line for `error`, or `stopped`. */
-const stopLineOf = (error: unknown): PressLine =>
-  isExpectedError(error) && Object.hasOwn(stopReasons, error.code)
-    ? (stopReasons[error.code] ?? "stopped")
-    : "stopped";
+/**
+ * `stopReasons`' line for `error`, or `stopped`. A service turned a change
+ * down only when it said something (`details.output`): connect's own
+ * unexpected failure after it took the call is `connect.action_failed`
+ * too, with nothing from any service (`markTaken`).
+ */
+const stopLineOf = (error: unknown): PressLine => {
+  if (!isExpectedError(error) || !Object.hasOwn(stopReasons, error.code)) {
+    return "stopped";
+  }
+  if (
+    error.code === "connect.action_failed" &&
+    typeof error.details?.output !== "string"
+  ) {
+    return "stopped";
+  }
+  return stopReasons[error.code] ?? "stopped";
+};
 
 /**
  * How confirmed write `write` that failed ended, as its card shows it. A

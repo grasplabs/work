@@ -747,7 +747,7 @@ const failedListing = async (
 const nearlyMiBOfBlanks = " ".repeat(1024 * 1024 - 4096);
 
 /** The lead before what a server said, then one JSON string of it. */
-const lead = "The service returned an error. Its server said: ";
+const lead = "This action didn't work. Its server said: ";
 
 /**
  * Whether `text`, a result the model read or the words a card shows, says

@@ -87,7 +87,7 @@ export const uploadErrors = defineErrorFamily({
    * .pptx, .html, .vtt, .txt, .md, .csv, .tsv, .json, .xml or .yaml.
    */
   "upload.unsupported":
-    "Grasp can't read this kind of file. Upload a PDF, a Word, Excel or PowerPoint file, a web page, or a text file such as .txt, .csv or .md.",
+    "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md.",
   "upload.unreadable":
     "The file's text couldn't be read. Check that it opens, then upload it again.",
   "upload.text_too_large":

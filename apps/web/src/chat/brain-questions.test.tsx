@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Gap } from "@grasp-os/shared/brain";
+import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -50,17 +51,20 @@ const closed: Gap = {
 
 type Who = Pick<Identity, "role" | "staff">;
 
+/** A code core refuses a question's change with. */
+type BrainGapCode = Parameters<typeof brainGapErrors.create>[0];
+
 /**
- * Shows `gaps` to `who`, on a core that refuses what `refusal` says; read
+ * Shows `gaps` to `who`, on a core that refuses with `refusal`; read
  * again once one changed, as the brain chat does.
  */
-const shown = async (gaps: Gap[], who: Who, refusal?: string) => {
+const shown = async (gaps: Gap[], who: Who, refusal?: BrainGapCode) => {
   const calls: string[] = [];
   const changed: number[] = [];
   let current = gaps;
   const refuse = (): void => {
     if (refusal !== undefined) {
-      throw new Error(refusal);
+      throw brainGapErrors.create(refusal);
     }
   };
   const change = (id: string, to: Partial<Gap>): void => {
@@ -291,13 +295,15 @@ describe(BrainQuestions, () => {
     const { changed } = await shown(
       [open],
       { role: "admin", staff: false },
-      "Nobody who can sign in holds that question's role on the staff list, so there is no one to ask yet."
+      "brain.gap_no_owner"
     );
 
     await press("Ask Head of finance");
 
     expect({
-      said: document.body.textContent.includes("no one to ask yet"),
+      said: document.body.textContent.includes(
+        "Nobody in this role can sign in to Grasp yet"
+      ),
       changed: changed.length,
       still: buttons(),
     }).toStrictEqual({
@@ -326,7 +332,7 @@ describe(BrainQuestions, () => {
     const { changed } = await shown(
       [open],
       { role: "user", staff: false },
-      "That question is closed already."
+      "brain.gap_closed"
     );
 
     await press("Answer");
@@ -334,7 +340,9 @@ describe(BrainQuestions, () => {
     await press("Send answer");
 
     expect({
-      said: document.body.textContent.includes("closed already"),
+      said: document.body.textContent.includes(
+        "This question is already closed."
+      ),
       kept: document.querySelector("textarea")?.value,
       changed: changed.length,
     }).toStrictEqual({ said: true, kept: "About 400.", changed: 0 });

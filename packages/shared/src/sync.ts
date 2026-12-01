@@ -337,9 +337,9 @@ export const syncErrors = defineErrorFamily({
     "The source no longer knows that cursor: list it again from the start.",
   /** The provider is throttling reads; a sync run waits and reads again. */
   "sync.throttled":
-    "The service is limiting how often Grasp can read it, so it couldn't be read just now.",
+    "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes.",
   "sync.provider_failed":
-    "The service didn't respond, so it couldn't be read just now.",
+    "The service didn't respond, so it couldn't be read just now. Try again in a few minutes.",
 });
 
 /**
