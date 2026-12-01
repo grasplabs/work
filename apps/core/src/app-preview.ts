@@ -265,7 +265,7 @@ export class AppPreview extends DurableObject<Env> {
       return draft.base;
     }
     const live = await liveOf(this.env, this.#app);
-    return live.version ?? live.madeWith ?? null;
+    return live.version ?? live.madeWith;
   }
 
   async draftMeta(live: Live): Promise<DraftMeta> {

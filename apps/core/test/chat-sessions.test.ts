@@ -600,7 +600,7 @@ describe("a chat's ChatSession", () => {
     await workspace(env, asking.id).heldDecided(
       asking.chat.id,
       person.userId,
-      { id: first.id, action: first.action },
+      { id: first.id },
       "confirmed"
     );
     const read = await person.api.chats.heldStep(asking.chat.id);

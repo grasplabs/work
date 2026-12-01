@@ -996,22 +996,6 @@ describe("a workflow's draft in its own object", () => {
     ).resolves.toStrictEqual([0, 0, 0]);
   });
 
-  it("reads a draft never written for a caller of the release before, which names no version the workflow was made with", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const drafted = await workflowDrafted(env, ada, workflow.id);
-    // Its first call keeps the draft's row, over nothing.
-    await draftOfObject(drafted);
-    const { madeWith: _none, ...before } = drafted.live;
-
-    const read = await draftWatch(env, drafted.subject).draft(before);
-
-    expect({ base: read.base, revision: read.revision }).toStrictEqual({
-      base: null,
-      revision: 0,
-    });
-  });
-
   it("takes the central draft a release before kept of it with its workflow", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
