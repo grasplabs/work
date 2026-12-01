@@ -1,8 +1,14 @@
-import { auth } from "@grasp-os/sdk/connector";
+import { auth, v } from "@grasp-os/sdk/connector";
 
 import { graphHost } from "./graph.ts";
 
 const login = "https://login.microsoftonline.com";
+
+/** The account's profile, as far as its addresses go. */
+const Profile = v.object({
+  mail: v.string().nullable().optional(),
+  proxyAddresses: v.array(v.string()).nullable().optional(),
+});
 
 /**
  * Signing in to Microsoft 365: Entra ID's v2 endpoints for the
@@ -46,6 +52,26 @@ const login = "https://login.microsoftonline.com";
  */
 export const microsoftAuth = auth.oauth2({
   hosts: [graphHost],
+  // The account's own addresses, from its profile (`User.Read`, which
+  // every consent asks): `mail` and its `proxyAddresses`, which the
+  // tenant's admins set. Each is delivered to this mailbox, so each is
+  // both one it receives at and one it sends as.
+  addresses: {
+    routes: ["GET /me"],
+    handler: async (api) => {
+      const { mail, proxyAddresses } = await api.get("/me", {
+        query: { $select: "mail,proxyAddresses" },
+        returns: Profile,
+      });
+      // `SMTP:` is the primary address, `smtp:` an alias; `SIP:`, `X500:`
+      // and the rest aren't addresses mail is delivered to.
+      const smtp = (proxyAddresses ?? []).flatMap((entry) =>
+        entry.toLowerCase().startsWith("smtp:") ? [entry.slice(5)] : []
+      );
+      const delivered = [...(typeof mail === "string" ? [mail] : []), ...smtp];
+      return { receives: delivered, sends: delivered };
+    },
+  },
   authorizeUrl: `${login}/{tenant}/oauth2/v2.0/authorize`,
   tokenUrl: `${login}/{tenant}/oauth2/v2.0/token`,
   scopes: {

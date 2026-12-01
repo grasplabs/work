@@ -197,6 +197,12 @@ const egressPropsSchema = z.strictObject({
   session: z.number().int().optional(),
   /** When this call's egress closes, in ms since the epoch. */
   expiresAt: z.number().int(),
+  /**
+   * The largest answer this call reads, in bytes, where it is less than
+   * any call's (`maxEgressResponseBytes`): a sign-in's reader of the
+   * account's addresses reads one small answer.
+   */
+  answerBytes: z.number().int().min(1).max(maxEgressResponseBytes).optional(),
 });
 export type EgressProps = z.infer<typeof egressPropsSchema>;
 
@@ -362,15 +368,16 @@ const answerHeaders = (
 };
 
 /**
- * The response with its body cut off once its bytes pass the size limit:
- * the connector's read fails there, and nothing past it is held in memory.
- * The bytes are counted as they arrive (decoded), never taken from what
- * `content-length` claims. A rate limit's answer says in `retry-after`
- * how long its connection's pause has left (`pausedSeconds`).
+ * The response with its body cut off once its bytes pass the size limit
+ * (`limit`): the connector's read fails there, and nothing past it is held
+ * in memory. The bytes are counted as they arrive (decoded), never taken
+ * from what `content-length` claims. A rate limit's answer says in
+ * `retry-after` how long its connection's pause has left (`pausedSeconds`).
  */
 const capped = (
   response: Response,
   headers: Headers,
+  limit: number,
   pausedSeconds?: number
 ): Response => {
   if (pausedSeconds !== undefined) {
@@ -396,7 +403,7 @@ const capped = (
         return;
       }
       bytes += value.byteLength;
-      if (bytes > maxEgressResponseBytes) {
+      if (bytes > limit) {
         await reader.cancel();
         controller.error(new Error(egressTooLargeMessage));
         return;
@@ -652,6 +659,7 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     return capped(
       response,
       answerHeaders(response, credentials),
+      call.answerBytes ?? maxEgressResponseBytes,
       pausedSeconds
     );
   }
