@@ -6436,11 +6436,14 @@ export class Onboarding extends DurableObject<Env> {
    * nothing, and one past `decksPerDay` today is held back as
    * `daily_limit`. One audit event.
    */
-  async askDeck(email: string, by: AuditActor): Promise<AdminDeckView> {
+  async askDeck(
+    email: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<AdminDeckView> {
     if (
       !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
     ) {
-      const now = new Date().toISOString();
       const day = now.slice(0, 10);
       const asks = deckAsksSchema.safeParse(
         this.ctx.storage.kv.get(deckAsksKey)

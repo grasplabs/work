@@ -755,11 +755,9 @@ describe(
 
     it("holds back a deck asked for past the day's limit, owing nothing", async () => {
       const store = onboardingStore(env);
-      await keptAs("opportunity_deck_asks", {
-        day: new Date().toISOString().slice(0, 10),
-        count: 3,
-      });
-      const view = await store.askDeck(staff.email, actorOf(staff));
+      const now = "2026-01-05T09:00:00.000Z";
+      await keptAs("opportunity_deck_asks", { day: "2026-01-05", count: 3 });
+      const view = await store.askDeck(staff.email, actorOf(staff), now);
       expect({
         making: view.making,
         heldBack: view.heldBack?.reasons,
