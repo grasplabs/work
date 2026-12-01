@@ -267,23 +267,44 @@ export const packageLimits = {
    */
   codeBytes: 40 * 1024 * 1024,
   /**
-   * What one entry's build may load, in modules and in bytes of code,
-   * counted as esbuild asks for each: esbuild parses every module a build
-   * reaches, kept or not, in memory that grows with each module and each
-   * byte. Measured with the builder's own code, esbuild's memory at both
-   * limits (1,000 modules, 3 MB) is about 82 MB; at 1,000 modules of 0.5
-   * MB, 48 MB; at a few modules of 3 MB, 43 MB. Beside it the builder
-   * holds some 12 MB of heap and the graph's code: a build at both limits
-   * leaves some 14 MB of the isolate's 128 while its graph holds 20 MB of
-   * code, none when it holds all `codeBytes` allows. Every package measured that built
-   * taken whole still does: @mui/material (886 modules, 2.1 MB, 77.5 MB
-   * of memory), three (2 MB), recharts (1.8 MB), zod, date-fns,
-   * lodash-es. lucide-react taken whole (1,862 modules, 130 to 141 MB)
-   * did not, and is refused.
+   * What one build may load, in modules and in bytes of code, counted as
+   * esbuild asks for each: esbuild parses every module a build reaches,
+   * kept or not, in memory that grows with each module and each byte. A
+   * build is a group of the entries the App imports that share packages,
+   * the code they share loaded once; a group past these is refused, never
+   * built as copies, and an entry past them on its own refused alone.
+   * Counted by Cloudflare in the builder's Dynamic Worker (PR #3026), a
+   * group at both limits beside a graph holding all `codeBytes` allows
+   * counts 140 to 148 MB, where the most the per-entry limits allowed
+   * (three entries at 1,000 modules and 3 MB each, built one after
+   * another, the same graph) counts 163 to 165: under the 192 MiB past
+   * which Cloudflare replaces an isolate, far under the 256 MiB past which
+   * a call fails. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
+   * up to 1,500 and more past it. Within them, one copy each: ag-grid with
+   * MUI and its icons, and MUI with recharts and date-fns (1,011 modules,
+   * 2.9 MB). lucide-react taken whole (1,862 modules) is refused.
    */
-  entryModules: 1000,
-  entryBytes: 3 * 1024 * 1024,
+  buildModules: 1250,
+  buildBytes: 3 * 1024 * 1024,
 } as const;
+
+/** What to do instead of a package, or a set of them, too large for an App. */
+const smallerPackage = "Choose a smaller package, or one that does less.";
+
+/**
+ * Why package `name` can't be used as the App's packages stand: it is too
+ * large on its own (`alone`), or the App's packages are together. Core
+ * says it of a graph past a limit, the package builder of a group of
+ * entries too large together; both pass it on as it is.
+ */
+export const tooLargeSentence = (name: string, alone: boolean): string =>
+  `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
+
+/** Whether `text` is a `tooLargeSentence`, of any package. */
+export const isTooLargeSentence = (text: string): boolean =>
+  /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
+    text
+  );
 
 /** `bytes` as a size a person reads, as the limits are written. */
 export const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
@@ -468,14 +489,27 @@ export interface PackageTarball {
 }
 
 /**
- * What the builder answers a build with: each entry's module, and why
- * each entry that doesn't build for its target doesn't; or why nothing
- * could be read.
+ * What the file of a chunk the builder splits off starts with: code two
+ * or more entries share, or that one loads only as it runs (`import()`),
+ * named for a hash of its content. No entry's file can start with it, as
+ * no entry does.
+ */
+export const packageChunkPrefix = "~";
+
+/** A chunk's file: its prefix, esbuild's hash of its content, `.js`. */
+const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
+
+/**
+ * What the builder answers a build with: each entry's module and the
+ * chunks they share, which import each other by file (`./<file>`, an
+ * entry's its `packageFileName`), and why each entry that doesn't build
+ * for its target doesn't; or why nothing could be read.
  */
 export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
+    chunks: z.record(packageChunkSchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
     /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
     commonJs: z.array(packageEntrySchema),

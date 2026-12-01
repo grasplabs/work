@@ -1,4 +1,8 @@
-import { appModuleName, pageIcons } from "@grasp-os/compiler";
+import {
+  appModuleName,
+  packageModulePrefix,
+  pageIcons,
+} from "@grasp-os/compiler";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -20,7 +24,10 @@ import {
   versionManifest,
 } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
+import { memberOf } from "../src/auth/identity.ts";
 import { appVersions } from "../src/db/core/schema.ts";
+import { decideDependency } from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
 import {
   frameAccess,
   frameKey,
@@ -38,6 +45,7 @@ import {
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { named as packageNamed, publish } from "./npm.ts";
 import {
   evaluateFrame,
   frameDocument,
@@ -399,6 +407,70 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       ].toSorted(),
       built: 0,
     });
+  });
+
+  it("lists and serves the chunk of an approved package its page reaches only through import(), from its sealed bytes", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+    const later = packageNamed("later");
+    await publish({
+      name: later,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+      },
+      files: {
+        "index.js":
+          'export const later = async () => (await import("./later.js")).loaded;',
+        "later.js": 'export const loaded = "loaded only when asked for";',
+      },
+    });
+    const by = await memberOf(env.DB, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Load the rest later.",
+      dependencies: [{ name: later, range: "^1.0.0" }],
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { later } from ${JSON.stringify(later)};
+
+const Desk = () => <button onClick={() => void later()}>Later</button>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      })
+    );
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const packaged = Object.entries(frame?.modules ?? {}).filter(([name]) =>
+      name.startsWith(packageModulePrefix)
+    );
+    const [chunk = ""] = packaged
+      .filter(([, code]) => code.includes("loaded only when asked for"))
+      .map(([name]) => name);
+
+    expect({
+      loaded: frame?.status,
+      // The entry's module, and the chunk only its import() reaches.
+      listed: packaged.length,
+      served: chunk !== "",
+      imported: packaged.some(
+        ([name, code]) => name !== chunk && code.includes("import(")
+      ),
+    }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {

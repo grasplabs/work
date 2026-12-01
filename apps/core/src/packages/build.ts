@@ -12,6 +12,7 @@ import {
   packageErrors,
   packageLimits,
   registryLimits,
+  tooLargeSentence,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -40,10 +41,11 @@ export type PackageBuildEnv = PlatformEnv &
 
 // Building an approved graph: its tarballs fetched through connect and
 // checked against the lock's integrity here, then bundled into one module
-// per entry by the package builder (packages/compiler/src/packages), in
-// an isolate of its own: on Cloudflare a Dynamic Worker whose CPU the
-// runtime bounds, with no network or bindings; on-prem the sandbox host,
-// whose supervisor bounds it; nowhere else (`sessionHost` refuses). What
+// per entry, and the chunks the entries share, by the package builder
+// (packages/compiler/src/packages), in an isolate of its own: on
+// Cloudflare a Dynamic Worker whose CPU the runtime bounds, with no
+// network or bindings; on-prem the sandbox host, whose supervisor bounds
+// it; nowhere else (`sessionHost` refuses). What
 // could go wrong, and what stops it:
 //
 // - Building what nobody approved: the lock comes from the approval alone
@@ -66,8 +68,8 @@ export type PackageBuildEnv = PlatformEnv &
 //   same.
 
 /**
- * Most bytes of modules core takes from the sandbox host for one build:
- * held whole in memory twice (its chunks, then joined), so well under an
+ * Most bytes of files core takes from the sandbox host for one build:
+ * held whole in memory twice (its pieces, then joined), so well under an
  * isolate's memory.
  */
 const maxModuleBytes = 8 * 1024 * 1024;
@@ -108,19 +110,20 @@ export const runBuilder = async (
       imports,
     ]);
   }
-  // On the sandbox host neither the tarballs nor the modules fit one of a
-  // session's messages: they go a chunk at a time, each read once, in order.
+  // On the sandbox host neither the tarballs nor the files built fit one
+  // of a session's messages: they go a piece at a time, each read once, in
+  // order, each file by its entry or, for a chunk, its file.
   const written = new Map<string, Uint8Array[]>();
   let bytes = 0;
-  const write = (entry: unknown, chunk: unknown): void => {
-    if (typeof entry !== "string" || !(chunk instanceof Uint8Array)) {
-      throw new TypeError("A chunk of a module isn't in its shape.");
+  const write = (file: unknown, piece: unknown): void => {
+    if (typeof file !== "string" || !(piece instanceof Uint8Array)) {
+      throw new TypeError("A piece of a module isn't in its shape.");
     }
-    bytes += chunk.byteLength;
+    bytes += piece.byteLength;
     if (bytes > maxModuleBytes) {
       throw new RangeError("The modules are larger than a build holds.");
     }
-    written.set(entry, [...(written.get(entry) ?? []), chunk]);
+    written.set(file, [...(written.get(file) ?? []), piece]);
   };
   const answer = await run("package-builder", "buildRead", [
     lock,
@@ -135,34 +138,39 @@ export const runBuilder = async (
     return answer;
   }
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  const read = (files: Record<string, string>) =>
+    Object.fromEntries(
+      Object.keys(files).map((file) => [
+        file,
+        decoder.decode(joined(written.get(file) ?? [])),
+      ])
+    );
   return {
     ok: true,
     refused: parsed.data.refused,
     commonJs: parsed.data.commonJs,
-    modules: Object.fromEntries(
-      Object.keys(parsed.data.modules).map((entry) => [
-        entry,
-        decoder.decode(joined(written.get(entry) ?? [])),
-      ])
-    ),
+    modules: read(parsed.data.modules),
+    chunks: read(parsed.data.chunks),
   };
 };
 
 /**
- * What one build of a graph makes: each entry's module, or why not, and
- * which modules stand in for a CommonJS entry.
+ * What one build of a graph makes: each entry's module, or why not, the
+ * chunks the entries share, and which modules stand in for a CommonJS
+ * entry.
  */
 interface Bundled {
   modules: Record<string, string>;
+  chunks: Record<string, string>;
   refused: Record<string, string[]>;
   commonJs: string[];
 }
 
 /**
- * Each entry of `lock` built into one ES module for `target`, down to
- * what the App's code takes of it (`imports`), from tarballs checked
- * against the lock's integrity, in the package builder's isolate for
- * `subject`. Past a limit of the graph's size, `dependency.too_large`
+ * Each entry of `lock` built into one ES module for `target`, and the
+ * chunks the entries share, down to what the App's code takes of each
+ * (`imports`), from tarballs checked against the lock's integrity, in the
+ * package builder's isolate for `subject`. Past a limit of the graph's size, `dependency.too_large`
  * names one of `asked` (the App's own packages unless said): the one that
  * brings the package past it, or the largest. With no imports it only
  * fetches and unpacks the graph, under the same limits.
@@ -210,7 +218,7 @@ const bundle = async (
         fact,
       }),
       {
-        message: `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} Choose a smaller package, or one that does less.`,
+        message: tooLargeSentence(name, alone),
       }
     );
   };
@@ -285,7 +293,7 @@ const bundle = async (
       ? packageErrors.create("package.refused", { refusals })
       : tooLarge(limit, refusals.join(" "));
   }
-  const { modules, refused, commonJs } = built.data;
+  const { modules, chunks, refused, commonJs } = built.data;
   if (
     lock.entries.some(
       (entry) =>
@@ -294,7 +302,7 @@ const bundle = async (
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return { modules, refused, commonJs };
+  return { modules, chunks, refused, commonJs };
 };
 
 /** Most checks one isolate runs at once (`checkPackages`). */
@@ -343,6 +351,7 @@ export const checkPackages = async (
 /** A cached build's text, read back as it was written. */
 const bundledSchema = z.object({
   modules: z.record(z.string(), z.string()),
+  chunks: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
   commonJs: z.array(z.string()),
 });
@@ -375,11 +384,12 @@ const bundleCached = async (
 
 /**
  * Each entry of `subject`'s current approved graph `graphHash`, built into
- * one ES module for `target`, by entry, down to what `taken` says is
- * taken of each of the graph's entries (`PackageImports`), audited as an
- * install by `actor` (`dependency.built`); and the approval it stands on,
- * which must have been found clean at most `cleanScanMaxAgeMs` ago
- * (`package.scan_overdue` past it). With `cached`, the bytes may come
+ * one ES module for `target`, by entry, and the chunks the entries share,
+ * down to what `taken` says is taken of each of the graph's entries
+ * (`PackageImports`), audited as an install by `actor`
+ * (`dependency.built`); and the approval it stands on, which must have
+ * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
+ * past it). With `cached`, the bytes may come
  * from, and go to, the build cache under the graph's hash, `target` and
  * what is taken: the approval and its scan's age are checked, and the
  * build audited, all the same.
@@ -415,7 +425,7 @@ export const buildPackages = async (
     throw packageErrors.create("package.scan_overdue");
   }
   const imports = taken(lock.entries);
-  const { modules, refused, commonJs } = cached
+  const { modules, chunks, refused, commonJs } = cached
     ? await bundleCached(env, subject, lock, graphHash, target, imports)
     : await bundle(env, subject, lock, target, imports);
   const db = drizzle(env.DB);
@@ -433,7 +443,7 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, refused, commonJs };
+  return { approval, modules, chunks, refused, commonJs };
 };
 
 /**
@@ -468,7 +478,7 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules, refused, commonJs } = await buildPackages(
+  const { modules, chunks, refused, commonJs } = await buildPackages(
     env,
     { type: "system" },
     subject,
@@ -483,5 +493,5 @@ export const appPackageModules = async (
   );
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
-  return JSON.stringify({ graphHash, modules, refused, commonJs });
+  return JSON.stringify({ graphHash, modules, chunks, refused, commonJs });
 };
