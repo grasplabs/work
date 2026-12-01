@@ -156,6 +156,12 @@ Nobody pushes to `main`. Organization admins can bypass the ruleset in an emerge
 
 Conflicts: rebase on `main`. For generated files take either side and regenerate (`vp install`, `vp run -r typegen`, `vp run -r build`). For migrations keep `main`'s, delete your branch's and run `vp run -r db:generate` again.
 
+Keeping pull requests moving:
+
+- **Don't stack pull requests that add migrations.** Each one is based on `main` and merges before the next one that touches the same database is written. A stack of them renumbers and rebases after every merge.
+- **Review before the full suite.** While a pull request is a draft, run only the tests of what you changed. Have it reviewed (step 3) and fix what the review finds first; dispatch the full suite once, on the head you mean to merge (`gh workflow run ci.yml --ref <branch>`).
+- **Group cleanups by area.** Removals that touch the same tables or the same module go in one pull request, not one each: every pull request pays for a review and a run of the merge queue.
+
 **Release flow.** Every merge to `main` is a release, built once. CI publishes it to staging only when that build equals what the merge queue tested for the same commit (`release-as-tested`) and staging's admin, router and connect gateway deployed first (`deploy-platform`); a merge outside the queue publishes nothing. The staging admin puts it on Edge and rolls it out to staging's clients. The manual Promote release workflow copies a release staging ran to production, with a second person's approval; production's admin puts it on Edge. Staff promote releases Edge → Beta → Stable in each admin. A change to Stable is confirmed in a dialog that shows its cautions, then made, audited and alerted in one batch. A client that has a maintenance window takes deploys only inside it; staff can deploy outside it for an urgent release. Production's admin, router and connect gateway deploy only through the manual Deploy platform workflow, with a second person's approval. CI deploys no client: the admins roll releases out.
 
 ## Working from Linear
