@@ -519,6 +519,19 @@ export class ChatTranscript {
     };
   }
 
+  /** The chat's last message but a call's result, with its ID: what its last reply ended on. */
+  async lastSaid(): Promise<{ id: number; message: Message } | undefined> {
+    let last: { id: number; message: Message } | undefined;
+    await this.#each("descending", {}, ({ id, shown: { message } }) => {
+      if (message.role === "toolResult") {
+        return true;
+      }
+      last = { id, message };
+      return false;
+    });
+    return last;
+  }
+
   /** The ID of the last message the chat shows, 0 for none. */
   async lastId(): Promise<number> {
     let last = 0;

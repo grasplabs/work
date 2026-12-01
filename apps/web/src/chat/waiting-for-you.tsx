@@ -3,13 +3,13 @@ import type { ChatWaits } from "@grasp-os/shared/chat";
 import { useState } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
-import { ChatApprovals } from "./approvals.tsx";
+import { useApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 import type { SourceName } from "./sources.tsx";
 
 // What waits on the person under the chat's last answer: the calls held
-// for their OK, on one card each (approvals.tsx), then the connections and
+// for their OK, and the workflow starts, on one card each (approvals.tsx), then the connections and
 // the packages the agent asked for, each a card with its answers, one
 // under the other. A held call that is decided changes in place. A
 // connection or packages answered take their card away, and every card
@@ -41,11 +41,22 @@ export const WaitingForYou = ({
   onApproved: () => void;
 }) => {
   const pause = useAnswersPause();
+  const approvals = useApprovals({
+    chatId,
+    waits,
+    running,
+    sourceNames,
+    pause,
+    onConfirmed,
+  });
   const connections = waits && waitingOf(waits, "connection");
   const packages = waits && waitingOf(waits, "packages");
-  // A list that reads otherwise holds every answer from the render that draws it.
+  // What reads otherwise holds every answer from the render that draws it:
+  // a list core sends, or the held calls' cards (a press, how core took it).
   const listed =
-    waits === undefined ? undefined : JSON.stringify([connections, packages]);
+    waits === undefined
+      ? undefined
+      : JSON.stringify([approvals.shape, connections, packages]);
   const [drawn, setDrawn] = useState(listed);
   if (listed !== drawn) {
     setDrawn(listed);
@@ -55,14 +66,7 @@ export const WaitingForYou = ({
   }
   return (
     <>
-      <ChatApprovals
-        chatId={chatId}
-        onConfirmed={onConfirmed}
-        pause={pause}
-        running={running}
-        sourceNames={sourceNames}
-        waits={waits}
-      />
+      {approvals.view}
       <ConnectionRequests
         chatId={chatId}
         pause={pause}

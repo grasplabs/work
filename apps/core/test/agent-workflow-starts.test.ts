@@ -1,3 +1,4 @@
+import { waitingOf } from "@grasp-os/shared/chat";
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -17,6 +18,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
@@ -251,6 +253,49 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
         },
       ],
     });
+  });
+
+  it("sends each start its chat's agent holds to the chat's page as it waits, and no more once it is confirmed or declined", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** The starts the page was sent last, by what each starts with. */
+    const sent = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read
+        ? read.found.map(({ workflow: id, args }) => ({ id, args }))
+        : undefined;
+    };
+    /** Waits until the page was sent `starts`. */
+    const sentNow = async (starts: unknown) => {
+      await vi.waitFor(
+        () => {
+          expect(sent()).toStrictEqual(starts);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    };
+    await sentNow([]);
+    const ada = await workflows.start(workflow.id, { who: "Ada" }, "ada");
+    await workflows.start(workflow.id, { who: "Bo" }, "bo");
+    await sentNow([
+      { id: workflow.id, args: { who: "Ada" } },
+      { id: workflow.id, args: { who: "Bo" } },
+    ]);
+    await person.api.heldStarts.decline(ada.held);
+    await sentNow([{ id: workflow.id, args: { who: "Bo" } }]);
+    const [bo] = await person.api.heldStarts.list();
+    await person.api.heldStarts.confirm(bo?.id ?? "", bo?.argsHash ?? "");
+    await sentNow([]);
+
+    await expect(runsOf(workflow.id)).resolves.toHaveLength(1);
   });
 
   it("starts the version live as its person confirms it, one published since it was held too", async () => {

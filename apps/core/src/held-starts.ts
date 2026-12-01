@@ -5,6 +5,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ConfirmedStart, HeldStart } from "@grasp-os/shared/held-starts";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   coreStartKeyPrefix,
@@ -13,6 +14,7 @@ import {
 import {
   and,
   asc,
+  count,
   eq,
   gt,
   inArray,
@@ -35,6 +37,7 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
+import { chatSession } from "./durable-objects.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
@@ -206,6 +209,22 @@ const standingOf = (row: Row, now: number): AgentStart => {
 };
 
 /**
+ * Tells the chat of held start `row` (one in Grasp: a chat app's chat
+ * offers starts instead) what waits in it changed: its page reads it
+ * again. Never fails what told it: its chat may be gone.
+ */
+const tellChat = async (
+  env: Env,
+  row: Pick<Row, "workspaceId" | "chatId" | "personId">
+) => {
+  try {
+    await chatSession(env, row).heldChanged(row.personId);
+  } catch (error) {
+    log.warn("workflow.start_held_untold", errorFields(error));
+  }
+};
+
+/**
  * Holds a start of workflow `workflowId` with `input` that the agent of
  * `scope` asks for under `key`, for `person` (its person) to confirm:
  * checked first as a start of the version live now would be, so one that
@@ -283,6 +302,7 @@ export const holdStart = async (
     // Its chat deleted meanwhile, its held starts with it.
     throw workflowResourceErrors.create("workflow.start_held_gone");
   }
+  await tellChat(env, held);
   return standingOf(held, now);
 };
 
@@ -297,12 +317,23 @@ const inputOf = (row: Row) => {
   return z.json().parse(JSON.parse(row.input));
 };
 
-/** The starts waiting for `by`, oldest first. */
+/** That a held start waits for `by`, in chat `chat` when given, on a workflow not deleted, as SQL. */
+const waitsFor = (by: Identity, chat?: ChatRef) =>
+  and(
+    eq(agentHeldStarts.personId, by.userId),
+    chat === undefined ? undefined : ofChat(agentHeldStarts, chat),
+    openSql(),
+    isNull(workflowResources.deletedAt)
+  );
+
+/** The starts waiting for `by`, oldest first: in chat `chat` only, its first `page`, when given. */
 export const heldStartsOf = async (
   env: Env,
-  by: Identity
+  by: Identity,
+  chat?: ChatRef,
+  page?: number
 ): Promise<HeldStart[]> => {
-  const rows = await drizzle(env.DB)
+  const listed = drizzle(env.DB)
     .select({
       row: agentHeldStarts,
       workflowName: workflowResources.name,
@@ -312,14 +343,9 @@ export const heldStartsOf = async (
       workflowResources,
       eq(workflowResources.id, agentHeldStarts.workflowResourceId)
     )
-    .where(
-      and(
-        eq(agentHeldStarts.personId, by.userId),
-        openSql(),
-        isNull(workflowResources.deletedAt)
-      )
-    )
+    .where(waitsFor(by, chat))
     .orderBy(asc(agentHeldStarts.createdAt));
+  const rows = await (page === undefined ? listed : listed.limit(page));
   return rows.map(({ row, workflowName }) => ({
     id: row.id,
     workflow: row.workflowResourceId,
@@ -330,6 +356,23 @@ export const heldStartsOf = async (
     requestedAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
   }));
+};
+
+/** How many starts wait for `by` in chat `chat` (`heldStartsOf`). */
+export const heldStartsWaiting = async (
+  env: Env,
+  by: Identity,
+  chat: ChatRef
+): Promise<number> => {
+  const [counted] = await drizzle(env.DB)
+    .select({ waiting: count() })
+    .from(agentHeldStarts)
+    .innerJoin(
+      workflowResources,
+      eq(workflowResources.id, agentHeldStarts.workflowResourceId)
+    )
+    .where(waitsFor(by, chat));
+  return counted?.waiting ?? 0;
 };
 
 /** Held start `id` of `by`'s that is still open to them, or `workflow.start_held_gone`. */
@@ -365,23 +408,13 @@ const stillWaiting = (id: string) =>
 /** That held start `id` is still open to its person, as SQL. */
 const stillOpen = (id: string) => and(eq(agentHeldStarts.id, id), openSql());
 
-/**
- * Starts `by`'s held start `id`, with exactly the args of `argsHash`, as
- * its agent acting for them, on the workflow's version live now: decided
- * once, then started through `startWorkflow`, everything read again as it
- * is admitted, the input checked against that version. A start
- * refused for good then is noted with why (`refusal`), which its agent is
- * told; one that stopped on the way (a failure of core's) stays open, and
- * confirming it again starts it under the same key: the same start if it
- * had been admitted.
- */
-export const confirmHeldStart = async (
+/** `confirmHeldStart`, of `row`, still open to `by`. */
+const confirmedStart = async (
   env: Env,
   by: Identity,
-  id: unknown,
+  row: Row,
   argsHash: unknown
 ): Promise<ConfirmedStart> => {
-  const row = await waitingFor(env, by, id);
   if (argsHash !== row.inputHash) {
     throw workflowResourceErrors.create("workflow.start_held_changed");
   }
@@ -480,6 +513,30 @@ export const confirmHeldStart = async (
   return { start: started.id, run: started.runId };
 };
 
+/**
+ * Starts `by`'s held start `id`, with exactly the args of `argsHash`, as
+ * its agent acting for them, on the workflow's version live now: decided
+ * once, then started through `startWorkflow`, everything read again as it
+ * is admitted, the input checked against that version. A start
+ * refused for good then is noted with why (`refusal`), which its agent is
+ * told; one that stopped on the way (a failure of core's) stays open, and
+ * confirming it again starts it under the same key: the same start if it
+ * had been admitted.
+ */
+export const confirmHeldStart = async (
+  env: Env,
+  by: Identity,
+  id: unknown,
+  argsHash: unknown
+): Promise<ConfirmedStart> => {
+  const row = await waitingFor(env, by, id);
+  try {
+    return await confirmedStart(env, by, row, argsHash);
+  } finally {
+    await tellChat(env, row);
+  }
+};
+
 /** Declines `by`'s held start `id`: it never starts. */
 export const declineHeldStart = async (
   env: Env,
@@ -506,6 +563,7 @@ export const declineHeldStart = async (
   if (decided.length === 0) {
     throw workflowResourceErrors.create("workflow.start_held_gone");
   }
+  await tellChat(env, row);
 };
 
 /** Most lapsed held starts emptied at once. */

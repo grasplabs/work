@@ -1,4 +1,8 @@
-import { chatAskLimits, chatMakeLimits } from "@grasp-os/shared/chat";
+import {
+  chatAskLimits,
+  chatMakeLimits,
+  waitingOf,
+} from "@grasp-os/shared/chat";
 import type {
   ChatMake,
   ChatMessage,
@@ -582,6 +586,61 @@ describe("Make something", { timeout: 120_000 }, () => {
       madeWhileWaiting: before,
       workflows: [made.workflow?.id],
     });
+  });
+
+  it("sends its page the plan that waits with the connections it misses, and again once one is connected", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const provider = `planned-${unique()}`;
+    const mailing = {
+      parts: [
+        {
+          kind: "workflow",
+          name: "Late reminder",
+          does: "Every Friday, it emails whoever has a late task.",
+          needs: [{ source: "composio", provider, name: "Mail" }],
+        },
+      ],
+      who: "Finance team",
+    } as const satisfies ChatPlan;
+    const { chat, callId, stub } = await plannedChat(builder, mailing);
+    const page = await followedChat(
+      chatObjectOf(stub, chat.id),
+      builder.userId
+    );
+    /** The plan the page was sent last: its call and what it misses. */
+    const sent = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "plan");
+      return read !== undefined && "found" in read
+        ? read.found.map(({ callId: call, unmet }) => ({ call, unmet }))
+        : undefined;
+    };
+    const missing = await vi.waitFor(
+      () => {
+        expect(sent()).toHaveLength(1);
+        return sent();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // An admin connects it for everyone, as connect keeps it.
+    const now = Date.now();
+    await connectDb()
+      .prepare(
+        "INSERT INTO connections (id, provider, scope, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, ?, 'shared', 'active', 'composio', ?, 'trs_fixture', '[]', ?, ?)"
+      )
+      .bind(`connection-${provider}`, provider, "https://mail.test", now, now)
+      .run();
+
+    expect({ missing }).toStrictEqual({
+      missing: [{ call: callId, unmet: mailing.parts[0].needs }],
+    });
+    // Read again by core while it misses one, the page following all along.
+    await vi.waitFor(
+      () => {
+        expect(sent()).toStrictEqual([{ call: callId, unmet: [] }]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
   });
 
   it("makes an App from the blueprint its plan names, as its person may", async () => {

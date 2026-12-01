@@ -1,6 +1,11 @@
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import type { ChatConnectionRequest } from "@grasp-os/shared/chat";
+import { unmetNeeds } from "@grasp-os/shared/chat";
+import type {
+  ChatConnectionRequest,
+  ChatPlan,
+  ChatPlanNeed,
+} from "@grasp-os/shared/chat";
 import { connectionOwnersMax } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
@@ -571,6 +576,29 @@ export const askInChat = async (
   }
   await waitingChanged(env, scope);
   return { id: permission.id, binding };
+};
+
+/**
+ * The connections `plan` needs that `person` can't use, each once: one
+ * that is active, and shared or their own, as connect lists them, meets a
+ * need (`unmetNeeds`). Build it waits until there are none.
+ */
+export const planUnmet = async (
+  env: Env,
+  person: Identity,
+  plan: ChatPlan
+): Promise<ChatPlanNeed[]> => {
+  if (!plan.parts.some(({ needs = [] }) => needs.length > 0)) {
+    return [];
+  }
+  const listed = await env.CONNECT.listConnections(await personOf(env, person));
+  return unmetNeeds(
+    plan,
+    listed.filter(
+      ({ scope, ownerUserId }) =>
+        scope === "shared" || ownerUserId === person.userId
+    )
+  );
 };
 
 /**

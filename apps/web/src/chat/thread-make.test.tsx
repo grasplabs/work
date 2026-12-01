@@ -2,6 +2,7 @@
 import type {
   ChatBuild,
   ChatMessage,
+  ChatPlanNeed,
   ChatPlanned,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
@@ -13,7 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -24,8 +25,8 @@ import { slotOf } from "./chat-subject.ts";
 import { ChatThread } from "./thread.tsx";
 
 // Making something in a chat's thread: the plan the agent proposes, as a
-// card whose Build it waits for every connection it needs (core's own
-// list, read again as the window comes back), builds the plan, nothing
+// card whose Build it waits for every connection it needs (as core works
+// it out and sends it with what waits), builds the plan, nothing
 // more, and lands the person on what it made with this chat as its chat;
 // after Build it, the agent's steps under "Show details", a step it
 // recovered from never a failure. The person's answers to the agent's
@@ -103,8 +104,8 @@ const appOnly: ChatPlanned = {
   parts: plan.parts.filter(({ kind }) => kind === "app"),
 };
 
-/** Core's side of the thread: the person's connections, and Build it. */
-const fakeCore = (connected: { current: boolean }) => {
+/** Core's side of the thread: Build it, and the catalog of connections. */
+const fakeCore = () => {
   const built: ChatBuild[] = [];
   const session = {
     connections: {
@@ -114,12 +115,6 @@ const fakeCore = (connected: { current: boolean }) => {
             { source: "native", id: "google", name: "Google Workspace" },
           ],
         }),
-      list: async () =>
-        await Promise.resolve(
-          connected.current
-            ? [{ source: "native", provider: "microsoft", status: "active" }]
-            : []
-        ),
     },
     chats: {
       build: async (_chat: string, build: ChatBuild) => {
@@ -146,16 +141,23 @@ const thread = async (
   {
     running = false,
     tools = [],
-    connected = { current: true },
+    unmet = [],
   }: {
     running?: boolean;
     tools?: ChatToolEvent[];
-    connected?: { current: boolean };
+    /** What core says the waiting plan misses at first. */
+    unmet?: ChatPlanNeed[];
   } = {}
 ) => {
-  const { core, built } = fakeCore(connected);
-  const page = createRootRoute({
-    component: () => (
+  const { core, built } = fakeCore();
+  // What core sends of the plan that waits: it sends it again (`send`).
+  const sends: ((missing: ChatPlanNeed[]) => void)[] = [];
+  const Page = () => {
+    const [missing, setMissing] = useState(unmet);
+    useEffect(() => {
+      sends.push(setMissing);
+    }, []);
+    return (
       <ChatThread
         sourceNames={new Map()}
         build={{
@@ -164,6 +166,7 @@ const thread = async (
           onChangePlan: () => {
             // The box is the panel's.
           },
+          plan: { messageId: 2, callId: "call-plan", unmet: missing },
         }}
         chatId="chat-1"
         loaded
@@ -176,8 +179,9 @@ const thread = async (
         running={running}
         tools={tools}
       />
-    ),
-  });
+    );
+  };
+  const page = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: page,
     history: createMemoryHistory(),
@@ -197,7 +201,16 @@ const thread = async (
   await act(async () => {
     await Promise.resolve();
   });
-  return { built, router };
+  /** Core sends what the waiting plan misses now. */
+  const send = async (missing: ChatPlanNeed[]): Promise<void> => {
+    await act(async () => {
+      for (const to of sends) {
+        to(missing);
+      }
+      await Promise.resolve();
+    });
+  };
+  return { built, router, send };
 };
 
 const button = (name: string): HTMLButtonElement | undefined =>
@@ -224,14 +237,13 @@ describe("making something in a chat's thread", () => {
     document.body.replaceChildren();
   });
 
-  it("shows the plan's parts and what they still need, and builds it once the connection is there, nothing else", async () => {
-    const connected = { current: false };
-    const { built, router } = await thread(
+  it("shows the plan's parts and what they still need, as core sends it, and builds it once core says the connection is there, nothing else", async () => {
+    const { built, router, send } = await thread(
       [
         said(1, 0, "Keep track of the month-end close."),
         reply(2, 1, { planned: plan }),
       ],
-      { connected }
+      { unmet: plan.parts.flatMap(({ needs = [] }) => needs) }
     );
     await settle();
     const card = document.querySelector(
@@ -248,11 +260,8 @@ describe("making something in a chat's thread", () => {
       ),
       off: button("Build it")?.disabled,
     };
-    connected.current = true;
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-      await Promise.resolve();
-    });
+    // Connected: core says so with what waits.
+    await send([]);
     await settle();
     const on = button("Build it")?.disabled === false;
     await act(async () => {

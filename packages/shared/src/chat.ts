@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
+import type { HeldStart } from "./held-starts.ts";
 import type { AppId } from "./ids.ts";
 import type {
   ModelEffort,
@@ -1211,6 +1212,9 @@ export interface ChatWaitingKinds {
   step: ChatHeldStep;
   action: PendingAction;
   appWrite: HeldAppCall;
+  /** The plan the chat's last reply proposed, while its turn is over: the connections it misses. */
+  plan: { messageId: number; callId: string; unmet: ChatPlanNeed[] };
+  start: HeldStart;
 }
 
 export type ChatWaitingKind = keyof ChatWaitingKinds;
@@ -1229,10 +1233,10 @@ export type ChatWaiting = {
 export interface ChatWaits {
   /** The change of what waits this read began after, never going back: as `decide` answers. */
   at: number;
-  /** What waits, each kind oldest first: whole, but held App writes' first page (unbounded). */
+  /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
-  /** How many more held App writes wait than `waiting` carries. */
-  appWritesMore: number;
+  /** How many more of a kind with no bound wait than `waiting` carries. */
+  more: Partial<Record<ChatWaitingKind, number>>;
   /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
   refused: { kind: ChatWaitingKind; stop: ChatStop }[];
 }

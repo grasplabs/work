@@ -17476,6 +17476,7 @@ msgstr "Parte interesada designada: {role}"
 msgid "Starry night"
 msgstr "Noche estrellada"
 
+#: src/chat/approvals.tsx
 #: src/inbox/items.ts
 msgid "Start {name}?"
 msgstr "¿Iniciar {name}?"

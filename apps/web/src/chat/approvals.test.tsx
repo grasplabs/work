@@ -11,6 +11,7 @@ import type {
   ActionDescription,
   PendingAction,
 } from "@grasp-os/shared/connect";
+import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   agentIdSchema,
   chatIdSchema,
@@ -279,6 +280,7 @@ const shown = async (
     later: holdsLater = false,
     tabs = 1,
     moreApps = 0,
+    starts = [],
   }: {
     answer?: Answer;
     running?: boolean;
@@ -290,12 +292,17 @@ const shown = async (
     tabs?: number;
     /** How many more App writes wait than core sends. */
     moreApps?: number;
+    /** The starts of workflows the chat holds. */
+    starts?: HeldStart[];
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
   // The chats told to go on in a turn of their own (`onConfirmed`).
   const carriedOn: string[] = [];
   let appsHeld = apps;
+  let startsHeld = starts;
+  // The starts confirmed, by ID with the args' hash, and declined.
+  const started: string[] = [];
   let held = actions;
   let ended = holdsLater;
   const refusing: { actions?: string; apps?: string } = {};
@@ -332,8 +339,9 @@ const shown = async (
         ...(unread.has("appWrite")
           ? []
           : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
+        ...startsHeld.map((item) => ({ kind: "start" as const, item })),
       ],
-      appWritesMore: moreApps,
+      more: moreApps === 0 ? {} : { appWrite: moreApps },
       refused,
     };
   };
@@ -394,6 +402,21 @@ const shown = async (
         return { decided, at };
       },
     },
+    heldStarts: {
+      confirm: async (id: string, argsHash: string) => {
+        await Promise.resolve();
+        started.push(`${id} ${argsHash}`);
+        startsHeld = startsHeld.filter((start) => start.id !== id);
+        send();
+        return { start: "start-1", run: null };
+      },
+      decline: async (id: string) => {
+        await Promise.resolve();
+        started.push(`declined ${id}`);
+        startsHeld = startsHeld.filter((start) => start.id !== id);
+        send();
+      },
+    },
     // What the Inbox reads: never the card.
     pendingActions: { list: lists },
   };
@@ -431,6 +454,7 @@ const shown = async (
   await later(pauseMs);
   return {
     decides,
+    started,
     carriedOn,
     step,
     lists,
@@ -1121,6 +1145,45 @@ describe("a step's held calls", () => {
       "Decline: Make a change in this App",
       "Approve: Make a change in this App",
     ]);
+  });
+
+  it("show a workflow start the agent asked for on a card, with what it starts with, and start it with exactly that, or decline it", async () => {
+    const start: HeldStart = {
+      id: "start-held-1",
+      workflow: "workflow-1",
+      workflowName: "Month-end close",
+      args: { month: "November" },
+      argsHash: "a".repeat(64),
+      chatId: "chat-1",
+      requestedAt: "2026-11-15T10:00:00.000Z",
+      expiresAt: tomorrow(),
+    };
+    const other = { ...start, id: "start-held-2", argsHash: "b".repeat(64) };
+    const page = await shown([], { starts: [start, other] });
+    const before = {
+      answers: answersOf(),
+      where: marks(),
+      what: pageText().includes("November"),
+    };
+    await press("Approve: Start Month-end close?, 1 of 2");
+    await press("Decline: Start Month-end close?, 2 of 2");
+
+    expect({ before, started: page.started, after: answersOf() }).toStrictEqual(
+      {
+        before: {
+          answers: [
+            "Decline: Start Month-end close?, 1 of 2",
+            "Approve: Start Month-end close?, 1 of 2",
+            "Decline: Start Month-end close?, 2 of 2",
+            "Approve: Start Month-end close?, 2 of 2",
+          ],
+          where: ["Month-end close", "Month-end close"],
+          what: true,
+        },
+        started: [`start-held-1 ${"a".repeat(64)}`, "declined start-held-2"],
+        after: [],
+      }
+    );
   });
 
   it("say in one plain line how many more App writes wait than core sent", async () => {

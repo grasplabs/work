@@ -30,7 +30,7 @@ import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { doublingMs } from "./backoff.ts";
 import { outputOf } from "./chat-code-runs.ts";
-import { chatRequests } from "./chat-connections.ts";
+import { chatRequests, planUnmet } from "./chat-connections.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
 import {
@@ -39,7 +39,8 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
-import { withFiles } from "./chat-messages.ts";
+import { heldAppCallsPage } from "./chat-held-calls.ts";
+import { plannedOf, withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
   acceptChatWatcher,
@@ -65,6 +66,7 @@ import { memberOf } from "./connections.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
+import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
@@ -1315,9 +1317,15 @@ export class ChatSession extends ConversationObject {
         try {
           const read = { at: held, ...(await this.#waitsRead()) };
           Object.assign(waits, { value: read, reading: undefined });
-          const failed = read.refused.some(
-            ({ stop }) => !stop.code.startsWith("permission.")
-          );
+          // A plan's missing connections tell core nothing once connected
+          // (in Connections, another tab): read again as a failure is.
+          const failed =
+            read.refused.some(
+              ({ stop }) => !stop.code.startsWith("permission.")
+            ) ||
+            read.waiting.some(
+              (each) => each.kind === "plan" && each.item.unmet.length > 0
+            );
           const { marks } = this.conversation;
           const due = marks.of(waitsDestination);
           if (!failed) {
@@ -1364,8 +1372,8 @@ export class ChatSession extends ConversationObject {
       return member.identity;
     };
     const held = conversation.heldStep(userId);
-    // Held App writes have no bound: only their first page is sent.
-    let appWritesMore = 0;
+    // Of a kind with no bound, its first page is sent, and how many more wait.
+    const more: ChatWaits["more"] = {};
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
       step: async () => {
         const step = await held;
@@ -1384,7 +1392,7 @@ export class ChatSession extends ConversationObject {
       },
       appWrite: async () => {
         const rows = await conversation.heldAppCalls(userId, "web", Date.now());
-        appWritesMore = conversation.heldAppCallsCount(userId) - rows.length;
+        more.appWrite = conversation.heldAppCallsCount(userId) - rows.length;
         const calls = await shownAppCalls(env, rows);
         return calls.map((item) => ({ kind: "appWrite", item }));
       },
@@ -1396,6 +1404,27 @@ export class ChatSession extends ConversationObject {
         const requests = await chatPackageRequests(env, ref);
         return requests.map((item) => ({ kind: "packages", item }));
       },
+      plan: async () => {
+        const last = await conversation.transcript.lastSaid();
+        const planned =
+          last?.message.role === "assistant" && !conversation.shown.running
+            ? plannedOf(last.message)
+            : undefined;
+        if (last === undefined || planned === undefined) {
+          return [];
+        }
+        const unmet = await planUnmet(env, await identity(), planned);
+        const item = { messageId: last.id, callId: planned.callId, unmet };
+        return [{ kind: "plan", item }];
+      },
+      start: async () => {
+        const person = await identity();
+        // A page, as of held App writes.
+        const starts = await heldStartsOf(env, person, ref, heldAppCallsPage);
+        more.start =
+          (await heldStartsWaiting(env, person, ref)) - starts.length;
+        return starts.map((item) => ({ kind: "start", item }));
+      },
     };
     const kinds: readonly ChatWaitingKind[] = [
       "step",
@@ -1403,6 +1432,8 @@ export class ChatSession extends ConversationObject {
       "appWrite",
       "connection",
       "packages",
+      "plan",
+      "start",
     ];
     const waits = this.#waits;
     const read = await Promise.all(
@@ -1421,7 +1452,7 @@ export class ChatSession extends ConversationObject {
     );
     return {
       waiting: read.flatMap(({ waiting }) => waiting),
-      appWritesMore,
+      more,
       refused: read.flatMap(({ refused }) => refused),
     };
   }
