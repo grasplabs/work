@@ -24,7 +24,6 @@ import {
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { withdrawnWith } from "./packages/approvals.ts";
-import { deletePreviewModules } from "./page-frame.ts";
 import { requireNotStaff } from "./sharing.ts";
 import {
   stopsUnsettled,
@@ -191,23 +190,15 @@ const afterRemoval = async (env: Env, appId: AppId): Promise<void> => {
     log.warn("app.pictures_delete_failed", { appId, ...errorFields(error) });
   }
   // Its draft, its preview's test data, which nobody builds any more, and
-  // what the preview kept (app-preview.ts `discard`); the clock's when this
-  // fails (draft-erasures.ts).
+  // what the preview kept, its builds' code staged for its builders' frames
+  // among it (app-preview.ts `discard`); the clock's when this fails
+  // (draft-erasures.ts).
   try {
     await eraseDraft(env, "app", appId);
   } catch (error) {
     log.warn("draft.unerased", {
       kind: "app",
       id: appId,
-      ...errorFields(error),
-    });
-  }
-  // Its preview's code, staged for its builders' frames (page-frame.ts).
-  try {
-    await deletePreviewModules(env, appId);
-  } catch (error) {
-    log.warn("app.preview_modules_delete_failed", {
-      appId,
       ...errorFields(error),
     });
   }

@@ -120,7 +120,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .getByRole("button", { name: "Sign in to Microsoft 365" })
     .click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Connecting this provider isn't set up for this deployment."
+    "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
@@ -189,7 +189,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .getByRole("button", { name: "Sign in to Microsoft 365" })
     .click();
   await expect(connecting.getByRole("alert")).toHaveText(
-    "Connecting this provider isn't set up for this deployment."
+    "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
   );
   await page.keyboard.press("Escape");
 
@@ -201,7 +201,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   );
   await page.goto("/connectors?connectionError=%3Cb%3Eclick%20here%3C%2Fb%3E");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(
-    "Connecting didn't work. Try again, or ask an admin."
+    "The connection didn't finish because of a problem on Grasp's side. Try connecting again."
   );
   // A flow that finished, sent back without a page of its own, says so.
   await page.goto(`/connectors?connection=${mine.id}`);

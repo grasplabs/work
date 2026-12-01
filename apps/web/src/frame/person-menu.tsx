@@ -82,7 +82,7 @@ export const PersonMenu = ({
       await signOut(core);
     } catch {
       toast.error({
-        title: t`Signing out didn't work`,
+        title: t`Grasp couldn't sign you out`,
         description: t`You're still signed in. Try again in a moment.`,
       });
     }

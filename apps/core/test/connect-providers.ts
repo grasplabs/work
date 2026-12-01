@@ -1164,6 +1164,21 @@ const handler = {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }
+    if (request.method === "GET" && url.hostname === "gmail.googleapis.com" && url.pathname === "/gmail/v1/users/me/settings/sendAs") {
+      // Gmail's send-as addresses, as connect reads them on connecting
+      // (account-addresses.ts): the token's account's own address alone,
+      // its primary, which Google lists without a verification status.
+      // Reading them takes a Gmail scope that reads settings.
+      const account = googleAccounts.get(subjectOf(request));
+      if (account === undefined || account.email === null) {
+        return Response.json({ error: { code: 401, status: "UNAUTHENTICATED" } }, { status: 401 });
+      }
+      const reads = ["gmail.readonly", "gmail.modify", "gmail.settings.basic"].map((scope) => "https://www.googleapis.com/auth/" + scope);
+      if (!(account.scope ?? "").split(" ").some((scope) => reads.includes(scope) || scope === "https://mail.google.com/")) {
+        return Response.json({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason: "insufficientPermissions" }] } }, { status: 403 });
+      }
+      return Response.json({ sendAs: [{ sendAsEmail: account.email, isPrimary: true }] });
+    }
     const fromStephenGoogle = await stephenGoogle.answer(request, url);
     if (fromStephenGoogle !== undefined) {
       return fromStephenGoogle;

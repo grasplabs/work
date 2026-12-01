@@ -510,7 +510,7 @@ const Notices = ({
       ) : null}
       {unlisted ? (
         <Alert variant="warning">
-          <AlertTitle>{t`Composio's toolkits can't be listed right now. Try again shortly.`}</AlertTitle>
+          <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
         </Alert>
       ) : null}
       <RevocationsByHand

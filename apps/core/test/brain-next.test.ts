@@ -36,7 +36,7 @@ const word = uniqueWord;
  * check, the Brain's, or a text the Brain can't keep.
  */
 const refused =
-  /^(?:The Brain refused it|Refused|There's no text in this to keep|This text is too large for the Brain to keep)/u;
+  /^(?:The Brain refused it|Refused|There's no text in this to save|This text is too long for the Brain)/u;
 
 /** What core answers an argument that isn't of the kind its call takes. */
 const invalid = { code: "brain.request_invalid" };

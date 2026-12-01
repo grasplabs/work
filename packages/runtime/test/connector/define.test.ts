@@ -7,6 +7,7 @@ import {
   attachedFiles,
   attachments,
   auth,
+  classByRules,
   contentAs,
   defineConnector,
   event,
@@ -352,6 +353,43 @@ const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
     mcp: { url, registration: { header: "X-Api-Key" } },
   });
 
+/** A label change as a mail connector names it from its route. */
+const relabelName = "gmail.users.messages.modify.create";
+const relabelModify = "POST /v1/boxes/{box}/messages/{id}/modify";
+const relabelSend = "POST /v1/boxes/{box}/messages/{id}/send";
+
+/**
+ * A write of a message's labels in the mailbox `box`, a name no rule reads
+ * as people, sent to `route`.
+ */
+const labelChange = (
+  route: typeof relabelModify | typeof relabelSend = relabelModify
+) =>
+  ({
+    description: "Changes a message's labels",
+    readOnly: false,
+    reach: "own",
+    routes: [route],
+    args: {
+      box: v.string().segment(),
+      id: v.string().segment(),
+      addLabelIds: v.array(v.string()).optional(),
+    },
+    resource: "box",
+    returns: Stock,
+    handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+  }) as const;
+
+/** The message `define` throws, if it throws. */
+const refusalOf = (define: () => unknown): string | undefined => {
+  try {
+    define();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 describe("a connector's definition", () => {
   const withTool =
     (each: ReturnType<typeof tool>, hosts = [host]) =>
@@ -483,6 +521,93 @@ describe("a connector's definition", () => {
         declared({ ...write, routes: ["POST /v1/notices"], args: {} })
       )
     ).not.toThrow();
+  });
+
+  it("reads a mail tool's mailbox, which connect holds its call to, as no one a change reaches, and nothing else", () => {
+    const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
+      ({
+        description: "Relabels a message",
+        readOnly: false,
+        reach: "own",
+        routes: ["POST /v1/users/{userId}/labels"],
+        args: { userId: v.string().segment(), ...args },
+        resource: "userId",
+        returns: Stock,
+        handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+      }) as const;
+    expect(
+      named("labels.update", tool({ ...relabel({}), mail: true }))
+    ).not.toThrow();
+    // Not a mail tool: its user is someone a change acts on.
+    expect(named("labels.update", tool(relabel({})))).toThrow(
+      "labels.update: its input names people or places it reaches"
+    );
+    // Any other user it names still is.
+    expect(
+      named(
+        "labels.update",
+        tool({ ...relabel({ assignee: v.string() }), mail: true })
+      )
+    ).toThrow("labels.update: its input names people or places it reaches");
+  });
+
+  it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
+    const sorting = named(relabelName, tool({ ...labelChange(), mail: true }));
+    expect(sorting).not.toThrow();
+    expect(sorting().manifest.actions[relabelName]).toMatchObject({
+      readOnly: false,
+      reach: "own",
+    });
+  });
+
+  it("reads the same write as writing where people talk once it isn't mail, mails someone or has no mailbox, and as reaching others by a path that delivers", () => {
+    const others =
+      "its input names people or places it reaches, or it writes where people talk";
+    const refused = (define: () => unknown): boolean =>
+      refusalOf(define)?.includes(others) === true;
+    const { resource: _resource, ...unbound } = labelChange();
+    expect({
+      notMail: refused(named(relabelName, tool(labelChange()))),
+      // However its recipients are named.
+      mailsSomeone: refused(
+        named(
+          relabelName,
+          tool({ ...labelChange(), mail: { recipients: ["addLabelIds"] } })
+        )
+      ),
+      noMailbox: refused(named(relabelName, tool({ ...unbound, mail: true }))),
+    }).toStrictEqual({
+      notMail: true,
+      mailsSomeone: true,
+      noMailbox: true,
+    });
+    // Its path delivers: it reaches others by that, mail that it is.
+    expect(
+      named(relabelName, tool({ ...labelChange(relabelSend), mail: true }))
+    ).toThrow("a route's path delivers to people, so it reaches others");
+  });
+
+  it("classes a server's tool by its name and input alone: one shaped as a native mail tool reaches others", () => {
+    // A server's tool, an MCP server's or a Composio one, declares neither
+    // `mail` nor a resource the rules could read: only a native connector's
+    // manifest does.
+    expect(
+      classByRules(
+        {
+          name: "gmail.users.messages.modify.create",
+          inputSchema: {
+            type: "object",
+            properties: {
+              userId: { type: "string" },
+              id: { type: "string" },
+              addLabelIds: { type: "array", items: { type: "string" } },
+            },
+          },
+          annotations: {},
+        },
+        "personal"
+      )
+    ).toBe("reach-others");
   });
 
   it("refuses a benign name for a route whose path names what Grasp never does, but not for a parameter's name", () => {
@@ -1344,6 +1469,26 @@ describe("a call of a tool", () => {
     });
   });
 
+  it("refuses a read whose answer is more than a check reads as too large, so the caller asks for less", async () => {
+    // Three steps an item: past the check's million.
+    vendorAnswers(
+      Response.json({
+        data: Array.from({ length: 340_000 }, () => ({ sku: "a", onHand: 1 })),
+        next_cursor: null,
+      })
+    );
+    const read = await call("stock.list", {});
+    expect([read.isError, read.structuredContent]).toStrictEqual([
+      true,
+      {
+        error: {
+          code: "too_large",
+          message: "Stock's answer is too large to read: ask for less",
+        },
+      },
+    ]);
+  });
+
   it("refuses a route its tool doesn't declare, before it is sent", async () => {
     vendorAnswers(Response.json({ sku: "a", onHand: 1 }));
     const result = await call("stock.stray", { sku: "a" });
@@ -1583,7 +1728,23 @@ const FileAnswer = v.object({
   content: v.string(),
 });
 
+const Sheet = v.object({ sheetId: v.string(), title: v.string() });
+
 const notesTools = {
+  "sheets.get": tool({
+    description: "Gets one sheet",
+    readOnly: true,
+    reach: "own",
+    idField: "sheetId",
+    routes: ["GET /v1/sheets/{sheetId}"],
+    args: { sheetId: v.string() },
+    returns: Sheet,
+    handler: async ({ sheetId }, api) =>
+      await api.get("/v1/sheets/{sheetId}", {
+        path: { sheetId },
+        returns: Sheet,
+      }),
+  }),
   "notes.list": tool({
     description: "Lists notes",
     readOnly: true,
@@ -1950,6 +2111,21 @@ describe("what a tool declares of items, files and confirmation", () => {
     ]);
   });
 
+  it("takes provenance only from a string field its answer has", () => {
+    expect(withNotes(pastTypes(aRead, { idField: "name" }))).not.toThrow();
+    expect(withNotes(pastTypes(aRead, { idField: "sheetId" }))).toThrow(
+      "its idField is a string field of its answer"
+    );
+    expect(
+      withNotes(
+        pastTypes(
+          { ...aRead, returns: v.object({ id: v.number() }) },
+          { idField: "id" }
+        )
+      )
+    ).toThrow("its idField is a string field of its answer");
+  });
+
   it("lets only a read answer an item or a file, and only a write take files", () => {
     expect(withNotes(pastTypes(aWrite, { answersItem: true }))).toThrow(
       "Only a read-only action answers an item"
@@ -2028,15 +2204,23 @@ describe("a call of a tool that answers items and files", () => {
         next: null,
       },
       { id: "n3", text: "c" },
+      { sheetId: "s1", title: "Invoices" },
       { sku: "a", onHand: 1 },
     ];
     vendorSees(() => Response.json(answers.shift()));
     const list = await callNotes("notes.list", {});
     const item = await callNotes("notes.get", { id: "n3" });
+    const sheet = await callNotes("sheets.get", { sheetId: "s1" });
     const stockRead = await call("stock.get", { sku: "a" });
-    expect([list._meta, item._meta, stockRead._meta]).toStrictEqual([
+    expect([
+      list._meta,
+      item._meta,
+      sheet._meta,
+      stockRead._meta,
+    ]).toStrictEqual([
       { [provenanceMetaKey]: ["n1", "n2"] },
       { [provenanceMetaKey]: ["n3"] },
+      { [provenanceMetaKey]: ["s1"] },
       { [provenanceMetaKey]: [] },
     ]);
   });

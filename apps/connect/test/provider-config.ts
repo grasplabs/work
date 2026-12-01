@@ -56,4 +56,6 @@ export const appClients = {
     id: "grasp-sample-company",
     secret: "sample-company-secret",
   },
+  // Google Workspace's connector declares its sign-in, as an app does.
+  google: clients.google,
 } as const;

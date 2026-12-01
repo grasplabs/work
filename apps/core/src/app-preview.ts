@@ -26,7 +26,7 @@ import { DraftFollowers } from "./draft-followers.ts";
 import { draftReferences } from "./draft-runs.ts";
 import { DraftSeals, sealedBy } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
-import { DraftStore, isDraftErasure } from "./draft-store.ts";
+import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
   DraftChange,
   DraftFile,
@@ -41,7 +41,11 @@ import type {
 import { changesAnything, filesOf } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { deletePreviewModules, frameStaged } from "./page-frame.ts";
+import {
+  deletePreviewBuilds,
+  deletePreviewModules,
+  frameStaged,
+} from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
 import {
   buildFailed,
@@ -94,6 +98,12 @@ const seedKey = "seed";
 
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
+
+/**
+ * How long the App's removal waits for a build under way before it leaves
+ * the rest to the clock's next try (draft-erasures.ts).
+ */
+const discardWaitMs = 5000;
 
 /**
  * A build that was waited for and isn't there, nor why: the App was
@@ -149,7 +159,12 @@ export class AppPreview extends DurableObject<Env> {
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
   /** The draft's builds for its frames (preview-results.ts). */
-  readonly #results = new PreviewResults<Prepared>(this.ctx.storage.kv);
+  readonly #results = new PreviewResults<Prepared>(
+    this.ctx.storage.kv,
+    async () => {
+      await this.#deleteLetGo();
+    }
+  );
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
@@ -489,9 +504,9 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Discards everything the preview holds, its test data first, the App's
-   * sealed drafts, and its draft: its App was removed. A build under way is not
-   * waited for: it keeps nothing once it ends, and deletes what it staged
-   * (`#prepareNow`), as app-removal.ts deletes what was staged before.
+   * sealed drafts, its builds and its draft: its App was removed. A build
+   * under way keeps nothing, and is waited for a while, so what it staged
+   * is deleted too.
    */
   async discard(): Promise<void> {
     // Its draft erased first and for good, marked so in the same
@@ -500,7 +515,18 @@ export class AppPreview extends DurableObject<Env> {
     // whole owed, for the clock (draft-erasures.ts).
     await this.#store().erase();
     this.#followers.end("The App is gone.");
-    this.#results.discard();
+    // Once the build under way ended, so nothing is staged after: every
+    // frame it names, then every module of its preview's scope. Its
+    // records go only after (below), so the clock's next try deletes what
+    // a failure left, or what a build still running stages.
+    if (!(await this.#results.discard(discardWaitMs))) {
+      throw new Error("The App's preview is still building.");
+    }
+    await deletePreviewBuilds(this.env, this.#app, {
+      artifacts: this.#results.named(),
+      modules: [],
+    });
+    await deletePreviewModules(this.env, this.#app);
     this.#gate.erase();
     await this.#emptyStores();
     await this.#seals.forget(this.env, this.#app);
@@ -575,6 +601,39 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
+   * Deletes what of the builds let go of no other build names, once they
+   * may go (preview-results.ts `due`). Their notes go only once deleted,
+   * so the next pass tries again what failed. Run after each pass's
+   * answers, before the next pass (preview-results.ts `prepare`), so it
+   * delays no answer and deletes nothing a pass stages. Never throws.
+   */
+  async #deleteLetGo(): Promise<void> {
+    try {
+      const due = this.#results.discarded
+        ? undefined
+        : this.#results.due(Date.now());
+      if (due !== undefined) {
+        await deletePreviewBuilds(this.env, this.#app, due);
+        this.#results.deleted(due.gone);
+      }
+    } catch (error) {
+      log.warn("preview.let_go_undeleted", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+    }
+  }
+
+  /**
+   * Notes the build of `artifact` before it is staged, to delete once the
+   * pass ended unless kept (`#deleteLetGo`). A note that can't be stored
+   * throws, so nothing of it is staged and the pass ends unchecked.
+   */
+  readonly #staging = (artifact: string, modules: readonly string[]): void => {
+    this.#results.letGo(artifact, modules, Date.now());
+  };
+
+  /**
    * The gate of the draft as it is now, unless it is built (`prepare`):
    * its line and its answer, or undefined when there was nothing to
    * build. Its verdict is kept unless it couldn't reach one; its frame,
@@ -586,7 +645,7 @@ export class AppPreview extends DurableObject<Env> {
    * in (`fallback`), as it does for a draft whose changes leave it no page.
    */
   async #prepareNow(): Promise<Prepared | undefined> {
-    if (this.#results.discarded) {
+    if (this.#results.discarded || draftErased(this.ctx.storage)) {
       return undefined;
     }
     // The App's approved packages as the pass begins: what its verdict is
@@ -667,11 +726,6 @@ export class AppPreview extends DurableObject<Env> {
     this.#building = undefined;
     line.ms = Date.now() - started;
     log.info("preview.prepare", line);
-    // The App was removed as it built: what it staged goes too, after what
-    // the removal deleted (app-removal.ts).
-    if (this.#results.discarded) {
-      await deletePreviewModules(this.env, this.#app);
-    }
     return { line, answer };
   }
 
@@ -704,7 +758,14 @@ export class AppPreview extends DurableObject<Env> {
     const shown = await this.#shownOf(draft, false);
     const run: GateRun =
       refused === undefined
-        ? await gate(this.env, this.#app, shown, this.#gate, this.#sealer)
+        ? await gate(
+            this.env,
+            this.#app,
+            shown,
+            this.#gate,
+            this.#sealer,
+            this.#staging
+          )
         : { outcome: "refused", builds: refused, lasting: true };
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
@@ -782,7 +843,7 @@ export class AppPreview extends DurableObject<Env> {
           this.env,
           this.#app,
           page,
-          { updates: true }
+          { updates: true, staging: this.#staging }
         );
         this.#keepFrame(
           { page, artifact, staged },
@@ -949,7 +1010,7 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`), and every package graph it bundles still
+   * still staged (`frameStaged`, at any age), and every package graph it bundles still
    * approved, as its frame's document checks (`bundlesRevoked`). Every
    * way a kept build leaves this object reads it here. One that bundles a
    * graph revoked since, though no revocation reached this object (its
@@ -958,7 +1019,10 @@ export class AppPreview extends DurableObject<Env> {
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
-    if (kept === undefined || !(await frameStaged(this.env, kept.artifact))) {
+    if (
+      kept === undefined ||
+      !(await frameStaged(this.env, kept.artifact, { held: true }))
+    ) {
       return undefined;
     }
     if (await bundlesRevoked(this.env, kept.graphs)) {

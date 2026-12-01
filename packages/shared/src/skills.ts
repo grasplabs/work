@@ -8,12 +8,12 @@ import { defineErrorFamily } from "./errors.ts";
 /** Why a skill couldn't be selected, read, written or shared. */
 export const skillErrors = defineErrorFamily({
   "skills.invalid": "That isn't a task or a skill.",
-  "skills.not_found": "There's no such skill, or not at that version.",
+  "skills.not_found": "This skill or version no longer exists.",
   "skills.name_erased":
-    "You deleted a skill of that name for good: give this one another name.",
+    "You deleted a skill with this name before, so the name can't be used again. Choose another name.",
   "skills.not_in_team": "You can share a skill only with a team you're in.",
   "skills.name_taken":
-    "You have a skill of that name already: yours stays as it is.",
+    "You already have a skill with this name. Choose another name.",
 });
 
 /** A skill as the skills page lists it: its name, version and when to use it. */

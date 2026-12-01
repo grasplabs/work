@@ -26,7 +26,7 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText } from "./api.ts";
+import type { Api, RouteText, VendorErrors } from "./api.ts";
 import { fromBase64 } from "./content.ts";
 import type { ActionManifest, Route } from "./manifest.ts";
 import {
@@ -64,6 +64,7 @@ import type {
   SignInInput,
   TenantKind,
 } from "./sign-in.ts";
+import type { Sync } from "./sync.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
 
 // How a connector is written (@grasp-os/sdk/connector): its tools, each one
@@ -185,6 +186,12 @@ interface ToolBase<
   /** An object; the answer is checked against it before anyone sees it. */
   returns: Returns;
   /**
+   * The answer's field that names what it read, where the vendor's isn't
+   * `id` (a Google spreadsheet's `spreadsheetId`): its string is a read's
+   * own provenance.
+   */
+  idField?: string;
+  /**
    * The one argument that names the record a call acts on (a mailbox, a
    * board), so a permission can be held to one. A path parameter of that
    * name is held to the record the call's permission names.
@@ -223,8 +230,8 @@ interface ReadTool<
   answersFile?: true;
   /**
    * It reads email, which the platform's mail rules hold: through a mail
-   * tool whose resource is `mailbox`, a chat's agent reaches only its
-   * person's own mailbox or one pointed at for them; and what a read of
+   * tool, whose resource is its mailbox whatever it is named, a chat's
+   * agent reaches only its person's own mailbox or one pointed at for them; and what a read of
    * mail answers was written by others, which a card confirming a write
    * after it says.
    */
@@ -295,12 +302,13 @@ export type ToolDeclaration<
 
 /**
  * What a tool knows of its connector: its name, the hosts it may reach,
- * and the path its routes are under.
+ * the path its routes are under, and how its vendor's error answers read.
  */
 interface ToolConnector {
   title: string;
   hosts: readonly string[];
   base?: string;
+  errors?: VendorErrors;
 }
 
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
@@ -616,6 +624,13 @@ interface ApiConnectorDeclaration extends DeclarationBase {
     readonly scheme?: string;
   };
   auth: ConnectorAuth;
+  /**
+   * How its vendor's error answers read, where they differ from
+   * `{ error: { code } }` and 400 or 422 for a request refused as not
+   * valid: so a caller sees the vendor's code, and a rate limit the
+   * vendor answers with another status than 429 is one.
+   */
+  errors?: VendorErrors;
   tools: Readonly<Record<string, ConnectorTool>>;
 }
 
@@ -632,6 +647,7 @@ interface McpConnectorDeclaration extends DeclarationBase {
   base?: never;
   openapi?: never;
   auth?: never;
+  errors?: never;
   tools?: never;
   events?: never;
   syncs?: never;
@@ -770,9 +786,15 @@ const provenanceFits = (ids: readonly string[]): boolean =>
   ids.length <= maxProvenanceItems &&
   ids.every((id) => id.length > 0 && id.length <= identifierMaxLength);
 
-/** A record's `id`, as provenance names it: a string, or a finite number as text. */
-const idOf = (record: unknown): string[] => {
-  const id: unknown = isRecord(record) ? record.id : undefined;
+/**
+ * A record's `field` (`id` unless named), as provenance names it: a
+ * string, or a finite number as text.
+ */
+const idOf = (record: unknown, field = "id"): string[] => {
+  const id: unknown =
+    isRecord(record) && Object.hasOwn(record, field)
+      ? record[field]
+      : undefined;
   if (typeof id === "string") {
     return [id];
   }
@@ -780,14 +802,37 @@ const idOf = (record: unknown): string[] => {
 };
 
 /**
- * What a read's answer says it read: the `id` of each of its `items` (a
- * list, as `page` answers one), or else its own `id`, or nothing; only
- * its own `id` for a tool that answers an item.
+ * The field of a tool's answer that is its provenance: `id`, or the one it
+ * declares, which must be a string field of the answer.
  */
-const provenanceOf = (answer: JsonObject, item: boolean): string[] =>
+const idFieldOf = (
+  name: string,
+  declared: string | undefined,
+  answer: { fields: Readonly<Record<string, { kind: string }>> }
+): string => {
+  if (
+    declared !== undefined &&
+    (!Object.hasOwn(answer.fields, declared) ||
+      answer.fields[declared]?.kind !== "string")
+  ) {
+    throw new Error(`${name}: its idField is a string field of its answer`);
+  }
+  return declared ?? "id";
+};
+
+/**
+ * What a read's answer says it read: the `id` of each of its `items` (a
+ * list, as `page` answers one), or else its own `idField`, or nothing;
+ * only its own `idField` for a tool that answers an item.
+ */
+const provenanceOf = (
+  answer: JsonObject,
+  item: boolean,
+  idField: string
+): string[] =>
   !item && Array.isArray(answer.items)
-    ? answer.items.flatMap(idOf)
-    : idOf(answer);
+    ? answer.items.flatMap((each: unknown) => idOf(each))
+    : idOf(answer, idField);
 
 /**
  * The files a call may use: those of a write that takes files, checked
@@ -838,7 +883,13 @@ const resultOf = (
     returns,
     readOnly,
     answersItem,
-  }: { returns: AnySchema; readOnly: boolean; answersItem: boolean }
+    idField,
+  }: {
+    returns: AnySchema;
+    readOnly: boolean;
+    answersItem: boolean;
+    idField: string;
+  }
 ): CallResult => {
   const checked = returns["~standard"].validate(output);
   const answer =
@@ -847,7 +898,9 @@ const resultOf = (
       : undefined;
   // A write's answer is what it made or changed, which it didn't read.
   const provenance =
-    answer === undefined || !readOnly ? [] : provenanceOf(answer, answersItem);
+    answer === undefined || !readOnly
+      ? []
+      : provenanceOf(answer, answersItem, idField);
   const [change, ...more] = changes;
   if (
     answer === undefined ||
@@ -958,6 +1011,7 @@ const builtTool = <
     throw new Error(`${name}: its resource must be a string argument`);
   }
   checkFiles(name, declaration);
+  const idField = idFieldOf(name, declaration.idField, returns.descriptor);
   const mail = mailOf(name, declaration.mail, properties);
   const takesFiles = declaration.takesFiles === true;
   const answersItem = declaration.answersItem === true;
@@ -1018,8 +1072,13 @@ const builtTool = <
           : async (data: typeof parsed.value, effect: { key: string }) => {
               const found = await find(
                 data,
-                apiFor(connector.title, connector.hosts, reads, connector.base)
-                  .api,
+                apiFor(
+                  connector.title,
+                  connector.hosts,
+                  reads,
+                  connector.base,
+                  connector.errors
+                ).api,
                 { key: effect.key, stamp: meta.stamp, changed }
               );
               return found === null ? null : { output: found };
@@ -1036,7 +1095,8 @@ const builtTool = <
         connector.title,
         connector.hosts,
         routes,
-        connector.base
+        connector.base,
+        connector.errors
       );
       try {
         output = await handler(parsed.value, api, {
@@ -1060,7 +1120,12 @@ const builtTool = <
         );
       }
     }
-    return resultOf(output, changes, { returns, readOnly, answersItem });
+    return resultOf(output, changes, {
+      returns,
+      readOnly,
+      answersItem,
+      idField,
+    });
   };
   return {
     name,
@@ -1156,21 +1221,17 @@ export interface DefinedConnector extends Connector {
   readonly declaration: ConnectorDeclaration;
 }
 
-/**
- * A connector: its manifest, and the MCP server connect runs it as. Throws
- * if a tool breaks the connector contract (a route to a host it doesn't
- * list, args that aren't strict, a scope its sign-in doesn't ask for), or
- * an event or a sync reads a route off its hosts, or one whose path
- * delivers to people.
- */
-export const defineConnector = (
-  declaration: ConnectorDeclaration
+/** A declared connector served with `nativeSyncs` (`defineConnector`). */
+const serveDeclared = (
+  declaration: ConnectorDeclaration,
+  nativeSyncs: readonly Sync[]
 ): DefinedConnector => {
   const {
     name,
     title,
     hosts = [],
     base,
+    errors,
     tools = {},
     events = {},
     syncs = {},
@@ -1197,7 +1258,7 @@ export const defineConnector = (
   // Its tools first: a route to a host it doesn't list says so before
   // anything about where its credential goes.
   const served = Object.entries(tools).map(([toolName, each]) =>
-    each.serve(toolName, { title, hosts, base })
+    each.serve(toolName, { title, hosts, base, errors })
   );
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
@@ -1225,8 +1286,33 @@ export const defineConnector = (
         hosts,
         credentialHosts,
       },
-      served
+      served,
+      nativeSyncs
     ),
     { declaration }
   );
 };
+
+/**
+ * A connector: its manifest, and the MCP server connect runs it as. Throws
+ * if a tool breaks the connector contract (a route to a host it doesn't
+ * list, args that aren't strict, a scope its sign-in doesn't ask for), or
+ * an event or a sync reads a route off its hosts, or one whose path
+ * delivers to people.
+ */
+export const defineConnector = (
+  declaration: ConnectorDeclaration
+): DefinedConnector => serveDeclared(declaration, []);
+
+/**
+ * `connector` serving the runtime's own native syncs besides (sync.ts),
+ * as connect's Brain sync reads them today: Google Workspace's, kept on
+ * `defineSync` until Phase 4 of the connector layer rewrites them as
+ * declared syncs. GRA-2311 removes this. It isn't part of
+ * `@grasp-os/sdk/connector`, and only the connector files the import
+ * checks list (connect's build.ts, vite.config.ts) may reach it.
+ */
+export const withNativeSyncs = (
+  connector: DefinedConnector,
+  syncs: readonly Sync[]
+): DefinedConnector => serveDeclared(connector.declaration, syncs);

@@ -489,6 +489,48 @@ const lines = {
     fr: "Une modification n’a pas fonctionné, je me suis donc arrêté là. Rien n’a été modifié après elle.",
     es: "Un cambio no ha funcionado, así que me he detenido ahí. No se ha cambiado nada después.",
   },
+  /**
+   * `stopped`, for a change that failed for a cause it names (press.ts
+   * `stopReasons`): a service turned it down (`connect.action_failed`) or
+   * couldn't take it (`connect.server_unavailable`), its connection no
+   * longer works, Grasp may no longer make it, or the App ran into a
+   * problem with it (`agent.held_call_failed`).
+   */
+  stoppedRefused: {
+    en: "A service turned down one change, so I stopped there. Nothing after it was changed.",
+    nl: "Een dienst weigerde één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ein Dienst hat eine Änderung abgelehnt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Un service a refusé une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "Un servicio ha rechazado un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedUnavailable: {
+    en: "A service couldn't take one change just now, so I stopped there. Nothing after it was changed.",
+    nl: "Een dienst kon één wijziging nu niet aannemen, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ein Dienst konnte eine Änderung gerade nicht annehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Un service n’a pas pu accepter une modification pour le moment, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "Un servicio no ha podido aceptar un cambio en este momento, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedConnection: {
+    en: "The connection for one change no longer works, so I stopped there. Nothing after it was changed.",
+    nl: "De koppeling voor één wijziging werkt niet meer, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Die Verbindung für eine Änderung funktioniert nicht mehr, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "La connexion d’une modification ne fonctionne plus, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "La conexión de un cambio ya no funciona, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedNotAllowed: {
+    en: "I'm not allowed to make one change, so I stopped there. Nothing after it was changed.",
+    nl: "Ik mag één wijziging niet doorvoeren, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ich darf eine Änderung nicht vornehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Je n’ai pas le droit d’effectuer une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "No tengo permiso para hacer un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedApp: {
+    en: "The App ran into a problem with one change, so I stopped there. Nothing after it was changed.",
+    nl: "De App liep tegen een probleem aan bij één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Die App hatte ein Problem mit einer Änderung, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "L’App a rencontré un problème avec une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "La App ha tenido un problema con un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
   unknownOutcome: {
     en: "I can't tell whether one change went through. Check it in Grasp before you try again.",
     nl: "Ik weet niet zeker of één wijziging is gelukt. Controleer het in Grasp voordat je het opnieuw probeert.",

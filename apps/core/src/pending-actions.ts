@@ -12,6 +12,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { serviceWordsOf } from "@grasp-os/shared/service-words";
 import { z } from "zod";
 
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -193,6 +194,29 @@ const confirmTelling = async (
 };
 
 /**
+ * `error` as a confirmation answers it: a tool's own failure
+ * (`connect.action_failed`) with what its service said cut
+ * (`serviceWordsOf`), as a JSON string, or left out when it said nothing,
+ * so a reply of any length reaches the page or the chat app short. Any
+ * other error as it is.
+ */
+const withServiceWordsCut = (error: unknown): unknown => {
+  const output = isExpectedError(error) ? error.details?.output : undefined;
+  if (
+    !isExpectedError(error) ||
+    error.code !== "connect.action_failed" ||
+    typeof output !== "string"
+  ) {
+    return error;
+  }
+  const { output: _whole, ...rest } = error.details ?? {};
+  const said = serviceWordsOf(output);
+  error.details =
+    said === undefined ? rest : { ...rest, output: JSON.stringify(said) };
+  return error;
+};
+
+/**
  * Runs the held action `id` for the signed-in person it waits for, with
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
@@ -225,7 +249,11 @@ export const confirmPendingAction = async (
     await env.CONNECT.confirmAction({ ...request, capability: null });
     throw connectErrors.create("connect.pending_not_found");
   }
-  return await confirmTelling(env, identity, held, request);
+  try {
+    return await confirmTelling(env, identity, held, request);
+  } catch (error) {
+    throw withServiceWordsCut(error);
+  }
 };
 
 /**

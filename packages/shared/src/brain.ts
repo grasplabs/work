@@ -491,7 +491,6 @@ export interface BrainApi {
 /** Why a brain call was refused. */
 export const brainErrors = defineErrorFamily({
   "brain.invalid": "That isn't a valid moment, page, page size or source.",
-  "brain.forget_missing":
-    "The brain holds no such source or statement to take out.",
-  "brain.work_not_found": "Grasp knows of no such piece of work.",
+  "brain.forget_missing": "This is no longer in the Brain.",
+  "brain.work_not_found": "This work is no longer in the Brain.",
 });

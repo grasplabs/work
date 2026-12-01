@@ -1,7 +1,9 @@
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
 import {
   answered,
   ask,
@@ -18,11 +20,15 @@ import {
   writing,
 } from "./chat-scenarios.ts";
 import type { Chats, Person, Tab } from "./chat-scenarios.ts";
+import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
+import { signInConfig } from "./sign-in-config.ts";
+import { routed, signedInApi } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
 
 // A call the chat's agent makes that needs its person's yes, end to end:
 // the model's code sends a mail through a shared connection, connect holds
@@ -396,3 +402,144 @@ describe("a call held for its person", slow, () => {
     });
   });
 });
+
+/** Text as Gmail's API encodes a part's data: its UTF-8 in base64url, unpadded. */
+const base64Url = (text: string): string => {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+};
+
+/** A plain-text message from Ben, as Gmail holds it (`format=full`). */
+const gmailMessage = (id: string, body: string) => ({
+  id,
+  threadId: id,
+  labelIds: ["INBOX"],
+  snippet: "Quote",
+  internalDate: String(Date.parse("2026-11-12T09:00:00Z")),
+  payload: {
+    mimeType: "text/plain",
+    headers: [
+      { name: "From", value: "Ben <ben@acme.test>" },
+      { name: "Subject", value: "Quote" },
+      { name: "Message-ID", value: `<${id}@mail.gmail.com>` },
+    ],
+    body: {
+      size: new TextEncoder().encode(body).byteLength,
+      data: base64Url(body),
+    },
+  },
+});
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** The rights `ownGmail` grants: reading and drafting the person's own mail. */
+const gmailRights = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.modify",
+].join(" ");
+
+/**
+ * `person`'s own Google account, their sign-in's address, connected with
+ * `gmailRights`; its mailbox holds `messages` at the tests' Google
+ * (stephen-google-fake.ts).
+ */
+const ownGmail = async (person: Person, messages: unknown[]) => {
+  const subject = String(person.person.email).replace(/@.*$/u, "");
+  const mailbox = `${subject}@acme.test`;
+  const { url } = await person.api.connections.start({
+    provider: "google",
+    scope: "personal",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      signInConfig.google.hostedDomain,
+      subject,
+      gmailRights
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const listed = await person.api.connections.list();
+  const connection = listed.find(({ accountName }) => accountName === mailbox);
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (connection === undefined || !isFetcher(providers)) {
+    throw new Error(`Expected ${subject}'s connection and the providers`);
+  }
+  await providers.fetch(stephenGoogleUrl, {
+    method: "POST",
+    body: JSON.stringify({ mailbox, events: [], messages }),
+  });
+  return { connectionId: connection.id, mailbox };
+};
+
+/** A code call of `action` through `binding` with `input`, as a statement. */
+const calling = (binding: string, action: string, input: unknown): string =>
+  `await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)});`;
+
+describe(
+  "a mail call held after its chat read its person's own mail",
+  slow,
+  () => {
+    it("waits on a card that warns it may carry what only its person may read, and drafts nothing", async () => {
+      const ann = await member(idp);
+      const id = `quote-${crypto.randomUUID()}`;
+      const { connectionId, mailbox } = await ownGmail(ann, [
+        gmailMessage(id, "The quote is EUR 4,200."),
+      ]);
+      const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
+      const admin = await signedInApi(idp, "admin");
+      await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId },
+        actions: ["gmail.users.messages.get", "gmail.users.drafts.create"],
+        binding,
+      });
+      admin.core[Symbol.dispose]();
+      const draft = {
+        userId: mailbox,
+        to: ["ben@acme.test"],
+        subject: "Re: Quote",
+        body: "Thanks, EUR 4,200 works.",
+      };
+      await fakeProvider(
+        codeStep(
+          `export default async (self, env) => { ${calling(binding, "gmail.users.messages.get", { userId: mailbox, id })} return ${calling(binding, "gmail.users.drafts.create", draft)} };`
+        ),
+        says("Done.")
+      );
+      const chatId = await startChat(ann.api.chats, "Draft Ben a yes.");
+      await openTab(ann.api.chats, chatId);
+      await waitingCall(ann.api.chats, chatId);
+
+      const held = await ann.api.pendingActions.list();
+      expect(
+        held.map(({ action, warning, description }) => ({
+          action,
+          warning,
+          title: description?.title,
+        }))
+      ).toStrictEqual([
+        {
+          action: "gmail.users.drafts.create",
+          // Its chat read Ann's own mailbox: what it writes may carry that.
+          warning: "privateRead",
+          title: "Create a draft email",
+        },
+      ]);
+    });
+  }
+);

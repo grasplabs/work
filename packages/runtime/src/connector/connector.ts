@@ -15,6 +15,7 @@ export {
   page,
   sync,
   tool,
+  withNativeSyncs,
 } from "./define.ts";
 export type {
   AccountDeclaration,
@@ -43,6 +44,7 @@ export type {
   QueryValue,
   RouteMethod,
   RouteText,
+  VendorErrors,
 } from "./api.ts";
 export {
   credentialStandIn,

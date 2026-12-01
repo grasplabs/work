@@ -13,13 +13,19 @@ import { z } from "zod";
 
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { frameKey } from "../src/page-frame.ts";
+import {
+  deleteExpired,
+  frameKey,
+  previewAccessMs,
+  previewFrame,
+} from "../src/page-frame.ts";
 import { reopenJitter } from "../src/upstream.ts";
-import { sourceParts, withFiles } from "./app-definitions.ts";
+import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
@@ -1218,6 +1224,163 @@ const passedByTheReleaseBefore = async (
   await evictDurableObject(previewOf(app));
 };
 
+const day = 24 * 60 * 60 * 1000;
+
+/** The build `app`'s preview keeps: its frame's artifact and App modules' addresses. */
+const keptOf = async (
+  app: AppId
+): Promise<{ artifact: string; modules: string[] }> => {
+  const kept = await runInDurableObject(previewOf(app), (_instance, state) =>
+    state.storage.kv.get("built")
+  );
+  const { artifact, refresh } = z
+    .object({
+      artifact: z.string(),
+      refresh: z.object({ modules: z.record(z.string(), z.number()) }),
+    })
+    .parse(kept);
+  return { artifact, modules: Object.keys(refresh.modules).toSorted() };
+};
+
+/** The builds `app`'s preview let go of and hasn't deleted yet: each one's App modules' addresses. */
+const letGoOf = async (app: AppId): Promise<string[][]> => {
+  const noted = await runInDurableObject(previewOf(app), (_instance, state) =>
+    state.storage.kv.get("let-go")
+  );
+  return (
+    z
+      .array(z.object({ modules: z.array(z.string()) }))
+      .optional()
+      .parse(noted)
+      ?.map(({ modules }) => modules) ?? []
+  );
+};
+
+/** The modules staged in `app`'s preview's scope, by address. */
+const stagedModules = async (app: AppId): Promise<string[]> => {
+  const { scope } = await previewFrame(app, "", { updates: true });
+  const prefix = `page-modules/${scope}/`;
+  const listed = await env.FILES.list({ prefix });
+  return listed.objects
+    .map(({ key }) => key.slice(prefix.length).replace(/\.js$/u, ""))
+    .toSorted();
+};
+
+/** Whether the manifest of the frame of `artifact` is staged. */
+const manifestStaged = async (artifact: string): Promise<boolean> =>
+  (await env.FILES.head(frameKey(artifact))) !== null;
+
+/** What `run` answers with core's clock at `at`. */
+const atClock = async <T>(at: number, run: () => Promise<T>): Promise<T> => {
+  vi.useFakeTimers({ toFake: ["Date"], now: at });
+  try {
+    return await run();
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/**
+ * Runs the clock's sweep of staged frames (page-frame.ts
+ * `sweepPageFrames`) over everything it reads, as of `at`.
+ */
+const sweptAllAt = async (at: Date): Promise<void> => {
+  for (const prefix of ["page-frames/", "page-modules/"]) {
+    let cursor: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another, as the sweep reads them
+      const listed = await env.FILES.list({
+        prefix,
+        include: ["customMetadata"],
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await deleteExpired(env, listed.objects, at);
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor !== undefined);
+  }
+};
+
+/**
+ * R2 as `hooks` answer its puts and deletes, each given the call R2 would
+ * make (`done`), in every isolate of the test's runtime, the preview
+ * object's included; put back however `run` ends.
+ */
+const withR2 = async <T>(
+  hooks: {
+    put?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
+    delete?: (done: () => Promise<unknown>) => Promise<unknown>;
+  },
+  run: () => Promise<T>
+): Promise<T> => {
+  const { FILES: files } = env;
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const done = (args: unknown[]) => async (): Promise<unknown> =>
+        await Promise.resolve(Reflect.apply(value, target, args));
+      if (property === "put" && hooks.put !== undefined) {
+        const { put } = hooks;
+        return async (...args: unknown[]): Promise<unknown> =>
+          await put(String(args[0]), done(args));
+      }
+      if (property === "delete" && hooks.delete !== undefined) {
+        const { delete: deleted } = hooks;
+        return async (...args: unknown[]): Promise<unknown> =>
+          await deleted(done(args));
+      }
+      return (...args: unknown[]): unknown =>
+        Reflect.apply(value, target, args);
+    },
+  });
+  try {
+    return await run();
+  } finally {
+    env.FILES = files;
+  }
+};
+
+/** R2 out of reach for deletes, as long as `run` runs. */
+const unreachableDeletes = {
+  delete: async (): Promise<never> => {
+    await Promise.resolve();
+    throw new Error("R2 is out of reach.");
+  },
+};
+
+/**
+ * A pass of `app`'s preview, and what runs after it: a second ask waits
+ * for the first pass's deletes (app-preview.ts `#deleteLetGo`).
+ */
+const passed = async (app: AppId): Promise<void> => {
+  await previewOf(app).prepare();
+  await previewOf(app).prepare();
+};
+
+/** A page of `count` parts, each a module of its own, the one at `changed` saying so. */
+const partsFiles = (count: number, changed = -1): Record<string, string> => ({
+  ...Object.fromEntries(
+    Array.from({ length: count }, (_, at) => [
+      `src/parts/part${at}.tsx`,
+      `export const Part${at} = () => <p>Part ${at}${at === changed ? " changed" : ""}</p>;\n`,
+    ])
+  ),
+  "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+${Array.from({ length: count }, (_, at) => `import { Part${at} } from "../parts/part${at}.tsx";`).join("\n")}
+
+const Desk = () => (
+  <main>
+${Array.from({ length: count }, (_, at) => `    <Part${at} />`).join("\n")}
+  </main>
+);
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+});
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1307,6 +1470,406 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       after: after.refresh?.appVersion,
       revisions: after.revision - before.revision,
     }).toStrictEqual({ before: 1, after: version, revisions: 1 });
+  });
+
+  it("opens the last good build however long ago it was built: neither an age nor the clock's sweep takes it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const before = await apps.preview.open(app);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // Two months on: past the sweep's 30 days, and the 7.5 an open once
+    // trusted a staging for.
+    const later = Date.now() + 61 * day;
+    await sweptAllAt(new Date(later));
+    const opened = await atClock(
+      later,
+      async () => await previewOf(app).opened()
+    );
+    const reopened = await apps.preview.open(app);
+    const frame = await loadFrame(reopened);
+    const shown = await servedAll(frame, reopened.refresh ?? { modules: {} });
+
+    expect({
+      opened: {
+        state: opened.state,
+        waited: opened.waited,
+        revision: opened.result.revision,
+        frame: opened.result.artifact === before.artifact,
+      },
+      reopened: {
+        frame: reopened.artifact === before.artifact,
+        loaded: frame?.status,
+        served: shown.status,
+        says: /["`]Good ["`]/u.test(shown.code),
+      },
+    }).toStrictEqual({
+      opened: { state: "fixing", waited: false, revision: good, frame: true },
+      reopened: { frame: true, loaded: 200, served: 200, says: true },
+    });
+  });
+
+  it("deletes a replaced build once no frame handed it can load it, not before, only what the build kept doesn't use, and again after a delete that failed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Alpha"),
+    });
+    const alpha = await keptOf(app);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Beta"),
+    });
+    const beta = await keptOf(app);
+    const { length: noted } = await letGoOf(app);
+    const replaced = Date.now();
+    const justBefore = await atClock(
+      replaced + previewAccessMs - 1000,
+      async () => {
+        await passed(app);
+        return await manifestStaged(alpha.artifact);
+      }
+    );
+    const failed = await withR2(
+      unreachableDeletes,
+      async () =>
+        await atClock(replaced + previewAccessMs + 1000, async () => {
+          await passed(app);
+          const notes = await letGoOf(app);
+          return {
+            manifest: await manifestStaged(alpha.artifact),
+            noted: notes.length,
+          };
+        })
+    );
+    // The next pass tries again.
+    await atClock(replaced + previewAccessMs + 2000, async () => {
+      await passed(app);
+    });
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+
+    expect({
+      shared: alpha.modules.some((address) => beta.modules.includes(address)),
+      justBefore,
+      failed,
+      deleted: {
+        manifest: await manifestStaged(alpha.artifact),
+        staged: await stagedModules(app),
+        noted: await letGoOf(app),
+      },
+      opened: {
+        frame: opened.artifact === beta.artifact,
+        loaded: frame?.status,
+      },
+    }).toStrictEqual({
+      shared: true,
+      justBefore: true,
+      failed: { manifest: true, noted },
+      // The modules the kept build shares with it stay.
+      deleted: { manifest: false, staged: beta.modules, noted: [] },
+      opened: { frame: true, loaded: 200 },
+    });
+  });
+
+  it("notes of each replaced build only the modules the build kept doesn't use, so many changes keep its notes small and the preview current", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await newApp(
+      builder,
+      "Parts",
+      testApp({ name: "Parts" }, partsFiles(60))
+    );
+    for (const changed of [1, 2, 3, 4, 5, 6]) {
+      // oxlint-disable-next-line no-await-in-loop -- one change after another
+      await writeDraft(builder, app, partsFiles(60, changed));
+    }
+    await passed(app);
+    const kept = await keptOf(app);
+    const noted = await letGoOf(app);
+    const opened = await previewOf(app).opened();
+
+    expect({
+      kept: kept.modules.length > 60,
+      replaced: noted.length >= 6,
+      // The part changed and what imports it, up to the route tree.
+      noted: noted.every((modules) => modules.length <= 4),
+      state: opened.state,
+    }).toStrictEqual({
+      kept: true,
+      replaced: true,
+      noted: true,
+      state: "current",
+    });
+  });
+
+  it("deletes once the next pass ended what a pass staged and never noted as kept, however it ended", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    // A pass that stages its frame and then dies, at every try: R2's put
+    // of its manifest lands, and the pass never hears it did.
+    const staged: string[] = [];
+    await withR2(
+      {
+        put: async (key, done) => {
+          const put = await done();
+          if (key.startsWith("page-frames/") && staged.length === 0) {
+            staged.push(key);
+          }
+          if (key === staged[0]) {
+            throw new Error("The object went as it staged.");
+          }
+          return put;
+        },
+      },
+      async () => {
+        await writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskSaying("Lost"),
+        });
+        await until(() => staged.length > 0);
+        // The draft moves on.
+        await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Next"),
+        });
+        await passed(app);
+      }
+    );
+    const [key = ""] = staged;
+
+    expect({
+      staged: staged.length,
+      left: (await env.FILES.head(key)) !== null,
+    }).toStrictEqual({ staged: 1, left: false });
+  });
+
+  it("waits for every write of a staging that failed before its clean-up, so no write lands after it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    await passed(app);
+    // Of the change's new modules, R2 refuses one at once, and holds the
+    // put of another until the clean-up deleted, or a while passed.
+    const keys: { refused?: string; held?: string } = {};
+    const hold = Promise.withResolvers<null>();
+    const deleted = Promise.withResolvers<null>();
+    await withR2(
+      {
+        put: async (key, done) => {
+          if (
+            key.startsWith("page-modules/") &&
+            key === (keys.refused ??= key)
+          ) {
+            throw new Error("R2 refused the write.");
+          }
+          if (key.startsWith("page-modules/") && keys.held === undefined) {
+            keys.held = key;
+            await hold.promise;
+          }
+          return await done();
+        },
+        delete: async (done) => {
+          deleted.resolve(null);
+          return await done();
+        },
+      },
+      async () => {
+        await writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskSaying("Lost"),
+        });
+        await until(() => keys.held !== undefined);
+        await Promise.race([deleted.promise, scheduler.wait(2000)]);
+        hold.resolve(null);
+        // The draft moves on.
+        await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Next"),
+        });
+        await passed(app);
+      }
+    );
+
+    expect({
+      held:
+        keys.held === undefined ? undefined : await env.FILES.head(keys.held),
+      refused:
+        keys.refused === undefined
+          ? undefined
+          : await env.FILES.head(keys.refused),
+    }).toStrictEqual({ held: null, refused: null });
+  });
+
+  it("stages nothing of a build it can't note first, answers its pass unchecked, and builds the next pass", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await keptOf(app);
+    const before = await stagedModules(app);
+    // The object's storage refuses its notes of builds to delete.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const { kv } = state.storage;
+      const put = kv.put.bind(kv);
+      kv.put = (key: string, value: unknown): void => {
+        if (key === "let-go") {
+          throw new Error("The storage is full.");
+        }
+        put(key, value);
+      };
+    });
+    const framed: string[] = [];
+    const refused = await withR2(
+      {
+        put: async (key, done) => {
+          if (key.startsWith("page-frames/")) {
+            framed.push(key);
+          }
+          return await done();
+        },
+      },
+      async () => {
+        const revision = await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Unnoted"),
+        });
+        return await previewOf(app).checked(revision);
+      }
+    );
+    const stagedThen = await stagedModules(app);
+    // A restart puts the storage back as it is.
+    await evictDurableObject(previewOf(app));
+    const next = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Next"),
+    });
+    const after = await previewOf(app).checked(next);
+    const kept = await keptOf(app);
+
+    expect({
+      refused: refused.outcome,
+      framed,
+      staged: stagedThen,
+      kept: kept.artifact === good.artifact,
+      after: after.outcome,
+    }).toStrictEqual({
+      refused: "unchecked",
+      framed: [],
+      staged: before,
+      kept: false,
+      after: "passed",
+    });
+  });
+
+  it("deletes nothing the build kept uses once a package approval rebuilt it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const before = await keptOf(app);
+    // Approved, never imported: the same code, built again.
+    await approvedFor(builder, app, [await chartPackage()]);
+    await passed(app);
+    const rebuilt = await keptOf(app);
+    await atClock(Date.now() + previewAccessMs + 60_000, async () => {
+      await passed(app);
+    });
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+
+    expect({
+      same: rebuilt.artifact === before.artifact,
+      noted: await letGoOf(app),
+      opened: {
+        frame: opened.artifact === before.artifact,
+        loaded: frame?.status,
+      },
+    }).toStrictEqual({
+      same: true,
+      noted: [],
+      opened: { frame: true, loaded: 200 },
+    });
+  });
+
+  it("keeps a build let go of that a restore makes the build kept again, and deletes the one it replaced", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps, drafts } = builder.api;
+    const subject = { kind: "app" as const, id: app };
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Alpha"),
+    });
+    const alpha = await keptOf(app);
+    const [alphaPoint] = await drafts.checkpoints(subject);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Beta"),
+    });
+    const beta = await keptOf(app);
+    await drafts.restore(
+      subject,
+      alphaPoint?.number ?? 0,
+      await revisionOf(builder, app)
+    );
+    await passed(app);
+    const restored = await keptOf(app);
+    await atClock(Date.now() + previewAccessMs + 60_000, async () => {
+      await passed(app);
+    });
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+
+    expect({
+      restored: restored.artifact === alpha.artifact,
+      alpha: await manifestStaged(alpha.artifact),
+      beta: await manifestStaged(beta.artifact),
+      staged: await stagedModules(app),
+      loaded: frame?.status,
+    }).toStrictEqual({
+      restored: true,
+      alpha: true,
+      beta: false,
+      staged: alpha.modules,
+      loaded: 200,
+    });
+  });
+
+  it("deletes at once a build its gate staged and refused, leaving the build kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await keptOf(app);
+    // The App's version, built before the first write, let go of since.
+    const replaced = await letGoOf(app);
+    // Its page compiles, so it is staged; its type check refuses it.
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Typed").replace(
+        'titles].join(", ")',
+        "titles].join(1)"
+      ),
+    });
+    await passed(app);
+    const checked = await previewOf(app).checked(refused);
+
+    expect({
+      checked: checked.outcome,
+      kept: await keptOf(app),
+      staged: await stagedModules(app),
+      noted: await letGoOf(app),
+    }).toStrictEqual({
+      checked: "refused",
+      kept: good,
+      staged: [...new Set([...good.modules, ...replaced.flat()])].toSorted(),
+      noted: replaced,
+    });
   });
 
   it("keeps the last build that built running while the newest doesn't build, says why to a frame that asks for it, and takes the next that builds", async () => {
@@ -1919,27 +2482,47 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("is removed with its App without waiting for a build under way, which keeps nothing and leaves none of its code staged", async () => {
+  it("is removed with its App without waiting long for a build under way, which keeps nothing and leaves none of its code staged once the clock tried again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
-    const frame = await loadFrame(await apps.preview.open(app));
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
     const { scope } = modulePartsOf(frame?.page.entry ?? "");
-    await withSandbox({ hold: "inspection" }, async (sandbox) => {
-      // A change whose build waits on its seal, held at the inspection.
-      const writing = writeDraftNow(builder, app, {
-        "src/routes/index.tsx": deskSaying("Late"),
-        "server/notes.ts": resealedNotes(),
-      });
-      await sandbox.reached();
-      await apps.archive(app);
-      // Answers while the build is held: it waited for none of it.
-      await apps.remove(app);
-      sandbox.release();
-      await writing;
-    });
-    // The build under way, once it ended.
-    await previewOf(app).prepare();
+    // Every frame staged from here on, the held build's among them.
+    const staged: string[] = [];
+    await withR2(
+      {
+        put: async (key, done) => {
+          if (key.startsWith("page-frames/")) {
+            staged.push(key);
+          }
+          return await done();
+        },
+      },
+      async () => {
+        await withSandbox({ hold: "inspection" }, async (sandbox) => {
+          // A change whose build waits on its seal, held at the inspection.
+          const writing = writeDraftNow(builder, app, {
+            "src/routes/index.tsx": deskSaying("Late"),
+            "server/notes.ts": resealedNotes(),
+          });
+          await sandbox.reached();
+          await apps.archive(app);
+          // Answers while the build is held: past a while, the rest is the
+          // clock's.
+          await apps.remove(app);
+          sandbox.release();
+          await writing;
+        });
+        // The build under way, once it ended, and the clock's next try.
+        await previewOf(app).prepare();
+        await eraseOwedDrafts(env);
+      }
+    );
+    const framesLeft = await Promise.all(
+      staged.map(async (key) => (await env.FILES.head(key)) !== null)
+    );
     // What its gate kept in the App's object: none of the App's code.
     const kept = await runInDurableObject(
       previewOf(app),
@@ -1953,8 +2536,18 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
 
     expect({
       staged: await left(`page-modules/${scope}/`),
+      // Its frames' manifests too, which no age takes: the held build's
+      // among them.
+      manifest: await manifestStaged(opened.artifact),
+      frames: { staged: staged.length > 0, left: framesLeft.includes(true) },
       sealed: await left(`build-cache/draft-seal/${app}/`),
       kept,
-    }).toStrictEqual({ staged: 0, sealed: 0, kept: 0 });
+    }).toStrictEqual({
+      staged: 0,
+      manifest: false,
+      frames: { staged: true, left: false },
+      sealed: 0,
+      kept: 0,
+    });
   });
 });

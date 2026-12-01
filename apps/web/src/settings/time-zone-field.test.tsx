@@ -123,7 +123,7 @@ describe("the time zone's row", () => {
     const text = document.body.textContent;
     expect({
       ownWords: text.includes("Could not save. Your change is kept."),
-      reason: text.includes("Only admins change the time zone."),
+      reason: text.includes("You don't have permission to do this."),
     }).toStrictEqual({ ownWords: true, reason: true });
   });
 });
