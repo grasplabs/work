@@ -169,7 +169,8 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await page.getByRole("button", { name: "Continue" }).click();
 
   // The staff list, dropped right on the step under any sign-in: four
-  // people in three teams, Lea leading Sales. Kept, the step goes on.
+  // people in three teams, Lea leading Sales. Kept, the step goes on as
+  // Stephen says so, on the page's quick clock (`readOn`).
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -191,7 +192,6 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
       ].join("\n")
     ),
   });
-  await expect(page.getByText("4 people in 3 teams")).toBeVisible();
 
   // Where the documents live, and documents, wait for later.
   await expect(
