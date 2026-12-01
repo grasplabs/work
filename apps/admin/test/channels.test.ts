@@ -44,7 +44,7 @@ import {
   placedRelease,
   scriptsOf,
 } from "./placed.ts";
-import { racingDb } from "./racing-db.ts";
+import { racingDb, racingRead } from "./racing-db.ts";
 import { onPi } from "./releases.ts";
 import { ended, followAdminRuns, wrapBindingOf } from "./runs.ts";
 import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
@@ -1029,6 +1029,46 @@ describe("release channels", () => {
       ],
       started: 0,
     });
+  });
+
+  it("logs no channel without its rollout when a promotion lands between the pass's read of the channels and of their rollouts", async () => {
+    const before = await placedRelease("feat(core): before");
+    await promoteTo("beta", before);
+    const next = await placedRelease("feat(core): promoted mid-pass");
+    await releaseToEdge(env, [next]);
+    // Beta moves to the next release, its rollout of the one before
+    // superseded, after the pass read Beta's release.
+    let promoted = false;
+    const racing = racingRead(
+      (query) => /^select/iu.test(query) && query.includes('"rollouts"'),
+      async () => {
+        await promote(env, staff, { channel: "beta", releaseId: next });
+        promoted = true;
+      }
+    );
+    const entries: unknown[] = [];
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation((entry: unknown) => {
+        entries.push(entry);
+      });
+    try {
+      await rolloutPass({ ...env, DB: racing });
+    } finally {
+      errors.mockRestore();
+    }
+    const pointing = await channelReleases(db);
+
+    expect({
+      promoted,
+      beta: pointing.beta,
+      logged: entries.filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "rollout.channel_without_rollout"
+      ),
+    }).toStrictEqual({ promoted: true, beta: next, logged: [] });
   });
 
   it("goes on past two failures, halts at the third, never counts a platform fault, and counts from 0 once resumed", async () => {

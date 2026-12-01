@@ -482,64 +482,74 @@ const asRead = (rollout: RolloutRow, status: Rollout["status"]) =>
 
 /**
  * Each channel's current rollout: its live one of the channel's release,
- * else its latest done one. A channel with a release and no rollout of it
- * can't happen, as every move writes the channel's rollout with it
+ * else its latest done one; none for a channel that moved since the pass
+ * read `releases`. A channel with a release and no rollout of it can't
+ * happen, as every move writes the channel's rollout with it
  * (src/rollout/channels.ts); should one turn up, its organizations would
  * wait with nothing starting them, so it is logged as an error each pass
- * (`rollout.channel_without_rollout`).
+ * (`rollout.channel_without_rollout`). The channel's release is read again
+ * in the same statement as its rollouts, so a move between the pass's
+ * reads is never taken for one.
  */
 const currentRollouts = async (
   db: AdminDatabase,
   releases: ChannelReleases
 ): Promise<RolloutRow[]> => {
   const rows = await Promise.all(
-    channelIds.map(async (channel) => {
+    channelIds.map(async (channel): Promise<RolloutRow[]> => {
       const releaseId = releases[channel];
       if (releaseId === null) {
         return [];
       }
-      return await db
-        .select()
-        .from(rollouts)
-        .where(
+      const ofChannel = await db
+        .select({ releaseId: channels.releaseId, rollout: rollouts })
+        .from(channels)
+        .leftJoin(
+          rollouts,
           and(
-            eq(rollouts.channel, channel),
-            eq(rollouts.releaseId, releaseId),
+            eq(rollouts.channel, channels.id),
+            eq(rollouts.releaseId, channels.releaseId),
             ne(rollouts.status, "superseded")
           )
         )
+        .where(eq(channels.id, channel))
         .orderBy(desc(rollouts.startedAt));
+      if (
+        ofChannel.length === 0 ||
+        ofChannel.some((read) => read.releaseId !== releaseId)
+      ) {
+        // Moved since the pass read it: the next pass takes it.
+        return [];
+      }
+      const found = ofChannel.flatMap(({ rollout }) =>
+        rollout === null ? [] : [rollout]
+      );
+      const row =
+        found.find(({ status }) =>
+          liveRolloutStatuses.some((live) => live === status)
+        ) ?? found[0];
+      if (row === undefined) {
+        log.error("rollout.channel_without_rollout", { channel, releaseId });
+        return [];
+      }
+      if (row.status === "superseded") {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          channel: row.channel,
+          releaseId: row.releaseId,
+          status: row.status,
+          done: row.done,
+          failed: row.failed,
+          resumedAt: row.resumedAt,
+          since: row.resumedAt ?? row.startedAt,
+        },
+      ];
     })
   );
-  return rows.flatMap((ofChannel, index) => {
-    const row =
-      ofChannel.find(({ status }) =>
-        liveRolloutStatuses.some((live) => live === status)
-      ) ?? ofChannel[0];
-    if (row === undefined) {
-      const channel = channelIds[index];
-      const releaseId = channel === undefined ? null : releases[channel];
-      if (releaseId !== null) {
-        log.error("rollout.channel_without_rollout", { channel, releaseId });
-      }
-      return [];
-    }
-    if (row.status === "superseded") {
-      return [];
-    }
-    return [
-      {
-        id: row.id,
-        channel: row.channel,
-        releaseId: row.releaseId,
-        status: row.status,
-        done: row.done,
-        failed: row.failed,
-        resumedAt: row.resumedAt,
-        since: row.resumedAt ?? row.startedAt,
-      },
-    ];
-  });
+  return rows.flat();
 };
 
 /** The deployer token's budget now: unknown without a row, or once its window reset. */
