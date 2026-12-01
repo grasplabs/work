@@ -89,6 +89,7 @@ export {
   pageLeaseHeader,
   pageAccessTokenPattern,
   pageLimits,
+  pageModuleFailed,
   pageModulePath,
   pageModuleTokenParameter,
   pagePersonHeader,

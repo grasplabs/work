@@ -32,6 +32,7 @@ import { clientInternals, GraspClient } from "./client-core.ts";
 import { GraspError } from "./client-error.ts";
 import { portFileTransport } from "./file-port.ts";
 import { portLinkTransport } from "./link-port.ts";
+import { restartOnLostModules } from "./lost-modules.ts";
 import { bridge, bridgeTransport, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
@@ -227,6 +228,11 @@ export const runPage = async (
         }),
     });
     clients.set(router, client);
+    // A module only an `import()` reaches that no longer loads starts
+    // the frame again (lost-modules.ts).
+    restartOnLostModules(router, new URL("./", entry).href, () => {
+      void page.lost();
+    });
     await syncLocation(history, page);
     await router.load();
     const { mounted } = hooks;

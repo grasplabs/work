@@ -192,14 +192,21 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   #navigations: TokenBucket | undefined;
   /** The newest leave guard held back past its budget, and its retry. */
   #heldGuard: { guarded: boolean; stop: () => void } | undefined;
+  readonly #onLost: () => void;
   #themed = false;
   #followed = false;
   #refreshed = false;
+  #lost = false;
 
-  constructor(target: FrameTarget, cleanups: (() => void)[]) {
+  constructor(
+    target: FrameTarget,
+    cleanups: (() => void)[],
+    onLost: () => void
+  ) {
     super();
     this.#target = target;
     this.#cleanups = cleanups;
+    this.#onLost = onLost;
   }
 
   /** Counts one request of the frame's, or refuses it: `page.rate_limited`. */
@@ -434,6 +441,19 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     this.#cleanups.push(held.stop);
   }
 
+  /**
+   * Once per frame: a module of the App's its router needs didn't load
+   * (the runtime's page-runtime.ts), so the page starts the frame again
+   * (`openBridge`'s `onLost`). Whatever else the frame passes, ignored.
+   */
+  lost(): void {
+    if (this.#lost) {
+      return;
+    }
+    this.#lost = true;
+    this.#onLost();
+  }
+
   /** Past what a page may report, or in no valid shape: dropped here. */
   report(problem: unknown): void {
     const { taken, bucket } = takeToken(
@@ -507,9 +527,10 @@ class Bridge extends FrameRpcTarget implements PageBridge {
  */
 const frameBridge = (
   target: FrameTarget,
-  cleanups: (() => void)[]
+  cleanups: (() => void)[],
+  onLost: () => void
 ): PageBridge & InstanceType<typeof FrameRpcTarget> =>
-  new Bridge(target, cleanups);
+  new Bridge(target, cleanups, onLost);
 
 /**
  * Serves the bridge to `target` on `port`, the page's end of the frame's
@@ -521,11 +542,16 @@ const frameBridge = (
  * a message over the limits, or something that isn't a message, or closed
  * its end. Every call of the page's fails from then on, so the page has
  * to say so; the bridge is closed already.
+ *
+ * `onLost` is called once, the first time the frame says a module of the
+ * App's its router needs didn't load (`PageBridge.lost`): the page starts
+ * it again.
  */
 export const openBridge = (
   port: MessagePort,
   target: FrameTarget,
-  onBroken: () => void
+  onBroken: () => void,
+  onLost: () => void
 ): (() => void) => {
   const cleanups: (() => void)[] = [];
   // Cap'n Web copies in full every value one message refers to from an
@@ -548,7 +574,7 @@ export const openBridge = (
       },
       () => requestErrors.create("request.too_expensive")
     ),
-    frameBridge(target, cleanups),
+    frameBridge(target, cleanups, onLost),
     {
       limits: {
         maxDepth: pageLimits.rpc.maxDepth,

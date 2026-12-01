@@ -1184,6 +1184,8 @@ const runFrame = <Bundle extends FrameCode>(
   const took: Omit<FrameStart, "outcome"> = {};
   let opened: Bundle | undefined;
   let told = false;
+  // Whether the page has rendered in the frame (`running`).
+  let runs = false;
   const tell = (outcome: FrameStart["outcome"]): void => {
     if (!told) {
       told = true;
@@ -1338,9 +1340,22 @@ const runFrame = <Bundle extends FrameCode>(
     } = source.connect(link, bundle, refused, cleanups, acts.take);
     const { port1, port2 } = new MessageChannel();
     cleanups.push(
-      openBridge(port1, target, () => {
-        fail({ status: "failed", reason: "disconnected" });
-      })
+      openBridge(
+        port1,
+        target,
+        () => {
+          fail({ status: "failed", reason: "disconnected" });
+        },
+        () => {
+          // A module the frame's router needs didn't load: it starts
+          // again on the version current now, at its location, as when
+          // another version goes live (page-frame.tsx). A start that
+          // never ran fails as any start that doesn't mount (`timed-out`).
+          if (runs && !stopped.signal.aborted) {
+            onState({ status: "updated" });
+          }
+        }
+      )
     );
     // The frame's files go over a port of their own, as `Blob`s, never in
     // the bridge's text (page-files.ts).
@@ -1387,6 +1402,7 @@ const runFrame = <Bundle extends FrameCode>(
     }
     took.mountedMs = since();
     tell("running");
+    runs = true;
     onState({ status: "running" });
     // A check that ends the page stops its frame too, as any failure
     // does: no code of the page runs on behind the message.

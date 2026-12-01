@@ -65,6 +65,15 @@ export const pageModulePath = "/page-modules";
 export const pageModuleTokenParameter = "token";
 
 /**
+ * The key, in the global symbol registry, of what a frame's runtime
+ * hands every `import()` of an App module as its catch (core's
+ * page-frame.ts `withQuery`, @grasp-os/runtime's page-runtime.ts): a
+ * module that can't be loaded starts the frame again rather than fail
+ * the page.
+ */
+export const pageModuleFailed = "grasp.page.module-failed";
+
+/**
  * What a token core makes for a page's frame or modules looks like: when
  * it expires, in ms since the epoch, and core's MAC (core's page-frame.ts
  * `accessToken`).

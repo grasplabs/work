@@ -132,13 +132,21 @@ const framed = (answer?: unknown) => {
   const core = coreStandIn(answer);
   const { port1, port2 } = new MessageChannel();
   const broken = { times: 0 };
-  const close = openBridge(port1, core.target, () => {
-    broken.times += 1;
-  });
+  const lost = { times: 0 };
+  const close = openBridge(
+    port1,
+    core.target,
+    () => {
+      broken.times += 1;
+    },
+    () => {
+      lost.times += 1;
+    }
+  );
   const page: RpcStub<PageBridge> = new RpcSession<PageBridge>(
     portTransport(port2)
   ).getRemoteMain();
-  return { ...core, broken, close, page, port: port2 };
+  return { ...core, broken, lost, close, page, port: port2 };
 };
 
 /** `nested(depth)` as Cap'n Web writes it: each array as `[[...]]`. */
@@ -164,9 +172,16 @@ const rawFramed = () => {
   const core = coreStandIn();
   const { port1, port2 } = new MessageChannel();
   const broken = { times: 0 };
-  const close = openBridge(port1, core.target, () => {
-    broken.times += 1;
-  });
+  const close = openBridge(
+    port1,
+    core.target,
+    () => {
+      broken.times += 1;
+    },
+    () => {
+      // Nothing is lost here.
+    }
+  );
   const waiting = new Map<number, (outcome: unknown) => void>();
   port2.addEventListener("message", (event: MessageEvent<unknown>) => {
     const message: unknown =
@@ -377,6 +392,15 @@ describe("the page's bridge to a page", () => {
     await frame.page.location();
     frame.close();
     expect(frame.guards).toStrictEqual([true, false]);
+  });
+
+  it("tells the page once that a module the frame's router needs didn't load, however often the frame says so", async () => {
+    const frame = framed();
+    await frame.page.lost();
+    await frame.page.lost();
+    await frame.page.location();
+    frame.close();
+    expect(frame.lost.times).toBe(1);
   });
 
   it("gathers leave guards past their budget and passes on the newest, so the page ends with what the page said last", async () => {

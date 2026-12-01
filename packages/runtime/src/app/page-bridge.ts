@@ -79,6 +79,12 @@ export interface PageBridge {
    */
   leaveGuard: (guarded: boolean) => void;
   /**
+   * A module of the App's the router needs didn't load (page-runtime.ts):
+   * the page starts the frame again, on the version current now, at its
+   * location, as it does when another version goes live.
+   */
+  lost: () => void;
+  /**
    * A chat's preview's frame alone (preview-runtime.ts): hands the page
    * the frame's receiver of its draft's updates, which the page calls
    * with each version of the page in turn. Once per frame; a live
