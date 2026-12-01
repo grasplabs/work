@@ -14,6 +14,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { askIn, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
@@ -33,6 +34,8 @@ import {
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
+  handOver,
+  holdsBack,
   member,
   messageFrom,
   post,
@@ -1036,6 +1039,10 @@ const readsMailThenWrites =
       };`
     );
 
+/** Code that asks to reply `body` to the mail, which connect holds. */
+const replies = (body: string): string =>
+  `await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} });`;
+
 /** Whether `card` warns that the writes on it came after mail was read. */
 const warnsOfMail = (card: PostedCard | undefined): boolean =>
   card?.shown.texts.includes(say("checkMail", "en")) === true;
@@ -1084,6 +1091,88 @@ describe("a held write to an App beside mail in Teams", () => {
         ).length,
         waiting: waiting.length,
       }).toStrictEqual({ cards: 1, waiting: 1 });
+    }
+  );
+
+  it(
+    "warns of the mail read before a write held while the turn's earlier card was on its way to Teams",
+    slow,
+    async () => {
+      await mailGranted();
+      const person = await member(
+        idp,
+        codeStep(
+          `export default async (self, env) => { ${replies("FIRST-WRITE")} return "held"; };`
+        ),
+        codeStep(
+          `export default async (self, env) => { await env.connections.call("MAIL", "MAIL_READ", { query: "depot" }); ${replies("SECOND-WRITE")} return "held"; };`
+        ),
+        says("Neither reply was sent.")
+      );
+      const { conversation } = person.teams;
+      const teams = await holdsBack(conversation, "FIRST-WRITE");
+      await handOver(
+        messageFrom(person.teams, {
+          text: "Reply FIRST-WRITE to the depot mail AAMkAD-0042.",
+        })
+      );
+      await vi.waitFor(
+        async () => {
+          const { held } = await reached(conversation);
+          expect(held).toStrictEqual(["FIRST-WRITE"]);
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      // Declined in the Inbox while its card is on its way: the turn goes
+      // on, reads mail, and holds another write, kept as held after it.
+      const [first] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(first?.id ?? "");
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+      await vi.waitFor(
+        async () => {
+          const [second] = await heldFor(person, "chat_app");
+          const mailed = await runInDurableObject(object, (_instance, state) =>
+            state.storage.kv.get("mailed")
+          );
+          expect(
+            second?.id !== undefined && second.id !== first?.id
+          ).toBeTruthy();
+          expect(mailed).toStrictEqual([second?.id]);
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      await teams.letGo();
+      const card = async () => {
+        const cards = await cardsIn(conversation);
+        return cards.find(({ shown }) =>
+          shown.facts.some(({ value }) => value.includes("SECOND-WRITE"))
+        );
+      };
+      await vi.waitFor(
+        async () => {
+          await expect(card()).resolves.toBeDefined();
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+      const warns = warnsOfMail(await card());
+      // Settled: the second declined too, and the turn goes on to its end.
+      const [second] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(second?.id ?? "");
+      await vi.waitFor(
+        async () => {
+          const { activities } = await reached(conversation);
+          expect(JSON.stringify(activities)).toContain(
+            "Neither reply was sent."
+          );
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+
+      expect(warns).toBeTruthy();
     }
   );
 });

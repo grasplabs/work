@@ -388,6 +388,13 @@ export const botConnectorUninstallUrl =
 export const botConnectorFailOnceUrl =
   "https://bot-connector-control.test/fail-once";
 
+/**
+ * Where tests make Teams slow on one post: POST `{ conversation, holding }`
+ * holds back the next post in that conversation whose body holds
+ * `holding`, and `{ conversation }` alone lets what it holds there go.
+ */
+export const botConnectorHoldUrl = "https://bot-connector-control.test/hold";
+
 /** Where tests read the paths the fake npm registry was asked for, in order. */
 export const npmAskedUrl = "https://npm-control.test/asked";
 
@@ -1110,8 +1117,17 @@ const handler = {
       botConnector.failOnce(conversation, holding, status);
       return new Response(null, { status: 204 });
     }
+    if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorHoldUrl)}) {
+      const { conversation, holding } = await request.json();
+      if (holding === undefined) {
+        botConnector.letGo(conversation);
+      } else {
+        botConnector.holdOnce(conversation, holding);
+      }
+      return new Response(null, { status: 204 });
+    }
     if (url.href === ${JSON.stringify(botConnectorPostedUrl)}) {
-      return Response.json({ posted: botConnector.posted, asked: botConnector.asked, refused: botConnector.refused });
+      return Response.json({ posted: botConnector.posted, asked: botConnector.asked, refused: botConnector.refused, held: botConnector.held });
     }
     if (url.hostname === "login.botframework.com") {
       return botFramework.answer(request);

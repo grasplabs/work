@@ -282,7 +282,8 @@ export class ChatTranscript {
    * some (a step that waits on its person said them). `unanswered` when
    * the turn ended with that question given no words, or ended failed or
    * cut off (its last response's `stopReason`), whose words then count for
-   * none. The memories saved
+   * none: a question so ended stops it there, `through` its last message,
+   * so its line goes before what was said after it. The memories saved
    * there too, each with its message, and the last question's key and
    * when it was kept.
    */
@@ -294,6 +295,7 @@ export class ChatTranscript {
     answers: TranscriptAnswer[];
     unanswered: boolean;
     saved: { memory: ChatSavedMemory; id: number }[];
+    through: number;
     asking: { key: string | null; at: number } | null;
   } {
     const asked = {
@@ -320,13 +322,14 @@ export class ChatTranscript {
       question: Row | undefined;
       text: string;
       rows: number;
+      through: number;
       failed?: boolean;
-    }[] = [{ question: opening, text: "", rows: 0 }];
+    }[] = [{ question: opening, text: "", rows: 0, through: after }];
     const saved: { memory: ChatSavedMemory; id: number }[] = [];
     for (const row of rows) {
       const message = storedMessageSchema.parse(JSON.parse(row.message));
       if (message.role === "user") {
-        groups.push({ question: row, text: "", rows: 1 });
+        groups.push({ question: row, text: "", rows: 1, through: row.id });
         continue;
       }
       const group = groups.at(-1);
@@ -334,6 +337,7 @@ export class ChatTranscript {
         continue;
       }
       group.rows += 1;
+      group.through = row.id;
       if (message.role === "assistant") {
         group.text = textOf(message).trim() || group.text;
         group.failed =
@@ -345,13 +349,21 @@ export class ChatTranscript {
         }
       }
     }
+    // The first question whose turn failed ends what goes now: its line
+    // comes before anything said after it.
+    const failed = groups.find(
+      (group, at) => group.failed === true && (at < groups.length - 1 || ended)
+    );
+    if (failed !== undefined) {
+      failed.text = "";
+      groups.splice(groups.indexOf(failed) + 1);
+    }
+    const done = ended || failed !== undefined;
+    const through = failed?.through ?? upTo;
     const last = groups.length - 1;
     const trailing = groups[last];
-    if (ended && trailing?.failed === true) {
-      trailing.text = "";
-    }
     const answers = groups.flatMap((group, at): TranscriptAnswer[] => {
-      const over = at < last || ended;
+      const over = at < last || done;
       if (group.rows === 0 || (!over && group.text === "")) {
         return [];
       }
@@ -372,11 +384,12 @@ export class ChatTranscript {
     return {
       answers,
       unanswered:
-        ended &&
+        done &&
         trailing !== undefined &&
         trailing.rows > 0 &&
         trailing.text === "",
-      saved,
+      saved: saved.filter(({ id }) => id <= through),
+      through,
       asking:
         trailing?.question === undefined
           ? null

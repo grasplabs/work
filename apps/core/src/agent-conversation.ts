@@ -276,9 +276,7 @@ export interface TurnOver {
 }
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
-export type Said = ReturnType<ChatTranscript["answersAfter"]> & {
-  through: number;
-};
+export type Said = ReturnType<ChatTranscript["answersAfter"]>;
 
 /**
  * What a conversation's object adds around its agent (chat-session.ts):
@@ -2429,8 +2427,11 @@ export class AgentConversation {
     ended: boolean
   ): Said {
     const from = after ?? 0;
-    const through = Math.max(from, upTo ?? this.transcript.lastId);
-    return { ...this.transcript.answersAfter(from, through, ended), through };
+    return this.transcript.answersAfter(
+      from,
+      Math.max(from, upTo ?? this.transcript.lastId),
+      ended
+    );
   }
 
   /**

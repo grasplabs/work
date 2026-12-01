@@ -1,9 +1,11 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
+import { say } from "../src/channels/words.ts";
 import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -59,6 +61,50 @@ const answersIn = async (conversation: string): Promise<string[]> => {
       // Not the card offering their own Microsoft 365 (connect-own.ts).
       .filter((activity) => !activity.includes("/connect-microsoft"))
   );
+};
+
+/** A paragraph of `words`, a third of what one Teams message takes. */
+const part = (words: string): string => `${words}. `.repeat(300).trim();
+
+/** Until Teams refused, once, a post in `conversation` holding `holding` (`failsOnce`). */
+const refusedIn = async (conversation: string, holding: string) => {
+  await vi.waitFor(
+    async () => {
+      const { refused } = await reached(conversation);
+      expect(refused).toContain(holding);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/**
+ * Until `person`'s direct message's object kept `said` and holds no turn:
+ * its last turn over there, whatever Teams has been sent. Its object.
+ */
+const turnOver = async (
+  person: Awaited<ReturnType<typeof member>>,
+  said: string
+) => {
+  const { object } = await teamsConversationOf(
+    person.userId,
+    { kind: "direct" },
+    person.teams.conversation
+  );
+  await vi.waitFor(
+    async () => {
+      const kept = await keptAnswersOf(person.userId);
+      expect(kept.flat().join("\n")).toContain(said);
+      const live = await runInDurableObject(object, (instance: object) => {
+        const conversation: unknown = Reflect.get(instance, "conversation");
+        return typeof conversation === "object" && conversation !== null
+          ? Reflect.get(conversation, "live") !== undefined
+          : true;
+      });
+      expect(live).toBeFalsy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return object;
 };
 
 describe("a member's question", setUpTime, () => {
@@ -403,5 +449,77 @@ describe("a member's answer Teams throttles", setUpTime, () => {
       second: shown.split(second).length - 1,
       inOrder: shown.indexOf(first) < shown.indexOf(second),
     }).toStrictEqual({ early: [], first: 1, second: 1, inOrder: true });
+  });
+
+  it("posts an answer given while the rest of a long one waited out Teams, after that rest", async () => {
+    // Three messages' worth, the second holding the marker.
+    const long = [
+      part("The first part of a long answer"),
+      part("The first part again"),
+      part("The second part, SECOND-PART"),
+      part("The third part of it"),
+      part("The third part again"),
+    ].join("\n\n");
+    const second = `Second answer ${unique()}.`;
+    const person = await member(idp, says(long), says(second));
+    const { conversation } = person.teams;
+    await failsOnce(conversation, "SECOND-PART", 429);
+
+    const asked = await handOver(
+      messageFrom(person.teams, { text: "Tell me everything." })
+    );
+    await refusedIn(conversation, "SECOND-PART");
+    const later = await handOver(
+      messageFrom(person.teams, { text: "And the second thing?" })
+    );
+    const object = await turnOver(person, second);
+    await retriedUntil(object, async () => {
+      const shown = await answersIn(conversation);
+      expect(shown.some((answer) => answer.includes(second))).toBeTruthy();
+    });
+    await Promise.all([asked.settled(), later.settled()]);
+
+    const answers = await answersIn(conversation);
+    const shown = answers.join("\n");
+    expect({
+      rest: answers.filter((answer) => answer.includes("SECOND-PART")).length,
+      second: shown.split(second).length - 1,
+      inOrder: shown.indexOf("The third part") < shown.indexOf(second),
+    }).toStrictEqual({ rest: 1, second: 1, inOrder: true });
+  });
+
+  it("posts Stephen's line for a turn that failed after saying something, though another answered before Teams took it", async () => {
+    const failed = say("failed", "en");
+    const second = `Second answer ${unique()}.`;
+    const person = await member(
+      idp,
+      { ...readApiStep("chat"), text: "Let me look that up for you." },
+      { status: 500, errorType: "api_error" },
+      says(second)
+    );
+    const { conversation } = person.teams;
+    await failsOnce(conversation, failed, 429);
+
+    const asked = await handOver(
+      messageFrom(person.teams, { text: "What's on tomorrow?" })
+    );
+    await refusedIn(conversation, failed);
+    const later = await handOver(
+      messageFrom(person.teams, { text: "And the day after?" })
+    );
+    const object = await turnOver(person, second);
+    await retriedUntil(object, async () => {
+      const shown = await answersIn(conversation);
+      expect(shown.some((answer) => answer.includes(second))).toBeTruthy();
+    });
+    await Promise.all([asked.settled(), later.settled()]);
+
+    const answers = await answersIn(conversation);
+    const shown = answers.join("\n");
+    expect({
+      partial: shown.includes("Let me look"),
+      failed: shown.split(failed).length - 1,
+      inOrder: shown.indexOf(failed) < shown.indexOf(second),
+    }).toStrictEqual({ partial: false, failed: 1, inOrder: true });
   });
 });

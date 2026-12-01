@@ -212,6 +212,7 @@ describe("in a group chat", setUpTime, () => {
       lines: [],
       asked: [],
       refused: [],
+      held: [],
     });
     expect(ann.provider.requests).toHaveLength(0);
   });

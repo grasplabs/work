@@ -788,10 +788,10 @@ export class ChatCodeRuns {
     return mailedSchema.safeParse(this.#storage.kv.get(mailedKey)).data ?? [];
   }
 
-  /** Keeps of `mailed` only the writes of `waiting`: the rest are decided. */
-  keepMailed(waiting: readonly string[]): void {
+  /** Forgets of `mailed` the writes `decided`. */
+  forgetMailed(decided: readonly string[]): void {
     const mailed = this.mailed();
-    const still = mailed.filter((id) => waiting.includes(id));
+    const still = mailed.filter((id) => !decided.includes(id));
     if (still.length !== mailed.length) {
       this.#storage.kv.put(mailedKey, still);
     }

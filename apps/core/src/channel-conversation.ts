@@ -484,8 +484,8 @@ export class ChannelConversation extends ConversationObject {
    * nothing while it works; what it said, the cards of the writes it holds
    * and the notices of what it saved while its step waits on its person or
    * once it settled. Done, the next delivery is due only when asked for
-   * since it began. A post refused for a while is tried again later
-   * (`#later`).
+   * since it began, or when it stopped short of all that was said. A post
+   * refused for a while is tried again later (`#later`).
    */
   async #pass(): Promise<void> {
     const due = this.#deliverAt();
@@ -500,10 +500,15 @@ export class ChannelConversation extends ConversationObject {
       const where = await this.#place();
       const thread = await this.#poster();
       const state = await this.conversation.settled();
+      let more = false;
       // Read with nothing awaited before what was said is read: a turn
       // that started meanwhile is never taken as ended.
       if (state !== "running" && this.conversation.live === undefined) {
         await this.#postSaid(state === "settled", where, thread);
+        // Short of all that was said (the rest of a long answer cut short,
+        // or a failed question's line): what follows is due next.
+        more =
+          (this.#posted().after ?? 0) < this.conversation.transcript.lastId;
         // Cards that can't go now hold back nothing that follows the
         // answer: tried again after it.
         let held: { error: unknown } | undefined;
@@ -523,6 +528,9 @@ export class ChannelConversation extends ConversationObject {
           this.ctx.storage.kv.delete(deliverAtKey);
         }
       });
+      if (more) {
+        this.#deliver();
+      }
     } catch (error) {
       if (!this.conversation.erased()) {
         await this.#later(error);
@@ -615,6 +623,8 @@ export class ChannelConversation extends ConversationObject {
       false
     );
     const { locale, request } = askedBy(asking?.key ?? null);
+    // Read before what waits: only these can be known decided after it.
+    const mailed = runs.mailed();
     const { cards, waiting } = await heldCards(
       this.ownEnv,
       {
@@ -623,7 +633,7 @@ export class ChannelConversation extends ConversationObject {
         platform: where.platform,
         locale,
         requestId: request,
-        mailed: runs.mailed(),
+        mailed,
       },
       turn.since,
       this.#heldShown(turn.turnId)
@@ -640,7 +650,7 @@ export class ChannelConversation extends ConversationObject {
           turn: turn.turnId,
           ids: [...shown, ...writes],
         });
-        runs.keepMailed(waiting);
+        runs.forgetMailed(mailed.filter((id) => !waiting.includes(id)));
       });
     }
   }

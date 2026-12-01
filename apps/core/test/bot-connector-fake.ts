@@ -48,6 +48,34 @@ export const botConnectorFake = (bot: {
     [];
   /** The posts Teams failed so (`failing`), in order. */
   const refused: typeof failing = [];
+  /**
+   * Posts Teams holds back, once, by what their body holds, as a slow
+   * Teams does: each answered only once let go (`letGo`).
+   */
+  const slow: {
+    conversation: string;
+    holding: string;
+    met: boolean;
+    letGo: boolean;
+  }[] = [];
+
+  /** Until a post in `conversation` that `said` (`slow`) is let go. */
+  const heldBack = async (conversation: string, said: string) => {
+    const held = slow.find(
+      (each) =>
+        each.conversation === conversation &&
+        !each.met &&
+        said.includes(each.holding)
+    );
+    if (held === undefined) {
+      return;
+    }
+    held.met = true;
+    while (!held.letGo) {
+      // oxlint-disable-next-line no-await-in-loop -- until let go
+      await scheduler.wait(20);
+    }
+  };
 
   const membersPath =
     /\/v3\/conversations\/(?<conversation>[^/]+)\/members\/(?<member>[^/]+)$/u;
@@ -202,7 +230,9 @@ export const botConnectorFake = (bot: {
     }
     const activity = activitiesPath.exec(url.pathname)?.groups;
     if (request.method === "POST" && activity !== undefined) {
-      return post(decoded(activity.conversation), await request.json());
+      const body: unknown = await request.json();
+      await heldBack(decoded(activity.conversation), JSON.stringify(body));
+      return post(decoded(activity.conversation), body);
     }
     const edited = editPath.exec(url.pathname)?.groups;
     if (request.method === "PUT" && edited !== undefined) {
@@ -219,6 +249,24 @@ export const botConnectorFake = (bot: {
     posted,
     asked,
     refused,
+    /** The posts held back now (`holdOnce`), by what each holds. */
+    get held() {
+      return slow
+        .filter(({ met, letGo }) => met && !letGo)
+        .map(({ conversation, holding }) => ({ conversation, holding }));
+    },
+    /** Teams holds back, until let go, the next post in `conversation` holding `holding`. */
+    holdOnce: (conversation: string, holding: string) => {
+      slow.push({ conversation, holding, met: false, letGo: false });
+    },
+    /** Teams answers the posts it holds back in `conversation`. */
+    letGo: (conversation: string) => {
+      for (const each of slow) {
+        if (each.conversation === conversation) {
+          each.letGo = true;
+        }
+      }
+    },
     /** Teams refuses the next `count` edits in `conversation`. */
     refuseEdits: (conversation: string, count: number) => {
       editsRefused.set(conversation, count);

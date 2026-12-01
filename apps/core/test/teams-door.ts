@@ -23,6 +23,7 @@ import { channelConversation } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
 import {
   botConnectorFailOnceUrl,
+  botConnectorHoldUrl,
   botConnectorMembersUrl,
   botConnectorPostedUrl,
   botConnectorUninstallUrl,
@@ -231,6 +232,7 @@ const reachedSchema = z.object({
       status: z.number(),
     })
   ),
+  held: z.array(z.object({ conversation: z.string(), holding: z.string() })),
 });
 
 /**
@@ -240,7 +242,9 @@ const reachedSchema = z.object({
  */
 export const reached = async (conversation: string) => {
   const response = await providers().fetch(botConnectorPostedUrl);
-  const { posted, asked, refused } = reachedSchema.parse(await response.json());
+  const { posted, asked, refused, held } = reachedSchema.parse(
+    await response.json()
+  );
   const activities = posted
     .filter((each) => each.conversation === conversation)
     .map(({ activity }) => activity);
@@ -254,6 +258,10 @@ export const reached = async (conversation: string) => {
     asked: asked.filter((key) => key.startsWith(`${conversation} `)),
     /** What Teams failed of the posts there (`failsOnce`), by what each held. */
     refused: refused
+      .filter((each) => each.conversation === conversation)
+      .map(({ holding }) => holding),
+    /** The posts there Teams holds back now (`holdsBack`), by what each holds. */
+    held: held
       .filter((each) => each.conversation === conversation)
       .map(({ holding }) => holding),
   };
@@ -280,6 +288,25 @@ export const failsOnce = async (
     method: "POST",
     body: JSON.stringify({ conversation, holding, status }),
   });
+};
+
+/**
+ * Teams holds back the next post in `conversation` holding `holding`, as
+ * a slow Teams does, until `letGo` is called.
+ */
+export const holdsBack = async (conversation: string, holding: string) => {
+  await providers().fetch(botConnectorHoldUrl, {
+    method: "POST",
+    body: JSON.stringify({ conversation, holding }),
+  });
+  return {
+    letGo: async () => {
+      await providers().fetch(botConnectorHoldUrl, {
+        method: "POST",
+        body: JSON.stringify({ conversation }),
+      });
+    },
+  };
 };
 
 /** Sets what Teams' roster says of `person` in their chat. */
