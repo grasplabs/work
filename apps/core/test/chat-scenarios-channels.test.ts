@@ -499,8 +499,9 @@ describe("a person's conversation in Teams", slow, () => {
 
   it("says once that it can't answer, and settles its request, when its person is removed after its turn started but before the agent has the question", async () => {
     const person = await member(idp, says("Never asked."));
+    // Plainly English: its line is said in the language it was asked in.
     const message = messageFrom(person.teams, {
-      text: `Anything? ${unique()}`,
+      text: "What's on my calendar today?",
     });
     // Removed as pi sets the turn up, past the checks before it: pi has
     // kept the turn, not yet its question.
@@ -534,8 +535,9 @@ describe("a person's conversation in Teams", slow, () => {
 
   it("says once that something went wrong, and settles its request, when its object restarts after its turn started but before the agent has the question", async () => {
     const person = await member(idp, says("Never asked."));
+    // Plainly English: its line is said in the language it was asked in.
     const message = messageFrom(person.teams, {
-      text: `Anything? ${unique()}`,
+      text: "What's on my calendar today?",
     });
     // Held just before pi takes the turn, until the test restarts the
     // object. Told by flags, never a promise: the conversation's object
