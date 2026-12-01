@@ -25,6 +25,7 @@ import { approvedLock, auditTargetOf, latestApproval } from "./approvals.ts";
 import { cleanScanMaxAgeMs } from "./rescan.ts";
 import {
   StoreRefusedError,
+  checkStorable,
   forgetStored,
   storedPackagesOf,
   storedReader,
@@ -216,26 +217,24 @@ const sandboxStopped = (error: PlatformBoundError): SandboxUnavailableError =>
   );
 
 /**
- * Each package of `lock` as stored, for `subject`, storing those that
- * aren't yet (stored.ts). One that can't be stored is
- * `dependency.too_large` past a limit, naming one of `asked`, else
- * `package.refused`.
+ * What `storing` answers, storing or checking `lock`'s packages
+ * (stored.ts). One that can't be stored is `dependency.too_large` past a
+ * limit, naming one of `asked`, else `package.refused`.
  */
-const storedFor = async (
-  env: PackageBuildEnv,
-  subject: DependencySubject,
+const refusedAs = async <Answer>(
   lock: GraspLock,
-  asked: readonly string[]
-): Promise<Map<string, Stored>> => {
+  asked: readonly string[],
+  storing: () => Promise<Answer>
+): Promise<Answer> => {
   try {
-    return await storedPackagesOf(env, `${subject.type}:${subject.id}`, lock);
+    return await storing();
   } catch (error) {
     if (error instanceof StoreRefusedError) {
       throw error.limit === undefined
         ? packageErrors.create("package.refused", {
             refusals: [...error.refusals],
           })
-        : tooLargeFor(lock, asked)(
+        : tooLargeFor(lock, asked, error.sizes)(
             error.limit,
             error.refusals.join(" "),
             error.key
@@ -274,7 +273,12 @@ const bundle = async (
   asked: readonly string[] = Object.keys(lock.direct)
 ): Promise<Bundled> => {
   const build = async () => {
-    const stored = await storedFor(env, subject, lock, asked);
+    const stored = await refusedAs(
+      lock,
+      asked,
+      async () =>
+        await storedPackagesOf(env, `${subject.type}:${subject.id}`, lock)
+    );
     let answer: unknown;
     try {
       answer = await runBuilder(
@@ -341,11 +345,13 @@ let checking = 0;
 
 /**
  * Checks, as `subject`'s packages are asked for (`asked`, by name), that
- * `lock` can be built at all, and stores what it can: every tarball
- * fetched against its integrity and within the size limits, then stored
- * by the package builder within what one version may unpack to and
- * store (`storedFor`): each version once, for every App, so its builds
- * find it there. Past a limit it is `dependency.too_large`, naming the
+ * `lock` can be built at all, keeping nothing: every tarball not stored
+ * yet fetched against its integrity, within the size limits and, all of
+ * them, within what one request may download, then stored by the package
+ * builder within what one version may unpack to and store, and the
+ * result let go (`checkStorable`): a version is stored only once a lock
+ * naming it is approved, as it first builds. Past a limit it is
+ * `dependency.too_large`, naming the
  * asked package to change; a builder that couldn't be reached is
  * `dependency.unchecked`, to try again. What it can't know is decided at
  * build, and refused there the same way: what each entry the App imports
@@ -357,9 +363,9 @@ export const checkPackages = async (
   lock: GraspLock,
   asked: readonly string[]
 ): Promise<void> => {
-  // Each check stores a graph, holding a tarball and a blob at a time: a
-  // few at once in one isolate would hold several, so one past
-  // `maxChecks` is told to try again.
+  // Each check fetches a graph's tarballs, holding one at a time: a few
+  // at once in one isolate would hold several, so one past `maxChecks` is
+  // told to try again.
   if (checking >= maxChecks) {
     throw dependencyErrors.create("dependency.unchecked");
   }
@@ -367,7 +373,9 @@ export const checkPackages = async (
   try {
     // Without a sandbox to build in, as a build would be: unavailable.
     sessionHost(env);
-    await storedFor(env, subject, lock, asked);
+    await refusedAs(lock, asked, async () => {
+      await checkStorable(env, `${subject.type}:${subject.id}`, lock);
+    });
   } catch (error) {
     throw error instanceof SandboxUnavailableError
       ? dependencyErrors.create("dependency.unchecked")

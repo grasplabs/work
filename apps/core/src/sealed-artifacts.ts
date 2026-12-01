@@ -67,22 +67,16 @@ const uploadsAtOnce = 16;
 const keysPerDelete = 1000;
 
 /**
- * References each of `artifacts` (bytes by SHA-256) from seal `seal`,
- * taking each live row or making one, all in one batch, one transaction:
- * three statements, however many artifacts. Then uploads every one to its
- * row's key, `uploadsAtOnce` at a time; every upload settles before a
- * failure is thrown.
+ * References each of `hashes` from seal `seal`, taking each live row or
+ * making one, all in one batch, one transaction: three statements, however
+ * many artifacts. Answers each row's generation, where its bytes go.
  */
-export const storeArtifacts = async (
-  env: { DB: D1Database; FILES: Pick<R2Bucket, "put"> },
+const referenced = async (
+  env: { DB: D1Database },
   seal: string,
-  artifacts: Iterable<readonly [string, Uint8Array]>
-): Promise<void> => {
-  const bytes = new Map(artifacts);
-  if (bytes.size === 0) {
-    return;
-  }
-  const hashes = JSON.stringify([...bytes.keys()]);
+  hashes: readonly string[]
+): Promise<Map<string, string>> => {
+  const named = JSON.stringify(hashes);
   const now = Date.now();
   // `WHERE true` keeps SQLite from reading ON CONFLICT as a join's.
   const results = await env.DB.batch<{
@@ -93,23 +87,59 @@ export const storeArtifacts = async (
       `INSERT INTO sdk_artifacts (sha256, generation, created_at)
        SELECT value, lower(hex(randomblob(16))), ?1 FROM json_each(?2) WHERE true
        ON CONFLICT (sha256) DO NOTHING`
-    ).bind(now, hashes),
+    ).bind(now, named),
     env.DB.prepare(
       `INSERT INTO sdk_artifact_refs (seal, sha256, created_at)
        SELECT ?1, value, ?2 FROM json_each(?3) WHERE true
        ON CONFLICT (seal, sha256) DO NOTHING`
-    ).bind(seal, now, hashes),
+    ).bind(seal, now, named),
     env.DB.prepare(
       `SELECT sha256, generation FROM sdk_artifacts
        WHERE sha256 IN (SELECT value FROM json_each(?1))`
-    ).bind(hashes),
+    ).bind(named),
   ]);
-  const generations = new Map(
+  return new Map(
     (results.at(-1)?.results ?? []).map(({ sha256, generation }) => [
       sha256,
       generation,
     ])
   );
+};
+
+/**
+ * References artifact `sha256` from seal `seal` (`referenced`), and
+ * answers where its bytes go: for a caller that uploads them itself, as
+ * they stream, to that key, with `sha256` for storage to check.
+ */
+export const referencedArtifactKey = async (
+  env: { DB: D1Database },
+  seal: string,
+  sha256: string
+): Promise<string> => {
+  const generations = await referenced(env, seal, [sha256]);
+  const generation = generations.get(sha256);
+  if (generation === undefined) {
+    throw new Error(`Artifact ${sha256} has no row`);
+  }
+  return artifactKey(sha256, generation);
+};
+
+/**
+ * References each of `artifacts` (bytes by SHA-256) from seal `seal`
+ * (`referenced`), then uploads every one to its row's key,
+ * `uploadsAtOnce` at a time; every upload settles before a failure is
+ * thrown.
+ */
+export const storeArtifacts = async (
+  env: { DB: D1Database; FILES: Pick<R2Bucket, "put"> },
+  seal: string,
+  artifacts: Iterable<readonly [string, Uint8Array]>
+): Promise<void> => {
+  const bytes = new Map(artifacts);
+  if (bytes.size === 0) {
+    return;
+  }
+  const generations = await referenced(env, seal, [...bytes.keys()]);
   const entries = [...bytes];
   const failures: PromiseRejectedResult[] = [];
   for (let start = 0; start < entries.length; start += uploadsAtOnce) {

@@ -255,6 +255,12 @@ export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
  */
 export const packageLimits = {
   /**
+   * The tarballs one request for packages fetches to check them, together:
+   * the versions not stored yet. Core holds one at a time, so this bounds
+   * the request's time and downloads, not its memory.
+   */
+  archiveBytes: 24 * 1024 * 1024,
+  /**
    * Everything one version's tarball decompresses to: counted as gunzip
    * makes it and never held, so an archive bomb ends here. Source maps,
    * TypeScript sources, docs and other builds count only against this.
@@ -273,7 +279,13 @@ export const packageLimits = {
    * file's path and place. What a build holds of a package it loads
    * from; @mui/icons-material's is 2.3 MB.
    */
-  indexBytes: 8 * 1024 * 1024,
+  indexBytes: 4 * 1024 * 1024,
+  /**
+   * The indexes one build holds together, of the packages it has reached:
+   * the largest graphs measured reach 3 to 4 MB. Past it the build is
+   * refused as one past `buildModules`.
+   */
+  buildIndexBytes: 8 * 1024 * 1024,
   /**
    * What one build may load, in modules and in bytes of code, counted as
    * esbuild asks for each: esbuild parses every module a build reaches,
@@ -514,16 +526,28 @@ export const storedPackageSchema = z.strictObject({
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
 /**
- * What the builder answers storing one tarball with: its blob's size
- * (the blob itself written piece by piece) and its index; or why it
- * can't be stored, and the limit it is past, when that is why.
+ * The stored blob's format: what the package builder writes and reads
+ * (the compiler's `packages/stored.ts`). Change it whenever either
+ * changes: a stored version of another format is stored again before a
+ * build reads it.
+ */
+export const storedPackageFormat = 1;
+
+/** A stored package version's blob: its size, its SHA-256 (hex), and its index. */
+export const storedBlobSchema = z.strictObject({
+  size: z.number().int().min(0),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  index: storedPackageSchema,
+});
+export type StoredBlob = z.infer<typeof storedBlobSchema>;
+
+/**
+ * What the builder answers storing one tarball with: its blob (the blob
+ * itself written piece by piece); or why it can't be stored, and the
+ * limit it is past, when that is why.
  */
 export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
-  z.strictObject({
-    ok: z.literal(true),
-    size: z.number().int().min(0),
-    index: storedPackageSchema,
-  }),
+  storedBlobSchema.extend({ ok: z.literal(true) }),
   z.strictObject({
     ok: z.literal(false),
     refusals: z.array(z.string().max(500)).min(1).max(50),

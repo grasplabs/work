@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { wholeEntry } from "@grasp-os/shared/packages";
+import { storedPackageFormat, wholeEntry } from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +12,7 @@ import { resolveDependencies } from "../src/packages/resolve.ts";
 import { readsAtOnce, storedReader } from "../src/packages/stored.ts";
 import { artifactKey } from "../src/sealed-artifacts.ts";
 import {
+  manifestEntry,
   named,
   publish,
   reportToOsv,
@@ -23,9 +24,10 @@ import { outcome, unique } from "./sign-in.ts";
 
 // Package versions stored once for every App (src/packages/stored.ts),
 // and builds reading only the files they load: what a build reads, that a
-// version is stored once, made again when it is gone, never used once
-// changed in storage, never read once revoked, and how many storage reads
-// a build has waiting at once.
+// version is stored once an approved lock builds and never before, made
+// again when it is gone or of another format, never used once changed in
+// storage, read again when storage doesn't answer, never read once
+// revoked, and how many storage reads a build has waiting at once.
 
 /** Every entry taken whole. */
 const whole = (entries: readonly string[]): PackageImports =>
@@ -81,6 +83,73 @@ const rowsOf = async (integrity: string): Promise<number> =>
   )
     .bind(integrity)
     .first<number>("n")) ?? 0;
+
+/** The row storing `integrity`: its seal and format. */
+const rowOf = async (integrity: string) =>
+  await env.DB.prepare(
+    "SELECT seal_id AS seal, format FROM stored_packages WHERE integrity = ?"
+  )
+    .bind(integrity)
+    .first<{ seal: string; format: number }>();
+
+/** How many objects `run` wrote to the artifact store. */
+const artifactsWrittenDuring = async (
+  run: () => Promise<unknown>
+): Promise<number> => {
+  const spied = vi.spyOn(env.FILES, "put");
+  try {
+    await run();
+    return spied.mock.calls.filter(([key]) => key.startsWith("artifacts/"))
+      .length;
+  } finally {
+    spied.mockRestore();
+  }
+};
+
+/** Whether `run` warned of a stored package read back other than stored. */
+const warnedCorruptDuring = async (
+  run: () => Promise<unknown>
+): Promise<boolean> => {
+  const warned = vi.spyOn(console, "warn");
+  try {
+    await run();
+    return warned.mock.calls.some(
+      ([entry]: unknown[]) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        Reflect.get(entry, "event") === "packages.stored_corrupt"
+    );
+  } finally {
+    warned.mockRestore();
+  }
+};
+
+/**
+ * Runs `run` with the artifact store's reads failing: the first `times`
+ * of them, as storage that doesn't answer fails one.
+ */
+const readsFailingDuring = async <T>(
+  times: number,
+  run: () => Promise<T>
+): Promise<T> => {
+  const files = env.FILES;
+  const get = files.get.bind(files);
+  let failed = 0;
+  const spied = vi
+    .spyOn(files, "get")
+    .mockImplementation(async (...args: Parameters<R2Bucket["get"]>) => {
+      if (args[0].startsWith("artifacts/") && failed < times) {
+        failed += 1;
+        throw new Error("Storage didn't answer.");
+      }
+      return await get(...args);
+    });
+  try {
+    return await run();
+  } finally {
+    spied.mockRestore();
+  }
+};
 
 /**
  * What `run` read of the artifact store: each read's key and how many
@@ -152,11 +221,11 @@ describe("package versions stored for builds", () => {
       [`${name}/one`]
     );
     const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
-    const stored = await storedAt(integrity);
 
     const { answer, reads } = await readsDuring(
       async () => await built(builder, app, request.graphHash)
     );
+    const stored = await storedAt(integrity);
     const read = reads.reduce((total, { length }) => total + length, 0);
 
     expect({
@@ -253,6 +322,129 @@ describe("package versions stored for builds", () => {
       restored: bytes.byteLength,
     });
     warned.mockRestore();
+  });
+
+  it("keeps nothing of packages asked for and not approved: checked as they are asked for, denied or never decided, nothing is stored", async () => {
+    const name = await manyModules();
+    const builder = await person("builder");
+    const [one, two] = [
+      await createApp(env, builder, { name: `s-${unique()}` }),
+      await createApp(env, builder, { name: `s-${unique()}` }),
+    ];
+    const ask = async (app: string) =>
+      await resolveDependencies(env, builder, {
+        app,
+        purpose: "Chart the quarter.",
+        dependencies: [{ name, range: "^1.0.0" }],
+      });
+    let integrity = "";
+
+    const written = await artifactsWrittenDuring(async () => {
+      // One never decided; one denied.
+      const waiting = await ask(one.id);
+      integrity = waiting.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+      const denied = await ask(two.id);
+      await decideDependency(env, builder, denied.id, {
+        approved: false,
+        graphHash: denied.graphHash,
+      });
+    });
+
+    expect({ written, rows: await rowsOf(integrity) }).toStrictEqual({
+      written: 0,
+      rows: 0,
+    });
+  });
+
+  it("stores a version whose package.json names dependencies the lock doesn't, under names npm takes and doesn't: the lock's are what it depends on", async () => {
+    const name = named("odd-deps");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      entries: [
+        manifestEntry(name, {
+          type: "module",
+          main: "index.js",
+          dependencies: { JSONStream: "^1.0.0", "not a name!": "1.0.0" },
+        }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+      ],
+    });
+    const { builder, app, request } = await approvedApp([name]);
+
+    const answer = await built(builder, app, request.graphHash);
+
+    expect(answer.modules[name]?.includes("42")).toBeTruthy();
+  });
+
+  it("stores a version again over a row of another format, or one whose index doesn't read, and builds the same files", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const before = await built(builder, app, request.graphHash);
+    const first = await rowOf(integrity);
+
+    await env.DB.prepare(
+      "UPDATE stored_packages SET format = ? WHERE integrity = ?"
+    )
+      .bind(storedPackageFormat + 1, integrity)
+      .run();
+    const otherFormat = await built(builder, app, request.graphHash);
+    const second = await rowOf(integrity);
+    await env.DB.prepare(
+      'UPDATE stored_packages SET "index" = ? WHERE integrity = ?'
+    )
+      .bind("{not json", integrity)
+      .run();
+    const unreadable = await built(builder, app, request.graphHash);
+    const third = await rowOf(integrity);
+
+    expect({
+      same: [otherFormat, unreadable].map(
+        ({ modules }) => modules[name] === before.modules[name]
+      ),
+      // Each stored again: a new seal, of this format, one row.
+      seals: new Set([first?.seal, second?.seal, third?.seal]).size,
+      formats: [first?.format, second?.format, third?.format],
+      rows: await rowsOf(integrity),
+    }).toStrictEqual({
+      same: [true, true],
+      seals: 3,
+      formats: [storedPackageFormat, storedPackageFormat, storedPackageFormat],
+      rows: 1,
+    });
+  });
+
+  it("reads again what storage didn't answer, keeping the row: a read that fails is no corruption", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const before = await built(builder, app, request.graphHash);
+    const stored = await rowOf(integrity);
+    let answer: Awaited<ReturnType<typeof built>> | undefined;
+    let failing = "";
+
+    // Twice: read a third time. Always: the build fails, and says so.
+    const corrupt = await warnedCorruptDuring(async () => {
+      answer = await readsFailingDuring(
+        2,
+        async () => await built(builder, app, request.graphHash)
+      );
+      failing = await readsFailingDuring(
+        Number.POSITIVE_INFINITY,
+        async () => await outcome(built(builder, app, request.graphHash))
+      );
+    });
+
+    const after = await rowOf(integrity);
+
+    expect({
+      same: answer?.modules[name] === before.modules[name],
+      failed: failing !== "ok",
+      corrupt,
+      kept: after?.seal === stored?.seal,
+    }).toStrictEqual({ same: true, failed: true, corrupt: false, kept: true });
   });
 
   it("reads nothing stored of a graph revoked as malware: its build is refused first", async () => {

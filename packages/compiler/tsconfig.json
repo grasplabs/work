@@ -17,6 +17,7 @@
     "build-*.test.ts",
     "key-heap.ts",
     "key-heap.test.ts",
+    "package-fixtures.ts",
     "watch.ts"
   ]
 }

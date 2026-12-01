@@ -215,10 +215,49 @@ interface Unpacked {
   sideEffectFree: (file: string) => boolean;
 }
 
-/** The packages a build reads, each from its index as it is first needed. */
+/**
+ * The packages a build reads, each from its index, read when the build
+ * first reaches its package (`reach`): `get` throws `IndexWantedError` for a
+ * package of the lock whose index isn't read yet. `past` says whether the
+ * indexes reached together went past what a build holds.
+ */
 interface Packages {
   get: (key: string) => Unpacked | undefined;
+  reach: (key: string) => Promise<void>;
+  past: () => boolean;
 }
+
+/** What resolving stops on when it reaches a package whose index isn't read yet: read it, then resolve again. */
+class IndexWantedError extends Error {
+  override name = "IndexWantedError";
+  readonly key: string;
+
+  constructor(key: string) {
+    super(`${key}'s index isn't read yet.`);
+    this.key = key;
+  }
+}
+
+/**
+ * `run`, a resolution of the lock's packages, run again after reading each
+ * package index it wants (`IndexWantedError`): resolution has no effect but
+ * its answer, so running it again is the same resolution.
+ */
+const resolvingIn =
+  (packages: Packages) =>
+  async <Answer>(run: () => Answer): Promise<Answer> => {
+    for (;;) {
+      try {
+        return run();
+      } catch (error) {
+        if (!(error instanceof IndexWantedError)) {
+          throw error;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one index after another, as resolution asks for them
+        await packages.reach(error.key);
+      }
+    }
+  };
 
 /**
  * Whether a `browser` key or value is a path (`./x`, `../x`, `/x`, `.`,
@@ -545,6 +584,11 @@ type Resolve = (
   kind: ImportKind
 ) => OnResolveResult;
 
+/** `Resolve`, reading each package index it reaches first. */
+type ResolveReading = (
+  ...args: Parameters<Resolve>
+) => Promise<OnResolveResult>;
+
 /**
  * The plugin that resolves and loads every module of a build from the
  * lock's packages alone (see the top of this file), how it resolves, the
@@ -563,8 +607,10 @@ const lockPlugin = (
   specifierOf: (at: Located) => string;
   facades: Map<string, string>;
   loaded: () => ReadonlySet<string>;
+  resolving: <Answer>(run: () => Answer) => Promise<Answer>;
 } => {
   const conditions = conditionsOf[target];
+  const resolving = resolvingIn(packages);
   // The modules the last build loaded, by `name@version/file`.
   let loadedBy = new Set<string>();
   const locatedIn = (at: Located): OnResolveResult =>
@@ -830,7 +876,8 @@ const lockPlugin = (
       loadedBy = loaded;
       const past = (): boolean =>
         counted.size > packageLimits.buildModules ||
-        size > packageLimits.buildBytes;
+        size > packageLimits.buildBytes ||
+        packages.past();
       const count = (result: OnResolveResult): OnResolveResult => {
         const at: unknown = result.pluginData;
         if (result.namespace !== "pkg" || !isLocated(at)) {
@@ -850,25 +897,30 @@ const lockPlugin = (
       }));
       on.onResolve(
         { filter: anything },
-        ({ path, pluginData, kind, namespace }) => {
-          // An entry: the module standing in for it, if one does.
-          if (kind === "entry-point" && facades.has(path)) {
-            return { path, namespace: "facade" };
-          }
-          const standIn =
-            namespace === "facade" ? standIns.get(path) : undefined;
-          if (standIn !== undefined) {
-            return count(locatedIn(standIn));
-          }
-          // The entry itself, or what the module standing in for it
-          // imports: the App's own dependency.
-          if (kind === "entry-point" || namespace === "facade") {
-            return count(resolve(path, undefined, kind));
-          }
-          const from = isLocated(pluginData) ? pluginData : undefined;
-          return from === undefined
-            ? refused(`Nothing imports ${path}.`)
-            : count(resolve(path, from, kind));
+        async ({ path, pluginData, kind, namespace }) => {
+          const result = await resolving(() => {
+            // An entry: the module standing in for it, if one does.
+            if (kind === "entry-point" && facades.has(path)) {
+              return { path, namespace: "facade" };
+            }
+            const standIn =
+              namespace === "facade" ? standIns.get(path) : undefined;
+            if (standIn !== undefined) {
+              return count(locatedIn(standIn));
+            }
+            // The entry itself, or what the module standing in for it
+            // imports: the App's own dependency.
+            if (kind === "entry-point" || namespace === "facade") {
+              return count(resolve(path, undefined, kind));
+            }
+            const from = isLocated(pluginData) ? pluginData : undefined;
+            return from === undefined
+              ? refused(`Nothing imports ${path}.`)
+              : count(resolve(path, from, kind));
+          });
+          // The indexes it reached went past what a build holds: the
+          // build is past its limits, whatever the package said.
+          return packages.past() ? { errors: [{ text: pastLimits }] } : result;
         }
       );
       on.onLoad({ filter: anything, namespace: "facade" }, ({ path }) => ({
@@ -922,7 +974,14 @@ const lockPlugin = (
       );
     },
   };
-  return { plugin, resolve, specifierOf, facades, loaded: () => loadedBy };
+  return {
+    plugin,
+    resolve,
+    specifierOf,
+    facades,
+    loaded: () => loadedBy,
+    resolving,
+  };
 };
 
 /** Module `at`'s source, if it is a package's JavaScript the build reads. */
@@ -1010,7 +1069,7 @@ const sameOrigin = (one: Origin, other: Origin): boolean =>
 const exportResolver = (
   entry: string,
   start: Located,
-  resolve: Resolve,
+  resolve: ResolveReading,
   packages: Packages,
   readFile: (at: Located) => Promise<Uint8Array | undefined>
 ): ((name: string) => Promise<Resolution>) => {
@@ -1044,8 +1103,11 @@ const exportResolver = (
     }
   };
   /** The module `from` names in `at`, if it is one of the build's. */
-  const moduleOf = (from: string, at: Located): Located | undefined => {
-    const resolved = resolve(from, at, "import-statement");
+  const moduleOf = async (
+    from: string,
+    at: Located
+  ): Promise<Located | undefined> => {
+    const resolved = await resolve(from, at, "import-statement");
     return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
       ? resolved.pluginData
       : undefined;
@@ -1106,7 +1168,7 @@ const exportResolver = (
     }
     const inner =
       own.type === "reexport" && own.importName !== null
-        ? moduleOf(own.from, at)
+        ? await moduleOf(own.from, at)
         : undefined;
     if (inner === undefined || own.type !== "reexport") {
       return here;
@@ -1130,32 +1192,32 @@ const exportResolver = (
     let given: Origin | null = null;
     let unknown = false;
     // Every star is followed, each in turn: their modules read at once.
-    for (const each of statements) {
-      const inner =
-        each.type === "reexport-all" ? moduleOf(each.from, at) : undefined;
+    const stars = await Promise.all(
+      statements.flatMap((each) =>
+        each.type === "reexport-all" ? [moduleOf(each.from, at)] : []
+      )
+    );
+    for (const inner of stars) {
       if (inner !== undefined) {
         void readAhead(inner);
       }
     }
-    for (const each of statements) {
-      if (each.type === "reexport-all") {
-        const inner = moduleOf(each.from, at);
-        const found =
-          inner === undefined
-            ? "unknown"
-            : // oxlint-disable-next-line no-await-in-loop -- each star in its order, as the module system reads them
-              await resolveIn(inner, name, seen, depth + 1);
-        if (found === "ambiguous") {
-          return found;
-        }
-        if (found === "unknown") {
-          unknown = true;
-        } else if (found !== null) {
-          if (given === null) {
-            given = found;
-          } else if (!sameOrigin(given, found)) {
-            return "ambiguous";
-          }
+    for (const inner of stars) {
+      const found =
+        inner === undefined
+          ? "unknown"
+          : // oxlint-disable-next-line no-await-in-loop -- each star in its order, as the module system reads them
+            await resolveIn(inner, name, seen, depth + 1);
+      if (found === "ambiguous") {
+        return found;
+      }
+      if (found === "unknown") {
+        unknown = true;
+      } else if (found !== null) {
+        if (given === null) {
+          given = found;
+        } else if (!sameOrigin(given, found)) {
+          return "ambiguous";
         }
       }
     }
@@ -1226,7 +1288,7 @@ const moduleFacade = async (
   entry: string,
   names: readonly string[],
   start: Located,
-  resolve: Resolve,
+  resolve: ResolveReading,
   specifierOf: (at: Located) => string,
   packages: Packages,
   readFile: (at: Located) => Promise<Uint8Array | undefined>
@@ -1282,13 +1344,13 @@ interface Start {
 const startOf = async (
   entry: string,
   names: readonly string[],
-  resolve: Resolve,
+  resolve: ResolveReading,
   specifierOf: (at: Located) => string,
   packages: Packages,
   readFile: (at: Located) => Promise<Uint8Array | undefined>
 ): Promise<Start> => {
   const read = await sourceOf(
-    resolve(entry, undefined, "entry-point"),
+    await resolve(entry, undefined, "entry-point"),
     readFile
   );
   if (read !== undefined && !isModule(read.source)) {
@@ -1575,78 +1637,116 @@ export const buildLock = async (
 ): Promise<PackageBuildAnswer> => {
   const build = await startedEsbuild(wasmModule);
   // The stored packages read back other than they were stored: nothing
-  // built from them is answered.
+  // built from them is answered. And the first read storage couldn't
+  // answer, which fails the whole call: it is no package's doing.
   const corrupt = new Set<string>();
-  const corruptAnswer = (): PackageBuildAnswer => ({
-    ok: false,
-    corrupt: [...corrupt].toSorted(),
-  });
-  // Each package's index, as stored (deflated), read at once; each is
-  // inflated only as a build first reaches its package.
-  const indexes = new Map<string, Uint8Array>();
-  await Promise.all(
-    Object.entries(stored).map(async ([key, at]) => {
-      try {
-        indexes.set(key, await storedIndexBytes(read, key, at));
-      } catch (error) {
-        if (!(error instanceof CorruptError)) {
-          throw error;
-        }
+  let unanswered: { error: unknown } | undefined;
+  /** What `reading` comes to: undefined where storage answered other bytes, or didn't answer. */
+  const answered = async <Answer>(
+    key: string,
+    reading: () => Promise<Answer>
+  ): Promise<Answer | undefined> => {
+    try {
+      return await reading();
+    } catch (error) {
+      if (error instanceof CorruptError) {
         corrupt.add(key);
+      } else {
+        unanswered ??= { error };
       }
-    })
-  );
-  if (corrupt.size > 0) {
-    return corruptAnswer();
-  }
-  const unpacked = new Map<string, Unpacked | undefined>();
-  const packages: Packages = {
-    get: (key) => {
-      if (!unpacked.has(key)) {
-        const bytes = indexes.get(key);
-        let pkg: Unpacked | undefined;
-        try {
-          pkg =
-            bytes === undefined
-              ? undefined
-              : unpackedOf(storedIndex(key, bytes, stored[key]?.size ?? 0));
-        } catch (error) {
-          if (!(error instanceof CorruptError)) {
-            throw error;
-          }
-          corrupt.add(key);
-        }
-        unpacked.set(key, pkg);
-        // Held once, as the package: its stored bytes are let go.
-        indexes.delete(key);
-      }
-      return unpacked.get(key);
-    },
-  };
-  /** Module `at`'s code, read from storage as it is asked for. */
-  const readFile = async (at: Located): Promise<Uint8Array | undefined> => {
-    const file = packages.get(at.key)?.files.get(at.file);
-    if (file === undefined || file[2] < 0) {
       return undefined;
     }
+  };
+  /** What the build answers once it is done: why it isn't, if it isn't. */
+  const unbuildable = (): PackageBuildAnswer | undefined => {
+    if (unanswered !== undefined) {
+      throw unanswered.error;
+    }
+    return corrupt.size > 0
+      ? { ok: false, corrupt: [...corrupt].toSorted() }
+      : undefined;
+  };
+  // Each package as a build first reaches it, from its index, read then:
+  // never one the build doesn't reach. The indexes held together are
+  // bounded; past it, every build of the call is past its limits.
+  const unpacked = new Map<string, Unpacked | undefined>();
+  const reaching = new Map<string, Promise<void>>();
+  let held = 0;
+  let pastIndexes = false;
+  const reachIndex = async (key: string): Promise<void> => {
+    const at = stored[key];
+    if (at !== undefined && held + at.size > packageLimits.buildIndexBytes) {
+      pastIndexes = true;
+    }
+    if (at === undefined || pastIndexes) {
+      unpacked.set(key, undefined);
+      return;
+    }
+    held += at.size;
+    const bytes = await answered(
+      key,
+      async () => await storedIndexBytes(read, key, at)
+    );
+    let pkg: Unpacked | undefined;
     try {
-      return await storedFile(read, at.key, file);
+      pkg =
+        bytes === undefined
+          ? undefined
+          : unpackedOf(storedIndex(key, bytes, at.size));
     } catch (error) {
       if (!(error instanceof CorruptError)) {
         throw error;
       }
-      corrupt.add(at.key);
-      return undefined;
+      corrupt.add(key);
+    }
+    unpacked.set(key, pkg);
+  };
+  const packages: Packages = {
+    get: (key) => {
+      if (!unpacked.has(key) && Object.hasOwn(stored, key)) {
+        throw new IndexWantedError(key);
+      }
+      return unpacked.get(key);
+    },
+    reach: async (key) => {
+      let reached = reaching.get(key);
+      if (reached === undefined) {
+        reached = reachIndex(key);
+        reaching.set(key, reached);
+      }
+      await reached;
+    },
+    past: () => pastIndexes,
+  };
+  // The reads under way: a read ahead (`exportResolver`) the build
+  // finished without still has storage's answer to come, which the build
+  // waits for before it answers.
+  const reading = new Set<Promise<unknown>>();
+  /** Module `at`'s code, read from storage as it is asked for. */
+  const readFile = async (at: Located): Promise<Uint8Array | undefined> => {
+    const underWay = (async () => {
+      await packages.reach(at.key);
+      const file = unpacked.get(at.key)?.files.get(at.file);
+      return file === undefined || file[2] < 0
+        ? undefined
+        : await answered(
+            at.key,
+            async () => await storedFile(read, at.key, file)
+          );
+    })();
+    reading.add(underWay);
+    try {
+      return await underWay;
+    } finally {
+      reading.delete(underWay);
     }
   };
   const takenOf = (entry: string): readonly string[] =>
     (Object.hasOwn(imports, entry) ? imports[entry] : undefined) ?? [];
-  const { plugin, resolve, specifierOf, facades, loaded } = lockPlugin(
-    lock,
-    packages,
-    readFile,
-    target
-  );
+  const { plugin, resolve, specifierOf, facades, loaded, resolving } =
+    lockPlugin(lock, packages, readFile, target);
+  const resolveReading: ResolveReading = async (...args) =>
+    await resolving(() => resolve(...args));
   const bundled = async (
     entries: readonly (readonly [string, Start])[]
   ): Promise<Built & { loaded: ReadonlySet<string> }> => {
@@ -1874,7 +1974,7 @@ export const buildLock = async (
         await startOf(
           entry,
           takenOf(entry),
-          resolve,
+          resolveReading,
           specifierOf,
           packages,
           readFile
@@ -1917,7 +2017,10 @@ export const buildLock = async (
     return await split(group, one.messages);
   };
   let pending = groupsOf(lock, [...starts.keys()], target, stored);
-  while (pending.length > 0 && corrupt.size === 0) {
+  // Built on only while what it read was answered as stored.
+  const readWell = (): boolean =>
+    corrupt.size === 0 && unanswered === undefined;
+  while (pending.length > 0 && readWell()) {
     const next: string[][] = [];
     for (const group of pending) {
       // One group at a time: esbuild's memory is the isolate's.
@@ -1941,8 +2044,13 @@ export const buildLock = async (
     }
     pending = next;
   }
-  if (corrupt.size > 0) {
-    return corruptAnswer();
+  while (reading.size > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- until the last read is in
+    await Promise.all(reading);
+  }
+  const stopped = unbuildable();
+  if (stopped !== undefined) {
+    return stopped;
   }
   const built: Built = { modules: {}, chunks: {} };
   for (const outcome of outcomes.values()) {

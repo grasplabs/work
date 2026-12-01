@@ -1752,7 +1752,7 @@ describe("building approved packages", () => {
     });
   });
 
-  it("turns a third check of packages at once away, telling it to try again: each holds a tarball and a blob while it stores them", async () => {
+  it("turns a third check of packages at once away, telling it to try again: each holds a tarball while it checks it", async () => {
     const holder = await published("holder");
     const { builder, app } = await appOfBuilder();
     const approved = await asked(builder, app, { [holder]: "^1.0.0" });
@@ -1775,10 +1775,12 @@ describe("building approved packages", () => {
     ).toStrictEqual(["checked", "checked", "dependency.unchecked"]);
   });
 
-  it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {
-    const [bringer, huge, bomb, copies, listed] = [
+  it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past what one request downloads, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {
+    const [bringer, huge, large, larger, bomb, copies, listed] = [
       named("bringer"),
       named("huge"),
+      named("large"),
+      named("larger"),
       named("bomb"),
       named("copies"),
       named("listed"),
@@ -1786,6 +1788,15 @@ describe("building approved packages", () => {
     await publish({
       ...plain(huge),
       files: { "index.js": "export {};", "data.txt": gzipped(16.5) },
+    });
+    // Each within one package's limit, together past one request's.
+    await publish({
+      ...plain(large),
+      files: { "index.js": "export {};", "data.txt": gzipped(12.2) },
+    });
+    await publish({
+      ...plain(larger),
+      files: { "index.js": "export {};", "data.txt": gzipped(12.6) },
     });
     await publish(
       plain(bringer, "1.0.0", { dependencies: { [huge]: "^1.0.0" } })
@@ -1853,9 +1864,13 @@ describe("building approved packages", () => {
         { [bringer]: "^1.0.0" },
         `The download of ${huge}@1.0.0 is more than 16 MB`
       ),
+      together: await refused(
+        { [large]: "^1.0.0", [larger]: "^1.0.0" },
+        "Together the packages are more than 24 MB to download"
+      ),
       unpacked: await refused({ [bomb]: "^1.0.0" }, "more than 256 MB"),
       stored: await refused({ [copies]: "^1.0.0" }, "more than 24 MB to store"),
-      listed: await refused({ [listed]: "^1.0.0" }, "more than 8 MB"),
+      listed: await refused({ [listed]: "^1.0.0" }, "more than 4 MB"),
       said: await asked(builder, app, { [bomb]: "^1.0.0" }).then(
         () => "asked",
         (error: unknown) => (error instanceof Error ? error.message : "")
@@ -1866,6 +1881,12 @@ describe("building approved packages", () => {
         code: "dependency.too_large",
         package: bringer,
         limit: "tarball",
+        fact: true,
+      },
+      together: {
+        code: "dependency.too_large",
+        package: larger,
+        limit: "tarballs",
         fact: true,
       },
       unpacked: {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0dccc0e4-36ee-47d9-9ceb-edc1973c9161",
+  "id": "c4404d07-c307-4fa8-bfd8-4313e93ed6e8",
   "prevId": "275f3b8d-86d9-4811-8da1-0a6f8a164643",
   "tables": {
     "access_revocations": {
@@ -10238,6 +10238,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "format": {
+          "name": "format",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "sha256": {
           "name": "sha256",
           "type": "text",
@@ -10267,7 +10274,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "stored_packages_seal_id": {
+          "name": "stored_packages_seal_id",
+          "columns": [
+            "seal_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

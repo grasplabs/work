@@ -28,10 +28,11 @@
  *   arrives.
  */
 import { chunkBytes } from "@grasp-os/shared/chunks";
-import { toBase64 } from "@grasp-os/shared/encoding";
+import { toBase64, toHex } from "@grasp-os/shared/encoding";
 import { megabytes, packageLimits } from "@grasp-os/shared/packages";
 import type {
   PackageStoreAnswer,
+  StoredBlob,
   StoredPackage,
 } from "@grasp-os/shared/packages";
 import { deflateSync, inflateSync } from "fflate";
@@ -245,26 +246,6 @@ const objectOf = (bytes: Uint8Array): Record<string, unknown> | undefined => {
     : undefined;
 };
 
-/** Tarball `key`'s own package.json, read before the rest: what names it depends on. */
-const manifestOf = async (
-  key: string,
-  tarball: Uint8Array
-): Promise<Record<string, unknown>> => {
-  for await (const { path, body } of filesOf(key, tarball, {
-    unpacked: packageLimits.unpackedBytes,
-  })) {
-    if (path === "package.json") {
-      const manifest = objectOf(await bytesOf(body));
-      if (manifest !== undefined) {
-        return manifest;
-      }
-      break;
-    }
-    await drained(body);
-  }
-  throw new RefusedError(`${key}: its package.json can't be read.`);
-};
-
 /** The bytes a specifier is quoted with (`"`, `'`, a backtick), and a path's slash. */
 const quoteBytes = new Set([0x22, 0x27, 0x60]);
 const slashByte = 0x2f;
@@ -312,47 +293,35 @@ const nameSearch = (
   return { named, search };
 };
 
-/** The names `manifest` depends on: its dependencies, peers and optional ones. */
-const dependencyNames = (manifest: Record<string, unknown>): string[] => [
-  ...new Set(
-    [
-      manifest.dependencies,
-      manifest.peerDependencies,
-      manifest.optionalDependencies,
-    ].flatMap((field) =>
-      typeof field === "object" && field !== null && !Array.isArray(field)
-        ? Object.keys(field)
-        : []
-    )
-  ),
-];
-
 /**
- * Stores tarball `key` (checked against the lock's integrity by core):
- * writes its blob through `write`, a piece of at most `chunkBytes` at a
- * time, in order, and answers where its index is and what a build needs
- * of it before reading it, or why it can't be stored. The same tarball
- * always makes the same blob.
+ * Stores tarball `key` (checked against the lock's integrity by core),
+ * which depends in its lock on the packages `names`: makes its blob
+ * whole, then says what it is (`begin`: its size, SHA-256 and index) and
+ * writes it through `write`, a piece of at most `chunkBytes` at a time,
+ * in order, and answers the same; or why it can't be stored, before
+ * anything is written. The same tarball always makes the same blob.
  */
 export const storeTarball = async (
   key: string,
   tarball: Uint8Array,
+  names: readonly string[],
+  begin: (blob: StoredBlob) => Promise<unknown>,
   write: (piece: Uint8Array) => Promise<unknown>
 ): Promise<PackageStoreAnswer> => {
   try {
-    const manifest = await manifestOf(key, tarball);
-    const candidates = dependencyNames(manifest);
-    const { named, search } = nameSearch(candidates);
-    search(
-      utf8Encoder.encode(JSON.stringify([manifest.browser, manifest.imports]))
-    );
-    const index: StoredIndex = { manifest, files: [], others: [], nested: [] };
+    const { named, search } = nameSearch(names);
+    const index: StoredIndex = {
+      manifest: {},
+      files: [],
+      others: [],
+      nested: [],
+    };
+    let manifest: Record<string, unknown> | undefined;
     let holdsCode = false;
-    // The blob so far, and the piece not yet written.
+    // The blob's parts so far, each file deflated, and their size.
+    const parts: Uint8Array[] = [];
     let size = 0;
-    let piece = new Uint8Array(chunkBytes);
-    let filled = 0;
-    const put = async (bytes: Uint8Array): Promise<void> => {
+    const put = (bytes: Uint8Array): void => {
       size += bytes.byteLength;
       if (size > packageLimits.storedBytes) {
         throw new RefusedError(
@@ -360,45 +329,39 @@ export const storeTarball = async (
           "storedBytes"
         );
       }
-      for (let at = 0; at < bytes.byteLength;) {
-        const taken = Math.min(chunkBytes - filled, bytes.byteLength - at);
-        piece.set(bytes.subarray(at, at + taken), filled);
-        filled += taken;
-        at += taken;
-        if (filled === chunkBytes) {
-          // oxlint-disable-next-line no-await-in-loop -- in order, as core appends them
-          await write(piece);
-          piece = new Uint8Array(chunkBytes);
-          filled = 0;
-        }
-      }
+      parts.push(bytes);
     };
     for await (const file of filesOf(key, tarball, {
       unpacked: packageLimits.unpackedBytes,
     })) {
       const { path } = file;
+      const manifestFile = isManifest(path);
       if (!isCode(path)) {
         index.others.push(path);
         await drained(file.body);
         continue;
       }
-      const manifestFile = isManifest(path);
       holdsCode ||= !manifestFile;
-      // A package.json is read as metadata, never loaded as a module:
-      // stored whatever its size, within what is stored of one.
-      if (file.size > packageLimits.buildBytes && !manifestFile) {
+      // Past what a build loads, never stored: a module no build can
+      // load, or a nested package.json too large to read for its
+      // `sideEffects` (its files then have them). The package's own
+      // package.json is read whatever its size, within what one stores.
+      if (file.size > packageLimits.buildBytes && path !== "package.json") {
         index.files.push([path, file.size, -1, 0, ""]);
+        if (manifestFile) {
+          index.nested.push([path.slice(0, -"/package.json".length), null]);
+        }
         await drained(file.body);
         continue;
       }
       const bytes = await bytesOf(file.body);
-      if (manifestFile) {
-        if (path !== "package.json") {
-          index.nested.push([
-            path.slice(0, -"/package.json".length),
-            objectOf(bytes)?.sideEffects ?? null,
-          ]);
-        }
+      if (path === "package.json") {
+        manifest = objectOf(bytes);
+      } else if (manifestFile) {
+        index.nested.push([
+          path.slice(0, -"/package.json".length),
+          objectOf(bytes)?.sideEffects ?? null,
+        ]);
       } else {
         search(bytes);
       }
@@ -410,8 +373,15 @@ export const storeTarball = async (
         deflated.byteLength,
         await digestOf(deflated),
       ]);
-      await put(deflated);
+      put(deflated);
     }
+    if (manifest === undefined) {
+      throw new RefusedError(`${key}: its package.json can't be read.`);
+    }
+    index.manifest = manifest;
+    search(
+      utf8Encoder.encode(JSON.stringify([manifest.browser, manifest.imports]))
+    );
     const text = utf8Encoder.encode(JSON.stringify(index));
     if (text.byteLength > packageLimits.indexBytes) {
       throw new RefusedError(
@@ -421,22 +391,38 @@ export const storeTarball = async (
     }
     const deflatedIndex = deflateSync(text, { level: 6 });
     const indexAt = size;
-    await put(deflatedIndex);
-    if (filled > 0) {
-      await write(piece.subarray(0, filled));
+    put(deflatedIndex);
+    // The blob whole, each part let go once it is in: its SHA-256 names
+    // it before the first piece is written.
+    const blob = new Uint8Array(size);
+    for (
+      let at = 0, part = parts.shift();
+      part !== undefined;
+      part = parts.shift()
+    ) {
+      blob.set(part, at);
+      at += part.byteLength;
     }
-    return {
-      ok: true,
+    const answer: StoredBlob = {
       size,
+      sha256: toHex(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", blob))
+      ),
       index: {
         at: indexAt,
         length: deflatedIndex.byteLength,
         size: text.byteLength,
         sha256: await digestOf(deflatedIndex),
-        unnamed: candidates.filter((name) => !named.has(name)).toSorted(),
+        unnamed: names.filter((name) => !named.has(name)).toSorted(),
         holdsCode,
       },
     };
+    await begin(answer);
+    for (let at = 0; at < size; at += chunkBytes) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as core streams them to storage
+      await write(blob.subarray(at, at + chunkBytes));
+    }
+    return { ok: true, ...answer };
   } catch (error) {
     if (!(error instanceof RefusedError)) {
       throw error;
@@ -461,7 +447,9 @@ export type StoredRead = (
 
 /**
  * Bytes `at` to `at + length` of `key`'s blob, through `read`, whose
- * SHA-256 must be `sha256`: else a `CorruptError`, nothing of it used.
+ * SHA-256 must be `sha256`: else, or where fewer or other bytes come
+ * back, a `CorruptError`, nothing of it used. A read that fails is
+ * thrown as it is: storage that couldn't answer isn't corrupt.
  */
 const checkedRange = async (
   read: StoredRead,
@@ -471,18 +459,14 @@ const checkedRange = async (
   sha256: string
 ): Promise<Uint8Array> => {
   const bytes = new Uint8Array(length);
-  try {
-    for (let offset = 0; offset < length; offset += chunkBytes) {
-      const want = Math.min(chunkBytes, length - offset);
-      // oxlint-disable-next-line no-await-in-loop -- a large file's pieces in turn
-      const piece = await read(key, at + offset, want);
-      if (!(piece instanceof Uint8Array) || piece.byteLength !== want) {
-        throw new CorruptError(key);
-      }
-      bytes.set(piece, offset);
+  for (let offset = 0; offset < length; offset += chunkBytes) {
+    const want = Math.min(chunkBytes, length - offset);
+    // oxlint-disable-next-line no-await-in-loop -- a large file's pieces in turn
+    const piece = await read(key, at + offset, want);
+    if (!(piece instanceof Uint8Array) || piece.byteLength !== want) {
+      throw new CorruptError(key);
     }
-  } catch {
-    throw new CorruptError(key);
+    bytes.set(piece, offset);
   }
   if ((await digestOf(bytes)) !== sha256) {
     throw new CorruptError(key);

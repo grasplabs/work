@@ -1544,7 +1544,9 @@ export const Route = createFileRoute("/other")({ component: () => <p>{format(2)}
     await buildPages(counted, page("format, add").files, fixture.app);
     counts.push(builds);
 
-    expect(counts).toStrictEqual([1, 1, 2]);
+    // The first stores the version in a builder of its own first, as an
+    // approved lock's first build does, then builds.
+    expect(counts).toStrictEqual([2, 2, 3]);
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {

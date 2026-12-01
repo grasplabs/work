@@ -513,6 +513,8 @@ export default {
             tarball.key,
             tarball.tarball.byteLength,
             inOrderReader([[tarball.key, tarball.tarball]]),
+            Object.keys(lock.packages[tarball.key]?.dependencies ?? {}),
+            () => null,
             (piece: Uint8Array) => {
               pieces.push(new Uint8Array(piece));
             },

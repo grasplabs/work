@@ -76,7 +76,7 @@ const heldMb = 6;
 /**
  * What esbuild's WebAssembly memory may grow to in the package builder
  * while it builds two packages of 600 modules, each taken whole
- * (build-heap.ts `generatedPackages`), in MiB, as V8's
+ * (package-fixtures.ts `generated`), in MiB, as V8's
  * `--wasm-max-mem-pages` takes it in pages of 64 KiB. A WebAssembly
  * memory never shrinks, and Cloudflare counts all of it. Measured in
  * December 2026 under Node, eight runs: 72–81 MiB with esbuild's Go
@@ -224,7 +224,7 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
 });
 
 describe("a release's package builder", { timeout: 120_000 }, () => {
-  it(`builds two packages of 600 modules in at most ${esbuildMib} MiB of esbuild's WebAssembly memory`, () => {
+  it(`builds two packages of 600 modules in at most ${esbuildMib} MiB of esbuild's WebAssembly memory, and each fixture graph to the very files main's builder built`, () => {
     const { assets, versionModule } = baseline();
     const releaseFolder = path.join(
       assets,
@@ -257,10 +257,44 @@ describe("a release's package builder", { timeout: 120_000 }, () => {
           ? undefined
           : `${run.stdout.slice(0, 500)}${run.stderr.slice(0, 1500)}`,
     }).toStrictEqual({ status: 0, stopped: undefined });
-    expect(JSON.parse(run.stdout)).toStrictEqual({
-      ok: true,
-      modules: ["generated-0", "generated-1"],
-      refused: {},
-    });
+    // What main's builder, which built from tarballs in memory, built of
+    // the same graphs (package-fixtures.ts): the very same files.
+    expect(
+      linesOf(
+        run.stdout,
+        z.object({
+          graph: z.string(),
+          ok: z.literal(true),
+          modules: z.array(z.string()),
+          refused: z.record(z.string(), z.array(z.string())),
+          digest: z.string(),
+        })
+      )
+    ).toStrictEqual([
+      {
+        graph: "generated",
+        ok: true,
+        modules: ["generated-0", "generated-1"],
+        refused: {},
+        digest:
+          "82c9457ce1486971ac950fed285a2621613b829a1fc51016155f78183bbd28c3",
+      },
+      {
+        graph: "barrel",
+        ok: true,
+        modules: ["fixture-icons", "fixture-ui"],
+        refused: {},
+        digest:
+          "1042586564c372fbb9f4f933cf48d6ecf019111d797501bae232d5f3a37ab6e0",
+      },
+      {
+        graph: "commonjs",
+        ok: true,
+        modules: ["fixture-cjs"],
+        refused: {},
+        digest:
+          "3f3a8d86a74d970680302a653c1d025cb1b70333a1d115a90a377eed66d4b42c",
+      },
+    ]);
   });
 });

@@ -1548,18 +1548,25 @@ export const sdkArtifactRefs = sqliteTable(
  * Each npm package version as stored for builds (src/packages/stored.ts),
  * by its tarball's integrity (the lock's SHA-512): the artifact holding
  * its blob (`sha256`, in `sdk_artifacts`), referenced by the seal this row
- * names (`seal_id`), the blob's size, and where its index is in it, with
- * what grouping reads of it before a build (`StoredPackage`). Made once,
- * for every App; a package's code is public and shared, so a row stays.
+ * names (`seal_id`), the blob's format, its size, and where its index is
+ * in it, with what grouping reads of it before a build (`StoredPackage`).
+ * Made once an approved lock first builds, for every App; a package's
+ * code is public and shared, so a row stays. A row of another format, or
+ * whose index doesn't read, is stored again over.
  */
-export const storedPackages = sqliteTable("stored_packages", {
-  integrity: text().primaryKey(),
-  sealId: text("seal_id").notNull(),
-  sha256: text().notNull(),
-  size: integer().notNull(),
-  index: text({ mode: "json" }).notNull().$type<StoredPackage>(),
-  createdAt: timestamp("created_at").notNull(),
-});
+export const storedPackages = sqliteTable(
+  "stored_packages",
+  {
+    integrity: text().primaryKey(),
+    sealId: text("seal_id").notNull(),
+    format: integer().notNull(),
+    sha256: text().notNull(),
+    size: integer().notNull(),
+    index: text({ mode: "json" }).notNull().$type<StoredPackage>(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [index("stored_packages_seal_id").on(table.sealId)]
+);
 
 /**
  * What keeps a sealed release past its retention (spec 16.3): an open

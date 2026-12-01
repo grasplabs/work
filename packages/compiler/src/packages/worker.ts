@@ -21,6 +21,7 @@ import type {
   PackageBuildAnswer,
   PackageImports,
   PackageStoreAnswer,
+  StoredBlob,
   StoredPackage,
 } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -48,19 +49,28 @@ const encoder = new TextEncoder();
 export default class PackageBuilder extends WorkerEntrypoint {
   /**
    * Stores tarball `key`, `size` bytes, read through `read` a chunk at a
-   * time: its blob written back through `write`, a piece at a time, in
-   * order, and where its index is answered (stored.ts).
+   * time, which depends in its lock on the packages `names`: its blob said
+   * (`begin`), then written back through `write`, a piece at a time, in
+   * order, and answered (stored.ts).
    */
   // RPC exposes prototype methods only, so these can't be static.
   async store(
     key: string,
     size: number,
     read: ChunkRead,
+    names: string[],
+    begin: (blob: StoredBlob) => Promise<unknown>,
     write: (piece: Uint8Array) => Promise<unknown>
   ): Promise<PackageStoreAnswer> {
     // Before a tarball is read: the isolate is checked as it is called.
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    return await storeTarball(key, await readWhole(read, key, size), write);
+    return await storeTarball(
+      key,
+      await readWhole(read, key, size),
+      names,
+      begin,
+      write
+    );
   }
 
   /**

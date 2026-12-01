@@ -1,20 +1,21 @@
 import { chunkBytes } from "@grasp-os/shared/chunks";
-import {
-  sha256HexOfBytes,
-  sha512Integrity,
-  toBase64,
-} from "@grasp-os/shared/encoding";
-import { log } from "@grasp-os/shared/log";
+import { sha512Integrity, toBase64 } from "@grasp-os/shared/encoding";
 import {
   megabytes,
   packageErrors,
   packageLimits,
   packageStoreAnswerSchema,
   registryLimits,
+  storedBlobSchema,
+  storedPackageFormat,
   storedPackageSchema,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, StoredPackage } from "@grasp-os/shared/packages";
-import { eq } from "drizzle-orm";
+import type {
+  GraspLock,
+  StoredBlob,
+  StoredPackage,
+} from "@grasp-os/shared/packages";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { sdkArtifacts, storedPackages } from "../db/core/schema.ts";
@@ -22,31 +23,43 @@ import { inList } from "../db/d1.ts";
 import { platformRunner } from "../platform-sandbox.ts";
 import type { PlatformEnv, PlatformRunner } from "../platform-sandbox.ts";
 import { inOrderReader } from "../sandbox-session.ts";
-import { artifactKey, newSeal, storeArtifacts } from "../sealed-artifacts.ts";
+import {
+  artifactKey,
+  newSeal,
+  referencedArtifactKey,
+} from "../sealed-artifacts.ts";
 
 // Each npm package version a build may read, stored once for every App
 // (the compiler's `packages/stored.ts` says how): its tarball fetched
 // through connect, checked against the lock's integrity here, unpacked by
 // the package builder into one blob of its files and an index, and kept
 // as an artifact of the content-addressed store (sealed-artifacts.ts),
-// named by a row of `stored_packages` by the tarball's integrity. A build
-// is handed where each of its lock's packages is, and reads only the
-// files it loads, through `storedReader`. What could go wrong, and what
-// stops it:
+// named by a row of `stored_packages` by the tarball's integrity. Only an
+// approved lock's versions are stored, as it first builds: asking for
+// packages checks them the same way and keeps nothing. A build is handed
+// where each of its lock's packages is, and reads only the files it
+// loads, through `storedReader`. What could go wrong, and what stops it:
 //
 // - Storing other bytes than approved: a tarball is stored only once its
 //   SHA-512 is the lock's integrity, which names the package version, so
 //   one version's row can only ever hold what that version's tarball
-//   makes.
+//   makes; and only once a lock naming it is approved.
+// - What the builder says of its blob: its SHA-256 names the artifact and
+//   storage checks it as the bytes stream in; the index's is checked here
+//   from the blob's last bytes.
 // - Two requests storing the same version at once: the artifact is
-//   content-addressed and its row's insert does nothing when one is there,
-//   so the same bytes land once; the loser's seal is released.
+//   content-addressed, so the same bytes land once; the row is written
+//   over with the same, and the other seal's references, which no row
+//   names, go with the retention sweep.
+// - A row of another format, or whose index doesn't read: never used;
+//   the version is stored again over it.
 // - A build reading what its lock doesn't name: the reader it is handed
 //   knows only its lock's packages' artifacts.
 // - Bytes changed or lost in storage: a build checks every range it reads
 //   against the SHA-256 the index and the row give, uses nothing that
 //   differs, and says which package (`corrupt`); its row is then dropped
-//   (`forgetStored`), and the version stored again from its tarball.
+//   (`forgetStored`), and the version stored again from its tarball. A
+//   read storage doesn't answer is tried again, and is no corruption.
 // - A revoked version: no approved lock names it (approvals.ts), so no
 //   build is handed it. Its blob stays: package code is public, and a row
 //   names nothing personal.
@@ -65,20 +78,40 @@ export interface Stored {
   index: StoredPackage;
 }
 
-/** Why a package version can't be stored: what the builder said, and the limit, when that is why. */
+/**
+ * Why a package version, or a request's versions together, can't be
+ * stored: what was said, the limit, when that is why, and the version
+ * (`key`) or, for the request, what each version fetched took (`sizes`).
+ */
 export class StoreRefusedError extends Error {
   override name = "StoreRefusedError";
-  readonly key: string;
+  readonly key: string | undefined;
   readonly refusals: readonly string[];
   readonly limit: string | undefined;
+  readonly sizes: ReadonlyMap<string, number>;
 
-  constructor(key: string, refusals: readonly string[], limit?: string) {
+  constructor(
+    key: string | undefined,
+    refusals: readonly string[],
+    limit?: string,
+    sizes: ReadonlyMap<string, number> = new Map()
+  ) {
     super(refusals.join(" "));
     this.key = key;
     this.refusals = refusals;
     this.limit = limit;
+    this.sizes = sizes;
   }
 }
+
+/** `text` read as JSON, or undefined where it doesn't read. */
+const jsonOf = (text: unknown): unknown => {
+  try {
+    return typeof text === "string" ? JSON.parse(text) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** The stored versions among `integrities` there are, by integrity. */
 const storedOf = async (
@@ -88,18 +121,21 @@ const storedOf = async (
   const rows = await drizzle(env.DB)
     .select({
       integrity: storedPackages.integrity,
+      format: storedPackages.format,
       sha256: storedPackages.sha256,
       size: storedPackages.size,
-      index: storedPackages.index,
+      // As stored: text that may not read, never thrown on.
+      index: sql<unknown>`${storedPackages.index}`,
       generation: sdkArtifacts.generation,
     })
     .from(storedPackages)
     .innerJoin(sdkArtifacts, eq(sdkArtifacts.sha256, storedPackages.sha256))
     .where(inList(storedPackages.integrity, integrities));
+  // A row of another format, or whose index doesn't read, isn't one.
   return new Map(
-    rows.flatMap(({ integrity, sha256, size, index, generation }) => {
-      const parsed = storedPackageSchema.safeParse(index);
-      return parsed.success
+    rows.flatMap(({ integrity, format, sha256, size, index, generation }) => {
+      const parsed = storedPackageSchema.safeParse(jsonOf(index));
+      return parsed.success && format === storedPackageFormat
         ? [[integrity, { sha256, generation, size, index: parsed.data }]]
         : [];
     })
@@ -125,23 +161,20 @@ const oneAtATime = async <Answer>(
   }
 };
 
-/**
- * Stores package `key` of integrity `integrity` through `runner`'s
- * package builder: fetches its tarball, checks it, has the builder unpack
- * it into its blob, and keeps the blob as an artifact a row names. One
- * store at a time in an isolate: each holds a tarball and a blob. A
- * refusal is a `StoreRefusedError`.
- */
-const storePackage = async (
+/** One version of a lock to store: its key, name, version, integrity and the names it depends on there. */
+interface Locked {
+  key: string;
+  name: string;
+  version: string;
+  integrity: string;
+  dependencies: string[];
+}
+
+/** Version `key`'s tarball from connect, checked against its integrity. */
+const tarballOf = async (
   env: StoredEnv,
-  runner: PlatformRunner,
-  key: string,
-  {
-    name,
-    version,
-    integrity,
-  }: { name: string; version: string; integrity: string }
-): Promise<void> => {
+  { key, name, version, integrity }: Locked
+): Promise<Uint8Array> => {
   let tarball: Uint8Array;
   try {
     tarball = await env.CONNECT.npmTarball({ name, version, integrity });
@@ -159,117 +192,241 @@ const storePackage = async (
   if ((await sha512Integrity(tarball)) !== integrity) {
     throw packageErrors.create("package.integrity_mismatch", { package: key });
   }
-  const pieces: Uint8Array[] = [];
+  return tarball;
+};
+
+/** Where a stored blob is streaming to, and the seal referencing it there. */
+interface Upload {
+  seal: string;
+  writer: WritableStreamDefaultWriter<Uint8Array>;
+  done: Promise<unknown>;
+}
+
+/**
+ * Version `locked`, its tarball checked, unpacked by `runner`'s package
+ * builder into its blob, which, with `keep`, streams into the artifact
+ * store as it comes, checked by storage against the SHA-256 the builder
+ * said first, and gets its row; without, is only counted: the check of a
+ * version asked for. Core holds its tarball and a piece at a time, never
+ * the blob. A refusal is a `StoreRefusedError`.
+ */
+const storePackage = async (
+  env: StoredEnv,
+  runner: PlatformRunner,
+  locked: Locked,
+  tarball: Uint8Array,
+  keep: boolean
+): Promise<StoredBlob> => {
+  const { key, integrity } = locked;
+  let said: StoredBlob | undefined;
+  let upload: Upload | undefined;
   let received = 0;
-  const write = (piece: unknown): void => {
-    if (!(piece instanceof Uint8Array) || piece.byteLength > chunkBytes) {
+  // The blob's last pieces, from where its index starts: checked here.
+  const tail: Uint8Array[] = [];
+  const begin = async (blob: unknown): Promise<void> => {
+    const parsed = storedBlobSchema.safeParse(blob);
+    if (
+      said !== undefined ||
+      !parsed.success ||
+      parsed.data.size > packageLimits.storedBytes ||
+      parsed.data.index.at + parsed.data.index.length !== parsed.data.size
+    ) {
+      throw new TypeError("A stored package's blob isn't in its shape.");
+    }
+    said = parsed.data;
+    if (keep) {
+      const seal = newSeal();
+      const at = await referencedArtifactKey(env, seal, said.sha256);
+      const { readable, writable } = new FixedLengthStream(said.size);
+      upload = {
+        seal,
+        writer: writable.getWriter(),
+        // The very bytes their SHA-256 names, or storage refuses them.
+        done: env.FILES.put(at, readable, { sha256: said.sha256 }),
+      };
+    }
+  };
+  const write = async (piece: unknown): Promise<void> => {
+    if (
+      said === undefined ||
+      !(piece instanceof Uint8Array) ||
+      piece.byteLength > chunkBytes ||
+      received + piece.byteLength > said.size
+    ) {
       throw new TypeError("A piece of a stored package isn't in its shape.");
     }
-    received += piece.byteLength;
-    if (received > packageLimits.storedBytes) {
-      throw new RangeError("The stored package is larger than one may be.");
+    if (received + piece.byteLength > said.index.at) {
+      tail.push(piece.subarray(Math.max(0, said.index.at - received)));
     }
-    pieces.push(piece);
+    received += piece.byteLength;
+    await upload?.writer.write(piece);
   };
-  const answer = packageStoreAnswerSchema.safeParse(
-    await runner.run("package-builder", "store", [
+  try {
+    const answer = packageStoreAnswerSchema.safeParse(
+      await runner.run("package-builder", "store", [
+        key,
+        tarball.byteLength,
+        inOrderReader([[key, tarball]]),
+        locked.dependencies,
+        begin,
+        write,
+      ])
+    );
+    if (!answer.success) {
+      throw new Error("The package builder answered a store in another shape.");
+    }
+    if (!answer.data.ok) {
+      throw new StoreRefusedError(key, answer.data.refusals, answer.data.limit);
+    }
+    const { ok: _, ...blob } = answer.data;
+    // What the builder says of its blob is checked like any input.
+    const index = new Uint8Array(said?.index.length ?? 0);
+    let at = 0;
+    for (const part of tail) {
+      index.set(part, at);
+      at += part.byteLength;
+    }
+    if (
+      said === undefined ||
+      JSON.stringify(blob) !== JSON.stringify(said) ||
+      received !== said.size ||
+      at !== said.index.length ||
+      toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", index))) !==
+        said.index.sha256
+    ) {
+      throw new Error("The package builder's blob isn't what it said.");
+    }
+    if (upload !== undefined) {
+      await upload.writer.close();
+      await upload.done;
+      const row = {
+        sealId: upload.seal,
+        format: storedPackageFormat,
+        sha256: said.sha256,
+        size: said.size,
+        index: said.index,
+        createdAt: new Date(),
+      };
+      // Over a row of another format, or one that doesn't read, as over
+      // another request's of the same version; the seal it named goes
+      // with the retention sweep.
+      await drizzle(env.DB)
+        .insert(storedPackages)
+        .values({ integrity, ...row })
+        .onConflictDoUpdate({ target: storedPackages.integrity, set: row });
+    }
+    return said;
+  } catch (error) {
+    if (upload !== undefined) {
+      await Promise.allSettled([upload.writer.abort(error), upload.done]);
+    }
+    throw error;
+  }
+};
+
+/** The versions of `lock`, by key, sorted, each with the names it depends on there. */
+const lockedOf = (lock: GraspLock): Locked[] =>
+  Object.entries(lock.packages)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, { name, version, integrity, dependencies }]) => ({
       key,
-      tarball.byteLength,
-      inOrderReader([[key, tarball]]),
-      write,
-    ])
-  );
-  if (!answer.success) {
-    throw new Error("The package builder answered a store in another shape.");
-  }
-  if (!answer.data.ok) {
-    throw new StoreRefusedError(key, answer.data.refusals, answer.data.limit);
-  }
-  const { size, index } = answer.data;
-  const blob = new Uint8Array(received);
-  let at = 0;
-  for (const piece of pieces.splice(0)) {
-    blob.set(piece, at);
-    at += piece.byteLength;
-  }
-  // What the builder says of its blob is checked like any input.
-  const indexBytes = blob.subarray(index.at, index.at + index.length);
-  if (
-    size !== received ||
-    index.at + index.length !== size ||
-    toBase64(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new Uint8Array(indexBytes))
-      )
-    ) !== index.sha256
-  ) {
-    throw new Error("The package builder's blob isn't what it said.");
-  }
-  const sha256 = await sha256HexOfBytes(blob);
-  const seal = newSeal();
-  await storeArtifacts(env, seal, [[sha256, blob]]);
-  const inserted = await drizzle(env.DB)
-    .insert(storedPackages)
-    .values({
+      name,
+      version,
       integrity,
-      sealId: seal,
-      sha256,
-      size,
-      index,
-      createdAt: new Date(),
-    })
-    .onConflictDoNothing()
-    .returning({ integrity: storedPackages.integrity });
-  // None inserted: another request stored it first, and its row names the
-  // same bytes. This seal's references, which no row names, go with the
-  // retention sweep (sealed-artifacts.ts).
-  if (inserted.length === 0) {
-    log.info("packages.stored_twice", { package: key });
+      dependencies: Object.keys(dependencies),
+    }));
+
+/**
+ * Checks, as packages are asked for, that each version of `lock` not
+ * stored yet can be, as `storedPackagesOf` would, for `whose`, keeping
+ * nothing: no artifact, no row. The tarballs it fetches together stop past
+ * `packageLimits.archiveBytes`. A version that can't be stored, or that
+ * bound, is a `StoreRefusedError`.
+ */
+export const checkStorable = async (
+  env: StoredEnv,
+  whose: string,
+  lock: GraspLock
+): Promise<void> => {
+  const locked = lockedOf(lock);
+  const stored = await storedOf(
+    env,
+    locked.map(({ integrity }) => integrity)
+  );
+  const missing = locked.filter(({ integrity }) => !stored.has(integrity));
+  if (missing.length === 0) {
+    return;
+  }
+  const runner = platformRunner(env, whose);
+  const sizes = new Map<string, number>();
+  let fetched = 0;
+  /** Checks `version`, its tarball counted with those before it. */
+  const checked = async (version: Locked): Promise<void> => {
+    const tarball = await tarballOf(env, version);
+    fetched += tarball.byteLength;
+    sizes.set(version.key, tarball.byteLength);
+    if (fetched > packageLimits.archiveBytes) {
+      throw new StoreRefusedError(
+        undefined,
+        [
+          `Together the packages are more than ${megabytes(packageLimits.archiveBytes)} to download, the limit.`,
+        ],
+        "tarballs",
+        sizes
+      );
+    }
+    await storePackage(env, runner, version, tarball, false);
+  };
+  for (const version of missing) {
+    // oxlint-disable-next-line no-await-in-loop -- one at a time: each holds a tarball
+    await oneAtATime(async () => {
+      await checked(version);
+    });
   }
 };
 
 /**
  * Each package of `lock` as stored, by `name@version`, storing those that
- * aren't yet, one at a time, for `whose`: what a build of the lock reads.
- * A version that can't be stored is a `StoreRefusedError`.
+ * aren't yet (or are of another format), one at a time, for `whose`: what
+ * a build of the approved lock reads. A version that can't be stored is
+ * a `StoreRefusedError`.
  */
 export const storedPackagesOf = async (
   env: StoredEnv,
   whose: string,
   lock: GraspLock
 ): Promise<Map<string, Stored>> => {
-  const locked = Object.entries(lock.packages).toSorted(([a], [b]) =>
-    a < b ? -1 : 1
-  );
-  let stored = await storedOf(
-    env,
-    locked.map(([, { integrity }]) => integrity)
-  );
-  const missing = locked.filter(([, { integrity }]) => !stored.has(integrity));
+  const locked = lockedOf(lock);
+  const integrities = locked.map(({ integrity }) => integrity);
+  let stored = await storedOf(env, integrities);
+  const missing = locked.filter(({ integrity }) => !stored.has(integrity));
   // One builder for every store of the call: no esbuild runs, and each
-  // store's tarball and blob are let go before the next.
+  // store's tarball is let go before the next.
   const runner = missing.length === 0 ? undefined : platformRunner(env, whose);
-  for (const [key, version] of missing) {
+  for (const version of missing) {
     if (runner !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- one store at a time: each holds a tarball and a blob
+      // oxlint-disable-next-line no-await-in-loop -- one store at a time: each holds a tarball
       await oneAtATime(async () => {
-        await storePackage(env, runner, key, version);
+        await storePackage(
+          env,
+          runner,
+          version,
+          await tarballOf(env, version),
+          true
+        );
       });
     }
   }
   if (missing.length > 0) {
-    stored = await storedOf(
-      env,
-      locked.map(([, { integrity }]) => integrity)
-    );
+    stored = await storedOf(env, integrities);
   }
   return new Map(
-    locked.flatMap(([key, { integrity }]) => {
+    locked.map(({ key, integrity }) => {
       const one = stored.get(integrity);
       if (one === undefined) {
         throw new Error(`${key} wasn't stored.`);
       }
-      return [[key, one]];
+      return [key, one];
     })
   );
 };
@@ -314,6 +471,35 @@ export interface RangeReads {
   ) => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> } | null>;
 }
 
+/** How many times a storage read that fails is tried. */
+const readTries = 3;
+
+/**
+ * `length` bytes from `offset` of object `key`, or as many as it has
+ * (none where it isn't there). A read that fails is tried again, up to
+ * `readTries` times: storage that didn't answer is no corruption.
+ */
+const rangeOf = async (
+  files: RangeReads,
+  key: string,
+  offset: number,
+  length: number
+): Promise<Uint8Array> => {
+  for (let tried = 1; ; tried += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- tried again only after a failure
+      const object = await files.get(key, { range: { offset, length } });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const bytes = object === null ? null : await object.arrayBuffer();
+      return new Uint8Array(bytes ?? new ArrayBuffer(0));
+    } catch (error) {
+      if (tried >= readTries) {
+        throw error;
+      }
+    }
+  }
+};
+
 /** One read a build asked for, waiting for its turn. */
 interface Wanted {
   key: string;
@@ -348,17 +534,14 @@ export const storedReader = (
       if (blob === undefined) {
         throw new RangeError(`${key} isn't one of the build's packages.`);
       }
-      const object = await files.get(
+      const bytes = await rangeOf(
+        files,
         artifactKey(blob.sha256, blob.generation),
-        { range: { offset: from, length: to - from } }
+        from,
+        to - from
       );
-      const bytes =
-        object === null
-          ? undefined
-          : new Uint8Array(await object.arrayBuffer());
-      if (bytes?.byteLength !== to - from) {
-        throw new Error(`${key} isn't stored whole.`);
-      }
+      // A blob that isn't there, or is shorter, answers what it has: the
+      // build finds it isn't as stored, and it is stored again.
       for (const wanted of taken) {
         wanted.resolve(
           bytes.slice(wanted.at - from, wanted.at - from + wanted.length)
