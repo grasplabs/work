@@ -10,7 +10,7 @@ import type {
 } from "@grasp-os/runtime/connector";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { buildConnectors } from "./build.ts";
+import { buildConnectors, importRefusal, oldKitBundle } from "./build.ts";
 
 // Connect's build holds a connector to its recorded vendor answers
 // (fixtures.json beside its entry): each case replayed on workerd, in the
@@ -502,6 +502,176 @@ describe(
         idNamed: true,
         client: true,
         inside: true,
+      });
+    });
+  }
+);
+
+const connectors = path.join(import.meta.dirname, "../../packages/connectors");
+
+/** Where the connector `name`'s own file `file` is. */
+const fileOf = (name: string, file: string): string =>
+  path.join(connectors, name, "src", file);
+
+/**
+ * Whether `file` of the connector `name` may import `source` while it is
+ * bundled on the old kit: true, or the refusal's reason.
+ */
+const mayImport = (name: string, file: string, source: string) => {
+  const why = importRefusal(
+    path.join(connectors, name),
+    source,
+    fileOf(name, file)
+  );
+  return why === undefined || why.slice(why.indexOf(": ") + 2);
+};
+
+/** A declared connector whose one tool runs `load` first. */
+const loading = (load: string): string =>
+  `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "loading",
+  title: "Loading",
+  hosts: ["api.loading.test"],
+  base: "/v1",
+  auth: auth.apiKey({
+    header: "x-api-key",
+    account: { url: "https://api.loading.test/v1/me", id: "/id" },
+  }),
+  tools: {
+    "items.get": tool({
+      description: "Gets an item",
+      readOnly: true,
+      reach: "company",
+      routes: ["GET /items/{id}"],
+      args: { id: v.string().segment() },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ id }) => {
+        ${load}
+        return { id };
+      },
+    }),
+  },
+});
+`;
+
+/** Bundles `source` as the old kit bundles a connector, `declared` or not. */
+const bundled = async (source: string, declared: boolean): Promise<string> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "loading-"));
+  folders.push(folder);
+  writeFileSync(path.join(folder, "connector.ts"), source);
+  try {
+    await oldKitBundle(path.join(folder, "connector.ts"), declared);
+    return "built";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+describe(
+  "connect's build, of a declared connector its native syncs keep on the old kit",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("lets a declared tool's file import the SDK, its own files and Microsoft 365's parser readers, never a file of the old kit's or a parser of its own", () => {
+      const oldKitOnly =
+        "only the old kit's own files import it, so a declared tool brings none of the runtime.";
+      const sdkOnly =
+        "a connector imports @grasp-os/sdk/connector and its own files, nothing else.";
+      expect({
+        sdk: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "@grasp-os/sdk/connector"
+        ),
+        own: mayImport("google-workspace", "sheets.ts", "./drive.ts"),
+        googleSyncs: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "./google-sync.ts"
+        ),
+        googleEntry: mayImport("google-workspace", "gmail.ts", "./index.ts"),
+        graphSyncs: mayImport("microsoft-365", "mail.ts", "./graph-sync.ts"),
+        upAndBack: mayImport("microsoft-365", "mail.ts", "../src/mail-sync.ts"),
+        runtime: mayImport(
+          "microsoft-365",
+          "mail.ts",
+          "@grasp-os/runtime/connector"
+        ),
+        socket: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "cloudflare:sockets"
+        ),
+        parsersOfTools: mayImport("microsoft-365", "mail.ts", "parse5"),
+        textReader: mayImport("microsoft-365", "onenote.ts", "./text.ts"),
+        wordReader: mayImport("microsoft-365", "files.ts", "./word.ts"),
+        textParser: mayImport("microsoft-365", "text.ts", "parse5"),
+        wordParsers: [
+          mayImport("microsoft-365", "word.ts", "fflate"),
+          mayImport("microsoft-365", "word.ts", "saxes"),
+        ],
+        anotherParser: mayImport("microsoft-365", "word.ts", "parse5"),
+        readerZod: mayImport("microsoft-365", "text.ts", "zod"),
+        readerSyncs: mayImport("microsoft-365", "word.ts", "./graph-sync.ts"),
+        syncsEachOther: mayImport(
+          "microsoft-365",
+          "mail-sync.ts",
+          "./graph-sync.ts"
+        ),
+        syncRuntime: mayImport(
+          "google-workspace",
+          "gmail-sync.ts",
+          "@grasp-os/runtime/connector"
+        ),
+      }).toStrictEqual({
+        sdk: true,
+        own: true,
+        googleSyncs: oldKitOnly,
+        googleEntry: oldKitOnly,
+        graphSyncs: oldKitOnly,
+        upAndBack: oldKitOnly,
+        runtime: sdkOnly,
+        socket: sdkOnly,
+        parsersOfTools: sdkOnly,
+        textReader: true,
+        wordReader: true,
+        textParser: true,
+        wordParsers: [true, true],
+        anotherParser: sdkOnly,
+        readerZod: sdkOnly,
+        readerSyncs: oldKitOnly,
+        syncsEachOther: true,
+        syncRuntime: true,
+      });
+    });
+
+    it("refuses a declared connector whose bundle imports a module as it runs, as the connector target does", async () => {
+      const asItRuns =
+        "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.";
+      const computed =
+        'const name = ["cloudflare", "sockets"].join(":");\n        await import(name);';
+      const [plain, socket, computedDeclared, computedKit] = await Promise.all([
+        bundled(loading(""), true),
+        bundled(loading('await import("cloudflare:sockets");'), true),
+        bundled(loading(computed), true),
+        bundled(loading(computed), false),
+      ]);
+      expect({
+        plain,
+        // Left out of the bundle as the runtime's are, before any resolver
+        // sees it: refused as it is left in.
+        socket: socket.endsWith(asItRuns),
+        computedDeclared: computedDeclared.endsWith(asItRuns),
+        computedKit,
+      }).toStrictEqual({
+        plain: "built",
+        socket: true,
+        computedDeclared: true,
+        computedKit: "built",
       });
     });
   }

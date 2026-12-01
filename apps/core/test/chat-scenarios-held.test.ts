@@ -26,7 +26,7 @@ import type { MailAnswer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { signInConfig } from "./sign-in-config.ts";
+import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -543,3 +543,88 @@ describe(
     });
   }
 );
+
+/** The rights `ownMicrosoft` grants: the sign-in, and writing their calendar. */
+const microsoftRights =
+  "openid profile email offline_access User.Read Calendars.ReadWrite";
+
+/** `person`'s own Microsoft 365 account, connected with `microsoftRights`. */
+const ownMicrosoft = async (person: Person) => {
+  const subject = String(person.person.oid);
+  const { url } = await person.api.connections.start({
+    provider: "microsoft",
+    scope: "personal",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(authorization, acmeTenant, subject, microsoftRights),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const listed = await person.api.connections.list();
+  const mailbox = `${subject}@acme.test`;
+  const connection = listed.find(({ accountName }) => accountName === mailbox);
+  if (connection === undefined) {
+    throw new Error(`Expected ${subject}'s connection`);
+  }
+  return { connectionId: connection.id, mailbox };
+};
+
+describe("a Microsoft 365 event held for its person", slow, () => {
+  it("waits on a card that shows it as the event it puts in their calendar, and makes nothing", async () => {
+    const ann = await member(idp);
+    const { connectionId, mailbox } = await ownMicrosoft(ann);
+    const binding = `OUTLOOK_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
+    const admin = await signedInApi(idp, "admin");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId },
+      actions: ["users.events.create"],
+      binding,
+    });
+    admin.core[Symbol.dispose]();
+    const event = {
+      mailbox,
+      subject: "Focus time",
+      start: { dateTime: "2026-12-04T14:00", timeZone: "Europe/Amsterdam" },
+      end: { dateTime: "2026-12-04T15:00", timeZone: "Europe/Amsterdam" },
+      location: { displayName: "Desk 3" },
+    };
+    await fakeProvider(
+      codeStep(
+        `export default async (self, env) => ${calling(binding, "users.events.create", event).replace(/;$/u, "")};`
+      ),
+      says("Done.")
+    );
+    const chatId = await startChat(ann.api.chats, "Block focus time.");
+    await openTab(ann.api.chats, chatId);
+    await waitingCall(ann.api.chats, chatId);
+
+    const held = await ann.api.pendingActions.list();
+    expect(
+      held.map(({ action, description }) => ({
+        action,
+        title: description?.title,
+        shows: description?.shows,
+      }))
+    ).toStrictEqual([
+      {
+        action: "users.events.create",
+        title: "Put an event in your calendar",
+        // Graph's own shape: its card reads each value where it sits.
+        shows: {
+          kind: "event",
+          title: ["subject"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+          location: ["location", "displayName"],
+          notes: ["body", "content"],
+        },
+      },
+    ]);
+  });
+});

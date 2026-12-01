@@ -357,9 +357,10 @@ const appOf = (tool: AppTool) => {
 };
 
 /**
- * The part of a suite a tool's id names before its dot ("excel.listRows" → "excel"): a product (Excel,
- * To Do) or the suite's own area (Mail, Lists), so its name is never made plural. It reads as the
- * tool's name writes it ("Todo lists" → "Todo"), else as the id writes it, capitalised.
+ * The part of a suite a tool's id names before its first dot, the top of the API path it mirrors
+ * ("users.messages.list" → "users", "drives.items.list" → "drives"), so its name is never made
+ * plural. It reads as the tool's name writes it, where the name starts with it, else as the id
+ * writes it, capitalised.
  */
 const partOf = (tool: AppTool) =>
   /^(?<area>[^.\s]+)\./u.exec(tool.id)?.groups?.area;

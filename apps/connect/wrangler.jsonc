@@ -33,12 +33,11 @@
   //
   // Connecting accounts needs more, set by the admin, but connect takes
   // calls without them, so they aren't required: each provider's app credentials,
-  // MICROSOFT_CLIENT_ID and _SECRET,
   // MICROSOFT_DIRECTORY_CLIENT_ID and _SECRET
   // and GOOGLE_DIRECTORY_CLIENT_ID and _SECRET for the directory's own apps,
   // MICROSOFT_DOCUMENTS_CLIENT_ID and _SECRET and GOOGLE_DOCUMENTS_CLIENT_ID
   // and _SECRET for the documents' own apps (src/providers.ts), and APP_OAUTH_CLIENTS, Grasp's OAuth apps at every
-  // other app, as JSON by provider. While one is unset, connecting that
+  // app, the suites' included, as JSON by provider. While one is unset, connecting that
   // provider is refused. So is COMPOSIO_API_KEY, Grasp's key for the client's Composio
   // project (src/composio.ts): while it is unset, nothing of Composio is
   // offered or reached. So are TEAMS_BOT_ID, TEAMS_BOT_TENANT_ID and

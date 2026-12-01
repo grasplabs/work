@@ -610,9 +610,9 @@ const refreshUnderLease = async (
       throw connectErrors.create("connect.connection_inactive");
     }
     // A connection made before its provider asked for a scope it now
-    // needs (writing workbooks) can't do what it is now asked to: it is
-    // marked for its person to reconnect it, in place, with its
-    // permissions, and consent to the new scope.
+    // needs (its sign-in's `renewalRequires`) can't do what it is now
+    // asked to: it is marked for its person to reconnect it, in place,
+    // with its permissions, and consent to the new scope.
     if (!renewalHolds(provider, minted)) {
       await discardMint(provider, context.client, minted);
       if (!(await markDead(env, provider.id, row, "scopes_missing"))) {

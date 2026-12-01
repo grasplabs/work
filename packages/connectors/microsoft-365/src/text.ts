@@ -1,43 +1,6 @@
-import { ToolError } from "@grasp-os/runtime/connector";
+import { ToolError } from "@grasp-os/sdk/connector";
 import { defaultTreeAdapter, html as htmlSpec, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
-
-/** A named entity or a character reference, `&amp;`, `&#8364;`, `&#x20AC;`. */
-const reference = /&(?:#x(?<hex>[\da-fA-F]+)|#(?<decimal>\d+)|(?<name>\w+));/gu;
-
-/** The highest code point. */
-const maxCodePoint = 0x10_ff_ff;
-
-const characterOf = (
-  whole: string,
-  { hex, decimal, name }: Partial<Record<"hex" | "decimal" | "name", string>>,
-  names: Readonly<Record<string, string>>
-): string => {
-  if (name !== undefined) {
-    return names[name] ?? whole;
-  }
-  const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
-  return code > 0 && code <= maxCodePoint ? String.fromCodePoint(code) : whole;
-};
-
-/**
- * `text` with its character references, and the entities `names` names,
- * as the characters they stand for; any other left as it is. For a
- * transcript's WebVTT: HTML and Word's XML are read by their parsers.
- */
-export const decoded = (
-  text: string,
-  names: Readonly<Record<string, string>>
-): string => {
-  let out = "";
-  let last = 0;
-  for (const match of text.matchAll(reference)) {
-    out += text.slice(last, match.index);
-    out += characterOf(match[0], match.groups ?? {}, names);
-    last = match.index + match[0].length;
-  }
-  return out + text.slice(last);
-};
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 type Element = DefaultTreeAdapterTypes.Element;

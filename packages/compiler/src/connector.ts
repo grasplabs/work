@@ -44,6 +44,23 @@ export const isolateEntry = (entry: string): string =>
 export default { fetch: (request) => connector.fetch(request) };
 `;
 
+/**
+ * Why a connector's built module is refused when it still imports a
+ * module: one it would import as it runs (`importsAsItRuns`).
+ */
+export const importsAsItRunsRefusal =
+  "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.";
+
+/**
+ * Whether `code`, a connector's built module, imports a module as it runs:
+ * an import its build left in it, static or an `import()`, of a computed
+ * value too, which no resolver sees.
+ */
+export const importsAsItRuns = (code: string): boolean => {
+  const [imports] = parse(code);
+  return imports.some(({ type }) => type !== "import-meta");
+};
+
 /** Every path, as esbuild's filters take it: Go's syntax has no `u` flag. */
 // oxlint-disable-next-line require-unicode-regexp
 const anything = /.*/;
@@ -143,14 +160,9 @@ export const buildConnector = async (
     // What esbuild only warns of is refused too, and so is an import it
     // left in the module: an `import()` of a computed value, which no
     // resolver sees.
-    const [imports] = parse(output.text);
     const refusals = [
       ...refusalsOf(result.warnings),
-      ...(imports.some(({ type }) => type !== "import-meta")
-        ? [
-            "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.",
-          ]
-        : []),
+      ...(importsAsItRuns(output.text) ? [importsAsItRunsRefusal] : []),
     ];
     return refusals.length === 0
       ? { ok: true, code: output.text }

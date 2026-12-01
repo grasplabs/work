@@ -27,7 +27,8 @@ import type {
 } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import { graphFailure, graphHost, graphUrl, v1 } from "./graph.ts";
+import { graphFailure, graphUrl } from "./graph-sync.ts";
+import { graphBase, graphHost } from "./graph.ts";
 
 // Native sync of a person's own Outlook mailbox (GRA-1759, PR G): every
 // message of every mail folder, then what changed and what went away, each
@@ -1108,24 +1109,28 @@ export const mailSync = defineSync({
   name: "mail",
   kind: "mail",
   routes: [
-    { method: "GET", host: graphHost, path: `${v1}${me}` },
-    { method: "GET", host: graphHost, path: `${v1}${folders}/delta` },
-    { method: "GET", host: graphHost, path: `${v1}${folders}/{folder}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${me}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${folders}/delta` },
+    { method: "GET", host: graphHost, path: `${graphBase}${folders}/{folder}` },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${folders}/{place}/messages/delta`,
-    },
-    { method: "GET", host: graphHost, path: `${v1}${messages}/{message}` },
-    {
-      method: "GET",
-      host: graphHost,
-      path: `${v1}${messages}/{message}/attachments`,
+      path: `${graphBase}${folders}/{place}/messages/delta`,
     },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${messages}/{message}/attachments/{attachment}/$value`,
+      path: `${graphBase}${messages}/{message}`,
+    },
+    {
+      method: "GET",
+      host: graphHost,
+      path: `${graphBase}${messages}/{message}/attachments`,
+    },
+    {
+      method: "GET",
+      host: graphHost,
+      path: `${graphBase}${messages}/{message}/attachments/{attachment}/$value`,
     },
   ],
   places: async (params) => await placesOf(params),

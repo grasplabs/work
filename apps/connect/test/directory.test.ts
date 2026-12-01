@@ -219,6 +219,26 @@ const hints = (url: URL) => ({
   accessType: url.searchParams.get("access_type"),
 });
 
+/**
+ * Where an Entra sign-in's page is: the tenant in its path, and nothing
+ * else asked of it that could name one.
+ */
+const entraHints = (url: URL) => ({
+  tenant: url.pathname.split("/")[1],
+  params: [...url.searchParams.keys()].toSorted(),
+});
+
+/** What every Entra sign-in asks, and nothing that names a tenant. */
+const entraParams = [
+  "client_id",
+  "code_challenge",
+  "code_challenge_method",
+  "redirect_uri",
+  "response_type",
+  "scope",
+  "state",
+];
+
 const read = async (connectionId: string, cursor: string | null = null) =>
   await exports.default.readDirectory({ connectionId, cursor });
 
@@ -527,6 +547,100 @@ describe("the directory's connection", () => {
       pinned: { hd: acmeDomain, prompt: "consent", accessType: "offline" },
       suite: { hd: acmeDomain, prompt: "consent", accessType: "offline" },
       unverified: "connection.wrong_account",
+      anotherClient: "connection.wrong_account",
+      pinnedElsewhere: "connection.wrong_account",
+      suiteAny: "connection.provider_unavailable",
+      suiteElsewhere: "connection.wrong_account",
+      documentsAny: "connection.provider_unavailable",
+      documentsElsewhere: "connection.wrong_account",
+      kept: "ok",
+    });
+  });
+
+  it("of Microsoft for any organization is the directory's alone: Microsoft 365's declared sign-in and the documents' stay held to the company's tenant, and every flow to Entra's issuer for the tenant, its own client and an account homed there", async () => {
+    const admin = someone("admin");
+    const other = guid();
+    const open = {
+      provider: "microsoft-directory",
+      scope: "shared",
+      tenant: anyTenant,
+    } as const;
+    const pinned = {
+      provider: "microsoft-directory",
+      scope: "shared",
+      tenant: acmeTenant,
+    } as const;
+    const documents = {
+      provider: "microsoft-documents",
+      scope: "shared",
+      tenant: acmeTenant,
+    } as const;
+    const elsewhere: Account = {
+      ...directoryAccount(admin, "microsoft-directory"),
+      tenant: other,
+    };
+    const [anyUrl, pinnedUrl, suiteUrl] = await Promise.all([
+      startAs(admin, open),
+      startAs(admin, pinned),
+      startAs(admin, { provider: "microsoft", tenant: acmeTenant }),
+    ]);
+    expect({
+      any: entraHints(anyUrl),
+      pinned: entraHints(pinnedUrl),
+      suite: entraHints(suiteUrl),
+      guest: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...elsewhere, guestFrom: "https://sts.windows.net/someone-else/" },
+          open
+        )
+      ),
+      anotherClient: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...elsewhere, audience: clients.microsoft.id },
+          open
+        )
+      ),
+      pinnedElsewhere: await outcome(
+        connectAccount(providers, admin, elsewhere, pinned)
+      ),
+      suiteAny: await outcome(
+        startAs(admin, { provider: "microsoft", tenant: anyTenant })
+      ),
+      suiteElsewhere: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          { ...ownAccount(admin, "microsoft"), tenant: other },
+          { provider: "microsoft", tenant: acmeTenant }
+        )
+      ),
+      documentsAny: await outcome(
+        startAs(admin, { ...documents, tenant: anyTenant })
+      ),
+      documentsElsewhere: await outcome(
+        connectAccount(
+          providers,
+          admin,
+          {
+            ...ownAccount(admin, "microsoft"),
+            tenant: other,
+            audience: clients.microsoftDocuments.id,
+            granted:
+              "openid profile email https://graph.microsoft.com/User.Read https://graph.microsoft.com/Files.Read.All https://graph.microsoft.com/Sites.Read.All",
+          },
+          documents
+        )
+      ),
+      kept: await outcome(connectAccount(providers, admin, elsewhere, open)),
+    }).toStrictEqual({
+      any: { tenant: "organizations", params: entraParams },
+      pinned: { tenant: acmeTenant, params: entraParams },
+      suite: { tenant: acmeTenant, params: entraParams },
+      guest: "connection.wrong_account",
       anotherClient: "connection.wrong_account",
       pinnedElsewhere: "connection.wrong_account",
       suiteAny: "connection.provider_unavailable",

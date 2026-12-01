@@ -220,7 +220,7 @@ test("a person grants their Microsoft 365 to a chat, reads the event and the tas
     chat.getByText(reviewEvent.subject, { exact: true })
   ).toBeVisible();
   await expect(
-    chat.getByText(reviewEvent.location, { exact: true })
+    chat.getByText(reviewEvent.location.displayName, { exact: true })
   ).toBeVisible();
   await expect(chat.getByText(reviewTask.title, { exact: true })).toBeVisible();
   await expect(

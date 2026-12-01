@@ -1,4 +1,5 @@
 import googleWorkspace from "@grasp-os/connector-google-workspace";
+import microsoft365 from "@grasp-os/connector-microsoft-365";
 import { toolClassOf } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
@@ -107,7 +108,9 @@ describe("a consent", () => {
         "MailboxSettings.Read",
         "Calendars.Read",
         "Files.Read",
-        "Notes.Read"
+        "Notes.Read",
+        // To Do's: Graph has no right for To Do alone.
+        "Tasks.Read"
       )
     );
     await expect(
@@ -129,6 +132,14 @@ describe("a consent", () => {
         // Planner's: changing a plan's tasks takes in reading them.
         "Tasks.ReadWrite"
       )
+    );
+  });
+
+  it("asks Microsoft to write mail for Reach others, as its drafts are of that class", async () => {
+    // The tool rules class a Graph draft as reaching whom it addresses: on
+    // its own, Reach others writes mail as well as sending it.
+    await expect(askedFor(["reach-others"])).resolves.toStrictEqual(
+      rights(...signIn, "Mail.Send", "Mail.ReadWrite")
     );
   });
 
@@ -221,11 +232,6 @@ describe("a shared mailbox pointed at", () => {
       ...ownAccount(ben),
       granted: `${defaultGrant} Mail.ReadWrite.Shared`,
     });
-    // Made before grants were kept: the old wide set holds them.
-    const carl = someone();
-    const carls = await keptBeforeGrants(
-      await connectAccount(providers, carl, ownAccount(carl))
-    );
 
     await exports.default.requireClassRights({
       classes: [],
@@ -235,8 +241,7 @@ describe("a shared mailbox pointed at", () => {
     expect({
       annas: await stored(annas),
       bens: await stored(bens),
-      carls: await stored(carls),
-    }).toStrictEqual({ annas: askedAgain, bens: active, carls: active });
+    }).toStrictEqual({ annas: askedAgain, bens: active });
   });
 });
 
@@ -278,18 +283,72 @@ describe("Read others' words", () => {
       ...ownAccount(anna),
       granted: defaultGrant,
     });
-    // Made before grants were kept: the old wide set never read chats.
     const ben = someone();
-    const bens = await keptBeforeGrants(
-      await connectAccount(providers, ben, ownAccount(ben))
-    );
+    const bens = await connectAccount(providers, ben, {
+      ...ownAccount(ben),
+      granted: `${defaultGrant} Chat.Read OnlineMeetings.Read OnlineMeetingTranscript.Read.All`,
+    });
 
     await exports.default.requireClassRights({ classes: ["read-others"] });
 
     expect({
       annas: await stored(annas),
       bens: await stored(bens),
-    }).toStrictEqual({ annas: askedAgain, bens: askedAgain });
+    }).toStrictEqual({ annas: askedAgain, bens: active });
+  });
+});
+
+/**
+ * A mail tool's class in its person's own mailbox, as core checks its
+ * agent's call there (core's tool-classes.ts): what the company keeps
+ * together is the person's own in their own mailbox.
+ */
+const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
+  "read-own": "read-own",
+  "read-company": "read-own",
+  "change-own": "change-own",
+  "change-company": "change-own",
+  "reach-others": "reach-others",
+  "read-others": "read-others",
+};
+
+describe("Microsoft 365", () => {
+  it("asks, with only a tool's own class on, every right the tool needs: no tool needs another class's", async () => {
+    const { declaration, manifest } = microsoft365;
+    const declaredSignIn = declaration.auth?.signIn;
+    const implied: Readonly<Record<string, readonly string[]>> =
+      declaredSignIn?.kind === "oauth2"
+        ? (declaredSignIn.rights?.implied ?? {})
+        : {};
+    const lacking = await Promise.all(
+      Object.entries(declaration.tools ?? {}).map(
+        async ([name, { scopes }]) => {
+          const action = manifest.actions[name];
+          const toolClass =
+            action === undefined ? "never" : toolClassOf(action);
+          // A mail tool reaches the person's own mailbox in its class
+          // there, and a shared one in its own class, with the shared
+          // mailbox's rights a pointer adds.
+          const classes: CompanyToolClass[] =
+            toolClass === "never"
+              ? []
+              : [
+                  toolClass,
+                  ...(action?.mail === undefined
+                    ? []
+                    : [inOwnMailbox[toolClass]]),
+                ];
+          const asked = await askedWithSharedMailbox(classes);
+          const held = new Set(
+            asked.flatMap((right) => [right, ...(implied[right] ?? [])])
+          );
+          return scopes
+            .filter((scope) => !held.has(scope))
+            .map((scope) => `${name} (${toolClass}) ${scope}`);
+        }
+      )
+    );
+    expect(lacking.flat()).toStrictEqual([]);
   });
 });
 
@@ -359,22 +418,7 @@ describe("a class turned on", () => {
     });
   });
 
-  it("counts a connection made before grants were kept as holding the wide set it was asked for", async () => {
-    const anna = someone();
-    // Kept before grants were: the old wide set.
-    const annas = await keptBeforeGrants(
-      await connectAccount(providers, anna, ownAccount(anna))
-    );
-
-    await exports.default.requireClassRights({ classes: ["reach-others"] });
-    await expect(stored(annas)).resolves.toStrictEqual(active);
-
-    // Read company now reads Planner too, which the wide set never asked.
-    await exports.default.requireClassRights({ classes: ["read-company"] });
-    await expect(stored(annas)).resolves.toStrictEqual(askedAgain);
-  });
-
-  it("refuses a consent whose answer lists no grant: it would count as the old wide set", async () => {
+  it("refuses a consent whose answer lists no grant: nobody can tell what it holds", async () => {
     const answers = { unsaid: null, empty: "" };
     const outcomes: Record<string, string> = {};
     for (const provider of ["microsoft", "google"] as const) {

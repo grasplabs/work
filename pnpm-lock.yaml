@@ -1369,12 +1369,12 @@ importers:
 
   packages/connectors/microsoft-365:
     dependencies:
-      '@grasp-os/connector-kit':
-        specifier: workspace:*
-        version: link:../../connector-kit
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../runtime
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       fflate:
         specifier: 'catalog:'
         version: 0.8.3

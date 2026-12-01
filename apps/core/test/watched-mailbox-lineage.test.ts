@@ -139,28 +139,44 @@ const enveloped = (text: string): string => {
   return JSON.stringify({ format: "json", document });
 };
 
+/** A step's argument a workflow writes: a value, or an expression. */
+type StepArg = Readonly<Record<string, unknown>>;
+
 /**
  * A provider's send as a workflow calls it: its tool, the contract it is
- * in, and the argument its mailbox is in.
+ * in, and its arguments, as its vendor names them, for mail from `from`
+ * to `to`, its subject `subject`, its body "Again.".
  */
 interface MailSend {
   contract: string;
   tool: string;
-  mailbox: string;
+  args: (from: string, to: string, subject: StepArg) => StepArg;
 }
 
-/** Microsoft 365's send. */
+/** Microsoft 365's send, as Graph's sendMail takes its message. */
 const graphSend: MailSend = {
-  contract: "microsoft-365.mail@1",
-  tool: "mail.send",
-  mailbox: "mailbox",
+  contract: "microsoft-365.users.sendMail@1",
+  tool: "users.sendMail.create",
+  args: (from, to, subject) => ({
+    mailbox: from,
+    message: {
+      toRecipients: [{ emailAddress: { address: to } }],
+      subject,
+      body: { content: "Again." },
+    },
+  }),
 };
 
 /** Gmail's send, named as Google names it. */
 const gmailSend: MailSend = {
   contract: "google-workspace.gmail.users.messages.send@1",
   tool: "gmail.users.messages.send.create",
-  mailbox: "userId",
+  args: (from, to, subject) => ({
+    userId: from,
+    to: [to],
+    subject,
+    body: "Again.",
+  }),
 };
 
 /**
@@ -231,12 +247,7 @@ const echoOf =
           type: "call",
           connection: "mail",
           action: sending.tool,
-          args: {
-            [sending.mailbox]: from,
-            to: [to],
-            subject: { $expr: "args.subject" },
-            body: "Again.",
-          },
+          args: sending.args(from, to, { $expr: "args.subject" }),
         },
       ],
     });
@@ -279,7 +290,7 @@ const triggerOn = async (
   await requestGranted(idp, admin, {
     subject,
     object: { type: "connection", ...connection },
-    actions: ["mail.list"],
+    actions: ["users.messages.list"],
     binding: `HEAR_${unique().toUpperCase()}`,
   });
   return id;
@@ -347,7 +358,7 @@ const watchingWorkflow = async (
       connectionId: watched.id,
       ...(named === undefined ? {} : { resource: named }),
     },
-    actions: ["mail.send"],
+    actions: ["users.sendMail.create"],
     binding: `MAIL_${unique().toUpperCase()}`,
   });
   await admin.api.workflowResources.approveBinding(workflow, {
@@ -355,7 +366,7 @@ const watchingWorkflow = async (
     target: {
       kind: "connector",
       permissionId,
-      contract: "microsoft-365.mail@1",
+      contract: "microsoft-365.users.sendMail@1",
     },
     reviewed: { version: 1 },
   });

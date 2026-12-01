@@ -324,12 +324,13 @@ export default defineConfig({
         // of ours or npm's. Its own files: `./…` in its folder, or
         // `../src/…` from another folder of the package (test/), and no
         // `..` past that, so no path leaves the package. Connect's build
-        // refuses the rest too (apps/connect/build.ts). Microsoft 365 keeps
-        // the old kit, Zod and the runtime until it moves to the SDK
-        // (GRA-2324), as do connect's sample connectors written with the
-        // old kit, and Google Workspace's native syncs and the entry that
-        // serves them, until they are declared syncs (GRA-2311). Its values
-        // are typed with v, or say why they are free-form
+        // refuses the rest too (apps/connect/build.ts). Connect's sample
+        // connectors written with the old kit keep it, Zod and the runtime
+        // (GRA-2329), as do Google Workspace's and Microsoft 365's native
+        // syncs and the entries that serve them, until they are declared
+        // syncs (GRA-2311); and Microsoft 365's readers of HTML and Word's
+        // XML import their conformant parsers, which the SDK doesn't offer.
+        // Its values are typed with v, or say why they are free-form
         // (grasp/no-unexplained-json, GRA-2330); what the OpenAPI generator
         // writes is ignored above (`generated`).
         files: [
@@ -340,7 +341,10 @@ export default defineConfig({
         excludeFiles: [
           "packages/connectors/google-workspace/src/index.ts",
           "packages/connectors/google-workspace/src/*-sync.ts",
-          "packages/connectors/microsoft-365/**",
+          "packages/connectors/microsoft-365/src/index.ts",
+          "packages/connectors/microsoft-365/src/*-sync.ts",
+          "packages/connectors/microsoft-365/src/text.ts",
+          "packages/connectors/microsoft-365/src/word.ts",
           "apps/connect/test/fixtures/sample-connector.ts",
           "apps/connect/test/fixtures/sample-sync-connector.ts",
           "apps/connect/test/fixtures/sample-oauth-connector.ts",

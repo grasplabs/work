@@ -60,14 +60,20 @@ type SharedSecret =
 
 /**
  * Which Worker gets which shared secret: core signs people in with the
- * Entra and Google apps, connect connects their Microsoft accounts and
- * reaches Composio. Each is named as the Worker secret it becomes.
+ * Entra and Google apps, connect connects people's accounts and reaches
+ * Composio. Each is named as the Worker secret it becomes.
  *
  * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
- * declares its own sign-in, Google Workspace's (`google`) among them, as
- * JSON by provider (`{"<provider>": {"id", "secret"}}`): one secret for
- * them all, so a new app is an entry in the store, never a change here or
- * in connect (connect's src/providers.ts).
+ * declares its own sign-in, Microsoft 365's (`microsoft`) and Google
+ * Workspace's (`google`) among them, as JSON by provider
+ * (`{"<provider>": {"id", "secret"}}`): one secret for them all, so a new
+ * app is an entry in the store, never a change here or in connect
+ * (connect's src/providers.ts).
+ *
+ * `MICROSOFT_CLIENT_SECRET` is Microsoft 365's secret as connect read it
+ * before its connector declared its sign-in: a client on a release from
+ * before then, pinned or rolled back to it, still reads it. To go once no
+ * client can be on such a release.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which
