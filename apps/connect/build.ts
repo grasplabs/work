@@ -20,7 +20,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
-import { isolateEntry, sdkConnector } from "@grasp-os/compiler/connector";
+import {
+  importsAsItRuns,
+  importsAsItRunsRefusal,
+  isolateEntry,
+  sdkConnector,
+} from "@grasp-os/compiler/connector";
 import type {
   ConnectorBuild,
   ConnectorFiles,
@@ -267,10 +272,9 @@ const entryId = "\0connector-entry";
  * connector package that depends on the kit, the sample connectors of
  * connect's tests written with it, and Google Workspace's and Microsoft
  * 365's native syncs, with the entry that serves them (`withNativeSyncs`),
- * until they are declared syncs (GRA-2311). And Microsoft 365's readers of
- * HTML and Word's XML, which read those standard formats with their
- * conformant parsers (parse5, saxes and fflate), which the SDK doesn't
- * offer.
+ * until they are declared syncs (GRA-2311). Only these import each other:
+ * a declared tool's file imports none of them (`importRefusal`), so none
+ * brings the runtime or Zod into it.
  */
 const oldKit = [
   ...connectorPackages()
@@ -293,8 +297,6 @@ const oldKit = [
     "library-sync.ts",
     "mail-sync.ts",
     "onedrive-sync.ts",
-    "text.ts",
-    "word.ts",
   ].map((file) => path.join(packages, "microsoft-365/src", file)),
   ...[
     "sample-connector.ts",
@@ -304,9 +306,26 @@ const oldKit = [
   ].map((file) => path.join(root, "test/fixtures", file)),
 ];
 
+/**
+ * Microsoft 365's readers of HTML and Word's XML, which read those standard
+ * formats with their conformant parsers, which the SDK doesn't offer: each
+ * may import its own parsers, by name, besides what any declared tool's
+ * file may. It is otherwise one of the connector's own files, which its
+ * tools import (mail, OneNote, chats, files and drafts): nothing of the
+ * runtime or of the old kit's files, so it brings none of it to them.
+ */
+const parsersOf: ReadonlyMap<string, readonly string[]> = new Map([
+  [path.join(packages, "microsoft-365/src/text.ts"), ["parse5"]],
+  [path.join(packages, "microsoft-365/src/word.ts"), ["fflate", "saxes"]],
+]);
+
 /** Whether `file` is `folder` or inside it. */
 const isWithin = (folder: string, file: string): boolean =>
   file === folder || file.startsWith(`${folder}${path.sep}`);
+
+/** Whether `file` is code of the old kit's (`oldKit`). */
+const onOldKit = (file: string): boolean =>
+  oldKit.some((each) => isWithin(each, file));
 
 /**
  * The folder of a connector's own files, from its `entry`: its package's,
@@ -321,36 +340,55 @@ const ownFolderOf = (entry: string): string => {
 };
 
 /**
- * Refuses, while bundling one on the old kit, any import a module of the
- * connector's own files makes but of `sdkConnector` and of its own files,
- * unless that module is on the old kit itself: Google Workspace's declared
- * tools are held to what the `connector` target holds a connector to
- * while its native syncs keep it here (GRA-2311). Type-only imports never
- * get here: the transform erased them.
+ * Why the module `importer` may not import `source`, while a connector on
+ * the old kit whose own files are in `folder` is bundled; `undefined` when
+ * it may. One of its own files imports `sdkConnector` and its own files but
+ * those of the old kit (`oldKit`), and a parser reader its parsers
+ * (`parsersOf`), unless it is on the old kit itself: Google Workspace's and
+ * Microsoft 365's declared tools are held to what the `connector` target
+ * holds a connector to while their native syncs keep them here
+ * (GRA-2311). Type-only imports never get here: the transform erased them.
  */
+export const importRefusal = (
+  folder: string,
+  source: string,
+  importer: string
+): string | undefined => {
+  if (
+    !isWithin(folder, importer) ||
+    importer.split(path.sep).includes("node_modules") ||
+    onOldKit(importer) ||
+    source === sdkConnector ||
+    (parsersOf.get(importer)?.includes(source) ?? false)
+  ) {
+    return undefined;
+  }
+  const file =
+    source.startsWith("./") || source.startsWith("../")
+      ? path.resolve(path.dirname(importer), source)
+      : undefined;
+  if (file !== undefined && isWithin(folder, file) && !onOldKit(file)) {
+    return undefined;
+  }
+  return file !== undefined && onOldKit(file)
+    ? `${importer} imports "${source}": only the old kit's own files import it, so a declared tool brings none of the runtime.`
+    : `${importer} imports "${source}": a connector imports ${sdkConnector} and its own files, nothing else.`;
+};
+
+/** Refuses, while bundling a connector on the old kit, what `importRefusal` does. */
 const connectorImports = (folder: string): Plugin => ({
   name: "connector-imports",
   // Before Vite's own resolver, which would resolve the import first.
   enforce: "pre",
   resolveId: (source, importer) => {
-    if (
-      importer === undefined ||
-      source.startsWith("\0") ||
-      !isWithin(folder, importer) ||
-      importer.split(path.sep).includes("node_modules") ||
-      oldKit.some((each) => isWithin(each, importer))
-    ) {
-      return null;
+    const refusal =
+      importer === undefined || source.startsWith("\0")
+        ? undefined
+        : importRefusal(folder, source, importer);
+    if (refusal !== undefined) {
+      throw new Error(refusal);
     }
-    const ownFile =
-      (source.startsWith("./") || source.startsWith("../")) &&
-      isWithin(folder, path.resolve(path.dirname(importer), source));
-    if (source === sdkConnector || ownFile) {
-      return null;
-    }
-    throw new Error(
-      `${importer} imports "${source}": a connector imports ${sdkConnector} and its own files, nothing else.`
-    );
+    return null;
   },
 });
 
@@ -382,8 +420,14 @@ const isolateCondition = "connector-isolate";
 /**
  * A connector on the old kit (`oldKit`), bundled with what it imports into
  * one module, until it moves to `sdkConnector` and its `connector` target.
+ * A `declared` one's module may import nothing as it runs, as the target's
+ * may not (`importsAsItRuns`): the runtime's `cloudflare:` modules the
+ * bundle leaves out are the old kit's alone.
  */
-const oldKitBundle = async (entry: string): Promise<string> => {
+export const oldKitBundle = async (
+  entry: string,
+  declared: boolean
+): Promise<string> => {
   const chunks = chunksOf(
     await build({
       configFile: false,
@@ -412,6 +456,9 @@ const oldKitBundle = async (entry: string): Promise<string> => {
   const [chunk] = chunks;
   if (chunk === undefined || chunks.length !== 1) {
     throw new Error(`${entry} didn't bundle into one module`);
+  }
+  if (declared && importsAsItRuns(chunk.code)) {
+    throw new Error(`${entry} doesn't build:\n${importsAsItRunsRefusal}`);
   }
   return chunk.code;
 };
@@ -477,11 +524,12 @@ export const buildConnectors = async (
       await checkMirrorOf(entry, declaration);
     }
     let code: string;
-    if (oldKit.some((each) => isWithin(each, entry))) {
-      // Google Workspace's declared one too, whose entry serves the old
-      // kit's native syncs besides (`withNativeSyncs`) until GRA-2311.
+    if (onOldKit(entry)) {
+      // Google Workspace's and Microsoft 365's declared ones too, whose
+      // entries serve the old kit's native syncs besides
+      // (`withNativeSyncs`) until GRA-2311.
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      code = await oldKitBundle(entry);
+      code = await oldKitBundle(entry, declaration !== undefined);
     } else if (declaration === undefined) {
       throw new Error(
         `${entry} exports no connector made with defineConnector from ${sdkConnector}`
