@@ -2,7 +2,7 @@ import { pageModuleTokenParameter } from "@grasp-os/shared/page-limits";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
-import type { PageBridge, PreviewLoad } from "./page-bridge.ts";
+import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
  * What runs a chat's preview of a draft in its frame: the
@@ -22,6 +22,7 @@ import type { PageHooks, PageStart } from "./page-runtime.ts";
  * rendered nothing at all: a problem the agent hears of, as of an error.
  */
 import { commit, discard, refresh } from "./preview-refresh.ts";
+import { shown, watch } from "./preview-reveal.ts";
 import {
   ModuleNotLoadedError,
   notLoaded,
@@ -145,7 +146,11 @@ export const runPage = async (
             : error;
         }
       },
-      commit,
+      // What the update changes fades in (preview-reveal.ts).
+      commit: () => {
+        watch();
+        commit();
+      },
       discard,
       refresh,
       route: (module) => pages.routeBy(router, module),
@@ -160,7 +165,13 @@ export const runPage = async (
       },
     });
     void page.refresh(async (load) => {
-      const answer = await receive(load);
+      // A receiver that throws ends its update's fade too.
+      let answer: PreviewApplied = "failed";
+      try {
+        answer = await receive(load);
+      } finally {
+        shown(answer);
+      }
       if (answer === "applied") {
         rendersNothing(root);
       }

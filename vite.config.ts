@@ -656,6 +656,7 @@ export default defineConfig({
       "apps/core/vite.stephen.config.ts",
       "packages/*",
       "packages/app-kit/vite.browser.config.ts",
+      "packages/runtime/vite.browser.config.ts",
       "packages/workerflow/vite.process.config.ts",
       "packages/workerflow/vite.conformance.config.ts",
       "packages/connectors/*",

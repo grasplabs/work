@@ -294,9 +294,9 @@ CREATE TABLE t (id TEXT);`,
     // The admin on its own hostname, which the links name.
     const hosted = { ...env, ADMIN_HOST: "admin.grasp.test" };
 
-    await deployEnded(clientId, "26.11.7", "release_rolled_back");
+    await deployEnded(clientId, "26.11.7", "d1_migration_failed");
     await deliver(hosted);
-    await deployEnded(clientId, "26.11.7", "release_rolled_back");
+    await deployEnded(clientId, "26.11.7", "d1_migration_failed");
     await deliver(hosted);
     await deployEnded(clientId, "26.11.8", null);
     await deliver(hosted);
@@ -347,7 +347,7 @@ CREATE TABLE t (id TEXT);`,
     const [failure] = discord.posts[0]?.embeds ?? [];
     expect(failure?.fields.map(({ value }) => value)).toStrictEqual([
       `\`${clientId}\``,
-      "`release_rolled_back`",
+      "`d1_migration_failed`",
       "production",
     ]);
   });
@@ -1133,7 +1133,7 @@ CREATE TABLE t (id TEXT);`,
       kind: "deploy_failed",
       clientId,
       releaseId: "26.11.7",
-      code: "release_rolled_back",
+      code: "d1_migration_failed",
     });
     await deliver(hosted);
     const [test, real] = discord.posts;

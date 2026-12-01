@@ -28,6 +28,8 @@ import type { PlacedClient } from "./placed.ts";
 import {
   deliverAlarm,
   holdBatchOf,
+  hurry,
+  journalOf,
   ended as runEnded,
   startsOf,
   timeOutAttempt,
@@ -41,7 +43,9 @@ import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 // - a run that stops before it could run, leaving the client held;
 // - an attempt that timed out, or lost its step's result, acting twice;
 // - a change made while a run goes on counted as live;
-// - drift read as in sync once the client was changed outside the admin.
+// - drift read as in sync once the client was changed outside the admin;
+// - a step a 429 refused tried again inside Cloudflare's five-minute
+//   block, which extends the block on the stage's one deployer token.
 
 const token = "test-deployer-token-apply-5d1e7a";
 const cloudflare = mockCloudflareApi(token);
@@ -133,6 +137,50 @@ describe("applying a client's settings", () => {
       releases: on(release),
       runner: null,
     });
+  });
+
+  it("tries a step a 429 refused again only past Cloudflare's five-minute block, then applies", async () => {
+    const release = await placedRelease("feat(core): runs");
+    const client = await live(release);
+    // Its first call is refused: the deployer token is blocked.
+    cloudflare.failCall(1, { retryAfter: "300" });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await applySettings(env, staff, client.clientId);
+      const waits = await vi.waitFor(
+        async () => {
+          const { attempts } = await journalOf(
+            adminWorkflows.applyClient,
+            runId
+          );
+          const refused = attempts.filter(
+            ({ error }) => error?.includes("cloudflare_429") === true
+          );
+          if (refused.length === 0) {
+            throw new Error(`Run ${runId} hasn't met the block yet`);
+          }
+          return refused.map(({ retry_at: retryAt, ended_at: endedAt }) =>
+            retryAt === null || endedAt === null ? null : retryAt - endedAt
+          );
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const ended = await vi.waitFor(
+        async () => {
+          await hurry(adminWorkflows.applyClient, runId);
+          return await runEnded(adminWorkflows.applyClient, runId, 200);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({ waits, status: ended.status }).toStrictEqual({
+        // Past the block, from when the attempt failed: not 1 minute.
+        waits: [300_000],
+        status: "complete",
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("records on its operation why applying stopped before it could run, a secret missing from Secrets Store by name, and gives the client back", async () => {

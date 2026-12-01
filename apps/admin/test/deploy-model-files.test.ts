@@ -25,8 +25,8 @@ import { useStoreSecrets } from "./secrets-store.ts";
 //   core binds for them.
 // - Every deploy copies 100 MB again.
 // - Old files pile up, or a file goes while the release running, or the
-//   one a failed probe rolls back to, still names it; or one that went
-//   isn't there when an older release is deployed again.
+//   one before it that a failed rollout restores, still names it; or one
+//   that went isn't there when an older release is deployed again.
 
 const token = "test-deployer-token-model-files-4b7e21";
 const cloudflare = mockCloudflareApi(token);
@@ -151,7 +151,7 @@ describe("a release's model files in each deployment", () => {
     await deployPlaced(clientId, first);
     const afterFirstAgain = keys();
 
-    // The new model beside the one a failed probe would roll back to.
+    // The new model beside the one a failed rollout would restore.
     expect(afterSecond).toStrictEqual(
       [...(await keysOf(first)), ...(await keysOf(second))].toSorted()
     );
