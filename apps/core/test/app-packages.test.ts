@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -32,7 +33,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
+import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
 
@@ -1628,6 +1629,41 @@ export default appTest(schema, {
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
     expect(published.version).toBe(1);
+  });
+
+  it("refuse a preview's calls once a package its shown build bundles is revoked as malware", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    const request = await approved(fixture, [page, server]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const call = JSON.stringify({
+      reference: { name: "points.doubled", kind: "query" },
+      args: { n: 21 },
+    });
+    const preview = async (): Promise<unknown> => {
+      const answered = await callDraftOn(
+        env,
+        fixture.owner,
+        fixture.app,
+        call,
+        { deadline: Date.now() + 60_000 }
+      );
+      return answered.result;
+    };
+    const approvedAnswer = await preview();
+    await reportToOsv(server, "1.0.0", "MAL-2026-50003");
+    await rescannedUntil(request.id, rescanDue());
+
+    expect({
+      approved: approvedAnswer,
+      revoked: await failure(preview),
+    }).toStrictEqual({
+      approved: { ok: true, value: 42 },
+      // The build that bundles it is let go of, and nothing that bundles
+      // it builds in its place: nothing of it runs.
+      revoked: "page.build_failed",
+    });
   });
 
   it("are no longer loaded, built or served once revoked as malware", async () => {

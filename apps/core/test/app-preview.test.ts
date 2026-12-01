@@ -24,6 +24,7 @@ import {
   previewAccessMs,
   previewFrame,
 } from "../src/page-frame.ts";
+import { sweepBuilds } from "../src/pages.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
@@ -628,7 +629,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
   });
 
-  it("opens a draft whose page doesn't build on the App's latest version, its calls on the draft as it is and heard by the draft's check, then takes the next write that builds", async () => {
+  it("opens a draft whose page doesn't build on the App's latest version, its calls on that version's server code, then takes the next write that builds", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -649,8 +650,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         revision: broken.refresh?.revision,
         appVersion: broken.refresh?.appVersion,
       },
-      // It shows that version; its calls run on the draft as it is, which
-      // renamed the function.
+      // It shows that version, and its calls run that version's server
+      // code, not the draft's, which renamed the function.
       callsAt: callsAt(broken),
       titles: await titlesOf(builder, app),
       // Asked for the draft's page, it still doesn't build.
@@ -658,8 +659,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         apps.preview.update(app, written, { appVersion: 1 })
       ),
     };
-    // The draft's call failed through its own fault: the draft's check
-    // hears it.
+    // A call of the version is nothing of the draft's: its check hears
+    // nothing of it.
     const reports = await previewOf(app).reports(written, 0);
     // Its page fixed, and its server code as the page calls it: the
     // gate type-checks the one against the other.
@@ -692,10 +693,10 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         revision: written - 1,
         refresh: { revision: written - 1, appVersion: 1 },
         callsAt: { appVersion: 1 },
-        titles: "function.not_found",
+        titles: [],
         update: "page.build_failed",
       },
-      reports: { seen: true, problems: 1 },
+      reports: { seen: false, problems: 0 },
       fixed: {
         revision: fixedAt,
         appVersion: undefined,
@@ -723,8 +724,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
 
     // The draft's server code doesn't build: its gate refuses it, and
     // with no build of the draft that passed, the App's latest version
-    // stands in, being fixed, its calls on the draft saying why. With no
-    // page left, the frame shows that version too.
+    // stands in, being fixed, its calls on that version's server code.
+    // With no page left, the frame shows that version too.
     expect({
       server: {
         fallback: server.fallback,
@@ -739,7 +740,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       server: {
         fallback: true,
         appVersion: 1,
-        titles: "version.build_failed",
+        titles: [],
       },
       deleted: { fallback: true, appVersion: 1 },
     });
@@ -1484,6 +1485,124 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       after: after.refresh?.appVersion,
       revisions: after.revision - before.revision,
     }).toStrictEqual({ before: 1, after: version, revisions: 1 });
+  });
+
+  it("runs the App's version's server code and data model while the draft's change of both is refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const released = notesFiles("released");
+    // Notes need a body now, and the page doesn't build: refused.
+    await writeDraft(
+      builder,
+      app,
+      testApp(
+        {
+          name: "Notes",
+          tables: {
+            notes: {
+              fields: {
+                title: "v.string().min(1).max(200)",
+                body: "v.string()",
+              },
+              access: { read: "appMembers", write: "appMembers" },
+            },
+          },
+          permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+        },
+        {
+          ...released.files,
+          "server/notes.ts": (released.files["server/notes.ts"] ?? "").replace(
+            "args: { title: v.string().min(1).max(200) },",
+            "args: { title: v.string().min(1).max(200), body: v.string() },"
+          ),
+          "src/routes/index.tsx": "export default function Desk( {",
+        }
+      )
+    );
+    const opened = await builder.api.apps.preview.open(app);
+    // The version's `create` takes a title alone, into its own notes.
+    const created = outcome(
+      await previewCall(
+        builder,
+        app,
+        JSON.stringify({
+          reference: { name: "notes.create", kind: "mutation" },
+          args: { title: "Kept" },
+        })
+      )
+    );
+
+    expect({
+      appVersion: opened.refresh?.appVersion,
+      fallback: opened.fallback,
+      created: typeof created,
+      titles: await titlesOf(builder, app),
+    }).toStrictEqual({
+      appVersion: 1,
+      fallback: true,
+      created: "string",
+      titles: ["Kept"],
+    });
+  });
+
+  it("keeps the shown build's server code past the build cache's sweep, and deletes it once the build is let go of", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+      "server/notes.ts": resealedNotes(),
+    });
+    const sealOf = async (): Promise<string> =>
+      await runInDurableObject(
+        previewOf(app),
+        (_instance, state) =>
+          z
+            .object({ run: z.object({ seal: z.string() }) })
+            .parse(state.storage.kv.get("built")).run.seal
+      );
+    const seal = await sealOf();
+    // A later pass holds it (the step after each pass).
+    await previewOf(app).prepare();
+    await previewOf(app).prepare();
+    // The clock's sweep of the build cache, two months on, read through.
+    await env.FILES.delete("build-cache-sweep.json");
+    const later = new Date(Date.now() + 61 * day);
+    const sweptThrough = async (): Promise<boolean> => {
+      await sweepBuilds(env, later);
+      const state = await env.FILES.get("build-cache-sweep.json");
+      const read: unknown = await state?.json();
+      const { cursor } = z
+        .object({ cursor: z.string().optional() })
+        .parse(read);
+      return cursor === undefined;
+    };
+    for (let through = false; !through;) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another, as the clock runs it
+      through = await sweptThrough();
+    }
+    const afterSweep = (await env.FILES.head(seal)) !== null;
+    // Other server code passes: the build before is let go of, and gone
+    // once no frame handed it can load it.
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Later"),
+      "server/notes.ts": resealedNotes(),
+    });
+    const replaced = await sealOf();
+    await atClock(Date.now() + previewAccessMs + 60_000, async () => {
+      await passed(app);
+    });
+
+    expect({
+      afterSweep,
+      replaced: replaced !== seal,
+      letGo: (await env.FILES.head(seal)) !== null,
+      kept: (await env.FILES.head(replaced)) !== null,
+    }).toStrictEqual({
+      afterSweep: true,
+      replaced: true,
+      letGo: false,
+      kept: true,
+    });
   });
 
   it("opens the last good build however long ago it was built: neither an age nor the clock's sweep takes it", async () => {

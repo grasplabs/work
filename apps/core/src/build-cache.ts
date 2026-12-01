@@ -41,8 +41,22 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // written before its seal answers (draft-seals.ts): every call of the
 // draft reads it back, and its App's removal must find it.
 
-/** Where every entry is kept: swept by age (pages.ts `sweepBuilds`). */
+/** Where every entry is kept: swept by age (pages.ts `sweepBuilds`), but what is held. */
 export const buildCachePrefix = "build-cache/";
+
+/**
+ * A kept object's `held` metadata for one a build of an App's preview
+ * names (app-preview.ts): its frame's manifest and modules
+ * (page-frame.ts) and its sealed server code (draft-seals.ts `holdSeal`).
+ * The App's object deletes it once no build it keeps names it, never a
+ * sweep, and no age makes it stale.
+ */
+export const heldMark = "preview";
+
+/** Whether a kept object is marked held (`heldMark`). */
+export const isHeld = (kept: {
+  customMetadata?: Record<string, string>;
+}): boolean => kept.customMetadata?.held === heldMark;
 
 /** The purpose its MACs are derived for (derived-keys.ts). */
 const macPurpose = "build-cache";
@@ -115,19 +129,22 @@ const macHolds = async (
 };
 
 /**
- * Keeps `text` under `key`, with its MAC, and waits until it is kept;
- * logged, never thrown, when it can't. Only for what must be kept before
+ * Keeps `text` under `key`, with its MAC, and `held` marked so
+ * (`heldMark`), and waits until it is kept; logged, never thrown, when it
+ * can't. Only for what must be kept before
  * its maker answers: everything else is kept in the background
  * ({@link keepInCache}).
  */
 export const writeCache = async (
   env: CacheEnv,
   key: string,
-  text: string
+  text: string,
+  { held = false }: { held?: boolean } = {}
 ): Promise<void> => {
   try {
+    const mac = await macOf(env, key, text);
     await env.FILES.put(key, text, {
-      customMetadata: { mac: await macOf(env, key, text) },
+      customMetadata: held ? { mac, held: heldMark } : { mac },
     });
   } catch (error) {
     // What it made stands: it is made again at its next use.

@@ -34,8 +34,9 @@ import {
 } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
-import { draftSchemaOf, testSchemaOf } from "./draft-runs.ts";
-import { DraftSeals } from "./draft-seals.ts";
+import { releaseOfRun, testSchemaOf } from "./draft-runs.ts";
+import type { BuildRun } from "./draft-runs.ts";
+import { DraftSeals, holdSeal } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
@@ -543,14 +544,36 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * What a call of the preview runs on now (draft-runs.ts): what it shows
-   * (`draft`), and the seed its test store is named by.
+   * What a call of the preview runs on now (draft-runs.ts): the build it
+   * shows now (its revision, whether it is the draft's own, and what its
+   * calls run on), the one an open hands out (`opened`), and the seed its
+   * test store is named by.
    */
-  async run(): Promise<{ draft: DraftState; seed: string }> {
-    const draft = await this.draft();
+  async run(): Promise<{
+    shown: {
+      revision: number;
+      own: boolean;
+      current: boolean;
+      run: BuildRun | undefined;
+    };
+    seed: string;
+  }> {
+    this.#reports.opened();
+    const shown = this.#results.kept() ?? (await this.#openedResult());
+    const { revision } = this.#stored();
     const { seed } = this.#testStoreNow();
     this.#emptyOld();
-    return { draft, seed };
+    return {
+      shown: {
+        revision: shown.revision,
+        own: shown.refresh.appVersion === undefined,
+        current:
+          this.#results.failure(revision)?.own !== true &&
+          (await this.#builtFor(shown, revision)),
+        run: shown.run,
+      },
+      seed,
+    };
   }
 
   /**
@@ -594,7 +617,7 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The ID of the preview's test store for a call that read `seed` and
-   * runs the draft at `revision`, of schema `schema` (draft-runs.ts
+   * runs the build shown at `revision`, of schema `schema` (draft-runs.ts
    * `testSchemaOf`): one store per seed, kept so a reset or the App's
    * removal empties it. One change at a time, a reset among them, so:
    *
@@ -602,12 +625,12 @@ export class AppPreview extends DurableObject<Env> {
    *   refused (`app.preview_outdated`): it never writes into the store
    *   after; one that read it before a change emptied it goes on, on the
    *   new store;
-   * - only the draft as it is now moves the store to another schema, by
-   *   the path a publish takes (app-schema.ts): its migrations from the
-   *   schema the store holds, then the schema applied, the records
-   *   carried as the App's own would be. A call of an earlier revision on
-   *   another schema is refused (`app.preview_outdated`), so an older
-   *   schema never comes back over a newer one;
+   * - only the build the preview shows (`run`) moves the store to another
+   *   schema, by the path a publish takes (app-schema.ts): its migrations
+   *   from the schema the store holds, then the schema applied, the
+   *   records carried as the App's own would be, back too: what the
+   *   build doesn't have goes from the test data. A call of another build
+   *   is refused (`app.preview_outdated`);
    * - a change the store refuses (one that needs a migration the draft
    *   lacks, or whose migration fails) does what a reset does: a new seed,
    *   an empty store on the draft's schema, every store before emptied
@@ -633,22 +656,28 @@ export class AppPreview extends DurableObject<Env> {
       if (now.schema === schema && now.moving === undefined) {
         return storeId;
       }
-      const draft = await this.#shownOf(this.#stored());
-      const drafted =
-        draft.revision === revision
-          ? await draftSchemaOf(this.env, this.#app, draft, this.#sealer)
-          : null;
+      const shown = this.#results.kept();
+      const run = shown?.revision === revision ? shown.run : undefined;
+      const release =
+        run === undefined
+          ? undefined
+          : await releaseOfRun(this.env, this.#app, run);
       if (
-        drafted === null ||
-        (await testSchemaOf(drafted.release, drafted.ids)) !== schema
+        run === undefined ||
+        release === undefined ||
+        (await testSchemaOf(release, run.ids)) !== schema
       ) {
         throw appErrors.create("app.preview_outdated");
       }
-      return await this.#bringTestStore(storeId, drafted, {
-        seed: now.seed,
-        schema,
-        revision,
-      });
+      return await this.#bringTestStore(
+        storeId,
+        { release, ids: run.ids },
+        {
+          seed: now.seed,
+          schema,
+          revision,
+        }
+      );
     });
   }
 
@@ -945,9 +974,20 @@ export class AppPreview extends DurableObject<Env> {
    * so the next pass tries again what failed. Run after each pass's
    * answers, before the next pass (preview-results.ts `prepare`), so it
    * delays no answer and deletes nothing a pass stages. Never throws.
+   * First, the build kept holds its sealed server code (`holdSeal`); one
+   * whose seal the sweep took before it is let go of, so the next open
+   * builds again.
    */
   async #deleteLetGo(): Promise<void> {
     try {
+      const kept = this.#results.kept();
+      if (
+        !this.#results.discarded &&
+        kept?.run !== undefined &&
+        !(await holdSeal(this.env, kept.run.seal))
+      ) {
+        this.#results.letGoKept();
+      }
       const due = this.#results.discarded
         ? undefined
         : this.#results.due(Date.now());
@@ -1208,6 +1248,7 @@ export class AppPreview extends DurableObject<Env> {
         artifact: frame.artifact,
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
+        ...(frame.run === undefined ? {} : { run: frame.run }),
       },
       generation
     );
@@ -1399,6 +1440,12 @@ export class AppPreview extends DurableObject<Env> {
       // oxlint-disable-next-line no-await-in-loop -- once: the build of the draft now
       await this.prepare();
     }
+  }
+
+  /** What an open hands out now (`opened`): the build alone. */
+  async #openedResult(): Promise<PreviewResult> {
+    const { result } = await this.opened();
+    return result;
   }
 
   /**

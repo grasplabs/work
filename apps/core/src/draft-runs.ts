@@ -1,13 +1,11 @@
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { declaredPermission, generateModules } from "@grasp-os/runtime/host";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
-import { versionErrors } from "@grasp-os/shared/app-releases";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
-import { withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { draftSealFailures, functionErrors } from "@grasp-os/shared/functions";
+import { functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
@@ -49,7 +47,6 @@ import {
 } from "./draft-seals.ts";
 import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
-import { changesAnything } from "./drafts.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink } from "./function-host.ts";
@@ -111,16 +108,36 @@ import {
 //   seed, shared with nothing outside the App's builders, who build its
 //   code and read its live data already.
 
+/**
+ * What a build of an App's preview runs on, kept with it (app-preview.ts):
+ * its server code sealed, under its key (draft-seals.ts `draftSealKey`)
+ * and the version it was sealed as, and its schema's stable IDs.
+ */
+export interface BuildRun {
+  readonly seal: string;
+  readonly version: number;
+  readonly ids: SchemaIds;
+}
+
 /** What one call of a draft's preview runs on. */
 export interface DraftRun {
   readonly app: AppId;
-  /** The draft's revision: what the call's problems and logs are filed under. */
+  /**
+   * The revision of the build it runs (the draft's, or the App's version
+   * in its place): what the call's problems and logs are filed under.
+   */
   readonly revision: number;
   /**
    * Whether the draft has changes of its own, whose problems the agent's
    * check reads: one that changes nothing previews the App's latest version.
    */
   readonly own: boolean;
+  /**
+   * Whether it is the build of the draft as it is now: not while the
+   * draft's newest change still builds or doesn't build, and the last
+   * build that did runs in its place.
+   */
+  readonly current: boolean;
   /**
    * The seed the App's preview names its throwaway store by
    * (`AppPreview.testStore`): new once the test data is reset, or a
@@ -174,29 +191,13 @@ const fromPreview = async (env: Env, seal: DraftSeal): Promise<string> => {
  */
 export type Sealer = (env: Env, seal: DraftSeal) => Promise<string>;
 
-/** `seal`'s release as `sealer` answers it, by `until`. */
+/** `seal`'s release as `sealer` answers it. */
 const releaseFromPreview = async (
   env: Env,
   seal: DraftSeal,
-  until: number | undefined,
   sealer: Sealer
 ): Promise<Release> => {
-  let text: string;
-  try {
-    text =
-      until === undefined
-        ? await sealer(env, seal)
-        : await withinTime(
-            async () => await sealer(env, seal),
-            Math.max(until - Date.now(), 0)
-          );
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError") {
-      throw versionErrors.create("version.seal_slow");
-    }
-    throw error;
-  }
-  const release = await releaseOfEntry(seal, text);
+  const release = await releaseOfEntry(seal, await sealer(env, seal));
   if (release === undefined) {
     throw new Error("The draft's preview sealed a release that doesn't load.");
   }
@@ -209,18 +210,15 @@ const releaseFromPreview = async (
  * isolate, from R2, or from the App's preview object, which seals it once
  * for everyone (`fromPreview`). Only its code and tests are sealed
  * (`appCodeAndTestFiles`, the very selection its build and check make),
- * so a write of a page seals nothing again. By `until`, if given, or
- * refused with `version.seal_slow` while the seal goes on, for the next
- * to read; a seal that failed is never kept here. Inside the App's
- * preview object, from its own seals (`sealer`) alone, which read R2:
- * this isolate's memory is its callers'.
+ * so a write of a page seals nothing again; a seal that failed is never
+ * kept here. Inside the App's preview object, from its own seals
+ * (`sealer`) alone, which read R2: this isolate's memory is its callers'.
  */
 const sealed = async (
   env: Env,
   app: AppId,
   version: number,
   source: DraftSource,
-  until?: number,
   sealer?: Sealer
 ): Promise<Release> => {
   const seal = sealOfSource(app, version, source);
@@ -233,10 +231,10 @@ const sealed = async (
     release =
       sealedDrafts.get(key) ??
       inR2?.release ??
-      (await releaseFromPreview(env, seal, until, fromPreview));
+      (await releaseFromPreview(env, seal, fromPreview));
     keepSealed(key, release);
   } else {
-    release = await releaseFromPreview(env, seal, until, sealer);
+    release = await releaseFromPreview(env, seal, sealer);
   }
   await requireApprovedPackages(env, release);
   return release;
@@ -244,14 +242,12 @@ const sealed = async (
 
 /**
  * What `draft`, a draft of `app`, holds (`draftSource`) and the release it
- * seals to (`sealed`), by `until` if given; null for a draft that holds
- * nothing.
+ * seals to (`sealed`); null for a draft that holds nothing.
  */
 const sealedDraft = async (
   env: Env,
   app: AppId,
   draft: DraftState,
-  until?: number,
   sealer?: Sealer
 ) => {
   const source = await draftSource(env, app, draft);
@@ -259,14 +255,7 @@ const sealedDraft = async (
     ? null
     : {
         source,
-        release: await sealed(
-          env,
-          app,
-          (draft.base ?? 0) + 1,
-          source,
-          until,
-          sealer
-        ),
+        release: await sealed(env, app, (draft.base ?? 0) + 1, source, sealer),
       };
 };
 
@@ -284,7 +273,7 @@ export const draftRelease = async (
   draft: DraftState,
   sealer?: Sealer
 ): Promise<Release | null> => {
-  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
+  const drafted = await sealedDraft(env, app, draft, sealer);
   return drafted?.release ?? null;
 };
 
@@ -313,7 +302,7 @@ export const draftReferences = async (
   draft: DraftState,
   sealer?: Sealer
 ): Promise<PageModules | null> => {
-  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
+  const drafted = await sealedDraft(env, app, draft, sealer);
   if (drafted === null) {
     return null;
   }
@@ -322,34 +311,55 @@ export const draftReferences = async (
 };
 
 /**
- * What App `app`'s draft runs on now, for `by`: only while they build the
- * App and it isn't archived. The draft that changes nothing previews the
- * App's live version, as its page shows it. By `until`, if given: a seal
- * still under way then answers `version.seal_slow`.
+ * The release `run`, a build of App `app`'s preview, runs on: its sealed
+ * server code as the build kept it (draft-seals.ts `keptRelease`), from
+ * this isolate or R2; undefined once it is gone.
+ */
+export const releaseOfRun = async (
+  env: Env,
+  app: AppId,
+  run: BuildRun
+): Promise<Release | undefined> => {
+  const inR2 = sealedDrafts.has(run.seal)
+    ? undefined
+    : await keptRelease(env, run.seal, { app, version: run.version });
+  const release = sealedDrafts.get(run.seal) ?? inR2?.release;
+  if (release !== undefined) {
+    keepSealed(run.seal, release);
+  }
+  return release;
+};
+
+/**
+ * What App `app`'s preview runs on now, for `by`: only while they build
+ * the App and it isn't archived. The build the preview shows now (its
+ * last that passed, or the App's version in its place), on the server
+ * code its pages were built against, never the draft's newer code.
  */
 export const draftRunOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams">,
-  app: AppId,
-  /** By when a call needs it: past it, `version.seal_slow` (`sealed`). */
-  until?: number
+  app: AppId
 ): Promise<DraftRun> => {
   await editableApp(env, by, app);
-  const { draft, seed } = await appPreview(env, app).run();
-  const drafted = await sealedDraft(env, app, draft, until);
-  // The draft that holds nothing previews the App's live version, so a
-  // draft to preview always has a definition.
-  if (drafted === null) {
+  const { shown, seed } = await appPreview(env, app).run();
+  // An App with no server code has nothing to call.
+  if (shown.run === undefined) {
     throw appErrors.create("app.not_running");
   }
-  const { source, release } = drafted;
+  const release = await releaseOfRun(env, app, shown.run);
+  if (release === undefined) {
+    throw appErrors.create("app.preview_outdated");
+  }
+  await requireApprovedPackages(env, release);
   return {
     app,
-    revision: draft.revision,
-    own: changesAnything(draft),
+    revision: shown.revision,
+    own: shown.own,
+    current: shown.current,
     seed,
     release,
-    ids: schemaIdsOf(source.definition, release.app.schema),
+    ids: shown.run.ids,
   };
 };
 
@@ -398,24 +408,31 @@ export const testSchemaOf = async (
   );
 
 /**
- * The release `draft`, a draft of `app`, seals to and its schema's stable
- * IDs, sealed by `sealer`: what the App's preview brings its test store to
- * (`AppPreview.testStore`). Null for a draft that holds nothing; throws as
- * the seal does.
+ * The release `draft`, a draft of `app`, seals to, sealed by `sealer`, and
+ * what a build of it runs on (`BuildRun`): what the App's preview keeps
+ * with that build (app-gate.ts). Null for a draft that holds nothing;
+ * throws as the seal does.
  */
-export const draftSchemaOf = async (
+export const draftBuildRun = async (
   env: Env,
   app: AppId,
   draft: DraftState,
   sealer: Sealer
-): Promise<{ release: Release; ids: SchemaIds } | null> => {
-  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
-  return drafted === null
-    ? null
-    : {
-        release: drafted.release,
-        ids: schemaIdsOf(drafted.source.definition, drafted.release.app.schema),
-      };
+): Promise<{ release: Release; run: BuildRun } | null> => {
+  const drafted = await sealedDraft(env, app, draft, sealer);
+  if (drafted === null) {
+    return null;
+  }
+  const { source, release } = drafted;
+  const version = (draft.base ?? 0) + 1;
+  return {
+    release,
+    run: {
+      seal: await draftSealKey(env, sealOfSource(app, version, source)),
+      version,
+      ids: schemaIdsOf(source.definition, release.app.schema),
+    },
+  };
 };
 
 /**
@@ -757,13 +774,8 @@ export const callDraft = async (
 };
 
 /**
- * `request`, a page's call as its text, run on App `app`'s draft as it is
- * now, for `by` (`draftRunOf`, `callDraft`): a draft
- * whose code doesn't seal answers why, as a call answers a refusal, for
- * its page to show while it is being fixed; the agent's check of the
- * draft builds it and hears why itself. One whose seal is still under way
- * by the call's deadline answers `version.seal_slow`, which a page tries
- * again, a live query too, as the seal goes on.
+ * `request`, a page's call as its text, run on what App `app`'s preview
+ * shows, for `by` (`draftRunOf`, `callDraft`).
  */
 export const callDraftOn = async (
   env: Env,
@@ -771,27 +783,8 @@ export const callDraftOn = async (
   app: AppId,
   request: unknown,
   options: DraftCallOptions
-): Promise<FunctionAnswer> => {
-  let run: DraftRun;
-  try {
-    run = await draftRunOf(env, by, app, options.deadline);
-  } catch (error) {
-    if (
-      !(
-        isExpectedError(error) &&
-        (draftSealFailures.has(error.code) ||
-          error.code === "version.seal_slow")
-      )
-    ) {
-      throw error;
-    }
-    return answerOf({
-      ok: false,
-      error: refusalOf(error, crypto.randomUUID()),
-    });
-  }
-  return await callDraft(env, by, run, request, options);
-};
+): Promise<FunctionAnswer> =>
+  await callDraft(env, by, await draftRunOf(env, by, app), request, options);
 
 /**
  * Runs the public action `call` of `run` once for `by`, for the invocation

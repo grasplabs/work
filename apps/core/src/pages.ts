@@ -49,6 +49,7 @@ import {
   buildCachePrefix,
   cacheKeyOf,
   inOrder,
+  isHeld,
   throughCache,
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
@@ -583,7 +584,8 @@ const buildSweepSchema = z.strictObject({
 
 /**
  * Deletes cache entries written more than `buildKeepMs` before `now`,
- * from the clock: in code, not a bucket rule, so it runs wherever core
+ * but those a build of an App's preview holds (`heldMark`), from the
+ * clock: in code, not a bucket rule, so it runs wherever core
  * does. An entry in use is written again as it is read, once a week at
  * most (build-cache.ts), so only those nothing read go. One page of the
  * cache a run, at most `buildSweepBatch` entries, from where the last run
@@ -599,10 +601,14 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
   const listed = await env.FILES.list({
     prefix: buildCachePrefix,
     limit: buildSweepBatch,
+    include: ["customMetadata"],
     ...(cursor === undefined ? {} : { cursor }),
   });
   const old = listed.objects
-    .filter(({ uploaded }) => now.getTime() - uploaded.getTime() > buildKeepMs)
+    .filter(
+      (kept) =>
+        now.getTime() - kept.uploaded.getTime() > buildKeepMs && !isHeld(kept)
+    )
     .map(({ key }) => key);
   if (old.length > 0) {
     await env.FILES.delete(old);

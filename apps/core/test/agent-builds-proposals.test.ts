@@ -146,7 +146,9 @@ export const titles = action({
 
   it("builds and previews a draft with an unused import, and passes it once the lint's finding is fixed", async () => {
     // An unused name is a lint finding, never a type error: mid-edit, the
-    // draft still builds and its preview still runs.
+    // draft still builds, but its check refuses it, so its preview shows
+    // nothing of it, and calls run nothing of it either: with no build of
+    // the App yet, the call says what the check found.
     const unused = {
       ...notesCode,
       "server/notes.ts": (notesCode["server/notes.ts"] ?? "").replace(
@@ -199,7 +201,15 @@ export const titles = action({
           severity: "error",
         },
       ],
-      called: { ok: true, answer: "hi" },
+      called: {
+        ok: false,
+        code: "page.build_failed",
+        message: [
+          "This App's pages have errors. Ask Grasp in the chat to fix them.",
+          "server/notes.ts:7: Identifier 'internal' is imported but never used.",
+          "src/routes/index.tsx:1: Identifier 'Badge' is imported but never used.",
+        ].join("\n"),
+      },
       refused: {
         passed: false,
         pages: "ok",

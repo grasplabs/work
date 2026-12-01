@@ -368,7 +368,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       located: typeError.message
         .split("\n")
         .some((line) => line.startsWith("server/cards.ts:16: ")),
-    }).toStrictEqual({ code: "version.build_failed", located: true });
+    }).toStrictEqual({ code: "page.build_failed", located: true });
     const onApp = (outcome: string) => ({
       target: { type: "app", id: app.id },
       outcome,
