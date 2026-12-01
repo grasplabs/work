@@ -250,4 +250,16 @@ export const sampleContent: Readonly<
       facts: [{ label: msg`Week`, value: "49" }],
     },
   },
+  "big-email-agent": {
+    sort: {
+      kind: "choice",
+      answer: msg`Question`,
+      score: 0.88,
+      options: [
+        { name: msg`Question`, score: 0.88 },
+        { name: msg`Complaint`, score: 0.09 },
+        { name: msg`Order`, score: 0.03 },
+      ],
+    },
+  },
 };

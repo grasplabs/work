@@ -47,6 +47,7 @@ import type { ReactNode } from "react";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { formatNumber } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { CardLab } from "../workflows/canvas/card-lab.tsx";
 import { CommentPins } from "../workflows/canvas/comment-pins.tsx";
 import type { CanvasComment } from "../workflows/canvas/comment-pins.tsx";
 import type { ConditionProps } from "../workflows/canvas/condition-panel.tsx";
@@ -113,6 +114,8 @@ import type {
 // history (before this branch's round 16).
 
 const styles = stylex.create({
+  // The card lab's board: the page's whole height, scrolling.
+  board: { height: "100%", overflowY: "auto" },
   // A workflow with nothing in it yet: what to do first, in the middle of the canvas.
   empty: {
     position: "absolute",
@@ -1549,7 +1552,14 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
 };
 
 const ConceptPage = () => {
-  const { tab, s, l, k, ln, pal, panel, lane, run } = Route.useSearch();
+  const { tab, s, l, k, ln, pal, panel, lane, run, v } = Route.useSearch();
+  if (v === "lab") {
+    return (
+      <div {...stylex.props(styles.board)}>
+        <CardLab />
+      </div>
+    );
+  }
   return (
     <ConceptE
       key={s ?? "onboarding"}
@@ -1569,6 +1579,8 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.s === "string" ? { s: search.s } : {}),
     // Which way the flow reads: `down`, `rows`, or phases to the right.
     ...(typeof search.l === "string" ? { l: search.l } : {}),
+    // The card lab, a board of its own (`?v=lab`).
+    ...(typeof search.v === "string" ? { v: search.v } : {}),
     // Compact cards, their heads only.
     ...(typeof search.k === "string" ? { k: search.k } : {}),
     // How the lines look.
