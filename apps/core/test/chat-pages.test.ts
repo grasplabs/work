@@ -360,11 +360,10 @@ describe("a long chat read newest page first", () => {
     });
   });
 
-  it("opens a backlog larger than a follow holds for its page in several frames, each message once and in order", async () => {
+  it("opens a backlog larger than one update carries at its newest page, all of it new, the rest read back a page at a time, each message once and in order", async () => {
     const someone = await person();
     const chat = await startedChat(someone, "Long");
-    // Six answers of about 1.5 MB: more than a follow holds for its page
-    // (chats-rpc.ts `maxQueuedChat`) in one frame.
+    // Six answers of about 1.5 MB: more than one update carries.
     await storedInChat(
       objectOf(someone),
       chat.id,
@@ -373,23 +372,31 @@ describe("a long chat read newest page first", () => {
     );
 
     const followed = await follow(someone.api.chats, chat.id);
-    await vi.waitFor(
+    const [first] = await vi.waitFor(
       () => {
-        expect(answersIn(followed.messages())).toHaveLength(6);
+        expect(followed.updates.length).toBeGreaterThan(0);
+        return followed.updates;
       },
       { timeout: 30_000, interval: 100 }
     );
-    const ids = followed.messages().map(({ id }) => id);
+    const opened = answersIn(followed.messages());
+    const read = await readBack(
+      someone.api.chats,
+      chat.id,
+      followed.messages()
+    );
+    const all = [...read.toReversed().flat(), ...followed.messages()];
+    const ids = all.map(({ id }) => id);
 
     expect({
-      frames:
-        followed.updates.filter(({ messages }) => messages.length > 0).length >
-        1,
-      answers: answersIn(followed.messages()),
+      window: { older: first?.older, unreadBefore: first?.unreadBefore },
+      newest: opened.length > 0 && opened.length < 6,
+      answers: answersIn(all),
       once: new Set(ids).size === ids.length,
       inOrder: ids.every((id, at) => at === 0 || id > (ids[at - 1] ?? 0)),
     }).toStrictEqual({
-      frames: true,
+      window: { older: true, unreadBefore: true },
+      newest: true,
       answers: [1, 2, 3, 4, 5, 6].map((n) => `Answer ${n}`),
       once: true,
       inOrder: true,
