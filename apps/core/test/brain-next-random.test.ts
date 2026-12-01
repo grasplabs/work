@@ -6,7 +6,6 @@ import {
   recallLimit,
 } from "@grasp-os/brain-next/contract";
 import type { ChunkRef, FoundChunk } from "@grasp-os/brain-next/contract";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -195,10 +194,6 @@ const brainStore = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 /** `personId`'s own store, by its contract, as core names it. */
 const ownStore = (personId: string) =>
   personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), personId);
-
-/** The object of `personId`'s own store, by the name the contract gives it. */
-const ownStoreObject = (personId: string) =>
-  inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`);
 
 /** A chunk's place, as a key. */
 const placeKey = ({ source, version, position }: ChunkRef): string =>
@@ -1407,30 +1402,11 @@ const scenario = (people: readonly string[], seed: number) => {
     return [];
   };
 
-  /**
-   * Takes the people out of this scenario's teams, so seeds don't add up,
-   * and clears the alarm each change set on their own stores, a minute on
-   * (packages/brain-next store.ts `#armAlarm`): the scenario does the
-   * stores' work itself (`putVectors`). Left set, a store's alarm ran after
-   * the file's last test, its call into the store imported core's main
-   * module over the file's channel to Vitest as the file closed it, and
-   * the run failed on "Closing rpc while "resolve" was pending" though
-   * every test passed (background-calls.ts; merge queue, December 2026).
-   */
+  /** Takes the people out of this scenario's teams, so seeds don't add up. */
   const end = async (): Promise<void> => {
     await drizzle(env.DB)
       .delete(teamMembers)
       .where(inArray(teamMembers.teamId, teamIds));
-    await Promise.all(
-      people.map(async (person) => {
-        await runInDurableObject(
-          ownStoreObject(person),
-          async (_store, state) => {
-            await state.storage.deleteAlarm();
-          }
-        );
-      })
-    );
   };
 
   return { run, end };

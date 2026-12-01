@@ -126,8 +126,8 @@ const clockAtFailure = path.join(
 
 /**
  * Each task of core's and connect's clocks as its record stands now: how
- * often it ran, how its last run ended, and for how long a run of it has
- * been going. A Clock database without the table (Miniflare's
+ * often it ran, how its last run ended and how many of its runs in a row
+ * failed, and for how long a run of it has been going. A Clock database without the table (Miniflare's
  * `metadata.sqlite`) has none; one that can't be read says why.
  */
 const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
@@ -150,14 +150,15 @@ const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
         }
         return database
           .prepare(
-            "select name, runs, outcome, running_since from clock_tasks order by running_since desc, name"
+            "select name, runs, outcome, failures, running_since from clock_tasks order by running_since desc, name"
           )
           .all()
-          .map(({ name, runs, outcome, running_since: since }) => ({
+          .map(({ name, runs, outcome, failures, running_since: since }) => ({
             clock,
             name,
             runs,
             outcome,
+            failures,
             runningForMs: typeof since === "number" ? now - since : null,
           }));
       } finally {

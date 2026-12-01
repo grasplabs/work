@@ -31,7 +31,7 @@ import { configuredEnv } from "./configured-env.ts";
 import { traceD1Calls } from "./d1-calls.ts";
 import { stopModelProviders } from "./model-provider.ts";
 import { endTest, waitingOnNow } from "./open-sockets.ts";
-import { resetStorage } from "./reset-storage.ts";
+import { clearAlarms, resetStorage } from "./reset-storage.ts";
 import { inAttempt } from "./test-attempts.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -184,3 +184,8 @@ afterAll(stopModelProviders);
 // hooks are done, it waits for the calls they left going
 // (background-calls.ts).
 afterAll(backgroundCallsQuiet, quietHookMs);
+
+// Before that wait (Vitest runs a file's afterAll hooks last registered
+// first): the alarms the file's objects still have set, which would fire
+// once it ended (reset-storage.ts).
+afterAll(clearAlarms);
