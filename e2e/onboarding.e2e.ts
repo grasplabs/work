@@ -520,7 +520,9 @@ test("the company's admin goes through their onboarding: the staff list, the org
       opsLater: opsAt ?? null,
       waiting,
     }).toStrictEqual({
-      leads: ["Lea Bakker", "Ona Smit"],
+      // Sales keeps the lead it had (Lea Lind, from the test above): a list
+      // added to the roster never takes a picked lead away.
+      leads: ["Lea Lind", "Ona Smit"],
       off: ["Legal"],
       start,
       held: [ops],
