@@ -89,6 +89,12 @@ import { watcherHandlers } from "./socket-watchers.ts";
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
 
+/**
+ * The pauses before a look after the build kept that failed is tried
+ * again (`#lookAfterKept`), doubling, as the audit outbox's do.
+ */
+const lookRetryMs = { first: 5000, most: 15 * 60 * 1000 };
+
 /** Where the seed of the preview's test store is kept. */
 const seedKey = "seed";
 
@@ -164,18 +170,18 @@ export class AppPreview extends DurableObject<Env> {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
+  /** The pause before a failed look after the build kept is tried again. */
+  #lookRetryMs = lookRetryMs.first;
+
   /**
    * Sets the object's one alarm for the soonest of its duties: its draft's
-   * audit, and looking after the frame of the build it keeps
-   * (`#lookAfterKept`), every `frameLookMs` while it keeps one.
+   * audit, and looking after the build it keeps while that stands in for a
+   * draft refused (`#lookAfterKept`).
    */
   #wake(): void {
     wakeFor(this.ctx, [
       () => this.#draft?.nextWake() ?? null,
-      () => {
-        const looked = this.#results.lookedAt();
-        return looked === undefined ? null : looked + frameLookMs;
-      },
+      () => this.#results.lookAt() ?? null,
     ]);
   }
 
@@ -354,26 +360,48 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Hands what the draft audited to the log, while any is left, and looks
-   * after the frame of the build it keeps.
+   * after the build kept once that is due: each whatever the other does.
+   * A drain that throws is thrown, as before, for the alarm to be run
+   * again.
    */
   override async alarm(): Promise<void> {
-    await this.#store().drainAudit(loneNotesPerDrain);
-    await this.#lookAfterKept();
+    const [drained] = await Promise.allSettled([
+      this.#store().drainAudit(loneNotesPerDrain),
+      this.#lookAfterKept(),
+    ]);
+    if (drained.status === "rejected") {
+      throw drained.reason;
+    }
   }
 
   /**
-   * Looks after the frame of the build kept for the frames, as every read
-   * of it does (`#kept`): staged for as long as it is kept, however long
-   * ago and by whichever release it was built (page-frame.ts
-   * `frameKept`). Run by the object's alarm, so a draft nobody opens
-   * keeps it too. The build kept is what names it: once another is kept
-   * (the draft built again, published or discarded), or none (the App
-   * removed, a package of it revoked), it is looked after no more, and
-   * goes with the sweep.
+   * Looks after the frame of the build kept, once due (`lookAt`), as every
+   * read of it does (`#kept`): staged for as long as it stands in for a
+   * draft refused, however long ago and by whichever release it was built
+   * (page-frame.ts `frameKept`), every `frameLookMs`, so a draft nobody
+   * opens keeps it too. Once another build is kept (the draft built again,
+   * published or discarded), or none (the App removed, a package of it
+   * revoked, its frame gone), it is looked after no more, and goes with
+   * the sweep. A look that fails (R2 or the approvals out of reach) is
+   * tried again, later each time, never dropped.
    */
   async #lookAfterKept(): Promise<void> {
-    await this.#kept();
-    this.#results.looked();
+    const due = this.#results.lookAt();
+    if (due === undefined || due > Date.now()) {
+      return;
+    }
+    try {
+      await this.#kept();
+      this.#lookRetryMs = lookRetryMs.first;
+      this.#results.lookAgainAt(Date.now() + frameLookMs);
+    } catch (error) {
+      log.warn("preview.look_failed", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      this.#results.lookAgainAt(Date.now() + this.#lookRetryMs);
+      this.#lookRetryMs = Math.min(this.#lookRetryMs * 2, lookRetryMs.most);
+    }
     this.#wake();
   }
 
@@ -600,6 +628,10 @@ export class AppPreview extends DurableObject<Env> {
             builds: unchecked("The draft couldn't be read now: check again."),
           },
         };
+      } finally {
+        // What it kept or failed may start or end looking after the build
+        // kept (preview-results.ts `lookAt`), never at a time past.
+        this.#wake();
       }
     });
   }
@@ -876,8 +908,6 @@ export class AppPreview extends DurableObject<Env> {
       },
       generation
     );
-    // Looked after from now on (`#lookAfterKept`).
-    this.#wake();
     Object.assign(line, {
       shows: fallback ? "fallback" : "draft",
       staging: frame.staged ? "staged" : "kept",
@@ -980,22 +1010,34 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameKept`, which puts it again in place once old),
-   * and every package graph it bundles still approved, as its frame's
-   * document checks (`bundlesRevoked`). Every way a kept build leaves
+   * The build kept for the frames, while it may be handed out: every
+   * package graph it bundles still approved, as its frame's document
+   * checks (`bundlesRevoked`), and its frame still staged (`frameKept`,
+   * which puts it again in place once old). Every way a kept build leaves
    * this object reads it here. One that bundles a graph revoked since,
    * though no revocation reached this object (its prepare lost on the
-   * way), is dropped, so the draft is built again, and nothing of it is
-   * handed out meanwhile.
+   * way), is dropped before anything of it is put again, so the draft is
+   * built again, and nothing of it is handed out meanwhile. One whose
+   * frame went is forgotten, and built as none kept. What putting it
+   * again staged once the App was removed (app-removal.ts deleting its
+   * preview's modules meanwhile) goes again, as `#prepareNow` does.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
-    if (kept === undefined || !(await frameKept(this.env, kept.artifact))) {
+    if (kept === undefined) {
       return undefined;
     }
     if (await bundlesRevoked(this.env, kept.graphs)) {
       this.#dropBuilt();
+      return undefined;
+    }
+    const staged = await frameKept(this.env, kept.artifact);
+    if (this.#results.discarded) {
+      await deletePreviewModules(this.env, this.#app);
+      return undefined;
+    }
+    if (!staged) {
+      this.#results.forget(kept.artifact);
       return undefined;
     }
     return kept;

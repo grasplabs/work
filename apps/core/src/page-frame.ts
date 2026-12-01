@@ -606,8 +606,9 @@ const day = 24 * 60 * 60 * 1000;
  * sweep deletes what is older (`sweepPageFrames`). Staged builds are a
  * cache, one per write of a draft and per version opened, that nothing
  * counts references to: the sweep is what bounds what R2 holds of them.
- * A build something keeps for as long as it exists (a draft's last good
- * build, app-preview.ts) is put again in place before then (`frameKept`).
+ * A build nothing could make again, kept however long it stands in (a
+ * draft's last good build while the draft is refused, app-preview.ts), is
+ * put again in place before then (`frameKept`).
  */
 export const frameKeepMs = 30 * day;
 
@@ -627,7 +628,7 @@ const frameRefreshMs = frameKeepMs / 2;
 const frameVouchMs = frameRefreshMs / 2;
 
 /**
- * How often what keeps a build for good looks after its frame
+ * How often what keeps a build however long looks after its frame
  * (`frameKept`): a manifest vouched for at one look is no older than
  * `frameVouchMs` plus this at the next, which puts it and its modules
  * again, so no module of it is ever near the sweep's limit (under
@@ -2163,25 +2164,31 @@ const storedManifest = async (
 
 /**
  * Whether the build of `artifact` is staged, as `frameStaged`, for what
- * keeps it as long as it exists, at least every `frameLookMs` (a draft's
- * last good build, app-preview.ts), however long ago and by whichever
- * release it was built: past `frameVouchMs` it is put again in place, its
- * modules as they are kept and then its manifest, so the sweep never takes
- * it (`frameKeepMs`). Nothing is built or restaged from code, so a release
- * keeps a build only an older one could make. Only one staged in full
- * under core's key now: under a key since rotated, or with a module gone,
- * it is gone, and what it left goes with the sweep. Its frame's document
- * checks each module as it serves it all the same (`servedIntegrity`).
+ * may keep it however long and looks after it at least every
+ * `frameLookMs` (a draft's last good build standing in for the draft
+ * refused, app-preview.ts), by whichever release it was built: past
+ * `frameVouchMs` it is put again in place, its modules as they are kept
+ * and then its manifest, so the sweep never takes it (`frameKeepMs`).
+ * Nothing is built or restaged from code, so a release keeps a build only
+ * an older one could make. Only one staged in full under core's key now:
+ * under a key since rotated, with a module gone, or with anything of it as
+ * old as the sweep's limit (which the sweep may be deleting as this
+ * reads), it is gone, and what it left goes with the sweep. Its frame's
+ * document checks each module as it serves it all the same
+ * (`servedIntegrity`).
  */
 export const frameKept = async (
   env: Env,
   artifact: string
 ): Promise<boolean> => {
+  const now = new Date();
+  const swept = (kept: R2Object): boolean =>
+    now.getTime() - kept.uploaded.getTime() >= frameKeepMs;
   const staged = await stagedHead(env, artifact);
-  if (staged === null) {
+  if (staged === null || swept(staged.head)) {
     return false;
   }
-  if (vouches(staged.head, new Date())) {
+  if (vouches(staged.head, now)) {
     return true;
   }
   const manifest = await storedManifest(env, frameKey(artifact), artifact);
@@ -2193,6 +2200,10 @@ export const frameKept = async (
       const key = moduleKey(manifest.scope, hash);
       const module = await env.FILES.get(key);
       if (module === null) {
+        return false;
+      }
+      if (swept(module)) {
+        await module.body.cancel();
         return false;
       }
       await env.FILES.put(key, await module.arrayBuffer(), {

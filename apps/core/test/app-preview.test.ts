@@ -16,6 +16,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import { removeApp } from "../src/app-removal.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
@@ -1227,10 +1228,40 @@ const passedByTheReleaseBefore = async (
   await evictDurableObject(previewOf(app));
 };
 
-const day = 24 * 60 * 60 * 1000;
+const hour = 60 * 60 * 1000;
 
-/** Moves the test's clock on `days` a day at a time (`withDaysPassing`). */
-type DaysPass = (app: AppId, days: number) => Promise<void>;
+const day = 24 * hour;
+
+/** What `withDaysPassing` hands its test. */
+interface Days {
+  /**
+   * Moves the test's clock on `days`: the App's object's alarm runs at
+   * each time it is set for, and the clock's sweep reads everything once a
+   * day. Answers how many alarms ran.
+   */
+  readonly pass: (app: AppId, days: number) => Promise<number>;
+  /** Fails every `head` of `key`, as R2 out of reach does, for `ms` of the test's clock. */
+  readonly failHeads: (key: string, ms: number) => void;
+  /**
+   * Holds the next put of a staged module until `release`: `reached`
+   * answers once one is held. In whichever object puts it, so the test
+   * only looks, never resumes there.
+   */
+  readonly holdNextModulePut: () => {
+    reached: () => Promise<void>;
+    release: () => void;
+  };
+}
+
+/** The most alarms one `pass` runs: past it, an alarm is set again and again. */
+const alarmsMost = 1000;
+
+/** When `app`'s object's alarm is set for, if it is. */
+const alarmOf = async (app: AppId): Promise<number | null> =>
+  await runInDurableObject(
+    previewOf(app),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
 
 /**
  * An R2 object as kept, put when `putAt` says (by the test's clock), or
@@ -1271,19 +1302,19 @@ const sweptAll = async (): Promise<void> => {
 
 /**
  * Runs `test` with R2 keeping when each object was put by the test's
- * clock, which `daysPass` moves on a day at a time: each day the App's
- * object's alarm runs once due, and the clock's sweep reads everything.
- * So what the sweep and the object see of a staged build's age is months
- * in moments. Core's clock is the test's only within `daysPass` (a
- * sign-in holds hours), so between them what R2 keeps reads as put now.
- * Put back however it ends.
+ * clock, which `pass` moves on (`Days`). So what the sweep and the
+ * object see of a staged build's age is months in moments. Core's clock is
+ * the test's only within `pass` (a sign-in holds hours), so between them
+ * what R2 keeps reads as put now. Put back however it ends.
  */
 const withDaysPassing = async <T>(
-  test: (daysPass: DaysPass) => Promise<T>
+  test: (days: Days) => Promise<T>
 ): Promise<T> => {
   const { FILES: files } = env;
   const putAt = new Map<string, Date>();
   let at = Date.now();
+  let failing: { key: string; until: number } | undefined;
+  const hold = { armed: false, reached: false, released: false };
   env.FILES = new Proxy(files, {
     get: (target, property): unknown => {
       const value: unknown = Reflect.get(target, property);
@@ -1292,6 +1323,14 @@ const withDaysPassing = async <T>(
       }
       if (property === "put") {
         return async (key: string, ...rest: unknown[]): Promise<unknown> => {
+          if (hold.armed && key.startsWith("page-modules/")) {
+            hold.armed = false;
+            hold.reached = true;
+            while (!hold.released) {
+              // oxlint-disable-next-line no-await-in-loop -- one look after the other
+              await scheduler.wait(5);
+            }
+          }
           const done: unknown = await Reflect.apply(value, target, [
             key,
             ...rest,
@@ -1301,13 +1340,21 @@ const withDaysPassing = async <T>(
         };
       }
       if (property === "head" || property === "get") {
-        return async (...args: unknown[]): Promise<unknown> =>
-          putWhen(
+        return async (key: string, ...rest: unknown[]): Promise<unknown> => {
+          if (
+            property === "head" &&
+            key === failing?.key &&
+            at < failing.until
+          ) {
+            throw new Error("R2 is out of reach.");
+          }
+          return putWhen(
             z
               .custom<R2Object | null>()
-              .parse(await Reflect.apply(value, target, args)),
+              .parse(await Reflect.apply(value, target, [key, ...rest])),
             putAt
           );
+        };
       }
       if (property === "list") {
         return async (...args: unknown[]): Promise<unknown> => {
@@ -1324,31 +1371,58 @@ const withDaysPassing = async <T>(
         Reflect.apply(value, target, args);
     },
   });
-  const daysPass: DaysPass = async (app, days) => {
+  const pass = async (app: AppId, days: number): Promise<number> => {
+    const end = at + days * day;
+    let sweepAt = at + day;
+    let alarms = 0;
     vi.useFakeTimers({ toFake: ["Date"], now: at });
     try {
-      for (let passed = 0; passed < days; passed += 1) {
-        at += day;
-        vi.setSystemTime(at);
-        // oxlint-disable-next-line no-await-in-loop -- one day after another
-        const alarm = await runInDurableObject(
-          previewOf(app),
-          async (_instance, state) => await state.storage.getAlarm()
-        );
-        if (alarm !== null && alarm <= at) {
-          // oxlint-disable-next-line no-await-in-loop -- see above
-          await runDurableObjectAlarm(previewOf(app));
+      while (sweepAt <= end) {
+        if (alarms >= alarmsMost) {
+          throw new Error("The object's alarm is set again and again.");
         }
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await sweptAll();
+        // oxlint-disable-next-line no-await-in-loop -- one moment after another
+        const alarm = await alarmOf(app);
+        if (alarm !== null && alarm <= sweepAt) {
+          at = Math.max(at, alarm);
+          vi.setSystemTime(at);
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          if (await runDurableObjectAlarm(previewOf(app))) {
+            alarms += 1;
+          }
+        } else {
+          at = sweepAt;
+          vi.setSystemTime(at);
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await sweptAll();
+          sweepAt += day;
+        }
       }
     } finally {
       vi.useRealTimers();
     }
+    return alarms;
   };
   try {
-    return await test(daysPass);
+    return await test({
+      pass,
+      failHeads: (key, ms) => {
+        failing = { key, until: at + ms };
+      },
+      holdNextModulePut: () => {
+        hold.armed = true;
+        return {
+          reached: async () => {
+            await until(() => hold.reached);
+          },
+          release: () => {
+            hold.released = true;
+          },
+        };
+      },
+    });
   } finally {
+    hold.released = true;
     env.FILES = files;
   }
 };
@@ -1980,11 +2054,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps a refused draft's last good build for as long as the draft keeps it, however long ago and by whichever release it was built, and lets it go once the draft passes again", async () => {
+  it("keeps a refused draft's last good build for as long as it stands in, however long ago and by whichever release it was built, and lets it go once the draft passes again, whose build is built again as it opens", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
-    const kept = await withDaysPassing(async (daysPass) => {
+    const kept = await withDaysPassing(async (days) => {
       await writeDraft(builder, app, {
         "src/routes/index.tsx": deskSaying("Good"),
       });
@@ -1993,7 +2067,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         "src/routes/index.tsx": "export default function Desk( {",
       });
       // Two months nobody opens it: past every limit of a staged build's.
-      await daysPass(app, 61);
+      await days.pass(app, 61);
       // Then a release whose gate refuses the draft as it is, as the one
       // before did.
       await passedByTheReleaseBefore(app, refused);
@@ -2002,12 +2076,13 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const frame = await loadFrame(fixing);
       const shown = await servedAll(frame, fixing.refresh ?? { modules: {} });
       const asked = await answer(apps.preview.update(app, refused, {}));
-      // The draft passes: its build is the one kept, the old one no more.
+      // The draft passes: its build is the one kept, the old one no more,
+      // and it is not looked after: built again from the draft once gone.
       const fixedAt = await writeDraft(builder, app, {
         "src/routes/index.tsx": deskSaying("Fixed"),
       });
       const fixed = await apps.preview.open(app);
-      await daysPass(app, 31);
+      await days.pass(app, 31);
       const later = await apps.preview.open(app);
       const laterFrame = await loadFrame(later);
       return {
@@ -2038,7 +2113,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         says: true,
       },
       asked: "page.build_failed",
-      later: { revision: true, frame: true, waited: undefined, loaded: 200 },
+      later: { revision: true, frame: true, waited: true, loaded: 200 },
       // Nothing names it any more: the sweep took it.
       old: null,
     });
@@ -2048,7 +2123,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps, drafts } = builder.api;
-    const kept = await withDaysPassing(async (daysPass) => {
+    const kept = await withDaysPassing(async (days) => {
       await writeDraft(builder, app, {
         "src/routes/index.tsx": deskSaying("Good"),
       });
@@ -2056,13 +2131,13 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const refused = await writeDraft(builder, app, {
         "src/routes/index.tsx": "export default function Desk( {",
       });
-      await daysPass(app, 31);
+      await days.pass(app, 31);
       const before = await apps.preview.open(app);
       await drafts.discard({ kind: "app", id: app }, refused);
       // The build of the preview it starts, waited for.
       await previewOf(app).prepare();
       const discarded = await apps.preview.open(app);
-      await daysPass(app, 31);
+      await days.pass(app, 31);
       const later = await apps.preview.open(app);
       return {
         before: before.artifact === good.artifact,
@@ -2077,7 +2152,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
 
     expect(kept).toStrictEqual({
       before: true,
-      later: { frame: true, appVersion: 1, waited: undefined },
+      // The version's build, built again once the sweep took it.
+      later: { frame: true, appVersion: 1, waited: true },
       old: null,
     });
   });
@@ -2088,7 +2164,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { apps } = builder.api;
     const chart = await chartPackage();
     const request = await approvedFor(builder, app, [chart]);
-    const kept = await withDaysPassing(async (daysPass) => {
+    const kept = await withDaysPassing(async (days) => {
       await writeDraft(builder, app, {
         "src/routes/index.tsx": deskCharting(chart),
       });
@@ -2096,12 +2172,12 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       await writeDraft(builder, app, {
         "src/routes/index.tsx": "export default function Desk( {",
       });
-      await daysPass(app, 61);
+      await days.pass(app, 61);
       const before = await apps.preview.open(app);
       await revokeUnheard(chart, request);
       const reopened = await apps.preview.open(app);
       const revokedFrame = await frameDocument(before);
-      await daysPass(app, 31);
+      await days.pass(app, 31);
       return {
         before: before.artifact === charted.artifact,
         reopened: {
@@ -2121,6 +2197,100 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       revokedFrame: 403,
       old: null,
     });
+  });
+
+  it("looks after no build of a draft that passes, and an alarm with nothing due does nothing to a build it looks after", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await apps.preview.open(app);
+    // Whatever the draft's audit set the alarm for, drained.
+    await runDurableObjectAlarm(previewOf(app));
+    const passing = await alarmOf(app);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const manifest = await env.FILES.head(frameKey(good.artifact));
+    // Run long before the look is due: the draft's audit's.
+    await runDurableObjectAlarm(previewOf(app));
+    const after = await env.FILES.head(frameKey(good.artifact));
+    const refused = await alarmOf(app);
+
+    expect({
+      passing,
+      // Set for one look later.
+      refused: refused === null ? null : refused - Date.now() > day,
+      untouched: after?.uploaded.getTime() === manifest?.uploaded.getTime(),
+    }).toStrictEqual({ passing: null, refused: true, untouched: true });
+  });
+
+  it("tries a look after the build kept that failed again soon, never in a tight loop, and keeps the build", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const kept = await withDaysPassing(async (days) => {
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Good"),
+      });
+      const good = await apps.preview.open(app);
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": "export default function Desk( {",
+      });
+      // R2 out of reach from the first look (at 3.75 days) for an hour.
+      days.failHeads(frameKey(good.artifact), (day * 15) / 4 + hour);
+      const alarms = await days.pass(app, 61);
+      const fixing = await apps.preview.open(app);
+      const document = await frameDocument(fixing);
+      return {
+        // A look every 3.75 days, and 11 tried again within the hour,
+        // each later than the one before: 27, never a look after a look.
+        alarms: alarms >= 26 && alarms <= 30,
+        frame: fixing.artifact === good.artifact,
+        loaded: document.status,
+      };
+    });
+
+    expect(kept).toStrictEqual({ alarms: true, frame: true, loaded: 200 });
+  });
+
+  it("leaves none of a removed App's code staged when the build kept was being put again as it was removed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const member = await memberOf(env.DB, builder.userId);
+    if (member === undefined) {
+      throw new Error("No such member.");
+    }
+    const by = {
+      ...member,
+      email: `${builder.userId}@acme.test`,
+      name: "Builder",
+      expiresAt: new Date(Date.now() + day).toISOString(),
+    };
+    const staged = await withDaysPassing(async (days) => {
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Good"),
+      });
+      const frame = await loadFrame(await apps.preview.open(app));
+      const { scope } = modulePartsOf(frame?.page.entry ?? "");
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": "export default function Desk( {",
+      });
+      await apps.archive(app);
+      // The look at 7.5 days puts the build again: held at its first module.
+      const held = days.holdNextModulePut();
+      const passing = days.pass(app, 8);
+      await held.reached();
+      await removeApp(env, by, app);
+      held.release();
+      await passing;
+      return await left(`page-modules/${scope}/`);
+    });
+
+    expect(staged).toBe(0);
   });
 
   it("builds again a draft whose pages the compiler was stopped on at a limit right after a release, never pinning the App's version, or a failure, in its place", async () => {

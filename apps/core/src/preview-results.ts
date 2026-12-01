@@ -1,6 +1,7 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 
 import { sealedBy } from "./draft-seals.ts";
+import { frameLookMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
 // every open and update of it: built through the gate and staged once per
@@ -22,9 +23,11 @@ import { sealedBy } from "./draft-seals.ts";
 // bundles still approved). One record is kept, the last build that passed
 // the gate, or the App's version built for its frames: it stands in while a newer change builds, or is refused (the
 // gate's verdict is kept beside it, app-gate.ts), whichever release built
-// it, however long ago: the object keeps its frame staged for as long as
-// it keeps it (app-preview.ts `#lookAfterKept`), and lets the sweep take
-// it once another is kept. So a release whose gate refuses the draft
+// it, however long ago. A build that stands in for a draft refused, which
+// nothing could build again, is looked after while it does (`lookAt`,
+// app-preview.ts `#lookAfterKept`), its frame kept staged however long it
+// stands; any other the draft or its version builds again once its frame
+// went, so it goes with the sweep as any staged build does. So a release whose gate refuses the draft
 // as it was leaves its last good build running, as a change of the
 // draft's that is refused does; only the verdict is the release's own.
 // It names the package graphs it bundles, which are checked still approved
@@ -38,8 +41,11 @@ export const previewResultFormat = 3;
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
 
-/** Where it keeps when that build's frame was last looked after (`looked`). */
-const lookedKey = "built-looked";
+/**
+ * Where it keeps when the frame of the build kept is next looked after,
+ * while that build stands in for a draft refused (`lookAt`).
+ */
+const lookKey = "built-look";
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
@@ -138,33 +144,48 @@ export class PreviewResults<Said> {
       format: previewResultFormat,
       toolchain: sealedBy,
     });
-    // Its build staged it, or found it staged (page-frame.ts `stageFrame`).
-    this.#storage.put(lookedKey, Date.now());
+    // The draft's build now, or its version's: built again if it goes.
+    this.#storage.delete(lookKey);
     this.#failed = undefined;
   }
 
   /**
-   * When the frame of the build kept was last looked after: as it was
-   * kept, or since (app-preview.ts `#lookAfterKept`); undefined while none
-   * is kept.
+   * When the frame of the build kept is next looked after (app-preview.ts
+   * `#lookAfterKept`): only while it stands in for a draft refused, which
+   * nothing could build again (`fail`); undefined otherwise.
    */
-  lookedAt(): number | undefined {
+  lookAt(): number | undefined {
     return this.kept() === undefined
       ? undefined
-      : this.#storage.get<number>(lookedKey);
+      : this.#storage.get<number>(lookKey);
   }
 
-  /** Notes that the frame of the build kept, if one is, was looked after now. */
-  looked(): void {
-    if (this.kept() !== undefined) {
-      this.#storage.put(lookedKey, Date.now());
+  /** Looks after the frame of the build kept next at `at`, while it is looked after (`lookAt`). */
+  lookAgainAt(at: number): void {
+    if (this.lookAt() !== undefined) {
+      this.#storage.put(lookKey, at);
+    }
+  }
+
+  /**
+   * Forgets the build kept, if it is still the one of `artifact`: its
+   * frame went (page-frame.ts `frameKept`), so nothing of it is handed out
+   * or looked after, and the draft is built as one with none kept.
+   */
+  forget(artifact: string): void {
+    if (this.kept()?.artifact === artifact) {
+      this.#storage.delete(resultKey);
+      this.#storage.delete(lookKey);
     }
   }
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
    * `generation` (`keep`). The build kept, of whichever toolchain, stands
-   * in for it.
+   * in for it. A failure of its own code, with a build of the draft's kept
+   * (not its version's, built again as it is), has that build looked after
+   * from now on (`lookAt`): nothing else would build what it shows. Its
+   * frame was just found staged (app-preview.ts `#kept`).
    */
   fail(
     revision: number,
@@ -180,6 +201,15 @@ export class PreviewResults<Said> {
       error: error instanceof Error ? error : new Error(String(error)),
       own,
     };
+    const kept = this.kept();
+    if (
+      own &&
+      kept !== undefined &&
+      kept.fallback !== true &&
+      this.lookAt() === undefined
+    ) {
+      this.#storage.put(lookKey, Date.now() + frameLookMs);
+    }
   }
 
   /**
@@ -196,7 +226,7 @@ export class PreviewResults<Said> {
     }
     this.#generation += 1;
     this.#storage.delete(resultKey);
-    this.#storage.delete(lookedKey);
+    this.#storage.delete(lookKey);
     this.#failed = undefined;
   }
 
@@ -272,6 +302,6 @@ export class PreviewResults<Said> {
   discard(): void {
     this.#discarded = true;
     this.#storage.delete(resultKey);
-    this.#storage.delete(lookedKey);
+    this.#storage.delete(lookKey);
   }
 }
