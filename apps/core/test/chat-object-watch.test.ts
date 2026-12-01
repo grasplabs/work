@@ -14,6 +14,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  storedInChat,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -32,6 +33,45 @@ const slow = { timeout: 120_000 };
 
 /** How long a test waits for what a socket carries, a slow machine too. */
 const carried = { timeout: 10_000, interval: 50 };
+
+/** A response of no model's that runs a code step for each of `runs`, `call-<run>` each. */
+const stepsOf = (runs: readonly number[]) => ({
+  message: {
+    role: "assistant",
+    content: runs.map((run) => ({
+      type: "toolCall",
+      id: `call-${run}`,
+      name: "executeCode",
+      arguments: { code: "export default () => 1;" },
+    })),
+    api: "grasp",
+    provider: "grasp",
+    model: "grasp",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "toolUse",
+    timestamp: Date.now(),
+  },
+});
+
+/** The result of the code step of run `run` (`stepsOf`), saying `text`. */
+const resultOf = (run: number, text: string) => ({
+  message: {
+    role: "toolResult",
+    toolCallId: `call-${run}`,
+    toolName: "executeCode",
+    content: [{ type: "text", text }],
+    details: { runId: `run-${run}` },
+    isError: false,
+    timestamp: Date.now(),
+  },
+});
 
 /** A chat of a person's of its own, asked in once, with its object. */
 const askedChat = async () => {
@@ -264,25 +304,16 @@ describe("a chat followed on its own object", () => {
         chatId: chatIdSchema.parse(chat.id),
       });
       // More results that read a source than one statement binds values.
+      const runs = Array.from({ length: 150 }, (_, run) => run);
+      await storedInChat(chats.stub, chat.id, userId, [
+        stepsOf(runs),
+        ...runs.map((run) => resultOf(run, `Result ${run}`)),
+      ]);
       await runInDurableObject(object, (_instance, state) => {
-        for (let run = 0; run < 150; run += 1) {
-          const runId = `run-${run}`;
-          state.storage.sql.exec(
-            "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?)",
-            JSON.stringify({
-              role: "toolResult",
-              toolCallId: `call-${run}`,
-              toolName: "executeCode",
-              content: [{ type: "text", text: `Result ${run}` }],
-              details: { runId },
-              isError: false,
-              timestamp: Date.now(),
-            }),
-            Date.now()
-          );
+        for (const run of runs) {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
-            runId,
+            `run-${run}`,
             `upload:${crypto.randomUUID()}`
           );
         }
@@ -328,37 +359,26 @@ describe("a chat followed on its own object", () => {
     "sends a page again what it showed withheld only as it reads as it goes out: a check that fails meanwhile withholds what is left",
     slow,
     async () => {
-      const { userId, object } = await askedChat();
+      const { userId, object, chats, chatId } = await askedChat();
       // More results than one update carries, each from a run that read
       // a source, as large as a row keeps.
       const marker = `unmasked${crypto.randomUUID().replaceAll("-", "")}`;
-      const ids = await runInDurableObject(object, (_instance, state) =>
-        Array.from({ length: 12 }, (_, run) => {
-          const runId = `run-${run}`;
+      const runs = Array.from({ length: 12 }, (_, run) => run);
+      const [, ...ids] = await storedInChat(chats.stub, chatId, userId, [
+        stepsOf(runs),
+        ...runs.map((run) =>
+          resultOf(run, `${marker} ${"x".repeat(1_800_000)}`)
+        ),
+      ]);
+      await runInDurableObject(object, (_instance, state) => {
+        for (const run of runs) {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
-            runId,
+            `run-${run}`,
             `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
           );
-          return state.storage.sql
-            .exec<{ id: number }>(
-              "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?) RETURNING id",
-              JSON.stringify({
-                role: "toolResult",
-                toolCallId: `call-${run}`,
-                toolName: "executeCode",
-                content: [
-                  { type: "text", text: `${marker} ${"x".repeat(1_800_000)}` },
-                ],
-                details: { runId },
-                isError: false,
-                timestamp: Date.now(),
-              }),
-              Date.now()
-            )
-            .one().id;
-        })
-      );
+        }
+      });
       // The object wakes, and the Brain can't say what was erased while
       // the flag says so.
       await evictDurableObject(object);

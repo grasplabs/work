@@ -186,6 +186,11 @@ export class ChatUpdates {
     return this.#again.length > 0;
   }
 
+  /** The IDs of the messages to send again, for the chat to read before `next`. */
+  get againIds(): readonly number[] {
+    return this.#again;
+  }
+
   /**
    * As many of the messages to send again as fit one update, the first
    * always, as `read` reads them now (one gone since is dropped).

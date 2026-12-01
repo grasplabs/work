@@ -1,5 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -12,6 +11,7 @@ import {
   says,
   setObjectEnv,
   transcript,
+  transcriptIn,
   returnedOf,
   returnedText,
   failedText,
@@ -575,16 +575,11 @@ describe("chat agent sandbox", () => {
       // What the model read is the run's own output, cut to what it reads.
       const [result] = await codeResults(stub, chat.id);
       expect(result?.text).toMatch(read);
-      const [row] = await runInDurableObject(
-        chatObjectOf(stub, chat.id),
-        (_instance, state) =>
-          state.storage.sql
-            .exec<{ longest: number }>(
-              "SELECT max(length(message)) AS longest FROM messages"
-            )
-            .toArray()
+      const shown = await transcriptIn(chatObjectOf(stub, chat.id));
+      const longest = Math.max(
+        ...shown.map((message) => JSON.stringify(message).length)
       );
-      expect(row?.longest).toBeLessThan(codeLimits.outputBytes + 2000);
+      expect(longest).toBeLessThan(codeLimits.outputBytes + 2000);
     }
   );
 });

@@ -20,36 +20,18 @@ import { codeRunStatuses } from "../../code-run-statuses.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
 
 /**
- * The chat's transcript as its person reads it (chat-transcript.ts): each
- * message the model's turns finished, as pi shapes it (questions, answers
- * and steps' results), in order, copied from pi's entries as they are
- * committed, with the cursor in the same transaction (`shownThrough`), so
- * a message is never shown twice or missed. `id` is the chat's own
- * order: a chat kept before its object held this keeps its earlier IDs,
- * and the next continues after the last. `role` is the message's, so a
- * read never parses one to tell.
+ * What the chat keeps of its answers besides pi's entries, which are its
+ * transcript (chat-transcript.ts): how long a response thought, as core
+ * timed it from its stream, and what the person thought of it and why, in
+ * their words. By the answer's message ID (`messageIdOf`).
  */
-export const messages = sqliteTable(
-  "messages",
-  {
-    id: integer().primaryKey(),
-    role: text({
-      enum: ["system", "user", "assistant", "toolResult"],
-    }).notNull(),
-    message: text().notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    /** How long the model thought before an answer, in milliseconds. */
-    thinkingMs: integer("thinking_ms"),
-    /** For the person's Build it: the plan it built and what that made, as JSON. */
-    built: text(),
-    /** What the person thought of an answer, and why, in their words. */
-    rating: text({ enum: ["up", "down"] }),
-    ratingReason: text("rating_reason"),
-    /** The page's key for a question, as it drew it when sent. */
-    requestKey: text("request_key"),
-  },
-  (table) => [index("messages_role").on(table.role, table.id)]
-);
+export const answers = sqliteTable("answers", {
+  messageId: integer("message_id").primaryKey(),
+  /** How long the model thought before the answer, in milliseconds. */
+  thinkingMs: integer("thinking_ms"),
+  rating: text({ enum: ["up", "down"] }),
+  ratingReason: text("rating_reason"),
+});
 
 /**
  * Files the person attached to the chat's questions (`chats.attachFile`),
@@ -58,8 +40,8 @@ export const messages = sqliteTable(
  * as the text core read from it, never its original. `pending` until its
  * bytes are stored and checked against `sha256`; only a `ready` one is
  * shown, read or carried; `removed` while its bytes go, then dropped.
- * `messageId` is the question that carried it, null while it waits for
- * one.
+ * `messageId` is the question that carried it (chat-transcript.ts
+ * `messageIdOf`), null while it waits for one.
  */
 export const files = sqliteTable(
   "files",

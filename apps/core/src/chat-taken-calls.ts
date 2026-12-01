@@ -42,21 +42,26 @@ export class ChatTakenCalls {
    * The arguments of the call `callId` to `tool`, as the tool took them,
    * and when the model made it, marked taken so none is taken twice:
    * `notFound` for a call the chat doesn't hold, one the tool refused,
-   * or one taken already. Synchronous: no other call takes it between the
-   * check and the mark.
+   * or one taken already. The call read first, then checked untaken and
+   * marked with no await between: no other call takes it meanwhile.
    */
-  take(
+  async take(
     tool: TakenTool,
     callId: unknown,
     notFound: "agent.plan_not_found"
-  ): Taken {
-    const taken = this.#taken(tool);
+  ): Promise<Taken> {
     const call =
-      typeof callId === "string" && !taken.includes(callId)
-        ? this.#transcript.call(tool, callId)
+      typeof callId === "string"
+        ? await this.#transcript.call(tool, callId)
         : undefined;
     const args = takenSchemas[tool].safeParse(call?.args);
-    if (typeof callId !== "string" || call === undefined || !args.success) {
+    const taken = this.#taken(tool);
+    if (
+      typeof callId !== "string" ||
+      call === undefined ||
+      !args.success ||
+      taken.includes(callId)
+    ) {
       throw agentErrors.create(notFound);
     }
     this.#kv.put(takenKey(tool), [...taken, callId]);

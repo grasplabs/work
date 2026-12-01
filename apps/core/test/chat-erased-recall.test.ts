@@ -37,6 +37,7 @@ import {
   says,
   setObjectEnv,
   storedInChat,
+  transcriptIn,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -186,11 +187,11 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
 
 /**
  * Whether anything the object keeps (every table it has, and its
- * key-value storage) holds `text`: the chat's own copy, its search text,
- * its records of what it read, anything. But pi's own tables (`pi_`, a
- * chat object's) only `withPi`: its entries keep the original by design,
- * as the model's context drops what an erasure took (chat-session.ts
- * `#replaceErased`).
+ * key-value storage) holds `text`: its search text, its records of what it
+ * read, anything. But pi's own tables (`pi_`) only `withPi`: its entries
+ * keep the original by design, as the model's context and what the chat
+ * shows drop what an erasure took (agent-conversation.ts
+ * `replaceErased`).
  */
 const objectHolds = async (
   stub:
@@ -218,10 +219,21 @@ const objectHolds = async (
   });
 
 /**
+ * Whether a conversation's object holds `text` (`objectHolds`), or shows
+ * it in its transcript from pi's log (`transcriptIn`).
+ */
+const conversationHolds = async (
+  stub: ReturnType<typeof chatSession> | ReturnType<typeof channelConversation>,
+  text: string
+): Promise<boolean> =>
+  (await objectHolds(stub, text)) ||
+  JSON.stringify(await transcriptIn(stub)).includes(text);
+
+/**
  * Whether anything the Workspace object `stub` or the own objects of its
- * chats keep holds `text` (`objectHolds`): each chat's transcript and
- * the Workspace's copy of it, its search text, its records of what it
- * read, anything.
+ * chats keep holds `text` (`objectHolds`), or a chat shows it
+ * (`conversationHolds`): its search text, its records of what it read,
+ * anything.
  */
 const chatsHold = async (
   stub: WorkspaceStub,
@@ -238,9 +250,12 @@ const chatsHold = async (
   const channels = await channelThreadsOf(env, personId);
   const held = await Promise.all([
     objectHolds(stub, text),
-    ...ids.map(async (id) => await objectHolds(chatObjectOf(stub, id), text)),
+    ...ids.map(
+      async (id) => await conversationHolds(chatObjectOf(stub, id), text)
+    ),
     ...channels.map(
-      async (ref) => await objectHolds(channelConversation(env, ref), text)
+      async (ref) =>
+        await conversationHolds(channelConversation(env, ref), text)
     ),
   ]);
   return held.some(Boolean);

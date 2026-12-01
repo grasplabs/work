@@ -7,41 +7,27 @@ import type {
   ChatMessage,
   ChatRating,
 } from "@grasp-os/shared/chat";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  lt,
-  lte,
-  max,
-  sql,
-} from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { isMessage } from "./agent-messages.ts";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import {
-  chatMessageOf,
-  planNameOf,
-  savedOf,
-  shownBuiltSchema,
-} from "./chat-messages.ts";
+import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
 import type { ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
-import { messages } from "./db/chat/schema.ts";
+import { answers } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// A chat's transcript as its person reads it, kept in the chat's own
-// object (chat-session.ts) beside pi's entries it is copied from: each
-// message a turn finished, once, in order (`keep`, in the same
-// transaction as the copy's cursor), read back a page at a time
-// (`pageBefore`, `shownAfter`).
+// A chat's transcript as its person reads it: pi's own entries, the one
+// record of what was said (chat-harness.ts `shown`), read a page at a time
+// and shown as messages, with what pi doesn't keep of them beside it in
+// the chat's own object (`answers`: how long a response thought, what the
+// person thought of it). No copy of a message is kept anywhere else.
+//
+// A message's ID is its entry's, times `partsPerEntry`, plus its place
+// among the messages that entry shows (a question, then its recall's call
+// and result): so IDs only grow, as entries do, and the list, read marks,
+// search, files and captures keep naming messages by number.
 
 /** What the chat is, as its object keeps it: whose, and where it came through. */
 export const chatFactsSchema = z.strictObject({
@@ -70,14 +56,64 @@ export interface TranscriptAnswer {
   ended: boolean;
 }
 
-/** A stored message, kept by this module only, checked as far as its role. */
-const storedMessageSchema = z.custom<Message>(
-  (value) => typeof value === "object" && value !== null && isMessage(value)
-);
+/** A message one of pi's entries shows the person (chat-harness.ts `shownOf`). */
+export interface ShownMessage {
+  /** The entry it shows. */
+  entryId: number;
+  message: Message;
+  /** For a question: the files it carries, by ID. */
+  files?: string[];
+  /** For the person's Build it: the plan it built and what that made. */
+  built?: ShownBuilt;
+  /** For a question: the key its page sent it with. */
+  key?: string;
+  /** For a response as it was just shown: how long it thought, as core timed it. */
+  thinkingMs?: number;
+  /** A question queued into its turn. */
+  queued?: true;
+}
+
+/**
+ * pi's entries as the chat shows them (chat-harness.ts `ChatHarness.shown`):
+ * after entry `after` and before entry `before` (each left out), in
+ * `order`, each entry's messages in order, at most `limit` entries that
+ * show any.
+ */
+export interface TranscriptLog {
+  shown: (
+    range: {
+      after?: number;
+      before?: number;
+      order: "ascending" | "descending";
+    },
+    limit: number
+  ) => Promise<ShownMessage[][]>;
+}
+
+/** How many message IDs each entry has room for: a question shows three. */
+const partsPerEntry = 4;
+
+/** The ID of message `part` of the messages entry `entryId` shows. */
+export const messageIdOf = (entryId: number, part: number): number =>
+  entryId * partsPerEntry + part;
+
+/** The entry that shows message `id`. */
+export const entryOfMessage = (id: number): number =>
+  Math.floor(id / partsPerEntry);
+
+/**
+ * When a message was said, in whole ms: a response once it ended, as pi
+ * times it (`durationMs`, on a monotonic clock, from when its request
+ * began); any other as pi keeps it.
+ */
+export const shownAt = (message: Message): number =>
+  message.role === "assistant"
+    ? Math.round(message.timestamp + (message.durationMs ?? 0))
+    : message.timestamp;
 
 /**
  * A step's result as the chat shows it once what its run read was erased
- * (chat-session.ts `#replaceErased`): the line the model gets in its
+ * (agent-conversation.ts `shownWithheld`): the line the model gets in its
  * place (`withheldResult`), which names no cause, its call, run and how it
  * ended kept; any other message as it is.
  */
@@ -86,25 +122,11 @@ export const withheldCopy = (message: Message): Message =>
     ? { ...message, content: [{ type: "text", text: withheldResult }] }
     : message;
 
-/** A message a turn finished, as its copy keeps it (chat-harness.ts). */
-export interface KeptMessage {
-  /** The pi entry it shows. */
-  entryId: number;
-  message: Message;
-  thinkingMs?: number;
-  built?: ShownBuilt;
-  /** The page's key for a question. */
-  key?: string;
-}
-
-/** Where the copy stands: the last pi entry kept, `null` for none. */
-const shownThroughKey = "shownThrough";
-
 /** What the chat is (`ChatFacts`), kept with the transcript. */
 const factsKey = "chat";
 
 /**
- * What the newest plan kept names the chat, until its person's list was
+ * What the newest plan shown names the chat, until its person's list was
  * told it (`ChatListed.named`, `namedTold`): a list that couldn't be told
  * before a later answer came is told it still.
  */
@@ -134,7 +156,7 @@ export const chatListedSchema = z.strictObject({
   /** In ms since the epoch. */
   lastAt: z.int(),
   /**
-   * What a plan in an answer kept since the list was last told names the
+   * What a plan in an answer shown since the list was last told names the
    * chat (chat-messages.ts `planNameOf`), the newest such, until told.
    */
   named: z.string().min(1).optional(),
@@ -169,35 +191,41 @@ export const chatSaidSchema = z
   .max(saidPageMessages);
 export type ChatSaid = z.infer<typeof chatSaidSchema>;
 
-/** A stored Build it, as its message shows it; none for any other. */
-const builtOf = (stored: string | null): ShownBuilt | undefined => {
-  if (stored === null) {
-    return undefined;
-  }
-  const parsed = shownBuiltSchema.safeParse(JSON.parse(stored));
-  return parsed.success ? parsed.data : undefined;
-};
-
 /**
- * Most bytes of stored messages one frame to a page carries: a follow's
- * update, a page of its history. Well inside what a follow holds for a
- * page (chats-rpc.ts `maxQueuedChat`, 8 MiB) and an RPC's 32 MiB, with
- * room for what goes with them. One message is one row of the chat's
- * SQLite, at most 2 MB, so a frame always carries the next one.
+ * Most bytes of messages one frame to a page carries: a follow's update,
+ * a page of its history. Well inside what a follow holds for a page
+ * (chats-rpc.ts `maxQueuedChat`, 8 MiB) and an RPC's 32 MiB, with room
+ * for what goes with them. One message is one of pi's entries, a row of
+ * the chat's SQLite, at most 2 MB, so a frame always carries the next one.
  */
 export const frameBytes = 4 * 1024 * 1024;
 
-/** A stored message's size in bytes, as SQLite keeps it. */
-const messageBytes = sql<number>`length(CAST(${messages.message} AS BLOB))`;
+/** A message's size in bytes as a frame counts it: its JSON's length. */
+const bytesOf = (message: Message): number => JSON.stringify(message).length;
 
-/** The transcript of the chat whose object holds `storage`. */
+/** How many entries one read of pi's history takes. */
+const pageEntries = 50;
+
+/** A message the chat shows, by its ID. */
+interface Shown {
+  id: number;
+  shown: ShownMessage;
+}
+
+/** The transcript of the chat whose object holds `db` and `kv`, read from pi's log. */
 export class ChatTranscript {
   readonly #db: DrizzleSqliteDODatabase;
   readonly #kv: DurableObjectStorage["kv"];
+  readonly #log: () => Promise<TranscriptLog>;
 
-  constructor(db: DrizzleSqliteDODatabase, kv: DurableObjectStorage["kv"]) {
+  constructor(
+    db: DrizzleSqliteDODatabase,
+    kv: DurableObjectStorage["kv"],
+    log: () => Promise<TranscriptLog>
+  ) {
     this.#db = db;
     this.#kv = kv;
+    this.#log = log;
   }
 
   /** What the chat is; `undefined` before its person's object said (`keepFacts`). */
@@ -206,32 +234,163 @@ export class ChatTranscript {
     return kept.success ? kept.data : undefined;
   }
 
-  /** Where the chat stands, as its person's list shows it; none while it holds no message. */
-  listed(): ChatListed | undefined {
-    const last = this.#db
-      .select({ id: messages.id, createdAt: messages.createdAt })
-      .from(messages)
-      .orderBy(desc(messages.id))
-      .limit(1)
-      .get();
+  /**
+   * Keeps what the chat is, as its person's object said, unless kept
+   * already. What it kept in a format this code doesn't read is taken
+   * again marked as a private read: whether it was can't be read back, so
+   * nothing is let through for want of the mark (private-reads.ts).
+   */
+  keepFacts(facts: ChatFacts): void {
+    if (this.facts === undefined) {
+      const unread = this.#kv.get(factsKey) !== undefined;
+      this.#kv.put(factsKey, unread ? { ...facts, privateRead: true } : facts);
+    }
+  }
+
+  /** Changes what the chat is, as `change` says; `undefined` before it is kept. */
+  setFacts(change: Partial<ChatFacts>): ChatFacts | undefined {
+    const { facts } = this;
+    if (facts === undefined) {
+      return undefined;
+    }
+    const next = { ...facts, ...change };
+    this.#kv.put(factsKey, next);
+    return next;
+  }
+
+  /**
+   * Visits the messages the chat shows after message `after` and before
+   * message `before` (each left out), in `order`, until `visit` answers
+   * false: pi's entries read a page at a time, never all at once.
+   */
+  async #each(
+    order: "ascending" | "descending",
+    { after, before }: { after?: number; before?: number },
+    visit: (each: Shown) => boolean
+  ): Promise<void> {
+    const log = await this.#log();
+    const range = {
+      // The entries that show them, whole: a bound's own entry too.
+      ...(after === undefined ? {} : { after: entryOfMessage(after) - 1 }),
+      ...(before === undefined ? {} : { before: entryOfMessage(before) + 1 }),
+      order,
+    };
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- a page after the other
+      const entries = await log.shown(range, pageEntries);
+      for (const messages of entries) {
+        const parts = messages.map((shown, part) => ({
+          id: messageIdOf(shown.entryId, part),
+          shown,
+        }));
+        for (const each of order === "ascending" ? parts : parts.toReversed()) {
+          if (
+            (after === undefined || each.id > after) &&
+            (before === undefined || each.id < before) &&
+            !visit(each)
+          ) {
+            return;
+          }
+        }
+      }
+      const last = entries.at(-1)?.[0]?.entryId;
+      if (entries.length < pageEntries || last === undefined) {
+        return;
+      }
+      if (order === "ascending") {
+        range.after = last;
+      } else {
+        range.before = last;
+      }
+    }
+  }
+
+  /** The messages shown after `after` and before `before`, oldest first. */
+  async #between(after?: number, before?: number): Promise<Shown[]> {
+    const shown: Shown[] = [];
+    await this.#each(
+      "ascending",
+      {
+        ...(after === undefined ? {} : { after }),
+        ...(before === undefined ? {} : { before }),
+      },
+      (each) => {
+        shown.push(each);
+        return true;
+      }
+    );
+    return shown;
+  }
+
+  /** Message `id`, as the chat shows it; `undefined` for none. */
+  async #one(id: number): Promise<ShownMessage | undefined> {
+    let found: ShownMessage | undefined;
+    await this.#each("ascending", { after: id - 1, before: id + 1 }, (each) => {
+      found = each.shown;
+      return false;
+    });
+    return found;
+  }
+
+  /**
+   * The ID of the question of the turn holding message `id` (`id` itself
+   * when it is one), or `id` with none before it.
+   */
+  async #turnOf(id: number): Promise<number> {
+    let question = id;
+    await this.#each("descending", { before: id + 1 }, (each) => {
+      if (each.shown.message.role !== "user") {
+        return true;
+      }
+      question = each.id;
+      return false;
+    });
+    return question;
+  }
+
+  /** Whether the chat shows any message up to `upTo`. */
+  async #anyFrom(upTo: number): Promise<boolean> {
+    let any = false;
+    await this.#each("descending", { before: upTo + 1 }, () => {
+      any = true;
+      return false;
+    });
+    return any;
+  }
+
+  /** Where the chat stands, as its person's list shows it; none while it shows no message. */
+  async listed(): Promise<ChatListed | undefined> {
+    let last: { id: number; at: number } | undefined;
+    let answer: number | null = null;
+    // Back from the last: stops at the first answer.
+    await this.#each("descending", {}, ({ id, shown }) => {
+      last ??= { id, at: shownAt(shown.message) };
+      if (shown.message.role !== "assistant") {
+        return true;
+      }
+      answer = id;
+      return false;
+    });
     if (last === undefined) {
       return undefined;
     }
-    // Back from the last, by its key: stops at the first answer.
-    const answer = this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(eq(messages.role, "assistant"))
-      .orderBy(desc(messages.id))
-      .limit(1)
-      .get();
     const named = z.string().min(1).safeParse(this.#kv.get(namedKey)).data;
     return {
       lastMessageId: last.id,
-      lastAnswerId: answer?.id ?? null,
-      lastAt: last.createdAt.getTime(),
+      lastAnswerId: answer,
+      lastAt: last.at,
       ...(named === undefined ? {} : { named }),
     };
+  }
+
+  /** The ID of the last message the chat shows, 0 for none. */
+  async lastId(): Promise<number> {
+    let last = 0;
+    await this.#each("descending", {}, ({ id }) => {
+      last = id;
+      return false;
+    });
+    return last;
   }
 
   /**
@@ -240,28 +399,24 @@ export class ChatTranscript {
    * ({@link saidPageMessages}, about {@link saidPageChars} characters),
    * and the ID of the last message the page went through.
    */
-  saidAfter(after: number): { said: ChatSaid; through: number } {
-    const rows = this.#db
-      .select({ id: messages.id, message: messages.message })
-      .from(messages)
-      .where(gt(messages.id, after))
-      .orderBy(asc(messages.id))
-      .limit(saidPageMessages)
-      .all();
+  async saidAfter(after: number): Promise<{ said: ChatSaid; through: number }> {
     const said: ChatSaid = [];
     let through = after;
     let chars = 0;
-    for (const row of rows) {
-      if (chars >= saidPageChars) {
-        break;
+    let read = 0;
+    await this.#each("ascending", { after }, ({ id, shown }) => {
+      if (chars >= saidPageChars || read >= saidPageMessages) {
+        return false;
       }
-      const text = saidOf(storedMessageSchema.parse(JSON.parse(row.message)));
+      read += 1;
+      const text = saidOf(shown.message);
       if (text !== "") {
-        said.push({ id: row.id, text });
+        said.push({ id, text });
         chars += text.length;
       }
-      through = row.id;
-    }
+      through = id;
+      return true;
+    });
     return { said, through };
   }
 
@@ -287,39 +442,28 @@ export class ChatTranscript {
    * there too, each with its message, and the last question's key and
    * when it was kept.
    */
-  answersAfter(
+  async answersAfter(
     after: number,
     upTo: number,
     ended: boolean
-  ): {
+  ): Promise<{
     answers: TranscriptAnswer[];
     unanswered: boolean;
     saved: { memory: ChatSavedMemory; id: number }[];
     through: number;
     asking: { key: string | null; at: number } | null;
-  } {
-    const asked = {
-      id: messages.id,
-      role: messages.role,
-      message: messages.message,
-      requestKey: messages.requestKey,
-      createdAt: messages.createdAt,
-    };
-    const opening = this.#db
-      .select(asked)
-      .from(messages)
-      .where(and(eq(messages.role, "user"), lte(messages.id, after)))
-      .orderBy(desc(messages.id))
-      .get();
-    const rows = this.#db
-      .select(asked)
-      .from(messages)
-      .where(and(gt(messages.id, after), lte(messages.id, upTo)))
-      .orderBy(asc(messages.id))
-      .all();
-    type Row = (typeof rows)[number];
+  }> {
+    let opening: Shown | undefined;
+    await this.#each("descending", { before: after + 1 }, (each) => {
+      if (each.shown.message.role !== "user") {
+        return true;
+      }
+      opening = each;
+      return false;
+    });
+    const rows = await this.#between(after, upTo + 1);
     const groups: {
-      question: Row | undefined;
+      question: Shown | undefined;
       text: string;
       rows: number;
       through: number;
@@ -327,7 +471,7 @@ export class ChatTranscript {
     }[] = [{ question: opening, text: "", rows: 0, through: after }];
     const saved: { memory: ChatSavedMemory; id: number }[] = [];
     for (const row of rows) {
-      const message = storedMessageSchema.parse(JSON.parse(row.message));
+      const { message } = row.shown;
       if (message.role === "user") {
         groups.push({ question: row, text: "", rows: 1, through: row.id });
         continue;
@@ -362,27 +506,25 @@ export class ChatTranscript {
     const through = failed?.through ?? upTo;
     const last = groups.length - 1;
     const trailing = groups[last];
-    const answers = groups.flatMap((group, at): TranscriptAnswer[] => {
+    const answered = groups.flatMap((group, at): TranscriptAnswer[] => {
       const over = at < last || done;
       if (group.rows === 0 || (!over && group.text === "")) {
         return [];
       }
-      const said =
-        group.question === undefined
-          ? undefined
-          : storedMessageSchema.parse(JSON.parse(group.question.message));
+      const said = group.question?.shown.message;
       return [
         {
-          key: group.question?.requestKey ?? null,
+          key: group.question?.shown.key ?? null,
           question: said?.role === "user" ? questionText(said).trim() : "",
-          askedAt: group.question?.createdAt.getTime() ?? Date.now(),
+          askedAt: said === undefined ? Date.now() : shownAt(said),
           text: group.text,
           ended: over,
         },
       ];
     });
+    const asked = trailing?.question?.shown;
     return {
-      answers,
+      answers: answered,
       unanswered:
         done &&
         trailing !== undefined &&
@@ -391,117 +533,43 @@ export class ChatTranscript {
       saved: saved.filter(({ id }) => id <= through),
       through,
       asking:
-        trailing?.question === undefined
+        asked === undefined
           ? null
-          : {
-              key: trailing.question.requestKey,
-              at: trailing.question.createdAt.getTime(),
-            },
+          : { key: asked.key ?? null, at: shownAt(asked.message) },
     };
   }
 
-  /** The ID of the last message the transcript holds, 0 for none. */
-  get lastId(): number {
-    return (
-      this.#db
-        .select({ id: max(messages.id) })
-        .from(messages)
-        .get()?.id ?? 0
-    );
-  }
-
-  /** The last pi entry the transcript holds, `null` for none. */
-  get shownThrough(): number | null {
-    const kept = z.int().safeParse(this.#kv.get(shownThroughKey));
-    return kept.success ? kept.data : null;
-  }
-
   /**
-   * Keeps what the chat is, as its person's object said, unless kept
-   * already. What it kept in a format this code doesn't read is taken
-   * again marked as a private read: whether it was can't be read back, so
-   * nothing is let through for want of the mark (private-reads.ts).
+   * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
+   * `#keep`): how long each response thought, and what the newest plan
+   * among them names the chat. Synchronous, so the sync keeps it in the
+   * transaction that moves how far the chat shows. The ID of the first
+   * message of each entry, by the entry: a question's, before the step
+   * that shows what it recalled.
    */
-  keepFacts(facts: ChatFacts): void {
-    if (this.facts === undefined) {
-      const unread = this.#kv.get(factsKey) !== undefined;
-      this.#kv.put(factsKey, unread ? { ...facts, privateRead: true } : facts);
-    }
-  }
-
-  /** Changes what the chat is, as `change` says; `undefined` before it is kept. */
-  setFacts(change: Partial<ChatFacts>): ChatFacts | undefined {
-    const { facts } = this;
-    if (facts === undefined) {
-      return undefined;
-    }
-    const next = { ...facts, ...change };
-    this.#kv.put(factsKey, next);
-    return next;
-  }
-
-  /**
-   * Keeps what a turn finished, each pi entry once (`shownThrough`), and
-   * moves the cursor to `through`: synchronous, so the copy keeps both in
-   * the transaction that commits its own cursor. The ID of the first
-   * message kept now of each entry, by the entry: a question's, before
-   * the step that shows what it recalled. Each kept at `now`.
-   */
-  keep(
-    kept: readonly KeptMessage[],
-    through: number | null,
-    now: Date
-  ): Map<number, number> {
-    const shown = this.shownThrough;
+  keep(shown: readonly ShownMessage[]): Map<number, number> {
     const ids = new Map<number, number>();
-    let next = this.lastId + 1;
-    for (const each of kept) {
-      if (shown !== null && each.entryId <= shown) {
-        continue;
+    for (const each of shown) {
+      const id = messageIdOf(each.entryId, 0);
+      if (!ids.has(each.entryId)) {
+        ids.set(each.entryId, id);
       }
-      this.#insert(next, each, now);
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
       }
-      if (!ids.has(each.entryId)) {
-        ids.set(each.entryId, next);
+      if (each.thinkingMs !== undefined && each.message.role === "assistant") {
+        this.#db
+          .insert(answers)
+          .values({ messageId: id, thinkingMs: each.thinkingMs })
+          .onConflictDoUpdate({
+            target: answers.messageId,
+            set: { thinkingMs: each.thinkingMs },
+          })
+          .run();
       }
-      next += 1;
-    }
-    if (through !== null && (shown === null || through > shown)) {
-      this.#kv.put(shownThroughKey, through);
     }
     return ids;
-  }
-
-  /**
-   * Keeps the person's words of a Build it whose turn couldn't start
-   * (`ChatSession.keepBuilt`), with what it made: shown as a question is,
-   * with no entry of pi's behind it, so the copy never meets it.
-   */
-  keepAlone(message: Message, built: ShownBuilt): void {
-    this.#insert(this.lastId + 1, { message, built }, new Date());
-  }
-
-  /** Inserts `each` as message `id`. */
-  #insert(
-    id: number,
-    each: Omit<KeptMessage, "entryId"> & { entryId?: number },
-    now: Date
-  ): void {
-    this.#db
-      .insert(messages)
-      .values({
-        id,
-        role: each.message.role,
-        message: JSON.stringify(each.message),
-        createdAt: now,
-        thinkingMs: each.thinkingMs ?? null,
-        built: each.built === undefined ? null : JSON.stringify(each.built),
-        requestKey: each.key ?? null,
-      })
-      .run();
   }
 
   /**
@@ -511,121 +579,77 @@ export class ChatTranscript {
    * (chat-addresses.ts). Left out: the message after the agent asked its
    * questions (`askQuestions`), which the page writes from the model's own
    * questions and options (asked-questions.tsx `answersText`), or the
-   * person typed while they waited; holding it out only asks more. Read
-   * by role, the model's messages only as whether they asked, never the
-   * whole transcript.
+   * person typed while they waited; holding it out only asks more.
    */
-  said(): string {
-    const rows = this.#db
-      .select({
-        message: sql<
-          string | null
-        >`CASE WHEN ${messages.role} = 'user' THEN ${messages.message} END`,
-        asked: sql<number>`${messages.role} = 'assistant' AND EXISTS (SELECT 1 FROM json_each(${messages.message}, '$.content') WHERE json_extract(value, '$.type') = 'toolCall' AND json_extract(value, '$.name') = 'askQuestions')`,
-      })
-      .from(messages)
-      .where(inArray(messages.role, ["user", "assistant"]))
-      .orderBy(asc(messages.id))
-      .all();
+  async said(): Promise<string> {
     const said: string[] = [];
     let asked = false;
-    for (const row of rows) {
-      if (row.message === null) {
-        asked = row.asked === 1;
-        continue;
-      }
-      const stored = storedMessageSchema.parse(JSON.parse(row.message));
-      if (!asked && stored.role === "user") {
-        said.push(
-          ...(typeof stored.content === "string"
-            ? [stored.content]
-            : stored.content.flatMap((part) =>
-                part.type === "text" ? [part.text] : []
-              ))
+    await this.#each("ascending", {}, ({ shown: { message } }) => {
+      if (message.role === "assistant") {
+        asked = message.content.some(
+          (part) => part.type === "toolCall" && part.name === "askQuestions"
         );
+      } else if (message.role === "user") {
+        if (!asked) {
+          said.push(
+            ...(typeof message.content === "string"
+              ? [message.content]
+              : message.content.flatMap((part) =>
+                  part.type === "text" ? [part.text] : []
+                ))
+          );
+        }
+        asked = false;
       }
-      asked = false;
-    }
+      return true;
+    });
     return said.join("\n");
   }
 
   /**
    * The arguments of the model's call `callId` to tool `name`, and when it
-   * made it; `undefined` for a call the chat doesn't hold, or one the tool
-   * refused (its result an error). Read by the call alone, never the whole
-   * transcript.
+   * made it; `undefined` for a call the chat doesn't show, or one the tool
+   * refused (its result an error). Read back from the newest: a result
+   * comes after its call.
    */
-  call(
+  async call(
     name: string,
     callId: string
-  ): { args: unknown; at: number } | undefined {
-    const refused = this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.role, "toolResult"),
-          sql`json_extract(${messages.message}, '$.toolCallId') = ${callId}`,
-          sql`json_extract(${messages.message}, '$.isError') = 1`
-        )
-      )
-      .get();
-    if (refused !== undefined) {
-      return undefined;
-    }
-    const row = this.#db
-      .select({ message: messages.message })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.role, "assistant"),
-          sql`EXISTS (SELECT 1 FROM json_each(${messages.message}, '$.content') WHERE json_extract(value, '$.type') = 'toolCall' AND json_extract(value, '$.id') = ${callId} AND json_extract(value, '$.name') = ${name})`
-        )
-      )
-      .orderBy(asc(messages.id))
-      .get();
-    const stored =
-      row === undefined
-        ? undefined
-        : storedMessageSchema.parse(JSON.parse(row.message));
-    if (stored?.role !== "assistant") {
-      return undefined;
-    }
-    const part = stored.content.find(
-      (each) => each.type === "toolCall" && each.id === callId
-    );
-    return part?.type === "toolCall"
-      ? { args: part.arguments, at: stored.timestamp }
-      : undefined;
+  ): Promise<{ args: unknown; at: number } | undefined> {
+    let found: { args: unknown; at: number } | undefined;
+    await this.#each("descending", {}, ({ shown: { message } }) => {
+      if (message.role === "toolResult") {
+        return !(message.toolCallId === callId && message.isError);
+      }
+      if (message.role !== "assistant") {
+        return true;
+      }
+      const part = message.content.find(
+        (each) =>
+          each.type === "toolCall" && each.id === callId && each.name === name
+      );
+      if (part?.type !== "toolCall") {
+        return true;
+      }
+      found = { args: part.arguments, at: message.timestamp };
+      return false;
+    });
+    return found;
   }
 
   /**
    * What each Build it of the chat made whose turn its agent answered: the
    * last Build it of each thing made, read from the whole chat.
    */
-  answeredBuilds(): ChatMade[] {
-    const builds = this.#db
-      .select({ id: messages.id, built: messages.built })
-      .from(messages)
-      .where(isNotNull(messages.built))
-      .orderBy(asc(messages.id))
-      .all();
-    if (builds.length === 0) {
-      return [];
-    }
-    const answered =
-      this.#db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(eq(messages.role, "assistant"))
-        .orderBy(desc(messages.id))
-        .limit(1)
-        .get()?.id ?? 0;
+  async answeredBuilds(): Promise<ChatMade[]> {
     const last = new Map<string, { made: ChatMade; at: number }>();
-    for (const { id, built } of builds) {
-      const shown = builtOf(built);
+    let answered = 0;
+    await this.#each("ascending", {}, ({ id, shown }) => {
+      if (shown.message.role === "assistant") {
+        answered = id;
+      }
       for (const kind of ["app", "workflow"] as const) {
-        const made = shown?.[kind];
+        const made = shown.built?.[kind];
         if (made !== undefined) {
           last.set(`${kind}:${made.id}`, {
             made: { kind, id: made.id },
@@ -633,49 +657,42 @@ export class ChatTranscript {
           });
         }
       }
-    }
+      return true;
+    });
     return [...last.values()].flatMap(({ made, at }) =>
       answered > at ? [made] : []
     );
   }
 
   /** Message `id` as pi shapes it; `undefined` for none. */
-  message(id: number): Message | undefined {
-    const row = this.#db
-      .select({ message: messages.message })
-      .from(messages)
-      .where(eq(messages.id, id))
-      .get();
-    return row === undefined
-      ? undefined
-      : storedMessageSchema.parse(JSON.parse(row.message));
+  async message(id: number): Promise<Message | undefined> {
+    const shown = await this.#one(id);
+    return shown?.message;
   }
 
-  /** When answer `id` was kept; `undefined` for a message that is no answer. */
-  answeredAt(id: number): Date | undefined {
-    return this.#db
-      .select({ createdAt: messages.createdAt })
-      .from(messages)
-      .where(and(eq(messages.id, id), eq(messages.role, "assistant")))
-      .get()?.createdAt;
+  /** When answer `id` was said, in ms; `undefined` for a message that is no answer. */
+  async answeredAt(id: number): Promise<number | undefined> {
+    const message = await this.message(id);
+    return message?.role === "assistant" ? shownAt(message) : undefined;
   }
 
   /**
    * What the person asked in the turn that ended with answer `answerId`,
    * for their own Brain: their words alone of their last question before
-   * it (`questionText`: no note of files, no recall), read by role.
-   * `deleted` for a message that is no answer; `no_text` for a turn with
-   * no words of theirs (files alone).
+   * it (`questionText`: no note of files, no recall). `deleted` for a
+   * message that is no answer; `no_text` for a turn with no words of
+   * theirs (files alone).
    */
-  questionBefore(
+  async questionBefore(
     answerId: number
-  ):
+  ): Promise<
     | { kind: "question"; question: string }
-    | { kind: "skipped"; reason: "deleted" | "no_text" } {
-    if (this.answeredAt(answerId) === undefined) {
+    | { kind: "skipped"; reason: "deleted" | "no_text" }
+  > {
+    if ((await this.answeredAt(answerId)) === undefined) {
       return { kind: "skipped", reason: "deleted" };
     }
-    const question = this.#questionBefore(answerId);
+    const question = await this.#questionBefore(answerId);
     return question === undefined
       ? { kind: "skipped", reason: "no_text" }
       : { kind: "question", question };
@@ -686,120 +703,92 @@ export class ChatTranscript {
    * a turn that continues it goes on from. None before any, or for one
    * of no words.
    */
-  lastQuestion(): string | undefined {
-    return this.#questionBefore();
+  async lastQuestion(): Promise<string | undefined> {
+    return await this.#questionBefore();
   }
 
   /**
    * The person's words of the last question before message `before` (of
    * all, without it), trimmed; none for none, or one of no words.
    */
-  #questionBefore(before?: number): string | undefined {
-    const row = this.#db
-      .select({ message: messages.message })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.role, "user"),
-          before === undefined ? undefined : lt(messages.id, before)
-        )
-      )
-      .orderBy(desc(messages.id))
-      .get();
-    const asked =
-      row === undefined
-        ? undefined
-        : storedMessageSchema.parse(JSON.parse(row.message));
+  async #questionBefore(before?: number): Promise<string | undefined> {
+    let asked: Message | undefined;
+    await this.#each(
+      "descending",
+      before === undefined ? {} : { before },
+      ({ shown }) => {
+        if (shown.message.role !== "user") {
+          return true;
+        }
+        asked = shown.message;
+        return false;
+      }
+    );
     const question = asked?.role === "user" ? questionText(asked).trim() : "";
     return question === "" ? undefined : question;
   }
 
+  /** Whether message `id` is an answer of the chat's. */
+  async isAnswer(id: number): Promise<boolean> {
+    const message = await this.message(id);
+    return message?.role === "assistant";
+  }
+
   /**
    * Keeps what the chat's person thought of answer `id` (`null`: none),
-   * and why if they said: `false`, and nothing kept, for a message that
-   * is no answer of the chat.
+   * and why if they said, for an answer `isAnswer` found: synchronous, so
+   * the caller keeps it in one transaction with its audit.
    */
-  rate(id: number, rating: ChatRating | null): boolean {
-    const shown = this.message(id);
-    if (shown?.role !== "assistant") {
-      return false;
-    }
+  rate(id: number, rating: ChatRating | null): void {
+    const set = {
+      rating: rating?.value ?? null,
+      ratingReason: rating?.reason ?? null,
+    };
     this.#db
-      .update(messages)
-      .set({
-        rating: rating?.value ?? null,
-        ratingReason: rating?.reason ?? null,
-      })
-      .where(eq(messages.id, id))
+      .insert(answers)
+      .values({ messageId: id, ...set })
+      .onConflictDoUpdate({ target: answers.messageId, set })
       .run();
-    return true;
   }
 
   /**
    * Where a page before the message with ID `before` begins (after the
    * message with ID `after`), from the question of the turn it would
    * otherwise start inside, and whether there is more before (`older`):
-   * the newest page with none.
+   * the newest page with none. No more than a frame carries, the newest
+   * kept: a page of large results starts inside its turn.
    */
-  pageBefore(before?: number): { after: number; older: boolean } {
-    const oldest = this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(before === undefined ? undefined : lt(messages.id, before))
-      .orderBy(desc(messages.id))
-      .limit(1)
-      .offset(chatHistoryPage - 1)
-      .get();
-    const turn = oldest === undefined ? 0 : this.#turnOf(oldest.id) - 1;
-    // No more than a frame carries, the newest kept: a page of large
-    // results starts inside its turn.
-    const after = Math.max(turn, this.#frameStart(before));
-    return { after, older: this.#anyFrom(after) };
-  }
-
-  /**
-   * Where the newest messages before `before` (all of them without) that
-   * fit one frame (`frameBytes`) begin: after the ID this answers, at
-   * least the last message kept; 0 when all of them fit.
-   */
-  #frameStart(before?: number): number {
-    const rows = this.#db
-      .select({ id: messages.id, bytes: messageBytes })
-      .from(messages)
-      .where(before === undefined ? undefined : lt(messages.id, before))
-      .orderBy(desc(messages.id))
-      .all();
-    let total = 0;
-    for (const [at, { id, bytes }] of rows.entries()) {
-      total += bytes;
-      if (total > frameBytes && at > 0) {
-        return id;
+  async pageBefore(
+    before?: number
+  ): Promise<{ after: number; older: boolean }> {
+    let count = 0;
+    let bytes = 0;
+    let oldest: number | undefined;
+    let after: number | undefined;
+    await this.#each(
+      "descending",
+      before === undefined ? {} : { before },
+      ({ id, shown }) => {
+        bytes += bytesOf(shown.message);
+        // Past a frame: the page begins after it.
+        if (bytes > frameBytes && count > 0) {
+          after = id;
+          return false;
+        }
+        count += 1;
+        if (count === chatHistoryPage) {
+          oldest = id;
+        }
+        // From the question of the turn the page's oldest is in.
+        if (oldest !== undefined && shown.message.role === "user") {
+          after = id - 1;
+          return false;
+        }
+        return true;
       }
-    }
-    return 0;
-  }
-
-  /**
-   * Where the messages after `after` that fit one frame (`frameBytes`)
-   * end, oldest first: the ID before which they all do, the first one
-   * always; `undefined` when every one does. A follow that gets the rest
-   * gets it in the frames after (chat-session.ts `#frameAfter`).
-   */
-  frameEnd(after: number): number | undefined {
-    const rows = this.#db
-      .select({ id: messages.id, bytes: messageBytes })
-      .from(messages)
-      .where(gt(messages.id, after))
-      .orderBy(asc(messages.id))
-      .all();
-    let total = 0;
-    for (const [at, { id, bytes }] of rows.entries()) {
-      total += bytes;
-      if (total > frameBytes && at > 0) {
-        return id;
-      }
-    }
-    return undefined;
+    );
+    const from = after ?? (oldest === undefined ? 0 : oldest - 1);
+    return { after: from, older: from > 0 && (await this.#anyFrom(from)) };
   }
 
   /**
@@ -807,142 +796,157 @@ export class ChatTranscript {
    * person hadn't seen as far back (`readUpTo`), everything they hadn't,
    * so the chat opens at its New line. `null` counts as read.
    */
-  firstPage(readUpTo: number | null): { after: number; older: boolean } {
-    const page = this.pageBefore();
+  async firstPage(
+    readUpTo: number | null
+  ): Promise<{ after: number; older: boolean }> {
+    const page = await this.pageBefore();
     if (readUpTo === null || readUpTo >= page.after) {
       return page;
     }
-    const after = this.#turnOf(readUpTo + 1) - 1;
-    return { after, older: this.#anyFrom(after) };
+    // From the question of the turn of the first message they hadn't seen.
+    let unseen = readUpTo + 1;
+    await this.#each("ascending", { after: readUpTo }, ({ id }) => {
+      unseen = id;
+      return false;
+    });
+    const after = (await this.#turnOf(unseen)) - 1;
+    return { after, older: after > 0 && (await this.#anyFrom(after)) };
   }
 
   /**
-   * The messages after the one with ID `after` (and before `before`), as
-   * shown; `asking` for a chat whose answers may ask questions (Grasp's
-   * own app).
+   * The messages after the one with ID `after` that fit one frame
+   * (`frameBytes`), the first always, as the person is shown them
+   * (`#shownOf`); the last message it went through, and whether more
+   * follow, which a follow gets in the frames after.
    */
-  shownAfter(
+  async frameAfter(
     after: number,
-    before?: number,
-    /** Runs whose results show as their replacement would read (`replaceResults`). */
-    masked: ReadonlySet<string> = new Set(),
-    /** Of them, only these, by ID. */
-    only?: readonly number[]
-  ): ChatMessage[] {
-    const asking = this.facts?.via === "web";
-    return this.#db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          gt(messages.id, after),
-          before === undefined ? undefined : lt(messages.id, before),
-          only === undefined ? undefined : inList(messages.id, only)
-        )
-      )
-      .orderBy(asc(messages.id))
-      .all()
-      .flatMap((row) => {
-        const stored = storedMessageSchema.parse(JSON.parse(row.message));
-        const run = resultRunId(stored);
-        const shown = chatMessageOf(
-          row.id,
-          run !== undefined && masked.has(run) ? withheldCopy(stored) : stored,
-          row.createdAt,
-          row.thinkingMs,
-          asking,
-          builtOf(row.built),
-          row.requestKey ?? undefined
-        );
-        if (shown === undefined) {
-          return [];
-        }
-        return shown.role === "assistant" && row.rating !== null
-          ? [
-              {
-                ...shown,
-                rating: {
-                  value: row.rating,
-                  ...(row.ratingReason === null
-                    ? {}
-                    : { reason: row.ratingReason }),
-                },
-              },
-            ]
-          : [shown];
-      });
-  }
-
-  /** The IDs of the stored results of `runs`. */
-  resultsOf(runs: readonly string[]): number[] {
-    return this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.role, "toolResult"),
-          sql`json_extract(${messages.message}, '$.details.runId') IN (SELECT value FROM json_each(${JSON.stringify(runs)}))`
-        )
-      )
-      .all()
-      .map(({ id }) => id);
+    withheld: ReadonlySet<string>
+  ): Promise<{ messages: ChatMessage[]; through: number; more: boolean }> {
+    const shown: Shown[] = [];
+    let bytes = 0;
+    let end: number | undefined;
+    await this.#each("ascending", { after }, (each) => {
+      bytes += bytesOf(each.shown.message);
+      if (bytes > frameBytes && shown.length > 0) {
+        end = each.id;
+        return false;
+      }
+      shown.push(each);
+      return true;
+    });
+    return {
+      messages: this.#shownOf(shown, withheld),
+      through: end === undefined ? after : end - 1,
+      more: end !== undefined,
+    };
   }
 
   /**
-   * Replaces the stored result of each run in `runs` by `withheldCopy`:
-   * one replaced already is left as it is. Synchronous, so the caller
-   * keeps it in one transaction with what it read. The IDs of those it
-   * replaced now.
+   * The messages after the one with ID `after` and before `before`, as
+   * the person is shown them (`#shownOf`).
    */
-  replaceResults(runs: readonly string[]): number[] {
-    const rows = this.#db
-      .select({ id: messages.id, message: messages.message })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.role, "toolResult"),
-          sql`json_extract(${messages.message}, '$.details.runId') IN (SELECT value FROM json_each(${JSON.stringify(runs)}))`
-        )
-      )
-      .all();
-    const replacedNow: number[] = [];
-    for (const row of rows) {
-      const replaced = JSON.stringify(
-        withheldCopy(storedMessageSchema.parse(JSON.parse(row.message)))
-      );
-      if (replaced !== row.message) {
-        this.#db
-          .update(messages)
-          .set({ message: replaced })
-          .where(eq(messages.id, row.id))
-          .run();
-        replacedNow.push(row.id);
+  async shownAfter(
+    after: number,
+    before: number | undefined,
+    withheld: ReadonlySet<string>
+  ): Promise<ChatMessage[]> {
+    return this.#shownOf(await this.#between(after, before), withheld);
+  }
+
+  /** Messages `ids`, those the chat shows, as the person is shown them (`#shownOf`). */
+  async shownOnly(
+    ids: readonly number[],
+    withheld: ReadonlySet<string>
+  ): Promise<ChatMessage[]> {
+    const shown: Shown[] = [];
+    for (const id of new Set(ids)) {
+      // oxlint-disable-next-line no-await-in-loop -- few: those an erasure replaced
+      const one = await this.#one(id);
+      if (one !== undefined) {
+        shown.push({ id, shown: one });
       }
     }
-    return replacedNow;
-  }
-
-  /** The ID of the question of the turn holding message `id`, or `id` with none. */
-  #turnOf(id: number): number {
-    const question = this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.role, "user"), lte(messages.id, id)))
-      .orderBy(desc(messages.id))
-      .limit(1)
-      .get();
-    return question?.id ?? id;
-  }
-
-  /** Whether any message has an ID up to `upTo`. */
-  #anyFrom(upTo: number): boolean {
-    return (
-      this.#db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(lte(messages.id, upTo))
-        .limit(1)
-        .get() !== undefined
+    return this.#shownOf(
+      shown.toSorted((a, b) => a.id - b.id),
+      withheld
     );
+  }
+
+  /**
+   * `shown` as the person reads it: each result of a run in `withheld`
+   * as its replacement reads (`withheldCopy`), each answer with how long
+   * it thought and what they thought of it (`answers`); a chat whose
+   * answers may ask questions only in Grasp's own app.
+   */
+  #shownOf(
+    shown: readonly Shown[],
+    withheld: ReadonlySet<string>
+  ): ChatMessage[] {
+    const asking = this.facts?.via === "web";
+    const notes = new Map(
+      shown.length === 0
+        ? []
+        : this.#db
+            .select()
+            .from(answers)
+            .where(
+              inList(
+                answers.messageId,
+                shown.flatMap(({ id, shown: { message } }) =>
+                  message.role === "assistant" ? [id] : []
+                )
+              )
+            )
+            .all()
+            .map((row) => [row.messageId, row] as const)
+    );
+    return shown.flatMap(({ id, shown: each }) => {
+      const run = resultRunId(each.message);
+      const note = notes.get(id);
+      const message = chatMessageOf(
+        id,
+        run !== undefined && withheld.has(run)
+          ? withheldCopy(each.message)
+          : each.message,
+        new Date(shownAt(each.message)),
+        note?.thinkingMs ?? null,
+        asking,
+        each.built,
+        each.key
+      );
+      if (message === undefined) {
+        return [];
+      }
+      const rating = note?.rating ?? null;
+      return message.role === "assistant" && rating !== null
+        ? [
+            {
+              ...message,
+              rating: {
+                value: rating,
+                ...(note?.ratingReason === null ||
+                note?.ratingReason === undefined
+                  ? {}
+                  : { reason: note.ratingReason }),
+              },
+            },
+          ]
+        : [message];
+    });
+  }
+
+  /** The IDs of the shown results of `runs`, read from the whole chat. */
+  async resultsOf(runs: readonly string[]): Promise<number[]> {
+    const wanted = new Set(runs);
+    const ids: number[] = [];
+    await this.#each("ascending", {}, ({ id, shown: { message } }) => {
+      const run = resultRunId(message);
+      if (run !== undefined && wanted.has(run)) {
+        ids.push(id);
+      }
+      return true;
+    });
+    return ids;
   }
 }

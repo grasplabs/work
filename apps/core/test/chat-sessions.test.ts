@@ -185,11 +185,11 @@ describe("a chat's ChatSession", () => {
       after: await tablesOf(id, chatId),
     }).toStrictEqual({
       before: [
+        "answers",
         "audit_outbox",
         "code_runs",
         "files",
         "held_app_calls",
-        "messages",
         "run_sources",
         "sources",
         "tool_events",
@@ -483,7 +483,7 @@ describe("a chat's ChatSession", () => {
     const [kept] = await runInDurableObject(object, (_instance, state) =>
       state.storage.sql
         .exec<{ thinking_ms: number | null }>(
-          "SELECT thinking_ms FROM messages WHERE thinking_ms IS NOT NULL"
+          "SELECT thinking_ms FROM answers WHERE thinking_ms IS NOT NULL"
         )
         .toArray()
     );

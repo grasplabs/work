@@ -12,14 +12,15 @@ import {
   says,
   setObjectEnv,
   storedInChat,
+  transcriptIn,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
-// A chat's transcript as its person reads it, kept in the chat's own
-// object (chat-transcript.ts): copied from pi's entries as they are
-// committed, and read a page at a time; and what the chat is, which that
-// object asks its person's object once (`Workspace.chatFacts`).
+// A chat's transcript as its person reads it, from pi's log in the chat's
+// own object (chat-transcript.ts), read a page at a time; and what the
+// chat is, which that object asks its person's object once
+// (`Workspace.chatFacts`).
 
 const idp = mockIdp();
 
@@ -29,20 +30,14 @@ type Chat = Awaited<ReturnType<typeof chatOf>>;
 const objectOf = ({ id, chat }: Chat): ReturnType<typeof chatSession> =>
   chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chat.id) });
 
-/** The IDs and roles of the messages the chat's object keeps, oldest first. */
-const rowsOf = async (chat: Chat) =>
-  await runInDurableObject(objectOf(chat), (_instance, state) =>
-    state.storage.sql
-      .exec<{ id: number; role: string }>(
-        "SELECT id, role FROM messages ORDER BY id"
-      )
-      .toArray()
-      // As the page shows a step's result.
-      .map((row) => ({
-        id: row.id,
-        role: row.role === "toolResult" ? "result" : row.role,
-      }))
-  );
+/** The roles of the messages the chat's object shows, oldest first. */
+const rowsOf = async (chat: Chat) => {
+  const shown = await transcriptIn(objectOf(chat));
+  return shown.map((message) => ({
+    // As the page shows a step's result.
+    role: message.role === "toolResult" ? "result" : message.role,
+  }));
+};
 
 describe("a chat's transcript in its own object", () => {
   it("holds every message its turns finished, once and in order", async () => {
@@ -207,7 +202,7 @@ describe("what a chat is, in its own object", () => {
       facts: state.storage.kv.get("chat") ?? null,
       tables: state.storage.sql
         .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'answers'"
         )
         .toArray().length,
     }));

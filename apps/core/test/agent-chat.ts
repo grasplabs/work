@@ -1,10 +1,14 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createRegistry, defineDoc, Harness } from "@earendil-works/pi-durable";
 import type {
+  EntryId,
   ToolExecutionApi,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
@@ -20,11 +24,17 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { BuildApi } from "../src/agent-builds.ts";
+import type { AgentConversation } from "../src/agent-conversation.ts";
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
+import { resultRunId } from "../src/agent.ts";
+import type { ChannelConversation } from "../src/channel-conversation.ts";
+import { questionKind } from "../src/chat-agent.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
+import type { ChatSession } from "../src/chat-session.ts";
+import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import type { Question } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -50,6 +60,18 @@ import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 // (test/model-provider.ts).
 
 export const model = testModel;
+
+/**
+ * The last entry a chat shows, as its sync keeps it (chat-harness.ts
+ * `ShownDoc`): the same document, by its kind.
+ */
+const shownDoc = defineDoc<{ after: EntryId | null }>({
+  kind: "grasp.copied",
+  version: 1,
+  scope: "session",
+  initial: () => ({ after: null }),
+  checkpointWhen: () => true,
+});
 
 /**
  * Calls one of the chat's tools as pi's tool task does, outside a turn:
@@ -172,28 +194,59 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
       });
 };
 
-/** A message as pi keeps it, told apart by its role. */
-const messageSchema = z.custom<Message>(
-  (value) =>
-    typeof value === "object" &&
-    value !== null &&
-    isMessage(z.object({ role: z.unknown() }).parse(value))
-);
+/** The conversation a conversation's object composes (agent-conversation.ts). */
+export const conversationIn = (instance: unknown): AgentConversation =>
+  // SAFETY: both conversation objects compose theirs as `conversation`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  (instance as { conversation: AgentConversation }).conversation;
 
 /**
- * The chat's transcript, oldest first, as its own object keeps it
- * (chat-transcript.ts): what its person reads of it.
+ * The transcript of the conversation whose object is `object`, oldest
+ * first, as it shows it from pi's log (chat-transcript.ts): what its
+ * person reads of it, each result of a run an erasure took shown withheld.
  */
+export const transcriptIn = async (
+  object:
+    | DurableObjectStub<ChatSession>
+    | DurableObjectStub<ChannelConversation>
+): Promise<Message[]> =>
+  await runInDurableObject(object, async (instance, state) => {
+    const { transcript: shown } = conversationIn(instance);
+    if (shown.facts === undefined) {
+      return [];
+    }
+    const erased = new Set(
+      z.array(z.string()).catch([]).parse(state.storage.kv.get("erasedSources"))
+    );
+    const withheld = new Set(
+      state.storage.sql
+        .exec<{ run: string; source: string }>(
+          "SELECT run_id AS run, source_id AS source FROM run_sources"
+        )
+        .toArray()
+        .flatMap(({ run, source }) => (erased.has(source) ? [run] : []))
+    );
+    const messages: Message[] = [];
+    for (const { id } of await shown.shownAfter(0, undefined, new Set())) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const message = await shown.message(id);
+      if (message !== undefined) {
+        const run = resultRunId(message);
+        messages.push(
+          run !== undefined && withheld.has(run)
+            ? withheldCopy(message)
+            : message
+        );
+      }
+    }
+    return messages;
+  });
+
+/** The chat's transcript (`transcriptIn`), by its person's workspace and its ID. */
 export const transcript = async (
   stub: WorkspaceStub,
   chatId: string
-): Promise<Message[]> =>
-  await runInDurableObject(await objectOf(stub, chatId), (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
-      .toArray()
-      .map(({ message }) => messageSchema.parse(JSON.parse(message)))
-  );
+): Promise<Message[]> => await transcriptIn(await objectOf(stub, chatId));
 
 /** How a question a test asked ended (`askIn`), as its turn's record has it. */
 export interface Asked {
@@ -515,11 +568,53 @@ export const askDeclining = async (
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
+/** The kind of pi entry a stored message of each role is (chat-harness.ts `shownOf`). */
+const kindOf: Record<string, string> = {
+  user: questionKind,
+  assistant: "pi.assistant",
+  toolResult: "pi.tool-result",
+};
+
+/** A stored message (`StoredMessage`) as pi takes it: checked as far as its role. */
+const messageOf = (message: StoredMessage): Message =>
+  z
+    .custom<Message>(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        isMessage(z.object({ role: z.unknown() }).parse(value))
+    )
+    .parse(message);
+
+/** `value`, a test's JSON, as pi takes JSON. */
+const jsonOf = (value: object): JsonValue => z.json().parse(value);
+
+/** Why `storedInChat` restarts a chat's object, as its abort says. */
+const toStore = "Restarted to store messages";
+
+/** Restarts the chat's object `object` (`storedInChat`): a stub that stays broken. */
+const restartedToStore = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<void> => {
+  try {
+    await runInDurableObject(object, (_instance, state) => {
+      state.abort(toStore);
+    });
+  } catch (error) {
+    if (!String(error).includes(toStore)) {
+      throw error;
+    }
+  }
+};
+
 /**
  * Keeps `messages` in `personId`'s chat `chatId` of `stub`'s workspace as
- * its own object stores them, each with the Build it it is (`built`) if
- * any, as nothing a model was asked for, and told to its person's list. The IDs they
- * were kept by, in order.
+ * its own object keeps them, in pi's log, each question with the Build it
+ * it is (`built`) if any, as nothing a model was asked for, shown, and told
+ * to its person's list. pi is written as its own commits write it, by a
+ * Harness of the test's own, opened over the object's storage while the
+ * object's own is closed (the object restarted first). The IDs they are
+ * shown by, in order.
  */
 export const storedInChat = async (
   stub: WorkspaceStub,
@@ -528,22 +623,59 @@ export const storedInChat = async (
   messages: readonly { message: StoredMessage; built?: object }[]
 ): Promise<number[]> => {
   const object = chatObjectOf(stub, chatId);
-  await object.firstPage(personId, null);
+  // Its facts and tables made, pi left as it is.
+  await object.files(personId);
+  await restartedToStore(object);
   const now = Date.now();
-  const ids = await runInDurableObject(object, (_instance, state) =>
-    messages.map(
-      ({ message, built }) =>
-        state.storage.sql
-          .exec<{ id: number }>(
-            "INSERT INTO messages (role, message, created_at, built) VALUES (?, ?, ?, ?) RETURNING id",
-            message.role,
-            JSON.stringify(message),
-            now,
-            built === undefined ? null : JSON.stringify(built)
-          )
-          .one().id
-    )
+  // A stub of its own: one an object restarted through stays broken.
+  const ids = await runInDurableObject(
+    chatObjectOf(stub, chatId),
+    async (_instance, state) => {
+      const harness = await Harness.open(
+        await openDurableObjectSqliteStorage(state.storage, { prefix: "pi_" }),
+        { models: createModels(), registry: createRegistry() },
+        BACKGROUND_CONTEXT
+      );
+      try {
+        const root = await harness.root(BACKGROUND_CONTEXT);
+        return await root.commit(async (tx) => {
+          const kept: number[] = [];
+          const entries: EntryId[] = [];
+          for (const { message, built } of messages) {
+            // oxlint-disable-next-line no-await-in-loop -- in order
+            const entry = await tx.appendEntry(root.id, {
+              kind: kindOf[message.role] ?? message.role,
+              model: [messageOf(message)],
+              ...(message.role === "user"
+                ? {
+                    data: {
+                      files: [],
+                      ...(built === undefined ? {} : { built: jsonOf(built) }),
+                    },
+                  }
+                : {}),
+            });
+            kept.push(messageIdOf(entry.id, 0));
+            entries.push(entry.id);
+          }
+          // Nothing a model was asked for, nor reads: each left out of its
+          // context, as pi leaves out an entry a later one edits away.
+          const unasked = await tx.appendEntry(root.id, {
+            kind: "test.unasked",
+            edits: entries.map((target) => ({ target, action: "omit" })),
+          });
+          // Shown as far as they go (chat-harness.ts `ShownDoc`).
+          const shown = await tx.doc(shownDoc);
+          shown.after = unasked.id;
+          return kept;
+        }, BACKGROUND_CONTEXT);
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT);
+      }
+    }
   );
+  // And again, so the object opens its own pi on what the test's wrote.
+  await restartedToStore(chatObjectOf(stub, chatId));
   // Told to the list as the chat's own object tells it what it kept.
   const answers = ids.filter(
     (_id, at) => messages[at]?.message.role === "assistant"

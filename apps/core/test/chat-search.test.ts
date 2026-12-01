@@ -9,7 +9,7 @@ import { z } from "zod";
 import { saidOf, snippetOf } from "../src/chat-search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { model, says, transcript } from "./agent-chat.ts";
+import { conversationIn, model, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
@@ -51,14 +51,12 @@ const told = async (someone: Person, chatId: string) => {
     async () => {
       const [kept, through] = await runInDurableObject(
         chatObjectOf(someone, chatId),
-        (_instance, state) => [
-          state.storage.sql
-            .exec<{ id: number | null }>("SELECT max(id) AS id FROM messages")
-            .one().id,
+        async (instance, state) => [
+          await conversationIn(instance).transcript.lastId(),
           z.int().optional().parse(state.storage.kv.get("listedThrough")),
         ]
       );
-      expect(kept).not.toBeNull();
+      expect(kept).toBeGreaterThan(0);
       expect(through).toBe(kept);
     },
     { timeout: 10_000 }
