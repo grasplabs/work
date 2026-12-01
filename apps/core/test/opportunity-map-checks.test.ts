@@ -315,6 +315,26 @@ describe("the opportunity map's checks", () => {
     expect(mapProblems(input, analysis, draftOf(rounded))).toStrictEqual([]);
   });
 
+  it("reads thousands as each of the map's languages writes them, a space among them, without joining two numbers", () => {
+    expect({
+      en: numbersIn("€57,000 a year"),
+      nl: numbersIn("€ 57.000 per jaar"),
+      de: numbersIn("57.000 € im Jahr"),
+      es: numbersIn("57.000 € al año, o 57 000 €"),
+      fr: numbersIn(
+        "57\u202F000 € par an, 1\u00A0250\u00A0000 € ou 3 000,5 heures"
+      ),
+      apart: numbersIn("in 2024 300 people, 12 1234 and 1 23"),
+    }).toStrictEqual({
+      en: [57_000],
+      nl: [57_000],
+      de: [57_000],
+      es: [57_000, 57_000],
+      fr: [57_000, 1_250_000, 3000.5],
+      apart: [2024, 300, 12, 1234, 1, 23],
+    });
+  });
+
   it("reads figures as they are written, with separators, decimals and thousands", () => {
     expect(
       numbersIn(

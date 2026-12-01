@@ -213,11 +213,14 @@ const teamMark = (team: string): NameMark => ({
  * A number written in a line: digits with their separators and a decimal,
  * and the word for its scale after it, in the map's languages ("k",
  * "million", "Mio", "miljoen", "bn"), which multiplies it: "€5 million"
- * is five million, never five.
+ * is five million, never five. Thousands may be set apart by a space, a
+ * no-break space or a narrow one ("57 000 €" in French), only in groups
+ * of three after one to three digits, so "in 2024 300 people" stays two.
  */
 const numberPattern =
-  /(?<digits>\d+(?:[.,]\d+)*)(?:\s?(?<scale>k|m|mln|mio|millions?|millionen|miljoen|miljoenen|millones|bn|billions?|mrd|miljard|milliarden?)(?![\p{L}]))?/giu;
+  /(?<digits>(?<!\d)\d{1,3}(?:[ \u00A0\u202F]\d{3}(?!\d))+(?:,\d+)?|\d+(?:[.,]\d+)*)(?:\s?(?<scale>k|m|mln|mio|millions?|millionen|miljoen|miljoenen|millones|bn|billions?|mrd|miljard|milliarden?)(?![\p{L}]))?/giu;
 const thousands = /^\d{1,3}(?:[.,]\d{3})+$/u;
+const spaces = /[ \u00A0\u202F]/gu;
 const plainYear = /^20\d\d$/u;
 
 const scaleOf = (scale: string | undefined): number => {
@@ -244,9 +247,11 @@ const writtenIn = (text: string): Written[] =>
   [...text.matchAll(numberPattern)].map((match) => {
     const digits = match.groups?.digits ?? "";
     const scale = match.groups?.scale;
-    const value = thousands.test(digits)
-      ? Number(digits.replaceAll(/[.,]/gu, ""))
-      : Number(digits.replace(",", "."));
+    const unspaced = digits.replaceAll(spaces, "");
+    const value =
+      unspaced === digits && thousands.test(digits)
+        ? Number(digits.replaceAll(/[.,]/gu, ""))
+        : Number(unspaced.replace(",", "."));
     return {
       value: value * scaleOf(scale),
       year: scale === undefined && plainYear.test(digits),
