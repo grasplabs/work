@@ -2,6 +2,9 @@ import type {
   DiagramScope,
   DiagramTask,
 } from "@grasp-os/shared/workflow-diagrams";
+import { i18n } from "@lingui/core";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 import type { LabPhase } from "./flow-layouts.ts";
 import { samplePhases, sampleSettings, sampleTasksInOrder } from "./sample.ts";
@@ -33,14 +36,24 @@ const scope = (
   tasks: DiagramTask[]
 ): DiagramScope => ({ kind, name: null, guarded: false, next: null, tasks });
 
+/**
+ * Words a sample says: a name as it is written (a team, an app), or a
+ * phrase in the page's language, read with `i18n._` when drawn.
+ */
+export type Words = string | MessageDescriptor;
+
+/** Its words in the page's language. */
+export const wordsOf = (words: Words): string =>
+  typeof words === "string" ? words : i18n._(words);
+
 /** What a card shows besides its title, at a glance: the app it works in, who decides, how long it waits. */
 export interface StepDetail {
   app?: { name: string; brand: "microsoft" | "hubspot" | "google" | null };
   /** The app has no account connected: the step cannot run. */
   missing?: boolean;
-  who?: string;
-  waits?: string;
-  over?: string;
+  who?: Words;
+  waits?: Words;
+  over?: Words;
   /** The apps an agent may use. */
   uses?: string[];
 }
@@ -150,13 +163,13 @@ const long: LabSample = {
     read: { app: outlook },
     supplier: { app: exact },
     po: { app: exact },
-    ask: { who: "Purchasing" },
+    ask: { who: msg`Purchasing` },
     create: { app: exact },
     vat: { app: { name: "VIES", brand: null }, missing: true },
-    lines: { over: "each invoice line" },
-    cfo: { who: "the CFO" },
-    owner: { who: "the budget owner" },
-    wait: { waits: "3 days" },
+    lines: { over: msg`each invoice line` },
+    cfo: { who: msg`the CFO` },
+    owner: { who: msg`the budget owner` },
+    wait: { waits: msg`3 days` },
     book: { app: exact },
     pay: { app: exact },
     archive: { app: { name: "SharePoint", brand: "microsoft" } },
@@ -292,7 +305,7 @@ const bigEmailAgent: LabSample = {
     read: { app: outlook },
     customer: { app: hubspot },
     history: { app: hubspot },
-    attachments: { over: "each attachment" },
+    attachments: { over: msg`each attachment` },
     page: { app: teams },
     ticketUrgent: { app: hubspot },
     ticket: { app: hubspot },
@@ -302,7 +315,7 @@ const bigEmailAgent: LabSample = {
     send: { app: outlook },
     sendReviewed: { app: outlook },
     log: { app: hubspot },
-    wait: { waits: "2 days" },
+    wait: { waits: msg`2 days` },
     close: { app: hubspot },
     survey: { app: { name: "Typeform", brand: null }, missing: true },
     post: { app: teams },
@@ -436,9 +449,9 @@ const onboarding: LabSample = {
     read: { app: outlook },
     register: { app: { name: "KvK register", brand: null }, missing: true },
     open: { app: hubspot },
-    eachDocument: { over: "each attachment" },
-    approve: { who: "Finance" },
-    contract: { waits: "5 days" },
+    eachDocument: { over: msg`each attachment` },
+    approve: { who: msg`Finance` },
+    contract: { waits: msg`5 days` },
     welcome: { app: outlook },
     kickoff: { app: outlook },
   },

@@ -39,10 +39,12 @@ import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link as RouterLink } from "@tanstack/react-router";
 
 import { formatDuration, formatSince, formatTime } from "../../format.ts";
 import { PagePanel } from "../../frame/page-panel.tsx";
 import type { FlowView } from "./flow-viewport.tsx";
+import { wordsOf } from "./sample-lab.ts";
 import type { AgentSpec, StepDetail } from "./sample-lab.ts";
 import { rawOf } from "./sample-runs.ts";
 import type { StepRun, StepRunState } from "./sample-runs.ts";
@@ -252,6 +254,41 @@ export const useStepRunWord = () => {
 };
 
 /**
+ * Why a step failed and the ways on, in one alert: connect the app it
+ * needs, and try again from the step. The concept says what retrying
+ * would do; nothing runs.
+ */
+const RunFailure = ({ notConnected }: { notConnected: string | undefined }) => {
+  const { t } = useLingui();
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{t`This step failed`}</AlertTitle>
+      <AlertDescription>
+        {notConnected === undefined
+          ? t`Retry it: the run goes on from this step.`
+          : t`${notConnected} is not connected, so this step could not run. Connect it, then retry: the run goes on from this step.`}
+      </AlertDescription>
+      <AlertAction>
+        {notConnected === undefined ? null : (
+          <Button asChild size="xs" variant="outline">
+            <RouterLink to="/connectors">{t`Connect`}</RouterLink>
+          </Button>
+        )}
+        <Button
+          onClick={() => {
+            toast(t`The run goes on from this step`);
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {t`Retry`}
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+};
+
+/**
  * How the step went in the run looked at, at the panel's top: in plain
  * words what it was given and gave back, how long it took, an agent's
  * calls to apps in order, and why it failed with the way to go on; what
@@ -273,16 +310,22 @@ const ThisRun = ({
   const ran = stepWord(step.state);
   const itemsOf = (done: number, total: number) => t`${done} of ${total}`;
   const callLabel = (number: number, app: string) => t`${number}. ${app}`;
+  const failed = step.state === "failed";
   const facts = [
-    {
-      id: "state",
-      label: t`State`,
-      value: (
-        <Badge size="sm" variant={ran.variant}>
-          {ran.word}
-        </Badge>
-      ),
-    },
+    // A failed step says so in its alert, once.
+    ...(failed
+      ? []
+      : [
+          {
+            id: "state",
+            label: t`State`,
+            value: (
+              <Badge size="sm" variant={ran.variant}>
+                {ran.word}
+              </Badge>
+            ),
+          },
+        ]),
     ...(step.ms === undefined
       ? []
       : [{ id: "took", label: t`Took`, value: formatTook(step.ms) }]),
@@ -299,23 +342,7 @@ const ThisRun = ({
   return (
     <SidePanelSection flat={flat} title={t`This run`}>
       <FieldGroup>
-        {step.state === "failed" ? (
-          <Alert variant="destructive">
-            <AlertTitle>{t`This step failed`}</AlertTitle>
-            <AlertDescription>{step.error}</AlertDescription>
-            <AlertAction>
-              <Button
-                onClick={() => {
-                  toast(t`Retrying from this step`);
-                }}
-                size="xs"
-                variant="outline"
-              >
-                {t`Retry`}
-              </Button>
-            </AlertAction>
-          </Alert>
-        ) : null}
+        {failed ? <RunFailure notConnected={step.error?.notConnected} /> : null}
         <KeyValueList items={facts} orientation="horizontal" />
         {step.input === undefined ? null : (
           <>
@@ -323,10 +350,10 @@ const ThisRun = ({
               {t`It was given`}
             </Text>
             <KeyValueList
-              items={step.input.map((fact) => ({
-                id: `in:${fact.label}`,
-                label: fact.label,
-                value: fact.value,
+              items={step.input.map((fact, index) => ({
+                id: `in:${String(index)}`,
+                label: wordsOf(fact.label),
+                value: wordsOf(fact.value),
               }))}
               orientation="horizontal"
             />
@@ -338,10 +365,10 @@ const ThisRun = ({
               {t`It gave back`}
             </Text>
             <KeyValueList
-              items={step.output.map((fact) => ({
-                id: `out:${fact.label}`,
-                label: fact.label,
-                value: fact.value,
+              items={step.output.map((fact, index) => ({
+                id: `out:${String(index)}`,
+                label: wordsOf(fact.label),
+                value: wordsOf(fact.value),
               }))}
               orientation="horizontal"
             />
@@ -356,7 +383,7 @@ const ThisRun = ({
               items={step.tools.map((call, index) => ({
                 id: `tool:${String(index)}`,
                 label: callLabel(index + 1, call.app),
-                value: call.what,
+                value: wordsOf(call.what),
               }))}
               orientation="horizontal"
             />
@@ -396,7 +423,10 @@ const AgentSections = ({
   instructions,
   onInstructions,
   flat,
+  readOnly,
 }: {
+  /** A run looked at: the instructions as it used them, to read. */
+  readOnly: boolean;
   agent: AgentSpec;
   instructions: string;
   onInstructions: (next: string) => void;
@@ -408,24 +438,28 @@ const AgentSections = ({
   return (
     <>
       <SidePanelSection flat={flat} title={t`Instructions`}>
-        <FieldGroup>
-          <Field name="instructions">
-            <Textarea
-              aria-label={t`Instructions`}
-              autoResize
-              onValueChange={onInstructions}
-              rows={4}
-              value={instructions}
-            />
-          </Field>
-          <span {...stylex.props(styles.row)}>
-            <Button disabled size="sm" variant="outline">
-              <Icon icon={WandSparklesIcon} />
-              {t`Improve with Grasp`}
-            </Button>
-            <NotYet />
-          </span>
-        </FieldGroup>
+        {readOnly ? (
+          <Text size="sm">{instructions}</Text>
+        ) : (
+          <FieldGroup>
+            <Field name="instructions">
+              <Textarea
+                aria-label={t`Instructions`}
+                autoResize
+                onValueChange={onInstructions}
+                rows={4}
+                value={instructions}
+              />
+            </Field>
+            <span {...stylex.props(styles.row)}>
+              <Button disabled size="sm" variant="outline">
+                <Icon icon={WandSparklesIcon} />
+                {t`Improve with Grasp`}
+              </Button>
+              <NotYet />
+            </span>
+          </FieldGroup>
+        )}
       </SidePanelSection>
       <SidePanelSection flat={flat} title={t`Reads`}>
         <KeyValueList
@@ -495,6 +529,73 @@ const AgentSections = ({
   );
 };
 
+/**
+ * A step's settings, in its words: fields to change, or, in a run looked
+ * at, the values as the run used them, which a run never changes.
+ */
+const SettingsSection = ({
+  shown,
+  flat,
+  readOnly,
+  onSetting,
+}: {
+  shown: readonly (readonly [string, string])[];
+  flat: boolean;
+  readOnly: boolean;
+  onSetting: (key: string, value: string) => void;
+}) => {
+  const { t } = useLingui();
+  const fields = useFields();
+  if (readOnly) {
+    return (
+      <SidePanelSection flat={flat} title={t`Settings`}>
+        <KeyValueList
+          items={shown.map(([key, value]) => ({
+            id: key,
+            label: fields[key]?.label ?? key,
+            value,
+          }))}
+          orientation="vertical"
+        />
+      </SidePanelSection>
+    );
+  }
+  return (
+    <SidePanelSection flat={flat} title={t`Settings`}>
+      <FieldGroup>
+        {shown.map(([key, value]) => {
+          const field = fields[key];
+          if (field === undefined) {
+            return null;
+          }
+          return (
+            <Field key={key} name={key}>
+              <FieldLabel>{field.label}</FieldLabel>
+              {field.long ? (
+                <Textarea
+                  autoResize
+                  onValueChange={(next) => {
+                    onSetting(key, next);
+                  }}
+                  rows={2}
+                  value={value}
+                />
+              ) : (
+                <Input
+                  onValueChange={(next) => {
+                    onSetting(key, next);
+                  }}
+                  value={value}
+                />
+              )}
+            </Field>
+          );
+        })}
+      </FieldGroup>
+    </SidePanelSection>
+  );
+};
+
 /** The open step: its name, what it needs, its settings, where it stands and how it last ran. */
 const StepBody = ({
   flat,
@@ -527,24 +628,27 @@ const StepBody = ({
     <>
       <SidePanelHeader
         actions={
-          // Removing is rare and cannot be undone here: in a quiet menu, not a loud word in the bar.
-          <DropdownMenuMore
-            aria-label={t`More for this step`}
-            items={[
-              {
-                label: t`Remove step`,
-                icon: TrashIcon,
-                variant: "destructive",
-                onSelect: onRemove,
-              },
-            ]}
-          />
+          inRun ? undefined : (
+            // Removing is rare and cannot be undone here: in a quiet menu, not a loud word in the bar.
+            <DropdownMenuMore
+              aria-label={t`More for this step`}
+              items={[
+                {
+                  label: t`Remove step`,
+                  icon: TrashIcon,
+                  variant: "destructive",
+                  onSelect: onRemove,
+                },
+              ]}
+            />
+          )
         }
         description={fact}
         icon={<IconTile icon={kind.icon} />}
         onClose={onClose}
         // Its name is said once, in the head, and renamed there.
-        rename={{ label: t`Step name`, onSubmit: onTitle }}
+        // A run looked at changes nothing.
+        rename={inRun ? undefined : { label: t`Step name`, onSubmit: onTitle }}
         title={name}
       />
       <SidePanelContent>
@@ -563,7 +667,7 @@ const StepBody = ({
             </Text>
           </SidePanelSection>
         ) : null}
-        {detail?.missing === true && detail.app !== undefined ? (
+        {!inRun && detail?.missing === true && detail.app !== undefined ? (
           <Alert variant="warning">
             <AlertTitle>{t`${detail.app.name} is not connected`}</AlertTitle>
             <AlertDescription>
@@ -578,6 +682,7 @@ const StepBody = ({
           <AgentSections
             agent={agent}
             flat={flat}
+            readOnly={inRun}
             instructions={settings.instructions ?? ""}
             onInstructions={(next) => {
               onSetting("instructions", next);
@@ -585,38 +690,12 @@ const StepBody = ({
           />
         )}
         {shown.length === 0 || agent !== undefined ? null : (
-          <SidePanelSection flat={flat} title={t`Settings`}>
-            <FieldGroup>
-              {shown.map(([key, value]) => {
-                const field = fields[key];
-                if (field === undefined) {
-                  return null;
-                }
-                return (
-                  <Field key={key} name={key}>
-                    <FieldLabel>{field.label}</FieldLabel>
-                    {field.long ? (
-                      <Textarea
-                        autoResize
-                        onValueChange={(next) => {
-                          onSetting(key, next);
-                        }}
-                        rows={2}
-                        value={value}
-                      />
-                    ) : (
-                      <Input
-                        onValueChange={(next) => {
-                          onSetting(key, next);
-                        }}
-                        value={value}
-                      />
-                    )}
-                  </Field>
-                );
-              })}
-            </FieldGroup>
-          </SidePanelSection>
+          <SettingsSection
+            flat={flat}
+            onSetting={onSetting}
+            readOnly={inRun}
+            shown={shown}
+          />
         )}
         <SidePanelSection flat={flat} title={t`In the flow`}>
           <KeyValueList
@@ -635,8 +714,8 @@ const StepBody = ({
             orientation="vertical"
           />
         </SidePanelSection>
-        {/* An agent says its last runs above. */}
-        {agent === undefined ? (
+        {/* An agent says its last runs above; a run looked at, its own. */}
+        {agent === undefined && !inRun ? (
           <SidePanelSection flat={flat} title={t`Last run`}>
             <KeyValueList
               items={[

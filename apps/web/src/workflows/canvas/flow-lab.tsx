@@ -1,5 +1,6 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
+import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
@@ -56,6 +57,7 @@ import type {
   RouteBox,
   Score,
 } from "./flow-layouts.ts";
+import { wordsOf } from "./sample-lab.ts";
 import type { StepDetail } from "./sample-lab.ts";
 import type { SampleRun } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
@@ -131,13 +133,12 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // A repeat's bracket, in the lines' accent: it belongs to its way back.
+  // A repeat's bracket: the same faint band as a phase's lane, its way
+  // back drawn by its own line; no fill or edge of its own to shout.
   group: {
     position: "absolute",
     boxSizing: "border-box",
-    borderWidth: size.hairline,
-    borderStyle: "dashed",
-    borderColor: `color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`,
-    backgroundColor: `color-mix(in oklab, ${colors.mint} 7%, transparent)`,
+    backgroundColor: `color-mix(in oklab, ${colors.card} 55%, transparent)`,
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
   },
@@ -169,6 +170,15 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   nameMiddle: { transform: "translateY(-50%)" },
+  // A step's state in a run, as a small mark on its tile's corner, so
+  // the card keeps its height.
+  tile: { position: "relative", display: "flex" },
+  stateMark: {
+    position: "absolute",
+    insetBlockEnd: `calc(-1 * ${space["1"]})`,
+    insetInlineEnd: `calc(-1 * ${space["1"]})`,
+    display: "flex",
+  },
   // A run looked at: a step it did not reach, or a branch it did not take, and their lines, quiet.
   quiet: { opacity: 0.4 },
   quietLine: { opacity: 0.25 },
@@ -477,19 +487,43 @@ export const useCardLine = () => {
       return t`${word}, can use ${apps}`;
     }
     if (detail?.who !== undefined) {
-      return t`${word} by ${detail.who}`;
+      const who = wordsOf(detail.who);
+      return t`${word} by ${who}`;
     }
     if (detail?.waits !== undefined) {
-      return t`${word}, up to ${detail.waits}`;
+      const waits = wordsOf(detail.waits);
+      return t`${word}, up to ${waits}`;
     }
     if (detail?.over !== undefined) {
-      return t`${word} for ${detail.over}`;
+      const over = wordsOf(detail.over);
+      return t`${word} for ${over}`;
     }
     if (task.scopes.length > 1) {
       return t`${word}, ${task.scopes.length} ways`;
     }
     return word;
   };
+};
+
+/** A card's fact line: what it does, or in a run a repeat's kind and how far it came ("Herhalen, 3 van 3"). */
+const FactWords = ({
+  task,
+  detail,
+  items,
+  lineOf,
+}: {
+  task: DiagramTask;
+  detail: StepDetail | undefined;
+  items: string | undefined;
+  lineOf: (task: DiagramTask, detail: StepDetail | undefined) => string;
+}) => {
+  const { t, i18n } = useLingui();
+  const word = i18n._(kindOf(task).word);
+  return (
+    <ItemDescription>
+      {items === undefined ? lineOf(task, detail) : t`${word}, ${items}`}
+    </ItemDescription>
+  );
 };
 
 /**
@@ -509,8 +543,8 @@ const RichCard = ({
   far,
   ran,
 }: {
-  /** How it went in the run looked at: its badge after the fact line. */
-  ran?: ReactNode;
+  /** How it went in the run looked at: a mark on its tile, and for a repeat how far it came. */
+  ran?: { word: string; variant: BadgeVariant; items?: string } | null;
   task: DiagramTask;
   detail: StepDetail | undefined;
   selected: boolean;
@@ -554,11 +588,18 @@ const RichCard = ({
         variant="outline"
       >
         <ItemMedia align="center">
-          <IconTile
-            icon={kind.icon}
-            size="sm"
-            variant={shapes ? "tinted" : "default"}
-          />
+          <span {...stylex.props(styles.tile)}>
+            <IconTile
+              icon={kind.icon}
+              size="sm"
+              variant={shapes ? "tinted" : "default"}
+            />
+            {ran === undefined || ran === null ? null : (
+              <span title={ran.word} {...stylex.props(styles.stateMark)}>
+                <Badge dot variant={ran.variant} />
+              </span>
+            )}
+          </span>
         </ItemMedia>
         <ItemContent>
           {/* Zoomed out, the card says less in larger words (semantic
@@ -575,13 +616,18 @@ const RichCard = ({
             </Text>
           ) : null}
           {/* A step that cannot run says so at every zoom. */}
-          {far > 0 ? (ran ?? missing) : null}
+          {far > 0 ? missing : null}
           {far === 0 ? <ItemTitle>{task.label ?? task.id}</ItemTitle> : null}
           {far === 0 ? (
             <span {...stylex.props(styles.fact)}>
               {lead}
-              <ItemDescription>{lineOf(task, detail)}</ItemDescription>
-              {ran ?? missing}
+              <FactWords
+                detail={detail}
+                items={ran?.items}
+                lineOf={lineOf}
+                task={task}
+              />
+              {missing}
             </span>
           ) : null}
         </ItemContent>
@@ -745,20 +791,20 @@ export const FlowLab = ({
     (line) =>
       selected !== null && (line.from === selected || line.to === selected)
   );
-  /** A step's badge in the run looked at: its state, or how far a repeat came. */
-  const ranOf = (key: string): ReactNode => {
+  /** A step's mark in the run looked at: its state, and how far a repeat came. */
+  const ranOf = (key: string) => {
     const step = run?.steps[key];
     if (step === undefined) {
-      return undefined;
+      return null;
     }
     const word = stepWord(step.state);
-    return (
-      <Badge size="sm" variant={word.variant}>
-        {step.total === undefined
-          ? word.word
-          : itemsOf(step.done ?? 0, step.total)}
-      </Badge>
-    );
+    return {
+      word: word.word,
+      variant: word.variant,
+      ...(step.total === undefined
+        ? {}
+        : { items: itemsOf(step.done ?? 0, step.total) }),
+    };
   };
   return (
     <div

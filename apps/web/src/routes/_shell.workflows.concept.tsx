@@ -71,11 +71,16 @@ import {
 } from "../workflows/canvas/flow-viewport.tsx";
 import type { FlowView, View } from "../workflows/canvas/flow-viewport.tsx";
 import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
-import { labSampleOf, labSamples } from "../workflows/canvas/sample-lab.ts";
+import {
+  labSampleOf,
+  labSamples,
+  wordsOf,
+} from "../workflows/canvas/sample-lab.ts";
 import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
 import { sampleRuns } from "../workflows/canvas/sample-runs.ts";
 import type { SampleRun } from "../workflows/canvas/sample-runs.ts";
 import {
+  sampleOverview,
   samplePhases,
   sampleRun,
   sampleTasks,
@@ -325,9 +330,9 @@ const settingsOf = (
   const empty = isKindName(task.kind) ? newSettings[task.kind] : {};
   const known: Record<string, string | undefined> = {
     app: detail?.app?.name,
-    who: detail?.who,
-    timeout: detail?.waits,
-    items: detail?.over,
+    who: detail?.who === undefined ? undefined : wordsOf(detail.who),
+    timeout: detail?.waits === undefined ? undefined : wordsOf(detail.waits),
+    items: detail?.over === undefined ? undefined : wordsOf(detail.over),
   };
   return Object.fromEntries(
     Object.keys(empty).map((key) => [key, known[key] ?? empty[key] ?? ""])
@@ -359,6 +364,45 @@ const neighboursOf = (
       .filter((edge) => edge.from === id || edge.from === `group:${id}`)
       .map((edge) => named(edge.to, edge.label)),
   };
+};
+
+/**
+ * Opening a run shows the step that matters: the one it waits on, its
+ * panel open, or the one it failed at, scrolled into view at 100% (never
+ * zoomed). Once the canvas has started, so the start doesn't undo it.
+ */
+const useRunFocus = (
+  run: SampleRun | undefined,
+  open: (id: string) => void,
+  flow: FlowView
+): void => {
+  const latest = useRef({ open, flow });
+  useEffect(() => {
+    latest.current = { open, flow };
+  });
+  const [key, how] =
+    Object.entries(run?.steps ?? {}).find(
+      ([, each]) => each.state === "waiting" || each.state === "failed"
+    ) ?? [];
+  const waiting = how?.state === "waiting";
+  const id = run?.id;
+  useEffect(() => {
+    if (id === undefined || key === undefined) {
+      return () => {
+        // Nothing to show.
+      };
+    }
+    const timer = setTimeout(() => {
+      if (waiting) {
+        latest.current.open(key);
+      } else {
+        latest.current.flow.reveal(`[data-node="${CSS.escape(key)}"]`);
+      }
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [id, key, waiting]);
 };
 
 /** A sample's runs, and the one the address asks to show, if any. */
@@ -754,6 +798,44 @@ const useLab = (
 };
 
 /**
+ * The ways out of a run looked at: back to the workflow to change it, and
+ * every run in the Runs view. The concept's runs are samples, so All runs
+ * opens the dev stack's own Client onboarding's Runs view (`vp run seed`).
+ */
+const RunWays = ({ shown }: { shown: boolean }) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  if (!shown) {
+    return null;
+  }
+  return (
+    <>
+      <Button
+        onClick={() => {
+          void navigate({
+            to: "/workflows/concept",
+            search: (held) => ({ ...held, c: "e", run: undefined }),
+          });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {t`Edit workflow`}
+      </Button>
+      <Button asChild size="sm" variant="ghost">
+        <Link
+          params={{ workflow: sampleOverview.workflowId }}
+          search={{ view: "runs" }}
+          to="/workflows/$workflow"
+        >
+          {t`All runs`}
+        </Link>
+      </Button>
+    </>
+  );
+};
+
+/**
  * What stands over concept E's canvas: the run looked at, and the lab's
  * switches, which give way to a docked step; the run stays, to change
  * while a step's run is read. Nothing where neither shows.
@@ -781,7 +863,9 @@ const CanvasTop = ({
   return (
     <span {...stylex.props(styles.controls)}>
       <RunPicker runs={runs} value={lab.run} />
-      {docked ? null : (
+      <RunWays shown={lab.run !== undefined && runs.length > 0} />
+      {/* A run looked at is its own view: the lab's switches wait for the workflow. */}
+      {docked || lab.run !== undefined ? null : (
         <LabControls
           chosen={chosen}
           collisions={collisions}
@@ -879,6 +963,16 @@ const ConceptE = ({
       });
     });
   };
+  useRunFocus(
+    shownRun,
+    (id) => {
+      const step = every.find((each) => each.id === id);
+      if (step !== undefined && step.id !== selected) {
+        onSelectStep(step);
+      }
+    },
+    flow
+  );
   // In bands' order, which is the phases' own.
   const ordered = phases.flatMap(
     (phase) => bands.find((band) => band.id === phase.id) ?? []
