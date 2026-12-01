@@ -190,7 +190,8 @@ describe("deleting a workflow from its page", () => {
   });
 
   it("says the workflow is gone but its name isn't free when core refuses the release", async () => {
-    const pinned = "Something still names a version of the deleted workflow.";
+    const pinned =
+      "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
     const { at } = await shown("builder", true, { release: pinned });
     await press("Delete the workflow");
     await tickRelease();
