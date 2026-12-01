@@ -107,9 +107,8 @@ const newChatIdSchema = z
 
 /**
  * What "Make something" started `chat` to make, as kept with it; null for
- * any other chat, and for one kept to make what is no longer made from a
- * chat (an agent, `make_kind = 'agent'`, before agents left chats): that
- * one goes on as any other chat, never told it makes something else.
+ * any other chat, and for a kind that isn't made from a chat: that one
+ * goes on as any other chat, never told it makes something else.
  */
 const makeOf = ({
   makeKind,

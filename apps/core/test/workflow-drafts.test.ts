@@ -38,11 +38,11 @@ import { outcome, unique } from "./sign-in.ts";
 
 // A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),
 // from its threat model: it follows what core's database made live, also
-// when a Worker of the release before made it (the 15 minutes after a
-// deploy), refuses a call read at an older generation, answers a change
-// sent again under its key as landed and refuses its key with another,
-// writes nothing once erased, and is erased by the clock when its
-// deletion's erasure failed. Each test makes its own people and workflows.
+// when its object heard nothing of it, refuses a call read at an older
+// generation, answers a change sent again under its key as landed and
+// refuses its key with another, writes nothing once erased, and is erased
+// by the clock when its deletion's erasure failed. Each test makes its own
+// people and workflows.
 
 /** Writes `text` into workflow `id`'s draft over the revision it is at. */
 const saved = async (by: Identity, id: string, text: string) => {
@@ -111,7 +111,7 @@ const objectsFailing = (method: string, failure: () => Error): Env => ({
 });
 
 describe("a workflow's draft in its own object", () => {
-  it("keeps what a Worker of the release before made live, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
+  it("keeps what core's database made live without its object hearing, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
@@ -119,8 +119,8 @@ describe("a workflow's draft in its own object", () => {
     await publish(env, workflowKind, ada, workflow.id, two.revision);
     const mine = greetingOf(undefined, "Mine");
     await saved(ada, workflow.id, mine);
-    // That release goes back to version 1, saying nothing of who did or
-    // of a draft revision.
+    // Core's database goes back to version 1, saying nothing of who did
+    // or of a draft revision.
     await env.DB.prepare(
       "UPDATE workflow_resources SET current_version = 1 WHERE id = ?"
     )

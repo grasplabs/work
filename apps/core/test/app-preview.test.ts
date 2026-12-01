@@ -966,12 +966,12 @@ const resealedNotes = (): string =>
   `${notesFiles("drafted").files["server/notes.ts"] ?? ""}\n// ${crypto.randomUUID()}\n`;
 
 /**
- * The App's preview objects as one of the release before has them, which
- * builds nothing of its draft: no `opened` or `prepared`, refused as
- * workerd refuses a method an object lacks, and a `prepare` that builds
- * nothing (it sealed alone); the rest as they are.
+ * The App's preview objects as no build of core's reaches them, as if
+ * each were lost on its way: a `prepare` that builds nothing, and an
+ * `opened` or `prepared` that fails; the rest as they are. A test asks
+ * for each build itself, on a stub taken before.
  */
-const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
+const previewsNoBuildReaches = (previews: Env["APP_PREVIEWS"]) =>
   new Proxy(previews, {
     get: (target, property) => {
       const value: unknown = Reflect.get(target, property);
@@ -988,9 +988,7 @@ const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
               return method === "opened" || method === "prepared"
                 ? async (): Promise<never> => {
                     await Promise.resolve();
-                    throw new TypeError(
-                      `The RPC receiver does not implement the method "${method}".`
-                    );
+                    throw new TypeError(`Lost on its way: ${method}`);
                   }
                 : answered;
             },
@@ -1161,36 +1159,23 @@ const left = async (prefix: string): Promise<number> => {
 };
 
 /**
- * Package `chart`'s approval `request` revoked as malware, two ways the
- * App's preview never hears of: a rescan whose build of the preview never
- * reached it, and a rescan of the release before, during a deploy, which
- * builds no preview at all (it revokes the rows as this one does).
+ * Package `chart`'s approval `request` revoked as malware by a rescan
+ * whose build of the App's preview never reached it: the preview never
+ * hears of it.
  */
-const revokedUnheard = [
-  [
-    "a rescan whose build of the preview was lost",
-    async (chart: string, request: DependencyRequest): Promise<void> => {
-      const { APP_PREVIEWS: previews } = env;
-      env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
-      try {
-        await reportToOsv(chart, "1.0.0", "MAL-2026-50101");
-        await rescannedUntil(request.id, rescanDue());
-      } finally {
-        env.APP_PREVIEWS = previews;
-      }
-    },
-  ],
-  [
-    "a rescan of the release before, which builds no preview",
-    async (_chart: string, request: DependencyRequest): Promise<void> => {
-      await env.DB.prepare(
-        "UPDATE dependency_requests SET status = 'revoked' WHERE graph_hash = ?"
-      )
-        .bind(request.graphHash)
-        .run();
-    },
-  ],
-] as const;
+const revokeUnheard = async (
+  chart: string,
+  request: DependencyRequest
+): Promise<void> => {
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+  try {
+    await reportToOsv(chart, "1.0.0", "MAL-2026-50101");
+    await rescannedUntil(request.id, rescanDue());
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
+};
 
 /** Marks the build `app`'s preview keeps as another toolchain's: a release just made. */
 const keptFromTheReleaseBefore = async (app: AppId): Promise<void> => {
@@ -1402,66 +1387,60 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it.each(revokedUnheard)(
-    "hands an open frame and a new open nothing of a build that bundles a package revoked by %s: the draft is built again",
-    async (_how, revoke) => {
-      const builder = await signedInApi(idp, "builder");
-      const app = await notesApp(builder);
-      const { apps } = builder.api;
-      const chart = await chartPackage();
-      const request = await approvedFor(builder, app, [chart]);
-      const charted = await writeDraft(builder, app, {
-        "src/routes/index.tsx": deskCharting(chart),
-      });
-      const opened = await apps.preview.open(app);
-      const bundled = graphsOf(await loadFrame(opened));
-      await revoke(chart, request);
-      // The open frame asks for the draft's revision it shows once more.
-      const updated = await answer(apps.preview.update(app, charted, {}));
-      const reopened = await apps.preview.open(app);
+  it("hands an open frame and a new open nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const chart = await chartPackage();
+    const request = await approvedFor(builder, app, [chart]);
+    const charted = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const opened = await apps.preview.open(app);
+    const bundled = graphsOf(await loadFrame(opened));
+    await revokeUnheard(chart, request);
+    // The open frame asks for the draft's revision it shows once more.
+    const updated = await answer(apps.preview.update(app, charted, {}));
+    const reopened = await apps.preview.open(app);
 
-      expect({
-        opened: { revision: opened.revision, bundled },
-        updated,
-        reopened: {
-          fallback: reopened.fallback,
-          appVersion: reopened.refresh?.appVersion,
-          bundled: graphsOf(await loadFrame(reopened)),
-        },
-      }).toStrictEqual({
-        opened: { revision: charted, bundled: [request.graphHash] },
-        // Its page imports what is no longer approved: it doesn't build.
-        updated: "page.build_failed",
-        // As a draft whose page doesn't build opens: on the App's version.
-        reopened: { fallback: true, appVersion: 1, bundled: [] },
-      });
-    }
-  );
+    expect({
+      opened: { revision: opened.revision, bundled },
+      updated,
+      reopened: {
+        fallback: reopened.fallback,
+        appVersion: reopened.refresh?.appVersion,
+        bundled: graphsOf(await loadFrame(reopened)),
+      },
+    }).toStrictEqual({
+      opened: { revision: charted, bundled: [request.graphHash] },
+      // Its page imports what is no longer approved: it doesn't build.
+      updated: "page.build_failed",
+      // As a draft whose page doesn't build opens: on the App's version.
+      reopened: { fallback: true, appVersion: 1, bundled: [] },
+    });
+  });
 
-  it.each(revokedUnheard)(
-    "never answers a check with a verdict built against approvals since changed by %s: built again",
-    async (_how, revoke) => {
-      const builder = await signedInApi(idp, "builder");
-      const app = await notesApp(builder);
-      const chart = await chartPackage();
-      const request = await approvedFor(builder, app, [chart]);
-      const charted = await writeDraft(builder, app, {
-        "src/routes/index.tsx": deskCharting(chart),
-      });
-      const approved = await previewOf(app).checked(charted);
-      await revoke(chart, request);
-      const revoked = await previewOf(app).checked(charted);
+  it("never answers a check with a verdict built against approvals since changed by a rescan whose build of the preview was lost: built again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    const request = await approvedFor(builder, app, [chart]);
+    const charted = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const approved = await previewOf(app).checked(charted);
+    await revokeUnheard(chart, request);
+    const revoked = await previewOf(app).checked(charted);
 
-      expect({
-        approved: approved.outcome,
-        revoked: revoked.outcome,
-      }).toStrictEqual({
-        approved: "passed",
-        // Its page imports what is no longer approved: it doesn't build.
-        revoked: "refused",
-      });
-    }
-  );
+    expect({
+      approved: approved.outcome,
+      revoked: revoked.outcome,
+    }).toStrictEqual({
+      approved: "passed",
+      // Its page imports what is no longer approved: it doesn't build.
+      revoked: "refused",
+    });
+  });
 
   it("builds the draft again when the App's approved packages change under the same revision: an approval, and a rescan's revocation as malware", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1515,7 +1494,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { APP_PREVIEWS: previews } = env;
     // The writes' and approvals' own builds of the preview reach nothing:
     // the test asks for each as the race needs it.
-    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
     let first: DependencyRequest;
     let second: DependencyRequest | undefined;
     let answered: { outcome: unknown; waited: boolean } | undefined;
@@ -1575,7 +1554,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { APP_PREVIEWS: previews } = env;
     // The approval's and the rescan's own builds of the preview reach
     // nothing: the test asks for each as the race needs it.
-    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
     let gated: unknown;
     let said: unknown;
     try {

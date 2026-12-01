@@ -638,12 +638,12 @@ export const staffListSynced = sqliteTable("staff_list_synced", {
 
 /**
  * The ids of every team deleted (GRA-2055), kept for good: written by the
- * trigger `teams_delete_retires` (migration 0278, staff_list_teams) in the statement that
- * deletes the row, so no code deletes a team without it. The staff list makes a members'
- * team only under an id not here, checked in the statement that makes it
- * (staff-list-teams.ts `syncTeams`), so a deleted team's id never
- * comes back with what was shared with it, whatever the onboarding's
- * store holds.
+ * trigger `teams_delete_retires` (migration 0278, staff_list_teams) in the
+ * statement that deletes the row, so no code deletes a team without it. The
+ * staff list makes a members' team only under an id not here, checked in
+ * the statement that makes it (staff-list-teams.ts `syncTeams`), so a
+ * deleted team's id never comes back with what was shared with it, whatever
+ * the onboarding's store holds.
  */
 export const retiredTeamIds = sqliteTable("retired_team_ids", {
   id: text().primaryKey(),
@@ -1865,9 +1865,10 @@ export const appResourceBindings = sqliteTable(
  */
 export const runLineages = sqliteTable("run_lineages", {
   /**
-   * The root run's ID: an App's run (`workflow_runs`) or an independent
-   * workflow's (`workflow_resource_runs`). No foreign key can name both,
-   * so a trigger refuses a root neither has (migration 0093).
+   * The root run's ID: an independent workflow's run
+   * (`workflow_resource_runs`) or a candidate's (`workflow_candidate_runs`).
+   * No foreign key can name both, so a trigger refuses a root neither has
+   * (migration 0310).
    */
   rootRunId: text("root_run_id").primaryKey(),
   createdAt: timestamp("created_at").notNull(),
@@ -1963,7 +1964,7 @@ export const workflowAiWaits = sqliteTable(
   "workflow_ai_waits",
   {
     runId: text("run_id").notNull(),
-    /** An App's run (`workflow_runs`) or an independent one's (`workflow_resource_runs`). */
+    /** An independent workflow's run (`workflow_resource_runs`): `resource`. */
     runKind: text("run_kind", { enum: ["app", "resource"] }).notNull(),
     stepHash: text("step_hash").notNull(),
     /** The provider its call went to (`AiProviderId`). */
@@ -3092,8 +3093,8 @@ export const appRequestAskers = sqliteTable(
  * decides that text and no other (`skillDecisions` takes it on).
  * `audience` is whom for: `company`, or `team:<teamId>` (brain-next.ts
  * `audienceKeyOf`); nullable only as the column was added, and a row
- * without one is never decided or listed, never read as the company's. At most
- * one waits per person, name and audience; asking again, deleting the
+ * without one is never decided or listed, never read as the company's. At
+ * most one waits per person, name and audience; asking again, deleting the
  * skill or being removed takes the waiting one away, so a decision on it
  * is refused, and one for a team is decided only while its person is in
  * that team.
@@ -4078,10 +4079,6 @@ export const workflowStartReceipts = sqliteTable(
  * its workflow from being deleted (workflow-resources.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
- *
- * Not a `workflow_runs` row: those are an App's runs (`app_id` is
- * required), and making it optional would rebuild that table, which D1
- * can't do under the tables that reference it.
  */
 export const workflowResourceRuns = sqliteTable(
   "workflow_resource_runs",

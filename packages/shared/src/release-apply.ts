@@ -140,13 +140,13 @@ export interface InstalledAnswer {
  * database `binding` isn't at `to`'s last migration for it. Null when
  * it is, or when it says nothing (a core from before it).
  *
- * A database is at `to` when its last migration is `to`'s last, or is
- * ahead of it: a migration `to` doesn't list that a release of `later`
- * lists after `to`'s last, for the same Worker and binding, as a release
- * that goes back runs on the schema of the one after it. Any other migration `to` doesn't list is another
- * database's, not this one's; one it lists before its last, or none where
- * it lists some, is behind. A database the answer names none for, where
- * it names some, counts as having none.
+ * A database is at `to` when its last migration is `to`'s last, or is ahead
+ * of it: a migration `to` doesn't list that a release of `later` lists
+ * after `to`'s last, for the same Worker and binding, as a release that
+ * goes back runs on the schema of the one after it. Any other migration
+ * `to` doesn't list is another database's, not this one's; one it lists
+ * before its last, or none where it lists some, is behind. A database the
+ * answer names none for, where it names some, counts as having none.
  */
 export const installMismatch = (
   to: ReleaseManifest,

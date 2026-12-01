@@ -142,7 +142,7 @@ export const auditOutbox = sqliteTable("audit_outbox", {
  * repeat with the same key, as a page sends when it never heard the
  * answer, finds the row and makes, asks or attaches nothing again. Kept a
  * day (`requestKeyMs`), far longer than a page retries; a chat's go with
- * it (`#deleteChat`), which deletes them itself: no reference to `chats`.
+ * it (`#deleteSteps`), which deletes them itself: no reference to `chats`.
  */
 export const chatRequestKeys = sqliteTable(
   "chat_request_keys",
