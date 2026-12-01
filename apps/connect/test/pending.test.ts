@@ -174,28 +174,6 @@ const runOrigin = {
   },
 };
 
-/** How a run's call ended: its output, or its code and the held action. */
-const retried = async (
-  result: Promise<ConnectResult>
-): Promise<{ code: string; output?: string; pendingActionId?: unknown }> => {
-  try {
-    const { output } = await result;
-    return { code: "ok", output };
-  } catch (error) {
-    const details: unknown =
-      typeof error === "object" && error !== null && "details" in error
-        ? error.details
-        : undefined;
-    return {
-      code: connectErrors.codeOf(error) ?? String(error),
-      pendingActionId:
-        typeof details === "object" && details !== null
-          ? Reflect.get(details, "pendingActionId")
-          : undefined,
-    };
-  }
-};
-
 /** What is left of held actions and stored answers for `connectionId`. */
 const leftFor = async (connectionId: string) => {
   const db = drizzle(env.DB);
@@ -669,20 +647,6 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a workflow run without a key, as a core a release behind signs it restricted, is refused, not held under a key of connect's", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const { idempotencyKey: _key, ...call } = mail(connectionId);
-    const signed = { restricted: true, origin: runOrigin };
-    await expect(
-      outcome(callAs(agentFor(anna.userId), call, signed))
-    ).resolves.toBe("connect.idempotency_key_required");
-    expect({ waiting: await waitingFor(anna), ran: server.ran }).toStrictEqual({
-      waiting: [],
-      ran: [],
-    });
-  });
-
   it("with files attached is refused for a Composio tool, held or not: only a native write takes files (GRA-887)", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -694,12 +658,7 @@ describe("a side effect from chat", () => {
     };
     const refused = [
       await outcome(callAs(agentFor(anna.userId), call)),
-      await outcome(
-        callAs(agentFor(anna.userId), call, {
-          restricted: true,
-          origin: runOrigin,
-        })
-      ),
+      await outcome(hold(inChat(anna), call)),
     ];
     expect({
       refused,
@@ -1304,121 +1263,6 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a run, as a core a release behind signs it restricted, waits for the person it acts for, and its retries get the answer", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const run = appFor(anna.userId, "app-crm");
-    const call = { ...mail(connectionId), idempotencyKey: "run-1:send" };
-    const signed = { restricted: true, origin: runOrigin };
-    const attempt = async () => await retried(callAs(run, call, signed));
-    const first = await attempt();
-    const retry = await attempt();
-    const held = await heldFor(anna);
-    const before = server.ran.length;
-    await confirm(anna, held, { authority: run, signed });
-    const afterConfirm = await attempt();
-    expect({
-      first,
-      retry,
-      shown: held.mode,
-      before,
-      afterConfirm,
-      ran: server.ran.length,
-    }).toStrictEqual({
-      // Retryable: the step tries again under the same key.
-      first: { code: "connect.held", pendingActionId: held.id },
-      retry: { code: "connect.held", pendingActionId: held.id },
-      shown: "workflow",
-      before: 0,
-      afterConfirm: { code: "ok", output: '{"sent":"ben@acme.test"}' },
-      ran: 1,
-    });
-  });
-
-  it("from a run, as a core a release behind signs it restricted, declined or dropped, fails its retries for good, and waits no more", async () => {
-    const anna = someone();
-    const admin = someone("admin");
-    const [declinedOn, droppedOn] = await Promise.all([
-      addConnection(),
-      addConnection(),
-    ]);
-    const run = appFor(anna.userId, "app-crm");
-    const signed = { restricted: true, origin: runOrigin };
-    const declinedCall = {
-      ...mail(declinedOn),
-      idempotencyKey: "run-1:declined",
-    };
-    const droppedCall = { ...mail(droppedOn), idempotencyKey: "run-1:dropped" };
-    await retried(callAs(run, declinedCall, signed));
-    await retried(callAs(run, droppedCall, signed));
-    const waiting = await waitingFor(anna);
-    const declined = waiting.find(
-      ({ connectionId }) => connectionId === declinedOn
-    );
-    if (declined === undefined) {
-      throw new Error("Nothing held");
-    }
-    await decline(anna, declined);
-    await exports.default.disconnect({
-      person: admin,
-      connectionId: droppedOn,
-    });
-    const stillPending = await Promise.all(
-      [declinedCall, droppedCall].map(
-        async ({ idempotencyKey }) =>
-          await exports.default.anyPending({
-            onBehalfOf: anna.userId,
-            idempotencyKey,
-          })
-      )
-    );
-    expect({
-      stillPending,
-      declined: await retried(callAs(run, declinedCall, signed)),
-      ran: server.ran,
-    }).toStrictEqual({
-      stillPending: [false, false],
-      declined: { code: "connect.declined", pendingActionId: undefined },
-      ran: [],
-    });
-  });
-
-  it("of an independent run, as a core a release behind signs them restricted, are all dropped once its retention is over, whichever App its calls reached", async () => {
-    const anna = someone();
-    const [reached, other] = await Promise.all([
-      addConnection(),
-      addConnection(),
-    ]);
-    // An independent run called App A, whose export called App B: B's
-    // call carries the run's key, under B.
-    const run = `run-${crypto.randomUUID()}`;
-    const appB = appFor(anna.userId, "app-b");
-    const signed = { restricted: true, origin: runOrigin };
-    await retried(
-      callAs(
-        appB,
-        { ...mail(reached), idempotencyKey: `${run}:task:send` },
-        signed
-      )
-    );
-    // Another run's call, under the same App, its ID this one's and more:
-    // not this run's.
-    await retried(
-      callAs(
-        appB,
-        { ...mail(other), idempotencyKey: `${run}x:task:send` },
-        signed
-      )
-    );
-    await exports.default.dropForEndedRuns({
-      runs: [{ workflowId: "workflow-1", runId: run }],
-    });
-    const waiting = await waitingFor(anna);
-    expect(
-      waiting.map(({ connectionId }) => connectionId).toSorted()
-    ).toStrictEqual([other]);
-  });
-
   it("keeps the inputs of calls an ended run didn't make, whatever their key, and drops its own", async () => {
     const anna = someone();
     const run = `run-${crypto.randomUUID()}`;
@@ -1718,8 +1562,7 @@ describe("a write held from a chat platform", () => {
     const anna = someone();
     const connectionId = await addConnection();
     const call = mail(connectionId);
-    // Not `interactive`: as if core had signed it as a run's. Held anyway,
-    // and told as held the way a run is told.
+    // Not `interactive`: as if core had signed it as a run's. Held anyway.
     const result = await outcome(
       callAs(agentFor(anna.userId), call, {
         origin: chatOrigin,
@@ -1734,7 +1577,7 @@ describe("a write held from a chat platform", () => {
       unattended: held.unattended,
       ends: held.endsAt === undefined,
     }).toStrictEqual({
-      result: "connect.held",
+      result: "ok",
       ran: [],
       unattended: true,
       ends: false,

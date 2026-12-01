@@ -141,14 +141,6 @@ export interface BindingCaller {
    */
   readonly actor: AuditActor;
   /**
-   * For a workflow run's call: hears that connect held the side effect of
-   * the request keyed `key` for the person the run acts for
-   * (`connect.held`), so the run's step waits for their decision whatever
-   * App code does with the refusal (workflows/host.ts). A person who is
-   * there gets the held action back instead, so none is needed.
-   */
-  readonly held?: (key: string) => void;
-  /**
    * For a workflow run's call: throws, synchronously, once the run's
    * step attempt no longer holds its lease. An adapter runs it last
    * before its side effect leaves core (connect's call, the provider

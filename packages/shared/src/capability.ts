@@ -112,16 +112,6 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * RELEASE WINDOW (contract #2926: remove the field, and connect's holding by
-   * it). The retired restricted mode (GRA-1940): a core a release behind
-   * still signs it for up to 15 minutes after a deploy, and an unknown
-   * field would make its capability invalid; connect holds such a call's
-   * side effects as that release expects (call.ts `mustHold`). This
-   * release's core never signs it, and a connect a release behind reads
-   * it as false when it is left out.
-   */
-  restricted: z.boolean().optional(),
-  /**
    * The call comes from work that may only read (an App call through an
    * export marked `read`): connect refuses every side effect of it, before
    * holding or running one. Only the capability says it.

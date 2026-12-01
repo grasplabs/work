@@ -257,10 +257,8 @@ const connectCall = (
   words: Words
 ): CardCall => {
   const where = whereOf(keptOf(action), sourceNames, words.unnamed);
-  const shown = action.withheld === undefined;
-  // Withheld, its addresses are its input too: nothing of them shows.
-  const visits = shown ? action.visits : undefined;
-  const draft = shown ? draftOf(action) : undefined;
+  const { visits } = action;
+  const draft = draftOf(action);
   const what =
     visits === undefined
       ? shownVisibly(
@@ -279,12 +277,8 @@ const connectCall = (
     ...(action.warning === undefined ? {} : { warning: action.warning }),
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),
-    ...(shown
-      ? {
-          summary: summaryOf(action.input, action.description, elsewhere),
-          exact: action.input,
-        }
-      : { withheld: action.withheld }),
+    summary: summaryOf(action.input, action.description, elsewhere),
+    exact: action.input,
     technical: shownVisibly(action.action),
     state,
     ...(failure === undefined ? {} : { failure }),
@@ -937,11 +931,7 @@ const Approvals = ({
             })),
         ];
       });
-      const unchecked =
-        seen?.calls.some(({ action }) => action?.withheld === "unchecked") ??
-        false;
       if (
-        unchecked ||
         seen?.unread === true ||
         "refused" in found.step ||
         "refused" in calls

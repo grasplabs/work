@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -44,7 +44,6 @@ export const heldDeletions = (env: Env, still: SQL, spentAs?: string) => {
           and(
             still,
             or(
-              eq(pendingActions.mode, "workflow"),
               sql`${pendingActions.idempotencyKey} = json_extract(${pendingActions.context}, '$.chatId') || ':' || ${pendingActions.id}`,
               // An App action's call through a resource binding, only when
               // its person declined it: its key is core's, derived from the

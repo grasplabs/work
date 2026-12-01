@@ -27,9 +27,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
-import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requirePointedResource } from "./app-pointers.ts";
@@ -42,7 +40,6 @@ import {
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
-import { connections } from "./db/schema.ts";
 import {
   httpConfigOf,
   httpServer,
@@ -55,7 +52,6 @@ import {
   hashCall,
   idempotencyStore,
   keptOf,
-  originOf,
   recoveryWaitMs,
   replay,
   scopeOf,
@@ -460,19 +456,12 @@ const visitsOf = (
  * and run. The held action a person just confirmed (`held`) runs. Every
  * side effect of a turn nobody was there for (`unattended`) is held,
  * whoever makes it.
- *
- * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
- * core a release behind still signs a call of a context in the retired
- * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
- * deploy: held, as that release expects, so nothing it holds back goes
- * out unconfirmed meanwhile. This release's core never signs it.
  */
 const mustHold = (
-  { restricted, unattended, authority }: CapabilityClaims,
+  { unattended, authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean =>
-  held === undefined &&
-  (restricted === true || unattended || authority.mode === "interactive");
+  held === undefined && (unattended || authority.mode === "interactive");
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -676,43 +665,6 @@ const requireRecoverable = (
       ),
     });
   }
-};
-
-/**
- * Whether the call of unknown outcome `row` records would be recovered by
- * the same call made again now, as `requireRecoverable` lets one through:
- * its native action recovers, the build that claimed it serves it, nobody
- * must confirm it, and its last claim is past the claim timeout. A run's
- * step that got its unknown outcome waits for its person's resolution
- * only while it isn't (outcomes.ts `unresolvedUnder`).
- */
-export const recoverableNow = async (env: Env, row: Row): Promise<boolean> => {
-  const origin = originOf(row);
-  const connection = await drizzle(env.DB)
-    .select()
-    .from(connections)
-    .where(eq(connections.id, row.connectionId))
-    .get();
-  if (connection?.serverKind !== "native" || origin === null) {
-    return false;
-  }
-  let native: ReturnType<typeof nativeAction>;
-  try {
-    native = nativeAction(connection, row.action);
-  } catch {
-    // Not served by this release: nothing recovers it.
-    return false;
-  }
-  try {
-    requireRecoverable(row, {
-      recovery: native.declared.recovery,
-      release: await nativeRelease(native.connector),
-      mustConfirm: origin.restricted || origin.mode === "interactive",
-    });
-  } catch {
-    return false;
-  }
-  return true;
 };
 
 /**
@@ -1189,17 +1141,10 @@ export const carryOut = async (
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
     // which would be held anew instead.
-    const mustConfirm = mustHold(claims, held);
-    if (mustConfirm && store !== undefined) {
-      // Refused for that: kept on the row, so a run waiting on it isn't
-      // told it may be recovered now (`recoverableNow`), and run again,
-      // only to be refused again.
-      await store.requireConfirmation();
-    }
     requireRecoverable(recovering, {
       recovery: sideEffect ? recovery : "none",
       release,
-      mustConfirm,
+      mustConfirm: mustHold(claims, held),
     });
   }
   if (sideEffect && mustHold(claims, held)) {

@@ -81,8 +81,9 @@ const pageRecords = 500;
  * step (`retry`) too: its decision (`:decide`), its
  * backoff (`:wait`) and its run again (`:run`), whose own waits go by its
  * name's key; and a call connect held for its person (`held`) or on an
- * unknown outcome (`unknown`, host.ts, `#waitWhileHeld`): when it was
- * first held, its first wait, its checks, its waits between them and its
+ * unknown outcome (`unknown`), as a run that recorded a hold before
+ * restricted mode was retired journaled them (host.ts, `isHeldMarker`):
+ * when it was first held, its first wait, its checks, its waits between them and its
  * record of waiting, then its run again (`:run`).
  */
 const coreWait = new RegExp(
