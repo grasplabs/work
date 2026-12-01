@@ -1018,7 +1018,6 @@ export const memories = sqliteTable(
       table.valueKey
     ),
     index("memories_version_idx").on(table.source, table.version),
-    index("memories_subject_idx").on(table.subject, table.version),
     index("memories_readers_idx").on(table.readers),
     // A writer's memories learned before its erasure: what the erasure
     // deletes, a batch at a time (erasure.ts `eraseWriterBatch`).
@@ -1166,7 +1165,6 @@ export const memoryExtractions = sqliteTable(
     primaryKey({ columns: [table.source, table.version, table.readers] }),
     index("memory_extractions_lineage_idx").on(table.lineage, table.version),
     index("memory_extractions_readers_idx").on(table.readers),
-    index("memory_extractions_subject_idx").on(table.subject, table.version),
   ]
 );
 

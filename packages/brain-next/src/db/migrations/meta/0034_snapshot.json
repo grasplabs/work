@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0c44961a-209e-447b-9bfb-2c58bf0624d5",
+  "id": "58cd0737-088a-4990-b312-224170e63343",
   "prevId": "e9c1769e-42d9-4d97-9f8c-d529fb3dad18",
   "tables": {
     "chunk_blocks": {
@@ -1468,14 +1468,6 @@
           ],
           "isUnique": false
         },
-        "memories_subject_idx": {
-          "name": "memories_subject_idx",
-          "columns": [
-            "subject",
-            "version"
-          ],
-          "isUnique": false
-        },
         "memories_readers_idx": {
           "name": "memories_readers_idx",
           "columns": [
@@ -1802,14 +1794,6 @@
           "name": "memory_extractions_readers_idx",
           "columns": [
             "readers"
-          ],
-          "isUnique": false
-        },
-        "memory_extractions_subject_idx": {
-          "name": "memory_extractions_subject_idx",
-          "columns": [
-            "subject",
-            "version"
           ],
           "isUnique": false
         }

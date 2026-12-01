@@ -1045,7 +1045,7 @@ describe("embedder, several texts a call", () => {
  * leaves in the storage of the object behind `stub`: its constructor's
  * table, and its copy, `files` in parts and rows.
  */
-const asOlderRelease = async (
+const copyWithoutRowsAndWidth = async (
   stub: DurableObjectStub<Int8Embedder>,
   model: EmbedModel,
   files: Files
@@ -1191,17 +1191,17 @@ describe("embedder, waking", () => {
   it("copies its model again, refusing nothing, when its copy of the same model was written without its rows and width", async () => {
     await upload(int8Model, int8Files);
     const text = reference.embeddings[0]?.text ?? "";
-    const stub = env.INT8.getByName("rolled-back-same");
+    const stub = env.INT8.getByName("copied-without-rows-and-width");
     await stub.embed(text);
     await evict(stub);
-    await asOlderRelease(
-      env.INT8.getByName("rolled-back-same"),
+    await copyWithoutRowsAndWidth(
+      env.INT8.getByName("copied-without-rows-and-width"),
       int8Model,
       int8Files
     );
-    await evict(env.INT8.getByName("rolled-back-same"));
+    await evict(env.INT8.getByName("copied-without-rows-and-width"));
     const answer = await inObject(
-      env.INT8.getByName("rolled-back-same"),
+      env.INT8.getByName("copied-without-rows-and-width"),
       async (embedder) => {
         const { vector, model } = await embedder.embed(text);
         return [model.name, bitsOf(vector)];
