@@ -675,9 +675,11 @@ export class ChatSession extends ConversationObject {
     const ref = this.conversation.ref();
     const person = workspace(this.ownEnv, ref.workspaceId);
     for (;;) {
+      // Up to the message `listed` names: what was shown since it was read
+      // goes with the next telling, which finds it newer.
       const page = newer
         ? // oxlint-disable-next-line no-await-in-loop -- a page after the other
-          await transcript.saidAfter(through)
+          await transcript.saidAfter(through, listed.lastMessageId)
         : { said: [], through };
       // oxlint-disable-next-line no-await-in-loop -- a page after the other
       await person.chatChanged(ref, listed ?? null, page.said, turnNowTold);

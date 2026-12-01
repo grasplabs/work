@@ -526,29 +526,36 @@ export class ChatTranscript {
   }
 
   /**
-   * What the messages after message `after` said (chat-search.ts
-   * `saidOf`), oldest first, those that said anything: at most a page
-   * ({@link saidPageMessages}, about {@link saidPageChars} characters),
-   * and the ID of the last message the page went through.
+   * What the messages after message `after` up to message `upTo` said
+   * (chat-search.ts `saidOf`), oldest first, those that said anything: at
+   * most a page ({@link saidPageMessages}, about {@link saidPageChars}
+   * characters), and the ID of the last message the page went through.
    */
-  async saidAfter(after: number): Promise<{ said: ChatSaid; through: number }> {
+  async saidAfter(
+    after: number,
+    upTo: number
+  ): Promise<{ said: ChatSaid; through: number }> {
     const said: ChatSaid = [];
     let through = after;
     let chars = 0;
     let read = 0;
-    await this.#each("ascending", { after }, ({ id, shown }) => {
-      if (chars >= saidPageChars || read >= saidPageMessages) {
-        return false;
+    await this.#each(
+      "ascending",
+      { after, before: upTo + 1 },
+      ({ id, shown }) => {
+        if (chars >= saidPageChars || read >= saidPageMessages) {
+          return false;
+        }
+        read += 1;
+        const text = saidOf(shown.message);
+        if (text !== "") {
+          said.push({ id, text });
+          chars += text.length;
+        }
+        through = id;
+        return true;
       }
-      read += 1;
-      const text = saidOf(shown.message);
-      if (text !== "") {
-        said.push({ id, text });
-        chars += text.length;
-      }
-      through = id;
-      return true;
-    });
+    );
     return { said, through };
   }
 

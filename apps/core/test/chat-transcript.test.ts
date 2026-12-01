@@ -2,12 +2,14 @@ import { chatHistoryPage } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
+  conversationIn,
   refusingCallsOf,
   says,
   setObjectEnv,
@@ -127,6 +129,84 @@ describe("a chat's transcript in its own object", () => {
       earlierOlder: false,
       every: turns * 2,
     });
+  });
+});
+
+describe("a chat's list row, told by its own object", () => {
+  it("names the chat's last message after one shown while the list was being told the one before", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Hello."));
+    await chat.ask("Hi?");
+    const object = objectOf(chat);
+    /** The last message its person's list names, and the chat's own. */
+    const listedNow = async () => ({
+      listed: await runInDurableObject(chat.stub, (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: number | null }>(
+            "SELECT last_message_id AS id FROM chats WHERE id = ?",
+            chat.chat.id
+          )
+          .one()
+      ).then(({ id }) => id),
+      last: await runInDurableObject(
+        object,
+        async (instance) => await conversationIn(instance).transcript.lastId()
+      ),
+    });
+    await vi.waitFor(async () => {
+      const { listed, last } = await listedNow();
+      expect(listed).toBe(last);
+    });
+    // The next telling of the list waits before it reads what was said,
+    // its row's summary read; told by flags, the object runs in its own
+    // context.
+    const hold = { armed: true, held: false, released: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its transcript below
+    const { saidAfter } = ChatTranscript.prototype;
+    const spy = vi
+      .spyOn(ChatTranscript.prototype, "saidAfter")
+      .mockImplementation(async function held(
+        this: ChatTranscript,
+        ...args: Parameters<ChatTranscript["saidAfter"]>
+      ) {
+        if (hold.armed) {
+          hold.armed = false;
+          hold.held = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(10);
+          }
+        }
+        return await saidAfter.apply(this, args);
+      });
+    onTestFinished(() => {
+      hold.released = true;
+      spy.mockRestore();
+    });
+    const built = { plan: "plan-1", app: { id: "app-1", name: "Notes" } };
+    await object.keepBuilt(userId, {
+      text: "Build it",
+      built,
+      stopped: "It couldn't go on.",
+    });
+    await vi.waitFor(() => {
+      expect(hold.held).toBeTruthy();
+    });
+    // Shown meanwhile, with nothing else of the chat changing.
+    await object.keepBuilt(userId, {
+      text: "Build it again",
+      built,
+      stopped: "It couldn't go on.",
+    });
+    hold.released = true;
+
+    await vi.waitFor(
+      async () => {
+        const { listed, last } = await listedNow();
+        expect(listed).toBe(last);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
   });
 });
 
