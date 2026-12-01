@@ -1,7 +1,6 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { sealedBy } from "./draft-seals.ts";
 import { previewAccessMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
@@ -10,34 +9,33 @@ import { previewAccessMs } from "./page-frame.ts";
 // builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame token and lease (app-preview-rpc.ts). A build of
-// another toolchain (a release that changed the compiler or the kit)
-// still opens at once, while the draft is built again for this one; only
-// a build nobody kept (none yet, or one the sweep took) is built as the
-// open asks, by the same `prepare`. A deploy that changes neither builds
-// nothing again: core deploys many times a day.
+// the viewer's own frame token and lease (app-preview-rpc.ts). A release
+// builds nothing again (core deploys many times a day): a build of another
+// compiler or kit opens as it is, and the draft's next change builds with
+// this one; only a build nobody kept (none yet, or one whose frame went) is
+// built as the open asks, by the same `prepare`.
 //
 // Kept in the object's own storage, which only it writes and which goes
 // with the App (`discard`): a small record naming the staged frame. The
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that passed
-// the gate, or the App's version built for its frames: it stands in while
-// a newer change builds, or is refused (the gate's verdict is kept beside
-// it, app-gate.ts), whichever release built it, until a newer one replaces
-// it; no age takes it (page-frame.ts `heldMark`). The builds it replaced,
-// and those staged that it never was, are noted to delete (`letGo`): what
-// of them no other build names, once no frame handed one can still load
-// it (app-preview.ts). So a release whose gate refuses the draft
-// as it was leaves its last good build running, as a change of the
-// draft's that is refused does; only the verdict is the release's own.
+// the gate, or the App's version a draft that changes nothing shows: it
+// stands in while a newer change builds, or is refused (the gate's verdict
+// is kept beside it, app-gate.ts), whichever release built it, until a
+// newer one replaces it; no age takes it (page-frame.ts `heldMark`). The
+// builds it replaced, and those staged that it never was, are noted to
+// delete (`letGo`): what of them no other build names, once no frame handed
+// one can still load it (app-preview.ts). So a release whose gate refuses
+// the draft as it was leaves its last good build running, as a change of
+// the draft's that is refused does; only the verdict is the release's own.
 // It names the package graphs it bundles, which are checked still approved
 // every time it is handed out (app-preview.ts), as its frame's document
 // checks them: a revocation the object never heard of hands out nothing of
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 3;
+export const previewResultFormat = 4;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -59,11 +57,6 @@ const modulesOf = (kept: PreviewResult): string[] =>
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
   readonly format: typeof previewResultFormat;
-  /**
-   * What built it (`sealedBy` then: the toolchain and core's seal code). A
-   * build of another is the draft's last, not its build now.
-   */
-  readonly toolchain: string;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
@@ -71,8 +64,6 @@ export interface PreviewResult {
   readonly refresh: PreviewRefresh;
   /** The approved package graphs its modules bundle (`graphsOfModules`). */
   readonly graphs: readonly string[];
-  /** The draft had no page that builds: the App's version built in its place. */
-  readonly fallback?: true;
 }
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
@@ -115,10 +106,18 @@ export class PreviewResults<Said> {
     this.#after = after;
   }
 
-  /** The last build that built, if one is kept, of any toolchain. */
+  /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
-    const kept = this.#storage.get<PreviewResult>(resultKey);
+    const kept = this.#stored();
     return kept?.format === previewResultFormat ? kept : undefined;
+  }
+
+  /**
+   * The build kept, in whichever format: what frames may still load, so
+   * what is let go of and spared (`#replace`, `named`, `letGo`, `due`).
+   */
+  #stored(): PreviewResult | undefined {
+    return this.#storage.get<PreviewResult>(resultKey);
   }
 
   /**
@@ -145,24 +144,17 @@ export class PreviewResults<Said> {
    * since its build began at `generation` (`drop`): then it is of what no
    * longer holds.
    */
-  keep(
-    result: Omit<PreviewResult, "format" | "toolchain">,
-    generation: number
-  ): void {
+  keep(result: Omit<PreviewResult, "format">, generation: number): void {
     if (!this.holds(generation)) {
       return;
     }
-    this.#replace({
-      ...result,
-      format: previewResultFormat,
-      toolchain: sealedBy,
-    });
+    this.#replace({ ...result, format: previewResultFormat });
     this.#failed = undefined;
   }
 
   /** `kept` as the last build that built, or none; the one before let go of, which frames may still load. */
   #replace(kept?: PreviewResult): void {
-    const before = this.kept();
+    const before = this.#stored();
     if (kept === undefined) {
       this.#storage.delete(resultKey);
     } else {
@@ -193,7 +185,7 @@ export class PreviewResults<Said> {
    * staged is then never staged (app-preview.ts `#staging`).
    */
   letGo(artifact: string, modules: readonly string[], until: number): void {
-    const kept = this.kept();
+    const kept = this.#stored();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
     this.#storage.put(letGoKey, [
       ...this.#letGone(),
@@ -211,7 +203,8 @@ export class PreviewResults<Said> {
 
   /**
    * The builds let go of that may go at `now`, and what of them no other
-   * build names: the kept one, or one let go of that may not go yet.
+   * build names: the kept one, in whichever format, or one let go of that
+   * may not go yet.
    */
   due(
     now: number
@@ -221,7 +214,7 @@ export class PreviewResults<Said> {
     if (gone.length === 0) {
       return undefined;
     }
-    const kept = this.kept();
+    const kept = this.#stored();
     const staying = [
       ...(kept === undefined
         ? []
@@ -256,14 +249,14 @@ export class PreviewResults<Said> {
 
   /** Every frame the object names, kept or let go of: what the App's removal deletes. */
   named(): string[] {
-    return [this.kept(), ...this.#letGone()].flatMap((build) =>
+    return [this.#stored(), ...this.#letGone()].flatMap((build) =>
       build === undefined ? [] : [build.artifact]
     );
   }
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
-   * `generation` (`keep`). The build kept, of whichever toolchain, stands
+   * `generation` (`keep`). The build kept, by whichever release, stands
    * in for it.
    */
   fail(
@@ -284,19 +277,23 @@ export class PreviewResults<Said> {
 
   /**
    * What decides a build changed while the draft's revision didn't (its
-   * approved packages, one revoked as malware among them): nothing built
-   * or failed before stands for it any more, so no frame is handed a
-   * build that bundles what is no longer approved, and the next build
-   * builds the draft again: one under way builds once more after it, so
-   * the asks it overtook are answered by that build.
+   * approved packages): nothing failed or under way stands for it any
+   * more, and the next build builds the draft again: one under way builds
+   * once more after it, so the asks it overtook are answered by that
+   * build. The build kept stays: it is checked still approved every time
+   * it is handed out (app-preview.ts `#kept`).
    */
   drop(): void {
     if (this.#running !== undefined) {
       this.#again = true;
     }
     this.#generation += 1;
-    this.#replace();
     this.#failed = undefined;
+  }
+
+  /** Lets go of the build kept: it bundles what is no longer approved. */
+  letGoKept(): void {
+    this.#replace();
   }
 
   /** Why the draft at `revision` didn't build, if it was tried and didn't. */

@@ -1183,12 +1183,15 @@ const revokeUnheard = async (
   }
 };
 
-/** Marks the build `app`'s preview keeps as another toolchain's: a release just made. */
-const keptFromTheReleaseBefore = async (app: AppId): Promise<void> => {
+/**
+ * `app`'s preview as a release left it: its verdicts the release before's,
+ * none for this one, and its object restarted by the deploy.
+ */
+const releasedSince = async (app: AppId): Promise<void> => {
   await runInDurableObject(previewOf(app), (_instance, state) => {
-    const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
-    state.storage.kv.put("built", { ...kept, toolchain: "another" });
+    state.storage.sql.exec("DELETE FROM gate_results");
   });
+  await evictDurableObject(previewOf(app));
 };
 
 /** How many lines `logged` logged with every field of `fields`, as `log` writes them. */
@@ -1218,10 +1221,9 @@ const passedByTheReleaseBefore = async (
 ): Promise<void> => {
   await runInDurableObject(previewOf(app), (_instance, state) => {
     const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
-    state.storage.kv.put("built", { ...kept, revision, toolchain: "another" });
-    state.storage.sql.exec("DELETE FROM gate_results");
+    state.storage.kv.put("built", { ...kept, revision });
   });
-  await evictDurableObject(previewOf(app));
+  await releasedSince(app);
 };
 
 const day = 24 * 60 * 60 * 1000;
@@ -1302,13 +1304,15 @@ const sweptAllAt = async (at: Date): Promise<void> => {
 };
 
 /**
- * R2 as `hooks` answer its puts and deletes, each given the call R2 would
+ * R2 as `hooks` answer its puts, gets, heads and deletes, each given the call R2 would
  * make (`done`), in every isolate of the test's runtime, the preview
  * object's included; put back however `run` ends.
  */
 const withR2 = async <T>(
   hooks: {
     put?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
+    get?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
+    head?: (key: string, done: () => Promise<unknown>) => Promise<unknown>;
     delete?: (done: () => Promise<unknown>) => Promise<unknown>;
   },
   run: () => Promise<T>
@@ -1326,6 +1330,16 @@ const withR2 = async <T>(
         const { put } = hooks;
         return async (...args: unknown[]): Promise<unknown> =>
           await put(String(args[0]), done(args));
+      }
+      if (property === "get" && hooks.get !== undefined) {
+        const { get } = hooks;
+        return async (...args: unknown[]): Promise<unknown> =>
+          await get(String(args[0]), done(args));
+      }
+      if (property === "head" && hooks.head !== undefined) {
+        const { head } = hooks;
+        return async (...args: unknown[]): Promise<unknown> =>
+          await head(String(args[0]), done(args));
       }
       if (property === "delete" && hooks.delete !== undefined) {
         const { delete: deleted } = hooks;
@@ -1872,6 +1886,400 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("keeps the last good build running while a refused draft's packages are approved, the rebuild refused all the same", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await apps.preview.open(app);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // A package approved for the App, which the draft's error is not about.
+    await approvedFor(builder, app, [await chartPackage()]);
+    await previewOf(app).prepare();
+    const approved = await apps.preview.open(app);
+
+    expect({
+      frame: approved.artifact === good.artifact,
+      fallback: approved.fallback,
+    }).toStrictEqual({ frame: true, fallback: true });
+  });
+
+  it("shows the App's version as fixing when the first change after a deploy, with nothing kept, is refused for code the version has too", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    // A version whose code this release's gate refuses: a promise made by
+    // hand, which the lint refuses.
+    const desk = `import { createFileRoute } from "@tanstack/react-router";
+
+const wait = () => new Promise((resolve) => setTimeout(resolve, 1));
+
+const Desk = () => <main>Released {String(typeof wait)}</main>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": desk,
+    });
+    await makeLive(env, await builder.api.whoami(), app, version);
+    // The deploy kept nothing of the App's preview.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    // An agent's change of that file that keeps that code: refused all
+    // the same, as the lint reads what the draft changes.
+    const refused = await writeDraft(
+      builder,
+      app,
+      { "src/routes/index.tsx": `${desk}// Changed.\n` },
+      version
+    );
+    const checked = await previewOf(app).checked(refused);
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+
+    expect({
+      checked: checked.outcome,
+      fallback: opened.fallback,
+      appVersion: opened.refresh?.appVersion,
+      loaded: frame?.status,
+    }).toStrictEqual({
+      checked: "refused",
+      fallback: true,
+      appVersion: version,
+      loaded: 200,
+    });
+  });
+
+  it("opens the App's version kept for a refused change as behind, never current, once restarted with its refusal not kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    // Nothing kept (a deploy), so the refused change keeps the version.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // A refusal not kept (one that couldn't conclude), and a restart.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM gate_results");
+    });
+    await evictDurableObject(previewOf(app));
+    const opened = await apps.preview.open(app);
+    // The pass the open started, waited for.
+    await previewOf(app).prepare();
+    const reopened = await apps.preview.open(app);
+
+    expect({
+      opened: {
+        behind: opened.behind,
+        fallback: opened.fallback,
+        appVersion: opened.refresh?.appVersion,
+      },
+      reopened: {
+        fallback: reopened.fallback,
+        appVersion: reopened.refresh?.appVersion,
+      },
+    }).toStrictEqual({
+      opened: { behind: true, fallback: undefined, appVersion: 1 },
+      reopened: { fallback: true, appVersion: 1 },
+    });
+  });
+
+  it("hands a frame asking for a refused change why, never the App's version kept for it, once restarted with its refusal not kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    // Nothing kept (a deploy), so the refused change keeps the version.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM gate_results");
+    });
+    await evictDurableObject(previewOf(app));
+
+    await expect(
+      answer(builder.api.apps.preview.update(app, refused, {}))
+    ).resolves.toBe("page.build_failed");
+  });
+
+  it("says a refused change doesn't build when the App's version doesn't compile either, at each open", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // Gone live as a release before let it, whose gate took that page.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    await writeDraft(
+      builder,
+      app,
+      { "src/routes/index.tsx": "export default function Desk( {\n" },
+      version
+    );
+    const first = await answer(apps.preview.open(app));
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const again = await answer(apps.preview.open(app));
+    // What a later open does: the version's gate, once, the draft's not.
+    const compiles = linesOf(logged, { event: "build.compile" });
+
+    expect({ first, again, compiles }).toStrictEqual({
+      first: "page.build_failed",
+      again: "page.build_failed",
+      compiles: 1,
+    });
+  });
+
+  it("keeps the App's version itself for a refused change of the draft's data model, never the draft's definition", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    // Nothing kept (a deploy), so the refused change keeps the version.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    // The same files, with no table for the notes they read: refused.
+    await writeDraft(
+      builder,
+      app,
+      testApp({ name: "Notes" }, notesFiles("released").files)
+    );
+    const opened = await apps.preview.open(app);
+
+    expect({
+      fallback: opened.fallback,
+      appVersion: opened.refresh?.appVersion,
+    }).toStrictEqual({ fallback: true, appVersion: 1 });
+  });
+
+  it("hands a frame asking for a change this release refused why once restarted, never the build a release before kept of it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await passedByTheReleaseBefore(app, refused);
+    // This release's gate runs as the draft is checked, and refuses it.
+    await previewOf(app).checked(refused);
+    await evictDurableObject(previewOf(app));
+
+    await expect(
+      answer(builder.api.apps.preview.update(app, refused, {}))
+    ).resolves.toBe("page.build_failed");
+  });
+
+  it("lets go of a build kept in an older format as a newer one replaces it, and as the App is removed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Old"),
+    });
+    const old = await keptOf(app);
+    const inOldFormat = async (): Promise<void> => {
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+        state.storage.kv.put("built", { ...kept, format: 3 });
+      });
+    };
+    await inOldFormat();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("New"),
+    });
+    const replacedAt = Date.now();
+    await atClock(replacedAt + previewAccessMs + 1000, async () => {
+      await passed(app);
+    });
+    const replaced = await manifestStaged(old.artifact);
+    const removedOne = await keptOf(app);
+    await inOldFormat();
+    await apps.archive(app);
+    await apps.remove(app);
+    await eraseOwedDrafts(env);
+
+    expect({
+      replaced,
+      removed: await manifestStaged(removedOne.artifact),
+    }).toStrictEqual({ replaced: false, removed: false });
+  });
+
+  it("records a refused change's refusal when building the App's version in its place fails, and says why", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    // Nothing kept any more (a lost frame), and a restart: the refusal
+    // stored, the version to build in its place.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    await evictDurableObject(previewOf(app));
+    // The version's files can't be read now.
+    const opened = await withR2(
+      {
+        get: async (key, done) => {
+          if (key.startsWith(`apps/${app}/trees/`)) {
+            throw new Error("R2 is out of reach.");
+          }
+          return await done();
+        },
+      },
+      async () => await answer(apps.preview.open(app))
+    );
+
+    const checked = await previewOf(app).checked(refused);
+
+    expect({ opened, checked: checked.outcome }).toStrictEqual({
+      opened: "page.build_failed",
+      checked: "refused",
+    });
+  });
+
+  it("records a refused change's refusal when looking up the build kept throws as the App's version would be built", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await passedByTheReleaseBefore(app, refused);
+    await previewOf(app).checked(refused);
+    await evictDurableObject(previewOf(app));
+    // The second look at the build kept in the pass the open starts: the
+    // one before the App's version would be built in its place.
+    let looks = 0;
+    const opened = await withR2(
+      {
+        head: async (key, done) => {
+          if (key.startsWith("page-frames/")) {
+            looks += 1;
+            if (looks === 2) {
+              throw new Error("R2 is out of reach.");
+            }
+          }
+          return await done();
+        },
+      },
+      async () => await apps.preview.open(app)
+    );
+
+    expect({ looks: looks >= 2, fallback: opened.fallback }).toStrictEqual({
+      looks: true,
+      fallback: true,
+    });
+  });
+
+  it("deletes nothing an older format's build kept uses as a refused change staged beside it goes", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    // An App with no version: nothing stands in for a refused change.
+    const { id } = await apps.create({ name: "First" });
+    const app = appIdSchema.parse(id);
+    await writeDraft(
+      builder,
+      app,
+      withFiles(notesFiles("drafted"), {
+        "src/routes/index.tsx": deskSaying("Good"),
+      }),
+      null
+    );
+    const old = await keptOf(app);
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, format: 3 });
+    });
+    // Its page compiles, so it is staged; its type check refuses it.
+    await writeDraft(
+      builder,
+      app,
+      {
+        "src/routes/index.tsx": deskSaying("Typed").replace(
+          'titles].join(", ")',
+          "titles].join(1)"
+        ),
+      },
+      null
+    );
+    await passed(app);
+    const staged = await stagedModules(app);
+
+    expect(
+      old.modules.filter((address) => !staged.includes(address))
+    ).toStrictEqual([]);
+  });
+
+  it("opens nothing of a build kept in an older format: built again once", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    // A release before kept the App's version in the draft's place.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, format: 3, fallback: true });
+    });
+    const opened = await apps.preview.open(app);
+
+    expect(opened.cold).toBeTruthy();
+  });
+
+  it("is still fixing once restarted on a build of the release before that this release refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await apps.preview.open(app);
+    const refused = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await passedByTheReleaseBefore(app, refused);
+    // This release's gate runs as the draft is checked, and refuses it.
+    const checked = await previewOf(app).checked(refused);
+    await evictDurableObject(previewOf(app));
+    const opened = await apps.preview.open(app);
+
+    expect({
+      checked: checked.outcome,
+      frame: opened.artifact === good.artifact,
+      fallback: opened.fallback,
+    }).toStrictEqual({ checked: "refused", frame: true, fallback: true });
+  });
+
   it("keeps the last build that built running while the newest doesn't build, says why to a frame that asks for it, and takes the next that builds", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -1887,8 +2295,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const frame = await loadFrame(opened);
     const shown = await servedAll(frame, opened.refresh ?? { modules: {} });
     const asked = await answer(apps.preview.update(app, broken, {}));
-    // The last good build's frame goes (the sweep, or a module not as core
-    // staged it): the version stands in, built as the next open asks.
+    // The last good build's frame goes (a module not as core staged it):
+    // the App's version stands, built as the next open asks.
     await env.FILES.delete(frameKey(opened.artifact));
     const lost = await apps.preview.open(app);
     const fixedAt = await writeDraft(builder, app, {
@@ -1924,7 +2332,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("builds as it opens only a build nobody keeps, one the sweep took, once; opens at once after a deploy, and on a build of another toolchain while it builds again", async () => {
+  it("builds as it opens only a build nobody keeps, one whose frame went, once; opens at once after a deploy, and after a release, building nothing again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1947,11 +2355,12 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     } finally {
       env.CF_VERSION_METADATA = version;
     }
-    // A release of another compiler or kit kept the last build: it stands
-    // in for this one's, which is built meanwhile.
-    await runInDurableObject(previewOf(app), (_instance, state) => {
-      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
-      state.storage.kv.put("built", { ...kept, toolchain: "another" });
+    // A release of another compiler or kit: the last build opens as it
+    // is, and nothing is built again until the draft changes.
+    await releasedSince(app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
     });
     const released = await apps.preview.open(app);
     // The frame asks for the build of the revision it shows once more.
@@ -1959,6 +2368,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       await apps.preview.update(app, released.revision, {})
     );
     const frame = await loadFrame(released);
+    const builds = linesOf(logged, { event: "preview.prepare" });
 
     expect({
       first: first.cold,
@@ -1971,15 +2381,24 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       released: {
         waited: released.cold,
         behind: released.behind,
+        frame: released.artifact === first.artifact,
         loaded: frame?.status,
-        rebuilt: rebuilt.revision === released.revision,
+        same: rebuilt.revision === released.revision,
+        builds,
       },
     }).toStrictEqual({
       first: undefined,
       swept: { waited: true, frame: true },
       after: undefined,
       deployed: { waited: undefined, frame: true },
-      released: { waited: undefined, behind: true, loaded: 200, rebuilt: true },
+      released: {
+        waited: undefined,
+        behind: undefined,
+        frame: true,
+        loaded: 200,
+        same: true,
+        builds: 0,
+      },
     });
   });
 
@@ -2011,7 +2430,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       opened: { revision: charted, bundled: [request.graphHash] },
       // Its page imports what is no longer approved: it doesn't build.
       updated: "page.build_failed",
-      // As a draft whose page doesn't build opens: on the App's version.
+      // Nothing of it opens: the App's version, "fixing", bundling none.
       reopened: { fallback: true, appVersion: 1, bundled: [] },
     });
   });
@@ -2055,6 +2474,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await rescannedUntil(request.id, rescanDue());
     // The build the revocation started (packages/rescan.ts), waited for.
     await previewOf(app).prepare();
+    // The build that bundles it no longer opens: the App's version does,
+    // "fixing", the draft importing what is no longer approved.
     const revoked = await apps.preview.open(app);
 
     expect({
@@ -2070,13 +2491,12 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       revoked: {
         fallback: revoked.fallback,
         appVersion: revoked.refresh?.appVersion,
-        waited: revoked.cold,
       },
     }).toStrictEqual({
       unapproved: { fallback: true, appVersion: 1 },
       // Built as the approval came, not as it opened.
       approved: { revision: charted, fallback: undefined, waited: undefined },
-      revoked: { fallback: true, appVersion: 1, waited: undefined },
+      revoked: { fallback: true, appVersion: 1 },
     });
   });
 
@@ -2239,7 +2659,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens as on a draft that doesn't build", async () => {
+  it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens on the App's version", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -2253,8 +2673,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     // The release before passed the draft as it is and built it; this
     // release's gate refuses the same code (a kit it no longer fits).
     await passedByTheReleaseBefore(app, refused);
-    // The first open after the release: the last good build at once,
-    // while the draft is built again for this release.
+    // The first open after the release: the last good build at once, as
+    // it is; this release's gate runs as the draft is checked.
     const released = await apps.preview.open(app);
     await previewOf(app).prepare();
     const fixing = await apps.preview.open(app);
@@ -2274,8 +2694,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const restarted = await apps.preview.open(app);
     const restartAsked = await answer(apps.preview.update(app, refused, {}));
     const restartBuilds = linesOf(logged, { event: "preview.prepare" });
-    // That build's frame goes (the sweep, or a module not as core staged
-    // it): the version stands in, built as the next open asks.
+    // That build's frame goes (a module not as core staged it): the App's
+    // version stands, built as the next open asks.
     await env.FILES.delete(frameKey(good.artifact));
     logged.mockClear();
     const lost = await apps.preview.open(app);
@@ -2323,7 +2743,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         behind: reopened.behind,
       },
     }).toStrictEqual({
-      released: { frame: true, behind: true, waited: undefined },
+      released: { frame: true, behind: undefined, waited: undefined },
       // The draft's last good build, of the release before, never the
       // App's version: the refusal is the draft's to fix.
       fixing: {
@@ -2342,8 +2762,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         asked: "page.build_failed",
       },
       lost: { waited: true, fallback: true, appVersion: 1 },
-      // The version standing in is built for its frame, never gated.
-      pageChecks: 0,
+      // The version alone, gated as a draft that changes nothing is: the
+      // draft's refused verdict says all of it.
+      pageChecks: 1,
       fixed: fixedAt,
       reopened: { revision: fixedAt, fallback: undefined, behind: undefined },
     });
@@ -2417,7 +2838,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await writeDraft(builder, versioned, {
       "src/routes/index.tsx": deskSaying("Good"),
     });
-    await keptFromTheReleaseBefore(versioned);
+    await releasedSince(versioned);
     const better = await withPageCompilesStopped(
       async () =>
         await writeDraft(builder, versioned, {
@@ -2433,7 +2854,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { id } = await apps.create({ name: "First" });
     const fresh = appIdSchema.parse(id);
     await writeDraft(builder, fresh, notesFiles("drafted"), null);
-    await keptFromTheReleaseBefore(fresh);
+    await releasedSince(fresh);
     const first = await withPageCompilesStopped(
       async () =>
         await writeDraft(

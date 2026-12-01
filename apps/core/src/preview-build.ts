@@ -14,8 +14,7 @@ import type { BuiltPage } from "./pages.ts";
 // App's gate, in the App's object, which keeps what passed for every open
 // and update (app-gate.ts, app-preview.ts, preview-results.ts); a
 // checkpoint or a version opened read-only is built as it is asked
-// (app-preview-rpc.ts), and so is the version that stands in for a
-// refused draft with no good build of it (app-preview.ts).
+// (app-preview-rpc.ts).
 
 const encoder = new TextEncoder();
 
@@ -67,8 +66,7 @@ export const buildFailed = (error: unknown): boolean =>
  * them: every import boundary held, without the class checks and the
  * type check, which the draft's gate has (app-gate.ts), and without
  * anything of the gate's records. What a checkpoint or a version opened
- * read-only shows, as it was whatever today's checks say of it, and the
- * version that stands in for a refused draft (app-preview.ts).
+ * read-only shows, as it was whatever today's checks say of it.
  * `page.not_found` for files with no pages.
  */
 export const previewBuild = async (

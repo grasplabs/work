@@ -359,6 +359,19 @@ export class GateStore {
     });
   }
 
+  /** Whether this toolchain's gate refused the draft at `revision`. */
+  refused(revision: number): boolean {
+    const row = this.#db
+      .select({
+        outcome: gateResults.outcome,
+        toolchain: gateResults.toolchain,
+      })
+      .from(gateResults)
+      .where(eq(gateResults.revision, revision))
+      .get();
+    return row?.outcome === "refused" && row.toolchain === sealedBy;
+  }
+
   /**
    * Forgets every verdict: what decides one changed under the same
    * revision (the App's approved packages), so the draft is built again.
@@ -508,8 +521,8 @@ const draftLint = async (
 };
 
 /**
- * Pages staged for the draft's frames: its own, once they compiled, or
- * the version standing in for it (app-preview.ts `#standIn`).
+ * Pages staged for the draft's frames, once they compiled (app-preview.ts
+ * keeps them once they passed).
  */
 export interface GateFrame {
   page: BuiltPage;
