@@ -1298,24 +1298,29 @@ export class ChatSession extends ConversationObject {
     if (waits.held !== held && waits.reading === undefined) {
       waits.held = held;
       waits.reading = (async () => {
-        const read = await this.#waitsRead();
-        Object.assign(waits, { value: read, reading: undefined });
-        const failed = [read.connections, read.packages].some(
-          (part) =>
-            "refused" in part && !part.refused.code.startsWith("permission.")
-        );
-        waits.failed = failed ? waits.failed + 1 : 0;
-        clearTimeout(waits.retry);
-        if (failed) {
-          waits.retry = setTimeout(
-            () => {
-              waits.held = null;
-              this.#watchChanged();
-            },
-            doublingMs(waitsRetryMs, waits.failed, waitsRetryMostMs)
+        try {
+          const read = await this.#waitsRead();
+          Object.assign(waits, { value: read, reading: undefined });
+          const failed = [read.connections, read.packages].some(
+            (part) =>
+              "refused" in part && !part.refused.code.startsWith("permission.")
           );
+          waits.failed = failed ? waits.failed + 1 : 0;
+          clearTimeout(waits.retry);
+          if (failed) {
+            waits.retry = setTimeout(
+              () => {
+                waits.held = null;
+                this.#watchChanged();
+              },
+              doublingMs(waitsRetryMs, waits.failed, waitsRetryMostMs)
+            );
+          }
+          this.#watchChanged();
+        } finally {
+          // However it ended: what waits is read again on its next change.
+          waits.reading = undefined;
         }
-        this.#watchChanged();
       })();
       this.ctx.waitUntil(waits.reading);
     }
