@@ -74,9 +74,9 @@ const connectorEndpoint = "https://connector.internal/mcp";
 
 /**
  * The manifest connector `code` makes, as its server answers it in a
- * fresh isolate that reaches nothing (`manifestMethod`), read as a native
- * call's answer is (capped at `nativeResponseBytes`): unchecked, for its
- * caller to check. Undefined when the code doesn't load or answer, or
+ * fresh isolate that reaches nothing (`manifestMethod`), read by the MCP
+ * client with its own cap (a manifest is a few kilobytes): unchecked, for
+ * its caller to check. Undefined when the code doesn't load or answer, or
  * answers more than that.
  */
 export const manifestIn = async (
@@ -87,8 +87,7 @@ export const manifestIn = async (
     const entrypoint = loadConnector(loader, code, null).getEntrypoint();
     return await mcpServer(
       connectorEndpoint,
-      async (request) => await entrypoint.fetch(request),
-      nativeResponseBytes
+      async (request) => await entrypoint.fetch(request)
     ).send(manifestMethod, {});
   } catch {
     return undefined;
