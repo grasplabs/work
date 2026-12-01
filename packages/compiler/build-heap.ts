@@ -25,7 +25,8 @@
  * - `node --expose-gc --max-heap-size=<MB> build-heap.ts bundle <release>
  *   <answers>` bundles each pages build into one module in the release's
  *   package builder, as a seal does, and prints the heap and esbuild's
- *   WebAssembly memory after each.
+ *   WebAssembly memory after each: V8 ends it should the heap pass the
+ *   cap.
  * - `node --expose-gc build-heap.ts loaded` makes the files of a check of
  *   2,000 files (`largeApp`) and prints the heap they leave, after a GC;
  *   `node --expose-gc --max-heap-size=<MB> build-heap.ts held <release>`
@@ -382,7 +383,8 @@ interface PackageBuilder {
     entry: string;
     modules: Record<string, string>;
     addresses: Record<string, string>;
-  }) => Promise<{ modules: Record<string, string> }>;
+    packages: Record<string, string[]>;
+  }) => Promise<{ ok: boolean; modules?: Record<string, string> }>;
 }
 
 /** A pages build's frame, as far as a seal bundles it (core's `bundledPages`). */
@@ -453,10 +455,12 @@ const bundleAll = async (
         built.closure.modules.map((name) => [name, record[name] ?? ""])
       );
     // oxlint-disable-next-line no-await-in-loop -- one at a time, as an isolate takes them
-    const { modules } = await builder.bundlePages({
+    const { ok, modules = {} } = await builder.bundlePages({
       entry: built.entry,
       modules: pick(built.modules),
       addresses: pick(built.addresses),
+      // A blueprint approves no packages.
+      packages: {},
     });
     const heap = heapUsed();
     const wasm = wasmBytes();
@@ -464,10 +468,10 @@ const bundleAll = async (
       JSON.stringify({
         blueprint,
         modules: built.closure.modules.length,
+        ok,
         bundled: Object.keys(modules).length,
         heapMb: megabytes(heap),
         wasmMb: megabytes(wasm),
-        totalMb: megabytes(heap + wasm),
       })
     );
   }

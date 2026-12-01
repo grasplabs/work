@@ -114,7 +114,7 @@ describe("the App compiler on-prem", () => {
       throw new Error("The page builds");
     }
     const framed = await framedPages(onPrem, built, "production");
-    const { code } = await bundledPages(onPrem, "app-test", framed);
+    const { code } = await bundledPages(onPrem, "app-test", 1, framed);
 
     expect({
       modules: Object.keys(code.modules),

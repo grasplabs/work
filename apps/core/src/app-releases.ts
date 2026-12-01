@@ -1156,6 +1156,7 @@ const builtPages = async (
   return await bundledPages(
     env,
     key.app,
+    key.version,
     await versionPages(env, withReferences, key.version, key.app, "production")
   );
 };

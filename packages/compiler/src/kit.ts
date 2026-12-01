@@ -9,6 +9,8 @@
  * map them to the files that hold them with an import map, several names
  * to one file.
  */
+import { parse } from "es-module-lexer/js";
+
 export interface Kit {
   /** The specifiers App code may import, e.g. `@grasp-os/app-kit/components/button`. */
   imports: string[];
@@ -423,6 +425,20 @@ export const bundledPackagesOf = (
     ),
   };
 };
+
+/**
+ * The names an approved package's built module exports, as the lexer
+ * reads them off its code: what App code may import of it (imports.ts)
+ * and what a published page's bundle takes of it (packages/bundle.ts).
+ * An `export *` of another module adds none: its names are known only
+ * once it runs.
+ */
+export const packageExportNames = (code: string): Set<string> =>
+  new Set(
+    parse(code)[1].flatMap((each) =>
+      each.type === "reexport-all" ? [] : [each.name]
+    )
+  );
 
 /** The entries `text` (`packageModulesFile`) hands a build, by name. */
 export const packageEntriesOf = (text: string | undefined): string[] =>

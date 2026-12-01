@@ -32,15 +32,19 @@ const Page = () => {
 export const Route = createFileRoute("${path}")({ component: Page });
 `;
 
-/** Two pages, the board at `/` and the list at `/list`, and nothing else. */
-const twoPages = testApp(
+/**
+ * Three pages, the board at `/`, the list at `/list` and the notes at
+ * `/notes`, each linking to the next, and nothing else.
+ */
+const threePages = testApp(
   {
     name: "Boards",
     tables: { marks: { fields: { at: "v.number()" } } },
   },
   {
     "src/routes/index.tsx": pageSaying("/", "The board", "/list"),
-    "src/routes/list.tsx": pageSaying("/list", "The list", "/"),
+    "src/routes/list.tsx": pageSaying("/list", "The list", "/notes"),
+    "src/routes/notes.tsx": pageSaying("/notes", "The notes", "/"),
   }
 );
 
@@ -78,7 +82,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
 }) => {
   const { builder, colleague } = peopleIn("appPage");
   const name = `Boards ${crypto.randomUUID()}`;
-  const app = await newApp(builder, name, twoPages);
+  const app = await newApp(builder, name, threePages);
   const { core, api } = apiOf(builder);
   try {
     await api.apps.members.add(app, {
@@ -99,6 +103,11 @@ test("someone it is shared with uses the live App and moves between its pages; i
   // goes back to where it was.
   await frame.getByRole("link", { name: "Go to /list" }).click();
   await expect(page).toHaveURL(new RegExp(`/apps/${app}/pages/list$`, "u"));
+  await pageShowing(page, "The list");
+  await frame.getByRole("link", { name: "Go to /notes" }).click();
+  await expect(page).toHaveURL(new RegExp(`/apps/${app}/pages/notes$`, "u"));
+  await pageShowing(page, "The notes");
+  await page.goBack();
   await pageShowing(page, "The list");
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/apps/${app}$`, "u"));
@@ -156,7 +165,7 @@ test("a builder renames an App and says what it is for in its settings, archives
   const { builder, user } = peopleIn("appPage");
   const name = `Settings ${crypto.randomUUID()}`;
   const renamed = `Renamed ${crypto.randomUUID()}`;
-  const app = await newApp(builder, name, twoPages);
+  const app = await newApp(builder, name, threePages);
   const page = await pageOf(builder);
   await page.goto(`/apps/${app}/settings`);
 

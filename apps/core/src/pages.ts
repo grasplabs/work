@@ -11,6 +11,7 @@ import {
   previewRuntime,
   pageRuntime,
   limitErrors,
+  packageExportNames,
   packageModulePrefix,
   packageModulesFile,
   expressionTypeCheck,
@@ -1001,45 +1002,86 @@ export const framedPages = async (
 };
 
 /** What the package builder answers for a frame's pages (the compiler's bundle.ts). */
-const bundledSchema = z.strictObject({
-  modules: z.record(z.string(), z.string()),
-  addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
-});
+const bundledSchema = z.discriminatedUnion("ok", [
+  z.strictObject({
+    ok: z.literal(true),
+    modules: z.record(z.string(), z.string()),
+    addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
+  }),
+  z.strictObject({ ok: z.literal(false), errors: z.array(z.string()) }),
+]);
 
 /**
- * `built`, App `app`'s pages built for production, as its release seals
- * them (app-releases.ts): the App's own modules bundled into one, under
- * the entry's name, in the package builder's isolate (the compiler's
- * bundle.ts), so a frame of a published version loads the App's code in
- * one request rather than one per module, and the approved packages'
- * modules as they are, each its approval's own. Its artifact is of that
+ * `built`, App `app`'s pages of `version` built for production, as its
+ * release seals them (app-releases.ts): the App's own modules bundled
+ * into one, under the entry's name, in the package builder's isolate
+ * (the compiler's bundle.ts), so a frame of a published version loads the
+ * App's code in one request rather than one per module; its approved
+ * packages' modules as they are, each its approval's own, which the
+ * bundle imports where the App's modules did. Its artifact is of that
  * code. Only a seal bundles: a preview takes each write of its draft in
- * place, module by module, and a published version never changes. The
- * modules are the same compile either way; the bundle only puts them in
- * one file, evaluated in the order their imports give.
+ * place, module by module, and a published version never changes; the
+ * modules are the same compile, evaluated in the same order.
+ * `page.build_failed` with what esbuild said, `page.build_slow` for a
+ * bundle the builder was stopped on at a bound: either way nothing is
+ * sealed, and the version live stays live.
  */
 export const bundledPages = async (
   env: PlatformEnv,
   app: string,
+  version: number,
   { code, surfaces }: PageBuildResult
 ): Promise<PageBuildResult> => {
   const names = Object.keys(code.modules);
-  const own = names.filter((name) => !name.startsWith(packageModulePrefix));
   const packages = names.filter((name) => name.startsWith(packageModulePrefix));
+  const own = names.filter((name) => !packages.includes(name));
   const started = Date.now();
-  const bundled = bundledSchema.parse(
-    await platformRunner(env, app).run("package-builder", "bundlePages", [
-      {
-        entry: code.entry,
-        modules: pick(code.modules, own),
-        addresses: pick(code.addresses, own),
-      },
-    ])
-  );
-  const bundle = pick(bundled.modules, [code.entry]);
+  let answer: unknown;
+  try {
+    answer = await platformRunner(env, app).run(
+      "package-builder",
+      "bundlePages",
+      [
+        {
+          entry: code.entry,
+          modules: pick(code.modules, own),
+          addresses: code.addresses,
+          // Their names, not their code: the bundle imports each.
+          packages: Object.fromEntries(
+            Object.entries(pick(code.modules, packages)).map(([name, text]) => [
+              name,
+              [...packageExportNames(text)],
+            ])
+          ),
+        },
+      ]
+    );
+  } catch (error) {
+    if (error instanceof PlatformBoundError) {
+      throw pageErrors.create("page.build_slow");
+    }
+    throw error;
+  }
+  const bundled = bundledSchema.parse(answer);
+  if (!bundled.ok) {
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailed(version, {
+        ok: false,
+        diagnostics: bundled.errors.map((error) => ({
+          rule: "compile",
+          severity: "error",
+          message: `The pages couldn't be bundled into one module to publish: ${error}`,
+        })),
+      })
+    );
+  }
   const sealed: FrameCode = {
     ...code,
-    modules: { ...bundle, ...pick(code.modules, packages) },
+    modules: {
+      ...pick(bundled.modules, [code.entry]),
+      ...pick(code.modules, packages),
+    },
     addresses: {
       ...pick(bundled.addresses, [code.entry]),
       ...pick(code.addresses, packages),
@@ -1047,7 +1089,8 @@ export const bundledPages = async (
   };
   log.info("build.bundle", {
     modules: own.length,
-    characters: (bundle[code.entry] ?? "").length,
+    packages: packages.length,
+    characters: (sealed.modules[code.entry] ?? "").length,
     ms: Date.now() - started,
   });
   return {

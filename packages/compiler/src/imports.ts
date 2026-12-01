@@ -10,6 +10,7 @@ import {
   kitModuleName,
   kitPeers,
   ownEntry,
+  packageExportNames,
   packageModuleIn,
   packageModulePrefix,
   packageRefusal,
@@ -149,11 +150,7 @@ const exportsOfEntry = (
   const code = Object.hasOwn(bundled.modules, entry)
     ? bundled.modules[entry]
     : undefined;
-  const names = new Set(
-    parse(code ?? "")[1].flatMap((each) =>
-      each.type === "reexport-all" ? [] : [each.name]
-    )
-  );
+  const names = packageExportNames(code ?? "");
   read.set(entry, names);
   return names;
 };

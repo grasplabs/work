@@ -1432,7 +1432,7 @@ const refusalsOf = (messages: readonly Pick<Message, "text">[]): string[] =>
   );
 
 /** esbuild's messages, if `error` is a build failing with them. */
-const messagesOf = (error: unknown): Message[] | undefined => {
+export const messagesOf = (error: unknown): Message[] | undefined => {
   const errors: unknown =
     typeof error === "object" && error !== null
       ? Reflect.get(error, "errors")

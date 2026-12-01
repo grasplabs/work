@@ -78,6 +78,7 @@ export {
   appModuleName,
   graphsOfModules,
   kitModuleName,
+  packageExportNames,
   packageModuleName,
   packageModulePrefix,
   packageModulesFile,

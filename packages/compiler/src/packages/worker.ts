@@ -22,11 +22,10 @@ import type {
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { assertNoBindings } from "../authority.ts";
-import type { AddressedModules } from "../module-addresses.ts";
 import { buildLock } from "./build.ts";
 import type { PackageTarget } from "./build.ts";
 import { bundlePages } from "./bundle.ts";
-import type { FramePages } from "./bundle.ts";
+import type { BundledPages, FramePages } from "./bundle.ts";
 import esbuildWasm from "./esbuild.wasm";
 
 /** A tarball as the on-prem sandbox host hands it over: its size, not its bytes. */
@@ -65,7 +64,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
   }
 
   /** A published App's pages as one module (bundle.ts). */
-  async bundlePages(pages: FramePages): Promise<AddressedModules> {
+  async bundlePages(pages: FramePages): Promise<BundledPages> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
     return await bundlePages(pages, esbuildWasm);
   }

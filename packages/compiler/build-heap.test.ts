@@ -76,13 +76,16 @@ const heldMb = 6;
 /**
  * What a seal's bundle of a blueprint's pages may take in the package
  * builder's isolate, heap and esbuild's WebAssembly together, in MB: an
- * isolate's documented 128 MB, as a check (`checkMb`). Measured in
+ * isolate's documented 128 MB, as a check (`checkMb`). The heap is held
+ * to `bundleHeapMb` (V8 ends the run past it), the builds the harness
+ * reads included, and esbuild's memory to what is left. Measured in
  * December 2026, one after another in one builder: an App at its limits
  * (199 modules, a million characters) 16 MB of heap (it failed at 12)
  * and 52–56 MB of esbuild's memory; an App of 300 modules and 1.9 M
  * characters, past the limits, 24 MB and 84–94 MB.
  */
 const bundleMb = 128;
+const bundleHeapMb = 48;
 
 let release = "";
 let files = "";
@@ -95,11 +98,11 @@ const linesOf = <T>(output: string, schema: z.ZodType<T>): T[] =>
     .split("\n")
     .map((line) => schema.parse(JSON.parse(line)));
 
-/** A run of the harness, in a Node process of its own, its heap capped at `heapMb`. */
-const harnessRun = (args: string[]): string =>
+/** A run of the harness, in a Node process of its own, its heap capped at `cap` MB. */
+const harnessRun = (args: string[], cap = heapMb): string =>
   execFileSync(
     process.execPath,
-    ["--expose-gc", `--max-heap-size=${heapMb}`, harness, ...args],
+    ["--expose-gc", `--max-heap-size=${cap}`, harness, ...args],
     { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
   );
 
@@ -181,7 +184,7 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
     }).toStrictEqual({ files: loaded.files, diagnostics: 0, readKit: true });
   });
 
-  it(`builds every blueprint's pages, preview and server code in ${heapMb} MB, then checks each in ${checkMb} MB of heap and WebAssembly, and bundles its pages as a seal does in ${bundleMb} MB of them`, () => {
+  it(`builds every blueprint's pages, preview and server code in ${heapMb} MB, then checks each in ${checkMb} MB of heap and WebAssembly, and bundles its pages as a seal does in ${bundleHeapMb} MB of heap and ${bundleMb} MB of both`, () => {
     const built = linesOf(
       harnessRun(["build", release, files, answers]),
       z.object({ blueprint: z.string(), target: z.string(), ok: z.boolean() })
@@ -198,15 +201,18 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
       })
     );
     const bundles = linesOf(
-      harnessRun(["bundle", release, answers]),
+      harnessRun(["bundle", release, answers], bundleHeapMb),
       z.object({
         blueprint: z.string(),
+        ok: z.boolean(),
         bundled: z.number(),
-        totalMb: z.number(),
+        wasmMb: z.number(),
       })
     );
-    for (const { blueprint, totalMb } of bundles) {
-      console.info(`${blueprint} pages: bundled in ${totalMb} MB`);
+    for (const { blueprint, wasmMb } of bundles) {
+      console.info(
+        `${blueprint} pages: bundled with ${wasmMb} MB of esbuild's memory`
+      );
     }
     // What each check took, for whoever reads the run: its time is this
     // machine's, so it is said, never held to a bound.
@@ -224,10 +230,11 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
     expect({
       built,
       checked,
-      bundled: bundles.map(({ blueprint, bundled, totalMb }) => ({
+      bundled: bundles.map(({ blueprint, ok, bundled, wasmMb }) => ({
         blueprint,
+        ok,
         bundled,
-        within: totalMb <= bundleMb,
+        within: bundleHeapMb + wasmMb <= bundleMb,
       })),
     }).toStrictEqual({
       built: every((blueprint, target) => ({ blueprint, target, ok: true })),
@@ -239,6 +246,7 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
       })),
       bundled: builtIns.map((blueprint) => ({
         blueprint,
+        ok: true,
         bundled: 1,
         within: true,
       })),
