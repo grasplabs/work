@@ -5309,6 +5309,11 @@ msgstr "Kolommen"
 msgid "Comes after"
 msgstr "Komt na"
 
+#: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment"
+msgstr "Opmerking"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -5317,6 +5322,10 @@ msgstr "Opmerking"
 #: src/inbox/decision-card.tsx
 msgid "Comment (optional)"
 msgstr "Opmerking (optioneel)"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment by {author}: {text}"
+msgstr "Opmerking van {author}: {text}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -6334,6 +6343,7 @@ msgstr "Definitie"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
+#: src/workflows/canvas/comment-pins.tsx
 msgid "Delete"
 msgstr "Verwijderen"
 
@@ -7065,6 +7075,10 @@ msgstr "Opgesteld uit je eigen runs van een workflow die steeds slagen. Alleen j
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Hun eigen concepten, afspraken en bestanden, nadat ze op een kaart drukken."
+
+#: src/workflows/canvas/flow-connect.tsx
+msgid "Drag to bring a step here"
+msgstr "Sleep om een stap hierheen te halen"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -12176,6 +12190,10 @@ msgstr "Nieuw doel van de directie"
 msgid "New chat"
 msgstr "Nieuwe chat"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "New comment"
+msgstr "Nieuwe opmerking"
+
 #: src/apps/field-editor.tsx
 msgid "New field"
 msgstr "Nieuw veld"
@@ -14777,6 +14795,10 @@ msgctxt "where a sound is at"
 msgid "Position"
 msgstr "Positie"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Post"
+msgstr "Plaatsen"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Post a message"
 msgstr "Bericht plaatsen"
@@ -15999,6 +16021,14 @@ msgstr "Hoogte van het paneel aanpassen"
 msgid "Resize the panel's width"
 msgstr "Breedte van het paneel aanpassen"
 
+#: src/workflows/canvas/flow-viewport.tsx
+msgid "Resize the run's panel"
+msgstr "Grootte van het runpaneel aanpassen"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Resolve"
+msgstr "Afhandelen"
+
 #: src/apps/resource-bindings.tsx
 msgid "Resource"
 msgstr "Resource"
@@ -16729,6 +16759,10 @@ msgstr "Zeggen dat deze klopt: {statement}"
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Zeg wat er moet veranderen"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Say what should change here"
+msgstr "Zeg wat hier moet veranderen"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."

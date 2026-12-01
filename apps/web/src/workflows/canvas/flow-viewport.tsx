@@ -4,6 +4,11 @@ import {
   ButtonGroupText,
 } from "@grasp-os/ui/components/button-group";
 import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@grasp-os/ui/components/resizable";
+import {
   Icon,
   Maximize2Icon,
   MinusIcon,
@@ -149,7 +154,15 @@ const styles = stylex.create({
   // The canvas's tools and its zoom, side by side.
   tools: { display: "flex", alignItems: "center", gap: space["2"] },
   // The steps to add beside the ground, the ground taking the rest.
-  middle: { display: "flex", flexGrow: 1, minHeight: 0, minWidth: 0 },
+  middle: {
+    display: "flex",
+    flexGrow: 1,
+    height: "100%",
+    minHeight: 0,
+    minWidth: 0,
+  },
+  // The canvas over a run's drawer, the two sharing the height.
+  split: { flexGrow: 1, minHeight: 0 },
   // Under the chat's bar: no part in the middle, where the bar stands.
   // The controls level with the bar's box, under the warning it may carry.
   under: {
@@ -548,6 +561,35 @@ export const FlowViewport = ({
     }
   };
 
+  // The canvas: what stands beside it, and the room that pans and zooms.
+  const middle = (
+    <div {...stylex.props(styles.middle)}>
+      {side}
+      <div
+        onPointerCancel={onPointerUp}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        ref={setRoom}
+        {...stylex.props(
+          styles.room,
+          (dragging || spaceHeld) && styles.dragging,
+          place.dots(view.x, view.y, PITCH)
+        )}
+      >
+        <div
+          ref={attach}
+          {...stylex.props(
+            styles.drawing,
+            place.view(view.x, view.y, view.scale),
+            flow.gliding && styles.glide
+          )}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <section aria-label={label} {...stylex.props(styles.canvas)}>
       {top === undefined ? null : (
@@ -555,33 +597,18 @@ export const FlowViewport = ({
           <span {...stylex.props(styles.part)}>{top}</span>
         </div>
       )}
-      <div {...stylex.props(styles.middle)}>
-        {side}
-        <div
-          onPointerCancel={onPointerUp}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          ref={setRoom}
-          {...stylex.props(
-            styles.room,
-            (dragging || spaceHeld) && styles.dragging,
-            place.dots(view.x, view.y, PITCH)
-          )}
-        >
-          <div
-            ref={attach}
-            {...stylex.props(
-              styles.drawing,
-              place.view(view.x, view.y, view.scale),
-              flow.gliding && styles.glide
-            )}
-          >
-            {children}
-          </div>
-        </div>
-      </div>
-      {drawer}
+      {/* A run's drawer under the canvas, the line between them dragged to give either more room. */}
+      {drawer === undefined ? (
+        middle
+      ) : (
+        <ResizablePanelGroup orientation="vertical" style={styles.split}>
+          <ResizablePanel minSize="30%">{middle}</ResizablePanel>
+          <ResizableHandle aria-label={t`Resize the run's panel`} />
+          <ResizablePanel defaultSize="34%" maxSize="70%" minSize="18%">
+            {drawer}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      )}
       {over}
       <div
         {...stylex.props(

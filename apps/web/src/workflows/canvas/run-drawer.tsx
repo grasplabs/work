@@ -28,7 +28,6 @@ import {
   duration,
   media,
   radius,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
@@ -42,7 +41,8 @@ import { useStepRunWord, whenOf } from "./step-panel.tsx";
 
 // A run's drawer under the canvas (concept/workflow-canvas only), over
 // the canvas's foot and never under it: the canvas shortens for it, the
-// foot with the chat's bar and the zoom stays below. Four views: the
+// foot with the chat's bar and the zoom stays below, and the line between
+// them is Damsko's Resizable handle, dragged or moved with the arrow keys. Four views: the
 // runs, to go from one to another; the timeline, a bar a step for how
 // long each took; what failed, in plain words; and what started it, as
 // it came in. Opened by choosing a run; it goes with the run.
@@ -58,16 +58,12 @@ const styles = stylex.create({
     animationName: { default: rise, [media.reducedMotion]: "none" },
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
-    flexShrink: 0,
     boxSizing: "border-box",
-    height: "16rem",
+    height: "100%",
     paddingInline: space["4"],
     paddingBlockStart: space["2"],
     overflowY: "auto",
     backgroundColor: colors.card,
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
   },
   // A step's row in the timeline: its name, its bar, how long.
   step: {

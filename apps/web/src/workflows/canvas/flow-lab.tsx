@@ -25,8 +25,8 @@ import {
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState } from "react";
-import type { PointerEvent, ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import type { DragEvent, PointerEvent, ReactNode } from "react";
 
 import { formatList } from "../../format.ts";
 import { markOf } from "./app-marks.ts";
@@ -34,6 +34,12 @@ import { EndPill, FlowCard, StartCard } from "./flow-card.tsx";
 import type { FlowCardProps } from "./flow-card.tsx";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
+import {
+  nearestLine,
+  pointIn,
+  STEP_DRAG,
+  useConnect,
+} from "./flow-connect.tsx";
 import { AddOn, boxesIn, curved, rounded } from "./flow-graph.tsx";
 import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
@@ -58,7 +64,7 @@ import type { StepContent } from "./sample-content.ts";
 import { wordsOf } from "./sample-lab.ts";
 import type { Words, StepDetail } from "./sample-lab.ts";
 import type { SampleRun, StepRunState } from "./sample-runs.ts";
-import { kindOf } from "./step-kinds.ts";
+import { isKindName, kindOf } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 import { useStepRunWord } from "./step-panel.tsx";
 
@@ -116,7 +122,7 @@ const styles = stylex.create({
     position: "absolute",
     zIndex: 1,
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   card: { display: "flex", width: "100%" },
   // A rich card's fact line: the app's mark or a warning, then the fact.
@@ -308,6 +314,8 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
   },
   addShown: { opacity: 1 },
+  // The line a dragged step would go on: the accent, firmer.
+  dropOn: { stroke: colors.ring, strokeOpacity: 1, strokeWidth: 2.5 },
   end: { fill: colors.pine },
   mark: {
     position: "absolute",
@@ -378,15 +386,14 @@ export const linesOf = (
             out: hint.hop === "side" ? ("right" as const) : sides.out,
             into: "left" as const,
           };
-    // Branches that end a phase meet under their column and go on as one:
-    // the one + on their way is the first's.
+    // Ways that meet (branches ending, or ending a phase) go on as one:
+    // the one + on their way is the last's, on the way they share.
+    const meets = (each: EdgeSpec): boolean =>
+      each.kind === "merge" ||
+      placement.hints.get(`${each.from}>${each.to}`)?.hop === "foot";
     const firstOfFoot =
-      hint?.hop !== "foot" ||
-      edges.findIndex(
-        (each) =>
-          each.to === edge.to &&
-          placement.hints.get(`${each.from}>${each.to}`)?.hop === "foot"
-      ) === at;
+      !meets(edge) ||
+      edges.findLastIndex((each) => each.to === edge.to && meets(each)) === at;
     return [
       {
         ...base,
@@ -417,7 +424,7 @@ const slotBox = (placement: Placement, key: string): RouteBox | undefined => {
         left: slot.x,
         top: slot.y,
         right: slot.x + placement.slotW,
-        bottom: slot.y + placement.slotH,
+        bottom: slot.y + slot.size,
       };
 };
 
@@ -457,9 +464,11 @@ export const chooseLayout = (
   phases: readonly LabPhase[],
   edges: readonly EdgeSpec[],
   layout: LayoutName,
-  cards: CardSize
+  cards: CardSize,
+  /** Each card's height as drawn: a card is as tall as what it holds. */
+  lengths: ReadonlyMap<string, number>
 ): Chosen => {
-  const placement = place(tasks, phases, layout, cards);
+  const placement = place(tasks, phases, layout, cards, lengths);
   const { lines, collisions } = drawnWith(placement, edges, (key) =>
     slotBox(placement, key)
   );
@@ -478,7 +487,8 @@ const useDrawn = (
   drawing: HTMLElement | null,
   placement: Placement,
   edges: readonly EdgeSpec[],
-  onCheck: (collisions: readonly Collision[]) => void
+  onCheck: (collisions: readonly Collision[]) => void,
+  onLengths: (lengths: ReadonlyMap<string, number>) => void
 ) => {
   const shape = JSON.stringify([
     edges,
@@ -490,6 +500,8 @@ const useDrawn = (
   if (held.shape !== shape) {
     setHeld({ shape, placement, edges });
   }
+  // Told as an event: the drawing is measured when it changes, not each time the page draws.
+  const reportLengths = useEffectEvent(onLengths);
   const [drawn, setDrawn] = useState<{ lines: LabLine[]; marks: Mark[] }>({
     lines: [],
     marks: [],
@@ -517,6 +529,17 @@ const useDrawn = (
       const next = drawnWith(held.placement, held.edges, boxOf);
       setDrawn({ lines: next.lines, marks: next.marks });
       onCheck(next.collisions);
+      // Each card's height as drawn, for the layout to place it by.
+      reportLengths(
+        new Map(
+          [...held.placement.slots.keys()].flatMap((key) => {
+            const box = boxes.get(key)?.[0];
+            return box === undefined
+              ? []
+              : [[key, Math.ceil(box.bottom - box.top)] as const];
+          })
+        )
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -946,6 +969,9 @@ export const FlowLab = ({
   onSelect,
   onAdd,
   onCheck,
+  onLengths,
+  overlay,
+  onConnect,
   scale,
   laneLook = "rule",
   lineStyle = "curve",
@@ -984,6 +1010,12 @@ export const FlowLab = ({
   onAdd?: (kind: StepKindName, at: GraphInsertAt) => void;
   /** What collides, each time the drawing is measured. */
   onCheck: (collisions: readonly Collision[]) => void;
+  /** Each card's height as drawn, each time the drawing is measured. */
+  onLengths: (lengths: ReadonlyMap<string, number>) => void;
+  /** What stands over the drawing in its own pixels: the comments' pins. */
+  overlay?: ReactNode;
+  /** A line dragged out of `from`'s socket and let go on `to`. */
+  onConnect?: (from: string, to: string) => void;
 }) => {
   const { t } = useLingui();
   const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
@@ -1001,7 +1033,13 @@ export const FlowLab = ({
       : edge;
   });
   const drag = useCardDrag(scale, onMove);
-  const { lines, marks } = useDrawn(drawing, placement, shownEdges, onCheck);
+  const { lines, marks } = useDrawn(
+    drawing,
+    placement,
+    shownEdges,
+    onCheck,
+    onLengths
+  );
   const steps = byId(tasks);
   const shift = (point: Point): Point => ({
     x: point.x + EDGE,
@@ -1045,8 +1083,56 @@ export const FlowLab = ({
         : { items: itemsOf(step.done ?? 0, step.total) }),
     };
   };
+  // Nothing is added or moved while a run is looked at.
+  const connect = useConnect(
+    drawing,
+    run === undefined ? onConnect : undefined
+  );
+  // A kind of step dragged from the palette: the line it would go on.
+  const [dropLine, setDropLine] = useState<string | null>(null);
+  const placeable = lines.filter((line) => line.where !== undefined);
+  const lineAt = (event: DragEvent<HTMLDivElement>): string | undefined => {
+    if (drawing === null) {
+      return undefined;
+    }
+    const point = pointIn(drawing, event.clientX, event.clientY);
+    return nearestLine(placeable, { x: point.x - EDGE, y: point.y - TOP });
+  };
+  const dropping = lines.find((line) => line.key === dropLine);
   return (
     <div
+      onDragLeave={(event) => {
+        // Leaving the drawing, not only one of its cards for another.
+        const into = event.relatedTarget;
+        if (!(into instanceof Node && event.currentTarget.contains(into))) {
+          setDropLine(null);
+        }
+      }}
+      onDragOver={(event) => {
+        if (
+          onAdd === undefined ||
+          run !== undefined ||
+          !event.dataTransfer.types.includes(STEP_DRAG)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDropLine(lineAt(event) ?? null);
+      }}
+      onDrop={(event) => {
+        const kind = event.dataTransfer.getData(STEP_DRAG);
+        const line = lines.find((each) => each.key === lineAt(event));
+        setDropLine(null);
+        if (
+          onAdd !== undefined &&
+          isKindName(kind) &&
+          line?.where !== undefined
+        ) {
+          event.preventDefault();
+          onAdd(kind, line.where);
+        }
+      }}
       ref={setDrawing}
       {...stylex.props(
         styles.wrap,
@@ -1160,6 +1246,17 @@ export const FlowLab = ({
             {...stylex.props(styles.light)}
           />
         ))}
+        {/* The line a step dragged from the palette would go on, lit. */}
+        {dropping === undefined ? null : (
+          <path
+            d={pathIn(
+              lineStyle,
+              dropping.points.map(shift),
+              dropping.back || dropping.hop
+            )}
+            {...stylex.props(styles.thin, styles.dropOn)}
+          />
+        )}
         {lineStyle === "dots"
           ? null
           : lines.flatMap((line) =>
@@ -1274,11 +1371,12 @@ export const FlowLab = ({
             {...stylex.props(
               styles.slot,
               at2.at(slot.x + EDGE, slot.y + TOP),
-              at2.wide(placement.slotW, placement.slotH),
+              at2.wide(placement.slotW, slot.size),
               !reached(key) && styles.quiet
             )}
           >
             {body}
+            {key === "end" ? null : connect.socket(key)}
           </div>
         );
       })}
@@ -1317,13 +1415,25 @@ export const FlowLab = ({
             {...stylex.props(
               styles.addZone,
               at2.at(x, y),
-              line.to === "end" && styles.addShown
+              (line.to === "end" || line.key === dropLine) && styles.addShown
             )}
           >
             <AddOn at={{ x: 24, y: 24 }} onAdd={onAdd} where={line.where} />
           </span>
         );
       })}
+      {connect.drawn((key) => {
+        const slot = placement.slots.get(key);
+        return slot === undefined
+          ? undefined
+          : {
+              x: slot.x + EDGE,
+              y: slot.y + TOP,
+              w: placement.slotW,
+              h: slot.size,
+            };
+      })}
+      {overlay}
     </div>
   );
 };

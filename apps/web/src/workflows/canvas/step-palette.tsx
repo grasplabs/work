@@ -28,14 +28,16 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { markOf } from "./app-marks.ts";
+import { STEP_DRAG } from "./flow-connect.tsx";
 import { addGroups } from "./flow-graph.tsx";
 import type { LabSample } from "./sample-lab.ts";
 import { stepKinds } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 
 // The steps to add, beside the canvas (concept/workflow-canvas only), as
-// a side panel of Damsko's own: its header with the close, a search over
-// everything in it, and its sections, each a card of rows. Two looks to
+// a side panel of Damsko's own: a search over everything in it with its
+// close beside it, and its sections, their rows flat on the panel (no box
+// round them), each lit under the pointer. Two looks to
 // compare (`?pal=`):
 //
 // - `list`: every kind of step in the groups a person thinks in, each row
@@ -87,6 +89,15 @@ const styles = stylex.create({
     paddingBlockStart: space["4"],
   },
   field: { flexGrow: 1 },
+  // The rows of a section, flat on the panel.
+  rows: { display: "grid" },
+  // The card a dragged row shows under the pointer: drawn out of sight, for the drag's picture.
+  ghost: {
+    position: "fixed",
+    insetBlockStart: "-100vh",
+    insetInlineStart: 0,
+    width: size.sidebarWidth,
+  },
 });
 
 /** Whether `words` hold what was searched for, as typed, in any case. */
@@ -96,7 +107,7 @@ const holds = (query: string, ...words: string[]): boolean =>
     each.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   );
 
-/** A kind of step as a row: its icon in its tile, its name and what it does. */
+/** A kind of step as a row: its icon in its tile, its name and what it does; dragged, a card. */
 const KindRow = ({
   kind,
   tile,
@@ -110,30 +121,49 @@ const KindRow = ({
   const { i18n } = useLingui();
   const each = stepKinds[kind];
   return (
-    <Item
-      onClick={() => {
-        onAdd(kind);
+    // A press adds it after the open step; dragged, it goes on the line it is let go over.
+    <div
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.setData(STEP_DRAG, kind);
+        event.dataTransfer.effectAllowed = "copy";
+        // What is dragged is the step's card, as it will stand on the canvas.
+        const ghost = event.currentTarget.querySelector("[data-ghost]");
+        if (ghost !== null) {
+          event.dataTransfer.setDragImage(ghost, 24, 24);
+        }
       }}
-      size="xs"
     >
-      <ItemMedia align="center">
-        {tile ? (
-          <IconTile icon={each.icon} size="sm" />
-        ) : (
-          <Icon icon={each.icon} />
-        )}
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{i18n._(each.word)}</ItemTitle>
-        {tile ? (
-          <ItemDescription>
-            <Text color="muted" size="sm" truncate>
-              {i18n._(each.add)}
-            </Text>
-          </ItemDescription>
-        ) : null}
-      </ItemContent>
-    </Item>
+      <Item
+        onClick={() => {
+          onAdd(kind);
+        }}
+        size="xs"
+      >
+        <ItemMedia align="center">
+          {tile ? (
+            <IconTile icon={each.icon} size="sm" />
+          ) : (
+            <Icon icon={each.icon} />
+          )}
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>{i18n._(each.word)}</ItemTitle>
+          {tile ? <ItemDescription>{i18n._(each.add)}</ItemDescription> : null}
+        </ItemContent>
+      </Item>
+      <span aria-hidden="true" data-ghost {...stylex.props(styles.ghost)}>
+        <Item variant="outline">
+          <ItemMedia align="center">
+            <IconTile icon={each.icon} />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>{i18n._(each.add)}</ItemTitle>
+            <ItemDescription>{i18n._(each.word)}</ItemDescription>
+          </ItemContent>
+        </Item>
+      </span>
+    </div>
   );
 };
 
@@ -154,12 +184,12 @@ const KindSections = ({
     );
     const title = i18n._(group.label);
     return kinds.length === 0 ? null : (
-      <SidePanelSection key={group.kinds.join(",")} title={title}>
-        <ItemGroup aria-label={title}>
+      <SidePanelSection card={false} key={group.kinds.join(",")} title={title}>
+        <span {...stylex.props(styles.rows)}>
           {kinds.map((kind) => (
             <KindRow key={kind} kind={kind} onAdd={onAdd} tile={tile} />
           ))}
-        </ItemGroup>
+        </span>
       </SidePanelSection>
     );
   });
@@ -182,7 +212,7 @@ const AppSection = ({
   }
   const title = t({ message: "Apps", context: "the step palette's apps" });
   return (
-    <SidePanelSection title={title}>
+    <SidePanelSection card={false} title={title}>
       <ItemGroup aria-label={title}>
         {found.map((app) => {
           const mark = markOf(app.name);

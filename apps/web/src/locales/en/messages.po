@@ -5309,6 +5309,11 @@ msgstr "Columns"
 msgid "Comes after"
 msgstr "Comes after"
 
+#: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment"
+msgstr "Comment"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -5317,6 +5322,10 @@ msgstr "Comment"
 #: src/inbox/decision-card.tsx
 msgid "Comment (optional)"
 msgstr "Comment (optional)"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment by {author}: {text}"
+msgstr "Comment by {author}: {text}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -6334,6 +6343,7 @@ msgstr "Definition"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
+#: src/workflows/canvas/comment-pins.tsx
 msgid "Delete"
 msgstr "Delete"
 
@@ -7065,6 +7075,10 @@ msgstr "Drafted from your own runs of a workflow that keep succeeding. Only you 
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Drafts, events and files of their own, after they press a card."
+
+#: src/workflows/canvas/flow-connect.tsx
+msgid "Drag to bring a step here"
+msgstr "Drag to bring a step here"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -12176,6 +12190,10 @@ msgstr "New board goal"
 msgid "New chat"
 msgstr "New chat"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "New comment"
+msgstr "New comment"
+
 #: src/apps/field-editor.tsx
 msgid "New field"
 msgstr "New field"
@@ -14777,6 +14795,10 @@ msgctxt "where a sound is at"
 msgid "Position"
 msgstr "Position"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Post"
+msgstr "Post"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Post a message"
 msgstr "Post a message"
@@ -15999,6 +16021,14 @@ msgstr "Resize the panel's height"
 msgid "Resize the panel's width"
 msgstr "Resize the panel's width"
 
+#: src/workflows/canvas/flow-viewport.tsx
+msgid "Resize the run's panel"
+msgstr "Resize the run's panel"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Resolve"
+msgstr "Resolve"
+
 #: src/apps/resource-bindings.tsx
 msgid "Resource"
 msgstr "Resource"
@@ -16729,6 +16759,10 @@ msgstr "Say this one is right: {statement}"
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Say what should change"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Say what should change here"
+msgstr "Say what should change here"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."

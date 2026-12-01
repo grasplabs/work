@@ -40,6 +40,8 @@ export interface Slot {
   x: number;
   y: number;
   flow: Flow;
+  /** Its card's length along the flow: as tall as its content, read down. */
+  size: number;
 }
 
 export interface LabBox {
@@ -144,6 +146,16 @@ const RICH: Geometry = {
 const COMPACT: Geometry = { ...RICH, along: 104 };
 
 const g: Geometry = { ...RICH };
+
+/**
+ * Each card's own length along the flow, by its key, as measured once it
+ * is drawn: a card is as tall as what it holds. A card not measured yet
+ * takes its size's full length. Held while `place` runs, as `g` is.
+ */
+let lengths: ReadonlyMap<string, number> = new Map();
+
+/** A part's card's length along the flow. */
+const len = (part: Part): number => lengths.get(part.key) ?? g.along;
 
 /** How far in from their step its hung branches start: past its middle, with room for a label and a +. */
 const indent = (): number => g.along / 2 + 148;
@@ -312,13 +324,14 @@ const forkAcross = (
   limit: number,
   placing: Placing
 ): Seat => {
-  const seats = branchSeats(part, limit - g.along - g.gapWide, placing);
+  const seats = branchSeats(part, limit - len(part) - g.gapWide, placing);
   const h = Math.max(g.across, stackHeight(seats));
-  const above = (h - g.across) / 2;
+  // The step over its first branch, the others beside it: a tree read
+  // from its start, so a wide one keeps its step where the flow comes in.
   return {
-    w: g.along + g.gapWide + Math.max(0, ...seats.map((seat) => seat.w)),
-    above,
-    below: h - g.across - above,
+    w: len(part) + g.gapWide + Math.max(0, ...seats.map((seat) => seat.w)),
+    above: 0,
+    below: h - g.across,
     hung: false,
   };
 };
@@ -331,7 +344,7 @@ const forkHung = (
   const seats = branchSeats(part, limit - indent(), placing);
   return {
     w: Math.max(
-      g.along,
+      len(part),
       indent() + Math.max(0, ...seats.map((seat) => seat.w))
     ),
     above: 0,
@@ -347,11 +360,11 @@ const loopAcross = (
 ): Seat => {
   const body = innerSeat(
     part.body,
-    limit - g.pad * 2 - g.along - g.gapWide,
+    limit - g.pad * 2 - len(part) - g.gapWide,
     placing
   );
   return {
-    w: g.pad * 2 + g.along + g.gapWide + body.w,
+    w: g.pad * 2 + len(part) + g.gapWide + body.w,
     above: g.pad + body.above,
     below: body.below + g.arcRoom + g.pad,
     hung: false,
@@ -365,7 +378,7 @@ const loopHung = (
 ): Seat => {
   const body = innerSeat(part.body, limit - g.pad * 2 - indent(), placing);
   return {
-    w: g.pad * 2 + Math.max(g.along, indent() + body.w),
+    w: g.pad * 2 + Math.max(len(part), indent() + body.w),
     above: g.pad,
     below: g.drop + heightOf(body) + g.arcRoom + g.pad,
     hung: true,
@@ -386,7 +399,7 @@ const seatOf = (part: Part, limit: number, placing: Placing): Seat => {
       ? across
       : loopHung(part, limit, placing);
   }
-  return { w: g.along, above: 0, below: 0, hung: false };
+  return { w: len(part), above: 0, below: 0, hung: false };
 };
 
 // ---- Placing -------------------------------------------------------------------
@@ -400,11 +413,11 @@ const placePart = (
   limit: number,
   placing: Placing
 ): void => {
-  placing.slots.set(part.key, { x, y: spine, flow: "right" });
+  placing.slots.set(part.key, { x, y: spine, flow: "right", size: len(part) });
   if (part.kind === "fork") {
     placing.branchOut.set(part.key, seat.hung ? "bottom" : "right");
-    const inner = seat.hung ? limit - indent() : limit - g.along - g.gapWide;
-    const left = seat.hung ? x + indent() : x + g.along + g.gapWide;
+    const inner = seat.hung ? limit - indent() : limit - len(part) - g.gapWide;
+    const left = seat.hung ? x + indent() : x + len(part) + g.gapWide;
     let top = seat.hung ? spine + g.across + g.drop : spine - seat.above;
     for (const [b, branch] of part.branches.entries()) {
       const branchSeat = branchSeats(part, inner, placing)[b];
@@ -416,7 +429,7 @@ const placePart = (
         if (!seat.hung) {
           // Each branch splits off just after the card: its own long way in.
           placing.hints.set(`${part.key}>${first.key}`, {
-            viaX: x + g.along + g.split,
+            viaX: x + len(part) + g.split,
           });
         }
         placing.row(branch, left, top + branchSeat.above, inner);
@@ -426,7 +439,12 @@ const placePart = (
     return;
   }
   if (part.kind === "loop") {
-    placing.slots.set(part.key, { x: x + g.pad, y: spine, flow: "right" });
+    placing.slots.set(part.key, {
+      x: x + g.pad,
+      y: spine,
+      flow: "right",
+      size: len(part),
+    });
     placing.branchOut.set(part.key, seat.hung ? "bottom" : "right");
     placing.groups.set(`group:${part.key}`, {
       left: x,
@@ -447,9 +465,9 @@ const placePart = (
     } else {
       placing.row(
         part.body,
-        x + g.pad + g.along + g.gapWide,
+        x + g.pad + len(part) + g.gapWide,
         spine,
-        limit - g.pad * 2 - g.along - g.gapWide
+        limit - g.pad * 2 - len(part) - g.gapWide
       );
     }
   }
@@ -529,7 +547,7 @@ const turned = (
   slots: new Map(
     [...placing.slots].map(([key, slot]) => [
       key,
-      { x: slot.y, y: slot.x, flow: "down" as const },
+      { x: slot.y, y: slot.x, flow: "down" as const, size: slot.size },
     ])
   ),
   groups: new Map(
@@ -729,15 +747,19 @@ export const place = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   layout: LayoutName = "columns",
-  cards: CardSize = "rich"
+  cards: CardSize = "rich",
+  /** Each card's length along the flow as drawn; one not given takes the size's full length. */
+  measured: ReadonlyMap<string, number> = new Map()
 ): Placement => {
   Object.assign(g, cards === "compact" ? COMPACT : RICH);
+  lengths = measured;
   try {
     return layout === "down"
       ? placeDown(tasks, phases)
       : placeColumns(tasks, phases);
   } finally {
     Object.assign(g, RICH);
+    lengths = new Map();
   }
 };
 

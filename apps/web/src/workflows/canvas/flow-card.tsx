@@ -53,8 +53,8 @@ import { kindOf } from "./step-kinds.ts";
 // BrandIcon, Badge, Meter and its tokens.
 
 const styles = stylex.create({
-  // The card fills its slot: every card of a size is one height.
-  card: { display: "flex", width: "100%", height: "100%" },
+  // As wide as its slot, as tall as what it holds: the layout places it by its height as drawn.
+  card: { display: "flex", width: "100%" },
   // A step a run failed at, waits on or is at, ringed in its status's
   // colour round the card's corner (as Damsko's Attachment rings a failed file).
   ring: { borderRadius: radius.xl, cornerShape: radius.shape },
@@ -80,9 +80,7 @@ const styles = stylex.create({
     gap: space["2"],
     boxSizing: "border-box",
     width: "100%",
-    height: `calc(${font.textSmLine} * 3 + ${space["2"]} * 2 + ${space["3"]} * 2)`,
     padding: space["3"],
-    overflow: "hidden",
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: colors.muted,
@@ -126,6 +124,15 @@ const styles = stylex.create({
     minWidth: 0,
   },
   end: { marginInlineStart: "auto", flexShrink: 0 },
+  // A condition's rule: its parts on one line, wrapping between them as words do.
+  rule: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: space["2"],
+    rowGap: space["1"],
+    minWidth: 0,
+  },
   // The end: a pill on the line.
   endSlot: { display: "flex", justifyContent: "center", width: "100%" },
   pill: {
@@ -142,7 +149,7 @@ const styles = stylex.create({
 });
 
 const fill = stylex.create({
-  it: { width: "100%", height: "100%" },
+  it: { width: "100%" },
   // A pill no wider than its panel: a long value ends in an ellipsis.
   most: { maxWidth: "100%" },
 });
@@ -304,14 +311,18 @@ const Choice = ({
           </Badge>
         </span>
       </span>
-      {content.options.slice(0, 2).map((option) => {
+      {/* What else it weighed, each with its share: the choice itself is said above. */}
+      {content.options.slice(0, 3).flatMap((option) => {
         const name = wordsOf(option.name);
-        return (
+        if (name === answer) {
+          return [];
+        }
+        return [
           <Meter key={name} size="sm" value={Math.round(option.score * 100)}>
             <MeterLabel>{name}</MeterLabel>
             <MeterValue />
-          </Meter>
-        );
+          </Meter>,
+        ];
       })}
     </>
   );
@@ -345,18 +356,15 @@ const RuleRows = ({
   const first = ways[0]?.to;
   return (
     <>
-      <span {...stylex.props(styles.row)}>
+      {/* One readable row: Als, the field, how it compares, the value; it wraps as a sentence does. */}
+      <span {...stylex.props(styles.rule)}>
         <Badge size="sm" variant="warning">
           {t({ message: "If", context: "a condition's first rule" })}
         </Badge>
-        <span {...stylex.props(styles.mono, styles.line)}>{rule.field}</span>
-      </span>
-      <span {...stylex.props(styles.row)}>
-        <Badge size="sm" variant="secondary">
-          {op.label}
-        </Badge>
+        <span {...stylex.props(styles.mono)}>{rule.field}</span>
+        <span {...stylex.props(styles.muted)}>{op.label}</span>
         {rule.value === undefined ? null : (
-          <span {...stylex.props(styles.mono, styles.strong, styles.line)}>
+          <span {...stylex.props(styles.mono, styles.strong)}>
             {rule.value}
           </span>
         )}

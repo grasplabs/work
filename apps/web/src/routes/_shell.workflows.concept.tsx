@@ -31,6 +31,7 @@ import {
 } from "@grasp-os/ui/components/tooltip";
 import {
   Icon,
+  MessageCircleIcon,
   PanelLeftIcon,
   PlayIcon,
   UndoIcon,
@@ -46,6 +47,8 @@ import type { ReactNode } from "react";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { formatNumber } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { CommentPins } from "../workflows/canvas/comment-pins.tsx";
+import type { CanvasComment } from "../workflows/canvas/comment-pins.tsx";
 import type { ConditionProps } from "../workflows/canvas/condition-panel.tsx";
 import type { Collision } from "../workflows/canvas/flow-check.ts";
 import { useEdgesOf } from "../workflows/canvas/flow-graph.tsx";
@@ -219,6 +222,61 @@ const without = (tasks: readonly DiagramTask[], id: string): DiagramTask[] =>
         tasks: without(scope.tasks, id),
       })),
     }));
+
+/** Where a step goes to stand right after `id`, wherever `id` stands. */
+const whereAfter = (
+  tasks: readonly DiagramTask[],
+  id: string,
+  parent: string | null = null,
+  scope = 0
+): GraphInsertAt | undefined => {
+  const index = tasks.findIndex((task) => task.id === id);
+  if (index !== -1) {
+    return { parent, scope, index: index + 1 };
+  }
+  for (const task of tasks) {
+    for (const [at, each] of task.scopes.entries()) {
+      const found = whereAfter(each.tasks, id, task.id, at);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+};
+
+/** The step `id`, wherever it stands. */
+const findStep = (
+  tasks: readonly DiagramTask[],
+  id: string
+): DiagramTask | undefined =>
+  tasks.find((task) => task.id === id) ??
+  tasks
+    .flatMap((task) => task.scopes.map((scope) => findStep(scope.tasks, id)))
+    .find(Boolean);
+
+/** The steps with `id` taken from where it stood and put right after `after`; none when it can't stand there. */
+const movedAfter = (
+  tasks: readonly DiagramTask[],
+  id: string,
+  after: string
+): DiagramTask[] | undefined => {
+  const step = findStep(tasks, id);
+  // A step can't follow itself, nor anything inside its own branches.
+  if (
+    step === undefined ||
+    id === after ||
+    findStep(
+      step.scopes.flatMap((scope) => scope.tasks),
+      after
+    ) !== undefined
+  ) {
+    return undefined;
+  }
+  const rest = without(tasks, id);
+  const at = whereAfter(rest, after);
+  return at === undefined ? undefined : inserted(rest, at, step);
+};
 
 /** The steps with `task` put in at `at`. */
 const inserted = (
@@ -809,7 +867,19 @@ const useLab = (
   const edges = edgesOf(tasks);
   const layout = directionOf(lab.l);
   const cards = lab.k === "compact" ? "compact" : "rich";
-  const chosen = chooseLayout(tasks, phases, edges, layout, cards);
+  // Each card's height as last drawn: the layout places a card as tall as what it holds.
+  const [lengths, setLengths] = useState<ReadonlyMap<string, number>>(
+    new Map()
+  );
+  const onLengths = (next: ReadonlyMap<string, number>): void => {
+    const same =
+      next.size === lengths.size &&
+      [...next].every(([key, value]) => lengths.get(key) === value);
+    if (!same) {
+      setLengths(next);
+    }
+  };
+  const chosen = chooseLayout(tasks, phases, edges, layout, cards, lengths);
   // A new sample or room: back to the start, at 100%. A drawing narrower
   // than the room stands in its middle; a wider one starts at its left,
   // the rest to the right, to pan to.
@@ -840,7 +910,7 @@ const useLab = (
       cancelAnimationFrame(frame);
     };
   }, [fitKey]);
-  return { edges, chosen, started };
+  return { edges, chosen, started, onLengths };
 };
 
 /**
@@ -885,13 +955,18 @@ const RunWays = ({ shown }: { shown: boolean }) => {
 const CanvasTools = ({
   palette,
   moved,
+  commenting,
   onPalette,
   onReset,
+  onComment,
 }: {
   palette: boolean;
   moved: boolean;
+  /** The comment tool is on: a press on the drawing places a pin. */
+  commenting: boolean;
   onPalette: () => void;
   onReset: () => void;
+  onComment: () => void;
 }) => {
   const { t } = useLingui();
   return (
@@ -904,6 +979,14 @@ const CanvasTools = ({
         size="sm"
       >
         <Icon icon={PanelLeftIcon} />
+      </Toggle>
+      <Toggle
+        aria-label={t`Comment`}
+        onPressedChange={onComment}
+        pressed={commenting}
+        size="sm"
+      >
+        <Icon icon={MessageCircleIcon} />
       </Toggle>
       {moved ? (
         <Button
@@ -994,7 +1077,11 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
   const [selected, setSelected] = useState<string | null>(null);
   const [made, setMade] = useState(0);
   // The steps to add beside the canvas: open until it is folded away.
-  const [palette, setPalette] = useState(true);
+  // Closed at the start, so the canvas has the room; its button in the foot opens it.
+  const [palette, setPalette] = useState(false);
+  // Comments pinned to the canvas, and whether a press places a new one.
+  const [comments, setComments] = useState<CanvasComment[]>([]);
+  const [commenting, setCommenting] = useState(false);
   // How far each card was dragged: the concept's own, until Reset.
   const [moved, setMoved] = useState<
     Readonly<Record<string, { dx: number; dy: number }>>
@@ -1007,7 +1094,7 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
   const floating = seat === "float" ? open : undefined;
   const docked = seat === "float" ? undefined : open;
   const lineOf = useCardLine();
-  const { edges, chosen, started } = useLab(
+  const { edges, chosen, started, onLengths } = useLab(
     lab,
     tasks,
     phases,
@@ -1202,6 +1289,37 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
     );
     setSelected(null);
   };
+  /**
+   * A line dragged out of `from`'s socket onto `to`: `to` moves to come
+   * right after `from`. The workflow is a path with branches, not a free
+   * graph, so a line can't go just anywhere: it moves the step it is
+   * dropped on. Undone with ⌘Z, as a removal is.
+   */
+  const connect = (from: string, to: string): void => {
+    const step = findStep(tasks, to);
+    const next =
+      from === "start" && step !== undefined
+        ? [step, ...without(tasks, to)]
+        : movedAfter(tasks, to, from);
+    if (next === undefined || step === undefined) {
+      return;
+    }
+    setUndo([...undo, { tasks, phases }]);
+    setTasks(next);
+    const first = from === "start" ? phases[0]?.id : undefined;
+    setPhases(
+      phases.map((phase) => {
+        const steps = phase.steps.filter((each) => each !== to);
+        const index = steps.indexOf(from);
+        if (index !== -1) {
+          return { ...phase, steps: steps.toSpliced(index + 1, 0, to) };
+        }
+        return phase.id === first
+          ? { ...phase, steps: [to, ...steps] }
+          : { ...phase, steps };
+      })
+    );
+  };
   useCanvasKeys({
     onNext: (forward) => {
       if (open === undefined) {
@@ -1344,7 +1462,11 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
           }
           tools={
             <CanvasTools
+              commenting={commenting}
               moved={Object.keys(moved).length > 0}
+              onComment={() => {
+                setCommenting(!commenting);
+              }}
               onPalette={() => {
                 setPalette(!palette);
               }}
@@ -1395,6 +1517,19 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
               details={sample.details}
               edges={edges}
               onCheck={setCollisions}
+              onConnect={connect}
+              onLengths={onLengths}
+              overlay={
+                <CommentPins
+                  author="Sanne de Wit"
+                  commenting={commenting}
+                  comments={comments}
+                  onChange={(next) => {
+                    setComments(next);
+                    setCommenting(false);
+                  }}
+                />
+              }
               onAdd={onAdd}
               onSelect={onSelectStep}
               phases={phases}

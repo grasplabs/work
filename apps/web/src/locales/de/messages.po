@@ -5309,6 +5309,11 @@ msgstr "Spalten"
 msgid "Comes after"
 msgstr "Kommt nach"
 
+#: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment"
+msgstr "Kommentar"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -5317,6 +5322,10 @@ msgstr "Kommentar"
 #: src/inbox/decision-card.tsx
 msgid "Comment (optional)"
 msgstr "Kommentar (optional)"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Comment by {author}: {text}"
+msgstr "Kommentar von {author}: {text}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -6334,6 +6343,7 @@ msgstr "Definition"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
+#: src/workflows/canvas/comment-pins.tsx
 msgid "Delete"
 msgstr "Löschen"
 
@@ -7065,6 +7075,10 @@ msgstr "Entworfen aus deinen eigenen Läufen eines Workflows, die immer wieder e
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Eigene Entwürfe, Termine und Dateien, nachdem die Person eine Karte bestätigt."
+
+#: src/workflows/canvas/flow-connect.tsx
+msgid "Drag to bring a step here"
+msgstr "Ziehen, um einen Schritt hierher zu holen"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -12176,6 +12190,10 @@ msgstr "Neues Ziel der Geschäftsführung"
 msgid "New chat"
 msgstr "Neuer Chat"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "New comment"
+msgstr "Neuer Kommentar"
+
 #: src/apps/field-editor.tsx
 msgid "New field"
 msgstr "Neues Feld"
@@ -14777,6 +14795,10 @@ msgctxt "where a sound is at"
 msgid "Position"
 msgstr "Position"
 
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Post"
+msgstr "Posten"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Post a message"
 msgstr "Nachricht posten"
@@ -15999,6 +16021,14 @@ msgstr "Höhe des Bereichs ändern"
 msgid "Resize the panel's width"
 msgstr "Breite des Bereichs ändern"
 
+#: src/workflows/canvas/flow-viewport.tsx
+msgid "Resize the run's panel"
+msgstr "Größe des Lauf-Bereichs ändern"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Resolve"
+msgstr "Erledigt"
+
 #: src/apps/resource-bindings.tsx
 msgid "Resource"
 msgstr "Ressource"
@@ -16729,6 +16759,10 @@ msgstr "Sagen, dass dies stimmt: {statement}"
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Sagen Sie, was sich ändern soll"
+
+#: src/workflows/canvas/comment-pins.tsx
+msgid "Say what should change here"
+msgstr "Sag, was sich hier ändern soll"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
