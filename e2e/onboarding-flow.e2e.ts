@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
-import { lineOf } from "./speech.ts";
+import { installReadingClock, lineOf, readOn } from "./speech.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -155,13 +155,16 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
   const gotIt = "Good, now I have a clear picture of who works where.";
   const next = "Where does your company’s knowledge live?";
 
+  // He says it in the time it takes to read, on the page's clock, which
+  // the test goes on (`readOn`).
+  await installReadingClock(page);
   await page.goto("/setup?step=company");
   await expect(
     page.getByRole("heading", { name: "Import your staff" })
   ).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(list);
   await expect(page.getByText(counted)).toBeVisible();
-  await expect(page.getByRole("heading", { name: next })).toBeVisible();
+  await readOn(page, page.getByRole("heading", { name: next }));
   expect(asked.some((line) => line.text === gotIt)).toBe(true);
 
   const { core, api } = apiOf(admin);
@@ -184,7 +187,7 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     ).toBeVisible();
     await page.locator('input[type="file"]').setInputFiles(list);
     await expect(page.getByText(counted)).toBeVisible();
-    await expect(page.getByRole("heading", { name: next })).toBeVisible();
+    await readOn(page, page.getByRole("heading", { name: next }));
     const again = await api.onboarding.view();
     expect(again.roster).toStrictEqual(kept);
   } finally {
