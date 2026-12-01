@@ -1,47 +1,43 @@
-import type { NpmVersion } from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
-import { latestOf, pickVersion } from "../src/packages/pick.ts";
+import {
+  createRangeMatcher,
+  latestOf,
+  pickVersion,
+} from "../src/packages/pick.ts";
+import type { ReleaseSet, VersionedRelease } from "../src/packages/pick.ts";
 
-// Picking a package's version for a range (packages/pick.ts), pure: how
-// much work it takes is counted by how often it reads a release's version,
-// never by the clock.
+// Picking a package's version for a range (`packages/pick.ts`), pure: work is
+// bounded by counting reads of `release.version`, never by wall-clock timing.
 
-/** `versions` as usable releases, each counting the reads of its version. */
+/** `versions` as usable releases, each counting reads of its `version`. */
 const releasesOf = (versions: readonly string[]) => {
   const read = { versions: 0 };
-  const all = versions.map((version): NpmVersion => ({
+  const all = versions.map((version): VersionedRelease => ({
     get version() {
       read.versions += 1;
       return version;
     },
-    publishedAt: "2026-01-01T00:00:00.000Z",
-    integrity: `sha512-${"A".repeat(86)}==`,
-    license: "MIT",
-    dependencies: {},
-    optionalDependencies: {},
-    peerDependencies: {},
-    optionalPeers: [],
-    bundlesDependencies: false,
-    installScripts: [],
-    gypfile: false,
-    os: [],
-    cpu: [],
     deprecated: false,
   }));
   return { all, read };
 };
 
-/** What `range` picks among `usable`, `latest` naming the tag. */
 const picked = (
-  usable: readonly NpmVersion[],
+  usable: VersionedRelease[],
   latest: string,
   range: string
-): string | undefined =>
-  pickVersion(usable, latestOf(usable, latest), range)?.version;
+): string | undefined => {
+  const set: ReleaseSet<VersionedRelease> = {
+    usable,
+    tagged: latestOf(usable, latest),
+    sorted: false,
+  };
+  return pickVersion(set, [range], createRangeMatcher())?.version;
+};
 
 describe("picking a version", () => {
-  it("looks at the releases about once each when `latest` names one too new to resolve to, however many there are", () => {
+  it("looks at the releases linearly when `latest` names one too new to resolve to, however many there are", () => {
     const count = 500;
     const { all, read } = releasesOf(
       Array.from({ length: count - 1 }, (_, at) => `1.0.${at}`)
@@ -52,10 +48,41 @@ describe("picking a version", () => {
 
     expect({
       version,
-      // Sorting them once reads each about twice per comparison level.
-      readsPerRelease:
-        Math.ceil(read.versions / count) <= 2 * Math.log2(count) + 4,
-    }).toStrictEqual({ version: `1.0.${count - 2}`, readsPerRelease: true });
+      // Linear walkback: exact scan + one pass over releases, no sort.
+      linearReads: read.versions <= 3 * count,
+    }).toStrictEqual({ version: `1.0.${count - 2}`, linearReads: true });
+  });
+
+  it("sorts usable releases lazily at most once across repeated non-latest picks", () => {
+    const count = 400;
+    const { all, read } = releasesOf(
+      Array.from({ length: count }, (_, at) => `1.0.${at}`)
+    );
+    const set: ReleaseSet<VersionedRelease> = {
+      usable: all,
+      tagged: all.at(-1),
+      sorted: false,
+    };
+    const matcher = createRangeMatcher();
+
+    // Pick near the top 50 times (none match `latest = 1.0.399`).
+    const results = Array.from(
+      { length: 50 },
+      (_, i) => pickVersion(set, [`<=1.0.${count - 2 - i}`], matcher)?.version
+    );
+
+    expect({
+      first: results[0],
+      last: results.at(-1),
+      sorted: set.sorted,
+      // One-time decorate reads each version once (~400), plus 2..51 linear hits (~1,325).
+      boundedReads: read.versions <= count * 2 + 50 * 60,
+    }).toStrictEqual({
+      first: `1.0.${count - 2}`,
+      last: `1.0.${count - 51}`,
+      sorted: true,
+      boundedReads: true,
+    });
   });
 
   it("moves a stable `latest` too new to resolve to only to a stable release, as pnpm does, never to a prerelease", () => {

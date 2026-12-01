@@ -28,6 +28,7 @@ import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { documentErrors } from "@grasp-os/shared/onboarding-documents";
 import { orgSettingsErrors } from "@grasp-os/shared/org-settings";
 import { organizationErrors } from "@grasp-os/shared/organization";
+import { packageErrors } from "@grasp-os/shared/packages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { projectErrors } from "@grasp-os/shared/projects";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -278,6 +279,23 @@ const areaCodes: [string, string][] = [
     "interview.voice_closing": true,
     "interview.voice_spent": true,
     "interview.voice_not_started": true,
+  }),
+  ...personCodes(packageErrors, {
+    "package.invalid": false,
+    "package.not_found": true,
+    "package.registry_unavailable": true,
+    "package.registry_busy": false,
+    "package.redirect_refused": false,
+    "package.too_large": true,
+    "package.malware_unchecked": true,
+    "package.advisories_unchecked": false,
+    "package.integrity_mismatch": false,
+    "package.unsupported_source": false,
+    "package.unresolvable": true,
+    "package.conflict": true,
+    "package.quota": true,
+    "package.refused": true,
+    "package.scan_overdue": true,
   }),
 ];
 

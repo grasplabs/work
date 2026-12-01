@@ -17174,6 +17174,10 @@ msgstr "Certains connecteurs ne peuvent pas être chargés pour le moment. Rées
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Certaines de ses connexions sont encore en cours de déconnexion. Grasp termine l’effacement de ses données de lui-même une fois que c’est fait."
 
+#: src/error-words.ts
+msgid "Some of these code packages need versions of another package that can't work together. Ask Grasp in the chat to pick versions that do."
+msgstr "Certains de ces paquets de code ont besoin de versions d’un autre paquet qui ne peuvent pas fonctionner ensemble. Demandez à Grasp dans le chat de choisir des versions compatibles."
+
 #: src/agents/setup/words.ts
 #: src/connections/chat-reads.tsx
 msgid "Some teams"

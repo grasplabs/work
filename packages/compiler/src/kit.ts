@@ -342,13 +342,7 @@ export const packageModulesFile = ".grasp/package-modules.json";
  * The modules of React and React DOM the kit provides, by specifier: a
  * page's packages import these from the kit, never a copy of their own.
  */
-export const kitPeers = [
-  "react",
-  "react/jsx-runtime",
-  "react/compiler-runtime",
-  "react-dom",
-  "react-dom/client",
-];
+export { kitPeers } from "@grasp-os/shared/packages";
 
 /** An App build's approved packages, read from `packageModulesFile`. */
 export interface BundledPackages {
