@@ -8,7 +8,6 @@ import type {
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import {
   agentFor,
@@ -561,22 +560,6 @@ describe("a call of unknown outcome", () => {
   });
 });
 
-/** The details of the error `promise` failed with. */
-const detailsOf = async (
-  promise: Promise<unknown>
-): Promise<Record<string, unknown>> => {
-  try {
-    await promise;
-  } catch (error) {
-    return (
-      z
-        .object({ details: z.record(z.string(), z.unknown()).optional() })
-        .parse(error).details ?? {}
-    );
-  }
-  throw new Error("The call didn't fail");
-};
-
 /** The binding an App's call came through, as core signs it. */
 const binding = {
   id: "binding-mail",
@@ -585,19 +568,7 @@ const binding = {
 };
 
 describe("a native connector's call of unknown outcome", () => {
-  it("says a run waits on it for its person to resolve, whenever it is asked", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    expect({
-      first: await detailsOf(send(connection, "run-8:send")),
-      repeat: await detailsOf(send(connection, "run-8:send")),
-    }).toStrictEqual({
-      first: { awaitsResolution: true },
-      repeat: { awaitsResolution: true },
-    });
-  });
-
-  it("refused recovery for the confirmation it needs now, stays of unknown outcome rather than run again", async () => {
+  it("refuses a recovery that needs its person's confirmation now, and sends nothing again", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(draft(connection, "run-9:draft"));
@@ -832,7 +803,7 @@ describe("two resolutions that it didn't happen, at once", () => {
 });
 
 describe("a native connector's call whose audit couldn't be recorded", () => {
-  it("says a run waits on it for its person to resolve, as any lost answer", async () => {
+  it("is of unknown outcome, as any lost answer", async () => {
     const connection = await connected();
     // The call's second batch is its answer with its audit events: it
     // fails, after Graph sent the mail.
@@ -845,14 +816,14 @@ describe("a native connector's call whose audit couldn't be recorded", () => {
       }
       return await batch(statements);
     });
-    const failed = await detailsOf(send(connection, "run-13:send"));
+    const failed = await outcome(send(connection, "run-13:send"));
     vi.restoreAllMocks();
     expect({
       failed,
       repeat: await outcome(send(connection, "run-13:send")),
       writes: writes().length,
     }).toStrictEqual({
-      failed: { awaitsResolution: true },
+      failed: "connect.outcome_unknown",
       repeat: "connect.outcome_unknown",
       writes: 1,
     });

@@ -2,7 +2,7 @@ import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
   codeSubjectSchema,
-  workContextSchema,
+  heldContextSchema,
 } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -54,7 +54,7 @@ const held = (changes: Partial<PendingAction> = {}): PendingAction => ({
   subject: codeSubjectSchema.parse({ type: "agent", agentId: chatAgentId }),
   appVersion: null,
   mode: "interactive",
-  context: workContextSchema.parse({
+  context: heldContextSchema.parse({
     type: "chat",
     workspaceId: "workspace-1",
     chatId: "chat-1",

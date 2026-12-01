@@ -11,6 +11,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
   coreStepPrefix,
   executionErrors,
@@ -189,12 +190,6 @@ export interface StepAttempt {
   final?: Error;
   /** Whether a call of it was refused past its lineage's host calls, and audited so. */
   hostCallsAudited?: boolean;
-  /**
-   * Whether it runs its step again to collect what the person decided of
-   * a call connect held: that call's host call, its first, was taken by
-   * the attempt that was held, so it takes none again.
-   */
-  collecting: boolean;
   keptMessages?: Map<string, Email>;
   /** Whether the step has no retry left after it, as far as core can tell. */
   last: boolean;
@@ -206,25 +201,12 @@ export interface StepAttempt {
  */
 export type WaitReason = { reason: "ai_provider" } & AiWait;
 
-/** The field of a held marker (`isHeldMarker`). */
-const heldField = `${coreStepPrefix}held`;
-
-/** The field of a held marker that says it waits on an unknown outcome. */
-const unknownField = `${coreStepPrefix}unknown`;
-
 /**
- * Whether `value` is what an attempt of a step answered when connect held
- * a side effect of it for its person: recorded as the step's result by a
- * release before restricted mode was retired (GRA-1940), the only thing
- * that had connect hold a run's call. Workflow code can't return it (`do`
- * refuses it). A run that recorded one runs the step again at once
- * (`#waitBefore`), and connect answers it as declined (its migration
- * 0046 declined every such call).
+ * The field of what an attempt answered when connect held a side effect
+ * of its step for its person, which only restricted mode (GRA-1940) had
+ * it do: refused where a run recorded it (`markerOf`).
  */
-const isHeldMarker = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  Object.hasOwn(value, heldField);
+const heldField = `${coreStepPrefix}held`;
 
 /** The field of a step's result that says its lineage was busy (`busyMarker`). */
 const busyField = `${coreStepPrefix}busy`;
@@ -238,7 +220,7 @@ const busyMaxField = `${coreStepPrefix}busyMaxMs`;
  * no slot of the attempts running at once is free for it (admission.ts,
  * `workflow.queued`): recorded as the step's result, with
  * the seconds to wait, so the run waits durably, holding no compute, and
- * runs the step again under a step of its own, as a held step does. The
+ * runs the step again under a step of its own. The
  * refusal spends none of the step's attempts, and its wait none of the
  * run's steps (`uncountedWaitStep`): the load is others' as much as the
  * run's. Its rounds wait a day in all at most (`workflowQueuedStepMs`,
@@ -368,12 +350,12 @@ export const unbilledAiWaitOf = (error: unknown): AiWait | undefined =>
 
 /** Whether `value` is one of core's markers, which workflow code can't return. */
 export const isCoreMarker = (value: unknown): boolean =>
-  isHeldMarker(value) ||
-  (typeof value === "object" &&
-    value !== null &&
-    (Object.hasOwn(value, busyField) ||
-      Object.hasOwn(value, keyField) ||
-      Object.hasOwn(value, throttledField)));
+  typeof value === "object" &&
+  value !== null &&
+  (Object.hasOwn(value, heldField) ||
+    Object.hasOwn(value, busyField) ||
+    Object.hasOwn(value, keyField) ||
+    Object.hasOwn(value, throttledField));
 
 const busyRecordSchema = z.object({
   busyFor: z.number(),
@@ -381,38 +363,32 @@ const busyRecordSchema = z.object({
 });
 
 /**
- * One of core's markers, as a step's recorded result says it: a step held
- * for its person (`isHeldMarker`), on an unknown outcome or not, with the
- * keys it waits on; or refused for load (`busyMarker`), with the seconds
- * to wait and how long a step may wait in all; or its model call failed
+ * One of core's markers, as a step's recorded result says it: refused for
+ * load (`busyMarker`), with the seconds to wait and how long a step may
+ * wait in all; or its model call failed
  * for what its AI provider showed (`keyMarkerOf`), and when; or its call
  * named a wait (`throttledMarker`), with how long the run sleeps, in ms.
  */
 export type CoreMarker =
-  | { kind: "held"; keys: string[]; unknown: boolean }
   | { kind: "throttled"; sleepMs: number }
   | ({ kind: "key" } & z.infer<typeof aiWaitRecordSchema>)
   | ({ kind: "busy" } & z.infer<typeof busyRecordSchema>);
 
 /**
  * The marker `value` is, as recorded; none when it is a step's own result.
- * A marker core recorded always reads: one that doesn't is refused.
+ * A marker core recorded always reads: one that doesn't is refused. A
+ * step held for its person (`heldField`) is of a format this release
+ * doesn't run: its step fails, and no catch takes it
+ * (`workflow.run_format_unsupported`).
  */
 export const markerOf = (value: unknown): CoreMarker | undefined => {
   if (!isCoreMarker(value) || typeof value !== "object" || value === null) {
     return undefined;
   }
-  const field = (name: string): unknown => Reflect.get(value, name);
-  if (isHeldMarker(value)) {
-    const keys = field(heldField);
-    return {
-      kind: "held",
-      keys: Array.isArray(keys)
-        ? keys.filter((key): key is string => typeof key === "string")
-        : [],
-      unknown: field(unknownField) === true,
-    };
+  if (Object.hasOwn(value, heldField)) {
+    throw workflowResourceErrors.create("workflow.run_format_unsupported");
   }
+  const field = (name: string): unknown => Reflect.get(value, name);
   if (Object.hasOwn(value, keyField)) {
     return { kind: "key", ...aiWaitRecordSchema.parse(field(keyField)) };
   }
@@ -481,9 +457,9 @@ interface WaitedSoFar {
  * refused for load in a row, what they wait in all (their sleeps, this
  * round's included, never the time between them), how long a step may
  * wait in all as the last refusal said, and how long this round sleeps.
- * A pause, a restart or a wait for its person between rounds counts for
- * none of it. A held marker means an attempt was admitted: the wait
- * starts over (`loadWaitAfter`).
+ * A pause or a restart between rounds counts for none of it. Any other
+ * marker means an attempt was admitted: the wait starts over
+ * (`loadWaitAfter`).
  *
  * Only an admission that ended in a hold is journaled as one. An attempt
  * admitted that then fails, whose retry by the engine in the same round is
@@ -507,7 +483,7 @@ export const loadWaitStart: LoadWait = {
 
 /**
  * The step's wait for load once its attempt answered `marker`: after a
- * hold, a refused key or a named wait, none (an attempt was admitted);
+ * refused key or a named wait, none (an attempt was admitted);
  * after a refusal for load, one round more, sleeping as long as
  * `askAgainMs` says, added to what its rounds wait in all. A round left nothing to sleep (`sleepMs` 0) has
  * waited as long as a step may.
@@ -773,9 +749,10 @@ export const isTimeout = (error: unknown): boolean =>
   (error.name === "WorkflowTimeoutError" || timedOut.test(error.message));
 
 /**
- * The steps a run waits in while a side effect is held. They are core's
- * (workflow code can't name one), but count as the run's own against the
- * reserve, so waiting can't use up the steps core's end needs.
+ * The steps a run waits in before a step runs again (`waitStep`). They
+ * are core's (workflow code can't name one), but count as the run's own
+ * against the reserve, so waiting can't use up the steps core's end
+ * needs.
  */
 export const waitStepPrefix = `${coreStepPrefix}wait:`;
 
@@ -792,7 +769,7 @@ export const maxWaits = 15;
  * What a round of a step's wait waits for (`#waitBefore`), or, for a
  * catch's retry of it, decides and sleeps before (`#retried`).
  */
-type WaitKind = "busy" | "held" | "unknown" | "key" | "throttled" | "retry";
+type WaitKind = "busy" | "key" | "throttled" | "retry";
 
 /**
  * The prefix of the steps of round `round` of the wait of the step keyed
@@ -813,9 +790,6 @@ export const waitStep = (key: string, kind: WaitKind, round: number): string =>
  * - a wait its call named (`throttled`): its sleep and the step's run
  *   again. The vendor ends it, not the run's code; a round a minute at
  *   most, `workflowQueuedStepMs` in all (`throttledMarker`);
- * - a held wait's record of waiting (`held:<round>:waiting:`), and a
- *   hold on an unknown outcome (`unknown`), as a run that recorded a hold
- *   before restricted mode was retired journaled them (`isHeldMarker`);
  * - a wait for its AI provider (`key`): its record, its wait,
  *   the step's run again and its end, bounded by its hold
  *   (`aiKeyHoldMsOf`) and the timed tries between (`keyRound`): the key is
@@ -828,14 +802,14 @@ export const waitStep = (key: string, kind: WaitKind, round: number): string =>
  *   bounded by its decision's deadline and its test's lifetime.
  */
 const uncountedWaitStep =
-  /^\$grasp:wait:[0-9a-f]{16}:(?:busy:\d+(?::|$)|key:\d+(?::|$)|throttled:\d+(?::|$)|held:\d+:waiting:|unknown:[1-9]\d*:|again:[1-9]\d*$|woken:\d+$)/u;
+  /^\$grasp:wait:[0-9a-f]{16}:(?:busy:\d+(?::|$)|key:\d+(?::|$)|throttled:\d+(?::|$)|again:[1-9]\d*$|woken:\d+$)/u;
 
 /**
  * A wait's step that runs the step it holds again (`#waitBefore`), of any
  * kind: its key names that step (`waitKeyOf`).
  */
 const waitRunStep =
-  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?:busy|held|unknown|key|throttled):\d+:run$/u;
+  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?:busy|key|throttled):\d+:run$/u;
 
 /**
  * A short, stable key for the step `name` a wait holds, as the wait's own
@@ -1848,7 +1822,6 @@ export class RunHost extends RpcTarget {
         ...(attempt.ordinal === undefined ? {} : { ordinal: attempt.ordinal }),
         generation: attempt.generation,
         deadline: attempt.deadline,
-        ...(attempt.collecting ? { collecting: true as const } : {}),
       });
       // No attempt after it is admitted should it fail: it is the step's
       // last. One cut off is tried again whatever this says.
@@ -1868,9 +1841,8 @@ export class RunHost extends RpcTarget {
   /**
    * Waits durably before the step `step` runs again, its attempt having
    * answered `marker`, in round `round`: busy or throttled, as long as
-   * `sleepMs` (a sleep, which holds no attempt); held, not at all
-   * (`isHeldMarker`). Answers the prefix of the steps it waited in, which
-   * the step's next run is named after.
+   * `sleepMs` (a sleep, which holds no attempt). Answers the prefix of the
+   * steps it waited in, which the step's next run is named after.
    */
   async #waitBefore(
     step: string,
@@ -1879,13 +1851,7 @@ export class RunHost extends RpcTarget {
     marker: Exclude<CoreMarker, { kind: "key" }>,
     { round, sleepMs }: WaitRound
   ): Promise<string> {
-    const key = await waitKeyOf(base);
-    if (marker.kind === "held") {
-      // Recorded by a release before restricted mode was retired: connect
-      // declined what it held (`isHeldMarker`), so the step runs again now.
-      return waitStep(key, marker.unknown ? "unknown" : "held", round);
-    }
-    const prefix = waitStep(key, marker.kind, round);
+    const prefix = waitStep(await waitKeyOf(base), marker.kind, round);
     await this.#step.sleep(prefix, sleepMs);
     return prefix;
   }
@@ -1966,8 +1932,6 @@ export class RunHost extends RpcTarget {
       // had left (`NamedWaits`): every replay counts them again, the
       // same, off the journaled markers.
       let named: NamedWaits = { rounds: 0, sleptMs: 0 };
-      // Whether the next attempts collect a held call's decided outcome.
-      let collecting = false;
       const attemptStep = async (context?: unknown): Promise<unknown> => {
         attempted = true;
         // Only the last attempt's error counts: an earlier one was retried.
@@ -1981,8 +1945,7 @@ export class RunHost extends RpcTarget {
           isLastAttempt(
             attemptContextSchema.parse(context),
             config.retries.limit
-          ),
-          collecting
+          )
         );
         // Admitted before its code runs, or failed with the refusal: a
         // limit reached fails the step; a lineage whose time attempts
@@ -2114,7 +2077,6 @@ export class RunHost extends RpcTarget {
       const rounds = async (base: string): Promise<unknown> => {
         load = loadWaitStart;
         failed = undefined;
-        collecting = false;
         let value = await this.#step.do(base, config, attemptStep);
         let round = 0;
         for (
@@ -2182,7 +2144,6 @@ export class RunHost extends RpcTarget {
             sleepMs:
               marker.kind === "throttled" ? marker.sleepMs : load.sleepMs,
           });
-          collecting = marker.kind === "held";
           // oxlint-disable-next-line no-await-in-loop -- one round at a time
           value = await this.#step.do(`${prefix}:run`, config, attemptStep);
         }
@@ -2262,12 +2223,7 @@ export class RunHost extends RpcTarget {
    * number, its step's key and its lease, which an activation that is
    * over no longer has, and whether it is the step's `last`.
    */
-  #attemptOf(
-    step: string,
-    context: unknown,
-    last: boolean,
-    collecting: boolean
-  ): StepAttempt {
+  #attemptOf(step: string, context: unknown, last: boolean): StepAttempt {
     const told = attemptContextSchema.parse(context);
     const lease = this.#hooks.leaseOf(told.idempotencyKey, told.attempt);
     if (lease === undefined) {
@@ -2284,7 +2240,6 @@ export class RunHost extends RpcTarget {
       over: false,
       step,
       last,
-      collecting,
     };
   }
 
@@ -2383,7 +2338,7 @@ export class RunHost extends RpcTarget {
       stepDone: Promise<unknown>;
     }
   ): Promise<RetryDecision> {
-    const attempt = this.#attemptOf(step, context, false, false);
+    const attempt = this.#attemptOf(step, context, false);
     if (this.#tampered !== undefined) {
       throw toStepError(forIsolate(this.#tampered));
     }
@@ -2780,11 +2735,6 @@ export class RunHost extends RpcTarget {
     admission: AttemptAdmission,
     call: string
   ): Promise<Settled<never> | undefined> {
-    // A rerun's first call is the held one: its host call is taken.
-    if (attempt.collecting) {
-      attempt.collecting = false;
-      return undefined;
-    }
     try {
       await admission.hostCall();
       return undefined;

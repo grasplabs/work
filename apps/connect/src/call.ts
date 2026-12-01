@@ -257,11 +257,6 @@ export interface CallProgress extends Repeat {
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
   recovery?: RecoveryMode;
-  /**
-   * Set once its connection is found: a native connector's, whose call of
-   * unknown outcome a run waits on for its person to resolve.
-   */
-  native?: boolean;
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
   /**
@@ -1093,7 +1088,6 @@ export const carryOut = async (
 ): Promise<CallDone> => {
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
-  progress.native = connection.serverKind === "native";
   progress.provider = connection.provider;
   const { input } = call;
   // MCP tools take an object of arguments.
@@ -1148,8 +1142,9 @@ export const carryOut = async (
     });
   }
   if (sideEffect && mustHold(claims, held)) {
-    // A workflow run's key is its step's and never made by connect:
-    // without one its side effect is refused, not held.
+    // A call no person is there for (`unattended`) brings its own key,
+    // never one connect makes: without one its side effect is refused,
+    // not held.
     if (idempotencyKey === null && authority.mode !== "interactive") {
       throw connectErrors.create("connect.idempotency_key_required");
     }

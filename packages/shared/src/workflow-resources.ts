@@ -126,6 +126,8 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run is paused. Resume it, then confirm what it holds.",
   "workflow.format_unsupported":
     "This version was published by an earlier release of the platform that this one doesn't read. Publish it again as a new version.",
+  "workflow.run_format_unsupported":
+    "This run recorded a step in a format this release of the platform doesn't run, so the run failed. Start the workflow again.",
   "workflow.start_unconfirmed":
     "The run never started: the workflow engine didn't confirm its start in time, so nothing of it ran. Start the workflow again.",
   "workflow.start_invalid":

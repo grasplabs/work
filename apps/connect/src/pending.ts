@@ -41,9 +41,9 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import {
   codeSubjectId,
   codeSubjectOf,
-  workContextSchema,
+  heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import type { WorkContext } from "@grasp-os/shared/permissions";
+import type { HeldContext } from "@grasp-os/shared/permissions";
 import {
   and,
   asc,
@@ -321,7 +321,7 @@ export const decidedCallOf = (row: Row): DecidedCall => {
   } catch {
     context = undefined;
   }
-  const parsed = workContextSchema.safeParse(context);
+  const parsed = heldContextSchema.safeParse(context);
   return {
     subjectType: row.subjectType,
     subjectId: row.subjectId,
@@ -373,7 +373,7 @@ const summaryOf = ({
     subject: subjectOf(row),
     appVersion: row.appVersion,
     mode: row.mode,
-    context: workContextSchema.parse(JSON.parse(row.context)),
+    context: heldContextSchema.parse(JSON.parse(row.context)),
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
@@ -521,7 +521,7 @@ const value = <T>(literal: T, column: string) => sql<T>`${literal}`.as(column);
  * ended by the held action's ID alone (`heldCall`), and no other chat
  * can.
  */
-const madeKey = (context: WorkContext, id: string): string =>
+const madeKey = (context: HeldContext, id: string): string =>
   context.type === "chat" ? `${context.chatId}:${id}` : id;
 
 /**
@@ -531,12 +531,12 @@ const madeKey = (context: WorkContext, id: string): string =>
  * input, it is refused.
  *
  * A call a person is there for may come without a key (`idempotencyKey`
- * null; call.ts refuses a workflow run's): it is held and taken exactly
- * once whatever its key, so connect makes one (`madeKey`). While it waits,
- * the same call made again (the same App or agent, person, context,
- * connection, action, resource and input) finds that held action rather
- * than holding a second: a model that asks twice doesn't get the person
- * two cards, and one slip of theirs two sends. Once it is decided, the
+ * null; call.ts refuses one no person is there for): it is held and taken
+ * exactly once whatever its key, so connect makes one (`madeKey`). While
+ * it waits, the same call made again (the same App or agent, person,
+ * context, connection, action, resource and input) finds that held action
+ * rather than holding a second: a model that asks twice doesn't get the
+ * person two cards, and one slip of theirs two sends. Once it is decided, the
  * same call is a new action.
  */
 export const hold = async (
@@ -567,7 +567,10 @@ export const hold = async (
   const subjectType = subject.type;
   const subjectId = codeSubjectId(subject);
   const id = crypto.randomUUID();
-  const context = JSON.stringify(origin.context);
+  // Never a run's (`heldContextSchema`): what is held is a chat's or an
+  // App's.
+  const heldIn = heldContextSchema.parse(origin.context);
+  const context = JSON.stringify(heldIn);
   const heldAt = Date.now();
   const sameCaller = and(
     eq(pendingActions.subjectType, subjectType),
@@ -613,7 +616,7 @@ export const hold = async (
           resource: value(claims.resource, "resource"),
           action: value(claims.action, "action"),
           idempotencyKey: value(
-            idempotencyKey ?? madeKey(origin.context, id),
+            idempotencyKey ?? madeKey(heldIn, id),
             "idempotency_key"
           ),
           input: value(JSON.stringify(input), "input"),

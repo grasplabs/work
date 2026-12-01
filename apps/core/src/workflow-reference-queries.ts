@@ -681,9 +681,7 @@ const historyRowOf = (entry: RunHistoryEntry): Json | undefined => {
         ...common,
         kind: "wait",
         waitId: entry.waitId,
-        // An unknown outcome blocks the step as a held one does.
-        waitKind:
-          entry.waitKind === "outcome_unknown" ? "blocked" : entry.waitKind,
+        waitKind: entry.waitKind,
         state: entry.state,
         deadline: entry.deadline,
       };

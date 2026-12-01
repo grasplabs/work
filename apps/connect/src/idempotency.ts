@@ -290,8 +290,6 @@ const storedOriginSchema = z.strictObject({
   /** Null for a read that needs no grant, kept once its person confirmed it. */
   permissionId: z.string().min(1).nullable(),
   context: workContextSchema,
-  /** Written false with the call, and read by nothing: a stored key of the retired restricted mode (GRA-1940). */
-  restricted: z.boolean(),
   /**
    * The App's approved resource binding the call came through, if it
    * did: core checks it would still serve the call before it signs a
@@ -308,7 +306,6 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,
-    restricted: false,
     ...(claims.origin.binding === undefined
       ? {}
       : { binding: claims.origin.binding }),
@@ -319,9 +316,7 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
  * Where the call `row` records came from, as kept, or null when nothing
  * readable is: such a call can't be resolved.
  */
-export const originOf = (
-  row: Row
-): (UnknownOutcomeOrigin & { restricted: boolean }) | null => {
+export const originOf = (row: Row): UnknownOutcomeOrigin | null => {
   if (row.origin === null) {
     return null;
   }

@@ -209,12 +209,14 @@ const newerEngine = (): Engine => {
 /**
  * An engine of the test's own that journals what each step answered, so a
  * later activation on it replays those steps, and that counts each step's
- * attempts on. With `evictAfter`, the activation is lost as soon as that
- * step's attempt returns, before anything of it is journaled, as an
- * evicted activation's is.
+ * attempts on: its journal starting with `recorded`. With `evictAfter`,
+ * the activation is lost as soon as that step's attempt returns, before
+ * anything of it is journaled, as an evicted activation's is.
  */
-const journalingEngine = (): Engine & { evictAfter?: string } => {
-  const journal = new Map<string, unknown>();
+const journalingEngine = (
+  recorded: Iterable<[string, unknown]> = []
+): Engine & { evictAfter?: string } => {
+  const journal = new Map<string, unknown>(recorded);
   const attempts = new Map<string, number>();
   // Each step's attempts that failed; one evicted failed nothing.
   const failures = new Map<string, number>();
@@ -617,6 +619,47 @@ describe(
         evicted: { failed: "internal.unexpected" },
         // Not `{ status: "Hello" }`: its model call isn't answered again.
         resumed: { failed: "function.deadline_exceeded" },
+      });
+    });
+
+    it("fails a run whose journal recorded a step held for its person, a format it no longer runs, asking nothing", async () => {
+      const provider = await fakeProvider({
+        text: '{"line":"From a real model"}',
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      const ada = await person("builder");
+      const { workflow, revision } = await drafted(
+        ada,
+        [linger, summarize],
+        greeting
+      );
+      const { runId } = await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: { ai: { result: { line: "Hello Ada" } } },
+      });
+      await candidateOnce(
+        ada,
+        workflow.id,
+        runId,
+        (status) => status === "running"
+      );
+      const activation = await candidateActivation(
+        env,
+        await candidatePinOf(workflow.id, runId),
+        runId
+      );
+      // As restricted mode's hold of its call recorded it.
+      const engine = journalingEngine([
+        ["summarize:task", { "$grasp:held": ["key:summarize:task"] }],
+      ]);
+      expect({
+        ended: await ranOnRunHost(activation, { engine }),
+        asked: provider.requests.length,
+      }).toStrictEqual({
+        ended: { failed: "workflow.run_format_unsupported" },
+        asked: 0,
       });
     });
 
