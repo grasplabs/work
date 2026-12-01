@@ -534,3 +534,140 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
     });
   });
 });
+
+/** What the map's callers and the deck's drawing words answer: a deck put together, its drawings in their own words. */
+const deckReplies =
+  (shown: readonly string[]) =>
+  (
+    caller: ReturnType<typeof callerOf>,
+    requests: readonly SentRequest[]
+  ): ProviderReply | undefined => {
+    if (caller === "analyst") {
+      return analysisOf(shown);
+    }
+    if (caller === "writer") {
+      return draftOf(shown[0] ?? "", "Handling tickets takes the most.");
+    }
+    if (caller === "reviewer") {
+      return passes;
+    }
+    const asked = JSON.stringify(requests.at(-1)?.body) ?? "";
+    return answered(
+      asked.includes("You label stops") ? { runs: [] } : { processes: [] }
+    );
+  };
+
+/** Whether a request is one of the map's or the deck's, by its instructions. */
+const ofTheDeck = (request: SentRequest): boolean =>
+  callerOf(request) !== "other" ||
+  /You label|short label/u.test(JSON.stringify(request.body) ?? "");
+
+/** Puts `value` under the onboarding's KV `key`, as a stored ask or count is. */
+const keptAs = async (key: string, value: unknown): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.kv.put(key, value);
+  });
+};
+
+describe(
+  "the opportunity deck in the onboarding's alarm",
+  { timeout: 180_000 },
+  () => {
+    beforeEach(aloneInTheStore);
+
+    it("puts the deck asked for together once and keeps it", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const store = onboardingStore(env);
+      const { requests } = await mapWith(
+        deckReplies(listed.map(({ id }) => id)),
+        async () => {
+          await store.askDeck(staff.email, actorOf(staff));
+          // As the alarm puts it together (held in these tests: `aloneInTheStore`).
+          await store.deckNext();
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      const view = await store.deckView();
+      expect({
+        made: view.deck !== null,
+        making: view.making,
+        heldBack: view.heldBack,
+        asked: requests.some(ofTheDeck),
+      }).toStrictEqual({
+        made: true,
+        making: null,
+        heldBack: null,
+        asked: true,
+      });
+    });
+
+    it("gives up a deck cut off on its way, asking no model for it again", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const store = onboardingStore(env);
+      // An alarm began putting it together and was cut off before it was done.
+      await keptAs("opportunity_deck_owed", {
+        email: staff.email,
+        since: new Date(Date.now() - 20 * 60_000).toISOString(),
+        mark: await store.purgeMark(),
+        started: new Date(Date.now() - 19 * 60_000).toISOString(),
+      });
+      const { requests } = await mapWith(
+        deckReplies(listed.map(({ id }) => id)),
+        async () => {
+          // The next alarm finds it, and the one after that.
+          await store.deckNext();
+          await store.deckNext();
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      const view = await store.deckView();
+      expect({
+        making: view.making,
+        deck: view.deck,
+        heldBack: view.heldBack?.reasons,
+        asked: requests.filter(ofTheDeck).length,
+      }).toStrictEqual({
+        making: null,
+        deck: null,
+        heldBack: ["cut_off"],
+        asked: 0,
+      });
+    });
+
+    it("holds back a deck asked for past the day's limit, owing nothing", async () => {
+      const store = onboardingStore(env);
+      await keptAs("opportunity_deck_asks", {
+        day: new Date().toISOString().slice(0, 10),
+        count: 3,
+      });
+      const view = await store.askDeck(staff.email, actorOf(staff));
+      expect({
+        making: view.making,
+        heldBack: view.heldBack?.reasons,
+      }).toStrictEqual({ making: null, heldBack: ["daily_limit"] });
+    });
+
+    it("forgets the deck, the ask and why it was held back once someone it may rest on withdraws", async () => {
+      const ids = await auditedTeam(uniqueWord());
+      const store = onboardingStore(env);
+      await keptAs("opportunity_deck_owed", {
+        email: staff.email,
+        since: new Date().toISOString(),
+        mark: await store.purgeMark(),
+        started: new Date().toISOString(),
+      });
+      await keptAs("opportunity_deck_held", {
+        at: new Date().toISOString(),
+        reasons: ["failed"],
+      });
+      await onLink({ action: "withdraw", ...(await openLink(ids.rik)) });
+      const view = await store.deckView();
+      expect({ making: view.making, heldBack: view.heldBack }).toStrictEqual({
+        making: null,
+        heldBack: null,
+      });
+    });
+  }
+);

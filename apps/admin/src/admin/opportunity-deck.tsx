@@ -56,6 +56,9 @@ const reasonWords: Readonly<Record<string, string>> = {
   staff_not_let_in:
     "The company stopped letting Grasp’s staff in while it was being made.",
   failed: "Something went wrong while it was being made. Make it again.",
+  cut_off: "It stopped before it was done, so it was given up. Make it again.",
+  daily_limit:
+    "The map was already made as often as it may be in one day. Make it again tomorrow.",
 };
 
 /** Saves `html` as the file `name` in the staff member's browser. */
