@@ -47,7 +47,7 @@ import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
 import { ConversationObject } from "./conversation-object.ts";
-import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
+import { callObject, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
@@ -134,13 +134,6 @@ const toolsShown = (events: readonly ChatToolEvent[]): ChatToolEvent[] => {
 export class ChatSession extends ConversationObject {
   readonly #db = drizzle(this.ctx.storage);
 
-  /**
-   * The object's env for everything it does, its turns above all: its own
-   * chat answered by the object itself, never through a stub back into it
-   * (`withOwnChat`).
-   */
-  readonly #env = withOwnChat(this.env, this.ctx.id.name ?? "", this);
-
   /** The records of the chat's files (chat-file-records.ts). */
   readonly #files = new ChatFileRecords(this.#db);
 
@@ -160,16 +153,16 @@ export class ChatSession extends ConversationObject {
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
     factsOf: async (ref) =>
-      await workspace(this.env, ref.workspaceId).chatFacts(ref),
+      await workspace(this.ownEnv, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
       const { workspaceId, chatId } = this.conversation.ref();
       await callObject(async () => {
-        await workspace(this.env, workspaceId).captureTurn(chatId, capture);
+        await workspace(this.ownEnv, workspaceId).captureTurn(chatId, capture);
       });
     },
     turnLost: async () => {
       const { workspaceId, chatId } = this.conversation.ref();
-      await workspace(this.env, workspaceId).turnLost(chatId);
+      await workspace(this.ownEnv, workspaceId).turnLost(chatId);
     },
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);
@@ -194,7 +187,7 @@ export class ChatSession extends ConversationObject {
       }
     },
     erasing: async () => {
-      await eraseChatFiles(this.#env, this.conversation.ref());
+      await eraseChatFiles(this.ownEnv, this.conversation.ref());
     },
     ended: () => {
       endChatWatches(this.ctx);
@@ -204,7 +197,7 @@ export class ChatSession extends ConversationObject {
   /** The chat's agent and what it keeps (agent-conversation.ts). */
   protected readonly conversation = new AgentConversation(
     this.ctx,
-    this.#env,
+    this.ownEnv,
     this.#surface
   );
 
@@ -250,7 +243,7 @@ export class ChatSession extends ConversationObject {
     const stale = this.#files.sweepable(now);
     for (const id of stale) {
       // oxlint-disable-next-line no-await-in-loop -- few, and rare
-      await deleteChatFile(this.#env, this.conversation.ref(), id);
+      await deleteChatFile(this.ownEnv, this.conversation.ref(), id);
     }
     this.conversation.stillHere();
     this.#files.drop(stale);
@@ -350,7 +343,7 @@ export class ChatSession extends ConversationObject {
     // Checked again for one ready already: its bytes are answered only as
     // its record names them.
     if (
-      !(await storedAs(this.#env, this.conversation.ref(), fileId, {
+      !(await storedAs(this.ownEnv, this.conversation.ref(), fileId, {
         bytes: kept.storedBytes,
         sha256: kept.sha256,
       }))
@@ -419,7 +412,7 @@ export class ChatSession extends ConversationObject {
     if (removed) {
       this.conversation.deliverAudit();
     }
-    await deleteChatFile(this.#env, this.conversation.ref(), fileId);
+    await deleteChatFile(this.ownEnv, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
   }
 
@@ -517,7 +510,11 @@ export class ChatSession extends ConversationObject {
     if (card === undefined || isChatPictureType(card.type)) {
       return card === undefined ? undefined : { ...card, text: "" };
     }
-    const bytes = await readChatFile(this.#env, this.conversation.ref(), fileId);
+    const bytes = await readChatFile(
+      this.ownEnv,
+      this.conversation.ref(),
+      fileId
+    );
     return bytes === null
       ? undefined
       : { ...card, text: new TextDecoder().decode(bytes) };
@@ -540,7 +537,11 @@ export class ChatSession extends ConversationObject {
     ) {
       return undefined;
     }
-    const bytes = await readChatFile(this.#env, this.conversation.ref(), fileId);
+    const bytes = await readChatFile(
+      this.ownEnv,
+      this.conversation.ref(),
+      fileId
+    );
     return bytes === null ? undefined : { type, bytes };
   }
 
@@ -631,7 +632,7 @@ export class ChatSession extends ConversationObject {
       titled === undefined ? turn : { ...turn, title: titled };
     try {
       const ref = this.conversation.ref();
-      const person = workspace(this.#env, ref.workspaceId);
+      const person = workspace(this.ownEnv, ref.workspaceId);
       for (;;) {
         const page = newer
           ? transcript.saidAfter(through)
@@ -982,7 +983,7 @@ export class ChatSession extends ConversationObject {
     this.ctx.waitUntil(
       (async () => {
         try {
-          const proposed = await proposedTitle(this.#env, scope, question);
+          const proposed = await proposedTitle(this.ownEnv, scope, question);
           if (proposed === undefined) {
             return;
           }

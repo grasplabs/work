@@ -258,7 +258,7 @@ describe("the agent building an independent workflow", () => {
 
     // Each call into the chat's own object through a stub while its turn
     // runs: on Cloudflare, each makes the turn's later calls go deeper.
-    const entered = await callsInto(chat.stub, chat.chat.id, async () => {
+    const entered = await callsInto(chat.id, chat.chat.id, async () => {
       await chat.ask("Write the workflow step by step.");
     });
 
@@ -276,7 +276,7 @@ describe("the agent building an independent workflow", () => {
     }).toStrictEqual({
       problems: Array.from({ length: writes }, () => 0),
       revision: writes,
-      entered: ["ask"],
+      entered: ["send"],
     });
   });
 

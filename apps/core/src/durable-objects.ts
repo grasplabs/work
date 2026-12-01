@@ -65,8 +65,19 @@ export const draftFollowed = (
 /** A stub of a chat's own object, as `chatSession` answers it. */
 type ChatSessionStub = ReturnType<Env["CHAT_SESSIONS"]["getByName"]>;
 
+/** A stub of a chat app conversation's object, as `channelConversation` answers it. */
+type ChannelConversationStub = ReturnType<
+  Env["CHANNEL_CONVERSATIONS"]["getByName"]
+>;
+
 /** Where an env made by `withOwnChat` keeps its chat's object. */
 const ownChatKey = Symbol("ownChat");
+
+/** The namespaces of the objects that hold a conversation, each refusing a stub of its own (`withOwnChat`). */
+const conversationNamespaces = [
+  "CHAT_SESSIONS",
+  "CHANNEL_CONVERSATIONS",
+] as const;
 
 /**
  * `namespace`, refusing a stub of the object named `name`: the chat's own,
@@ -104,15 +115,17 @@ const refusingOwn = (namespace: object, name: string): object =>
   });
 
 /**
- * `env` for the work a chat's object does for its own chat: its turns, the
- * tools and code runs they make, its surface. In it, `chatSession` answers
- * that chat with `own`, the object itself, in process: work done for a
+ * `env` for the work a conversation's object does for its own
+ * conversation, a chat's or a chat app's (conversation-object.ts
+ * `ownEnv`): its turns, the tools and code runs they make, its surface.
+ * In it, `chatSession`, `channelConversation` and `conversation` answer
+ * that conversation with `own`, the object itself, in process: work done for a
  * turn never calls into the object that runs it through a stub. On
  * Cloudflare such a call is a request of its own, into the object, and
  * becomes the object's newest: every call the turn makes after it is
  * counted one deeper, until the runtime's limit on how deep a request may
  * go (32 Worker invocations, https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/#limits)
- * refuses them all. Its `CHAT_SESSIONS` refuses a stub of the object
+ * refuses them all. Its namespaces refuse a stub of the object
  * itself (`refusingOwn`), so an env made anew from this one fails loudly
  * instead of calling back in. Read through to `env`, so what a test sets
  * in the object's env holds here too.
@@ -126,18 +139,27 @@ export const withOwnChat = <E extends object>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   Object.create(env, {
     [ownChatKey]: { value: { name, own } },
-    CHAT_SESSIONS: {
-      get: (): unknown => {
-        const namespace: unknown = Reflect.get(env, "CHAT_SESSIONS");
-        return typeof namespace === "object" && namespace !== null
-          ? refusingOwn(namespace, name)
-          : namespace;
-      },
-    },
+    ...Object.fromEntries(
+      conversationNamespaces.map((binding) => [
+        binding,
+        {
+          get: (): unknown => {
+            const namespace: unknown = Reflect.get(env, binding);
+            return typeof namespace === "object" && namespace !== null
+              ? refusingOwn(namespace, name)
+              : namespace;
+          },
+        },
+      ])
+    ),
   }) as E;
 
-/** The chat's object `env` answers in process (`withOwnChat`), if `name` is its. */
-const ownChatOf = (env: object, name: string): ChatSessionStub | undefined => {
+/** The conversation's object `env` answers in process (`withOwnChat`), if `name` is its. */
+const ownChatOf = <Binding extends (typeof conversationNamespaces)[number]>(
+  env: object,
+  name: string,
+  _binding: Binding
+): ReturnType<Env[Binding]["getByName"]> | undefined => {
   const own: unknown = Reflect.get(env, ownChatKey);
   if (
     typeof own !== "object" ||
@@ -150,7 +172,7 @@ const ownChatOf = (env: object, name: string): ChatSessionStub | undefined => {
   // callers call and await as they would its stub's: every answer is plain
   // data either way.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return Reflect.get(own, "own") as ChatSessionStub;
+  return Reflect.get(own, "own") as ReturnType<Env[Binding]["getByName"]>;
 };
 
 /**
@@ -177,19 +199,26 @@ export const chatSession = (
   requireNoChannel(chat.workspaceId);
   const name = chatKeyOf(chat);
   return (
-    ownChatOf(env, name) ??
+    ownChatOf(env, name, "CHAT_SESSIONS") ??
     inJurisdiction(env, env.CHAT_SESSIONS).getByName(name)
   );
 };
 
 /**
  * A person's conversation in a chat app thread (channel-conversation.ts),
- * named by its ref under `channel:<person>` (channel-threads.ts).
+ * named by its ref under `channel:<person>` (channel-threads.ts). Within
+ * that object's own work (`withOwnChat`), the object itself.
  */
 export const channelConversation = (
   env: Pick<Env, "CHANNEL_CONVERSATIONS" | "DURABLE_OBJECT_JURISDICTION">,
   ref: ChatRef
-) => inJurisdiction(env, env.CHANNEL_CONVERSATIONS).getByName(chatKeyOf(ref));
+): ChannelConversationStub => {
+  const name = chatKeyOf(ref);
+  return (
+    ownChatOf(env, name, "CHANNEL_CONVERSATIONS") ??
+    inJurisdiction(env, env.CHANNEL_CONVERSATIONS).getByName(name)
+  );
+};
 
 /**
  * The object of conversation `ref`, whichever kind it is: a chat in Grasp

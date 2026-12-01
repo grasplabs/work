@@ -11,12 +11,17 @@ import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import {
+  channelWorkspaceId,
+  personalWorkspaceId,
+} from "../src/personal-workspace.ts";
 import {
   askIn,
+  callsInto,
   codeResults,
   codeStep,
   model,
+  readApiStep,
   returnedText,
   says,
   transcript,
@@ -525,6 +530,55 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: "waiting",
       warnedFirst: false,
       warnedSecond: true,
+    });
+  });
+
+  it("make a turn of many calls, a connection read and a held write among them, enter its own object through no stub but the one that asked", async () => {
+    const reply = {
+      messageId: "AAMkAD-0042",
+      to: "ben@acme.test",
+      body: "Thanks, see the figures below.",
+    };
+    const set = await setUp(
+      "teams",
+      readApiStep("connections"),
+      readApiStep("chat"),
+      readApiStep("brain"),
+      replyStep(reply),
+      says("It waits for you.")
+    );
+    const { person, teams } = set;
+    if (teams === undefined) {
+      throw new Error("Expected the person's direct message in Teams");
+    }
+    let answer: Awaited<ReturnType<typeof set.ask>> | undefined;
+    // Each call into the conversation's own object through a stub while
+    // the turn runs and its card goes out: on Cloudflare each is a request
+    // of its own, after which the turn's calls go one level deeper.
+    const entered = await callsInto(
+      channelWorkspaceId(person.userId),
+      teams.chatId,
+      async () => {
+        answer = await set.ask(
+          "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks."
+        );
+      }
+    );
+    const warned = await warnedOfMail(set);
+    // Settled: what waits declined, and the turn goes on to its end.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    if (answer !== undefined && "messageId" in answer) {
+      await conversationAnswered(answer);
+    }
+    const results = await codeResults(set.stub, teams.chatId);
+
+    expect({ entered, steps: results.length, warned }).toStrictEqual({
+      entered: ["receive"],
+      steps: 1,
+      warned: true,
     });
   });
 

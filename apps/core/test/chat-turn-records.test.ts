@@ -10,6 +10,7 @@ import {
   model,
   pausedReply,
   says,
+  turnEnded,
 } from "./agent-chat.ts";
 import { setObjectDb } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
@@ -130,11 +131,8 @@ describe("a chat turn's record", () => {
 
   it("keeps the record of a turn that settled while core's database refused it, and writes it with the next", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const { ask, chat, stub } = await chatOf(
-      userId,
-      says("First."),
-      says("Second.")
-    );
+    const asking = await chatOf(userId, says("First."), says("Second."));
+    const { ask, chat, stub } = asking;
     const object = chatObjectOf(stub, chat.id);
     let refused = 0;
     // Only the turn's record: the rest of the database answers.
@@ -158,9 +156,9 @@ describe("a chat turn's record", () => {
     const real = env.DB;
     await setObjectDb(object, refusing);
     try {
-      await expect(ask("One?")).resolves.toMatchObject({
-        outcome: "answered",
-      });
+      // Its record is what an ask waits for: the turn's end is read instead.
+      await stub.send(chat.id, userId, { text: "One?", model });
+      await expect(turnEnded(asking)).resolves.toBe("First.");
       await vi.waitFor(() => {
         expect(refused).toBeGreaterThan(0);
       });
@@ -178,7 +176,8 @@ describe("a chat turn's record", () => {
 
   it("keeps no record of a chat erased while its record's write waited", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const { ask, chat, stub } = await chatOf(userId, says("First."));
+    const asking = await chatOf(userId, says("First."));
+    const { chat, stub } = asking;
     const object = chatObjectOf(stub, chat.id);
     const waiting = Promise.withResolvers<boolean>();
     const held = Promise.withResolvers<boolean>();
@@ -227,9 +226,9 @@ describe("a chat turn's record", () => {
     const real = env.DB;
     await setObjectDb(object, holding);
     try {
-      await expect(ask("One?")).resolves.toMatchObject({
-        outcome: "answered",
-      });
+      // Its record is what an ask waits for: the turn's end is read instead.
+      await stub.send(chat.id, userId, { text: "One?", model });
+      await expect(turnEnded(asking)).resolves.toBe("First.");
       await waiting.promise;
       await object.erase();
     } finally {

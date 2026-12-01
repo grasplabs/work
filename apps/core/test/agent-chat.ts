@@ -31,10 +31,12 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   channelConversation,
   chatSession,
+  conversation,
   workspace,
 } from "../src/durable-objects.ts";
 import {
   channelWorkspaceId,
+  isChannelWorkspace,
   personOfWorkspace,
 } from "../src/personal-workspace.ts";
 import type { Frame } from "./chat-follow.ts";
@@ -134,8 +136,18 @@ export type WorkspaceStub = ReturnType<typeof workspace>;
  * the object of: where its turns' state lives, its code runs, what they
  * read, its held writes and its follow.
  */
+/**
+ * The bindings of conversations' objects as they were before `callsInto`
+ * noted calls through them: what this file's own reads use, so a test's
+ * reads are never taken for calls the object's work made.
+ */
+let unnoted: Partial<Pick<Env, "CHAT_SESSIONS" | "CHANNEL_CONVERSATIONS">> = {};
+
+/** The test's env, its conversations' bindings unnoted (`unnoted`). */
+const testEnv = (): Env => ({ ...env, ...unnoted });
+
 export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
-  chatSession(env, {
+  chatSession(testEnv(), {
     workspaceId: workspaceIdSchema.parse(stub.id.name),
     chatId: chatIdSchema.parse(chatId),
   });
@@ -154,7 +166,7 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
     .first();
   return channel === null
     ? chatObjectOf(stub, chatId)
-    : channelConversation(env, {
+    : channelConversation(testEnv(), {
         workspaceId: channelWorkspaceId(personId),
         chatId: chatIdSchema.parse(chatId),
       });
@@ -885,26 +897,34 @@ const noting = (namespace: object, name: string, entered: string[]): object =>
   });
 
 /**
- * Runs `during`, and answers each call made meanwhile into chat `chatId`'s
- * own object through a stub of it, by its method, in order: from its
- * Workspace, and from anything else, the chat's own turn included.
+ * Runs `during`, and answers each call made meanwhile into conversation
+ * `chatId` of workspace `workspaceId`'s own object (a chat's, or a chat
+ * app conversation's) through a stub of it, by its method, in order: from
+ * its Workspace or its door, and from anything else, its own turn included,
+ * never this file's own reads (`unnoted`).
  */
 export const callsInto = async (
-  stub: WorkspaceStub,
+  workspaceId: string,
   chatId: string,
   during: () => Promise<unknown>
 ): Promise<string[]> => {
   const entered: string[] = [];
-  const name = chatKeyOf({
-    workspaceId: workspaceIdSchema.parse(stub.id.name),
+  const ref = {
+    workspaceId: workspaceIdSchema.parse(workspaceId),
     chatId: chatIdSchema.parse(chatId),
+  };
+  const binding = isChannelWorkspace(workspaceId)
+    ? "CHANNEL_CONVERSATIONS"
+    : "CHAT_SESSIONS";
+  const before = { [binding]: env[binding] };
+  const restore = await setObjectEnv(conversation(env, ref), {
+    [binding]: noting(env[binding], chatKeyOf(ref), entered),
   });
-  const restore = await setObjectEnv(chatObjectOf(stub, chatId), {
-    CHAT_SESSIONS: noting(env.CHAT_SESSIONS, name, entered),
-  });
+  unnoted = before;
   try {
     await during();
   } finally {
+    unnoted = {};
     await restore();
   }
   return entered;

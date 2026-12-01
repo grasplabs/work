@@ -366,7 +366,7 @@ describe("chat agent code run leases", () => {
       async () => {
         // Each call into the chat's own object through a stub meanwhile:
         // the held call, kept with its run, is kept in process too.
-        entered = await callsInto(chat.stub, chat.chat.id, async () => {
+        entered = await callsInto(chat.id, chat.chat.id, async () => {
           const asked = outcome(
             chat.ask("Send Ben the mail, then find his reply.")
           );
@@ -394,7 +394,7 @@ describe("chat agent code run leases", () => {
       // Nothing left waiting for the person with no step behind it.
       waiting: waiting.map(({ action }) => action),
     }).toStrictEqual({
-      entered: ["ask"],
+      entered: ["send"],
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
       waiting: [],

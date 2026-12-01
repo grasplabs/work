@@ -235,7 +235,7 @@ export class ChannelConversation extends ConversationObject {
       this.#deliver();
     },
     factsOf: async (ref) => {
-      this.#row = await channelThreadAt(this.env, ref);
+      this.#row = await channelThreadAt(this.ownEnv, ref);
       return this.#row?.facts;
     },
     captured: async ({ outcome, answerId, answeredAt }) => {
@@ -279,7 +279,7 @@ export class ChannelConversation extends ConversationObject {
           true
         );
         await retireUnseen(
-          this.env,
+          this.ownEnv,
           personId,
           "no_asker",
           saved.map(({ memory }) => memory.memory)
@@ -293,7 +293,7 @@ export class ChannelConversation extends ConversationObject {
 
   protected readonly conversation = new AgentConversation(
     this.ctx,
-    this.env,
+    this.ownEnv,
     this.#surface
   );
 
@@ -313,7 +313,7 @@ export class ChannelConversation extends ConversationObject {
     }
     const { platform, userId } = await this.#place();
     const request = message.request
-      ? await takeRequest(this.env, {
+      ? await takeRequest(this.ownEnv, {
           platform,
           messageId: message.messageId,
           userId,
@@ -321,7 +321,7 @@ export class ChannelConversation extends ConversationObject {
       : null;
     const {
       models: [model],
-    } = await modelSettings(this.env);
+    } = await modelSettings(this.ownEnv);
     if (model === undefined) {
       throw modelErrors.create("model.no_provider");
     }
@@ -565,7 +565,7 @@ export class ChannelConversation extends ConversationObject {
         } else if (!took) {
           // Nobody sees it to undo it (GRA-1920).
           // oxlint-disable-next-line no-await-in-loop -- once, for this one
-          await retireUnseen(this.env, where.userId, "card_refused", [
+          await retireUnseen(this.ownEnv, where.userId, "card_refused", [
             saved.memory,
           ]);
         }
@@ -616,7 +616,7 @@ export class ChannelConversation extends ConversationObject {
     );
     const { locale, request } = askedBy(asking?.key ?? null);
     const { cards, waiting } = await heldCards(
-      this.env,
+      this.ownEnv,
       {
         chat: this.conversation.ref(),
         userId: where.userId,
@@ -658,7 +658,7 @@ export class ChannelConversation extends ConversationObject {
       return end?.calls ?? [];
     });
     try {
-      await afterAnswers(this.env, thread, {
+      await afterAnswers(this.ownEnv, thread, {
         platform: where.platform,
         userId: where.userId,
         direct: where.direct,
@@ -696,7 +696,7 @@ export class ChannelConversation extends ConversationObject {
       // Once a message, not each time it is tried again.
       if (this.#deliverAt()?.failing === undefined) {
         const { platform } = await this.#place();
-        await countSignal(this.env, platform, "send_failed");
+        await countSignal(this.ownEnv, platform, "send_failed");
       }
       if (typeof refusal === "object") {
         throw error;
@@ -797,7 +797,7 @@ export class ChannelConversation extends ConversationObject {
       }
     }
     await retireUnseen(
-      this.env,
+      this.ownEnv,
       where.userId,
       "card_refused",
       said.saved.map(({ memory }) => memory.memory)
@@ -848,7 +848,11 @@ export class ChannelConversation extends ConversationObject {
     }
     try {
       const ref = this.conversation.ref();
-      await deleteOutside(this.env, { ref, ...kept.data, producer: "channel" });
+      await deleteOutside(this.ownEnv, {
+        ref,
+        ...kept.data,
+        producer: "channel",
+      });
       await this.conversation.erase();
     } catch (error) {
       log.warn("channel.forget_failed", {
@@ -869,7 +873,7 @@ export class ChannelConversation extends ConversationObject {
 
   /** Its row, read once a life: refused as no such chat once it has none. */
   async #place(): Promise<Row> {
-    this.#row ??= await channelThreadAt(this.env, this.conversation.ref());
+    this.#row ??= await channelThreadAt(this.ownEnv, this.conversation.ref());
     if (this.#row === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
@@ -879,7 +883,7 @@ export class ChannelConversation extends ConversationObject {
   /** What posts in its thread. */
   async #poster(): Promise<Conversation> {
     const where = await this.#place();
-    return await channelPoster(this.env, where.platform, where.threadId);
+    return await channelPoster(this.ownEnv, where.platform, where.threadId);
   }
 
   /**

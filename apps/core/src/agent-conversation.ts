@@ -122,9 +122,9 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // A chat's agent as its object runs it (chat-session.ts composes it): its
 // turns on pi-durable (chat-harness.ts), what its code runs read, the App
