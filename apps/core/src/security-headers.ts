@@ -92,28 +92,41 @@ export const isRefusedToProductPage = (request: Request): boolean =>
 /**
  * The policy of the document pages run in (page-frame.ts), for one
  * build: App code nobody reviewed line by line, so no network at all, and
- * no script but `scripts`, the hash sources of the document's own inline
- * scripts, the directory of the build's App modules and the kit's
- * directory: a source ending in `/` matches every path under it, the
+ * no script but `inline`, the hash sources of the document's own inline
+ * scripts, and `directories`, the directory of the build's App modules
+ * and the kit's: a source ending in `/` matches every path under it, the
  * App's directory holds one build's modules alone and never changes, and
  * the kit's holds the platform's own public code alone (page-frame.ts
  * says how), so the policy stays a few hundred bytes however many modules
- * and kit files a page loads.
+ * and kit files a page loads. A document with neither runs no script.
  *
  * - `sandbox allow-scripts` gives it an opaque origin even when it is
  *   opened on its own, not framed: no cookies, storage or DOM of this
  *   origin, no popups, no top-level navigation, no forms.
- * - Scripts only from `scripts`: no `'unsafe-inline'` (so no inline
- *   script or event handler the page writes into its page), no `data:`
- *   or `blob:` module, no eval, no WebAssembly. A page that renders HTML
- *   it was sent, or imports from a string, runs none of it.
+ * - Scripts only from those: no `'unsafe-inline'` (so no inline script
+ *   or event handler the page writes into its page), no `data:` or
+ *   `blob:` module, no eval. A page that renders HTML it was sent, or
+ *   imports from a string, runs none of it.
+ * - WebAssembly compiles (`'wasm-unsafe-eval'`, which permits WebAssembly
+ *   and nothing of JavaScript: eval and `new Function` stay refused), and
+ *   workers start from `blob:` and `data:` addresses, importing from the
+ *   same two directories (a module worker's imports are fetched as a
+ *   worker's). An opaque origin starts no worker from any other address,
+ *   whatever this says. Either runs code put together as the page runs,
+ *   so the build's hash no longer pins every line that runs; neither
+ *   reaches further than the page: a worker inherits this whole policy
+ *   (no network, no eval) and an opaque origin, so no storage another
+ *   document reaches (WebKit gives one a cache store of that origin
+ *   alone), has no WebRTC and no document, and talks only to the frame
+ *   that started it; a WebAssembly module calls only what it is handed,
+ *   and its network is the page's.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
  *   how a page's CSS and assets come. Images from `blob:` too: a
  *   file's preview (spec 10.7.5), which the page hands the frame as a
  *   `Blob` and the frame shows through a URL of its own opaque origin,
  *   that no other document can load. Nothing to connect to (fetch,
- *   WebSocket, beacons, EventSource), no workers, no frames, no form
- *   targets and no `<base>`.
+ *   WebSocket, beacons, EventSource), no frames, no form targets and no
+ *   `<base>`.
  * - Only the product page may frame it.
  *
  * A sandboxed frame may still load another address in its own place. This
@@ -129,13 +142,16 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * (page-frame.ts): its WebRTC interfaces are taken away, and the page
  * can make no document of its own, the only place WebRTC (or a network
  * this policy doesn't govern) could come back from. That rests on this
- * policy: with Trusted Types and no policy allowed, every sink of the
- * HTML parser refuses a string, so no markup becomes a nested document,
- * and the bootstrap closes the ways that don't parse markup. A browser
- * that doesn't enforce Trusted Types is told so, and runs no page. The
- * pages' lint rules against WebRTC (@grasp-os/compiler's page-rules.ts)
- * only tell an author early; nothing relies on them. The
- * browser tests try every way, in every engine (e2e/page-attacks.e2e.ts).
+ * policy: Trusted Types with one policy allowed, `default`, which the
+ * bootstrap makes before any of the page's code runs, so the page can
+ * make no other. Every sink of the HTML parser hands it the string, and
+ * it refuses markup that names a nested document or a link (page-frame.ts
+ * says exactly what), so no markup becomes a nested document, and the
+ * bootstrap closes the ways that don't parse markup. A browser that
+ * doesn't enforce Trusted Types is told so, and runs no page. The pages'
+ * lint rules against WebRTC (@grasp-os/compiler's page-rules.ts) only
+ * tell an author early; nothing relies on them. The browser tests try
+ * every way, in every engine (e2e/page-attacks.e2e.ts).
  *
  * What a page is handed stays bounded besides: only what its person may
  * already read through that App's functions, which reach only the
@@ -144,28 +160,38 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * is the build core leased, and that nothing it writes leaves the frame
  * but through its App (a declared link opens as app-link-route.ts says).
  */
-export const pageFramePolicy = (scripts: readonly string[]): string =>
-  policy({
+export const pageFramePolicy = (
+  inline: readonly string[] = [],
+  directories: readonly string[] = []
+): string => {
+  const runs = inline.length + directories.length > 0;
+  return policy({
     sandbox: "allow-scripts",
     "default-src": "'none'",
-    "script-src": scripts.length === 0 ? "'none'" : scripts.join(" "),
+    "script-src": runs
+      ? [...inline, ...directories, "'wasm-unsafe-eval'"].join(" ")
+      : "'none'",
     "style-src": "data: 'unsafe-inline'",
     "img-src": "data: blob:",
     "font-src": "data:",
     "connect-src": "'none'",
-    "worker-src": "'none'",
+    "worker-src": runs
+      ? ["blob:", "data:", ...directories].join(" ")
+      : "'none'",
     "frame-src": "'none'",
     "form-action": "'none'",
     "base-uri": "'none'",
     "frame-ancestors": "'self'",
-    // Every sink of the HTML parser refuses a string, and no policy may
-    // make one it takes: a page can't write markup into a nested
-    // document (page-frame.ts). `webrtc 'block'` is the standard's
-    // word on WebRTC, which no browser we test enforces yet.
+    // Every sink of the HTML parser takes a string only through the
+    // bootstrap's `default` policy, and the page may make no other: it
+    // can't write markup into a nested document (page-frame.ts).
+    // `webrtc 'block'` is the standard's word on WebRTC, which no browser
+    // we test enforces yet.
     "require-trusted-types-for": "'script'",
-    "trusted-types": "'none'",
+    "trusted-types": "default",
     webrtc: "'block'",
   });
+};
 
 /**
  * The policy of every answer on the path of catalog logos (connections.ts):
@@ -235,7 +261,7 @@ export const setSecurityHeaders = (
     // page opens itself (a provider's sign-in) keep theirs.
     headers.set("cross-origin-opener-policy", "same-origin-allow-popups");
   } else if (!headers.has("content-security-policy")) {
-    headers.set("content-security-policy", pageFramePolicy([]));
+    headers.set("content-security-policy", pageFramePolicy());
   }
   headers.set("x-content-type-options", "nosniff");
   if (headers.get("referrer-policy") !== "no-referrer") {

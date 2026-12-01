@@ -2138,6 +2138,20 @@ build: {
    * same way. A request still waiting is replaced by your next one. Known
    * malware is refused; lookalike names and advisories are shown to the
    * builder.
+   *
+   * Pages run sandboxed: no network but the App's own functions (nothing
+   * from the internet, not even a package's own extra files such as its
+   * \`.wasm\` or worker file), no \`eval\` or \`new Function\`, no browser
+   * storage, no threads or \`SharedArrayBuffer\`, no popups or downloads.
+   * HTML written from strings works, except markup naming an \`iframe\`,
+   * \`object\`, \`embed\`, \`link\`, \`meta\` or \`base\`; a package's own
+   * Trusted Types policy is refused. Workers start only from \`blob:\` or
+   * \`data:\` addresses; WebAssembly compiles only from bytes the code
+   * already holds. Don't ask for packages that fetch in the browser (map
+   * tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load
+   * their own \`.wasm\` or worker file (sql.js, onnxruntime-web), or
+   * compile code from strings (ajv without standalone code, template
+   * compilers). Charts: the kit's recharts first.
    */
   resolveDependencies(app: string, intent: {
     /** Why the App needs them, for the builder deciding. */

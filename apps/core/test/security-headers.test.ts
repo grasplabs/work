@@ -161,9 +161,9 @@ describe("security headers on the page frame", () => {
     }
   });
 
-  it("is an opaque sandbox, framed only by the product page, that reaches nothing, parses no markup a script writes and runs no script but its build's", async () => {
-    // Without a build: no script at all. With one, only that build's
-    // (page-bridge.test.ts).
+  it("is an opaque sandbox, framed only by the product page, that reaches nothing, parses markup a script writes only through its own policy and runs no script but its build's", async () => {
+    // Without a build: no script at all, so no worker either. With one,
+    // only that build's (page-bridge.test.ts).
     const policy = policyOf(await routed("/page-frame"));
     expect(Object.fromEntries(policy)).toStrictEqual({
       sandbox: ["allow-scripts"],
@@ -179,7 +179,7 @@ describe("security headers on the page frame", () => {
       "base-uri": ["'none'"],
       "frame-ancestors": ["'self'"],
       "require-trusted-types-for": ["'script'"],
-      "trusted-types": ["'none'"],
+      "trusted-types": ["default"],
       webrtc: ["'block'"],
     });
   });

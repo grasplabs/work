@@ -57,13 +57,23 @@ import { pageFramePolicy } from "./security-headers.ts";
 // serves exactly those bytes (with its imports of the App's other modules
 // carrying the address's query, below), and the kit's by the directory
 // core serves its files from, `/_kit/` (`kitFileResponse`). No
-// `'unsafe-inline'`, no `data:` or `blob:`, no eval. So code that comes from anywhere but the build
-// or the kit doesn't run, even when the build's own code lets it in: HTML an App's
-// server sends that the page renders (an `onerror` attribute, a
-// `<script>`), a module the page imports from a string (`import("data:…")`,
-// or the address of another build's module), `eval` or `new Function`, a
-// second import map. The build core leased, by its hash, is then what the
-// frame runs; a change to the App's server changes data, never code.
+// `'unsafe-inline'`, no `data:` or `blob:` script, no eval. So no script
+// comes from anywhere but the build or the kit, even when the build's own
+// code lets it in: HTML an App's server sends that the page renders (an
+// `onerror` attribute, a `<script>`), a module the page imports from a
+// string (`import("data:…")`, or the address of another build's module),
+// `eval` or `new Function`, a second import map. The build core leased,
+// by its hash, is then what the frame's own realm runs.
+//
+// Two things run code put together as the page runs, beside it, for the
+// packages that need them (security-headers.ts): a worker started from a
+// `blob:` or `data:` address, and WebAssembly. So a change to the App's
+// server can change what those run, not only the data the page shows,
+// and the build's hash no longer pins every line that runs: what it
+// costs is that audit property, not the boundary. Neither reaches the
+// frame's realm, where its locks live, nor further than the page can
+// (security-headers.ts says why), and App code nobody reviewed could
+// already interpret anything it was sent.
 //
 // A source ending in `/` matches every path under it (CSP3), so the
 // policy stays a few sources, a few hundred bytes, however many modules
@@ -1302,13 +1312,12 @@ export const sweepPageFrames = async (env: Env, now: Date): Promise<void> => {
  */
 const refused = (
   status: 403 | 404,
-  scripts: string[] = [],
   cache = status === 404 ? "public, max-age=60" : "no-store"
 ): Response =>
   new Response(status === 404 ? "Not found" : "Not allowed", {
     status,
     headers: {
-      "content-security-policy": pageFramePolicy(scripts),
+      "content-security-policy": pageFramePolicy(),
       "cache-control": cache,
       // Its address may carry a token.
       "referrer-policy": "no-referrer",
@@ -1345,7 +1354,7 @@ export const pageModuleResponse = async (
     // Under the modules' path but no module's address (one with a token
     // in its path, say): nothing, rather than the frontend's page.
     return url.pathname.startsWith(`${pageModulePath}/`)
-      ? refused(404, [], "no-store")
+      ? refused(404, "no-store")
       : null;
   }
   const token = url.searchParams.get(pageModuleTokenParameter);
@@ -1356,14 +1365,14 @@ export const pageModuleResponse = async (
   const module = await env.FILES.get(key);
   if (module === null) {
     // Its address may carry a token: no cache keeps the miss.
-    return refused(404, [], "no-store");
+    return refused(404, "no-store");
   }
   if (module.size > frameObjectMaxBytes) {
     // Larger than core stages: not read.
     await module.body.cancel();
     log.error("page_frame.module_corrupt", { hash, bytes: module.size });
     await dropCorrupt(env, scope, key);
-    return refused(404, [], "no-store");
+    return refused(404, "no-store");
   }
   const bytes = new Uint8Array(await module.arrayBuffer());
   if (
@@ -1379,7 +1388,7 @@ export const pageModuleResponse = async (
     // meanwhile a miss nothing caches.
     log.error("page_frame.module_corrupt", { hash });
     await dropCorrupt(env, scope, key);
-    return refused(404, [], "no-store");
+    return refused(404, "no-store");
   }
   return new Response(withQuery(bytes, accessQuery(token ?? "")), {
     headers: {
@@ -1430,13 +1439,57 @@ export const pageModuleResponse = async (
 // with its own WebRTC (a peer connection to a TURN server is a way out no
 // policy closes, security-headers.ts) and its own network. The frame's
 // policy makes every sink of the HTML parser (`innerHTML`,
-// `insertAdjacentHTML`, `DOMParser`, `document.write`, `srcdoc`, …)
-// refuse a string (Trusted Types, with no policy allowed), and this script
-// closes what is left, so a page can't create a nested realm:
-// - It checks that the browser enforces that first, by giving a detached
-//   element's `innerHTML` a string: a browser that takes it would parse a
-//   page's markup, nested documents and all, so the page isn't
-//   started there, and the page says the browser is too old.
+// `insertAdjacentHTML`, `DOMParser`, `document.write`, `srcdoc`, …) take
+// a string only through the one Trusted Types policy it allows,
+// `default`, which this script makes, and this script closes what is
+// left, so a page can't create a nested realm:
+// - It checks that the browser enforces Trusted Types first, by giving a
+//   detached element's `innerHTML` a string before any policy exists: a
+//   browser that takes it would parse a page's markup, nested documents
+//   and all, so the page isn't started there, and the page says the
+//   browser is too old.
+// - Then it makes the `default` policy, before any of the page's code
+//   runs. The frame's policy names no other, and a second `default` is
+//   refused, so the page can neither make a policy of its own nor replace
+//   this one; it can only call it (`trustedTypes.defaultPolicy`), which
+//   checks the same. The browser hands it each string as a sink takes it,
+//   already converted, and parses exactly what it returns: the same
+//   string, or nothing (a refusal, a `TypeError`). It never rewrites one,
+//   so the browser parses the very string it checked. A sanitiser that
+//   parses, cleans and writes markup out again hands the browser a second
+//   string, parsed in another context, the way mutation XSS gets past
+//   one; and one that runs in this realm runs on DOM methods the page's
+//   code can redefine first (DOMPurify, once a page redefines
+//   `Element.prototype.innerHTML`'s getter, returns markup of the page's
+//   choosing).
+// - It lets markup through unless a tag in it is named in
+//   `markupRefused`: every element that holds a document of its own,
+//   `frameset` (which holds frames), `link` (an address the parser sets,
+//   past the locks on `href` below), `meta` (a refresh navigates) and
+//   `base`; or it declares an XML entity. The HTML and XML parsers make
+//   an element only from a tag, `<`, perhaps `/`, then a name up to
+//   whitespace, `/` or `>`, lowercased in ASCII alone, with no reference
+//   ever decoded in it; the tree builder renames only `image` and SVG's
+//   and MathML's own cases, none of them to a refused name. So every such
+//   name is read here as the parsers read it, and refused, each part of
+//   a prefixed XML name (`x:iframe`) on its own. A control character ends
+//   a name here too: WebKit's XML parser ends one at any but NUL
+//   (`<embed\x01/>` is an embed there), and no engine joins a name
+//   across one (every character, in each engine's HTML and XML parsers,
+//   measured December 2026). XML builds markup out of references only
+//   through an entity declared in the document (`<!ENTITY`; a browser
+//   fetches no outside one), so a string declaring one is refused. A
+//   string that merely mentions such a tag (in a comment, an attribute)
+//   is refused as well; charts, styles and SVG name none.
+// - Script addresses pass only from `blob:` and `data:`: what a worker
+//   starts from, as an opaque origin starts one from no other address.
+//   For a script element, `script-src` refuses both still. It makes no
+//   script from a string, so `eval`, `new Function` and a timer's string
+//   are refused by Trusted Types as well as by `script-src`. A worker
+//   has no such policy, as it has none of this script: there the frame's
+//   policy alone decides, which refuses every string to a sink until the
+//   worker makes its own `default`, and then `script-src` and
+//   `worker-src` still do.
 // - Each WebRTC interface becomes an undefined, non-configurable property
 //   of the window, so no script gets it back there.
 // - `createElement`, `createElementNS` and `createDocument` convert their
@@ -1504,6 +1557,16 @@ export const pageModuleResponse = async (
 // pages' lint rules against WebRTC (@grasp-os/compiler's page-rules.ts)
 // only tell an author early; they read source, which a page can always
 // spell some other way, and nothing relies on them.
+
+/** The tags whose names the `default` policy refuses markup for (above). */
+const markupRefused = [
+  ...pageNestedDocuments,
+  "frameset",
+  "link",
+  "meta",
+  "base",
+];
+
 const bootstrap = `"use strict";
 (() => {
 // Core's own links, which asked for the build's modules as the document
@@ -1551,6 +1614,44 @@ const isRefused = (node) =>
   typeof node === "object" &&
   (apply(has, refusedNames, [apply(toLower, toText(apply(localNameOf, node, [])), [])]) ||
     apply(some, nestedInterfaces, [(entry) => apply(hasInstance, entry[1], [node])]));
+const codeAt = String.prototype.charCodeAt;
+const fromCode = String.fromCharCode;
+const startsWith = String.prototype.startsWith;
+const markupRefused = new Set(${JSON.stringify(markupRefused)});
+// Each name a tag of \`text\` could have, read as the parsers read it: from
+// a "<" (and an end tag's "/") to a space or control character, "/", ">"
+// or the next "<", each part of a prefixed name on its own.
+const markupAllowed = (text) => {
+  for (let at = 0; at < text.length; at += 1) {
+    if (apply(codeAt, text, [at]) !== 60) {
+      continue;
+    }
+    let part = "";
+    for (let next = at + 1; ; next += 1) {
+      const code = next < text.length ? apply(codeAt, text, [next]) : 62;
+      if (code <= 32 || code === 127 || code === 47 || code === 58 || code === 60 || code === 62) {
+        if (apply(has, markupRefused, [part]) || apply(startsWith, part, ["!entity"])) {
+          return false;
+        }
+        if (code !== 58 && !(code === 47 && part === "")) {
+          break;
+        }
+        part = "";
+      } else {
+        part += apply(fromCode, null, [code >= 65 && code <= 90 ? code + 32 : code]);
+      }
+    }
+  }
+  return true;
+};
+if (enforced) {
+  trustedTypes.createPolicy("default", {
+    __proto__: null,
+    createHTML: (text) => (markupAllowed(text) ? text : null),
+    createScriptURL: (address) =>
+      apply(startsWith, address, ["blob:"]) || apply(startsWith, address, ["data:"]) ? address : null,
+  });
+}
 const refuse = () => {
   throw new Refusal("A page makes no nested document, and no link with an address.", "NotSupportedError");
 };
@@ -1977,7 +2078,7 @@ export const pageFrameResponse = async (
   }
   if (manifest === null) {
     // Not a manifest core staged for this build: it runs nothing.
-    return refused(404, [], "no-store");
+    return refused(404, "no-store");
   }
   if (manifest.scope !== artifact.data && !(manifest.preview && updating)) {
     // Its modules sit in a scope shared with other builds (a preview's,
@@ -1999,7 +2100,7 @@ export const pageFrameResponse = async (
     // it: the manifest goes too, so the page's next open stages the whole
     // build again.
     await env.FILES.delete(key);
-    return refused(404, [], "no-store");
+    return refused(404, "no-store");
   }
   const kit = kitOf(origin, manifest);
   const appDirectory = `${origin}${pageModulePath}/${manifest.scope}/`;
@@ -2030,12 +2131,8 @@ export const pageFrameResponse = async (
   // The document's own inline scripts by hash, the App's modules by the
   // directory that holds them and nothing else, and the kit's files by
   // theirs (see the top).
-  const scripts = [
-    await hashSource(bootstrap),
-    await hashSource(importMap),
-    ...kit.scripts,
-    appDirectory,
-  ];
+  const inline = [await hashSource(bootstrap), await hashSource(importMap)];
+  const directories = [...kit.scripts, appDirectory];
   // The page's language, one it speaks or English: never text of the
   // page's own in the document.
   const language = pageLanguageOf(url.searchParams.get("lang"));
@@ -2058,7 +2155,7 @@ export const pageFrameResponse = async (
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "content-security-policy": pageFramePolicy(scripts),
+      "content-security-policy": pageFramePolicy(inline, directories),
       // Its address carries its token, and so does every module's it
       // loads: neither leaves as a Referer.
       "referrer-policy": "no-referrer",

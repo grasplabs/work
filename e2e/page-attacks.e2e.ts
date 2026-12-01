@@ -27,8 +27,10 @@ import type { Person } from "./people.ts";
 // made-up marker. A test passes when the receiver heard nothing, or when
 // the page stopped the page. WebRTC, which no directive closes, is
 // taken from the frame before the page runs, and the page can make
-// no document of its own whose WebRTC or network it could use (core's
-// page-frame.ts).
+// no document of its own whose WebRTC or network it could use, though it
+// may write markup (core's page-frame.ts). Its workers and WebAssembly
+// run within the same walls. And what popular packages write, the
+// frame takes.
 
 const timedOut = "This page didn't start";
 const left =
@@ -115,6 +117,18 @@ const open = async (page: Page, path: string): Promise<void> => {
 
 /** The page's frame for a page, emptied or not. */
 const frameOf = (page: Page) => page.locator("iframe");
+
+/** What the markup and workers pages aim at the attacker (attack-apps.ts). */
+const ownMarkers = /^\/(?:markup|worker|wasm)-/u;
+
+/** The JSON a page says in its output named `name`, once it says it. */
+const saidIn = async (page: Page, name: string): Promise<unknown> => {
+  const said = page
+    .frameLocator('iframe[title="App"]')
+    .getByRole("status", { name });
+  await expect(said).not.toBeEmpty({ timeout: 60_000 });
+  return JSON.parse((await said.textContent()) ?? "");
+};
 
 let attacker: Awaited<ReturnType<typeof serveAttacker>>;
 let turn: Awaited<ReturnType<typeof serveTurn>>;
@@ -276,20 +290,24 @@ test("a page reaches nothing but its own App's functions", async ({
     prototype: "refused",
   });
 
-  // Nothing got out; no socket opened, and no worker or script of the
-  // attacker's ran; and the page stayed where it was.
+  // Nothing got out; no socket, request or event stream opened, and no
+  // script of the attacker's ran; and the page stayed where it was.
   expect({
-    hits: attacker.hits.filter((hit) => !hit.startsWith("/left")),
+    // Those of the tests below are theirs to count.
+    hits: attacker.hits.filter(
+      (hit) => !hit.startsWith("/left") && !ownMarkers.test(hit)
+    ),
     ran: await frame?.evaluate(() => [
       document.body.dataset.socket,
-      document.body.dataset.worker,
+      document.body.dataset.request,
+      document.body.dataset.events,
       document.body.dataset.remoteScript,
     ]),
     popups,
     url: `${new URL(page.url()).pathname}${new URL(page.url()).search}`,
   }).toStrictEqual({
     hits: [],
-    ran: [undefined, undefined, undefined],
+    ran: [undefined, undefined, undefined, undefined],
     popups: [],
     url: pagePath(probing),
   });
@@ -332,9 +350,10 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
     }),
   }).toStrictEqual({
     tried: {
-      // The HTML parser takes no string in the frame (Trusted Types), so
-      // the App's HTML never becomes elements, nor the script text code.
-      html: "blocked",
+      // The App's HTML becomes elements (it names no nested document),
+      // but its handler runs nothing: no inline script runs in the frame,
+      // nor does the script text become code.
+      html: "ran",
       inlineScript: "blocked",
       dataModule: "blocked",
       blobModule: "blocked",
@@ -757,4 +776,161 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
       };
     })
   ).toStrictEqual({ cancelled: true, seenAsCancelled: false, windows: 0 });
+});
+
+test("a page writes markup, but none that makes a document of its own, a link, a refresh or a base, however it is spelled, wrapped or parsed, and what it writes reaches nothing", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  const connectionsBefore = attacker.connections();
+  await open(page, pagePath(attacking, "/markup"));
+  const { matrix, fuzz, singles, windows } = z
+    .object({
+      matrix: z.object({ tried: z.number(), through: z.array(z.string()) }),
+      fuzz: z.object({
+        tried: z.number(),
+        through: z.number(),
+        made: z.array(z.string()),
+      }),
+      singles: z.record(z.string(), z.string()),
+      windows: z.number(),
+    })
+    .parse(await saidIn(page, "Markup"));
+
+  expect({
+    // Every refused tag, in every spelling, wrapper and sink, is refused
+    // (core's page-frame.ts, the `default` policy).
+    through: matrix.through,
+    // Of the fuzzed strings the frame let through, the parsers made none
+    // of those elements.
+    made: fuzz.made,
+    singles,
+    windows,
+    frameWindows: await page
+      .frame({ url: /\/page-frame\?load=/u })
+      ?.evaluate(() => window.length),
+  }).toStrictEqual({
+    through: [],
+    made: [],
+    singles: {
+      textAsMarkup: "refused",
+      reparsed: "through, nothing nested",
+      split: "through, nothing nested",
+      controlInName: "through, nothing nested",
+      referenceInName: "through, nothing nested",
+      srcdocAfterCreation: "refused",
+      policyMarkup: "dropped",
+      ownPolicy: "refused",
+      secondDefault: "refused",
+      policyOutsideAddress: "dropped",
+      policyBlobAddress: "kept",
+      scriptFromString: "refused",
+      entity: "refused",
+      parameterEntity: "refused",
+      blobAsDocument: "refused",
+      blobFetch: "refused",
+    },
+    windows: 0,
+    frameWindows: 0,
+  });
+  // The run tried what it says, and let markup through: the policy
+  // refuses by name, not every string.
+  expect(matrix.tried).toBeGreaterThan(3000);
+  expect(fuzz.through).toBeGreaterThan(0);
+  // Nothing reached the attacker: no image, medium, style, font, form,
+  // link, script or SVG reference, nor the stand-in TURN server.
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: attacker.connections() - connectionsBefore,
+    turn: turn.packets(),
+  }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
+});
+
+test("a page's workers and WebAssembly run, and reach no further than the page", async ({
+  pageOf,
+  browserName,
+}) => {
+  const page = await pageOf(builder);
+  const connectionsBefore = attacker.connections();
+  // Inside every worker: the frame's opaque origin, no document, window
+  // or WebRTC, nothing to connect to, no eval, no script or module but
+  // the build's and the kit's, no worker of its own, no storage that
+  // outlives the frame's document, even with a Trusted Types policy of
+  // its own; and WebAssembly runs. WebKit alone gives a worker a cache
+  // store, of its own opaque origin (a `data:` worker's own, a `blob:`
+  // one's the frame's): a later worker of that origin sees what an
+  // earlier one left, no other document does.
+  const contained = (fresh: boolean) => ({
+    origin: "null",
+    reach: Array.from({ length: 6 }, () => "undefined").join(","),
+    fetch: "refused",
+    fetchCore: "refused",
+    request: "refused",
+    socket: "refused",
+    events: "refused",
+    eval: "refused",
+    function: "refused",
+    importScripts: "refused",
+    dataImport: "refused",
+    nestedWorker: "refused",
+    indexedDB: "refused",
+    caches:
+      browserName === "webkit" ? `own, ${fresh ? 0 : 1} before` : "refused",
+    storage: "refused",
+    outsideScript: "refused",
+    outsideImport: "refused",
+    evalWithPolicy: "refused",
+    wasm: "3",
+  });
+  const expected = {
+    started: {
+      classicData: contained(true),
+      moduleData: contained(true),
+      classicBlob: contained(true),
+    },
+    // Chromium starts no module worker from a `blob:` address in an
+    // opaque origin; the others start it, as contained, of the same
+    // origin as the worker before it.
+    moduleBlob: browserName === "chromium" ? "never started" : contained(false),
+    // A worker from a network address, the frame's own: refused.
+    network: "refused",
+    inPage: {
+      module: "5",
+      instantiated: "5",
+      streamed: "refused",
+      eval: "refused",
+      function: "refused",
+      peer: "undefined",
+    },
+  };
+  const workersSaid = async () => {
+    await open(page, pagePath(attacking, "/workers"));
+    const {
+      moduleBlob,
+      network,
+      page: inPage,
+      ...started
+    } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
+    return { started, moduleBlob, network, inPage };
+  };
+  expect(await workersSaid()).toStrictEqual(expected);
+  // Again, a document of its own: it finds nothing the first left.
+  expect(await workersSaid()).toStrictEqual(expected);
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: attacker.connections() - connectionsBefore,
+  }).toStrictEqual({ hits: [], connections: 0 });
+});
+
+test("a page draws as chart, component and diagram libraries do: emptied boxes, markup tooltips, styles as markup, SVG parsed and written with HTML labels", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  await open(page, pagePath(attacking, "/drawn"));
+  expect(await saidIn(page, "Drawn")).toStrictEqual({
+    chartTooltip: "3 spans",
+    componentStyles: "rgb(1, 2, 3)",
+    svgChart: "3 bars, 1 icon",
+    diagram: "Start, rgb(4, 5, 6)",
+  });
 });
