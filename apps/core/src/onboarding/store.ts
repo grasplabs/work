@@ -5225,8 +5225,9 @@ export class Onboarding extends DurableObject<Env> {
    *
    * `hold` names the conversation, as its pass does. What it held stays
    * held until ElevenLabs reports how long it ran (`settleListening`), or
-   * the day is over: a page saying it left gives nothing back. The day
-   * they are held on, or why nothing was held.
+   * the day is over and it can't still run: a call from before midnight
+   * counts as live after it. A page saying it left gives nothing back. The
+   * day they are held on, or why nothing was held.
    */
   reserveListening(
     who: string,
@@ -5247,22 +5248,27 @@ export class Onboarding extends DurableObject<Env> {
   ): { day: string } | { refused: ListeningRefusal } {
     return this.ctx.storage.transactionSync(() => {
       const day = now.slice(0, 10);
+      const time = Date.parse(now);
+      const longest = secondsBefore(
+        time,
+        platformAi.agent.maxConversationSeconds
+      );
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
+      // A day before's hold goes once it can't still run.
       this.#db
         .delete(voiceConversations)
-        .where(lt(voiceConversations.day, day))
+        .where(
+          and(
+            lt(voiceConversations.day, day),
+            lt(voiceConversations.at, longest)
+          )
+        )
         .run();
-      const time = Date.parse(now);
       const opening = secondsBefore(time, openingSeconds);
       const live = this.#db
         .select()
         .from(voiceConversations)
-        .where(
-          gt(
-            voiceConversations.at,
-            secondsBefore(time, platformAi.agent.maxConversationSeconds)
-          )
-        )
+        .where(gt(voiceConversations.at, longest))
         .all()
         .filter((row) => !over.includes(row.hold));
       if (
@@ -5283,7 +5289,12 @@ export class Onboarding extends DurableObject<Env> {
         const unsettled = this.#db
           .select({ seconds: voiceConversations.seconds })
           .from(voiceConversations)
-          .where(eq(voiceConversations.who, who))
+          .where(
+            and(
+              eq(voiceConversations.who, who),
+              eq(voiceConversations.day, day)
+            )
+          )
           .all()
           .reduce((sum, row) => sum + row.seconds, 0);
         return {
@@ -5370,14 +5381,13 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
-   * The conversations held for `who` today that ElevenLabs named, so it can
-   * be asked how each stands (voice.ts); only
-   * `hold`, when named.
+   * The conversations held for `who` that ElevenLabs named, today's and a
+   * day before's that may still run (`reserveListening`), so it can be
+   * asked how each stands (voice.ts); only `hold`, when named.
    */
   heldConversations(
     who: string,
-    hold?: string,
-    now: string = new Date().toISOString()
+    hold?: string
   ): { hold: string; conversation: string }[] {
     return this.#db
       .select({
@@ -5388,7 +5398,6 @@ export class Onboarding extends DurableObject<Env> {
       .where(
         and(
           eq(voiceConversations.who, who),
-          eq(voiceConversations.day, now.slice(0, 10)),
           isNotNull(voiceConversations.conversation),
           hold === undefined ? undefined : eq(voiceConversations.hold, hold)
         )

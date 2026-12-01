@@ -769,6 +769,34 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
+  it("counts a conversation held just before midnight as live after it, and asks ElevenLabs how it stands, until it is over", async () => {
+    const store = onboardingStore(env);
+    const who = `link:midnight-${unique()}:heard`;
+    const held = { seconds: longest, budget: room };
+    const late = "2031-05-06T23:59:00.000Z";
+    const early = "2031-05-07T00:01:00.000Z";
+    const conversation = `conv_${unique()}`;
+    await store.reserveListening(who, { ...held, hold: "late" }, late);
+    await store.conversationOpened(who, "late", conversation, late);
+    const second = await store.reserveListening(
+      who,
+      { ...held, hold: "early" },
+      early
+    );
+    const asked = await store.heldConversations(who);
+    // Reported over by ElevenLabs: the next opens, on the new day.
+    const next = await store.reserveListening(
+      who,
+      { ...held, hold: "next", over: ["late"] },
+      early
+    );
+    expect({ second, asked, next }).toStrictEqual({
+      second: { refused: "elsewhere" },
+      asked: [{ hold: "late", conversation }],
+      next: { day: "2031-05-07" },
+    });
+  });
+
   it("holds at most the deployment's share of the agent's conversations at once, counted across links, and none older than the longest a conversation runs", async () => {
     const store = onboardingStore(env);
     const held = { seconds: longest, budget: room };
