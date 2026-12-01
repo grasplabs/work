@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { LinkToSend } from "@grasp-os/shared/onboarding";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -46,6 +45,7 @@ import { useId, useState } from "react";
 
 import { copyText } from "../copy.ts";
 import { downloadCsv } from "../csv.ts";
+import { failureText } from "../error-words.ts";
 import { fullLink, linksCsv } from "../onboarding/links-to-send.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";

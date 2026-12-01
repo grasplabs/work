@@ -5,7 +5,6 @@
 // `onboarding.correctAddress`) and says what needs the admin next. The
 // most important stands first with the page's one filled button; every
 // other is one quiet line with its press as a link.
-import { failureText } from "@grasp-os/shared/errors";
 import type { CampaignAsk } from "@grasp-os/shared/onboarding-campaign";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
@@ -27,6 +26,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import type { Session } from "../../core.ts";
+import { failureText } from "../../error-words.ts";
 import { TopError } from "../../frame/top-error.tsx";
 import { useCore } from "../../use-core.ts";
 

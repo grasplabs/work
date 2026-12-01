@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { leadsOfTeam } from "@grasp-os/shared/onboarding";
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type {
@@ -42,6 +41,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import {
   isGrouped,
