@@ -27,6 +27,7 @@ import {
   notLoaded,
   previewReceiver,
 } from "./preview-updates.ts";
+import { shown, watch } from "./preview-wave.ts";
 
 /** The page runtime's module, by its flat name in the kit. */
 const pageRuntimeModule = "@grasp-os~runtime~page.js";
@@ -145,7 +146,11 @@ export const runPage = async (
             : error;
         }
       },
-      commit,
+      // What the update changes is revealed (preview-wave.ts).
+      commit: () => {
+        watch();
+        commit();
+      },
       discard,
       refresh,
       route: (module) => pages.routeBy(router, module),
@@ -161,6 +166,7 @@ export const runPage = async (
     });
     void page.refresh(async (load) => {
       const answer = await receive(load);
+      shown(answer);
       if (answer === "applied") {
         rendersNothing(root);
       }
