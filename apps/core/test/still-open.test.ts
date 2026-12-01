@@ -302,6 +302,78 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ).toBe("bo and will stay, someone and someone go.");
   });
 
+  it("takes out a name whatever the spacing between its parts, in the text or on the list", () => {
+    const fromLower = withoutNames(["jan van dijk"]);
+    const fromSpaced = withoutNames([" Jan  van   Dijk "]);
+    expect([
+      ...[
+        "Ask jan  van dijk.",
+        "Ask jan\tvan dijk.",
+        "Ask jan\u00A0van dijk.",
+        "Ask jan\u202Fvan dijk.",
+        "Ask jan\nvan dijk.",
+      ].map(fromLower),
+      fromSpaced("Ask Jan van Dijk, or van Dijk."),
+    ]).toStrictEqual([
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone, or someone.",
+    ]);
+  });
+
+  it("takes out a part as the list writes it and with its capital, and an apostrophe either way", () => {
+    expect([
+      withoutNames(["jan de vries"])("Jan asked Vries, and jan asked vries."),
+      withoutNames(["KEES VAN DAM"])("Ask Dam and Kees, or DAM."),
+      withoutNames(["Liam O'Brien"])("Ask O’Brien."),
+      withoutNames(["Liam O’Brien"])("Ask O'Brien."),
+    ]).toStrictEqual([
+      "Someone asked someone, and someone asked someone.",
+      "Ask someone and someone, or someone.",
+      "Ask someone.",
+      "Ask someone.",
+    ]);
+  });
+
+  it("takes out all main's rule took out but a name's small word in its middle: each capitalised part alone, and the whole name", () => {
+    const names = [
+      "Jan van Dijk",
+      "Anne ter Horst",
+      "Sofie Van den Broeck",
+      "Linh Le",
+      "Van Nguyen",
+      "María de la Cruz",
+      "Liam O'Brien",
+      "Bo Li",
+    ];
+    // Main's rule: every part of two letters or more, as written.
+    const caught = names.flatMap((name) => {
+      const parts = name.split(" ");
+      return [
+        name,
+        ...parts.filter(
+          (part, at) =>
+            part.length >= 2 &&
+            part !== part.toLowerCase() &&
+            !(
+              at > 0 &&
+              at < parts.length - 1 &&
+              /^(?:van|de|den|la)$/iu.test(part)
+            )
+        ),
+      ];
+    });
+    const cleaned = withoutNames(names);
+    expect(
+      caught.filter(
+        (words) => cleaned(`Ask ${words} today.`) !== "Ask someone today."
+      )
+    ).toStrictEqual([]);
+  });
+
   it("leaves a text alone for an erased entry's empty name", () => {
     expect(withoutNames(["", " "])("Tickets arrive in Zendesk.")).toBe(
       "Tickets arrive in Zendesk."

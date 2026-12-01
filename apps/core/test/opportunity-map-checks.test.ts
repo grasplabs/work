@@ -438,6 +438,25 @@ describe("whose names the checks catch", () => {
     ).toStrictEqual([0, 0, 0, 1, 1, 1]);
   });
 
+  it("catches a name whatever its spacing, as the list writes a part and with its capital, an apostrophe either way", () => {
+    expect(
+      [
+        ["jan van dijk", "Ask jan  van dijk."],
+        ["jan van dijk", "Ask jan\u00A0van\ndijk."],
+        [" Jan  van   Dijk ", "Ask Jan van Dijk."],
+        ["jan de vries", "Vries asked."],
+        ["KEES VAN DAM", "Ask Dam."],
+        ["Liam O'Brien", "Ask O’Brien."],
+        ["Liam O’Brien", "Ask O'Brien."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
   it("catches a one-word name only as the list writes it", () => {
     expect(
       ["We will ask bo later.", "Will asks Bo later."].map(

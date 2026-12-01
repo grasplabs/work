@@ -90,51 +90,70 @@ export interface NameMark {
  * What of someone's name gives them away. A name of two parts or more:
  * whole, any way of case; its surname with the small words before it
  * ("De Smet", "van den Broeck"), those words any way of case and the
- * surname as written, so "de boer" stays a farmer; and each other part as
- * the staff list writes it, with its capital, so "Bo" and not "bonus" or
- * "bo". A part the list writes in lower case ("bin"), or one of the small
- * words names are made with (`particles`) in the middle of a name, is part
- * of it only inside it, never alone; as a first or last name ("Linh Le",
- * "Van Nguyen") it is a name like any other: better a word lost than a
- * name kept. A name of one part counts only as written ("Bo", "Will"). A
- * first name alone is marked (`midSentence`) for a check that reads
- * steps, which start with a verb that may be a name ("Mark the invoice").
+ * surname as the list writes it or with its capital, so "de boer" stays a
+ * farmer; and each other part as the list writes it or with its capital
+ * ("jan" and "Jan", "KEES" and "Kees"), so "Bo" and not "bonus" or "bo".
+ * A part in lower case, or one of the small words names are made with
+ * (`particles`), in the middle of a name is part of it only inside it,
+ * never alone; as a first or last name ("Linh Le", "Van Nguyen") it is a
+ * name like any other: better a word lost than a name kept. A name of
+ * one part counts only as the list writes it or with its capital ("Bo",
+ * "Will"). A first name alone is marked (`midSentence`) for a check that
+ * reads steps, which start with a verb that may be a name ("Mark the
+ * invoice"). Between parts any spacing counts (`sourceOf`).
  */
+/** A part as the list writes it, and with its capital ("jan" and "Jan", "KEES" and "Kees"). */
+const formsOf = (part: string): string[] => [
+  ...new Set([
+    part,
+    part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+  ]),
+];
+
 export const nameMarks = (name: string): NameMark[] => {
-  const whole = name.trim();
+  // The list's own spacing, as one space between parts.
+  const parts = name.trim().split(/\s+/u);
+  const whole = parts.join(" ");
   // An erased entry's empty name, or an initial alone, is no one's name.
   if (whole.length < namePartMin) {
     return [];
   }
-  const parts = whole.split(/\s+/u);
   if (parts.length === 1) {
-    return [{ word: whole, caseless: false, midSentence: false }];
+    return formsOf(whole).map((word) => ({
+      word,
+      caseless: false,
+      midSentence: false,
+    }));
   }
   const last = parts.length - 1;
   const small = (part: string, at: number): boolean =>
-    part === part.toLowerCase() ||
-    (at > 0 && at < last && particles.has(part.toLowerCase()));
+    at > 0 &&
+    at < last &&
+    (part === part.toLowerCase() || particles.has(part.toLowerCase()));
   return [
     { word: whole, caseless: true, midSentence: false },
-    ...parts.flatMap((part, at) =>
-      at > 0 &&
-      at < last &&
-      small(part, at) &&
-      !small(parts[at - 1] ?? "", at - 1)
-        ? [
-            {
-              word: parts.slice(at).join(" "),
-              caseless: false,
-              midSentence: false,
-              freeCase: parts.slice(at, last).join(" ").length,
-            },
-          ]
-        : []
-    ),
+    ...parts.flatMap((part, at) => {
+      if (!small(part, at) || small(parts[at - 1] ?? "", at - 1)) {
+        return [];
+      }
+      const run = parts.slice(at).findIndex((one, k) => !small(one, at + k));
+      const words = parts.slice(at, at + run).join(" ");
+      const rest = parts.slice(at + run).join(" ");
+      return formsOf(rest).map((surname) => ({
+        word: `${words} ${surname}`,
+        caseless: false,
+        midSentence: false,
+        freeCase: words.length,
+      }));
+    }),
     ...parts.flatMap((part, at) =>
       part.length < namePartMin || small(part, at)
         ? []
-        : [{ word: part, caseless: false, midSentence: at === 0 }]
+        : formsOf(part).map((word) => ({
+            word,
+            caseless: false,
+            midSentence: at === 0,
+          }))
     ),
   ];
 };
@@ -142,16 +161,28 @@ export const nameMarks = (name: string): NameMark[] => {
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
-/** `text` as a pattern any way of case, letter by letter. */
-const anyCaseOf = (text: string): string =>
-  Array.from(text, (letter) => letter)
-    .map((letter) => {
-      const [lower, upper] = [letter.toLowerCase(), letter.toUpperCase()];
-      return lower === upper || upper.length > 1
-        ? escaped(letter)
-        : `[${lower}${upper}]`;
-    })
-    .join("");
+/**
+ * A mark as a pattern: any run of space between its parts (a no-break
+ * space and a line break too), either apostrophe ("O'Brien", "O’Brien"),
+ * and its first `freeCase` letters any way of case.
+ */
+const sourceOf = ({ word, freeCase = 0 }: NameMark): string => {
+  let at = 0;
+  return Array.from(word, (letter) => {
+    const from = at;
+    at += letter.length;
+    if (letter === " ") {
+      return String.raw`\s+`;
+    }
+    if (letter === "'" || letter === "’") {
+      return "['’]";
+    }
+    const [lower, upper] = [letter.toLowerCase(), letter.toUpperCase()];
+    return from >= freeCase || lower === upper || upper.length > 1
+      ? escaped(letter)
+      : `[${lower}${upper}]`;
+  }).join("");
+};
 
 /** Where `looked` are in a text, each as it is looked for (`NameMark`), all of them `caseless` or none. */
 export const marksPattern = (
@@ -161,12 +192,7 @@ export const marksPattern = (
   looked.length === 0
     ? /(?!)/gu
     : new RegExp(
-        `(?<![\\p{L}\\p{N}])(?:${looked
-          .map(
-            ({ word, freeCase = 0 }) =>
-              anyCaseOf(word.slice(0, freeCase)) + escaped(word.slice(freeCase))
-          )
-          .join("|")})(?![\\p{L}\\p{N}])`,
+        `(?<![\\p{L}\\p{N}])(?:${looked.map(sourceOf).join("|")})(?![\\p{L}\\p{N}])`,
         caseless ? "giu" : "gu"
       );
 
