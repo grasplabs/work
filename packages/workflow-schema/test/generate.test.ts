@@ -351,6 +351,28 @@ describe("generating a workflow", () => {
     );
   });
 
+  it("takes an action of as many parts as the mirror rule names a tool by, read by its last", () => {
+    expect(
+      generated({
+        ...followedBy({
+          id: "sent",
+          type: "call",
+          connection: "gmail",
+          action: "gmail.users.messages.send.create",
+        }),
+        permissions: {
+          ...everyStep().permissions,
+          connections: {
+            ...everyStep().permissions.connections,
+            gmail: { contract: "google-workspace.gmail.users.messages.send@1" },
+          },
+        },
+      }).source
+    ).toContain(
+      'const sent = await ctx.connections.gmail.create({}, { step: "sent" });'
+    );
+  });
+
   it("names a hyphenated action's member as an App does, and sends the action's own name", () => {
     const { source, tasks } = generated({
       ...followedBy({

@@ -771,9 +771,12 @@ export const aliasPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
  * A connection's action, as `ctx.connections.<alias>.<action>` calls it:
  * dotted segments (`mail.send`), each a member of the one before, each a
  * letter, then letters, digits, `_` or `-` (`send-mail` is `sendMail`).
+ * As many segments as a tool's name has: the mirror rule names one by its
+ * whole path (`gmail.users.messages.send.create`), so only the action's
+ * length bounds them.
  */
 export const actionPattern =
-  "^[A-Za-z][A-Za-z0-9_-]{0,63}(?:\\.[A-Za-z][A-Za-z0-9_-]{0,63}){0,3}$";
+  "^[A-Za-z][A-Za-z0-9_-]{0,63}(?:\\.[A-Za-z][A-Za-z0-9_-]{0,63})*$";
 
 /**
  * An App function's path, as its App's definition names it and an App
