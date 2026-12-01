@@ -28,20 +28,22 @@
  *   makes the same files and checks them in the release's checker: V8
  *   ends it should the heap pass the cap.
  * - `node --wasm-max-mem-pages=<pages> build-heap.ts package <release>`
- *   stores each package graph of package-fixtures.ts in the release's
- *   package builder, then builds it from what was stored, and prints what
- *   it built and its digest: esbuild's Go runtime can't grow its
- *   WebAssembly memory past the cap, and fails the build should it need
- *   more.
+ *   stores two packages (`generatedPackages`) in the release's package
+ *   builder, then builds them from what was stored, and prints what it
+ *   built: esbuild's Go runtime can't grow its WebAssembly memory past the
+ *   cap, and fails the build should it need more.
  */
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { deserialize, getHeapStatistics, serialize } from "node:v8";
+import { gzipSync } from "node:zlib";
 
 import { chunkBytes } from "@grasp-os/shared/chunks";
+import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
+import { sha512Integrity } from "@grasp-os/shared/encoding";
+import { wholeEntry } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageBuildAnswer,
@@ -49,10 +51,10 @@ import type {
   PackageStoreAnswer,
   StoredPackage,
 } from "@grasp-os/shared/packages";
+import { packTar } from "modern-tar";
 import { z } from "zod";
 
 import { appAtLimits, atLimits } from "./app-at-limits.ts";
-import { fixtureGraphs } from "./package-fixtures.ts";
 import { configPath, migrationsFolder, schemaPath } from "./src/app-code.ts";
 import { withTypeCheck } from "./src/checked-build.ts";
 import type { Unchecked } from "./src/checked-build.ts";
@@ -471,33 +473,111 @@ const checkHeld = async (release: string): Promise<void> => {
   );
 };
 
-const utf8Decoder = new TextDecoder();
+/** How many packages `generatedPackages` has, of how many modules, of how many items each. */
+const generatedEntries = 2;
+const generatedModules = 600;
+const generatedItems = 40;
 
-/** `files`, each written in pieces, as text, by name, sorted. */
-const textsOf = (
-  files: Record<string, unknown>,
-  written: ReadonlyMap<string, readonly Uint8Array[]>
-): Record<string, string> =>
-  Object.fromEntries(
-    Object.keys(files)
-      .toSorted()
-      .map((file) => [
-        file,
-        (written.get(file) ?? [])
-          .map((piece) => utf8Decoder.decode(piece, { stream: true }))
-          .join("") + utf8Decoder.decode(),
-      ])
-  );
+/** A file of a package's tarball, as `packTar` takes it. */
+const tarFile = (
+  filePath: string,
+  text: string
+): { header: { name: string; size: number }; body: Uint8Array } => {
+  const body = new TextEncoder().encode(text);
+  return {
+    header: { name: `package/${filePath}`, size: body.byteLength },
+    body,
+  };
+};
+
+/** Module `at` of a generated package: a table, a class and a function over it. */
+const generatedModule = (at: number): string => {
+  const items = Array.from(
+    { length: generatedItems },
+    (_, item) =>
+      `  { id: ${at * generatedItems + item}, label: "item ${item} of module ${at}", tags: ["t${item % 7}", "m${at % 11}"], weight: ${(item * 31 + at) % 97} },\n`
+  ).join("");
+  return `export const items${at} = [\n${items}];\n\nexport class Module${at} {\n  constructor(options) {\n    this.options = { ...options, id: ${at} };\n  }\n  pick(tag) {\n    return items${at}.filter((item) => item.tags.includes(tag)).map((item) => \`\${item.label} (\${item.weight})\`);\n  }\n}\n\nexport function weigh${at}(values) {\n  let total = 0;\n  for (const value of values) {\n    total += value.weight * ${at + 1};\n  }\n  return total;\n}\n`;
+};
 
 /**
- * Stores each package graph of package-fixtures.ts in the release's
- * package builder, then builds it from what was stored, as its own
- * isolate does, and prints what it built, one JSON line a graph: the
- * entries built, those refused, and the SHA-256 of every file built
- * (`digest`: of `{ modules, chunks, refused, commonJs }`, each file's
- * text by name, sorted).
+ * Packages of the same plain modules under their own names, each an entry
+ * the App takes whole, as an App takes a few packages of many modules: the
+ * package builder's esbuild parses, links and prints every module of each,
+ * one entry after another in one esbuild. The same bytes every time: no
+ * randomness, no clock.
+ */
+const generatedPackages = async (): Promise<{
+  lock: GraspLock;
+  tarballs: { key: string; tarball: Uint8Array }[];
+  imports: PackageImports;
+}> => {
+  const version = "1.0.0";
+  const names = Array.from(
+    { length: generatedEntries },
+    (_, at) => `generated-${at}`
+  );
+  const modules = Array.from({ length: generatedModules }, (_, at) =>
+    tarFile(`lib/module${at}.js`, generatedModule(at))
+  );
+  const index = modules
+    .map((_, at) => `export * from "./lib/module${at}.js";\n`)
+    .join("");
+  const tarballs: { key: string; tarball: Uint8Array }[] = [];
+  const packages: GraspLock["packages"] = {};
+  for (const name of names) {
+    const tarball = new Uint8Array(
+      gzipSync(
+        // oxlint-disable-next-line no-await-in-loop -- one package at a time
+        await packTar([
+          tarFile(
+            "package.json",
+            JSON.stringify({
+              name,
+              version,
+              type: "module",
+              main: "index.js",
+              license: "MIT",
+            })
+          ),
+          tarFile("index.js", index),
+          ...modules,
+        ])
+      )
+    );
+    const key = `${name}@${version}`;
+    tarballs.push({ key, tarball });
+    packages[key] = {
+      name,
+      version,
+      // oxlint-disable-next-line no-await-in-loop -- one package at a time
+      integrity: await sha512Integrity(tarball),
+      license: "MIT",
+      publishedAt: "2026-01-01T00:00:00.000Z",
+      dependencies: {},
+    };
+  }
+  return {
+    lock: {
+      lockfileVersion: 2,
+      registry: npmRegistryOrigin,
+      requested: Object.fromEntries(names.map((name) => [name, version])),
+      direct: Object.fromEntries(names.map((name) => [name, version])),
+      entries: names,
+      packages,
+    },
+    tarballs,
+    imports: Object.fromEntries(names.map((name) => [name, [wholeEntry]])),
+  };
+};
+
+/**
+ * Stores `generatedPackages` in the release's package builder, then
+ * builds them from what was stored, as its own isolate does, and prints
+ * what it built.
  */
 const buildPackages = async (release: string): Promise<void> => {
+  const { lock, tarballs, imports } = await generatedPackages();
   hookRelease(release);
   // SAFETY: the release's package builder module is src/packages/worker.ts
   // built, whose default export is the entrypoint of this shape.
@@ -506,73 +586,56 @@ const buildPackages = async (release: string): Promise<void> => {
     release,
     compilerAssets.packageBuilder
   )) as PackageBuilder;
-  for (const { name, lock, tarballs, imports } of await fixtureGraphs()) {
-    const blobs = new Map<string, Uint8Array>();
-    const stored: Record<string, StoredPackage> = {};
-    for (const { key, tarball } of tarballs) {
-      const pieces: Uint8Array[] = [];
-      // oxlint-disable-next-line no-await-in-loop -- one package at a time
-      const answer = await builder.store(
-        key,
-        tarball.byteLength,
-        async (_, offset) =>
-          await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
-        Object.keys(lock.packages[key]?.dependencies ?? {}),
-        async () => {
-          await Promise.resolve();
-        },
-        async (piece) => {
-          pieces.push(new Uint8Array(piece));
-          await Promise.resolve();
-        }
-      );
-      if (!answer.ok) {
-        throw new Error(answer.refusals.join(" "));
-      }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      blobs.set(key, new Uint8Array(await new Blob(pieces).arrayBuffer()));
-      stored[key] = answer.index;
-    }
-    const written = new Map<string, Uint8Array[]>();
-    // oxlint-disable-next-line no-await-in-loop -- one graph at a time
-    const answer = await builder.build(
-      lock,
-      stored,
-      async (key, at, length) =>
-        await Promise.resolve(blobs.get(key)?.slice(at, at + length)),
-      async (file, piece) => {
-        written.set(file, [
-          ...(written.get(file) ?? []),
-          new Uint8Array(piece),
-        ]);
+  const blobs = new Map<string, Uint8Array>();
+  const stored: Record<string, StoredPackage> = {};
+  for (const { key, tarball } of tarballs) {
+    let blob = new Uint8Array(0);
+    // oxlint-disable-next-line no-await-in-loop -- one package at a time
+    const answer = await builder.store(
+      key,
+      tarball.byteLength,
+      async (_, offset) =>
+        await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
+      Object.keys(lock.packages[key]?.dependencies ?? {}),
+      async () => {
         await Promise.resolve();
       },
-      "browser",
-      imports
+      async (piece) => {
+        const grown = new Uint8Array(blob.byteLength + piece.byteLength);
+        grown.set(blob);
+        grown.set(piece, blob.byteLength);
+        blob = grown;
+        await Promise.resolve();
+      }
     );
     if (!answer.ok) {
-      console.info(JSON.stringify({ graph: name, ...answer }));
-      continue;
+      throw new Error(answer.refusals.join(" "));
     }
-    const files = {
-      modules: textsOf(answer.modules, written),
-      chunks: textsOf(answer.chunks, written),
-      refused: answer.refused,
-      commonJs: answer.commonJs,
-    };
-    const digest = createHash("sha256")
-      .update(JSON.stringify(files))
-      .digest("hex");
-    console.info(
-      JSON.stringify({
-        graph: name,
-        ok: true,
-        modules: Object.keys(files.modules),
-        refused: answer.refused,
-        digest,
-      })
-    );
+    blobs.set(key, blob);
+    stored[key] = answer.index;
   }
+  const answer = await builder.build(
+    lock,
+    stored,
+    async (key, at, length) =>
+      await Promise.resolve(blobs.get(key)?.slice(at, at + length)),
+    async () => {
+      await Promise.resolve();
+    },
+    "browser",
+    imports
+  );
+  console.info(
+    JSON.stringify(
+      answer.ok
+        ? {
+            ok: true,
+            modules: Object.keys(answer.modules),
+            refused: answer.refused,
+          }
+        : answer
+    )
+  );
 };
 
 const [mode, ...args] = process.argv.slice(2);

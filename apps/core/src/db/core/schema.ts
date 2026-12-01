@@ -1559,7 +1559,7 @@ export const storedPackages = sqliteTable(
   {
     integrity: text().primaryKey(),
     sealId: text("seal_id").notNull(),
-    format: integer().notNull(),
+    format: text().notNull(),
     sha256: text().notNull(),
     size: integer().notNull(),
     index: text({ mode: "json" }).notNull().$type<StoredPackage>(),

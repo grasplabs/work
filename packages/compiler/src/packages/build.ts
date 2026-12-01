@@ -1667,8 +1667,16 @@ export const buildLock = async (
       : undefined;
   };
   // Each package as a build first reaches it, from its index, read then:
-  // never one the build doesn't reach. The indexes held together are
-  // bounded; past it, every build of the call is past its limits.
+  // never one the build doesn't reach. What the call reads of indexes is
+  // bounded (`buildIndexBytes`), counted in index text, the JSON each
+  // index inflates to (`StoredPackage.size`), not the heap they take
+  // parsed: about twice that, their paths as strings and each file's
+  // entry an array (@mui/icons-material's 2.3 MB of text parsed to
+  // 5.1 MB, measured under Node), so 8 MB of text is about 18 MB of
+  // heap at most. Past it, every build of
+  // the call stops, and what it then refuses says the packages are too
+  // large together (`pastIndexesRefusal`), not that a build loads too
+  // much.
   const unpacked = new Map<string, Unpacked | undefined>();
   const reaching = new Map<string, Promise<void>>();
   let held = 0;
@@ -1798,18 +1806,32 @@ export const buildLock = async (
     };
   };
   /**
+   * Why `entry` isn't built once the call's indexes passed what it reads
+   * of them: its package is too large, or the App's packages are
+   * together, as a graph past a limit is told (`tooLargeSentence`).
+   */
+  const pastIndexesRefusal = (entry: string): string =>
+    tooLargeSentence(
+      entryPackage(entry),
+      new Set(lock.entries.map((each) => entryPackage(each))).size === 1
+    );
+  /**
    * Why a build of `entry` stopped, from its `messages`, or why it could
    * start none (a `RefusedError`).
    */
   const refusalOf = (
     entry: string,
     messages: readonly Pick<Message, "text">[]
-  ): string[] =>
-    refusalsOf(
-      messages.some(({ text }) => text === pastLimits)
-        ? [{ text: tooLarge(entry, takenOf(entry)) }]
-        : messages
-    );
+  ): string[] => {
+    if (!messages.some(({ text }) => text === pastLimits)) {
+      return refusalsOf(messages);
+    }
+    return [
+      packages.past()
+        ? pastIndexesRefusal(entry)
+        : tooLarge(entry, takenOf(entry)),
+    ];
+  };
   /** esbuild's messages, or a refusal's, for `error`; anything else is thrown on. */
   const failedWith = (error: unknown): Pick<Message, "text" | "location">[] => {
     const messages =
@@ -1909,9 +1931,13 @@ export const buildLock = async (
   ): void => {
     const past = messages.some(({ text }) => text === pastLimits);
     for (const entry of group) {
-      unbuilt[entry] = past
-        ? [tooLargeTogether(group, entry)]
-        : refusalsOf(messages);
+      if (!past) {
+        unbuilt[entry] = refusalsOf(messages);
+      } else if (packages.past()) {
+        unbuilt[entry] = [pastIndexesRefusal(entry)];
+      } else {
+        unbuilt[entry] = [tooLargeTogether(group, entry)];
+      }
     }
   };
   /**

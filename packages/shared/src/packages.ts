@@ -281,9 +281,12 @@ export const packageLimits = {
    */
   indexBytes: 4 * 1024 * 1024,
   /**
-   * The indexes one build holds together, of the packages it has reached:
-   * the largest graphs measured reach 3 to 4 MB. Past it the build is
-   * refused as one past `buildModules`.
+   * The index text one build call reads together, of the packages it has
+   * reached, as each index inflates to: the largest graphs measured reach
+   * 3 to 4 MB. Parsed, an index takes about twice its text in heap
+   * (@mui/icons-material: 2.3 MB of text, 5.1 MB parsed). Past
+   * it, what the call hasn't built is refused as packages too large
+   * together (`tooLargeSentence`).
    */
   buildIndexBytes: 8 * 1024 * 1024,
   /**
@@ -526,12 +529,20 @@ export const storedPackageSchema = z.strictObject({
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
 /**
- * The stored blob's format: what the package builder writes and reads
+ * The layout of a stored blob: what the package builder writes and reads
  * (the compiler's `packages/stored.ts`). Change it whenever either
- * changes: a stored version of another format is stored again before a
- * build reads it.
+ * changes.
  */
-export const storedPackageFormat = 1;
+const storedLayout = 1;
+
+/**
+ * The format of a stored version: its layout, and the `buildBytes` it was
+ * stored under, which decides what it holds (a file past it is listed,
+ * never stored; a nested package.json past it is never read). A row of
+ * another format is stored again before a build reads it, so changing
+ * either stores every version again as builds reach it.
+ */
+export const storedPackageFormat = `${storedLayout}:${packageLimits.buildBytes}`;
 
 /** A stored package version's blob: its size, its SHA-256 (hex), and its index. */
 export const storedBlobSchema = z.strictObject({

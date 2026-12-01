@@ -1,7 +1,7 @@
 CREATE TABLE `stored_packages` (
 	`integrity` text PRIMARY KEY NOT NULL,
 	`seal_id` text NOT NULL,
-	`format` integer NOT NULL,
+	`format` text NOT NULL,
 	`sha256` text NOT NULL,
 	`size` integer NOT NULL,
 	`index` text NOT NULL,

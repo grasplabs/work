@@ -1912,6 +1912,47 @@ describe("building approved packages", () => {
     });
   });
 
+  it("refuses every entry once the package indexes a build reads pass what it holds, saying the packages are too large together, never that a build loads too much", async () => {
+    // Three packages, each listing one file whose name makes its index
+    // nearly 3 MB: within what a version stores, past what one build
+    // reads of indexes together.
+    const names = ["listing-a", "listing-b", "listing-c"].map((base) =>
+      named(base)
+    );
+    for (const name of names) {
+      // oxlint-disable-next-line no-await-in-loop -- one package at a time
+      await publish({
+        name,
+        version: "1.0.0",
+        entries: [
+          manifestEntry(name, { type: "module", main: "index.js" }),
+          {
+            path: "package/index.js",
+            content: `export const name = ${JSON.stringify(name)};`,
+          },
+          {
+            path: "package/PaxHeader",
+            type: "x",
+            pax: { path: `package/${"n".repeat(2_900_000)}.md` },
+          },
+          { path: "package/name.md", content: "" },
+        ],
+      });
+    }
+
+    const built = await builtWhole(
+      Object.fromEntries(names.map((name) => [name, "^1.0.0"])),
+      names
+    );
+    expect({
+      said: names.map((name) => built.refused[name]),
+      built: Object.keys(built.modules),
+    }).toStrictEqual({
+      said: names.map((name) => [tooLargeTogether(name)]),
+      built: [],
+    });
+  });
+
   it("builds a package large only for its source maps, TypeScript, docs and a code file past what a build loads, which it never holds, and refuses an entry that imports that file", async () => {
     const megabyte = 1024 * 1024;
     const name = named("mapped");

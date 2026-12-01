@@ -90,7 +90,7 @@ const rowOf = async (integrity: string) =>
     "SELECT seal_id AS seal, format FROM stored_packages WHERE integrity = ?"
   )
     .bind(integrity)
-    .first<{ seal: string; format: number }>();
+    .first<{ seal: string; format: string }>();
 
 /** How many objects `run` wrote to the artifact store. */
 const artifactsWrittenDuring = async (
@@ -388,7 +388,7 @@ describe("package versions stored for builds", () => {
     await env.DB.prepare(
       "UPDATE stored_packages SET format = ? WHERE integrity = ?"
     )
-      .bind(storedPackageFormat + 1, integrity)
+      .bind(`${storedPackageFormat}:before`, integrity)
       .run();
     const otherFormat = await built(builder, app, request.graphHash);
     const second = await rowOf(integrity);

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c4404d07-c307-4fa8-bfd8-4313e93ed6e8",
+  "id": "66407507-7f4c-4838-a84f-97887b05c295",
   "prevId": "275f3b8d-86d9-4811-8da1-0a6f8a164643",
   "tables": {
     "access_revocations": {
@@ -10240,7 +10240,7 @@
         },
         "format": {
           "name": "format",
-          "type": "integer",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
