@@ -372,6 +372,13 @@
       "when": 1796097007232,
       "tag": "0052_chat_app_chats_gone",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1796101269252,
+      "tag": "0053_chat_messages_dropped",
+      "breakpoints": true
     }
   ]
 }

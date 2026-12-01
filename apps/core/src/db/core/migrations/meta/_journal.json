@@ -2171,6 +2171,13 @@
       "when": 1796097006926,
       "tag": "0309_channel_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "6",
+      "when": 1796101268971,
+      "tag": "0310_trigger_bound_columns_dropped",
+      "breakpoints": true
     }
   ]
 }
