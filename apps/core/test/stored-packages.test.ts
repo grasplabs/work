@@ -499,29 +499,83 @@ describe("package versions stored for builds", () => {
       await asked(queued),
       await asked(next),
     ];
-    // Storage that takes a blob's upload and never ends it: the request
-    // storing stops there, its continuations never run.
+    // Storage that takes a blob's upload and doesn't end it until let
+    // go: the request storing stops there, as one cancelled would.
     const uploading = Promise.withResolvers<null>();
+    const uploads: { body: unknown; refuse: (error: Error) => void }[] = [];
+    const letGo = new Error("Let go by the test.");
+    let lettingGo = false;
+    /** Ends `body`'s upload, refused, as storage would. */
+    const refused = async (
+      body: unknown,
+      refuse: (error: Error) => void
+    ): Promise<void> => {
+      if (body instanceof ReadableStream) {
+        await body.cancel(letGo);
+      }
+      refuse(letGo);
+    };
     const neverEnds = {
       ...env,
       FILES: {
         get: env.FILES.get.bind(env.FILES),
         head: env.FILES.head.bind(env.FILES),
-        put: async (): Promise<R2Object> => {
+        put: async (_key: string, body: unknown): Promise<R2Object> => {
+          const { promise, reject } = Promise.withResolvers<R2Object>();
+          // Once the test lets go, an upload is refused as it comes.
+          if (lettingGo) {
+            await refused(body, reject);
+          } else {
+            uploads.push({ body, refuse: reject });
+          }
           uploading.resolve(null);
-          return await Promise.withResolvers<R2Object>().promise;
+          return await promise;
         },
       },
     };
+    // Connect as it is, noting when the next request fetches its tarball.
+    let fetching = false;
+    const noting = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, property): unknown =>
+          property === "npmTarball"
+            ? async (...args: Parameters<typeof target.npmTarball>) => {
+                fetching = true;
+                return await target.npmTarball(...args);
+              }
+            : Reflect.get(target, property),
+      }),
+    };
 
-    // One stopped mid-store, one asked for after it.
-    void storedPackagesOf(neverEnds, "app:held", heldLock);
+    // One stopped mid-store, one asked for after it, then the next.
+    const stopped = [storedPackagesOf(neverEnds, "app:held", heldLock)];
     await uploading.promise;
-    void storedPackagesOf(neverEnds, "app:queued", queuedLock);
-    await checkStorable(env, "app:next", nextLock);
+    stopped.push(storedPackagesOf(neverEnds, "app:queued", queuedLock));
+    const checking = checkStorable(noting, "app:next", nextLock);
+    // The next looks up what is stored, then fetches its tarball, all
+    // before storage answers a query asked after its own: it has gone on
+    // by then, or it waits on the stopped ones.
+    await scheduler.wait(0);
+    await env.DB.prepare("SELECT 1").first();
+    const wentOn = fetching;
+    // Let go of the stopped ones, whatever they come to.
+    lettingGo = true;
+    for (const { body, refuse } of uploads) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await refused(body, refuse);
+    }
+    await checking;
     const stored = await storedPackagesOf(env, "app:next", nextLock);
+    await Promise.allSettled(stopped);
 
-    expect([...stored.keys()]).toStrictEqual([`${next}@1.0.0`]);
+    expect({
+      wentOnBeforeTheStoppedEnded: wentOn,
+      stored: [...stored.keys()],
+    }).toStrictEqual({
+      wentOnBeforeTheStoppedEnded: true,
+      stored: [`${next}@1.0.0`],
+    });
   });
 
   it("reads nothing stored of a graph revoked as malware: its build is refused first", async () => {

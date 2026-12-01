@@ -1755,14 +1755,19 @@ describe("building approved packages", () => {
     const holder = await published("holder");
     const { builder, app } = await appOfBuilder();
     const approved = await asked(builder, app, { [holder]: "^1.0.0" });
-    // Connect that takes a tarball's download and never answers it: the
-    // checks asking stop there, their continuations never run.
+    // Connect that takes a tarball's download and doesn't answer it until
+    // let go: the checks asking stop there, as cancelled ones would.
+    const downloads: ((error: Error) => void)[] = [];
     const neverEnds = {
       ...env,
       CONNECT: new Proxy(env.CONNECT, {
         get: (target, property): unknown =>
           property === "npmTarball"
-            ? async () => await Promise.withResolvers<Uint8Array>().promise
+            ? async () => {
+                const { promise, reject } = Promise.withResolvers<Uint8Array>();
+                downloads.push(reject);
+                return await promise;
+              }
             : Reflect.get(target, property),
       }),
     };
@@ -1772,11 +1777,14 @@ describe("building approved packages", () => {
       ]);
     };
 
-    void check(neverEnds);
-    void check(neverEnds);
-    void check(neverEnds);
+    const stopped = [check(neverEnds), check(neverEnds), check(neverEnds)];
+    const after = await outcome(check(env));
+    for (const reject of downloads) {
+      reject(new Error("Let go by the test."));
+    }
+    await Promise.allSettled(stopped);
 
-    await expect(outcome(check(env))).resolves.toBe("ok");
+    expect(after).toBe("ok");
   });
 
   it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past what one request downloads, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {
