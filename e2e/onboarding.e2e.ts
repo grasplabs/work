@@ -34,10 +34,9 @@ import { origin, stateDir } from "./stack.ts";
 // out everyone the other tests signed in (playwright.config.ts). The
 // admin's own steps come last, as each replaces the deployment's roster:
 // their journey through the wizard, and last, with interviews seeded,
-// what they see while Stephen talks to the team. A company's own flow, a
-// large staff list from Excel, and the go given as the admin waits for
-// it, which need nothing of these tests, run on a stack of their own
-// (e2e/onboarding-flow.e2e.ts).
+// what they see while Stephen talks to the team. A company's own flow and
+// a large staff list from Excel, which need nothing of these tests, run
+// on a stack of their own (e2e/onboarding-flow.e2e.ts).
 
 test.describe.configure({ mode: "serial" });
 
@@ -554,7 +553,7 @@ const onboardingSql = (write: (db: DatabaseSync) => void): void => {
   }
 };
 
-test("while Stephen talks to the team, the admin sees the numbers, no team under five, the quiet team, and the links to send", async ({
+test("while Stephen talks to the team, the admin sees the numbers of every team, however small, and the quiet team", async ({
   page,
   cspViolations,
 }) => {
@@ -586,7 +585,7 @@ test("while Stephen talks to the team, the admin sees the numbers, no team under
         ...["Vic", "Vera", "Vos", "Vin", "Val"].map((name) =>
           member(name.toLowerCase(), name, service)
         ),
-        // A team of four: it shows only whether its lead talked.
+        // A team of four: its numbers too.
         member("ona", "Ona Smit", ops),
         ...["Oli", "Oz", "Otto"].map((name) =>
           member(name.toLowerCase(), name, ops)
@@ -609,9 +608,9 @@ test("while Stephen talks to the team, the admin sees the numbers, no team under
     core[Symbol.dispose]();
   }
   // Seeded interviews: the plan began six days ago, and by yesterday Sales
-  // had heard from five of its six, Service from none of its five, and
-  // Ops from its three; Lea and Ona talked, Lisa didn't. Counted under the
-  // ids core gave the teams.
+  // had heard from five of its six, Service from none of its five, asked
+  // since the first day, and Ops from its three; Lea and Ona talked, Lisa
+  // didn't. Counted under the ids core gave the teams.
   const { roster } = await adminSnapshot();
   const teams = {
     sales: teamIdOf(roster, "Sales"),
@@ -627,7 +626,8 @@ test("while Stephen talks to the team, the admin sees the numbers, no team under
       "INSERT OR REPLACE INTO team_counts (team, day, asked, talked) VALUES (?, ?, ?, ?)"
     );
     count.run(teams.sales, yesterday, 6, 5);
-    count.run(teams.service, yesterday, 5, 0);
+    // Quiet: nobody talked three working days after its links went out.
+    count.run(teams.service, daysFromToday(-6), 5, 0);
     count.run(teams.ops, yesterday, 3, 3);
     const talked = db.prepare(
       "INSERT OR REPLACE INTO interview_states (person, kind, lead_of, started_at, completed_at, updated_at) VALUES (?, 'lead', ?, ?, ?, ?)"
@@ -652,41 +652,27 @@ test("while Stephen talks to the team, the admin sees the numbers, no team under
     });
   });
   await page.goto("/setup?step=listening");
-  await expect(page.getByText("Day 7 of 14")).toBeVisible();
-  // Each figure is a Damsko Stat: plain HTML, found by its part's name.
-  const figure = (label: string) =>
-    page.locator('[data-slot="stat"]').filter({ hasText: label });
-  await expect(figure("team leads talked")).toContainText("2 of 3");
-  await expect(figure("colleagues talked")).toContainText("8");
   await expect(
-    page.getByText(
-      "Service has been quiet so far. A short message from Lisa, their lead, usually helps. I’ll remind everyone once myself."
-    )
+    page.getByRole("heading", { name: "We’ve started." })
   ).toBeVisible();
-
-  // Team by team: numbers for every team, however small,
-  // each row its name and count.
-  await page.getByRole("button", { name: "By team" }).click();
-  const panel = page.getByRole("dialog");
-  await expect(panel).toContainText(/Sales\D*5 of 6/u);
-  await expect(panel).toContainText("Service0 of 5 talked");
-  await expect(panel).toContainText("Ops3 of 3 talked");
-  await page.keyboard.press("Escape");
-
-  // Everyone's link is out by now: Lea's and the others' after three working days.
-  await page.reload();
-  const links = page.getByRole("button", { name: /^\d+ new links to send$/u });
-  await expect(links).toBeVisible();
-  await links.click();
-  const downloading = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: /^The \d+ new links, as a list$/u })
-    .click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toBe("grasp-links.csv");
-  // Taken: none are new any more.
+  await expect(page.getByText("10 of 17 have talked.")).toBeVisible();
+  // Team by team: numbers for every team, however small, as each week's
+  // drawing names them to a screen reader.
+  for (const told of [
+    "Sales: 5 of 6 talked, day by day",
+    "Service: 0 of 5 talked, day by day",
+    "Ops: 3 of 3 talked, day by day",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one team at a time
+    await expect(page.getByText(told)).toHaveCount(1);
+  }
+  // The quiet team, with the one press for it.
+  const asks = page.getByRole("list", { name: "For you" });
   await expect(
-    page.getByRole("button", { name: "Links to send" })
+    asks.getByText("Service is quiet. 5 people are still to talk.")
+  ).toBeVisible();
+  await expect(
+    asks.getByRole("button", { name: "Remind Service" })
   ).toBeVisible();
 
   // The interviews stand under Settings, Interviews: an old link to
