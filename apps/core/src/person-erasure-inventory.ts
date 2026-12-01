@@ -192,6 +192,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "draftStore.gate_results": {
     company: "drafts of Apps and workflows they wrote",
   },
+  "draftStore.check_states": {
+    company: "drafts of Apps and workflows they wrote",
+  },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },

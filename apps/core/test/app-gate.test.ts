@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { GateStore } from "../src/app-gate.ts";
 import type { GateAnswer } from "../src/app-gate.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
@@ -605,6 +606,328 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       before: 0,
       now: true,
     });
+  });
+
+  it("checks each write's pages from the state the check before left, finding what a whole check finds, and keeps one state, which goes with the App", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const build = await agentOf(builder);
+    const preview = appPreview(env, app);
+    const lines = gateLines();
+    const server = notesFiles("drafted").files["server/notes.ts"] ?? "";
+    const desk = deskSaying("Incremental");
+    const steps: [string, Record<string, string | null>][] = [
+      ["a page's body", { "src/routes/index.tsx": desk }],
+      ["a type error in it", { "src/routes/index.tsx": mistyped }],
+      ["the page fixed", { "src/routes/index.tsx": desk }],
+      // The references' types change with it: titles may be null.
+      [
+        "a function's returns",
+        {
+          "server/notes.ts": server.replace(
+            "returns: v.array(v.string()),",
+            "returns: v.array(v.string()).nullable(),"
+          ),
+        },
+      ],
+      ["the returns back", { "server/notes.ts": server }],
+      [
+        "a file added, and imported",
+        {
+          "src/lib/label.ts":
+            "export const label = (word: string): string => word.trim();\n",
+          "src/routes/index.tsx": `import { label } from "../lib/label";\n${desk.replace('"Incremental"', 'label("Incremental")')}`,
+        },
+      ],
+      ["the file removed", { "src/lib/label.ts": null }],
+      ["its import removed", { "src/routes/index.tsx": desk }],
+    ];
+    /** The pages check of the draft at `revision` as the gate kept it, and how it ran. */
+    const checkedNow = async (revision: number) => {
+      const answer = await preview.checked(revision);
+      return {
+        diagnostics: "builds" in answer ? answer.builds.pages.diagnostics : [],
+        ran: lines(revision).at(-1)?.pagesTypeCheck,
+      };
+    };
+    /** Each state the object keeps, by check: how many, and of what. */
+    const states = async () =>
+      await runInDurableObject(preview, (_instance, state) =>
+        state.storage.sql
+          .exec<{ check: string; toolchain: string; bytes: number }>(
+            "SELECT `check`, toolchain, length(state) AS bytes FROM check_states"
+          )
+          .toArray()
+          .map(({ check, toolchain, bytes }) => ({
+            check,
+            ours: toolchain === compilerVersion,
+            kept: bytes > 0,
+          }))
+      );
+    /** The draft at `revision` checked whole: its state and verdict let go of, and built again. */
+    const checkedWhole = async (revision: number) => {
+      await runInDurableObject(preview, (_instance, state) => {
+        state.storage.sql.exec("DELETE FROM check_states");
+      });
+      await preview.prepare({ packages: true });
+      return await checkedNow(revision);
+    };
+
+    const found: unknown[] = [];
+    let { revision } = await build.files(app);
+    for (const [step, files] of steps) {
+      // oxlint-disable-next-line no-await-in-loop -- each write over the one before
+      ({ revision } = await build.write(app, files, { revision }));
+      // oxlint-disable-next-line no-await-in-loop -- one gate at a time
+      const incremental = await checkedNow(revision);
+      // oxlint-disable-next-line no-await-in-loop -- one gate at a time
+      const whole = await checkedWhole(revision);
+      found.push({
+        step,
+        ran: [incremental.ran, whole.ran],
+        same:
+          JSON.stringify(incremental.diagnostics) ===
+          JSON.stringify(whole.diagnostics),
+        errors: incremental.diagnostics.filter(
+          ({ severity }) => severity === "error"
+        ).length,
+      });
+    }
+    const afterWrites = await states();
+    // A state another toolchain left, and one tsc can't read: each a
+    // whole check, and replaced by this one's.
+    await runInDurableObject(preview, (_instance, state) => {
+      state.storage.sql.exec("UPDATE check_states SET toolchain = 'before'");
+    });
+    ({ revision } = await build.write(
+      app,
+      { "src/routes/index.tsx": deskSaying("Toolchain") },
+      { revision }
+    ));
+    const { ran: toolchainRan } = await checkedNow(revision);
+    const afterToolchain = [toolchainRan, await states()];
+    await runInDurableObject(preview, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE check_states SET state = ?",
+        new TextEncoder().encode("{ not a state").buffer
+      );
+    });
+    ({ revision } = await build.write(
+      app,
+      { "src/routes/index.tsx": mistyped },
+      { revision }
+    ));
+    const unreadable = await checkedNow(revision);
+    const wholeOfIt = await checkedWhole(revision);
+    await preview.discard();
+
+    expect({
+      found,
+      afterWrites,
+      afterToolchain,
+      unreadable: [
+        unreadable.ran,
+        JSON.stringify(unreadable.diagnostics) ===
+          JSON.stringify(wholeOfIt.diagnostics),
+      ],
+      erased: await states(),
+    }).toStrictEqual({
+      found: steps.map(([step]) => ({
+        step,
+        ran: ["incremental", "full"],
+        same: true,
+        errors:
+          {
+            "a type error in it": 1,
+            "a function's returns": 1,
+            "the file removed": 1,
+          }[step] ?? 0,
+      })),
+      afterWrites: [{ check: "pages", ours: true, kept: true }],
+      afterToolchain: ["full", [{ check: "pages", ours: true, kept: true }]],
+      // No state at all to the checker: what it holds doesn't stand for
+      // the check (the compiler's type-check.ts `buildInfoOf`).
+      unreadable: ["full", true],
+      erased: [],
+    });
+  });
+
+  it.each([
+    [
+      "peaked near the ceiling, where a whole check may go over: whole, and the next writes whole, one check each",
+      { nearCeiling: true as const },
+      { asked: ["from state", "whole", "whole"], states: [0] },
+    ],
+    [
+      "stopped: whole, and the next write starts whole",
+      {
+        diagnostics: [
+          {
+            rule: "check",
+            severity: "error",
+            message: "The type check stopped before it finished.",
+          },
+        ],
+      },
+      { asked: ["from state", "whole", "no state"], states: [] },
+    ],
+  ] as const)(
+    "checks a write's pages again whole when its check from a state %s",
+    async (_case, fromState, expected) => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const { id: chatId } = await startedChat(builder, "Build");
+      const writer = await agentWriting(builder, chatId);
+      const read = await draftOf(env, app);
+      let { revision } = await saveDraft(
+        env,
+        app,
+        read.revision,
+        { changes: { "src/routes/index.tsx": deskSaying("Kept") } },
+        writer
+      );
+      const asked: string[] = [];
+      // A check from a state answers as the case says; any other passes.
+      const answering = async (request: unknown): Promise<unknown> => {
+        const incremental =
+          typeof request === "object" &&
+          request !== null &&
+          "incremental" in request &&
+          typeof request.incremental === "object" &&
+          request.incremental !== null
+            ? request.incremental
+            : undefined;
+        const from = incremental !== undefined && "state" in incremental;
+        const how = incremental === undefined ? "whole" : "no state";
+        asked.push(from ? "from state" : how);
+        return await Promise.resolve({
+          diagnostics: [],
+          files: 1,
+          memoryBytes: 0,
+          cold: false,
+          ...(from ? { fromState: true, ...fromState } : {}),
+        });
+      };
+      const { LOADER: loader } = env;
+      env.LOADER = loaderAnswering(loader, "check", answering);
+      const outcomes: string[] = [];
+      try {
+        for (const word of ["Near", "Again"]) {
+          // oxlint-disable-next-line no-await-in-loop -- each write over the one before
+          const written = await saveDraft(
+            env,
+            app,
+            revision,
+            { changes: { "src/routes/index.tsx": deskSaying(word) } },
+            writer
+          );
+          ({ revision } = written);
+          outcomes.push(written.gate.outcome);
+        }
+      } finally {
+        env.LOADER = loader;
+      }
+      const states = await runInDurableObject(
+        appPreview(env, app),
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ bytes: number }>(
+              "SELECT length(state) AS bytes FROM check_states"
+            )
+            .toArray()
+            .map(({ bytes }) => bytes)
+      );
+
+      expect({ asked, outcomes, states }).toStrictEqual({
+        ...expected,
+        outcomes: ["passed", "passed"],
+      });
+    }
+  );
+
+  it("checks a write's pages again whole when a check without a state ran into the ceiling, keeping no state", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const writer = await agentWriting(builder, chatId);
+    await runInDurableObject(appPreview(env, app), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM check_states");
+    });
+    const read = await draftOf(env, app);
+    const asked: string[] = [];
+    // Its state is what takes the check over: whole, it fits.
+    const atCeiling = async (request: unknown): Promise<unknown> => {
+      const incremental =
+        typeof request === "object" &&
+        request !== null &&
+        "incremental" in request;
+      asked.push(incremental ? "no state" : "whole");
+      return await Promise.resolve({
+        diagnostics: incremental
+          ? [
+              {
+                rule: "limits",
+                severity: "error",
+                message:
+                  "The type check needs more memory than one check may use.",
+              },
+            ]
+          : [],
+        files: 1,
+        memoryBytes: 0,
+        cold: false,
+      });
+    };
+    const { LOADER: loader } = env;
+    env.LOADER = loaderAnswering(loader, "check", atCeiling);
+    let written: Awaited<ReturnType<typeof saveDraft>>;
+    try {
+      written = await saveDraft(
+        env,
+        app,
+        read.revision,
+        { changes: { "src/routes/index.tsx": deskSaying("Heavy") } },
+        writer
+      );
+    } finally {
+      env.LOADER = loader;
+    }
+    const states = await runInDurableObject(
+      appPreview(env, app),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ rows: number }>("SELECT count(*) AS rows FROM check_states")
+          .one().rows
+    );
+
+    expect({
+      asked,
+      outcome: written.gate.outcome,
+      errors: errorsOf(written.gate),
+      states,
+    }).toStrictEqual({
+      asked: ["no state", "whole"],
+      outcome: "passed",
+      errors: 0,
+      states: 0,
+    });
+  });
+
+  it("keeps no type check state past its limit, so the next check is whole rather than every write failing", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const kept = await runInDurableObject(
+      appPreview(env, app),
+      (_instance, state) => {
+        const states = new GateStore(state).checkState("pages", 0);
+        states.keep("options", new Uint8Array(2 * 1024 * 1024));
+        const large = states.read("options");
+        states.keep("options", new Uint8Array(1024));
+        return [large?.length, states.read("options")?.length];
+      }
+    );
+
+    expect(kept).toStrictEqual([undefined, 1024]);
   });
 
   it("answers and keeps at most 500 findings of each build, the write and a later lookup alike", async () => {

@@ -6,6 +6,7 @@
  * on first wake-up after a release.
  */
 import {
+  customType,
   index,
   integer,
   primaryKey,
@@ -159,4 +160,28 @@ export const gateResults = sqliteTable("gate_results", {
   approval: text(),
   outcome: text({ enum: ["passed", "refused"] }).notNull(),
   builds: text({ mode: "json" }).$type<GateBuilds>().notNull(),
+});
+
+/** Bytes, as SQLite keeps a blob and the object's storage answers one (an `ArrayBuffer`). */
+const bytes = customType<{ data: Uint8Array; driverData: ArrayBuffer }>({
+  dataType: () => "blob",
+  toDriver: (value) => new Uint8Array(value).buffer,
+  fromDriver: (value) => new Uint8Array(value),
+});
+
+/**
+ * Each type check's state for the next check of the same request (an
+ * incremental one, tsc's `.tsbuildinfo`), one row per check (`pages`
+ * today), replaced whenever a check of it ran to its conclusion and never
+ * kept beside another: what the gate checked last of the draft over
+ * `base`, by one toolchain (`compilerVersion`), of one request's options
+ * (`request`, their digest). A check that doesn't match all three checks
+ * whole (app-gate.ts `checkState`).
+ */
+export const checkStates = sqliteTable("check_states", {
+  check: text().primaryKey(),
+  base: integer().notNull(),
+  toolchain: text().notNull(),
+  request: text().notNull(),
+  state: bytes().notNull(),
 });

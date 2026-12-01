@@ -221,14 +221,51 @@ export interface TypeCheckRequest {
    * import it, as TypeScript reads a project's dependencies.
    */
   readonly unreported?: readonly string[];
+  /**
+   * For a check whose state the next check of the same request starts
+   * from (an incremental one, tsc's `.tsbuildinfo`): the state the last
+   * check left, if there is one. Without it, the check is whole and leaves
+   * its state; with one that doesn't stand for this check (another
+   * toolchain's, options' or files', or none at all), tsc checks whole as
+   * well. Absent, the check keeps nothing.
+   */
+  readonly incremental?: { readonly state?: Uint8Array };
+  /**
+   * The files among `files` that may augment a module or the global scope
+   * (`augmenting`): an incremental check's state stands only while each is
+   * as it was (`typeCheck`).
+   */
+  readonly augmenting?: readonly string[];
 }
 
 const encoder = new TextEncoder();
 
 /**
+ * What may augment another module or the global scope, as TypeScript
+ * writes it: `module` or `global` before a quoted name or a block, any
+ * space or comment between (`declare module "./config" {`, `declare
+ * global {`, a route tree's registration with the router). Also matches
+ * where it is only words (in a string or a comment), which only makes a
+ * check whole.
+ */
+const augmentation =
+  /\b(?:module|global)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*["'`{]/u;
+
+/** The files of `files` that may augment (`augmentation`), when any does. */
+const augmentingOf = (
+  files: Readonly<Record<string, string>>
+): { augmenting?: string[] } => {
+  const augmenting = Object.keys(files)
+    .filter((path) => augmentation.test(files[path] ?? ""))
+    .toSorted();
+  return augmenting.length === 0 ? {} : { augmenting };
+};
+
+/**
  * `target`'s check of `files`, as the checker's isolate takes it over
  * RPC: each file as the UTF-8 tsrs reads, encoded here once, the bytes
- * tsrs's `memoryFileSystem` would make of the text.
+ * tsrs's `memoryFileSystem` would make of the text, and the files among
+ * them that may augment (`augmentingOf`).
  */
 export const typeCheckRequest = (
   files: Readonly<Record<string, string>>,
@@ -241,6 +278,7 @@ export const typeCheckRequest = (
   options,
   ...(allowed === undefined ? {} : { allowed: [...allowed] }),
   ...(unreported.length === 0 ? {} : { unreported: [...unreported] }),
+  ...augmentingOf(files),
 });
 
 /** Where the kit's packages are, for a target that resolves any of them. */
@@ -299,6 +337,85 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
       flattened(next, indent + 1)
     ),
   ].join("");
+
+/**
+ * Where an incremental check's state is (tsc's `tsBuildInfoFile`): beside
+ * the check's tsconfig, where no App file can be (`checkedFile`).
+ */
+const statePath = "/tsconfig.tsbuildinfo";
+
+/** `parts`, one array after another. */
+const joined = (...parts: readonly Uint8Array[]): Uint8Array => {
+  const all = new Uint8Array(
+    parts.reduce((size, part) => size + part.length, 0)
+  );
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return all;
+};
+
+/** `length` as 4 bytes, big-endian. */
+const lengthBytes = (length: number): Uint8Array => {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, length);
+  return bytes;
+};
+
+/**
+ * What an incremental check's state stands for besides what tsc keeps
+ * of each file: each file that may augment (`augmenting`), by its path and
+ * its bytes. tsc's state misses what an augmentation changes in the
+ * module it augments, which keeps what it found though its types changed
+ * (the augmenting file references the augmented one, never the other way
+ * round); so a state stands only while every augmenting file is as it
+ * was, which most writes leave so (the route tree changes only as pages
+ * come and go).
+ */
+const witnessOf = (
+  files: Readonly<Record<string, Uint8Array>>,
+  augmenting: readonly string[]
+): Uint8Array =>
+  joined(
+    ...augmenting.flatMap((path) => {
+      const name = encoder.encode(path);
+      const bytes = files[path] ?? new Uint8Array();
+      return [lengthBytes(name.length), name, lengthBytes(bytes.length), bytes];
+    })
+  );
+
+/** A state as a check leaves it: its witness's length, its witness (`witnessOf`), tsc's `.tsbuildinfo`. */
+const stateOf = (witness: Uint8Array, buildInfo: Uint8Array): Uint8Array =>
+  joined(lengthBytes(witness.length), witness, buildInfo);
+
+/** Whether `one` and `other` hold the same bytes. */
+const sameBytes = (one: Uint8Array, other: Uint8Array): boolean =>
+  one.length === other.length && one.every((byte, at) => byte === other[at]);
+
+/**
+ * tsc's `.tsbuildinfo` of `state` (`stateOf`), when it stands for a check
+ * whose augmenting files are `witness`; nothing for one that doesn't, or
+ * isn't a state.
+ */
+const buildInfoOf = (
+  state: Uint8Array | undefined,
+  witness: Uint8Array
+): Uint8Array | undefined => {
+  if (state === undefined || state.length < 4) {
+    return undefined;
+  }
+  const length = new DataView(
+    state.buffer,
+    state.byteOffset,
+    state.byteLength
+  ).getUint32(0);
+  const end = 4 + length;
+  return end <= state.length && sameBytes(state.subarray(4, end), witness)
+    ? state.subarray(end)
+    : undefined;
+};
 
 /** What tsrs is run with: lazy declaration parsing alone (see above). */
 export const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
@@ -414,6 +531,19 @@ const stopped = (message: string): Diagnostic[] => [
  * (tsrs-wasm/patches/max-memory.patch, which wasm.test.ts holds to this).
  */
 export const checkMemoryCeiling = 90 * 1024 * 1024;
+
+/**
+ * How far below a whole check of the same files a check from a state may
+ * peak: it parses and binds every file as a whole check does, and checks
+ * only what a change reached. Measured with this release's tsrs (December
+ * 2026), whole against a check with nothing changed, the least a check
+ * from a state does: 18.8 MB at 57.0 MB whole (200 files), 24.9 at 64.1,
+ * 25.4 at 69.2 and 29.9 at 74.1 (parts of a 2,000-file App), about 0.4 of
+ * the whole check; at the ceiling, 36 MiB. A check from a state that
+ * peaks closer to the ceiling than that is checked again whole
+ * (`nearCeiling`), so the gate's verdict is publishing's.
+ */
+export const incrementalMargin = 36 * 1024 * 1024;
 
 /**
  * What Rust's allocator says, before the module traps, of memory it
@@ -631,11 +761,45 @@ export const diagnosticsOfRun = (
 /** What one type check found, and what it took. */
 export interface TypeCheckRun {
   readonly diagnostics: Diagnostic[];
+  /** An incremental check's state, for the next (`TypeCheckRequest.incremental`): as tsc wrote it, or as it was given when tsc found nothing to write. */
+  readonly state?: Uint8Array;
+  /** Whether it checked from a state it was given that stood for it: only what a change reached, not whole. */
+  readonly fromState?: true;
+  /**
+   * Whether, checked from a state, it peaked within `incrementalMargin` of
+   * the ceiling: a whole check of the same files may go over it, so its
+   * verdict is no whole check's (core checks again whole).
+   */
+  readonly nearCeiling?: true;
   /** How many files it read: the App's, the kit's it reached, its tsconfig. */
   readonly files: number;
   /** tsrs's peak WebAssembly memory, in bytes, its 4 MiB shadow stack included (tsrs-wasm/build.sh): at most `checkMemoryCeiling`. */
   readonly memoryBytes: number;
 }
+
+/**
+ * What an incremental check that ran from `from` (tsc's `.tsbuildinfo`
+ * it started from, if one stood for it) leaves for the next and says of
+ * itself (`TypeCheckRun`). Only a run tsc ended leaves a state, as it
+ * wrote it (`written`); one that wrote none found every file as `from`
+ * has it, which stands.
+ */
+const stateOfRun = (
+  { exitCode, memoryBytes }: { exitCode: number; memoryBytes: number },
+  witness: Uint8Array,
+  from: Uint8Array | undefined,
+  written: Uint8Array | undefined
+): Pick<TypeCheckRun, "state" | "fromState" | "nearCeiling"> => {
+  const left = exitCode <= 2 ? (written ?? from) : undefined;
+  return {
+    ...(left === undefined ? {} : { state: stateOf(witness, left) }),
+    ...(from === undefined ? {} : { fromState: true }),
+    ...(from !== undefined &&
+    memoryBytes > checkMemoryCeiling - incrementalMargin
+      ? { nearCeiling: true }
+      : {}),
+  };
+};
 
 /**
  * Type-checks the App files of `request` (paths relative to the App, e.g.
@@ -648,7 +812,14 @@ export interface TypeCheckRun {
 export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
-  { files, options, allowed, unreported }: TypeCheckRequest
+  {
+    files,
+    options,
+    allowed,
+    unreported,
+    incremental,
+    augmenting = [],
+  }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
@@ -687,6 +858,11 @@ export const typeCheck = (
   for (const [path, bytes] of Object.entries(files)) {
     memory[`/${path}`] = bytes;
   }
+  const witness = witnessOf(files, augmenting);
+  const from = buildInfoOf(incremental?.state, witness);
+  if (from !== undefined) {
+    memory[statePath] = from;
+  }
   memory["/tsconfig.json"] = JSON.stringify({
     compilerOptions: {
       ...options,
@@ -703,6 +879,9 @@ export const typeCheck = (
         (path) =>
           path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
       ),
+      ...(incremental === undefined
+        ? {}
+        : { incremental: true, tsBuildInfoFile: statePath }),
     },
     files: app
       .filter((path) => !typesOnly.has(path))
@@ -712,6 +891,7 @@ export const typeCheck = (
   const decoder = new TextDecoder();
   const host = checkFileSystem(kit, root, memory);
   const read = new Set<string>();
+  let state: Uint8Array | undefined;
   const { exitCode, reply, memoryBytes } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
@@ -721,6 +901,18 @@ export const typeCheck = (
         const bytes = host.readFile(path);
         read.add(normalized(path));
         return bytes;
+      },
+      // The state as tsc writes it, copied out of tsrs's memory, which
+      // goes with its instance.
+      writeFile: (path, data, append) => {
+        if (normalized(path) !== statePath) {
+          host.writeFile(path, data, append);
+          return;
+        }
+        state =
+          append && state !== undefined
+            ? joined(state, data)
+            : new Uint8Array(data);
       },
     },
     {
@@ -737,5 +929,8 @@ export const typeCheck = (
     ),
     files: read.size,
     memoryBytes,
+    ...(incremental === undefined
+      ? {}
+      : stateOfRun({ exitCode, memoryBytes }, witness, from, state)),
   };
 };
