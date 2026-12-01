@@ -97,6 +97,57 @@ describe("what the interview page keeps", () => {
     });
   });
 
+  it("saves at once, as a plain request, when the page is hidden, before a phone can discard it", async () => {
+    vi.useFakeTimers();
+    const sent: Sent[] = [];
+    const { promise: never } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
+      return await never;
+    });
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);
+  });
+
+  it("sends a save too big to keep alive as a plain request as the page goes, as browsers refuse one past 64 KiB without a word", () => {
+    vi.useFakeTimers();
+    const sent: Sent[] = [];
+    const { promise: never } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
+      return await never;
+    });
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    // A long interview: what was said runs past what a kept-alive request may carry.
+    update((now) => ({
+      ...now,
+      lines: [
+        ...now.lines,
+        ...Array.from({ length: 200 }, () => ({
+          from: "person" as const,
+          text: "x".repeat(400),
+          typed: true as const,
+        })),
+      ],
+    }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);
+  });
+
   it("sends a change made after a save whose answer was lost, as the page goes, and its next save, on from that save", async () => {
     vi.useFakeTimers();
     const sent: Sent[] = [];

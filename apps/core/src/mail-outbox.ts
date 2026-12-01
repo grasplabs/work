@@ -162,6 +162,31 @@ export const mailAbout = (storage: SqlStorage, about: string): MailState[] =>
     .map(stateOf);
 
 /**
+ * Every mail about someone, by whom, the newest first: one read for a
+ * page that lists everyone, where `mailAbout` per person would read the
+ * table once each (2,000 people, 2,000 reads).
+ */
+export const mailsByAbout = (storage: SqlStorage): Map<string, MailState[]> => {
+  const byAbout = new Map<string, MailState[]>();
+  for (const mail of storage
+    .exec<Record<keyof MailState, SqlStorageValue>>(
+      `SELECT ${stateColumns} FROM mail_outbox WHERE about IS NOT NULL ORDER BY rowid DESC`
+    )
+    .toArray()
+    .map(stateOf)) {
+    if (mail.about !== null) {
+      const mails = byAbout.get(mail.about);
+      if (mails === undefined) {
+        byAbout.set(mail.about, [mail]);
+      } else {
+        mails.push(mail);
+      }
+    }
+  }
+  return byAbout;
+};
+
+/**
  * Queues the failed mail `key` again, from its first try, to `to`: the
  * address as it is now, which may have been put right since. True when
  * there was one. A mail queued or sent stays as it is.

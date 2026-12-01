@@ -810,9 +810,18 @@ export const joinLive = async (
     await tellClosed();
     return null;
   }
+  // The page goes (a reload, a closed tab) with the conversation still
+  // on: it is ended and core told, kept alive (the close is small), so
+  // the page that comes back isn't told it is open in another window.
+  const onPageHide = (): void => {
+    void live.close();
+    void tellClosed();
+  };
+  window.addEventListener("pagehide", onPageHide, { once: true });
   return {
     ...live,
     close: async () => {
+      window.removeEventListener("pagehide", onPageHide);
       await live.close();
       await tellClosed();
     },

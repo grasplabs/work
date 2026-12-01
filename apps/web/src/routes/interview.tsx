@@ -53,7 +53,12 @@ type Page =
     }
   | { state: "sign_in"; secret: string; options: SignInOption[] }
   /** Grasp couldn't be reached (offline, or core down): tried again by itself, and on a press. */
-  | { state: "offline"; secret: string }
+  /**
+   * No interview yet, but one is coming: no connection (`busy` false), or
+   * core answered busy or failing (429, 5xx). Either way it is tried again
+   * by itself, and they can try at once.
+   */
+  | { state: "offline"; secret: string; busy?: boolean }
   | { state: "open"; secret: string; session: OpenSession };
 
 /**
@@ -168,6 +173,10 @@ const opened = async (
   if (isRefused(answer) && answer.status === 0) {
     // Nothing answered: no connection, never a link that doesn't work.
     return { state: "offline", secret };
+  }
+  if (isRefused(answer) && (answer.status === 429 || answer.status >= 500)) {
+    // Busy or failing for a moment: never a dead end, as a link that doesn't work is.
+    return { state: "offline", secret, busy: true };
   }
   if (isRefused(answer)) {
     if (answer.code !== "interview.sign_in" && fallsBackToDev(secret)) {
@@ -406,8 +415,12 @@ const Interview = () => {
     case "offline": {
       return (
         <Notice
-          message={t`Grasp can't be reached right now. Your conversation opens by itself once you're back online.`}
-          title={t`No connection`}
+          message={
+            shown.busy === true
+              ? t`Grasp is busy for a moment. Your interview opens by itself shortly.`
+              : t`Grasp can't be reached right now. Your conversation opens by itself once you're back online.`
+          }
+          title={shown.busy === true ? t`One moment` : t`No connection`}
         >
           <Button
             onClick={() => {

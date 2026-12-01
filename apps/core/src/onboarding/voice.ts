@@ -266,12 +266,14 @@ const notHeld = {
   busy: () =>
     failed(
       "Too many interviews are running right now. Try again in a few minutes.",
-      503
+      503,
+      "interview.voice_busy"
     ),
   closing: () =>
     failed(
       "Your last conversation is still closing. Try again in a minute.",
-      503
+      503,
+      "interview.voice_closing"
     ),
   spent: () =>
     failed(
@@ -420,16 +422,19 @@ const settle = async (
           ? { over: [hold], unjoined: [] }
           : { over: [], unjoined: [hold] };
       }
-      if (overStatuses.has(read.status) && read.agent === agent.id) {
-        await onboardingStore(env).settleListening(
-          who,
-          hold,
-          Math.max(read.seconds, chargedAtLeast)
-        );
+      if (liveStatuses.has(read.status)) {
+        return { over: [], unjoined: [] };
       }
-      return liveStatuses.has(read.status)
-        ? { over: [], unjoined: [] }
-        : { over: [hold], unjoined: [] };
+      // Hung up and `processing` (or another agent's): over for the
+      // deployment's slots now, settled for the day once it is done.
+      await (overStatuses.has(read.status) && read.agent === agent.id
+        ? onboardingStore(env).settleListening(
+            who,
+            hold,
+            Math.max(read.seconds, chargedAtLeast)
+          )
+        : onboardingStore(env).conversationEnded(who, hold));
+      return { over: [hold], unjoined: [] };
     })
   );
   return {
