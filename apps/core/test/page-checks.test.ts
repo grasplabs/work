@@ -411,8 +411,10 @@ export const Route = createFileRoute("/writer")({ component: Writer });
   });
 
   it("checks a typical page quickly once the checker's isolate is warm", async () => {
-    const { request } = z
-      .object({ typeCheck: z.object({ request: z.unknown() }) })
+    // Its pages and its declaration files, each a part (the compiler's
+    // check-parts.ts), checked one after another as core checks them.
+    const { requests } = z
+      .object({ typeCheck: z.object({ requests: z.array(z.unknown()) }) })
       .parse(
         await callStub(
           startAppCompiler(env.LOADER, env.ASSETS, "app-test"),
@@ -421,9 +423,17 @@ export const Route = createFileRoute("/writer")({ component: Writer });
         )
       ).typeCheck;
     const checker = startTypeChecker(env.LOADER, env.ASSETS);
-    await expect(callStub(checker, "check", [request])).resolves.toMatchObject({
-      diagnostics: [],
-    });
+    const checkAll = async () => {
+      const found: unknown[] = [];
+      for (const request of requests) {
+        // oxlint-disable-next-line no-await-in-loop -- one part at a time, as core checks them
+        found.push(await callStub(checker, "check", [request]));
+      }
+      return found;
+    };
+    await expect(checkAll()).resolves.toMatchObject(
+      requests.map(() => ({ diagnostics: [] }))
+    );
 
     // The fastest of a few runs: a shared runner's pauses (other jobs,
     // garbage collection) only ever add time. A warm check takes about
@@ -436,7 +446,7 @@ export const Route = createFileRoute("/writer")({ component: Writer });
     for (let run = 0; run < 3; run += 1) {
       const started = performance.now();
       // oxlint-disable-next-line no-await-in-loop -- runs are timed one at a time
-      await callStub(checker, "check", [request]);
+      await checkAll();
       timings.push(performance.now() - started);
     }
 

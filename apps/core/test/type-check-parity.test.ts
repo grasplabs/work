@@ -693,12 +693,14 @@ describe(
       const descriptors = /JSON\.parse\((?<data>".+")\);/su.exec(
         files[".grasp/functions.ts"] ?? ""
       )?.groups?.data;
-      const { request } = z
+      const { requests } = z
         .object({
           typeCheck: z.object({
-            request: z.object({
-              files: z.record(z.string(), z.instanceof(Uint8Array)),
-            }),
+            requests: z.array(
+              z.object({
+                files: z.record(z.string(), z.instanceof(Uint8Array)),
+              })
+            ),
           }),
         })
         .parse(
@@ -713,9 +715,13 @@ describe(
 
       expect(descriptors).toContain("greetings.hello");
       expect({
-        functions: Object.hasOwn(request.files, ".grasp/functions.ts"),
-        descriptors: Object.values(request.files).some((bytes) =>
-          decoder.decode(bytes).includes(descriptors ?? "")
+        functions: requests.some(({ files: read }) =>
+          Object.hasOwn(read, ".grasp/functions.ts")
+        ),
+        descriptors: requests.some(({ files: read }) =>
+          Object.values(read).some((bytes) =>
+            decoder.decode(bytes).includes(descriptors ?? "")
+          )
         ),
       }).toStrictEqual({ functions: true, descriptors: false });
       const found = built.diagnostics.filter(

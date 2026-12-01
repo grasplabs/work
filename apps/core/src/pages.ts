@@ -292,9 +292,55 @@ export const requestKeyPart = async ({
 };
 
 /**
+ * What the checker's runs of a build's checks took, for the build's line
+ * (`noteChecks`): how many ran, the files they read, the largest one's
+ * memory, and whether any started the checker's isolate.
+ */
+interface CheckerRuns {
+  ran: number;
+  files: number;
+  mb: number;
+  cold: boolean;
+}
+
+const noRuns = (): CheckerRuns => ({ ran: 0, files: 0, mb: 0, cold: false });
+
+/**
+ * Notes a build's type check on its line (build-stages.ts): whether its
+ * checks ran (`full`), were all kept from before (`cached`), or some of
+ * each (`partial`, a pages check's parts an edit left as they were), how
+ * many there were, how long they took, and what those that ran took.
+ */
+const noteChecks = (
+  stage: string,
+  checks: number,
+  runs: CheckerRuns,
+  ms: number
+): void => {
+  let outcome = "partial";
+  if (runs.ran === 0) {
+    outcome = "cached";
+  } else if (runs.ran === checks) {
+    outcome = "full";
+  }
+  noteStages({
+    [`${stage}TypeCheck`]: outcome,
+    [`${stage}TypeCheckParts`]: checks,
+    [`${stage}TypeCheckMs`]: ms,
+    ...(runs.ran === 0
+      ? {}
+      : {
+          [`${stage}TypeCheckFiles`]: runs.files,
+          [`${stage}TypeCheckMb`]: runs.mb,
+          [`${stage}Checker`]: runs.cold ? "cold" : "warm",
+        }),
+  });
+};
+
+/**
  * What the type checker finds in `request`, run now in its isolate (the
- * compiler's checker.ts), with its stages noted on the line of the build
- * under way (build-stages.ts) and its own line (`build.type_check`),
+ * compiler's checker.ts), counted in `runs` for the line of the build
+ * under way (`noteChecks`) and on its own line (`build.type_check`),
  * unsampled, so every check run is counted. Kept nowhere: whoever asked
  * keeps it as it keeps the build (`typeChecked`, app-gate.ts).
  */
@@ -302,7 +348,8 @@ const checkerRun = async (
   runner: PlatformRunner,
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way. */
-  stage: string
+  stage: string,
+  runs: CheckerRuns
 ): Promise<Diagnostic[]> => {
   const started = Date.now();
   const answer = checkAnswerSchema.safeParse(
@@ -314,16 +361,15 @@ const checkerRun = async (
     );
   }
   const { diagnostics, files, memoryBytes, cold } = answer.data;
-  const fields = {
-    [`${stage}TypeCheckFiles`]: files,
-    [`${stage}TypeCheckMb`]: Math.round(memoryBytes / megabyte),
-    [`${stage}Checker`]: cold ? "cold" : "warm",
-  };
-  noteStages(fields);
+  const mb = Math.round(memoryBytes / megabyte);
+  runs.ran += 1;
+  runs.files += files;
+  runs.mb = Math.max(runs.mb, mb);
+  runs.cold ||= cold;
   log.info("build.type_check", {
     stage,
     files,
-    mb: Math.round(memoryBytes / megabyte),
+    mb,
     checker: cold ? "cold" : "warm",
     ms: Date.now() - started,
   });
@@ -331,6 +377,13 @@ const checkerRun = async (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return diagnostics as Diagnostic[];
 };
+
+/**
+ * The key a check of `request` is kept under, here and in the App's gate
+ * (`compiledPreview`): all its result depends on (`typeChecked`).
+ */
+const checkKeyOf = async (request: TypeCheckRequest): Promise<string> =>
+  await cacheKeyOf("type-check", [await requestKeyPart(request)]);
 
 /**
  * What the type checker finds in `request`, through the cache: a check of
@@ -358,27 +411,22 @@ const typeChecked = async (
   whose: string,
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way (build-stages.ts). */
-  stage: string
+  stage: string,
+  runs: CheckerRuns
 ): Promise<Diagnostic[]> => {
-  const started = Date.now();
-  const { text, outcome } = await sharedThroughCache(
+  const { text } = await sharedThroughCache(
     env,
     whose,
-    await cacheKeyOf("type-check", [await requestKeyPart(request)]),
+    await checkKeyOf(request),
     runner.callMs("type-checker"),
     async () => {
-      const diagnostics = await checkerRun(runner, request, stage);
+      const diagnostics = await checkerRun(runner, request, stage, runs);
       return {
         text: JSON.stringify(diagnostics),
         cache: stopOf(diagnostics) === undefined,
       };
     }
   );
-  // A check run now is a full one (none is incremental yet).
-  noteStages({
-    [`${stage}TypeCheck`]: outcome === "hit" ? "cached" : "full",
-    [`${stage}TypeCheckMs`]: Date.now() - started,
-  });
   // SAFETY: the checker's answer, an array, as core kept it under its MAC.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return JSON.parse(text) as Diagnostic[];
@@ -424,16 +472,17 @@ const withItsCheck = async (
   if (unchecked.typeCheck === undefined) {
     return { built: unchecked.built, cache: true };
   }
-  const diagnostics = await typeChecked(
-    env,
-    runner,
-    whose,
-    unchecked.typeCheck.request,
-    stage
-  );
+  const started = Date.now();
+  const runs = noRuns();
+  const found: Diagnostic[][] = [];
+  for (const request of unchecked.typeCheck.requests) {
+    // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+    found.push(await typeChecked(env, runner, whose, request, stage, runs));
+  }
+  noteChecks(stage, found.length, runs, Date.now() - started);
   return {
-    built: withTypeCheck(unchecked, diagnostics),
-    cache: stopOf(diagnostics) === undefined,
+    built: withTypeCheck(unchecked, found),
+    cache: found.every((diagnostics) => stopOf(diagnostics) === undefined),
   };
 };
 
@@ -826,13 +875,17 @@ export const checkWorkflowExpressions = async (
   }
   // The whole request, its compiler options too, which are core's
   // (expression-types.ts lives in core's bundle, not the compiler's).
+  const started = Date.now();
+  const runs = noRuns();
   const diagnostics = await typeChecked(
     env,
     platformRunner(env, whose),
     whose,
     request,
-    "expressions"
+    "expressions",
+    runs
   );
+  noteChecks("expressions", 1, runs, Date.now() - started);
   // A check that couldn't run (tsrs failed, its answer unread) is no
   // verdict on the expressions: thrown (and never kept), for the
   // publication to be tried again (workflow-resources.ts).
@@ -1039,11 +1092,11 @@ export const versionPages = async (
 };
 
 /**
- * Where the App's gate keeps what a draft's pages builds made of each
- * module (app-gate.ts): the records it hands a build, by key, as their
- * JSON text, of the keys the build works out (`pageIncrementKeys`), and
- * how it keeps what the build made now and lets go of what it no longer
- * uses.
+ * Where the App's gate keeps what a draft's pages builds made (app-gate.ts),
+ * of each module or each of its type check's parts: the records it hands
+ * a build, by key, as their JSON text, of the keys the build works out
+ * (`pageIncrementKeys`, `checkKeyOf`), and how it keeps what the build made
+ * now and lets go of what it no longer uses.
  */
 export interface PreviewRecords {
   reused: (keys: readonly string[]) => Record<string, string>;
@@ -1089,7 +1142,9 @@ export const compiledPreview = async (
   /** Whose pages they are: the App's ID. */
   app: string,
   appFiles: AppFiles,
-  records: PreviewRecords
+  records: PreviewRecords,
+  /** What its type check's parts found before, by their keys (`checkKeyOf`). */
+  checks: PreviewRecords
 ): Promise<{
   built: PageBuild | FailedBuild;
   check: () => Promise<PageBuild | FailedBuild>;
@@ -1192,13 +1247,35 @@ export const compiledPreview = async (
         return built;
       }
       const checking = Date.now();
-      const diagnostics = await checkerRun(runner, plan.request, "pages");
-      // Whole every time (an incremental check needs the checker's state).
-      noteStages({
-        pagesTypeCheck: "full",
-        pagesTypeCheckMs: Date.now() - checking,
-      });
-      const checked = withTypeCheck(unchecked, diagnostics);
+      const runs = noRuns();
+      // Each part is kept by all its result depends on, so an edit runs
+      // again only the parts whose files it changed; a check that couldn't
+      // finish is kept by none.
+      const partKeys = await Promise.all(
+        plan.requests.map(async (request) => await checkKeyOf(request))
+      );
+      const kept = checks.reused(partKeys);
+      const found: Diagnostic[][] = [];
+      const made: Record<string, string> = {};
+      for (const [at, request] of plan.requests.entries()) {
+        const key = partKeys[at] ?? "";
+        const text = kept[key];
+        if (text !== undefined) {
+          // SAFETY: a part's diagnostics, as this gate kept them.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          found.push(JSON.parse(text) as Diagnostic[]);
+          continue;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+        const diagnostics = await checkerRun(runner, request, "pages", runs);
+        found.push(diagnostics);
+        if (stopOf(diagnostics) === undefined) {
+          made[key] = JSON.stringify(diagnostics);
+        }
+      }
+      checks.keep(partKeys, made);
+      noteChecks("pages", found.length, runs, Date.now() - checking);
+      const checked = withTypeCheck(unchecked, found);
       // SAFETY: as `built` above, with its type check's diagnostics in.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       return checked as PageBuild;

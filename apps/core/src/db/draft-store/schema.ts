@@ -134,14 +134,15 @@ export const baseFiles = sqliteTable("base_files", {
 export { auditOutbox } from "../object-outbox.ts";
 
 /**
- * What the toolchain made of one module (the compiler's increments.ts) or
- * one file's lint, as JSON, under the key the compiler works out for it:
+ * What the toolchain made of one module (the compiler's increments.ts),
+ * one file's lint or one part of the pages' type check (pages.ts
+ * `checkKeyOf`), as JSON, under the key worked out for it:
  * exactly the set the latest gate used, replaced at each gate, each
  * under the toolchain that made it (app-gate.ts `storedKey`).
  */
 export const buildRecords = sqliteTable("build_records", {
   key: text().primaryKey(),
-  kind: text({ enum: ["module", "lint"] }).notNull(),
+  kind: text({ enum: ["module", "lint", "check"] }).notNull(),
   text: text().notNull(),
 });
 

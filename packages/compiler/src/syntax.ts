@@ -58,9 +58,27 @@ export const walk = (
 /** What ends a line, as JavaScript counts lines. */
 const lineBreak = /\r\n?|[\n\u2028\u2029]/gu;
 
-/** A file's program, and where an offset of it is: a 1-based line and column. */
+/** A comment as oxc's parser gives it: a line comment's text after `//`, a block's between its markers. */
+export interface Comment {
+  readonly type: "Line" | "Block";
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+const isComment = (value: unknown): value is Comment =>
+  typeof value === "object" &&
+  value !== null &&
+  (Reflect.get(value, "type") === "Line" ||
+    Reflect.get(value, "type") === "Block") &&
+  typeof Reflect.get(value, "value") === "string" &&
+  typeof Reflect.get(value, "start") === "number" &&
+  typeof Reflect.get(value, "end") === "number";
+
+/** A file's program, its comments, and where an offset of it is: a 1-based line and column. */
 export interface Parsed {
   readonly program: Node;
+  readonly comments: readonly Comment[];
   readonly at: (offset: number) => { line: number; column: number };
 }
 
@@ -82,6 +100,10 @@ export const parsed = (path: string, source: string): Parsed | undefined => {
   if (!isNode(program)) {
     return undefined;
   }
+  const comments: unknown =
+    typeof answer === "object" && answer !== null
+      ? Reflect.get(answer, "comments")
+      : undefined;
   const starts = [
     0,
     ...Array.from(
@@ -91,6 +113,7 @@ export const parsed = (path: string, source: string): Parsed | undefined => {
   ];
   return {
     program,
+    comments: Array.isArray(comments) ? comments.filter(isComment) : [],
     at: (offset) => {
       const line = starts.findLastIndex((start) => start <= offset);
       return { line: line + 1, column: offset - (starts[line] ?? 0) + 1 };
