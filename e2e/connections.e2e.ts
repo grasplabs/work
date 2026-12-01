@@ -120,7 +120,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .getByRole("button", { name: "Sign in to Microsoft 365" })
     .click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "This service can't be connected right now. If it keeps happening, contact Grasp support."
+    "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
@@ -189,7 +189,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .getByRole("button", { name: "Sign in to Microsoft 365" })
     .click();
   await expect(connecting.getByRole("alert")).toHaveText(
-    "This service can't be connected right now. If it keeps happening, contact Grasp support."
+    "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
   );
   await page.keyboard.press("Escape");
 
