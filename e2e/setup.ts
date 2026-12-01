@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { devResetPath } from "@grasp-os/shared/dev-reset";
+
 import { seedConnections } from "./connections-seed.ts";
 import { signInCast } from "./people.ts";
 import { warmPlatform } from "./platform-warm-up.ts";
@@ -94,7 +96,26 @@ const stackWarm = async (): Promise<void> => {
 };
 
 /**
- * Waits for the stack to warm the question embedder up (`stackWarm`), then
+ * Throws unless core runs the release's code (playwright.config.ts's
+ * `--define 'import.meta.env.DEV:false'`, after `dev:start`'s `true`): a
+ * local stack's own route is no route there, so it answers 404, where a
+ * development build's would ask who is there (401).
+ */
+const releaseCode = async (): Promise<void> => {
+  const response = await fetch(new URL(devResetPath, origin), {
+    method: "POST",
+  });
+  await response.body?.cancel();
+  if (response.status !== 404) {
+    throw new Error(
+      `Core answered ${devResetPath} with ${response.status}, not 404: the stack runs a development build, not the release's code`
+    );
+  }
+};
+
+/**
+ * Waits for the stack to warm the question embedder up (`stackWarm`),
+ * checks that it runs the release's code (`releaseCode`), then
  * signs in the configured admin, the warm-up's builder and the connections
  * scene, connects the stack's AI providers, writes the connections every
  * test finds, then loads the platform's code once (`warmPlatform`). Each
@@ -104,6 +125,7 @@ const stackWarm = async (): Promise<void> => {
  */
 const setup = async (): Promise<void> => {
   await stackWarm();
+  await releaseCode();
   const [first] = await signInCast();
   if (first === undefined) {
     throw new Error("Nobody is signed in for the first attempt");

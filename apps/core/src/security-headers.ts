@@ -1,3 +1,4 @@
+import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
 import { chatFilesPrefix } from "@grasp-os/shared/chat";
@@ -17,13 +18,17 @@ import { runFilesPath } from "@grasp-os/shared/run-files";
  * The Content Security Policy of everything core serves at `pathname` but
  * the page frame, on a deployment people reach at `origin`
  * (`frontendDirectives` says what each directive is for); the interview
- * page's also lets it reach its voice conversation's hosts
- * (`interviewDirectives`).
+ * page's also lets it reach its voice conversation's hosts, for the
+ * deployment's `usual` providers (`interviewDirectives`).
  */
-const contentSecurityPolicy = (origin: string, pathname: string): string =>
+const contentSecurityPolicy = (
+  origin: string,
+  pathname: string,
+  usual: readonly AiProviderId[]
+): string =>
   policy(
     isInterviewPagePath(pathname)
-      ? interviewDirectives(origin)
+      ? interviewDirectives(origin, usual)
       : frontendDirectives(origin)
   );
 
@@ -252,7 +257,8 @@ const isFileContentPath = (pathname: string): boolean =>
 export const setSecurityHeaders = (
   headers: Headers,
   url: URL,
-  origin: string
+  origin: string,
+  usual: readonly AiProviderId[]
 ): void => {
   if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
@@ -271,7 +277,7 @@ export const setSecurityHeaders = (
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
       headers.set(
         "content-security-policy",
-        contentSecurityPolicy(origin, url.pathname)
+        contentSecurityPolicy(origin, url.pathname, usual)
       );
     }
     // A page opened from another site keeps no handle on its opener, and

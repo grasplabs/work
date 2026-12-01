@@ -14,11 +14,6 @@ import {
   connectionCallbackPath,
   connectorClientMetadataPath,
 } from "@grasp-os/shared/connect";
-import {
-  devInterviewLinkPath,
-  devResetPath,
-  devVoiceBudgetPath,
-} from "@grasp-os/shared/dev-reset";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { internalErrors, requestErrors } from "@grasp-os/shared/errors";
 import { requestIdHeader } from "@grasp-os/shared/http";
@@ -79,11 +74,6 @@ import { docsResponse } from "./docs.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
-import {
-  devInterviewLinkResponse,
-  devResetResponse,
-  devVoiceBudgetResponse,
-} from "./onboarding/dev-reset.ts";
 import { hearResponse } from "./onboarding/hear.ts";
 import { interviewResponse } from "./onboarding/links.ts";
 import { speechResponse } from "./onboarding/speech.ts";
@@ -97,6 +87,7 @@ import {
   pageFrameResponse,
   pageModuleResponse,
 } from "./page-frame.ts";
+import { usualHostsOf } from "./platform-hosts.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -357,17 +348,18 @@ const appCallResponse = async (
     : await appFileResponse(request, env, fileRoute, requestId);
 };
 
+/** A route's handler that takes the request alone. */
+type PathHandler = (
+  request: Request,
+  env: Env,
+  requestId: string
+) => Promise<Response>;
+
 /** The routes at one path whose handler takes the request alone. */
-const pathHandlers: ReadonlyMap<
-  string,
-  (request: Request, env: Env, requestId: string) => Promise<Response>
-> = new Map([
+const pathHandlers: ReadonlyMap<string, PathHandler> = new Map([
   [auditExportPath, auditExportResponse],
   [errorReportPath, errorReportResponse],
   [onboardingSummaryPath, onboardingSummaryResponse],
-  [devResetPath, devResetResponse],
-  [devInterviewLinkPath, devInterviewLinkResponse],
-  [devVoiceBudgetPath, devVoiceBudgetResponse],
   [adminSummaryPath, adminSummaryResponse],
   [aiStatusReportPath, aiStatusReportResponse],
   [brainReportPath, brainReportResponse],
@@ -382,6 +374,25 @@ const pathHandlers: ReadonlyMap<
   [adminCommandPath, adminCommandResponse],
   [mailIngressPath, mailIngressResponse],
 ]);
+
+/**
+ * The handler of the route at `pathname` that takes the request alone, if
+ * any: one of `pathHandlers`, or a local stack's own
+ * (onboarding/dev-reset.ts), in `vp run dev`'s build alone: a release
+ * bundles neither those routes nor their module.
+ */
+const pathHandlerOf = async (
+  pathname: string
+): Promise<PathHandler | undefined> => {
+  if (import.meta.env.DEV) {
+    const { devRoutes } = await import("./onboarding/dev-reset.ts");
+    const devRoute = devRoutes.get(pathname);
+    if (devRoute !== undefined) {
+      return devRoute;
+    }
+  }
+  return pathHandlers.get(pathname);
+};
 
 /**
  * The admin's signed requests, by path: each answers only a request the
@@ -471,7 +482,7 @@ const route = async (
   if (connection !== undefined) {
     return connection;
   }
-  const handler = pathHandlers.get(pathname);
+  const handler = await pathHandlerOf(pathname);
   if (handler !== undefined) {
     return await handler(request, env, requestId);
   }
@@ -619,7 +630,8 @@ export const handleRequest = async (
   setSecurityHeaders(
     tagged.headers,
     url,
-    signInConfig(env)?.origin ?? url.origin
+    signInConfig(env)?.origin ?? url.origin,
+    usualHostsOf(env)
   );
   return tagged;
 };

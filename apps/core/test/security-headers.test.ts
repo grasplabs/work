@@ -1,3 +1,4 @@
+import { pageFramePath } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -11,6 +12,33 @@ const routed = async (path: string) =>
   await exports.default.fetch(`https://core${path}`, {
     headers: { [routerSecretHeader]: env.ROUTER_SECRET },
   });
+
+/** The same, to a core with `coreEnv`. */
+const routedIn = async (coreEnv: Env, path: string) =>
+  await worker.fetch(
+    new Request(`https://core${path}`, {
+      headers: { [routerSecretHeader]: env.ROUTER_SECRET },
+    }),
+    coreEnv,
+    createExecutionContext()
+  );
+
+/** Where the interview page holds its voice conversation on every deployment. */
+const residencyVoice = [
+  "wss://livekit.rtc.eu.residency.elevenlabs.io",
+  "https://livekit.rtc.eu.residency.elevenlabs.io",
+  "wss://api.eu.residency.elevenlabs.io",
+];
+
+/**
+ * ElevenLabs's usual hosts, outside the EU: only where the deployment
+ * sends ElevenLabs there (`PLATFORM_AI_USUAL_HOSTS`).
+ */
+const usualVoice = [
+  "wss://livekit.rtc.elevenlabs.io",
+  "https://livekit.rtc.elevenlabs.io",
+  "wss://api.elevenlabs.io",
+];
 
 const whitespace = /\s+/u;
 
@@ -94,7 +122,7 @@ describe("security headers on the frontend", () => {
     }
   });
 
-  it("lets the interview page alone reach its voice conversation, at ElevenLabs's exact hosts", async () => {
+  it("lets the interview page alone reach its voice conversation, at ElevenLabs's EU residency hosts alone", async () => {
     const interview = await Promise.all(
       ["/interview", "/Interview/", "/interview?lang=nl"].map(
         async (path) => await routed(path)
@@ -105,14 +133,6 @@ describe("security headers on the frontend", () => {
         async (path) => await routed(path)
       )
     );
-    const voice = [
-      "wss://livekit.rtc.eu.residency.elevenlabs.io",
-      "https://livekit.rtc.eu.residency.elevenlabs.io",
-      "wss://api.eu.residency.elevenlabs.io",
-      "wss://livekit.rtc.elevenlabs.io",
-      "https://livekit.rtc.elevenlabs.io",
-      "wss://api.elevenlabs.io",
-    ];
     expect({
       interview: interview.map((response) =>
         policyOf(response).get("connect-src")
@@ -121,8 +141,49 @@ describe("security headers on the frontend", () => {
         policyOf(response).get("connect-src")
       ),
     }).toStrictEqual({
-      interview: interview.map(() => ["'self'", ...voice]),
+      interview: interview.map(() => ["'self'", ...residencyVoice]),
       elsewhere: elsewhere.map(() => ["'self'"]),
+    });
+  });
+
+  it("adds ElevenLabs's usual hosts to the interview page alone, only where the deployment sends ElevenLabs there", async () => {
+    const interviewWith = async (setting: string) =>
+      policyOf(
+        await routedIn(
+          { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
+          "/interview"
+        )
+      ).get("connect-src");
+    // Pages whose policy no setting changes, the page frame's among them.
+    const others = [...pages, "/interviews", pageFramePath];
+    const othersWith = async (setting: string) =>
+      await Promise.all(
+        others.map(async (path) => {
+          const response = await routedIn(
+            { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
+            path
+          );
+          return response.headers.get("content-security-policy");
+        })
+      );
+    const unset = await othersWith("");
+    expect({
+      interview: await Promise.all([
+        interviewWith(""),
+        interviewWith("elevenlabs"),
+        interviewWith("openai"),
+      ]),
+      others: await Promise.all([
+        othersWith("elevenlabs"),
+        othersWith("openai"),
+      ]),
+    }).toStrictEqual({
+      interview: [
+        ["'self'", ...residencyVoice],
+        ["'self'", ...residencyVoice, ...usualVoice],
+        ["'self'", ...residencyVoice],
+      ],
+      others: [unset, unset],
     });
   });
 

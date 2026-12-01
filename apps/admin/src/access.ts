@@ -25,8 +25,9 @@ export interface AccessEnv {
   CF_ACCESS_ISS?: string;
   /**
    * Local dev only: the staff member every request to this machine comes
-   * from, without Access. Never set in a deployment; if it is, the admin
-   * refuses everything.
+   * from, without Access. Read only in a development build (`vp dev`):
+   * behind the build-time `import.meta.env.DEV`, so a deployed admin holds
+   * no code that reads it (CI's admin-build checks).
    */
   DEV_ACCESS_EMAIL?: string;
 }
@@ -234,15 +235,20 @@ export const withAccess =
     if (isForgeable(request)) {
       return forbidden();
     }
-    const devEmail = env.DEV_ACCESS_EMAIL ?? "";
-    if (devEmail !== "") {
-      // The bypass holds only for requests addressed to this machine. A
-      // deployment that has the variable is misconfigured: refuse everything
-      // rather than guess which check was meant.
-      if (!loopbackHosts.has(new URL(request.url).hostname)) {
-        return forbidden();
+    // A development build's alone: a deployed admin holds none of this.
+    if (import.meta.env.DEV) {
+      const devEmail = env.DEV_ACCESS_EMAIL ?? "";
+      if (devEmail !== "") {
+        // The bypass holds only for requests addressed to this machine.
+        // Anywhere else the variable is misconfigured: refuse everything
+        // rather than guess which check was meant.
+        if (!loopbackHosts.has(new URL(request.url).hostname)) {
+          return forbidden();
+        }
+        return (
+          first() ?? (await handler(request, { email: devEmail, sub: "" }))
+        );
       }
-      return first() ?? (await handler(request, { email: devEmail, sub: "" }));
     }
     const staff = await verifiedStaff(request, env);
     if (staff === null) {
