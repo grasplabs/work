@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { recordedFixtures } from "@grasp-os/runtime/connector";
@@ -676,3 +682,44 @@ describe(
     });
   }
 );
+
+describe("connect's build, holding a connector to the mirror rule", () => {
+  afterAll(() => {
+    for (const folder of folders) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a connector held to its vendor's spec that keeps the vendor's operation names beside it too", async () => {
+    mkdirSync(scratch, { recursive: true });
+    const folder = mkdtempSync(path.join(scratch, "named-"));
+    folders.push(folder);
+    const pipedrive = path.join(import.meta.dirname, "test/fixtures/pipedrive");
+    writeFileSync(
+      path.join(folder, "connector.ts"),
+      `export { default } from ${JSON.stringify(path.join(pipedrive, "connector.ts"))};\n`
+    );
+    copyFileSync(
+      path.join(pipedrive, "openapi.yaml"),
+      path.join(folder, "openapi.yaml")
+    );
+    writeFileSync(
+      path.join(folder, "operations.json"),
+      JSON.stringify({
+        sources: [
+          {
+            url: "https://developers.example.test/openapi.yaml",
+            sha256: "0".repeat(64),
+          },
+        ],
+        operations: {},
+      })
+    );
+    await expect(
+      buildConnectors(
+        [path.join(folder, "connector.ts")],
+        path.join(folder, "connectors.js")
+      )
+    ).rejects.toThrow("keep no operations.json beside it");
+  });
+});
