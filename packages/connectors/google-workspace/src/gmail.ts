@@ -432,7 +432,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "gmail.users.messages.modify.create": tool({
     description:
-      "Adds labels to a message of a mailbox and removes others: to label it, mark it read (remove UNREAD) or move it (add a label, remove INBOX to archive). Adding SPAM also reports the message to Google as spam.",
+      "Adds labels to a message of a mailbox and removes others: to label it, mark it read (remove UNREAD) or move it (add a label, remove INBOX to archive). Adding SPAM or TRASH is refused.",
     args: {
       userId: userIdArg,
       id: idArg,
