@@ -7,6 +7,7 @@ import type {
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
+import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
@@ -20,6 +21,7 @@ import {
   keepNow,
   kindNow,
   linkNow,
+  onRefusedForGood,
   progressNow,
   update,
 } from "./kept.ts";
@@ -618,6 +620,24 @@ const notNoted = "Nothing written down: this conversation is over.";
  * (notes.ts `checkedNotes`): checked against this conversation as the
  * page heard it. Answers what the agent is told back.
  */
+/** How many of the lines before this conversation its notes are checked against too (`saidBefore`). */
+const linesBeforeChecked = 6;
+
+/**
+ * The last lines kept before this conversation opened: a rejoin, a
+ * language switch, typing instead or the next day's resume start a new
+ * one that heard nothing yet, and a fact from their last answer before it
+ * was left out as not said.
+ */
+const saidBefore = (): VoiceLine[] =>
+  progressNow()
+    .lines.slice(0, sessionFrom.lines)
+    .filter(({ removed }) => removed !== true)
+    .slice(-linesBeforeChecked)
+    .map(({ from, text, typed }) =>
+      typed === true ? { from, text, typed } : { from, text }
+    );
+
 const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   const before = progressNow();
   const { turn, dropped } = checkedNotes(
@@ -1067,6 +1087,35 @@ const worthAgain = ({ status, code }: Refused): boolean =>
   code === "interview.limited" ||
   code === "interview.voice_elsewhere";
 
+/** How often, and how far apart, a refusal that settles by itself is asked again before it is shown (`settlingSoon`). */
+const quietTries = 4;
+const quietTryMs = 2500;
+
+/** A refusal that usually passes within seconds: the conversation before still counted as open, or closing, or every slot taken. */
+const settlingSoon = ({ code }: Refused): boolean =>
+  code === "interview.voice_elsewhere" ||
+  code === "interview.voice_closing" ||
+  code === "interview.voice_busy";
+
+/**
+ * Joins, and asks again quietly a refusal that settles by itself
+ * (`settlingSoon`): just after a reload or a hang-up core may still count
+ * the conversation before as open, or the deployment as full. About ten
+ * seconds before the bar says so; never once `still` is false.
+ */
+const joinQuietly = async (
+  join: () => Promise<Live | Refused | null>,
+  still: () => boolean,
+  tries = 0
+): Promise<Live | Refused | null> => {
+  const joined = await join();
+  if (tries >= quietTries || !isRefused(joined) || !settlingSoon(joined)) {
+    return joined;
+  }
+  await wait(quietTryMs);
+  return still() ? await joinQuietly(join, still, tries + 1) : joined;
+};
+
 /** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 /** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */
 let stopRejoining: (() => void) | null = null;
@@ -1197,7 +1246,9 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     // He writes down what was just said: checked against this conversation as heard, and kept.
     note: (noted) =>
-      mine() && live !== null ? notedLive(noted, live.said()) : notNoted,
+      mine() && live !== null
+        ? notedLive(noted, [...saidBefore(), ...live.said()])
+        : notNoted,
     failed: () => {
       if (mine() && words !== null) {
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
@@ -1324,22 +1375,24 @@ const converse = async (): Promise<void> => {
   if (event === "language") {
     switching = "language";
   }
-  const joined = await joinLive(
-    {
-      action: "open",
-      event,
-      ...standing,
-      // What a new session doesn't know: the conversation before.
-      before: before
-        .map(({ from, text }) => ({ from, text }))
-        .slice(-interviewLimits.lines),
-    },
-    handlersFor(count),
-    liveTextOnly,
-    // His first line, and where it stands: back after a pause or a reload, why, and the question
-    // that was open.
-    openingFor(told, before.length > 0, minutesAt(now, Date.now()))
-  );
+  const join = async (): Promise<Live | Refused | null> =>
+    await joinLive(
+      {
+        action: "open",
+        event,
+        ...standing,
+        // What a new session doesn't know: the conversation before.
+        before: before
+          .map(({ from, text }) => ({ from, text }))
+          .slice(-interviewLimits.lines),
+      },
+      handlersFor(count),
+      liveTextOnly,
+      // His first line, and where it stands: back after a pause or a reload, why, and the question
+      // that was open.
+      openingFor(told, before.length > 0, minutesAt(now, Date.now()))
+    );
+  const joined = await joinQuietly(join, () => on && liveCount === count);
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
       await joined.close();
@@ -1416,7 +1469,8 @@ export const sendTyped = (text: string): void => {
 
 /** They agree with the summary he gave: their yes goes to him, as said. */
 export const agreeToSummary = (): void => {
-  if (!on || words === null || state.summary === null) {
+  // Once: a second press (a double click) would send him a second yes.
+  if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
   }
   set({ sign: "check" });
@@ -1507,6 +1561,9 @@ const watchConnection = (): void => {
   };
 };
 
+/** Stops listening for a save refused for good (`onRefusedForGood`). */
+let stopOnRefusal: (() => void) | null = null;
+
 /**
  * The conversation begins, or goes on where it was: with nothing said, his
  * first line; back on the link, where they were.
@@ -1517,6 +1574,18 @@ export const startLoop = (): void => {
   }
   on = true;
   watchConnection();
+  // Nothing said from here on would be kept: he stops, and the bar says why.
+  stopOnRefusal?.();
+  stopOnRefusal = onRefusedForGood((message) => {
+    if (!on) {
+      return;
+    }
+    stopRejoining?.();
+    void leaveLive();
+    rest();
+    show("idle", { line: "", said: null, sign: null });
+    stuck(message, null);
+  });
   claimTab();
   owed = null;
   state = idle;
@@ -1547,6 +1616,8 @@ export const startLoop = (): void => {
 export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   stopRejoining?.();
   unwatchConnection?.();
+  stopOnRefusal?.();
+  stopOnRefusal = null;
   on = false;
   void leaveLive();
   if (!keep) {

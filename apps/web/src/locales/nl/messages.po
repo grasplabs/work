@@ -8494,6 +8494,10 @@ msgstr "Grasp is aan het bouwen"
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp is het aan het bouwen. Dit duurt een minuut of twee."
 
+#: src/routes/interview.tsx
+msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
+msgstr "Grasp heeft het even druk. Je interview opent zo vanzelf."
+
 #: src/onboarding/team-step.tsx
 msgid "Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later."
 msgstr "Grasp regelt de afspraken nog. De links gaan op het tijdstip dat je kiest, of zodra dat geregeld is als dat later is."
@@ -13024,6 +13028,10 @@ msgstr "Eén bericht met eerst de dringende mail, dan te doen, dan te lezen, elk
 #: src/agents/agent-templates.ts
 msgid "One message: The three things first, then meetings, then tasks."
 msgstr "Eén bericht: eerst de drie dingen, dan de vergaderingen, dan de taken."
+
+#: src/routes/interview.tsx
+msgid "One moment"
+msgstr "Even geduld"
 
 #: src/apps/field-kinds.tsx
 msgid "One of a list of options"

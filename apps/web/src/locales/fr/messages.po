@@ -8494,6 +8494,10 @@ msgstr "Grasp construit"
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp le construit. Cela prend une ou deux minutes."
 
+#: src/routes/interview.tsx
+msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
+msgstr "Grasp est occupé un instant. Votre entretien s'ouvrira de lui-même dans un moment."
+
 #: src/onboarding/team-step.tsx
 msgid "Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later."
 msgstr "Grasp met encore les accords en place. Les liens partent à l’heure choisie, ou dès que c’est fait si c’est plus tard."
@@ -13024,6 +13028,10 @@ msgstr "Un message avec d’abord les courriels urgents, puis à faire, puis à 
 #: src/agents/agent-templates.ts
 msgid "One message: The three things first, then meetings, then tasks."
 msgstr "Un message : d’abord les trois points, puis les réunions, puis les tâches."
+
+#: src/routes/interview.tsx
+msgid "One moment"
+msgstr "Un instant"
 
 #: src/apps/field-kinds.tsx
 msgid "One of a list of options"

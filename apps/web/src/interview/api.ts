@@ -238,6 +238,9 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   };
 };
 
+/** The largest body sent kept alive: under the 64 KiB browsers allow all kept-alive requests together. */
+const keepaliveMaxBytes = 60_000;
+
 /** One POST with a JSON body, its answer read with `schema`; a 409 is an answer too. */
 const posted = async <T>(
   path: string,
@@ -245,13 +248,19 @@ const posted = async <T>(
   schema: z.ZodType<T>,
   { keepalive = false }: { keepalive?: boolean } = {}
 ): Promise<T | Refused> => {
+  const sent = JSON.stringify(body);
   let response: Response;
   try {
     response = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      keepalive,
+      body: sent,
+      // Browsers refuse a kept-alive request past 64 KiB, at once and
+      // without a word: a long interview's save would never go. One that
+      // big goes as a plain request, which may still land before the page goes.
+      keepalive:
+        keepalive &&
+        new TextEncoder().encode(sent).byteLength <= keepaliveMaxBytes,
       signal: AbortSignal.timeout(callTimeoutMs),
     });
   } catch {

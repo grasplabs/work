@@ -1,6 +1,8 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { mailAbout, mailsByAbout } from "../src/mail-outbox.ts";
 import type { MailToQueue } from "../src/mail-outbox.ts";
 import { captureMail, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
@@ -73,6 +75,39 @@ describe("the mail outbox", () => {
         "List-Unsubscribe": "<mailto:ada@acme.test?subject=Unsubscribe>",
         "Content-Language": "en",
       },
+    });
+  });
+
+  it("reads everyone's mail in one pass, the newest first, as each person's own read has it, and finds a person's by index", async () => {
+    const store = newStore();
+    await store.sendMail(note("note/first"));
+    await store.sendMail({ ...note("note/ada"), about: "ada" });
+    await store.sendMail(note("note/second"));
+    await store.sendMail({ ...note("note/nobody"), about: null });
+    const read = await runInDurableObject(store, (_instance, state) => {
+      const { sql } = state.storage;
+      const all = mailsByAbout(sql);
+      const plan = sql
+        .exec<{ detail: string }>(
+          "EXPLAIN QUERY PLAN SELECT key FROM mail_outbox WHERE about = ?",
+          "oli"
+        )
+        .toArray()
+        .map(({ detail }) => detail);
+      return {
+        whom: [...all.keys()].toSorted(),
+        oli: all.get("oli")?.map(({ key }) => key),
+        sameAsOwn:
+          JSON.stringify(all.get("oli")) ===
+          JSON.stringify(mailAbout(sql, "oli")),
+        indexed: plan.some((detail) => detail.includes("mail_outbox_about")),
+      };
+    });
+    expect(read).toStrictEqual({
+      whom: ["ada", "oli"],
+      oli: ["note/second", "note/first"],
+      sameAsOwn: true,
+      indexed: true,
     });
   });
 
