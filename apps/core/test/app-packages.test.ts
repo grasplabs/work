@@ -2,6 +2,7 @@ import {
   buildFiles,
   kitModuleName,
   packageModuleName,
+  packageModulePrefix,
 } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
@@ -11,11 +12,13 @@ import { packageLimits } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { sealedPage } from "../src/app-releases.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
+import { frameAccess, stageFrame } from "../src/page-frame.ts";
 import { buildAppCode, buildPages, checkAppCode } from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
@@ -31,6 +34,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { frameDocument, loadFrame } from "./page-frames.ts";
 import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
@@ -1424,6 +1428,55 @@ export default appTest(schema, {
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
     expect(published.version).toBe(1);
+  });
+
+  it("are each a module of their own beside a published page's one module of the App's code, and its frame is refused once they are revoked", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    const request = await approved(fixture, [page, server]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const { code, artifact } = await sealedPage(
+      env,
+      appIdSchema.parse(fixture.app),
+      1
+    );
+    await stageFrame(env, artifact, code);
+    const framed = { artifact, frameToken: await frameAccess(env, artifact) };
+    const frame = await loadFrame(framed);
+    const appAddresses = Object.entries(frame?.addresses ?? {}).filter(
+      ([name]) =>
+        name.startsWith("app~") || name.startsWith(packageModulePrefix)
+    );
+
+    await reportToOsv(server, "1.0.0", "MAL-2026-50002");
+    await rescannedUntil(request.id, rescanDue());
+    const revoked = await frameDocument(framed);
+
+    const others = Object.keys(code.modules).filter(
+      (name) => name !== code.entry
+    );
+
+    expect({
+      // The App's own code bundled into one module, the page's package
+      // apart, each preloaded as the frame opens.
+      bundled: Object.hasOwn(code.modules, code.entry),
+      packages: others.map((name) =>
+        name.startsWith(packageModuleName(page, request.graphHash).slice(0, -3))
+      ),
+      served: appAddresses.length,
+      preloaded: appAddresses.every(([, address]) =>
+        Object.hasOwn(frame?.preloads ?? {}, address)
+      ),
+      revoked: revoked.status,
+    }).toStrictEqual({
+      bundled: true,
+      packages: [true],
+      served: 2,
+      preloaded: true,
+      revoked: 403,
+    });
   });
 
   it("are no longer loaded, built or served once revoked as malware", async () => {

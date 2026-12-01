@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createApp } from "../../src/apps.ts";
 import { appPreview } from "../../src/durable-objects.ts";
 import { runBuilder } from "../../src/packages/build.ts";
-import { buildPages } from "../../src/pages.ts";
+import { buildPages, bundledPages, framedPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
 import { setObjectEnv } from "../agent-chat.ts";
@@ -106,6 +106,20 @@ describe("the App compiler on-prem", () => {
       ok: built.ok,
       entry: built.ok && built.entry,
     }).toStrictEqual({ ok: true, entry: "app~src~routeTree.gen.js" });
+  });
+
+  it("bundles a published App's pages on the sandbox host, not in core", async () => {
+    const built = await buildPages(onPrem, page(""), "app-test");
+    if (!built.ok) {
+      throw new Error("The page builds");
+    }
+    const framed = await framedPages(onPrem, built, "production");
+    const { code } = await bundledPages(onPrem, "app-test", framed);
+
+    expect({
+      modules: Object.keys(code.modules),
+      desk: code.modules[code.entry]?.includes('"desk"'),
+    }).toStrictEqual({ modules: [code.entry], desk: true });
   });
 
   it("says what fails to type-check, as it does on Cloudflare", async () => {

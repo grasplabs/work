@@ -182,21 +182,14 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
         (name) => heavy.addresses[name] !== small.addresses[name]
       ),
     }).toStrictEqual({
+      // The App's own code in one module, under its route tree's name
+      // (pages.ts `bundledPages`).
       small: {
-        modules: [
-          "app~src~routeTree.gen.js",
-          "app~src~routes~__root.js",
-          "app~src~routes~index.js",
-        ],
+        modules: ["app~src~routeTree.gen.js"],
         specialist: specialist.map(() => false),
       },
       heavy: {
-        modules: [
-          "app~src~routeTree.gen.js",
-          "app~src~routes~__root.js",
-          "app~src~routes~heavy.js",
-          "app~src~routes~index.js",
-        ],
+        modules: ["app~src~routeTree.gen.js"],
         specialist: specialist.map(() => true),
       },
       empty: [],

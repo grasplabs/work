@@ -1,8 +1,6 @@
 import {
-  appModuleName,
   compilerVersion,
   kitModuleName,
-  pageIcons,
   pageRuntime,
 } from "@grasp-os/compiler";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
@@ -232,8 +230,8 @@ const sweptAt = async (ahead: number): Promise<void> => {
 };
 
 /**
- * The first `count` of lucide-react's icons the release's kit knows, by
- * the name a page imports each by (`InboxIcon`).
+ * The first `count` of lucide-react's icons the release's kit knows, each
+ * another icon, by a name a page imports it by (`InboxIcon`).
  */
 const iconNames = async (count: number): Promise<string[]> => {
   const response = await env.ASSETS.fetch(
@@ -242,11 +240,24 @@ const iconNames = async (count: number): Promise<string[]> => {
   const { icons } = z
     .object({ icons: z.record(z.string(), z.string()) })
     .parse(await response.json());
-  return Object.keys(icons)
-    .filter((name) => name.endsWith("Icon") && !name.startsWith("Lucide"))
-    .toSorted()
-    .slice(0, count);
+  const byIcon = new Map(
+    Object.keys(icons)
+      .filter((name) => name.endsWith("Icon") && !name.startsWith("Lucide"))
+      .toSorted()
+      .map((name) => [icons[name], name] as const)
+      .toReversed()
+  );
+  return [...byIcon.values()].toSorted().slice(0, count);
 };
+
+/** The icons `code` draws, by the name each one's data gives it. */
+const iconsDrawn = (code: string): number =>
+  new Set(
+    Array.from(
+      code.matchAll(/\bname:"(?<icon>[\w-]+)",size:24\b/gu),
+      ({ groups }) => groups?.icon
+    )
+  ).size;
 
 /** A page that draws each of `icons`. */
 const iconsPage = (icons: readonly string[]): string =>
@@ -388,13 +399,11 @@ describe("pages", { timeout: 60_000 }, () => {
     }
     const files = [...new Set(Object.values(kitAddressesOf(large)))];
     const { origin } = new URL(large.page.entry);
+    const own = appModulesOf(large);
     expect({
-      // Every icon in one module of the build's own, none a file.
-      icons: [
-        ...(large.modules[appModuleName(pageIcons.path)] ?? "").matchAll(
-          /i\d+ as \w+/gu
-        ),
-      ].length,
+      // Every icon drawn by the App's own code, one module, none a file.
+      own: own.length,
+      icons: iconsDrawn(large.modules[own[0] ?? ""] ?? ""),
       served: files.every((address) => allowsScript(large, address)),
       // The same sources as a page of one button, and far under what
       // proxies (4 KB) and Node (16 KB) take of a header.
@@ -404,6 +413,7 @@ describe("pages", { timeout: 60_000 }, () => {
         ?.filter((source) => source.startsWith(`${origin}${pageKitPath}`)),
       bounded: header.length < 1024,
     }).toStrictEqual({
+      own: 1,
       icons: 400,
       served: true,
       scripts: small.policy.get("script-src")?.length,

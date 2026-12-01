@@ -399,22 +399,17 @@ export const reexported = (own: string, code: string): string => {
 };
 
 /**
- * Loads modules into a fresh isolate, as a page does with an import map,
- * and says what `imports` evaluate to there.
+ * Loads `code` into a fresh isolate, as a page does with an import map,
+ * beside `probe`, a module that imports what it reads of them: what its
+ * `fetch` answers.
  */
-export const evaluate = async (
+const probed = async (
   code: Record<string, string>,
-  imports: string[]
+  probe: string
 ): Promise<unknown> => {
   const modules = Object.fromEntries(
     Object.entries(code).map(([name, js]) => [name, { js }])
   );
-  const probe = `${imports.map((name, index) => `import * as m${index} from "${name}";`).join("\n")}
-export default {
-  fetch: () => Response.json({
-${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries(m${index}).map(([key, value]) => [key, typeof value])),`).join("\n")}
-  }),
-};`;
   const worker = env.LOADER.load({
     compatibilityDate,
     mainModule: "probe.js",
@@ -426,12 +421,34 @@ ${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries
 };
 
 /**
- * What `frame`'s page module evaluates to, its modules loaded as the
- * frame loads them: the kit's by the names its import map gives them,
- * each file once, and the App's at their addresses, which they import
- * each other by.
+ * Loads modules into a fresh isolate, as a page does with an import map,
+ * and says what `imports` evaluate to there.
  */
-export const evaluateFrame = async (frame: LoadedFrame): Promise<unknown> => {
+export const evaluate = async (
+  code: Record<string, string>,
+  imports: string[]
+): Promise<unknown> =>
+  await probed(
+    code,
+    `${imports.map((name, index) => `import * as m${index} from "${name}";`).join("\n")}
+export default {
+  fetch: () => Response.json({
+${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries(m${index}).map(([key, value]) => [key, typeof value])),`).join("\n")}
+  }),
+};`
+  );
+
+/**
+ * What `probe` answers beside `frame`'s modules, loaded as the frame
+ * loads them: the kit's by the names its import map gives them, each
+ * file once, and the App's at their addresses, which they import each
+ * other by. `probe` is the code of a module whose default export's
+ * `fetch` answers JSON, given the page module's specifier.
+ */
+export const evaluateFrame = async (
+  frame: LoadedFrame,
+  probe: (entry: string) => string
+): Promise<unknown> => {
   const modules: Record<string, string> = {};
   for (const [name, address] of Object.entries(frame.addresses)) {
     const code = frame.modules[name] ?? "";
@@ -448,9 +465,8 @@ export const evaluateFrame = async (frame: LoadedFrame): Promise<unknown> => {
       modules[name] = reexported(own, code);
     }
   }
-  const entry = `${modulePartsOf(frame.page.entry).hash}.js`;
-  const evaluated = await evaluate(modules, [entry]);
-  return typeof evaluated === "object" && evaluated !== null
-    ? Reflect.get(evaluated, entry)
-    : undefined;
+  return await probed(
+    modules,
+    probe(`${modulePartsOf(frame.page.entry).hash}.js`)
+  );
 };

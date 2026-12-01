@@ -1,5 +1,4 @@
-import { appModuleName, pageIcons } from "@grasp-os/compiler";
-import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
+import { toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -23,7 +22,6 @@ import {
   frameObjectMaxBytes,
   stageFrame,
 } from "../src/page-frame.ts";
-import { pageArtifact } from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { rewritePages } from "./app-releases-harness.ts";
@@ -33,6 +31,7 @@ import { makeLive } from "./live-version.ts";
 import {
   evaluateFrame,
   frameDocument,
+  kitFilesStarted,
   loadFrame,
   moduleKeyOf,
   noKit,
@@ -192,88 +191,97 @@ export const hello = query({
 );
 
 /**
- * Seals the pages of `app`'s version 1 again as a release before the kit
- * was files sealed them (app-releases.ts, `sealedBeforeKitFiles`): its
- * kit's modules' code by name, and no kit files.
+ * Seals the pages of `app`'s version 1 again as the release before the
+ * App's own modules were bundled into one sealed them (app-releases.ts,
+ * `sealedInOlderFormat`): with no format, as every format before.
  */
-const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
+const sealInOlderFormat = async (app: AppId): Promise<void> => {
   const { code, artifact } = await sealedPage(env, app, 1);
-  await rewritePages(
-    app,
-    JSON.stringify({
-      code: {
-        entry: code.entry,
-        runtime: code.runtime,
-        modules: code.modules,
-        addresses: code.addresses,
-        kit: Object.fromEntries(
-          Object.entries(code.kit).map(([name, file]) => [
-            name,
-            code.kitCode[file] ?? "",
-          ])
-        ),
-        css: code.css,
-      },
-      artifact,
-    })
-  );
+  await rewritePages(app, JSON.stringify({ code, artifact }));
 };
 
-/** A page that draws an icon. */
-const withIcon = testApp(
+/**
+ * Pages whose modules evaluate in an order their imports give, one of
+ * them only once a route's loader imports it (`import()`), which answers
+ * what had run before and after.
+ */
+const withOrder = testApp(
   { name: "Sealed pages", tables: {} },
   {
-    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { InboxIcon } from "lucide-react";
+    "src/lib/order.ts": "export const order: string[] = [];\n",
+    "src/lib/first.ts": `import { order } from "./order";
 
-const Desk = () => <InboxIcon aria-hidden />;
+order.push("first");
+export const first = 1;
+`,
+    "src/lib/second.ts": `import { first } from "./first";
+import { order } from "./order";
+
+order.push("second");
+export const second = first + 1;
+`,
+    "src/lib/later.ts": `import { order } from "./order";
+
+order.push("later");
+export const later = "later";
+`,
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+import { second } from "../lib/second";
+
+const Desk = () => <p>Desk {second}</p>;
 
 export const Route = createFileRoute("/")({ component: Desk });
+`,
+    "src/routes/inbox.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+import { order } from "../lib/order";
+
+const Inbox = () => <p>Inbox</p>;
+
+export const Route = createFileRoute("/inbox")({
+  component: Inbox,
+  loader: async () => {
+    const before = [...order];
+    const { later } = await import("../lib/later");
+    return { before, later, after: [...order] };
+  },
+});
+`,
+    "src/routes/settings.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const Settings = () => <p>Settings</p>;
+
+export const Route = createFileRoute("/settings")({ component: Settings });
 `,
   }
 );
 
 /**
- * Seals the pages of `app`'s version 1 (`withIcon`) again as the release
- * before icons were a module of the build (`pageIcons`) sealed them: its
- * icon a kit file of its own, named by its icon, made with the kit's
- * `createLucideIcon`, which its page imports by default. That file is none
- * of this release's: core serves it from where it keeps a build's kit
- * files. Answers the file's code.
+ * A probe of a page's module (`evaluateFrame`): each route of its route
+ * tree with what its component is, and what the inbox's loader answers.
  */
-const sealWithIconFiles = async (app: AppId): Promise<string> => {
-  const sealed = await sealedPage(env, app, 1);
-  const icons = appModuleName(pageIcons.path);
-  const { [icons]: iconsCode = "", ...modules } = sealed.code.modules;
-  const { [icons]: address, ...addresses } = sealed.code.addresses;
-  const data = /[=]c\((?<data>\{.*\})\);export/u.exec(iconsCode)?.groups?.data;
-  const iconFile = `import{createLucideIcon as e}from"kit~base.js";var t=${data ?? ""};t.node;var n=e(t);export{t as __iconData,n as default};`;
-  const file = await sha256Hex(iconFile);
-  const code = {
-    ...sealed.code,
-    modules: Object.fromEntries(
-      Object.entries(modules).map(([name, text]) => [
-        name,
-        text.replace(
-          `import{InboxIcon as InboxIcon}from"./${address ?? ""}.js"`,
-          'import InboxIcon from"lucide-react~icons~inbox.js"'
-        ),
-      ])
-    ),
-    addresses,
-    kit: { ...sealed.code.kit, "lucide-react~icons~inbox.js": file },
-    kitCode: { ...sealed.code.kitCode, [file]: iconFile },
-  };
-  await rewritePages(
-    app,
-    JSON.stringify({
-      ...sealed,
-      code,
-      artifact: await pageArtifact("production", code),
-    })
-  );
-  return iconFile;
+const routesProbe = (
+  entry: string
+): string => `import { routeTree } from "${entry}";
+// Before a router takes it, a route has its ID only as its options say;
+// the root, none.
+const idOf = (route) => route.options?.id ?? "__root__";
+const routes = [];
+const walk = (route) => {
+  routes.push(route);
+  for (const child of Object.values(route.children ?? {})) walk(child);
 };
+export default {
+  fetch: async () => {
+    walk(routeTree);
+    const inbox = routes.find((route) => idOf(route) === "/inbox");
+    return Response.json({
+      routes: routes.map((route) => [idOf(route), typeof route.options?.component]).toSorted(),
+      inbox: await inbox?.options.loader({}),
+    });
+  },
+};`;
 
 /** What App `app`'s function `hello.hello` answered `by`. */
 const hello = async (by: Identity, app: string) => {
@@ -374,6 +382,45 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     await expect(
       failure(async () => await builder.api.pages.open(app))
     ).resolves.toBe("version.artifact_corrupt");
+  });
+
+  it("loads the App's own code as one module beside the kit's files, every route and an import() of its own in it, run in the order its imports give", async () => {
+    const { builder, app, id } = await published(withOrder);
+    const sealed = await sealedPage(env, id, 1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    if (frame === null) {
+      throw new Error("An opened page has a frame");
+    }
+    const appAddresses = Object.entries(frame.addresses)
+      .filter(([name]) => name.startsWith("app~"))
+      .map(([, address]) => address);
+
+    expect({
+      // One module of the App's own, under its route tree's name.
+      sealed: Object.keys(sealed.code.modules),
+      served: appAddresses.length,
+      // What the frame asks for as it opens: that module, and the kit's
+      // files it starts with, each once.
+      preloads: Object.keys(frame.preloads).toSorted(),
+      page: await evaluateFrame(frame, routesProbe),
+    }).toStrictEqual({
+      sealed: [sealed.code.entry],
+      served: 1,
+      preloads: [...appAddresses, ...kitFilesStarted(frame)].toSorted(),
+      page: {
+        routes: [
+          ["/", "function"],
+          ["/inbox", "function"],
+          ["/settings", "function"],
+          ["__root__", "undefined"],
+        ],
+        inbox: {
+          before: ["first", "second"],
+          later: "later",
+          after: ["first", "second", "later"],
+        },
+      },
+    });
   });
 
   it("names the integrity of every module and kit file its frame loads, of the very bytes served", async () => {
@@ -662,9 +709,9 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
-  it("refuses a page sealed before the kit was files as outdated, not corrupt, and still runs its server functions", async () => {
+  it("refuses a page sealed in an older format as outdated, not corrupt, and still runs its server functions", async () => {
     const { builder, app, id } = await published(withHello);
-    await sealBeforeKitFiles(id);
+    await sealInOlderFormat(id);
 
     expect({
       open: await failure(async () => await builder.api.pages.open(app)),
@@ -683,7 +730,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       return await builder.api.drafts.publish(subject, revision);
     };
     const current = await failure(publishUnchanged);
-    await sealBeforeKitFiles(id);
+    await sealInOlderFormat(id);
 
     const republished = await publishUnchanged();
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -705,32 +752,6 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       version: 2,
       files: before,
       opens: true,
-      again: "draft.empty",
-    });
-  });
-
-  it("opens a page sealed with a kit file for each icon, from its own files, with nothing to publish again", async () => {
-    const { builder, app, id } = await published(withIcon);
-    const iconFile = await sealWithIconFiles(id);
-    const subject = { kind: "app", id: app } as const;
-
-    const frame = await loadFrame(await builder.api.pages.open(app));
-    const { revision } = await builder.api.drafts.get(subject);
-
-    expect({
-      // Its icon's file, served from where core kept it as the page
-      // opened, and no icons module of this release's.
-      icon: frame?.modules["lucide-react~icons~inbox.js"],
-      icons: Object.hasOwn(frame?.modules ?? {}, appModuleName(pageIcons.path)),
-      // Every module it loads links, the icon's too.
-      page: frame === null ? null : await evaluateFrame(frame),
-      again: await failure(
-        async () => await builder.api.drafts.publish(subject, revision)
-      ),
-    }).toStrictEqual({
-      icon: iconFile,
-      icons: false,
-      page: { routeTree: "object" },
       again: "draft.empty",
     });
   });

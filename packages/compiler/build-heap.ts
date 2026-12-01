@@ -22,6 +22,10 @@
  * - `node build-heap.ts check <release> <answers>` type-checks each
  *   build in the release's checker, and prints what each check took: its
  *   time, the files it read, the heap and tsrs's WebAssembly memory.
+ * - `node --expose-gc --max-heap-size=<MB> build-heap.ts bundle <release>
+ *   <answers>` bundles each pages build into one module in the release's
+ *   package builder, as a seal does, and prints the heap and esbuild's
+ *   WebAssembly memory after each.
  * - `node --expose-gc build-heap.ts loaded` makes the files of a check of
  *   2,000 files (`largeApp`) and prints the heap they leave, after a GC;
  *   `node --expose-gc --max-heap-size=<MB> build-heap.ts held <release>`
@@ -372,6 +376,103 @@ const checkAll = async (
   }
 };
 
+/** The package builder's entrypoint, as far as this bundles with it. */
+interface PackageBuilder {
+  bundlePages: (pages: {
+    entry: string;
+    modules: Record<string, string>;
+    addresses: Record<string, string>;
+  }) => Promise<{ modules: Record<string, string> }>;
+}
+
+/** A pages build's frame, as far as a seal bundles it (core's `bundledPages`). */
+const pagesBuildSchema = z.object({
+  ok: z.literal(true),
+  entry: z.string(),
+  modules: z.record(z.string(), z.string()),
+  addresses: z.record(z.string(), z.string()),
+  closure: z.object({ modules: z.array(z.string()) }),
+});
+
+/**
+ * Every WebAssembly memory an instance is made with from now on: esbuild's
+ * Go memory, which its module exports, and which only grows, so its size
+ * once a build is done is the most that build took.
+ */
+const watchedMemories = (): (() => number) => {
+  const memories = new Set<WebAssembly.Memory>();
+  const instantiate = WebAssembly.instantiate.bind(WebAssembly);
+  Reflect.set(
+    WebAssembly,
+    "instantiate",
+    async (module: WebAssembly.Module, imports?: WebAssembly.Imports) => {
+      const instance = await instantiate(module, imports);
+      for (const value of Object.values(instance.exports)) {
+        if (value instanceof WebAssembly.Memory) {
+          memories.add(value);
+        }
+      }
+      return instance;
+    }
+  );
+  return () =>
+    [...memories].reduce((sum, { buffer }) => sum + buffer.byteLength, 0);
+};
+
+/**
+ * Bundles each kept pages build into one module in the release's package
+ * builder, one after another, as a seal does (src/packages/bundle.ts, of
+ * the App's modules its frame loads), printing V8's heap and esbuild's
+ * WebAssembly memory after each.
+ */
+const bundleAll = async (
+  release: string,
+  answersFile: string
+): Promise<void> => {
+  const answers = z
+    .array(answerSchema)
+    .parse(deserialize(readFileSync(answersFile)));
+  const wasmBytes = watchedMemories();
+  hookRelease(release);
+  // SAFETY: the release's package builder is src/packages/worker.ts built,
+  // whose default export is the entrypoint of this shape.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const builder = (await entrypointOf(
+    release,
+    compilerAssets.packageBuilder
+  )) as PackageBuilder;
+  for (const { blueprint, target, answer } of answers) {
+    if (target !== "pages") {
+      continue;
+    }
+    const built = pagesBuildSchema.parse(
+      z.object({ built: z.unknown() }).parse(answer).built
+    );
+    const pick = (record: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(
+        built.closure.modules.map((name) => [name, record[name] ?? ""])
+      );
+    // oxlint-disable-next-line no-await-in-loop -- one at a time, as an isolate takes them
+    const { modules } = await builder.bundlePages({
+      entry: built.entry,
+      modules: pick(built.modules),
+      addresses: pick(built.addresses),
+    });
+    const heap = heapUsed();
+    const wasm = wasmBytes();
+    console.info(
+      JSON.stringify({
+        blueprint,
+        modules: built.closure.modules.length,
+        bundled: Object.keys(modules).length,
+        heapMb: megabytes(heap),
+        wasmMb: megabytes(wasm),
+        totalMb: megabytes(heap + wasm),
+      })
+    );
+  }
+};
+
 /**
  * An App's files as core hands them to the checker, for a check of the
  * size the 2,000-file measurement checked (findings: 2,000 files, about 3 M
@@ -459,8 +560,11 @@ if (mode === "loaded") {
 } else if (mode === "check") {
   const [release = "", answers = ""] = args;
   await checkAll(release, answers);
+} else if (mode === "bundle") {
+  const [release = "", answers = ""] = args;
+  await bundleAll(release, answers);
 } else {
   throw new Error(
-    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release>"
+    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | bundle <release> <answers> | loaded | held <release>"
   );
 }

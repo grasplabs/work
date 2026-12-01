@@ -11,6 +11,7 @@ import {
   previewRuntime,
   pageRuntime,
   limitErrors,
+  packageModulePrefix,
   packageModulesFile,
   expressionTypeCheck,
   generatedWorkflowErrors,
@@ -57,7 +58,7 @@ import { appPackageModules } from "./packages/build.ts";
 import type { PackageBuildEnv } from "./packages/build.ts";
 import type { FrameCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
-import type { PlatformRunner } from "./platform-sandbox.ts";
+import type { PlatformEnv, PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 
 /**
@@ -996,6 +997,63 @@ export const framedPages = async (
     code,
     artifact: await pageArtifact(profile, code),
     surfaces: build.surfaces,
+  };
+};
+
+/** What the package builder answers for a frame's pages (the compiler's bundle.ts). */
+const bundledSchema = z.strictObject({
+  modules: z.record(z.string(), z.string()),
+  addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
+});
+
+/**
+ * `built`, App `app`'s pages built for production, as its release seals
+ * them (app-releases.ts): the App's own modules bundled into one, under
+ * the entry's name, in the package builder's isolate (the compiler's
+ * bundle.ts), so a frame of a published version loads the App's code in
+ * one request rather than one per module, and the approved packages'
+ * modules as they are, each its approval's own. Its artifact is of that
+ * code. Only a seal bundles: a preview takes each write of its draft in
+ * place, module by module, and a published version never changes. The
+ * modules are the same compile either way; the bundle only puts them in
+ * one file, evaluated in the order their imports give.
+ */
+export const bundledPages = async (
+  env: PlatformEnv,
+  app: string,
+  { code, surfaces }: PageBuildResult
+): Promise<PageBuildResult> => {
+  const names = Object.keys(code.modules);
+  const own = names.filter((name) => !name.startsWith(packageModulePrefix));
+  const packages = names.filter((name) => name.startsWith(packageModulePrefix));
+  const started = Date.now();
+  const bundled = bundledSchema.parse(
+    await platformRunner(env, app).run("package-builder", "bundlePages", [
+      {
+        entry: code.entry,
+        modules: pick(code.modules, own),
+        addresses: pick(code.addresses, own),
+      },
+    ])
+  );
+  const bundle = pick(bundled.modules, [code.entry]);
+  const sealed: FrameCode = {
+    ...code,
+    modules: { ...bundle, ...pick(code.modules, packages) },
+    addresses: {
+      ...pick(bundled.addresses, [code.entry]),
+      ...pick(code.addresses, packages),
+    },
+  };
+  log.info("build.bundle", {
+    modules: own.length,
+    characters: (bundle[code.entry] ?? "").length,
+    ms: Date.now() - started,
+  });
+  return {
+    code: sealed,
+    artifact: await pageArtifact("production", sealed),
+    surfaces,
   };
 };
 

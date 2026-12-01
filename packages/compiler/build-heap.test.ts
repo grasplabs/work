@@ -73,6 +73,17 @@ const checkMb = 128;
  */
 const heldMb = 6;
 
+/**
+ * What a seal's bundle of a blueprint's pages may take in the package
+ * builder's isolate, heap and esbuild's WebAssembly together, in MB: an
+ * isolate's documented 128 MB, as a check (`checkMb`). Measured in
+ * December 2026, one after another in one builder: an App at its limits
+ * (199 modules, a million characters) 16 MB of heap (it failed at 12)
+ * and 52–56 MB of esbuild's memory; an App of 300 modules and 1.9 M
+ * characters, past the limits, 24 MB and 84–94 MB.
+ */
+const bundleMb = 128;
+
 let release = "";
 let files = "";
 let answers = "";
@@ -170,7 +181,7 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
     }).toStrictEqual({ files: loaded.files, diagnostics: 0, readKit: true });
   });
 
-  it(`builds every blueprint's pages, preview and server code in ${heapMb} MB, then checks each in ${checkMb} MB of heap and WebAssembly`, () => {
+  it(`builds every blueprint's pages, preview and server code in ${heapMb} MB, then checks each in ${checkMb} MB of heap and WebAssembly, and bundles its pages as a seal does in ${bundleMb} MB of them`, () => {
     const built = linesOf(
       harnessRun(["build", release, files, answers]),
       z.object({ blueprint: z.string(), target: z.string(), ok: z.boolean() })
@@ -186,6 +197,17 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
         files: z.number(),
       })
     );
+    const bundles = linesOf(
+      harnessRun(["bundle", release, answers]),
+      z.object({
+        blueprint: z.string(),
+        bundled: z.number(),
+        totalMb: z.number(),
+      })
+    );
+    for (const { blueprint, totalMb } of bundles) {
+      console.info(`${blueprint} pages: bundled in ${totalMb} MB`);
+    }
     // What each check took, for whoever reads the run: its time is this
     // machine's, so it is said, never held to a bound.
     for (const { blueprint, target, checkMs, files: read, totalMb } of checks) {
@@ -199,12 +221,25 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
       ok,
       within: totalMb <= checkMb,
     }));
-    expect({ built, checked }).toStrictEqual({
+    expect({
+      built,
+      checked,
+      bundled: bundles.map(({ blueprint, bundled, totalMb }) => ({
+        blueprint,
+        bundled,
+        within: totalMb <= bundleMb,
+      })),
+    }).toStrictEqual({
       built: every((blueprint, target) => ({ blueprint, target, ok: true })),
       checked: every((blueprint, target) => ({
         blueprint,
         target,
         ok: true,
+        within: true,
+      })),
+      bundled: builtIns.map((blueprint) => ({
+        blueprint,
+        bundled: 1,
         within: true,
       })),
     });

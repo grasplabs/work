@@ -180,7 +180,7 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
  * which has no `u` flag.
  */
 // oxlint-disable-next-line require-unicode-regexp
-const anything = /.*/;
+export const anything = /.*/;
 
 /**
  * What a package's `browser` field puts in place of a module its own
@@ -1407,6 +1407,14 @@ const tooLarge = (entry: string, names: readonly string[]): string => {
 /** esbuild, started once per isolate on the module it was loaded with. */
 let started: Promise<void> | undefined;
 
+/** Starts esbuild on `wasmModule`, once per isolate (`started`). */
+export const startEsbuild = async (
+  wasmModule: WebAssembly.Module
+): Promise<void> => {
+  started ??= initialize({ wasmModule, worker: false });
+  await started;
+};
+
 /** Most refusals one answer carries, each cut to what core takes. */
 const maxRefusals = 50;
 const refusalLength = 500;
@@ -1446,8 +1454,7 @@ export const buildLock = async (
   imports: PackageImports,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
-  started ??= initialize({ wasmModule, worker: false });
-  await started;
+  await startEsbuild(wasmModule);
   const packages = new Map<string, Unpacked>();
   const budget: Budget = {
     unpacked: packageLimits.unpackedBytes,

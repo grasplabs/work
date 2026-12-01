@@ -131,7 +131,10 @@ export interface FrameCode {
   runtime: string;
   /**
    * The App's modules, by flat name, each importing the others by address
-   * (@grasp-os/compiler's module-addresses.ts).
+   * (@grasp-os/compiler's module-addresses.ts): a preview's each of its
+   * own, which a write replaces one by one; a published version's its own
+   * bundled into one under `entry`'s name, beside its approved packages'
+   * (pages.ts `bundledPages`).
    */
   modules: Record<string, string>;
   /** Each of `modules`' address, by flat name. */

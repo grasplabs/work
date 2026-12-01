@@ -91,7 +91,12 @@ import {
   requireMigrationsTarget,
 } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
+import {
+  buildAppCode,
+  bundledPages,
+  pageArtifact,
+  versionPages,
+} from "./pages.ts";
 import type { BuildProfile, BuiltPage, PageBuildResult } from "./pages.ts";
 import {
   artifactKey,
@@ -339,11 +344,24 @@ const surfacesArtifactPath = "surfaces.json";
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
+ * The format of sealed pages (`sealedPageSchema`), in their artifact:
+ * pages sealed in another are refused as outdated, to publish a new
+ * version (`sealedInOlderFormat`). Raised with each change of what a
+ * sealed build holds: the formats before this one carried no number,
+ * the first the kit's modules' code by name, the second the kit's files
+ * (`kitCode`) and each of the App's modules apart; `3` bundles the App's
+ * own modules into one (`bundledPages`).
+ */
+const sealedPagesFormat = 3;
+
+/**
  * Sealed pages, as their artifact holds them: core's own build of them,
- * the kit's files they load (`FrameCode.kitCode`) with it, so they open on
- * the kit they were sealed with whatever release runs.
+ * the App's modules bundled into one (`bundledPages`), and the kit's
+ * files they load (`FrameCode.kitCode`) with it, so they open on the kit
+ * they were sealed with whatever release runs.
  */
 const sealedPageSchema = z.strictObject({
+  format: z.literal(sealedPagesFormat),
   code: z.strictObject({
     entry: z.string(),
     runtime: z.string(),
@@ -358,17 +376,14 @@ const sealedPageSchema = z.strictObject({
 });
 
 /**
- * Whether `sealed` is pages sealed before the kit was files: their kit's
- * modules' code by name, with no `kitCode`. Refused as a format this
- * release doesn't read, to publish a new version.
+ * Whether `sealed` is pages sealed in a format before this release's
+ * (`sealedPagesFormat`). Refused as a format this release doesn't read,
+ * to publish a new version.
  */
-const sealedBeforeKitFiles = (sealed: unknown): boolean => {
-  const code: unknown =
-    typeof sealed === "object" && sealed !== null
-      ? Reflect.get(sealed, "code")
-      : undefined;
-  return typeof code === "object" && code !== null && !("kitCode" in code);
-};
+const sealedInOlderFormat = (sealed: unknown): boolean =>
+  typeof sealed === "object" &&
+  sealed !== null &&
+  Reflect.get(sealed, "format") !== sealedPagesFormat;
 
 /** Sealed surfaces, as their artifact holds them. */
 const sealedSurfacesSchema = z.array(
@@ -693,8 +708,8 @@ export const readBackRelease = async (
  * of them and the build's own (`artifact`, what an admin approves),
  * never built. `page.not_sealed` when the release seals no pages,
  * `version.artifact_corrupt` when their bytes are missing or changed,
- * `version.format_unsupported` for pages sealed before the kit was files
- * (`sealedBeforeKitFiles`), and the refusals of a release that can't load
+ * `version.format_unsupported` for pages sealed in an older format
+ * (`sealedInOlderFormat`), and the refusals of a release that can't load
  * (`checkedManifest`).
  */
 export const sealedPage = async (
@@ -715,7 +730,7 @@ export const sealedPage = async (
   } catch {
     // Read as corrupt below.
   }
-  if (sealedBeforeKitFiles(parsed)) {
+  if (sealedInOlderFormat(parsed)) {
     throw versionErrors.create("version.format_unsupported");
   }
   try {
@@ -1118,11 +1133,12 @@ const inspectForSeal = async (
 /**
  * Every page of `files` (of `key.version` of an App), built with the
  * references the release is sealing (`generated`), so opening a page of
- * the release never compiles. The build is the one a save made, from the
- * build cache, when its files are the same. `page.build_failed` for a
- * page that doesn't build, `page.build_slow` for a build that doesn't
- * answer within its wait: the version is not sealed with pages that
- * can't open.
+ * the release never compiles, and bundled into one module
+ * (`bundledPages`), so opening one loads the App's code in one request.
+ * The build is the one a save made, from the build cache, when its files
+ * are the same. `page.build_failed` for a page that doesn't build,
+ * `page.build_slow` for a build that doesn't answer within its wait: the
+ * version is not sealed with pages that can't open.
  */
 const builtPages = async (
   env: Env,
@@ -1137,12 +1153,10 @@ const builtPages = async (
     { ...files },
     async () => await Promise.resolve(pageModulesOf(generated))
   );
-  return await versionPages(
+  return await bundledPages(
     env,
-    withReferences,
-    key.version,
     key.app,
-    "production"
+    await versionPages(env, withReferences, key.version, key.app, "production")
   );
 };
 
@@ -1223,7 +1237,11 @@ const packaged = async (
       : [
           artifactOf(
             pageArtifactPath,
-            canonicalText({ code: pages.code, artifact: pages.artifact })
+            canonicalText({
+              format: sealedPagesFormat,
+              code: pages.code,
+              artifact: pages.artifact,
+            })
           ),
           artifactOf(surfacesArtifactPath, canonicalText(pages.surfaces)),
         ]),

@@ -230,7 +230,11 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     };
     await rewritePages(
       id,
-      JSON.stringify({ code, artifact: await pageArtifact("production", code) })
+      JSON.stringify({
+        ...sealed,
+        code,
+        artifact: await pageArtifact("production", code),
+      })
     );
     const opened = await builder.api.pages.open(app);
     await env.FILES.delete(`kit-files/${file}.js`);
