@@ -1201,25 +1201,38 @@ export interface ChatStop {
 
 /**
  * What changed in a chat since the last update: the messages stored since,
- * and the chat as it is now. The first update of a `watch` catches up: the
- * messages after the one it named, what the agent is writing then, and
- * the chat's provenance. Watched from the start (`after` null), it carries
- * the newest page of the chat (`chatHistoryPage`), or everything the person
- * hasn't seen if that goes further back, and says whether there is more
- * before it (`older`), which `history` reads a page at a time.
+ * those the page has that read otherwise now, and the chat as it is now.
+ * The first update of a `watch` catches up: the messages after the one it
+ * named, what the agent is writing then, and the chat's provenance. When
+ * those don't fit one update (a long absence), and for a watch from the
+ * start (`after` null), it is a window instead (`older` set): the newest
+ * page of the chat (`chatHistoryPage`), or everything the person hasn't
+ * seen if that goes further back and fits, in place of every message the
+ * page had; `history` reads what is before it a page at a time.
  */
 export interface ChatUpdate {
+  /**
+   * The messages after the last the page has, oldest first; in a window
+   * (`older` set), the window's, in place of every message it had.
+   */
   messages: ChatMessage[];
   /**
-   * In the first update of a watch from the start only: whether the chat
-   * has messages before the first one it carries.
+   * Messages the page has that read otherwise now, as they read: a result
+   * an erasure withheld since it was sent, or one shown withheld that is
+   * readable again. The page shows each in place of the one it has. Left
+   * out when there are none.
+   */
+  replaced?: ChatMessage[];
+  /**
+   * In a window only (which it marks): whether the chat has messages
+   * before the first one it carries.
    */
   older?: boolean;
   /**
-   * In the first update of a watch from the start only: what each Build it
-   * of the chat made whose turn its agent answered, the last Build it of
-   * each, read from the whole chat, whichever page holds it. After that,
-   * the page reads it from the messages that come.
+   * In a window only: what each Build it of the chat made whose turn its
+   * agent answered, the last Build it of each, read from the whole chat,
+   * whichever page holds it. After that, the page reads it from the
+   * messages that come.
    */
   answeredBuilds?: ChatMade[];
   /**
@@ -1248,12 +1261,19 @@ export interface ChatUpdate {
    */
   queued?: ChatQueued[];
   /**
-   * In a watch's first update only: the last message the person had seen
-   * as they began to follow the chat, as `markRead` answers it (0 for
+   * In a watch's first update from the start only: the last message the
+   * person had seen as they began to follow the chat, as `markRead` answers it (0 for
    * none, null for a chat made before chats kept it), so the page draws
    * its New line at once, without asking.
    */
   seenUpTo?: number | null;
+  /**
+   * In a watch's first update from the start only, when so: the person
+   * hadn't read messages before its window either (more were unread than
+   * one update carries), so everything it shows is new; the page reads
+   * what is before it as ever (`history`).
+   */
+  unreadBefore?: true;
   /** The chat's provenance: in the first update, and whenever it changes. */
   provenance?: ChatProvenance;
   /**

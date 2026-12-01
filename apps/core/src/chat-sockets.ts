@@ -23,12 +23,15 @@ import {
 //
 // What the page is sent goes by position: each socket carries the last
 // message it was sent (`after`), so a woken object sends each one what
-// the chat shows after it, from pi's log (chat-transcript.ts), never from memory,
-// and a socket the Worker opens again from where the page got to is sent
-// nothing twice and nothing missed. Each update is the whole of what the
-// page shows besides the messages (chat-updates.ts `ChatUpdates`): what the
-// answer being written gained, the step's output, the calls of its code,
-// whether it runs, what waits, its provenance.
+// the chat shows after it, from pi's log (chat-transcript.ts), never from
+// memory, and a socket the Worker opens again from where the page got to
+// is sent nothing twice and nothing missed. When that is more than one
+// frame, it is sent the newest window in place of what it had, which the
+// page reads back from as its person scrolls (chat-session.ts `#flush`).
+// Each update is the whole of what the page shows besides the messages
+// (chat-updates.ts `ChatUpdates`): what the answer being written gained,
+// the step's output, the calls of its code, whether it runs, what waits,
+// its provenance.
 
 /**
  * Most of one person's pages that follow the chat at once: past it their
@@ -44,9 +47,8 @@ const followerSchema = personWatcherSchema.extend({
 });
 
 /**
- * How far a frame of `messages` went: the newest of them (a message
- * replaced since it was sent goes again, older), or `after`, the last
- * message it went through, shown or not, when that is later.
+ * How far a frame of `messages` went: the newest of them, or `after`, the
+ * last message it went through, shown or not, when that is later.
  */
 const lastOf = (messages: readonly ChatMessage[], after: number): number =>
   Math.max(after, ...messages.map(({ id }) => id));

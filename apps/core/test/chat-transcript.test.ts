@@ -18,6 +18,7 @@ import {
   transcriptIn,
 } from "./agent-chat.ts";
 import { setObjectDb } from "./agent-code-runs.ts";
+import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
@@ -51,7 +52,7 @@ describe("a chat's transcript in its own object", () => {
     await chat.ask("First?");
     await chat.ask("Second?");
 
-    const { messages, older } = await objectOf(chat).firstPage(userId, null);
+    const { messages, older } = await openedChat(objectOf(chat), userId);
     const rows = await rowsOf(chat);
     expect({
       roles: messages.map(({ role }) => role),
@@ -113,7 +114,7 @@ describe("a chat's transcript in its own object", () => {
       ]).flat()
     );
 
-    const newest = await objectOf(chat).firstPage(userId, null);
+    const newest = await openedChat(objectOf(chat), userId);
     const [first] = newest.messages;
     const before = await objectOf(chat).history(userId, first?.id);
     const all = [...before.messages, ...newest.messages];
@@ -564,7 +565,7 @@ describe("what a chat is, in its own object", () => {
       chatId: chatIdSchema.parse(crypto.randomUUID()),
     });
     const refused = [
-      await outcome(object.firstPage(userId, null)),
+      await outcome(object.history(userId, Number.MAX_SAFE_INTEGER)),
       await outcome(object.files(userId)),
     ];
     const tables = await runInDurableObject(object, (_instance, state) =>

@@ -19,6 +19,7 @@ import {
   transcriptIn,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 
@@ -431,7 +432,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
     slow,
     async () => {
       const { object, marker, held, userId } = await recalledAndErased();
-      const { messages } = await object.firstPage(userId, null);
+      const { messages } = await openedChat(object, userId);
 
       expect({
         results: resultsOf(messages),

@@ -21,7 +21,9 @@ import { readTo } from "./chat-watch.ts";
 // watch arrive is never unread. Opened with answers they hadn't seen, the
 // thread draws a New line over the first of them, decided once as it
 // opens and kept while it stays open: reading it moves nothing, and the
-// next time the chat opens it is gone. Their own questions are never news.
+// next time the chat opens it is gone. Their own questions are never news,
+// but when everything it opened with is new (more was unread than core
+// sends at once), the line goes over the first of it, their question too.
 // A chat made before chats kept this counts as read.
 
 /**
@@ -71,7 +73,9 @@ const lineOf = (
     stale?: boolean;
     resuming?: boolean;
   },
-  seenUpTo: number | null | false | undefined
+  seenUpTo: number | null | false | undefined,
+  /** Whether everything it opened with is new (`ChatUpdate.unreadBefore`). */
+  unreadBefore: boolean
 ): { before: number | null; read: number } | undefined => {
   // A kept view says nothing of what came since, nor one behind after a
   // dropped connection: the chat as core has it now decides.
@@ -88,10 +92,30 @@ const lineOf = (
     return { before: null, read: 0 };
   }
   return {
-    before: firstUnseenAnswer(view.messages, seenUpTo) ?? null,
+    // All it opened with is new: the line goes over the first of it, and
+    // what came before is read back as the person scrolls up.
+    before:
+      (unreadBefore
+        ? view.messages.find(
+            ({ role }) => role === "user" || role === "assistant"
+          )?.id
+        : undefined) ??
+      firstUnseenAnswer(view.messages, seenUpTo) ??
+      null,
     read: latestAnswer(view.messages) ?? 0,
   };
 };
+
+/**
+ * Whether everything a chat opened with is new, as core's watch said as
+ * it began (`ChatUpdate.unreadBefore`): for its first line only, never
+ * from the tab's kept view.
+ */
+const opensAllNew = (
+  view: { unreadBefore?: boolean },
+  fromKept: boolean,
+  decided: boolean
+): boolean => !decided && !fromKept && view.unreadBefore === true;
 
 /**
  * Where the person had read to, for opening `count`: core's answer to its
@@ -153,6 +177,8 @@ export const useNewLine = (
     loaded: boolean;
     /** Where core's watch said they had read to as the tab began to follow it. */
     seenUpTo?: number | null;
+    /** Whether they hadn't read messages before its first either (`ChatUpdate.unreadBefore`). */
+    unreadBefore?: boolean;
     /** Whether it is the tab's last view of the chat, not core's yet. */
     stale?: boolean;
     /** Whether the tab follows it again after a dropped connection, not heard back yet. */
@@ -266,7 +292,10 @@ export const useNewLine = (
     decided: line !== undefined,
     watched: fromKept ? undefined : view.seenUpTo,
   });
-  const next = line?.count === count ? undefined : lineOf(view, known);
+  const next =
+    line?.count === count
+      ? undefined
+      : lineOf(view, known, opensAllNew(view, fromKept, line !== undefined));
   if (next !== undefined) {
     // Back on the tab with nothing new: the line stays where it was.
     setLine({

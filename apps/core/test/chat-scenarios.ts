@@ -145,8 +145,8 @@ const notHeld = (): void => {
 /**
  * Opens the chat `chatId` in a tab on `chats`, from its start: the chat as
  * the tab shows it, kept up to date as its updates come, folded as the web
- * app's page folds them (a message it has sent again in place, new ones
- * after). `reconnect` follows it again on another connection after the
+ * app's page folds them (a window in place of what it had, a message that
+ * reads otherwise in place of the one it had, new ones after). `reconnect` follows it again on another connection after the
  * last message the tab has, as the page does once its connection dropped;
  * `hold` stops it taking updates (a page busy, or slow) until `release`.
  */
@@ -168,14 +168,13 @@ export const openTab = async (chats: Chats, chatId: string) => {
     release: notHeld,
   };
   const fold = (update: ChatUpdate): void => {
-    const last = view.messages.at(-1)?.id ?? 0;
-    const again = new Map(
-      update.messages.flatMap((message) =>
-        message.id <= last ? [[message.id, message] as const] : []
-      )
+    const kept = update.older === undefined ? view.messages : [];
+    const last = kept.at(-1)?.id ?? 0;
+    const replaced = new Map(
+      (update.replaced ?? []).map((message) => [message.id, message] as const)
     );
     view.messages = [
-      ...view.messages.map((message) => again.get(message.id) ?? message),
+      ...kept.map((message) => replaced.get(message.id) ?? message),
       ...update.messages.filter(({ id }) => id > last),
     ];
     view.partial = applyPartial(view.partial, update.partial);

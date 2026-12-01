@@ -42,6 +42,7 @@ const answer = (id: number): ChatMessage => ({
 
 interface View {
   seenUpTo?: number | null;
+  unreadBefore?: boolean;
   messages: readonly ChatMessage[];
   running: boolean;
   loaded: boolean;
@@ -221,6 +222,27 @@ describe("where the person has read a chat to", () => {
       line: { decided: true, before: 4 },
       marks: [["chat-1", 4]],
     });
+  });
+
+  it("draws the first New line over the first message it opened with when core's watch said all of it was new, more being unread than it sends at once", async () => {
+    showTab(true);
+    // The newest page; what the person hadn't read begins before it.
+    const window = [question(9), answer(10), question(11), answer(12)];
+    const chat = await opened(
+      {
+        messages: window,
+        running: false,
+        loaded: true,
+        seenUpTo: 2,
+        unreadBefore: true,
+      },
+      2,
+      { hold: true }
+    );
+
+    // Over the person's own question, the first it opened with: an answer
+    // further down would say what is over it was read.
+    expect(chat.line()).toStrictEqual({ decided: true, before: 9 });
   });
 
   it("keeps the New line where it is while the chat stays open, and draws none for an answer the person watched arrive, which is read as it ends", async () => {

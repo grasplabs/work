@@ -1,12 +1,11 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
-import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
@@ -51,6 +50,7 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
+import { followedChat } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -329,6 +329,20 @@ type Row = Record<string, SqlStorageValue>;
 
 /** Tables another table of the store makes itself (the word indexes' pages). */
 const madeByAnother = /^(?:sqlite_|(?:chunk|memory)_(?:words|stems)_)/u;
+
+/** Until `follow` was sent messages that read otherwise (`ChatUpdate.replaced`). */
+const toldOfReplaced = async (follow: {
+  frames: readonly ChatUpdate[];
+}): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      expect(
+        follow.frames.some(({ replaced }) => replaced !== undefined)
+      ).toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
 
 /** Kills `stub`'s object, as a crash or a restore restarts it. */
 const kill = async (stub: DurableObjectStub): Promise<void> => {
@@ -764,8 +778,298 @@ describe("what a chat shows of what it read from the Brain", () => {
     }
   );
 
+  it.each([
+    "alone",
+    "beside another page, sent it first",
+    "after the chat's object restarted",
+  ])(
+    "sends a page that follows again %s the result erased while it was away, withheld",
+    async (way) => {
+      const depot = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      const source = await added(
+        `${depot} ships on Fridays`,
+        owner(person.userId)
+      );
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      // A fresh stub each time: one an object was killed through is broken.
+      const object = () => chatObjectOf(stub, chat.id);
+      const page = await followedChat(object(), person.userId);
+      await vi.waitFor(
+        () => {
+          expect(
+            resultsOf(page.messages()).some((text) => text.includes(depot))
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const last = page.messages().at(-1)?.id ?? 0;
+      const other =
+        way === "alone"
+          ? undefined
+          : await followedChat(object(), person.userId);
+      page.close();
+      await eraseSource(env, {
+        source,
+        readers: owner(person.userId),
+        reason: "deleted",
+      });
+      if (other !== undefined) {
+        // Found by a check while it is away, and sent the other page.
+        await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+        await toldOfReplaced(other);
+      }
+      if (way === "after the chat's object restarted") {
+        await kill(object());
+      }
+      const back = await followedChat(object(), person.userId, last);
+      const first = await vi.waitFor(
+        () => {
+          const [update] = back.frames;
+          expect(update).toBeDefined();
+          return update;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        messages: first?.messages.length,
+        replaced: resultsOf(first?.replaced ?? []),
+      }).toStrictEqual({ messages: 0, replaced: [withheldResult] });
+    },
+    120_000
+  );
+
   it(
-    "sends a page catching up the result an erasure replaced only as its catch-up reaches it, skipping none",
+    "sends a page that follows again a message larger than a frame alone, and the result erased meanwhile in the update after, never the newest window",
+    slow,
+    async () => {
+      const depot = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      const source = await added(
+        `${depot} ships on Fridays`,
+        owner(person.userId)
+      );
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      const page = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId
+      );
+      await vi.waitFor(
+        () => {
+          expect(
+            resultsOf(page.messages()).some((text) => text.includes(depot))
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      await eraseSource(env, {
+        source,
+        readers: owner(person.userId),
+        reason: "deleted",
+      });
+      // Small as a row, past a frame as JSON: each character escaped.
+      const [large] = await storedInChat(stub, chat.id, person.userId, [
+        {
+          message: {
+            role: "user",
+            content: [{ type: "text", text: "\u0001".repeat(800_000) }],
+            timestamp: Date.now(),
+          },
+        },
+      ]);
+      const back = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId,
+        last
+      );
+      const [first, second] = await vi.waitFor(
+        () => {
+          expect(back.frames.length).toBeGreaterThan(1);
+          return back.frames;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        first: {
+          messages: first?.messages.map(({ id }) => id),
+          replaced: first?.replaced,
+        },
+        second: {
+          messages: second?.messages.length,
+          replaced: resultsOf(second?.replaced ?? []),
+        },
+        windows: back.frames.filter(({ older }) => older !== undefined).length,
+      }).toStrictEqual({
+        first: { messages: [large], replaced: undefined },
+        second: { messages: 0, replaced: [withheldResult] },
+        windows: 0,
+      });
+    }
+  );
+
+  it(
+    "sends a page that follows again the result it was shown withheld while the Brain couldn't say what was erased, as it reads once it can",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      await added(`${depot} ${marker}`, owner(person.userId));
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      const object = chatObjectOf(stub, chat.id);
+      const restore = await setObjectEnv(object, {
+        BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
+      });
+      let last: number;
+      let away: string[];
+      try {
+        const page = await followedChat(object, person.userId);
+        await vi.waitFor(
+          () => {
+            expect(resultsOf(page.messages())).toContain(withheldResult);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        last = page.messages().at(-1)?.id ?? 0;
+        away = resultsOf(page.messages());
+        page.close();
+      } finally {
+        await restore();
+      }
+      const back = await followedChat(object, person.userId, last);
+      const first = await vi.waitFor(
+        () => {
+          const [update] = back.frames;
+          expect(update).toBeDefined();
+          return update;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        away: away.some((text) => text.includes(marker)),
+        messages: first?.messages.length,
+        back: resultsOf(first?.replaced ?? []).some((text) =>
+          text.includes(marker)
+        ),
+      }).toStrictEqual({ away: false, messages: 0, back: true });
+    }
+  );
+
+  it(
+    "sends every page following the chat the result an erasure replaced, in place of the one it has, never again among its new messages",
+    slow,
+    async () => {
+      const depot = word();
+      const derived = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says(`It keeps ${derived}.`)
+      );
+      const source = await added(
+        `${depot} ships on Fridays`,
+        owner(person.userId)
+      );
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      // Two pages follow it: each update either gets, in order.
+      const pages: ChatUpdate[][] = [[], []];
+      const subscriptions = await Promise.all(
+        pages.map(
+          async (updates) =>
+            await person.api.chats.watch(chat.id, null, (update) => {
+              updates.push(update);
+            })
+        )
+      );
+      const sent = (updates: readonly ChatUpdate[]) =>
+        resultsOf(updates.flatMap(({ messages }) => messages));
+      let since: ChatUpdate[][];
+      try {
+        await vi.waitFor(
+          () => {
+            for (const updates of pages) {
+              expect(
+                sent(updates).some((text) => text.includes(depot))
+              ).toBeTruthy();
+            }
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        const from = pages.map((updates) => updates.length);
+        await eraseSource(env, {
+          source,
+          readers: owner(person.userId),
+          reason: "deleted",
+        });
+        // Found by the next check.
+        await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
+        since = await vi.waitFor(
+          () => {
+            const later = pages.map((updates, at) => updates.slice(from[at]));
+            for (const updates of later) {
+              expect(
+                updates.some(({ replaced }) => replaced !== undefined)
+              ).toBeTruthy();
+            }
+            return later;
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+      } finally {
+        for (const subscription of subscriptions) {
+          subscription[Symbol.dispose]();
+        }
+      }
+
+      expect(
+        since.map((updates) => ({
+          replaced: resultsOf(
+            updates.flatMap(({ replaced }) => replaced ?? [])
+          ),
+          again: sent(updates),
+        }))
+      ).toStrictEqual([
+        { replaced: [withheldResult], again: [] },
+        { replaced: [withheldResult], again: [] },
+      ]);
+    }
+  );
+
+  it(
+    "sends a page back after more than one update carries, and an erasure meanwhile, the newest window with the result as it reads now",
     slow,
     async () => {
       const depot = word();
@@ -783,6 +1087,20 @@ describe("what a chat shows of what it read from the Brain", () => {
         owner(person.userId)
       );
       await ask("Hello.");
+      const page = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId
+      );
+      await vi.waitFor(
+        () => {
+          expect(page.frames.length).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      // While it is away: more than one update carries, then the turn that
+      // read the source, which is erased.
       const filler = "x".repeat(1_500_000);
       await storedInChat(
         stub,
@@ -797,79 +1115,48 @@ describe("what a chat shows of what it read from the Brain", () => {
         }))
       );
       await ask(`What about ${depot}?`);
-      const object = chatObjectOf(stub, chat.id);
-      const frames: ChatMessage[][] = [];
-      const subscription = await person.api.chats.watch(
-        chat.id,
-        null,
-        (update) => {
-          frames.push(update.messages);
-        }
+      await eraseSource(env, {
+        source,
+        readers: owner(person.userId),
+        reason: "deleted",
+      });
+      const back = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId,
+        last
       );
-      let after: ChatMessage[];
-      let from: number;
-      try {
-        await vi.waitFor(
-          () => {
-            expect(
-              frames
-                .flat()
-                .some((message) => message.text === `It keeps ${derived}.`)
-            ).toBeTruthy();
-          },
-          { timeout: 20_000, interval: 50 }
-        );
-        // As if its catch-up had only reached the first message: how far
-        // the follow got, as its socket keeps it.
-        const sent = frames.length;
-        from = frames.flat()[0]?.id ?? 0;
-        // The chat's last message, before any frame of the catch-up comes.
-        const last = Math.max(...frames.flat().map(({ id }) => id));
-        await runInDurableObject(object, (_instance, state) => {
-          for (const socket of state.getWebSockets()) {
-            const kept = z
-              .looseObject({ state: z.looseObject({}) })
-              .parse(socket.deserializeAttachment());
-            socket.serializeAttachment({
-              ...kept,
-              state: { ...kept.state, after: from },
-            });
-          }
-        });
-        await eraseSource(env, {
-          source,
-          readers: owner(person.userId),
-          reason: "deleted",
-        });
-        // Found by the next check, mid catch-up.
-        await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
-        after = await vi.waitFor(
-          () => {
-            const since = frames.slice(sent).flat();
-            expect(since.some(({ id }) => id === last)).toBeTruthy();
-            return since;
-          },
-          { timeout: 20_000, interval: 50 }
-        );
-      } finally {
-        subscription[Symbol.dispose]();
-      }
-      const ids = after.map(({ id }) => id);
-      const all = [
-        ...new Set(frames.flat().flatMap(({ id }) => (id > from ? [id] : []))),
-      ].toSorted((a, b) => a - b);
+      const window = await vi.waitFor(
+        () => {
+          const [first] = back.frames;
+          expect(first).toBeDefined();
+          return first;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const texts = (window?.messages ?? []).flatMap((message) =>
+        "text" in message && typeof message.text === "string"
+          ? [message.text]
+          : []
+      );
 
       expect({
-        every: ids,
-        results: resultsOf(after).filter(
-          (text) => text === withheldResult || text.includes(depot)
+        older: window?.older,
+        newest: texts.at(-1),
+        withheld: texts.includes(withheldResult),
+        erased: texts.some(
+          (text) => text.includes(depot) && text !== `What about ${depot}?`
         ),
-      }).toStrictEqual({ every: all, results: [withheldResult] });
+      }).toStrictEqual({
+        older: true,
+        newest: `It keeps ${derived}.`,
+        withheld: true,
+        erased: false,
+      });
     }
   );
 
   it(
-    "shows a result its chat read withheld in every frame of a long catch-up while the Brain can't say what was erased, and as it read once it can",
+    "shows a result its chat read withheld in a long chat's window while the Brain can't say what was erased, and as it read once it can",
     slow,
     async () => {
       const depot = word();
@@ -885,8 +1172,8 @@ describe("what a chat shows of what it read from the Brain", () => {
       await added(`${depot} ${marker}`, owner(person.userId));
       await ask("Hello.");
       await person.api.chats.markRead(chat.id);
-      // Unread since: answers of about 1.5 MB, then the turn that read it,
-      // whose result comes in the catch-up's last frame.
+      // Unread since: answers of about 1.5 MB, more than one update
+      // carries, then the turn that read it: the chat opens at its newest.
       const filler = "x".repeat(1_500_000);
       await storedInChat(
         stub,
@@ -932,15 +1219,18 @@ describe("what a chat shows of what it read from the Brain", () => {
       const restore = await setObjectEnv(object, {
         BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
       });
-      // Every frame the page gets, and the latest of each message.
-      const frames: ChatMessage[][] = [];
+      // Every update the page gets, and the latest of each message.
+      const updates: ChatUpdate[] = [];
       const shown = new Map<number, ChatMessage>();
       const subscription = await person.api.chats.watch(
         chat.id,
         null,
         (update) => {
-          frames.push(update.messages);
-          for (const message of update.messages) {
+          updates.push(update);
+          for (const message of [
+            ...update.messages,
+            ...(update.replaced ?? []),
+          ]) {
             shown.set(message.id, message);
           }
         }
@@ -962,11 +1252,7 @@ describe("what a chat shows of what it read from the Brain", () => {
             },
             { timeout: 20_000, interval: 50 }
           );
-          away = frames
-            .flat()
-            .flatMap((message) =>
-              message.role === "result" ? [message.text] : []
-            );
+          away = resultsOf(updates.flatMap(({ messages }) => messages));
         } finally {
           await restore();
         }
@@ -987,12 +1273,12 @@ describe("what a chat shows of what it read from the Brain", () => {
       }
 
       expect({
-        frames: frames.filter((messages) => messages.length > 0).length > 2,
+        window: updates[0]?.older,
         unchecked: away.some((text) => text.includes(marker)),
         withheld: away.includes(withheldResult),
         back: back.some((text) => text.includes(marker)),
       }).toStrictEqual({
-        frames: true,
+        window: true,
         unchecked: false,
         withheld: true,
         back: true,
