@@ -503,7 +503,13 @@ export const contentOf = (id: string, exportType: string | null) => {
 };
 
 /** The spreadsheet's sheets, as Sheets lists them: not in their order. */
-export const sheetNames = ["Invoices", "Ben's notes", "Ledger"] as const;
+export const sheetNames = [
+  "Invoices",
+  "Ben's notes",
+  "Ledger",
+  "Lookups",
+  "Readings",
+] as const;
 
 /** The spreadsheet `id`'s metadata, as Sheets answers it. */
 export const spreadsheet = (id: string) => ({
@@ -515,6 +521,8 @@ export const spreadsheet = (id: string) => ({
     },
     { properties: { sheetId: 0, title: sheetNames[0], index: 0 } },
     { properties: { sheetId: 118_204_771, title: sheetNames[2], index: 2 } },
+    { properties: { sheetId: 530_118_402, title: sheetNames[3], index: 3 } },
+    { properties: { sheetId: 904_377_215, title: sheetNames[4], index: 4 } },
   ],
   spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`,
 });
@@ -524,10 +532,9 @@ const textCell = (value: string) => ({
   formattedValue: value,
   effectiveValue: { stringValue: value },
 });
-const numberCell = (value: number, shown = String(value), type = "NUMBER") => ({
+const numberCell = (value: number, shown = String(value)) => ({
   formattedValue: shown,
   effectiveValue: { numberValue: value },
-  effectiveFormat: { numberFormat: { type } },
 });
 const yesNoCell = (value: boolean) => ({
   formattedValue: value ? "TRUE" : "FALSE",
@@ -536,7 +543,7 @@ const yesNoCell = (value: boolean) => ({
 
 /**
  * Each sheet's rows as Sheets' grid data gives them: a day as its serial
- * number in a DATE format, an empty cell inside a row as `{}`, trailing
+ * number, shown as the day, an empty cell inside a row as `{}`, trailing
  * empty cells left out, an error as its error value.
  */
 export const sheetGrid: Record<string, object[][]> = {
@@ -550,7 +557,7 @@ export const sheetGrid: Record<string, object[][]> = {
     [
       textCell("2026-0041"),
       numberCell(1250, "1,250.00"),
-      numberCell(46_295, "30/09/2026", "DATE"),
+      numberCell(46_295, "30/09/2026"),
       yesNoCell(false),
     ],
     [textCell("2026-0042"), numberCell(980.5, "980.50"), {}, yesNoCell(true)],
@@ -567,6 +574,26 @@ export const sheetGrid: Record<string, object[][]> = {
   [sheetNames[2]]: Array.from({ length: 1001 }, (_, row) => [
     textCell(`Entry ${row + 1}`),
   ]),
+  // The most cells a read may answer (sheets.ts `maxCells`), each of the
+  // kind that takes the longest to check: an error, with its message.
+  // Made when read, as the two below are large.
+  get [sheetNames[3]]() {
+    return Array.from({ length: 1000 }, () =>
+      Array.from({ length: 100 }, () => ({
+        formattedValue: "#N/A",
+        effectiveValue: { errorValue: { type: "N_A", message: "No match" } },
+      }))
+    );
+  },
+  // A thousand rows of short numbers, more cells than a read may answer.
+  get [sheetNames[4]]() {
+    return Array.from({ length: 1000 }, (_, row) =>
+      Array.from({ length: 130 }, (_cell, column) => ({
+        formattedValue: String((row + column) % 100),
+        effectiveValue: { numberValue: (row + column) % 100 },
+      }))
+    );
+  },
 };
 
 /** Google's error answers. */

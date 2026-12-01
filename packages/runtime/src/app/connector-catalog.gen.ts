@@ -73,7 +73,7 @@ export interface ConnectorCatalog {
   readonly "google-workspace.spreadsheets@1": {
     readonly get: {
       readonly input: { driveId: string; ranges?: Array<string>; spreadsheetId: string };
-      readonly output: { properties: { title: string }; sheets?: Array<{ data?: Array<{ rowData?: Array<{ values?: Array<{ effectiveFormat?: { numberFormat?: { type?: string } }; effectiveValue?: { boolValue?: boolean; errorValue?: { message?: string; type?: string }; numberValue?: number; stringValue?: string }; formattedValue?: string }> }>; startColumn?: number; startRow?: number }>; properties: { index?: number; title: string } }>; spreadsheetId: string };
+      readonly output: { properties: { title: string }; sheets?: Array<{ data?: Array<{ rowData?: Array<{ values?: Array<{ effectiveValue?: { boolValue?: boolean; errorValue?: { message?: string; type?: string }; numberValue?: number; stringValue?: string }; formattedValue?: string }> }>; startColumn?: number; startRow?: number }>; properties: { index?: number; title: string } }>; spreadsheetId: string };
     };
   };
   readonly "google-workspace.upload.drive.files@1": {

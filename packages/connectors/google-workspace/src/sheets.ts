@@ -28,15 +28,26 @@ const spreadsheetMimeType = "application/vnd.google-apps.spreadsheet";
  */
 const maxRows = 1000;
 
+/**
+ * The most cells a read answers, across its ranges: a thousand rows of a
+ * hundred columns. An answer is checked against `spreadsheetAnswer` within
+ * a million steps (`valueLimits.steps` in runtime), and a cell takes nine
+ * at most (an error with its message), a row two more: a read this size
+ * always fits. Past it, a read is refused as too large, as one past the
+ * check's limit is.
+ */
+const maxCells = 100_000;
+
 const sheetsFields =
   "spreadsheetId,properties.title,sheets.properties(title,index)";
 const gridFields =
-  "spreadsheetId,properties.title,sheets(properties(title,index),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat/numberFormat/type))))";
+  "spreadsheetId,properties.title,sheets(properties(title,index),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue))))";
 
 /**
- * A cell: its value (`effectiveValue`), what the sheet shows
- * (`formattedValue`, which a day or a time reads right as, its value
- * being a serial number) and its number format's type (`DATE`).
+ * A cell: its value (`effectiveValue`) and what the sheet shows
+ * (`formattedValue`), which a day or a time reads right as, its value
+ * being a serial number. Nothing more, as each field a cell's schema names
+ * is a step of the answer's check, whether the cell has it or not.
  */
 const cell = v.object({
   formattedValue: v.string().optional(),
@@ -51,11 +62,6 @@ const cell = v.object({
           message: v.string().optional(),
         })
         .optional(),
-    })
-    .optional(),
-  effectiveFormat: v
-    .object({
-      numberFormat: v.object({ type: v.string().optional() }).optional(),
     })
     .optional(),
 });
@@ -89,7 +95,7 @@ const spreadsheetAnswer = v.object({
 export const sheetsTools: Readonly<Record<string, ConnectorTool>> = {
   "spreadsheets.get": tool({
     description:
-      "Reads a Google spreadsheet in a shared drive: its sheets, and with ranges the cells they hold, row by row. A range is A1 notation with its sheet's name in single quotes (a quote in it doubled): 'Invoices'!A1:F200. Ask for the rows you need: a read answers at most 1000 rows across its ranges. A cell gives its value (effectiveValue) and what the sheet shows (formattedValue), which is how a day or a time reads right.",
+      "Reads a Google spreadsheet in a shared drive: its sheets, and with ranges the cells they hold, row by row. A range is A1 notation with its sheet's name in single quotes (a quote in it doubled): 'Invoices'!A1:F200. Ask for the rows and columns you need: a read answers at most 1000 rows and 100000 cells across its ranges. A cell gives its value (effectiveValue) and what the sheet shows (formattedValue), which is how a day or a time reads right.",
     args: {
       driveId: driveIdArg,
       spreadsheetId: v.string().min(1).max(1024).segment(),
@@ -113,10 +119,18 @@ export const sheetsTools: Readonly<Record<string, ConnectorTool>> = {
       }
       const answered = await api.get(spreadsheet, {
         path: { spreadsheetId },
+        // Cells come compact: Google indents its answers unless told not
+        // to, which more than doubles a grid's bytes, and connect's egress
+        // reads at most 10 MiB of an answer.
         query:
           ranges === undefined
             ? { fields: sheetsFields }
-            : { ranges, includeGridData: true, fields: gridFields },
+            : {
+                ranges,
+                includeGridData: true,
+                fields: gridFields,
+                prettyPrint: false,
+              },
         returns: spreadsheetAnswer,
       });
       if (answered.spreadsheetId !== spreadsheetId) {
@@ -124,12 +138,22 @@ export const sheetsTools: Readonly<Record<string, ConnectorTool>> = {
           code: "not_found",
         });
       }
-      const rows = (answered.sheets ?? [])
+      const rowData = (answered.sheets ?? [])
         .flatMap(({ data = [] }) => data)
-        .reduce((count, { rowData = [] }) => count + rowData.length, 0);
-      if (rows > maxRows) {
+        .flatMap(({ rowData: rows = [] }) => rows);
+      if (rowData.length > maxRows) {
         throw new ToolError(
-          `The ranges hold ${rows} rows, and a read answers at most ${maxRows}: ask for fewer`,
+          `The ranges hold ${rowData.length} rows, and a read answers at most ${maxRows}: ask for fewer`,
+          { code: "too_large" }
+        );
+      }
+      const cells = rowData.reduce(
+        (count, { values = [] }) => count + values.length,
+        0
+      );
+      if (cells > maxCells) {
+        throw new ToolError(
+          `The ranges hold ${cells} cells, and a read answers at most ${maxCells}: ask for fewer columns or rows`,
           { code: "too_large" }
         );
       }

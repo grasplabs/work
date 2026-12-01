@@ -1802,6 +1802,8 @@ describe("the Google Workspace connector's Sheets tools", () => {
           { properties: { title: sheetNames[1], index: 1 } },
           { properties: { title: sheetNames[0], index: 0 } },
           { properties: { title: sheetNames[2], index: 2 } },
+          { properties: { title: sheetNames[3], index: 3 } },
+          { properties: { title: sheetNames[4], index: 4 } },
         ],
       },
       provenance: [fileIds.sheet],
@@ -1873,20 +1875,83 @@ describe("the Google Workspace connector's Sheets tools", () => {
     const [, read] = requests();
     expect(read?.search.getAll("ranges")).toStrictEqual(ranges);
     expect(read?.query.includeGridData).toBe("true");
+    // Compact: Google indents an answer unless told not to.
+    expect(read?.query.prettyPrint).toBe("false");
   });
 
-  it("answer no more than a thousand rows across the ranges asked for", async () => {
+  it("answer as many as a hundred thousand cells, whatever they hold", async () => {
     const connection = await connected();
-    const [register, , ledger] = sheetNames;
-    await expect(
-      toolError(
-        call(connection, "spreadsheets.get", {
-          driveId: financeDrive,
-          spreadsheetId: fileIds.sheet,
-          ranges: [`'${register}'!A1:D3`, `'${ledger}'!A:A`],
-        })
+    const output = await outputOf(
+      call(connection, "spreadsheets.get", {
+        driveId: financeDrive,
+        spreadsheetId: fileIds.sheet,
+        ranges: [`'${sheetNames[3]}'!A1:CV1000`],
+      })
+    );
+    const rows = z
+      .object({
+        sheets: z.array(
+          z.object({
+            data: z.array(
+              z.object({
+                rowData: z.array(z.object({ values: z.array(z.unknown()) })),
+              })
+            ),
+          })
+        ),
+      })
+      .parse(output)
+      .sheets.flatMap(({ data }) => data)
+      .flatMap(({ rowData }) => rowData);
+    expect({
+      rows: rows.length,
+      cells: rows.reduce((count, { values }) => count + values.length, 0),
+      first: rows[0]?.values[0],
+    }).toStrictEqual({
+      rows: 1000,
+      cells: 100_000,
+      first: {
+        formattedValue: "#N/A",
+        effectiveValue: { errorValue: { type: "N_A", message: "No match" } },
+      },
+    });
+  });
+
+  it("answer no more than a thousand rows, or a hundred thousand cells, across the ranges asked for", async () => {
+    const connection = await connected();
+    const [register, , ledger, , readings] = sheetNames;
+    const refusals = await Promise.all(
+      [
+        [`'${register}'!A1:D3`, `'${ledger}'!A:A`],
+        // A thousand rows of 130 short numbers each.
+        [`'${readings}'!A1:EA1000`],
+      ].map(
+        async (ranges) =>
+          await toolError(
+            call(connection, "spreadsheets.get", {
+              driveId: financeDrive,
+              spreadsheetId: fileIds.sheet,
+              ranges,
+            })
+          )
       )
-    ).resolves.toMatchObject({ error: { code: "too_large" } });
+    );
+    expect(refusals).toMatchObject([
+      {
+        error: {
+          code: "too_large",
+          message:
+            "The ranges hold 1005 rows, and a read answers at most 1000: ask for fewer",
+        },
+      },
+      {
+        error: {
+          code: "too_large",
+          message:
+            "The ranges hold 130000 cells, and a read answers at most 100000: ask for fewer columns or rows",
+        },
+      },
+    ]);
   });
 
   it("read nothing of another drive's file, or a file that isn't a spreadsheet, and pass on a range Sheets can't read as invalid", async () => {

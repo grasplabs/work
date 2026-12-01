@@ -591,22 +591,20 @@ const gridCell = (value: string) => {
     return {
       formattedValue: value,
       effectiveValue: { numberValue: serial(value) },
-      effectiveFormat: { numberFormat: { type: "DATE" } },
     };
   }
   return isNumber.test(value)
     ? {
         formattedValue: value,
         effectiveValue: { numberValue: Number(value) },
-        effectiveFormat: { numberFormat: { type: "NUMBER" } },
       }
     : { formattedValue: value, effectiveValue: { stringValue: value } };
 };
 
 /**
  * A sheet's rows as Sheets' grid gives them: a header row, then each
- * row's cells, a day as its serial number with a date format (which the
- * connector reads as the sheet shows it), a number as a number.
+ * row's cells, a day as its serial number shown as the day (which the
+ * connector passes on as the sheet shows it), a number as a number.
  */
 export const sheetRows = (
   columns: readonly string[],
