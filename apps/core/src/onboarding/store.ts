@@ -485,6 +485,15 @@ const openingSeconds = 60;
  */
 const unjoinedSeconds = 10 * 60;
 
+/**
+ * How long a held conversation may still run, from when it was held: its
+ * token may join it until `unjoinedSeconds`, and it runs the longest a
+ * conversation does from then. Until ElevenLabs reports it over, it counts
+ * as live that long (`reserveListening`): core never learns when it was
+ * joined.
+ */
+const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
+
 /** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
 const secondsBefore = (time: number, seconds: number): string =>
   new Date(time - seconds * 1000).toISOString();
@@ -5206,7 +5215,7 @@ export class Onboarding extends DurableObject<Env> {
    * opened side by side each find what the others held:
    *
    * - `elsewhere`: one of the link's is still live, as a link has one at a
-   *   time: a hold younger than the longest conversation, not in `over`
+   *   time: a hold that may still run (`liveSeconds`), not in `over`
    *   (those ElevenLabs reported over as this one was asked for), and
    *   named, or still opening (`openingSeconds`) when unnamed.
    * - `busy`: the deployment holds `deploymentConversations` already,
@@ -5241,10 +5250,7 @@ export class Onboarding extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => {
       const day = now.slice(0, 10);
       const time = Date.parse(now);
-      const longest = secondsBefore(
-        time,
-        platformAi.agent.maxConversationSeconds
-      );
+      const mayRun = secondsBefore(time, liveSeconds);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
       // A day before's hold goes once it can't still run.
       this.#db
@@ -5252,7 +5258,7 @@ export class Onboarding extends DurableObject<Env> {
         .where(
           and(
             lt(voiceConversations.day, day),
-            lt(voiceConversations.at, longest)
+            lt(voiceConversations.at, mayRun)
           )
         )
         .run();
@@ -5260,7 +5266,7 @@ export class Onboarding extends DurableObject<Env> {
       const live = this.#db
         .select()
         .from(voiceConversations)
-        .where(gt(voiceConversations.at, longest))
+        .where(gt(voiceConversations.at, mayRun))
         .all()
         .filter((row) => !over.includes(row.hold));
       if (

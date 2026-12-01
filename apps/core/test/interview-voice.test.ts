@@ -769,6 +769,29 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
+  it("counts a conversation joined late as live until the longest it can run after its token could last join it", async () => {
+    const store = onboardingStore(env);
+    const who = `link:late-${unique()}:heard`;
+    const held = { seconds: longest, budget: room };
+    await store.reserveListening(who, { ...held, hold: "late" }, at(0));
+    await store.conversationOpened(who, "late", `conv_${unique()}`, at(0));
+    // Joined at minute 9, it may run until minute 39.
+    const stillRunning = await store.reserveListening(
+      who,
+      { ...held, hold: "while" },
+      at(31)
+    );
+    const ended = await store.reserveListening(
+      who,
+      { ...held, hold: "after" },
+      at(41)
+    );
+    expect({ stillRunning, ended }).toStrictEqual({
+      stillRunning: { refused: "elsewhere" },
+      ended: { day: at(0).slice(0, 10) },
+    });
+  });
+
   it("counts a conversation held just before midnight as live after it, and asks ElevenLabs how it stands, until it is over", async () => {
     const store = onboardingStore(env);
     const who = `link:midnight-${unique()}:heard`;
@@ -797,7 +820,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("holds at most the deployment's share of the agent's conversations at once, counted across links, and none older than the longest a conversation runs", async () => {
+  it("holds at most the deployment's share of the agent's conversations at once, counted across links, and none that can't still run", async () => {
     const store = onboardingStore(env);
     const held = { seconds: longest, budget: room };
     const share = agent.deploymentConversations;
@@ -823,11 +846,12 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       { ...held, hold: "over-one", over: ["many-0"] },
       at(1)
     );
-    // Half an hour on, the ones before can't still run.
+    // Joined as late as their tokens let them, and run half an hour, the
+    // ones before can't still run forty minutes on.
     const later = await store.reserveListening(
       `link:later-${unique()}:heard`,
       { ...held, hold: "later" },
-      at(31)
+      at(41)
     );
     expect({ busy, overOne, later }).toStrictEqual({
       busy: { refused: "busy" },
