@@ -868,7 +868,8 @@ export const outsideWindowSchema = z.object({
  * (`client.outside_window`, the release its target): for an urgent
  * release, one organization by hand. The rollout pass then deploys it in
  * its turn, window or not; once it's done, or the window changes, that
- * leave is taken back (src/rollout/deploy.ts, `setMaintenanceWindow`).
+ * leave is taken back (`doneOutsideWindow` in src/rollout/deploy.ts, and
+ * `setMaintenanceWindow`).
  * Refused for a client with no window (`no_window`) or whose window is
  * open now (`window_open`), with no release to take (`no_target`), for a
  * release that isn't the one it should run now (`target_changed`: the
