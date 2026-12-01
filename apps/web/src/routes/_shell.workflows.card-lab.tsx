@@ -25,11 +25,15 @@ const styles = stylex.create({
 });
 
 const CardLabPage = () => {
-  const { r, ai, cn, snap } = Route.useSearch();
+  const { r, ai, cn, snap, ed } = Route.useSearch();
   return (
     <div {...stylex.props(styles.board)}>
       {/* `?r=3`: the premium board; `ai`, `cn` and `snap` choose what it draws. */}
-      {r === 3 ? <PremiumLab ai={ai} cn={cn} snap={snap} /> : <CardLab />}
+      {r === 3 ? (
+        <PremiumLab ai={ai} cn={cn} ed={ed} snap={snap} />
+      ) : (
+        <CardLab />
+      )}
     </div>
   );
 };
@@ -43,11 +47,13 @@ export const Route = createFileRoute("/_shell/workflows/card-lab")({
     ai?: AiVariant;
     cn?: ConnectorStyle;
     snap?: SnapPhase;
+    ed?: string;
   } => ({
     ...(typeof search.r === "number" ? { r: search.r } : {}),
     ...(isAiVariant(search.ai) ? { ai: search.ai } : {}),
     ...(isConnectorStyle(search.cn) ? { cn: search.cn } : {}),
     ...(isSnapPhase(search.snap) ? { snap: search.snap } : {}),
+    ...(typeof search.ed === "string" ? { ed: search.ed } : {}),
   }),
   component: CardLabPage,
 });

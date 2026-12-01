@@ -39,6 +39,7 @@ import {
   HubSpotLogo,
   ShopifyLogo,
 } from "../../connections/brand-logos.ts";
+import { FamilyBoard, useFamily } from "./agent-family.tsx";
 import { AgentCard, AiStepCard } from "./ai-step-lab.tsx";
 import type { AiVariant } from "./ai-step-lab.tsx";
 import {
@@ -49,6 +50,7 @@ import {
 } from "./concept-marks.ts";
 import { Ends, flowOf, SnapDemo } from "./connectors.tsx";
 import type { ConnectorStyle, End, Side, SnapPhase } from "./connectors.tsx";
+import { StepEditor } from "./step-editor.tsx";
 
 // The premium card board (`/workflows/card-lab?r=3`, concept/workflow-canvas
 // only): the same seven steps drawn two ways, each on a canvas with its
@@ -798,10 +800,12 @@ const LeftColumn = ({
   look,
   agentInk,
   ai,
+  onOpen,
 }: {
   look: Direction;
   agentInk: boolean;
   ai: AiVariant | undefined;
+  onOpen: (id: string) => void;
 }) => {
   const { t } = useLingui();
   const steps = useSteps(look);
@@ -846,12 +850,25 @@ const LeftColumn = ({
           </Holds>
         </Card>
       ) : (
-        <AiStepCard dark={darkOf(look, "ai", agentInk)} variant={ai} />
+        <AiStepCard
+          dark={darkOf(look, "ai", agentInk)}
+          onOpen={() => {
+            onOpen("invoice-reader");
+          }}
+          step="ai"
+          variant={ai}
+        />
       )}
       {ai === undefined ? (
         <AgentAsDrawn agentInk={agentInk} look={look} step={steps.agent} />
       ) : (
-        <AgentCard dark={darkOf(look, "agent", agentInk)} />
+        <AgentCard
+          dark={darkOf(look, "agent", agentInk)}
+          onOpen={() => {
+            onOpen("ticket-triage");
+          }}
+          step="agent"
+        />
       )}
     </div>
   );
@@ -1077,11 +1094,13 @@ const DirectionCanvas = ({
   agentInk = false,
   ai,
   cn,
+  onOpen,
 }: {
   look: Direction;
   agentInk?: boolean;
   ai: AiVariant | undefined;
   cn: ConnectorStyle | undefined;
+  onOpen: (id: string) => void;
 }) => {
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -1137,7 +1156,7 @@ const DirectionCanvas = ({
           kind={cn}
         />
       )}
-      <LeftColumn agentInk={agentInk} ai={ai} look={look} />
+      <LeftColumn agentInk={agentInk} ai={ai} look={look} onOpen={onOpen} />
       <RightColumn look={look} rightOffset={rightOffset} />
     </div>
   );
@@ -1241,7 +1260,16 @@ const Reference = () => {
 };
 
 /** The AI step's four variants side by side, at 100%, with the agent on the same anatomy. */
-const AiBoard = ({ look }: { look: Direction }) => {
+const AiBoard = ({
+  look,
+  onOpen,
+}: {
+  look: Direction;
+  onOpen: (id: string) => void;
+}) => {
+  const open = () => {
+    onOpen("invoice-reader");
+  };
   const { t } = useLingui();
   const dark = look === "ink";
   const shown: {
@@ -1252,37 +1280,48 @@ const AiBoard = ({ look }: { look: Direction }) => {
     {
       id: "resultaat",
       name: t`Result: the provider's mark, fields with how sure`,
-      card: <AiStepCard dark={dark} variant="resultaat" />,
+      card: <AiStepCard dark={dark} onOpen={open} variant="resultaat" />,
     },
     {
       id: "lichtveld",
       name: t`Light field: at rest`,
-      card: <AiStepCard dark={dark} variant="lichtveld" />,
+      card: <AiStepCard dark={dark} onOpen={open} variant="lichtveld" />,
     },
     {
       id: "lichtveld-running",
       name: t`Light field: running, the light breathes`,
-      card: <AiStepCard dark={dark} running variant="lichtveld" />,
+      card: (
+        <AiStepCard dark={dark} onOpen={open} running variant="lichtveld" />
+      ),
     },
     {
       id: "bron",
       name: t`Source and outcome: the invoice beside what was read`,
-      card: <AiStepCard dark={dark} variant="bron" />,
+      card: <AiStepCard dark={dark} onOpen={open} variant="bron" />,
     },
     {
       id: "identiteit",
       name: t`Identity: the anatomy alone`,
-      card: <AiStepCard dark={dark} variant="identiteit" />,
+      card: <AiStepCard dark={dark} onOpen={open} variant="identiteit" />,
     },
     {
       id: "identiteit-chosen",
       name: t`Identity: chosen, its actions shown`,
-      card: <AiStepCard chosen dark={dark} variant="identiteit" />,
+      card: (
+        <AiStepCard chosen dark={dark} onOpen={open} variant="identiteit" />
+      ),
     },
     {
       id: "agent",
       name: t`The agent on the same anatomy`,
-      card: <AgentCard dark={dark} />,
+      card: (
+        <AgentCard
+          dark={dark}
+          onOpen={() => {
+            onOpen("ticket-triage");
+          }}
+        />
+      ),
     },
   ];
   return (
@@ -1311,7 +1350,10 @@ export const PremiumLab = ({
   ai,
   cn,
   snap,
+  ed,
 }: {
+  /** `?ed=`: the agent open in the editor, by its id. */
+  ed?: string;
   /** `?ai=`: the AI step's variant on the canvases. */
   ai?: AiVariant;
   /** `?cn=`: how a line meets a card. */
@@ -1323,6 +1365,9 @@ export const PremiumLab = ({
   const [shown, setShown] = useState<string>("all");
   // Referentie's agent: the blue wash, or Inkt's ink card in the same flow.
   const [agent, setAgent] = useState<string>("light");
+  const family = useFamily();
+  const [editing, setEditing] = useState<string | undefined>(ed);
+  const edited = family.find((each) => each.id === editing);
   const directions: { look: Direction; name: string; about: string }[] = [
     {
       look: "reference",
@@ -1411,12 +1456,24 @@ export const PremiumLab = ({
               ai={ai}
               cn={cn}
               look={each.look}
+              onOpen={setEditing}
             />
             <div id={`${each.look}-ai`} {...stylex.props(styles.section)}>
               <Heading level={3} size="xs">
                 {t`The AI step, four ways`}
               </Heading>
-              <AiBoard look={each.look} />
+              <AiBoard look={each.look} onOpen={setEditing} />
+            </div>
+            <div id={`${each.look}-family`} {...stylex.props(styles.section)}>
+              <Heading level={3} size="xs">
+                {t`A family of agents, each known by its orb`}
+              </Heading>
+              <FamilyBoard
+                dark={each.look === "ink"}
+                onOpen={(spec) => {
+                  setEditing(spec.id);
+                }}
+              />
             </div>
             <div id={`${each.look}-snap`} {...stylex.props(styles.section)}>
               <Heading level={3} size="xs">
@@ -1427,6 +1484,15 @@ export const PremiumLab = ({
             {each.look === "reference" ? <Marks /> : null}
           </section>
         ))}
+      {edited === undefined ? null : (
+        <StepEditor
+          key={edited.id}
+          onClose={() => {
+            setEditing(undefined);
+          }}
+          spec={edited}
+        />
+      )}
     </div>
   );
 };

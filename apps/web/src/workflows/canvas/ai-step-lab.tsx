@@ -1,5 +1,4 @@
 import { Badge } from "@grasp-os/ui/components/badge";
-import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import { Meter } from "@grasp-os/ui/components/progress";
 import {
@@ -8,6 +7,7 @@ import {
   ListIcon,
   PlayIcon,
   SlidersHorizontalIcon,
+  SparklesIcon,
   WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -24,9 +24,9 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
-import { HubSpotLogo, MistralLogo } from "../../connections/brand-logos.ts";
+import { Orb } from "./orbs.tsx";
+import type { OrbId } from "./orbs.tsx";
 
 // The AI step and the agent, rethought (`/workflows/card-lab?r=3&ai=…`,
 // concept/workflow-canvas only). Four ways to draw a model call on the
@@ -98,14 +98,9 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     boxShadow: shadow.md,
   },
-  // Referentie: the AI step's quiet lavender light; the agent's blue.
-  ai: {
-    backgroundImage: `linear-gradient(170deg, color-mix(in oklab, ${colors.lavender} 10%, ${colors.card}) 0%, ${colors.card} 55%)`,
-    boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.lavender} 16%, transparent)`,
-  },
-  agent: {
-    backgroundImage: `linear-gradient(170deg, color-mix(in oklab, ${colors.info} 13%, ${colors.card}) 0%, ${colors.card} 60%)`,
-    boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.info} 20%, transparent)`,
+  // Referentie: white, raised, a hairline of the mint round it; the orb's light in its corner.
+  light: {
+    boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 16%, transparent)`,
   },
   // Inkt: deep ink with real depth: a light along its top inside, a soft mint halo round it.
   ink: {
@@ -113,6 +108,19 @@ const styles = stylex.create({
     backgroundColor: colors.brandInk,
     backgroundImage: `radial-gradient(90% 55% at 0% 0%, color-mix(in oklab, ${colors.brandMint} 20%, transparent), transparent 72%)`,
     boxShadow: `inset 0 ${size.hairline} 0 color-mix(in oklab, ${colors.brandPaper} 16%, transparent), 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 26%, transparent), 0 ${space["3"]} ${space["10"]} calc(-1 * ${space["2"]}) color-mix(in oklab, ${colors.brandMint} 30%, transparent), ${shadow.lg}`,
+  },
+  // A very quiet light of the orb's own colour in the card's top corner.
+  lightLime: {
+    backgroundImage: `radial-gradient(70% 55% at 0% 0%, color-mix(in oklab, ${colors.brandLime} 26%, transparent), transparent 70%)`,
+  },
+  lightSea: {
+    backgroundImage: `radial-gradient(70% 55% at 0% 0%, color-mix(in oklab, ${colors.brandSea} 24%, transparent), transparent 70%)`,
+  },
+  lightMint: {
+    backgroundImage: `radial-gradient(70% 55% at 0% 0%, color-mix(in oklab, ${colors.brandMint} 14%, transparent), transparent 70%)`,
+  },
+  lightPine: {
+    backgroundImage: `radial-gradient(70% 55% at 0% 0%, color-mix(in oklab, ${colors.brandPine} 10%, transparent), transparent 70%)`,
   },
   // ---- The head ----
   head: {
@@ -135,64 +143,6 @@ const styles = stylex.create({
     lineHeight: font.textLgLine,
     fontWeight: font.weightSemibold,
     letterSpacing: font.trackingUiTitle,
-  },
-  // The face: a pane of Grasp's light, its bright core high on the left.
-  face: {
-    position: "relative",
-    flexShrink: 0,
-    width: size.avatarLg,
-    height: size.avatarLg,
-    overflow: "hidden",
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-    backgroundColor: colors.successFill,
-    backgroundImage: colors.successLight,
-    boxShadow: shadow.bevelSuccess,
-  },
-  faceAgent: {
-    backgroundColor: colors.info,
-    backgroundImage: `linear-gradient(180deg, color-mix(in oklab, ${colors.info} 82%, white), ${colors.info})`,
-    boxShadow: `inset 0 ${size.hairline} 0 color-mix(in oklab, white 40%, transparent), 0 ${size.hairline} ${space["2"]} color-mix(in oklab, ${colors.info} 35%, transparent)`,
-  },
-  faceInk: {
-    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 45%, transparent), inset 0 ${size.hairline} 0 color-mix(in oklab, white 35%, transparent), 0 0 ${space["5"]} color-mix(in oklab, ${colors.brandMint} 40%, transparent)`,
-  },
-  // The light's core, high on the inner edge, so the face reads as a pane lit from one side.
-  core: {
-    position: "absolute",
-    insetBlockStart: "-30%",
-    insetInlineStart: "-25%",
-    width: "95%",
-    height: "95%",
-    backgroundImage: colors.switchLight,
-    mixBlendMode: "screen",
-  },
-  coreAgent: {
-    backgroundImage: `radial-gradient(closest-side, white 0%, color-mix(in oklab, white 50%, transparent) 35%, transparent 70%)`,
-    opacity: 0.75,
-  },
-  coreRunning: {
-    animationName: { default: breathe, [media.reducedMotion]: "none" },
-    animationDuration: "2.4s",
-    animationIterationCount: "infinite",
-    animationTimingFunction: duration.easeInOut,
-  },
-  // The provider's own mark as the face (Resultaat): a white tile.
-  tile: {
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: size.avatarLg,
-    height: size.avatarLg,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.sm,
-    color: colors.foreground,
-  },
-  tileInk: {
-    color: colors.brandInk,
-    boxShadow: `0 0 ${space["5"]} color-mix(in oklab, ${colors.brandMint} 35%, transparent)`,
   },
   // The actions: only on hover or when the card is chosen.
   actions: {
@@ -244,19 +194,25 @@ const styles = stylex.create({
     gap: space["1"],
     minWidth: 0,
     paddingInline: space["2"],
+    overflow: "hidden",
     whiteSpace: "nowrap",
     borderInlineStartWidth: { default: 0, ":not(:first-child)": size.hairline },
     borderInlineStartStyle: "solid",
     borderInlineStartColor: colors.border,
   },
+  metaText: { overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 },
+  metaIcon: { display: "inline-flex", flexShrink: 0 },
   metaPartInk: {
     borderInlineStartColor: `color-mix(in oklab, ${colors.brandPaper} 14%, transparent)`,
   },
   // Field rows: the key, where it was read, the value right, its confidence under it.
   fields: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    columnGap: space["4"],
+    // Key and source, the value standing right, its confidence in a column of its own: every
+    // bar one width, level with its value.
+    gridTemplateColumns: `minmax(0, 1fr) auto ${space["12"]}`,
+    alignItems: "center",
+    columnGap: space["3"],
     rowGap: space["3"],
     paddingBlockStart: space["4"],
     borderBlockStartWidth: size.hairline,
@@ -285,12 +241,6 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  fieldValue: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    gap: space["1"],
-  },
   value: {
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -299,7 +249,49 @@ const styles = stylex.create({
     textAlign: "end",
     whiteSpace: "nowrap",
   },
-  meter: { width: space["16"] },
+  meter: { alignSelf: "center" },
+  // The name as the card's one press: stretched over the whole card.
+  open: {
+    appearance: "none",
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: "inherit",
+    font: "inherit",
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontWeight: font.weightSemibold,
+    letterSpacing: font.trackingUiTitle,
+    textAlign: "start",
+    cursor: "pointer",
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: 0 },
+    ":focus-visible": { outline: "none" },
+  },
+  // Running, on ink: the paper's mint, not the info blue, which clashes with the ink.
+  runningInk: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    height: 18,
+    paddingInline: space["2"],
+    borderRadius: radius.full,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.brandMint,
+    backgroundColor: `color-mix(in oklab, ${colors.brandMint} 16%, transparent)`,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 30%, transparent)`,
+  },
+  runningDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.brandMint,
+    animationName: { default: breathe, [media.reducedMotion]: "none" },
+    animationDuration: "1.6s",
+    animationIterationCount: "infinite",
+    animationTimingFunction: duration.easeInOut,
+  },
   foot: {
     display: "flex",
     justifyContent: "space-between",
@@ -343,7 +335,7 @@ const styles = stylex.create({
   // Bron en uitkomst: the page, small, beside what was read from it.
   pair: {
     display: "grid",
-    gridTemplateColumns: `${space["20"]} minmax(0, 1fr)`,
+    gridTemplateColumns: `${space["16"]} minmax(0, 1fr)`,
     gap: space["4"],
     alignItems: "start",
   },
@@ -450,8 +442,37 @@ const styles = stylex.create({
   },
 });
 
+/** How a step stands now. */
+export type State = "active" | "running" | "waiting";
+
+/** One column of the meta row: an icon and its words. */
+export interface MetaPart {
+  id: string;
+  icon: IconData;
+  text: string;
+}
+
+/** One figure of the strip: the figure, and what it counts. */
+export interface Cell {
+  id: string;
+  figure: string;
+  label: string;
+}
+
+/** An AI step or an agent, as the board draws it. */
+export interface AgentSpec {
+  id: string;
+  kind: "ai" | "agent";
+  orb: OrbId;
+  name: string;
+  purpose: string;
+  state: State;
+  meta: MetaPart[];
+  strip: Cell[];
+}
+
 /** The figures of a run in the page's language. */
-const useFigures = () => {
+export const useFigures = () => {
   const { i18n } = useLingui();
   const { locale } = i18n;
   return {
@@ -467,67 +488,89 @@ const useFigures = () => {
         unitDisplay: "narrow",
         maximumFractionDigits: 1,
       }).format(value),
-    euros: (value: number) =>
+    euros: (value: number, digits = 3) =>
       new Intl.NumberFormat(locale, {
         style: "currency",
         currency: "EUR",
-        maximumFractionDigits: 3,
+        maximumFractionDigits: digits,
       }).format(value),
     percent: (value: number) =>
       new Intl.NumberFormat(locale, { style: "percent" }).format(value),
+    count: (value: number) => new Intl.NumberFormat(locale).format(value),
   };
 };
 
-/** Who is speaking: the AI step or the agent. */
-type Who = "ai" | "agent";
-
-/** The face: Grasp's light, its core breathing while it runs. */
-const Face = ({
-  who,
-  dark,
-  running,
-}: {
-  who: Who;
-  dark: boolean;
-  running: boolean;
-}) => (
-  <span
-    aria-hidden="true"
-    {...stylex.props(
-      styles.face,
-      who === "agent" && !dark && styles.faceAgent,
-      dark && styles.faceInk
-    )}
-  >
-    <span
-      {...stylex.props(
-        styles.core,
-        who === "agent" && !dark && styles.coreAgent,
-        running && styles.coreRunning
-      )}
-    />
-  </span>
-);
-
-/** The provider's own mark on a white tile: Resultaat's face. */
-const ProviderTile = ({ dark }: { dark: boolean }) => (
-  <span {...stylex.props(styles.tile, dark && styles.tileInk)}>
-    <BrandIcon
-      decorative
-      logo={MistralLogo}
-      name="Mistral"
-      size="lg"
-      tile={false}
-    />
-  </span>
-);
-
-/** How a step stands now. */
-type State = "active" | "running" | "waiting";
-
-/** The status under the name: a soft tinted pill. */
-const Status = ({ state }: { state: State }) => {
+/** The Factuurlezer: the board's AI step. */
+export const useInvoiceReader = (): AgentSpec => {
   const { t } = useLingui();
+  const figures = useFigures();
+  return {
+    id: "invoice-reader",
+    kind: "ai",
+    orb: "door",
+    name: t`Invoice reader`,
+    purpose: t`Reads the invoice and pulls out the supplier, amounts and VAT.`,
+    state: "active",
+    meta: [
+      { id: "model", icon: SparklesIcon, text: "Mistral Small" },
+      { id: "source", icon: FileIcon, text: t`1 source` },
+      { id: "fields", icon: ListIcon, text: t`3 fields` },
+    ],
+    strip: [
+      { id: "sure", figure: figures.sure(0.94), label: t`Sure` },
+      { id: "time", figure: figures.seconds(1.2), label: t`Time` },
+      { id: "cost", figure: figures.euros(0.002), label: t`Cost` },
+    ],
+  };
+};
+
+/** Ticket triage: the board's agent. */
+export const useTicketTriage = (): AgentSpec => {
+  const { t } = useLingui();
+  const figures = useFigures();
+  return {
+    id: "ticket-triage",
+    kind: "agent",
+    orb: "glass",
+    name: t`Ticket triage`,
+    purpose: t`Sorts each email and says what the customer needs.`,
+    state: "waiting",
+    meta: [
+      { id: "model", icon: SparklesIcon, text: "Sonnet 5.5" },
+      { id: "sources", icon: FileIcon, text: t`2 sources` },
+      { id: "tools", icon: WrenchIcon, text: t`3 tools` },
+    ],
+    strip: [
+      { id: "chose", figure: t`Question`, label: t`Chose` },
+      { id: "sure", figure: figures.percent(0.88), label: t`Sure` },
+      { id: "options", figure: "3", label: t`Options` },
+    ],
+  };
+};
+
+/** The orb's light in the card's corner, by the stop it is brightest in. */
+const lightOf: Record<OrbId, stylex.StyleXStyles> = {
+  door: styles.lightLime,
+  glass: styles.lightSea,
+  bloom: styles.lightLime,
+  approve: styles.lightMint,
+  working: styles.lightMint,
+  texture: styles.lightMint,
+  silk: styles.lightPine,
+  embers: styles.lightMint,
+};
+
+/** The status under the name: a soft tinted pill; running on ink in the ink's own mint. */
+const Status = ({ state, dark }: { state: State; dark: boolean }) => {
+  const { t } = useLingui();
+  if (state === "running" && dark) {
+    return (
+      <span {...stylex.props(styles.runningInk)}>
+        <span {...stylex.props(styles.runningDot)} />
+        {t({ message: "Running", context: "a workflow step's status" })}
+      </span>
+    );
+  }
   if (state === "running") {
     return (
       <Badge loading size="sm" variant="info">
@@ -566,37 +609,37 @@ const Actions = ({ shown }: { shown: boolean }) => {
   );
 };
 
-/** The head: face, name, status, and the actions on hover. */
+/** The head: the orb, the name (the card's press), the status, the actions on hover. */
 const Head = ({
-  face,
-  name,
-  state,
+  spec,
+  dark,
+  running,
   chosen,
+  onOpen,
 }: {
-  face: ReactNode;
-  name: string;
-  state: State;
+  spec: AgentSpec;
+  dark: boolean;
+  running: boolean;
   chosen: boolean;
+  onOpen: (() => void) | undefined;
 }) => (
   <div {...stylex.props(styles.head)}>
-    {face}
+    <Orb dark={dark} orb={spec.orb} running={running} />
     <div {...stylex.props(styles.words)}>
-      <span {...stylex.props(styles.name)}>{name}</span>
-      <Status state={state} />
+      {onOpen === undefined ? (
+        <span {...stylex.props(styles.name)}>{spec.name}</span>
+      ) : (
+        <button onClick={onOpen} type="button" {...stylex.props(styles.open)}>
+          {spec.name}
+        </button>
+      )}
+      <Status dark={dark} state={running ? "running" : spec.state} />
     </div>
     <Actions shown={chosen} />
   </div>
 );
 
-/** One part of the meta row: an icon or a mark, and its words. */
-interface MetaPart {
-  id: string;
-  icon?: IconData;
-  logo?: { data: IconData; name: string };
-  text: string;
-}
-
-/** The meta row: quiet icons and words with dots between, never chips. */
+/** The meta row: three equal columns, each its words alone, centred, a hairline between. */
 const Meta = ({ parts, dark }: { parts: MetaPart[]; dark: boolean }) => (
   <div {...stylex.props(styles.meta, dark && styles.faintInk)}>
     {parts.map((part) => (
@@ -604,26 +647,13 @@ const Meta = ({ parts, dark }: { parts: MetaPart[]; dark: boolean }) => (
         key={part.id}
         {...stylex.props(styles.metaPart, dark && styles.metaPartInk)}
       >
-        {part.icon === undefined ? null : <Icon icon={part.icon} />}
-        {part.text}
+        <span title={part.text} {...stylex.props(styles.metaText)}>
+          {part.text}
+        </span>
       </span>
     ))}
   </div>
 );
-
-/** The AI step's meta row: its model, its source, its fields. */
-const useAiMeta = (): MetaPart[] => {
-  const { t } = useLingui();
-  return [
-    {
-      id: "model",
-      logo: { data: MistralLogo, name: "Mistral" },
-      text: "Mistral Small",
-    },
-    { id: "source", icon: FileIcon, text: t`1 source` },
-    { id: "fields", icon: ListIcon, text: t`3 fields` },
-  ];
-};
 
 /** What the AI step read: three fields, each with where it was read and how sure. */
 const useReadFields = () => {
@@ -653,14 +683,13 @@ const useReadFields = () => {
   ];
 };
 
-/** The fields as aligned rows: key and source left, value and confidence right. */
+/** The fields as aligned rows: key and source, the value, its confidence in a column of its own. */
 const FieldRows = ({ dark }: { dark: boolean }) => {
   const { t } = useLingui();
   const figures = useFigures();
-  const fields = useReadFields();
   return (
     <div {...stylex.props(styles.fields, dark && styles.fieldsInk)}>
-      {fields.map((field) => [
+      {useReadFields().map((field) => [
         <span key={`${field.id}-key`} {...stylex.props(styles.fieldKey)}>
           <span {...stylex.props(styles.key, dark && styles.mutedInk)}>
             {field.key}
@@ -669,17 +698,18 @@ const FieldRows = ({ dark }: { dark: boolean }) => {
             {field.where}
           </span>
         </span>,
-        <span key={`${field.id}-value`} {...stylex.props(styles.fieldValue)}>
-          <span {...stylex.props(styles.value)}>{field.value}</span>
-          <Meter
-            aria-label={t`How sure`}
-            getAriaValueText={() => figures.sure(field.sure)}
-            size="sm"
-            style={styles.meter}
-            value={field.sure * 100}
-            variant={field.sure < 0.85 ? "warning" : "success"}
-          />
+        <span key={`${field.id}-value`} {...stylex.props(styles.value)}>
+          {field.value}
         </span>,
+        <Meter
+          aria-label={t`How sure`}
+          getAriaValueText={() => figures.sure(field.sure)}
+          key={`${field.id}-sure`}
+          size="sm"
+          style={styles.meter}
+          value={field.sure * 100}
+          variant={field.sure < 0.85 ? "warning" : "success"}
+        />,
       ])}
     </div>
   );
@@ -771,14 +801,8 @@ const SourcePair = ({
   );
 };
 
-/** Identiteit: the last run's figures in a hairline strip. */
-const Strip = ({
-  dark,
-  cells,
-}: {
-  dark: boolean;
-  cells: { id: string; figure: string; label: string }[];
-}) => (
+/** The last run's figures in a hairline strip, on the meta row's grid. */
+const Strip = ({ dark, cells }: { dark: boolean; cells: Cell[] }) => (
   <div {...stylex.props(styles.strip, dark && styles.stripInk)}>
     {cells.map((cell) => (
       <span
@@ -794,12 +818,26 @@ const Strip = ({
   </div>
 );
 
-/** The card's ground: Referentie's light, or Inkt's ink. */
-const groundOf = (who: Who, dark: boolean) => [
+/** A card's ground: Referentie's white with the orb's light, or Inkt's ink. */
+const groundOf = (orb: OrbId, dark: boolean) => [
   styles.card,
-  !dark && (who === "ai" ? styles.ai : styles.agent),
+  !dark && styles.light,
+  !dark && lightOf[orb],
   dark && styles.ink,
 ];
+
+/** The card's shared props. */
+interface CardProps {
+  dark: boolean;
+  /** The step runs now: its orb's light drifts. */
+  running?: boolean;
+  /** Chosen on the canvas: its actions show. */
+  chosen?: boolean;
+  /** Its step's id on a canvas (`data-step`), so lines find it. */
+  step?: string;
+  /** A press on its name opens it in the editor. */
+  onOpen?: () => void;
+}
 
 /** The AI step in one of the four variants. */
 export const AiStepCard = ({
@@ -807,105 +845,67 @@ export const AiStepCard = ({
   dark,
   running = false,
   chosen = false,
-}: {
-  variant: AiVariant;
-  dark: boolean;
-  /** The step runs now: its light breathes. */
-  running?: boolean;
-  /** Chosen on the canvas: its actions show. */
-  chosen?: boolean;
-}) => {
-  const { t } = useLingui();
-  const figures = useFigures();
-  const meta = useAiMeta();
+  step,
+  onOpen,
+  spec,
+}: CardProps & { variant: AiVariant; spec?: AgentSpec }) => {
+  const reader = useInvoiceReader();
+  const drawn = spec ?? reader;
   const [lit, setLit] = useState("total");
-  const face =
-    variant === "resultaat" ? (
-      <ProviderTile dark={dark} />
-    ) : (
-      <Face dark={dark} running={running} who="ai" />
-    );
   return (
-    <article data-step="ai" {...stylex.props(...groundOf("ai", dark))}>
+    <article data-step={step} {...stylex.props(...groundOf(drawn.orb, dark))}>
       {variant === "lichtveld" ? <Band running={running} /> : null}
       <Head
         chosen={chosen}
-        face={face}
-        name={t`Invoice reader`}
-        state={running ? "running" : "active"}
+        dark={dark}
+        onOpen={onOpen}
+        running={running}
+        spec={drawn}
       />
       <span {...stylex.props(styles.purpose, dark && styles.mutedInk)}>
-        {t`Reads the invoice and pulls out the supplier, amounts and VAT.`}
+        {drawn.purpose}
       </span>
-      <Meta dark={dark} parts={meta} />
+      <Meta dark={dark} parts={drawn.meta} />
       {variant === "resultaat" || variant === "lichtveld" ? (
-        <>
-          <FieldRows dark={dark} />
-          <RunFoot dark={dark} />
-        </>
+        <FieldRows dark={dark} />
       ) : null}
       {variant === "bron" ? (
         <SourcePair dark={dark} lit={lit} onLight={setLit} />
       ) : null}
       {variant === "identiteit" ? (
-        <Strip
-          cells={[
-            { id: "sure", figure: figures.sure(0.94), label: t`Sure` },
-            { id: "time", figure: figures.seconds(1.2), label: t`Time` },
-            { id: "cost", figure: figures.euros(0.002), label: t`Cost` },
-          ]}
-          dark={dark}
-        />
-      ) : null}
+        <Strip cells={drawn.strip} dark={dark} />
+      ) : (
+        <RunFoot dark={dark} />
+      )}
     </article>
   );
 };
 
-/** The agent, on the same anatomy: its face, its status, what it does, what it chose. */
+/** An agent (or an AI step) on the identity anatomy: orb, name, status, purpose, meta, strip. */
 export const AgentCard = ({
   dark,
+  running = false,
   chosen = false,
-}: {
-  dark: boolean;
-  chosen?: boolean;
-}) => {
-  const { t } = useLingui();
-  const figures = useFigures();
+  step,
+  onOpen,
+  spec,
+}: CardProps & { spec?: AgentSpec }) => {
+  const triage = useTicketTriage();
+  const drawn = spec ?? triage;
   return (
-    <article data-step="agent" {...stylex.props(...groundOf("agent", dark))}>
+    <article data-step={step} {...stylex.props(...groundOf(drawn.orb, dark))}>
       <Head
         chosen={chosen}
-        face={<Face dark={dark} running={false} who="agent" />}
-        name={t`Support triage`}
-        state="waiting"
+        dark={dark}
+        onOpen={onOpen}
+        running={running}
+        spec={drawn}
       />
       <span {...stylex.props(styles.purpose, dark && styles.mutedInk)}>
-        {t`Sorts each email and says what the customer needs.`}
+        {drawn.purpose}
       </span>
-      <Meta
-        dark={dark}
-        parts={[
-          {
-            id: "model",
-            logo: { data: MistralLogo, name: "Mistral" },
-            text: "Mistral Large",
-          },
-          {
-            id: "tools",
-            logo: { data: HubSpotLogo, name: "HubSpot" },
-            text: "HubSpot",
-          },
-          { id: "count", icon: WrenchIcon, text: t`3 tools` },
-        ]}
-      />
-      <Strip
-        cells={[
-          { id: "chose", figure: t`Question`, label: t`Chose` },
-          { id: "sure", figure: figures.percent(0.88), label: t`Sure` },
-          { id: "options", figure: "3", label: t`Options` },
-        ]}
-        dark={dark}
-      />
+      <Meta dark={dark} parts={drawn.meta} />
+      <Strip cells={drawn.strip} dark={dark} />
     </article>
   );
 };
