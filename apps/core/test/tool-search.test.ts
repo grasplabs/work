@@ -148,13 +148,13 @@ describe("a chat's tool search", setUpTime, () => {
       codeStep(
         `export default async (self, env) => {
           const [found] = await env.connections.search({ queries: ["send mail"] });
-          const send = found.matches.find(({ action }) => action === "mail.send");
-          const declared = await env.connections.describe(${JSON.stringify(outlook.id)}, ["mail.send"]);
+          const send = found.matches.find(({ action }) => action === "users.sendMail.create");
+          const declared = await env.connections.describe(${JSON.stringify(outlook.id)}, ["users.sendMail.create"]);
           return { send, declared: declared.split("\\n") };
         };`
       ),
       codeStep(
-        `export default async (self, env) => await env.connections.describe(${JSON.stringify(outlook.id)}, ["mail.send"]);`
+        `export default async (self, env) => await env.connections.describe(${JSON.stringify(outlook.id)}, ["users.sendMail.create"]);`
       ),
       says("I can send it.")
     );
@@ -178,7 +178,7 @@ describe("a chat's tool search", setUpTime, () => {
       typed: send.input.startsWith("{ "),
       called: declared.some((line) =>
         line.startsWith(
-          `call(name: ${JSON.stringify(outlook.id)}, action: "mail.send", input: {`
+          `call(name: ${JSON.stringify(outlook.id)}, action: "users.sendMail.create", input: {`
         )
       ),
       answered: declared.some((line) => line.includes("| null; pending:")),
@@ -611,12 +611,12 @@ describe("a chat's tool search", setUpTime, () => {
           const listed = (await env.connections.list()).filter(({ name }) => name === ${JSON.stringify(mail.id)});
           const [found] = await env.connections.search({ queries: ["send mail", "search mail"] });
           const declared = await env.connections.describe(${JSON.stringify(mail.id)}, ["mail.send", "mail.search"]);
-          const native = await env.connections.describe(${JSON.stringify(outlook.id)}, ["mail.send"]);
+          const native = await env.connections.describe(${JSON.stringify(outlook.id)}, ["users.sendMail.create"]);
           return {
             native,
             listed,
             found: (await env.connections.search({ queries: ["send mail"], connection: ${JSON.stringify(mail.id)} }))[0].matches.map(({ action }) => action),
-            sends: [...found.matches, ...found.related].filter(({ action }) => action === "mail.send").length,
+            sends: [...found.matches, ...found.related].filter(({ action }) => action === "mail.send" || action === "users.sendMail.create").length,
             declared: declared.split("\\n\\n").map((part) => part.split("\\n")[0]),
           };
         };`
@@ -636,7 +636,7 @@ describe("a chat's tool search", setUpTime, () => {
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returnedOf(result?.text)).toStrictEqual({
-      native: `// ${JSON.stringify(outlook.id)} has no action "mail.send" this chat may call or ask for.`,
+      native: `// ${JSON.stringify(outlook.id)} has no action "users.sendMail.create" this chat may call or ask for.`,
       listed: [
         {
           name: mail.id,
