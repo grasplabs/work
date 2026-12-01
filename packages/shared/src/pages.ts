@@ -232,6 +232,13 @@ const withoutTokens = (text: string): string =>
 const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
 
 /**
+ * A stack's header, `Name: message` (Chrome's, Safari's): the line a
+ * platform code's report says in English with its message. A stack that
+ * starts with a frame (Firefox's `fn@url:1:2`) has none.
+ */
+const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
+
+/**
  * A problem in a page, as the frame reports it: an uncaught error, an
  * unhandled rejection or a `console.error` call of the App's own code; or
  * a `warning`, a `console.error` call of the kit's (React's development
@@ -240,8 +247,9 @@ const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
  * kind it is, the frame says, so it is never more than a diagnostic. No
  * address in it keeps its token (`withoutTokens`). The error's `code`,
  * when it has one: a platform code's report says the platform's English
- * for it, never the words the frame was handed in its viewer's language,
- * so the same failure is one entry of the log whoever saw it.
+ * for it, in its message and its stack's header, never the words the
+ * frame was handed in its viewer's language, so the same failure is one
+ * entry of the log whoever saw it.
  */
 export const pageProblemSchema = z
   .strictObject({
@@ -255,16 +263,24 @@ export const pageProblemSchema = z
       .optional(),
     code: z.string().optional(),
   })
-  .transform(({ code, ...problem }): typeof problem & { code?: string } =>
+  .transform(({ code, ...problem }): typeof problem & { code?: string } => {
     // An App's code may be anything: one not of a code's shape is left out.
-    code === undefined || !reportedCode.test(code)
-      ? problem
+    if (code === undefined || !reportedCode.test(code)) {
+      return problem;
+    }
+    const english = expectedMessageOf(code);
+    return english === undefined
+      ? { ...problem, code }
       : {
           ...problem,
           code,
-          message: expectedMessageOf(code) ?? problem.message,
-        }
-  );
+          message: english,
+          stack: problem.stack?.replace(
+            stackHeader,
+            (_header, name: string) => `${name}${english}`
+          ),
+        };
+  });
 export type PageProblem = z.output<typeof pageProblemSchema>;
 
 /** The longest a start's stage is said to have taken: past any limit of one. */

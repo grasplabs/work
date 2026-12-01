@@ -5,6 +5,7 @@ import { portTransport } from "@grasp-os/shared/page-port";
 import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import type { CoreApi } from "@grasp-os/shared/rpc";
+import { i18n } from "@lingui/core";
 import { RpcSession, RpcStub, RpcTarget } from "capnweb";
 import {
   afterEach,
@@ -18,6 +19,7 @@ import {
 import { CoreConnection } from "../core-connection.ts";
 import { wait } from "../core.ts";
 import type { Session } from "../core.ts";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { coreStandIn } from "../test-core.ts";
 import {
   appPage,
@@ -805,6 +807,52 @@ describe("a preview's frame as its draft changes", () => {
       calls: [{ path: "/api/app-functions/notes", lease: "lease" }],
       refused: "app.preview_outdated",
       unleasedCalls: [],
+    });
+  });
+
+  it("hands the frame a function's failure, from a call's answer or a stream's result, in the page's words for its code", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const failed = {
+      ok: false,
+      error: { code: "data.access_denied", message: "Core's English." },
+    };
+    const called = previewOver({ result: failed });
+    const answered = await called.target.callFunction("{}");
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          new Response(
+            `${JSON.stringify({ type: "result", result: failed })}\n`
+          )
+        )
+    );
+    const frames: unknown[] = [];
+    const ended = Promise.withResolvers<boolean>();
+    await called.target.streamFunction(
+      "stream",
+      "{}",
+      async (sent) => {
+        frames.push(sent);
+        await Promise.resolve();
+      },
+      () => {
+        ended.resolve(true);
+      }
+    );
+    await ended.promise;
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    const inDutch = {
+      ok: false,
+      error: {
+        code: "data.access_denied",
+        message: "Je hebt geen toegang tot deze gegevens.",
+      },
+    };
+    expect({ answered, frames }).toStrictEqual({
+      answered: { result: inDutch },
+      frames: [{ type: "result", result: inDutch }],
     });
   });
 

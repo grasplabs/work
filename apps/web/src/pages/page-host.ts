@@ -23,7 +23,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
-import { codeText, inWords } from "../error-words.ts";
+import { answerInWords, codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -510,7 +510,8 @@ export const callFunction = async (
     throw callFailed();
   }
   if (response.ok) {
-    return answer;
+    // An App function's own failure comes back in a 200 answer.
+    return answerInWords(answer);
   }
   const payload = errorPayloadSchema.safeParse(answer);
   if (!payload.success) {
@@ -548,18 +549,6 @@ const refusalOf = (push: unknown): unknown => {
     : undefined;
 };
 
-/** `push` as the frame is handed it: a refusal's in the page's words for its code. */
-const pushInWords = (push: unknown): unknown => {
-  const refusal = refusalOf(push);
-  if (refusal === undefined || typeof push !== "object" || push === null) {
-    return push;
-  }
-  const result: unknown = Reflect.get(push, "result");
-  return typeof result === "object" && result !== null
-    ? { ...push, result: { ...result, error: inWords(refusal) } }
-    : push;
-};
-
 /**
  * The frame's query callback, as the page passes it on to core: a push
  * that is core's refusal (it checks access again while it follows) goes
@@ -583,7 +572,7 @@ const seeingRefusals = (
       if (refusal !== undefined) {
         sawRefusal(refusal);
       }
-      return await toFrame(pushInWords(push));
+      return await toFrame(answerInWords(push));
     },
     {
       [Symbol.dispose]: () => {
@@ -737,7 +726,6 @@ const appTarget = (
                 "error" in sent
               ) {
                 sawRefusal(sent.error);
-                return await onFrame({ ...sent, error: inWords(sent.error) });
               }
               return await onFrame(sent);
             },
@@ -987,7 +975,7 @@ export const previewTarget = (
         if (typeof at === "number") {
           watch.handed = Math.max(watch.handed, at);
         }
-        return await watch.toFrame(pushInWords(numbered));
+        return await watch.toFrame(answerInWords(numbered));
       },
       {
         [Symbol.dispose]: () => {

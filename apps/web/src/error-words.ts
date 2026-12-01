@@ -292,3 +292,31 @@ export const inWords = <T>(refusal: T): T => {
   }
   return refusal;
 };
+
+/**
+ * An answer core sent a frame, its failure in the page's words for its
+ * code, its shape and code as they were: a call's or a live query's
+ * `{ result: { ok: false, error } }`, or a stream's `refused` frame's
+ * `error`. Anything else as it is.
+ */
+export const answerInWords = (answer: unknown): unknown => {
+  if (typeof answer !== "object" || answer === null) {
+    return answer;
+  }
+  const error = fieldOf(answer, "error");
+  if (fieldOf(answer, "type") === "refused" && error !== undefined) {
+    return { ...answer, error: inWords(error) };
+  }
+  const result = fieldOf(answer, "result");
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    fieldOf(result, "ok") !== false
+  ) {
+    return answer;
+  }
+  return {
+    ...answer,
+    result: { ...result, error: inWords(fieldOf(result, "error")) },
+  };
+};
