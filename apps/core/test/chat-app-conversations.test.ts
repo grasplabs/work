@@ -5,10 +5,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
+import { ChannelConversation } from "../src/channel-conversation.ts";
 import { inertOn } from "../src/channels/inert.ts";
 import { channelConversation } from "../src/durable-objects.ts";
 import { keepMadeInObject } from "../src/object-drafts.ts";
+import {
+  decideDependency,
+  packagesDecidedNote,
+} from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -16,6 +23,7 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
+import { named, plain, publish } from "./npm.ts";
 import {
   openRpc,
   outcome,
@@ -573,6 +581,68 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
+  it("still forgets, and records, those it reached when another of them fails, which the next click forgets", async () => {
+    const { api, userId, teams } = await member(
+      idp,
+      says("Noted."),
+      says("Noted in the group.")
+    );
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: teams }]);
+    await post(messageFrom(teams, { text: "Hello." }));
+    await post(mentionIn(teams, group, "Hello, group."));
+    const before = await conversationsOf(userId);
+    // The second conversation reached fails to be forgotten. Counted
+    // inside the conversations' objects, read here: plain memory, no I/O.
+    const calls = { count: 0 };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const forgetting = ChannelConversation.prototype.forget;
+    const forget = vi
+      .spyOn(ChannelConversation.prototype, "forget")
+      .mockImplementation(async function forget(
+        this: ChannelConversation,
+        ...args
+      ) {
+        calls.count += 1;
+        if (calls.count === 2) {
+          throw new Error("The conversation's object is out of reach");
+        }
+        return await forgetting.apply(this, args);
+      });
+    let failed: string;
+    let left: string[];
+    try {
+      failed = await outcome(api.channelAccounts.forgetConversations());
+      left = await conversationsOf(userId);
+    } finally {
+      forget.mockRestore();
+    }
+    const again = await api.channelAccounts.forgetConversations();
+
+    await vi.waitFor(
+      async () => {
+        await expect(deletionsBy(userId)).resolves.toHaveLength(2);
+      },
+      { timeout: 15_000, interval: 200 }
+    );
+    const recorded = await deletionsBy(userId);
+    expect({
+      failed: failed !== "ok",
+      left: left.length,
+      leftWasThere: before.includes(left[0] ?? ""),
+      again,
+      after: await conversationsOf(userId),
+      recorded: recorded.map(({ deleted }) => deleted),
+    }).toStrictEqual({
+      failed: true,
+      left: 1,
+      leftWasThere: true,
+      again: 1,
+      after: [],
+      recorded: [1, 1],
+    });
+  });
+
   it("is deleted once when asked again while its delete is under way, which says so, and recorded once", async () => {
     const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));
@@ -692,6 +762,57 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       own: read.includes(own.id),
       shared: read.includes(shared.id),
     }).toStrictEqual({ own: false, shared: true });
+  });
+
+  it("tells its agent how the npm packages it asked for were decided, for its next turn", async () => {
+    const provider = await fakeProvider(says("Noted."), says("Going on."));
+    const { api, userId, teams } = await memberAnsweredBy(
+      idp,
+      provider,
+      "builder"
+    );
+    const { id: app } = await api.apps.create({ name: `Desk ${unique()}` });
+    await post(messageFrom(teams, { text: "Hello." }));
+    const [conversation = ""] = await conversationsOf(userId);
+    const name = named("dates");
+    await publish(plain(name, "1.0.0"));
+    const builder = await api.whoami();
+    // Its agent asks for the package, as its code does (env.build).
+    const request = await resolveDependencies(
+      env,
+      {
+        ...builder,
+        actor: { type: "agent", agentId: chatAgentId, onBehalfOf: userId },
+        via: {
+          type: "agent",
+          agentId: chatAgentId,
+          onBehalfOf: userId,
+          workspaceId: channelWorkspaceId(userId),
+          chatId: conversation,
+        },
+      },
+      {
+        app,
+        purpose: "Format the dates.",
+        dependencies: [{ name, range: "^1.0.0" }],
+      }
+    );
+
+    await decideDependency(env, builder, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await post(messageFrom(teams, { text: "Carry on." }));
+
+    expect(
+      provider.requests.some(({ body }) => {
+        const read = JSON.stringify(body);
+        return (
+          read.includes("Carry on.") &&
+          read.includes(packagesDecidedNote.approved)
+        );
+      })
+    ).toBeTruthy();
   });
 
   it("is never an App's chat, though it worked on the App last", async () => {

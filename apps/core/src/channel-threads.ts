@@ -158,19 +158,41 @@ export const forgetChatApps = async (
 ): Promise<number> => {
   const { userId } = person;
   const refs = await channelThreadsOf(env, userId);
-  const going: ChatId[] = [];
-  const gone: ChatId[] = [];
+  const forgotten: ChatId[] = [];
+  let going = 0;
   let answering = 0;
   let underWay = false;
+  /** The action's event, and the rows of what it forgot, in one batch. */
+  const record = async () => {
+    const db = drizzle(env.DB);
+    await db.batch([
+      outboxed(db, {
+        actor: by,
+        action: "chat.apps_deleted",
+        target: { type: "person", id: userId },
+        detail: {
+          workspace: channelWorkspaceId(userId),
+          deleted: forgotten.length,
+          failed: answering,
+        },
+      }),
+      db
+        .delete(channelThreads)
+        .where(
+          and(
+            eq(channelThreads.userId, userId),
+            inArray(channelThreads.chatId, forgotten)
+          )
+        ),
+    ]);
+  };
   for (const ref of refs) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one object at a time
-      const forgot = await channelConversation(env, ref).forget(
-        userId,
-        person,
-        by
-      );
-      (forgot ? going : gone).push(ref.chatId);
+      if (await channelConversation(env, ref).forget(userId, person, by)) {
+        going += 1;
+      }
+      forgotten.push(ref.chatId);
     } catch (error) {
       const code = agentErrors.codeOf(error);
       if (code === "agent.delete_under_way") {
@@ -178,35 +200,20 @@ export const forgetChatApps = async (
       } else if (code === "agent.conversation_answering") {
         answering += 1;
       } else {
+        // What was forgotten before is recorded, and its rows go, so the
+        // next message there starts anew; this one is asked again.
+        if (forgotten.length > 0) {
+          // oxlint-disable-next-line no-await-in-loop -- once, as the loop ends
+          await record();
+        }
         throw error;
       }
     }
   }
-  if (going.length === 0 && answering === 0 && underWay) {
+  if (going === 0 && answering === 0 && underWay) {
     throw agentErrors.create("agent.delete_under_way");
   }
-  const forgotten = [...going, ...gone];
-  const db = drizzle(env.DB);
-  await db.batch([
-    outboxed(db, {
-      actor: by,
-      action: "chat.apps_deleted",
-      target: { type: "person", id: userId },
-      detail: {
-        workspace: channelWorkspaceId(userId),
-        deleted: forgotten.length,
-        failed: answering,
-      },
-    }),
-    db
-      .delete(channelThreads)
-      .where(
-        and(
-          eq(channelThreads.userId, userId),
-          inArray(channelThreads.chatId, forgotten)
-        )
-      ),
-  ]);
+  await record();
   if (answering > 0) {
     throw agentErrors.create("agent.conversation_answering");
   }

@@ -30,6 +30,7 @@ import {
 import type { PostedAnswer, RefusedLine } from "./channels/answer.ts";
 import { answerCards, rememberedCard } from "./channels/cards.tsx";
 import type { Conversation } from "./channels/connect-own.ts";
+import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
@@ -37,6 +38,7 @@ import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject, holding } from "./conversation-object.ts";
 import { modelSettings } from "./models.ts";
+import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
 
@@ -59,13 +61,13 @@ import { retireUnseen } from "./unseen-memories.ts";
 //   again, a rare answer twice rather than one lost.
 // - `noticed`: the memories saved up to where have their notices posted.
 // - `heldShown`: the held writes already on a card of the turn, by their
-//   IDs, and the turn's question.
+//   IDs, and the turn.
 // - `deliverAt`: that delivery is due, and since when posts fail: one
 //   alarm at it. A post refused for a while makes it the time to try
 //   again, and nothing is posted before then; else delivery goes at once,
 //   and the alarm, a minute on, only for an object that stopped first.
 // Each moves forward only, written behind one check that the
-// conversation is still there (`#write`). The object never reads the
+// conversation is still there (`#write`), by one delivery at a time. The object never reads the
 // transcript or its IDs: a point in what was said (`SaidCursor`) is the
 // conversation's, kept and handed back as it is. Once the transcript is
 // pi's own log, a point kept from before names nothing there, and the
@@ -107,8 +109,8 @@ const deliverAtSchema = z.strictObject({
 type DeliverAt = z.infer<typeof deliverAtSchema>;
 
 const heldShownSchema = z.strictObject({
-  /** The turn, by when its question was asked (ms). */
-  turn: z.number(),
+  /** The turn, by its ID (`ChatCodeRuns.latestTurn`). */
+  turn: z.string(),
   ids: z.array(z.string()),
 });
 
@@ -201,13 +203,11 @@ export class ChannelConversation extends ConversationObject {
   #delivering: Promise<void> = Promise.resolve();
 
   /**
-   * How often delivery was asked for in this life, and as of which ask
-   * the last one went through: one asked meanwhile goes too, and keeps
-   * `deliverAt`, as one asked whose `deliverAt` storage didn't keep.
+   * Whether delivery was asked for in this life since the last pass
+   * began: the next pass goes then, as one whose `deliverAt` storage
+   * didn't keep, and keeps `deliverAt`.
    */
-  #asked = 0;
-
-  #delivered = 0;
+  #asked = false;
 
   #typing: (() => void) | undefined;
 
@@ -307,7 +307,7 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Asks `message`, from the person this conversation is (the door
    * verified who wrote and where), and returns once the conversation has
-   * it: joined to the turn under way, or a turn of its own under way.
+   * it: joined to the turn under way, or in pi as a turn of its own.
    * Refused with why a turn can't start; as no such chat for anyone else,
    * and once forgotten or erased.
    */
@@ -334,15 +334,24 @@ export class ChannelConversation extends ConversationObject {
     }
     const chat = await this.#conversation.turnChat(userId);
     const key = keyOf(message.locale, request);
-    await this.#conversation.ask(
-      chat,
-      { title: "", make: null },
-      { text: message.text, model },
-      { id: message.messageId, key },
-      (_turnId, end) => {
-        this.#ended(key, end);
+    try {
+      await this.#conversation.ask(
+        chat,
+        { title: "", make: null },
+        { text: message.text, model },
+        { id: message.messageId, key },
+        (_turnId, end) => {
+          this.#ended(key, end);
+        }
+      );
+    } catch (error) {
+      // A turn of its own that failed before pi had the question: its
+      // typing stops, and the door says why.
+      if (this.#conversation.live === undefined) {
+        this.#stopTyping();
       }
-    );
+      throw error;
+    }
   }
 
   /**
@@ -360,13 +369,18 @@ export class ChannelConversation extends ConversationObject {
     by: AuditActor
   ): Promise<boolean> {
     this.#requireOf(personId);
-    if (this.ctx.storage.kv.get(forgetKey) !== undefined) {
-      throw agentErrors.create("agent.delete_under_way");
-    }
+    const underWay = () => {
+      if (this.ctx.storage.kv.get(forgetKey) !== undefined) {
+        throw agentErrors.create("agent.delete_under_way");
+      }
+    };
+    underWay();
     if (this.#conversation.erased()) {
       return false;
     }
+    // Checked again in the step that marks it: of two at once, one goes.
     await this.#markGone("agent.conversation_answering", () => {
+      underWay();
       this.ctx.storage.kv.put(forgetKey, { person, by });
     });
     // At once, as a chat's deletion is; again by the alarm should it fail
@@ -425,7 +439,7 @@ export class ChannelConversation extends ConversationObject {
     if (this.#conversation.erased()) {
       return;
     }
-    this.#asked += 1;
+    this.#asked = true;
     try {
       this.#write(() => {
         if (this.#deliverAt() === undefined) {
@@ -435,7 +449,7 @@ export class ChannelConversation extends ConversationObject {
         }
       });
     } catch (error) {
-      // Delivered all the same, as asked in this life (`#delivered`).
+      // Delivered all the same, as asked in this life (`#asked`).
       log.warn("channel.delivery_unmarked", {
         channelConversation: this.ctx.id.name,
         ...errorFields(error),
@@ -474,35 +488,46 @@ export class ChannelConversation extends ConversationObject {
   async #pass(): Promise<void> {
     const due = this.#deliverAt();
     if (
-      (due === undefined && this.#asked === this.#delivered) ||
+      (due === undefined && !this.#asked) ||
       (due?.failing !== undefined && due.at > Date.now()) ||
       this.#conversation.erased()
     ) {
       return;
     }
-    const asked = this.#asked;
+    this.#asked = false;
     try {
       const state = await this.#conversation.settled();
       if (state !== "running") {
         const where = await this.#place();
         const thread = await this.#poster();
         await this.#postSaid(state === "settled", where, thread);
-        await this.#postHeld(where, thread);
+        // Cards that can't go now hold back neither the notices nor what
+        // follows the answer: tried again after them.
+        let held: { error: unknown } | undefined;
+        try {
+          await this.#postHeld(where, thread);
+        } catch (error) {
+          held = { error };
+        }
         await this.#postNotices(where, thread);
         await this.#afterAnswers(where, thread);
+        if (held !== undefined) {
+          throw held.error;
+        }
       }
       // Done: due again only when asked for since, and failing no more.
       this.#write(() => {
-        if (this.#asked === asked) {
-          this.ctx.storage.kv.delete(deliverAtKey);
-        } else {
+        if (this.#asked) {
           this.ctx.storage.kv.put(deliverAtKey, {
             at: Date.now() + retryMostMs,
           });
+        } else {
+          this.ctx.storage.kv.delete(deliverAtKey);
         }
       });
-      this.#delivered = asked;
     } catch (error) {
+      // Asked again, should keeping the next try fail too (`#later`).
+      this.#asked = true;
       if (!this.#conversation.erased()) {
         await this.#later(error);
       }
@@ -543,13 +568,11 @@ export class ChannelConversation extends ConversationObject {
         at + 1 < parts.length
           ? { ...posted, part: { upTo: said.through, sent: at + 1 } }
           : { after: said.through };
-      this.#move(postedKey, () => this.#posted(), posted, next);
+      this.#keep(postedKey, next);
       posted = next;
     }
     if (parts.length === 0) {
-      this.#move(postedKey, () => this.#posted(), posted, {
-        after: said.through,
-      });
+      this.#keep(postedKey, { after: said.through });
     }
     this.#owed.push(
       ...said.answers
@@ -567,18 +590,24 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Posts the cards of the writes the turn holds (its last question's,
-   * `asking`) that no card of it showed yet, each marked shown once the
-   * platform took it. A write still waiting from before is on the next
-   * turn's card again (`heldCards`), so it is never left without one.
+   * Posts the cards of the writes the turn holds (the turn of its latest
+   * code run, which holds them) that no card of it showed yet, each marked
+   * shown once the platform took it. A write still waiting from before is
+   * on the next turn's card again (`heldCards`), so it is never left
+   * without one. A card warns of mail its writes were held after
+   * (`ChatCodeRuns.mailed`), whichever turn's card it is.
    */
   async #postHeld(where: Row, thread: Conversation): Promise<void> {
+    const { runs } = this.#conversation;
+    const turn = runs.latestTurn();
+    if (turn === undefined) {
+      return;
+    }
     const { asking } = this.#conversation.said(
       this.#posted().after,
       undefined,
       false
     );
-    const turn = asking?.at ?? 0;
     const { locale, request } = askedBy(asking?.key ?? null);
     const { cards, waiting } = await heldCards(
       this.env,
@@ -588,23 +617,25 @@ export class ChannelConversation extends ConversationObject {
         platform: where.platform,
         locale,
         requestId: request,
-        mail: this.#conversation.runs.readMail(),
+        mailed: runs.mailed(),
       },
-      turn,
-      this.#heldShown(turn)
+      turn.since,
+      this.#heldShown(turn.turnId)
     );
     for (const { card, writes } of cards) {
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      await this.#sent(thread, card, locale, true);
-      this.#write(() => {
-        const shown = this.#heldShown(turn).filter((id) =>
-          waiting.includes(id)
-        );
-        this.ctx.storage.kv.put(heldShownKey, {
-          turn,
-          ids: [...shown, ...writes],
+      if (await this.#sent(thread, card, locale, true)) {
+        this.#write(() => {
+          const shown = this.#heldShown(turn.turnId).filter((id) =>
+            waiting.includes(id)
+          );
+          this.ctx.storage.kv.put(heldShownKey, {
+            turn: turn.turnId,
+            ids: [...shown, ...writes],
+          });
+          runs.keepMailed(waiting);
         });
-      });
+      }
     }
   }
 
@@ -618,8 +649,11 @@ export class ChannelConversation extends ConversationObject {
     if (after === undefined) {
       return;
     }
-    let noticed: unknown = this.ctx.storage.kv.get(noticedKey);
-    const { saved, asking } = this.#conversation.said(noticed, after, true);
+    const { saved, asking } = this.#conversation.said(
+      this.ctx.storage.kv.get(noticedKey),
+      after,
+      true
+    );
     const { locale } = askedBy(asking?.key ?? null);
     for (const { memory, through } of saved) {
       const notice = rememberedCard({
@@ -634,13 +668,7 @@ export class ChannelConversation extends ConversationObject {
           memory.memory,
         ]);
       }
-      this.#move(
-        noticedKey,
-        () => this.ctx.storage.kv.get(noticedKey),
-        noticed,
-        through
-      );
-      noticed = through;
+      this.#keep(noticedKey, through);
     }
   }
 
@@ -692,6 +720,11 @@ export class ChannelConversation extends ConversationObject {
       return true;
     } catch (error) {
       const refusal = refusalOf(error);
+      // Once a message, not each time it is tried again.
+      if (this.#deliverAt()?.failing === undefined) {
+        const { platform } = await this.#place();
+        await countSignal(this.env, platform, "send_failed");
+      }
       if (typeof refusal === "object") {
         throw error;
       }
@@ -739,10 +772,13 @@ export class ChannelConversation extends ConversationObject {
           retryMostMs
         );
         const spread = spreadOf(`${this.ctx.id.toString()}:${failing.tries}`);
-        const pause = afterMs ?? doubled * (0.5 + spread / 2);
-        if (within) {
-          this.ctx.storage.kv.put(deliverAtKey, { at: now + pause, failing });
-        }
+        const pause = Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2));
+        // Given up past its window (`#giveUp`): due again in a minute,
+        // should that fail first, never at a time already past.
+        this.ctx.storage.kv.put(deliverAtKey, {
+          at: now + (within ? pause : retryMostMs),
+          failing,
+        });
         log.warn("channel.delivery_failed", {
           channelConversation: this.ctx.id.name,
           tries: failing.tries,
@@ -762,9 +798,10 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * Gives delivery up after its window (`#later`): the line that something
-   * went wrong, best effort, everything said so far marked posted, every
-   * memory saved whose notice wasn't posted retired, and what waits on a
-   * card left to the Inbox in Grasp.
+   * went wrong, best effort, should anything said not be posted,
+   * everything said so far marked posted, every memory saved whose notice
+   * wasn't posted retired, and what waits on a card left to the Inbox in
+   * Grasp.
    */
   async #giveUp(): Promise<void> {
     log.error("channel.delivery_given_up", {
@@ -774,11 +811,19 @@ export class ChannelConversation extends ConversationObject {
     const noticed = this.ctx.storage.kv.get(noticedKey);
     const said = this.#conversation.said(noticed, undefined, true);
     const { locale } = askedBy(said.asking?.key ?? null);
-    try {
-      const thread = await this.#poster();
-      await thread.post(say("failed", locale));
-    } catch (error) {
-      log.warn("channel.failed_line_refused", errorFields(error));
+    const posted = this.#posted();
+    const unposted = this.#conversation.said(posted.after, undefined, true);
+    if (
+      posted.part !== undefined ||
+      unposted.answers.length > 0 ||
+      unposted.unanswered
+    ) {
+      try {
+        const thread = await this.#poster();
+        await thread.post(say("failed", locale));
+      } catch (error) {
+        log.warn("channel.failed_line_refused", errorFields(error));
+      }
     }
     await retireUnseen(
       this.env,
@@ -876,17 +921,10 @@ export class ChannelConversation extends ConversationObject {
     });
   }
 
-  /**
-   * Moves `key` on from `from`, as this delivery read it (`read`), to
-   * `to`: refused should it have moved meanwhile, so nothing is written
-   * over a newer one.
-   */
-  #move(key: string, read: () => unknown, from: unknown, to: unknown): void {
+  /** Keeps `value` as `key` (`#write`): delivery goes one at a time (`#delivering`). */
+  #keep(key: string, value: unknown): void {
     this.#write(() => {
-      if (JSON.stringify(read()) !== JSON.stringify(from)) {
-        throw new Error(`Delivery's ${key} moved meanwhile`);
-      }
-      this.ctx.storage.kv.put(key, to);
+      this.ctx.storage.kv.put(key, value);
     });
   }
 
@@ -896,8 +934,8 @@ export class ChannelConversation extends ConversationObject {
     );
   }
 
-  /** The writes on a card of `turn` (when its question was asked), by their IDs. */
-  #heldShown(turn: number): string[] {
+  /** The writes on a card of `turn` (its ID), by their IDs. */
+  #heldShown(turn: string): string[] {
     const kept = heldShownSchema.safeParse(
       this.ctx.storage.kv.get(heldShownKey)
     ).data;
@@ -907,6 +945,34 @@ export class ChannelConversation extends ConversationObject {
   #deliverAt(): DeliverAt | undefined {
     return deliverAtSchema.safeParse(this.ctx.storage.kv.get(deliverAtKey))
       .data;
+  }
+
+  /**
+   * Holds a write to an App (`ConversationObject.holdAppCall`), kept as
+   * held after mail its turn read, if it was: what its card warns of.
+   */
+  override async holdAppCall(
+    ...args: Parameters<AgentConversation["holdAppCall"]>
+  ) {
+    const held = await super.holdAppCall(...args);
+    this.#conversation.runs.heldNow(held.id);
+    return held;
+  }
+
+  /**
+   * Tells its agent how the packages it asked for were decided
+   * (packages/requests.ts), as a chat's Workspace tells a chat's: a notice
+   * for its turn under way or its next. No turn starts.
+   */
+  async packagesDecided(
+    personId: string,
+    decision: "approved" | "denied"
+  ): Promise<void> {
+    this.#requireOf(personId);
+    await this.#conversation.note(
+      packagesDecidedNote[decision],
+      crypto.randomUUID()
+    );
   }
 
   // Stephen's rules for its agent's code (agent-connections.ts), which a

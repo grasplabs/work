@@ -100,12 +100,13 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
   };
 
 /**
- * The cards of the writes of `chat`'s turn asked at `since` that still
+ * The cards of the writes of `chat`'s turn begun at `since` that still
  * wait and none of `shown` names (held.ts `turnHeldWrites`), in the order
  * they run, nothing changing until the person presses Confirm, each kept
- * with the request `requestId`, so a press on it is that request's; a
- * card warns of the mail the turn read (`mail`). Each card with the
- * writes it shows, and every write that still waits.
+ * with the request `requestId`, so a press on it is that request's; the
+ * card to confirm warns of mail one of its writes was held after
+ * (`mailed`, by their IDs). Each card with the writes it shows, and every
+ * write that still waits.
  */
 export const heldCards = async (
   env: Env,
@@ -115,14 +116,14 @@ export const heldCards = async (
     platform,
     locale,
     requestId,
-    mail,
+    mailed,
   }: {
     chat: ChatRef;
     userId: string;
     platform: ChatChannel;
     locale: ChannelLocale;
     requestId: string | null;
-    mail: boolean;
+    mailed: readonly string[];
   },
   since: number,
   shown: readonly string[]
@@ -145,14 +146,16 @@ export const heldCards = async (
     requestId,
     writes.map(({ id }) => `write:${id}`)
   );
-  // What the turn's code read that the card warns of: mail, which other
-  // people wrote. Other reads wait for the rules that know a company's
-  // records (GRA-719).
+  // What the code read before it held them that the card warns of: mail,
+  // which other people wrote. Other reads wait for the rules that know a
+  // company's records (GRA-719).
   const cards = heldWritesCards({
     locale,
     platform,
     writes: writes.map((write) => inertView(platform, write)),
-    ...(mail ? { check: { read: "mail" } as const } : {}),
+    ...(writes.some(({ id }) => mailed.includes(id))
+      ? { check: { read: "mail" } as const }
+      : {}),
   });
   return { cards, waiting };
 };
@@ -269,10 +272,9 @@ const adapterFor = async (env: Env, platform: string) => {
 
 /**
  * What posts in `platform`'s conversation `threadId` through its adapter:
- * a post the platform didn't take is counted (`send_failed`), and one it
- * refused as forbidden as the app was uninstalled too (`uninstalled`:
- * Teams answers 403 to a bot no longer in the chat, which its adapter
- * throws as a `PermissionError`). Throws what posting threw.
+ * a post it refused as forbidden is counted as the app uninstalled
+ * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
+ * its adapter throws as a `PermissionError`). Throws what posting threw.
  */
 export const channelPoster = async (
   env: Env,
@@ -289,7 +291,6 @@ export const channelPoster = async (
       try {
         return await adapter.postMessage(threadId, content);
       } catch (error) {
-        await countSignal(env, platform, "send_failed");
         if (error instanceof Error && error.name === "PermissionError") {
           await countSignal(env, platform, "uninstalled");
         }

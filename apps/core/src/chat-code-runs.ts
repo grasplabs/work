@@ -234,6 +234,15 @@ const traceKey = "trace";
 const mailReadKey = "mail-read";
 
 /**
+ * The writes held for the chat's person after their turn read mail
+ * (`heldNow`), by their IDs, while they wait: what a card of them warns
+ * of, whichever turn's card it is.
+ */
+const mailedKey = "mailed";
+
+const mailedSchema = z.array(z.string());
+
+/**
  * Where the chat keeps the calls its latest code run had held for its
  * person, by the run: kept as each is held (`keepHeld`), for the run's
  * step to wait on once its code ends (`held`). A chat runs one step at a
@@ -375,6 +384,7 @@ export class ChatCodeRuns {
         ids: [...ids, z.uuid().parse(id)],
       });
     }
+    this.heldNow(id);
     return call;
   }
 
@@ -706,7 +716,7 @@ export class ChatCodeRuns {
    * Keeps what a connection read of run `runId` returned (`values`, its
    * text values), that the chat's later writes are traced to, up to
    * {@link traceCharsMax}, newest first, and, when it read `mail`, that
-   * its turn did (`readMail`). The caller admits the run first.
+   * its turn did (`heldNow`). The caller admits the run first.
    */
   keepRead(runId: string, values: readonly string[], mail: boolean): void {
     const turnId = mail
@@ -732,21 +742,59 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Whether the chat's latest turn (its latest run's) read mail through a
-   * connection (`keepRead`): what a card of the writes it holds warns of.
+   * The turn of the chat's latest code run, by its ID, and when its first
+   * run kept began (ms): the turn whose held writes a card shows, as only
+   * code holds a write.
    */
-  readMail(): boolean {
+  latestTurn(): { turnId: string; since: number } | undefined {
     const latest = this.#db
       .select({ turnId: codeRuns.turnId })
       .from(codeRuns)
       .orderBy(desc(codeRuns.startedAt))
       .limit(1)
+      .get()?.turnId;
+    if (latest === undefined || latest === null) {
+      return undefined;
+    }
+    const first = this.#db
+      .select({ startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(eq(codeRuns.turnId, latest))
+      .orderBy(asc(codeRuns.startedAt))
+      .limit(1)
       .get();
-    return (
-      latest?.turnId !== undefined &&
-      latest.turnId !== null &&
-      this.#storage.kv.get(mailReadKey) === latest.turnId
-    );
+    return { turnId: latest, since: first?.startedAt.getTime() ?? 0 };
+  }
+
+  /**
+   * Keeps that the write `id`, held now in the chat's latest turn, was
+   * held after that turn read mail through a connection (`keepRead`), if
+   * it was (`mailed`).
+   */
+  heldNow(id: string): void {
+    const turn = this.latestTurn();
+    const mailed = this.mailed();
+    if (
+      turn !== undefined &&
+      this.#storage.kv.get(mailReadKey) === turn.turnId &&
+      !mailed.includes(id)
+    ) {
+      this.#storage.kv.put(mailedKey, [...mailed, id]);
+    }
+  }
+
+  /** The writes held after their turn read mail (`heldNow`), by their IDs. */
+  mailed(): string[] {
+    return mailedSchema.safeParse(this.#storage.kv.get(mailedKey)).data ?? [];
+  }
+
+  /** Keeps of `mailed` only the writes of `waiting`: the rest are decided. */
+  keepMailed(waiting: readonly string[]): void {
+    const mailed = this.mailed();
+    const still = mailed.filter((id) => waiting.includes(id));
+    if (still.length !== mailed.length) {
+      this.#storage.kv.put(mailedKey, still);
+    }
   }
 
   /** What the chat read that its writes are traced to (`keepRead`). */

@@ -15,6 +15,9 @@ import { askIn, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
+import { mailControlUrl } from "./mail-server.ts";
+import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -39,6 +42,7 @@ import {
   teamsPerson,
   watched,
 } from "./teams-door.ts";
+import { testBinding } from "./test-env.ts";
 
 // A write to an App held in a Teams direct message (GRA-1929): once the
 // chat recalled something only its person may read, its write to an App
@@ -952,6 +956,134 @@ describe("a held write to an App in Teams", () => {
         confirm: true,
         titles: [hiddenTitle],
       });
+    }
+  );
+});
+
+/** What the mail the agent reads says, and a reply to it. */
+const mailTools: ToolkitServer = {
+  list: [
+    {
+      name: "MAIL_READ",
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+      },
+    },
+    {
+      name: "MAIL_REPLY",
+      inputSchema: {
+        type: "object",
+        properties: { messageId: { type: "string" }, body: { type: "string" } },
+      },
+      annotations: { readOnlyHint: false },
+    },
+  ],
+  answers: {
+    MAIL_READ: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ messages: [{ id: "AAMkAD-0042" }] }),
+        },
+      ],
+      structuredContent: { messages: [{ id: "AAMkAD-0042" }] },
+    },
+  },
+};
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** A mail connection the Teams agent may read and reply through as `MAIL`. */
+const mailGranted = async (): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection(
+    [],
+    ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
+    { audience: "everyone" }
+  );
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  await providers.fetch(mailControlUrl(mail.id.replace("connection-", "")), {
+    method: "POST",
+    body: JSON.stringify(mailTools),
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_REPLY", "MAIL_READ"],
+    binding: "MAIL",
+  });
+};
+
+/**
+ * A code step that reads the mail, then, when `reply`, asks to reply to
+ * it, which connect holds, and writes a note titled `title`.
+ */
+const readsMailThenWrites =
+  (title: string, reply = false): Step =>
+  (app, release) =>
+    codeStep(
+      `export default async (self, env) => {
+        await env.connections.call("MAIL", "MAIL_READ", { query: "depot" });
+        ${reply ? 'await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: "Thanks!" });' : ""}
+        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+          callOf(release, "notes.create", { title })
+        )}]).stream());
+      };`
+    );
+
+/** Whether `card` warns that the writes on it came after mail was read. */
+const warnsOfMail = (card: PostedCard | undefined): boolean =>
+  card?.shown.texts.includes(say("checkMail", "en")) === true;
+
+describe("a held write to an App beside mail in Teams", () => {
+  it(
+    "warns of the mail read before it was held on a later turn's card too, whose turn read none",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `mailed-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: readsMailThenWrites(title),
+        later: [holdsNothing],
+      });
+      const [again] = await held.askAgain();
+
+      expect({
+        first: warnsOfMail(held.cards[0]),
+        again: warnsOfMail(again),
+        sameHold: again?.value === held.value,
+      }).toStrictEqual({ first: true, again: true, sameHold: true });
+    }
+  );
+
+  it(
+    "is shown once in its turn when a message joins it while a connection's write held beside it waits",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `joined-${unique()}`;
+      const held = await heldInTeams(title, {
+        first: readsMailThenWrites(title, true),
+      });
+      // Written instead of deciding: it joins the turn, which declines the
+      // reply that waits and goes on to its end.
+      await post(
+        messageFrom(held.person.teams, { text: "Leave the reply, thanks." })
+      );
+      const cards = await cardsIn(held.person.teams.conversation);
+      const waiting = await held.waiting();
+
+      expect({
+        cards: cards.filter(({ shown: { facts } }) =>
+          facts.some(({ value }) => value.includes(title))
+        ).length,
+        waiting: waiting.length,
+      }).toStrictEqual({ cards: 1, waiting: 1 });
     }
   );
 });
