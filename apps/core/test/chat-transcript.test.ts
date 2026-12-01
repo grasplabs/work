@@ -1,6 +1,6 @@
 import { chatHistoryPage } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -207,6 +207,61 @@ describe("a chat's list row, told by its own object", () => {
       },
       { timeout: 10_000, interval: 50 }
     );
+  });
+});
+
+describe("a chat's list row, told again by its own object", () => {
+  it("tells its person's list again from its alarm once it couldn't, with nothing else said in the chat", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Hello."));
+    const object = objectOf(chat);
+    const listed = async () =>
+      await runInDurableObject(chat.stub, (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: number | null }>(
+            "SELECT last_message_id AS id FROM chats WHERE id = ?",
+            chat.chat.id
+          )
+          .one()
+      );
+    // Its person's object out of reach as the turn ends.
+    const restore = await setObjectEnv(object, {
+      WORKSPACES: refusingCallsOf(env.WORKSPACES, "chatChanged"),
+    });
+    try {
+      await chat.ask("Hi?");
+    } finally {
+      await restore();
+    }
+    const untold = await listed();
+    // The retry its mark keeps, made due now: the clock driven, not waited for.
+    const due = await runInDurableObject(object, async (_instance, state) => {
+      const mark = state.storage.kv.get<{ at: number }>("delivery:list");
+      state.storage.kv.put("delivery:list", { ...mark, at: Date.now() - 1 });
+      return {
+        mark: mark !== undefined,
+        alarm: await state.storage.getAlarm(),
+      };
+    });
+    await runDurableObjectAlarm(object);
+    const told = await runInDurableObject(object, async (instance, state) => ({
+      last: await conversationIn(instance).transcript.lastId(),
+      mark: state.storage.kv.get("delivery:list") ?? null,
+    }));
+
+    const after = await listed();
+
+    expect({
+      untold: untold.id,
+      due: { mark: due.mark, alarm: due.alarm !== null },
+      told: after.id === told.last,
+      mark: told.mark,
+    }).toStrictEqual({
+      untold: null,
+      due: { mark: true, alarm: true },
+      told: true,
+      mark: null,
+    });
   });
 });
 

@@ -570,7 +570,7 @@ describe("a memory whose notice the person can't see in Teams", () => {
       await failsOnce(ann.teams.conversation, failed, 429);
       await runInDurableObject(object, (_instance, state) => {
         const now = Date.now();
-        state.storage.kv.put("deliverAt", {
+        state.storage.kv.put("delivery:posts", {
           at: now - 1,
           failing: { since: now - 11 * 60_000, tries: 8 },
         });

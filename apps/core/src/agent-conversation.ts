@@ -112,6 +112,7 @@ import type { CodeRunStatus } from "./code-run-statuses.ts";
 import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
+import { DeliveryMarks } from "./delivery-marks.ts";
 import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts } from "./held-starts.ts";
 import {
@@ -231,8 +232,11 @@ const cutOffKey = "cutOff";
  */
 const deletingKey = "deleting";
 
-/** When the alarm tries the outbox again, and how many tries failed in a row. */
-const auditRetryKey = "auditRetryAt";
+/**
+ * The audit log, and core's turn records, as the object delivers to them
+ * (`DeliveryMarks`): the outbox's events and the turn records it keeps.
+ */
+const auditDestination = "audit";
 
 /** Where each turn record waits to be written, by its turn's ID (`keepTurnRecord`). */
 const turnRecordPrefix = "turnRecord:";
@@ -243,7 +247,6 @@ const turnRecordPrefix = "turnRecord:";
  * (`auditRetryMs`, doubling to `auditRetryMostMs`), about two hours.
  */
 const turnRecordTriesMost = 16;
-const auditTriesKey = "auditTries";
 
 /** The first pause before the outbox is tried again, doubling, and the longest. */
 const auditRetryMs = 5000;
@@ -358,8 +361,6 @@ export interface ConversationSurface {
     listed: TurnListed,
     scope: Omit<AgentScope, "runId">
   ) => Promise<void> | void;
-  /** When the object must wake for the surface's own chores, if ever. */
-  choresAt: () => number | undefined;
   /** The surface's chores due now, from the alarm. Never rejects. */
   chores: () => Promise<void>;
   /**
@@ -394,6 +395,13 @@ export class AgentConversation {
 
   /** The chat's code runs and what it read (chat-code-runs.ts). */
   readonly runs: ChatCodeRuns;
+
+  /**
+   * What the object delivers outside it, a mark a destination
+   * (delivery-marks.ts): its own audit's, and its surface's (the list, a
+   * chat app's posts).
+   */
+  readonly marks: DeliveryMarks;
 
   /** What the chat worked on (chat-work.ts). */
   readonly #worked: ChatWorkRecord;
@@ -455,6 +463,7 @@ export class AgentConversation {
     this.#db = drizzle(ctx.storage);
     this.#held = new ChatHeldCalls(this.#db, () => this.ref());
     this.runs = new ChatCodeRuns(this.#db, ctx.storage, () => this.ref());
+    this.marks = new DeliveryMarks(ctx.storage.kv);
     this.#worked = new ChatWorkRecord(this.#db, ctx.storage);
     // Read from pi's own log, through the Harness that keeps it.
     this.transcript = new ChatTranscript(
@@ -809,15 +818,14 @@ export class AgentConversation {
   }
 
   /**
-   * When the object must wake for its own chores: the outbox tried again,
-   * the list told again, a held write's day over. `undefined` for none.
+   * When the object must wake for its own chores: a delivery due again
+   * (`marks`: the outbox, the list, a chat app's posts), a held write's
+   * day over. `undefined` for none.
    */
   #choresAt(): number | undefined {
-    const times = [
-      this.#auditRetryAt(),
-      this.#surface.choresAt(),
-      this.#held.nextLapse(),
-    ].filter((at) => at !== undefined);
+    const times = [this.marks.next(), this.#held.nextLapse()].filter(
+      (at) => at !== undefined
+    );
     return times.length === 0 ? undefined : Math.min(...times);
   }
 
@@ -2022,12 +2030,6 @@ export class AgentConversation {
     this.#ctx.waitUntil(this.#drainAudit());
   }
 
-  /** When the alarm tries the outbox again; `undefined` while none waits. */
-  #auditRetryAt(): number | undefined {
-    const kept = z.int().safeParse(this.#ctx.storage.kv.get(auditRetryKey));
-    return kept.success ? kept.data : undefined;
-  }
-
   /** Delivers what the outbox holds, the turn records too; how many are left. */
   async #drainAudit(): Promise<number> {
     const left =
@@ -2037,15 +2039,12 @@ export class AgentConversation {
       return left;
     }
     if (left === 0) {
-      this.#ctx.storage.kv.delete(auditRetryKey);
-      this.#ctx.storage.kv.delete(auditTriesKey);
+      this.marks.done(auditDestination);
       return 0;
     }
-    const kept = z.int().safeParse(this.#ctx.storage.kv.get(auditTriesKey));
-    const tries = (kept.success ? kept.data : 0) + 1;
-    this.#ctx.storage.kv.put(auditTriesKey, tries);
-    const at = Date.now() + doublingMs(auditRetryMs, tries, auditRetryMostMs);
-    this.#ctx.storage.kv.put(auditRetryKey, at);
+    this.marks.failed(auditDestination, ({ tries }) =>
+      doublingMs(auditRetryMs, tries, auditRetryMostMs)
+    );
     await this.armChores();
     return left;
   }
@@ -3132,8 +3131,8 @@ export class AgentConversation {
     if (this.erased()) {
       return;
     }
-    const retry = this.#auditRetryAt();
-    if (retry !== undefined && retry <= Date.now()) {
+    const audit = this.marks.of(auditDestination);
+    if (audit !== undefined && audit.at <= Date.now()) {
       await this.#drainAudit();
     }
     await this.#surface.chores();

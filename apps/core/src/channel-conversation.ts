@@ -35,6 +35,7 @@ import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
+import type { DeliveryMark } from "./delivery-marks.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
@@ -60,10 +61,11 @@ import { retireUnseen } from "./unseen-memories.ts";
 //   again, a rare card twice rather than one lost.
 // - `heldShown`: the held writes already on a card of the turn, by their
 //   IDs, and the turn.
-// - `deliverAt`: that delivery is due, and since when posts fail: one
-//   alarm at it. A post refused for a while makes it the time to try
-//   again, and nothing is posted before then; else delivery goes at once,
-//   and the alarm, a minute on, only for an object that stopped first.
+// - its delivery mark (delivery-marks.ts, `postsDestination`): that
+//   delivery is due, and since when posts fail: one alarm at it. A post
+//   refused for a while makes it the time to try again, and nothing is
+//   posted before then; else delivery goes at once, and the alarm, a
+//   minute on, only for an object that stopped first.
 // Each is written behind one check that the conversation is still there
 // (`#write`), by one delivery at a time. Offers, counts and settling a
 // request follow an answer once, best effort: a restart in between loses
@@ -82,8 +84,10 @@ const retryWindowMs = 10 * 60_000;
 
 const postedKey = "posted";
 const heldShownKey = "heldShown";
-const deliverAtKey = "deliverAt";
 const forgetKey = "forget";
+
+/** The thread as the object posts to it (`DeliveryMarks`). */
+const postsDestination = "posts";
 
 /**
  * The memories saved in the conversation whose notices were never posted,
@@ -98,13 +102,6 @@ const postedSchema = z.strictObject({
   part: z.strictObject({ upTo: z.int(), sent: z.int().positive() }).optional(),
 });
 type Posted = z.infer<typeof postedSchema>;
-
-const deliverAtSchema = z.strictObject({
-  at: z.number(),
-  /** Since when posts fail, and how many tries failed. */
-  failing: z.strictObject({ since: z.number(), tries: z.int() }).optional(),
-});
-type DeliverAt = z.infer<typeof deliverAtSchema>;
 
 const heldShownSchema = z.strictObject({
   /** The turn, by its ID (`ChatCodeRuns.latestTurn`). */
@@ -273,7 +270,6 @@ export class ChannelConversation extends ConversationObject {
       this.#deliver();
       await Promise.resolve();
     },
-    choresAt: () => this.#deliverAt()?.at,
     chores: async () => {
       await this.#deliverNow();
     },
@@ -437,12 +433,7 @@ export class ChannelConversation extends ConversationObject {
     try {
       // Changed every time, so a pass under way keeps it (`#pass`).
       this.#write(() => {
-        const due = this.#deliverAt();
-        if (due?.failing === undefined) {
-          this.ctx.storage.kv.put(deliverAtKey, {
-            at: Math.max(Date.now() + retryMostMs, (due?.at ?? 0) + 1),
-          });
-        }
+        this.conversation.marks.due(postsDestination, Date.now() + retryMostMs);
       });
     } catch (error) {
       // Delivered all the same: only the alarm, should it stop, is lost.
@@ -521,9 +512,7 @@ export class ChannelConversation extends ConversationObject {
       }
       // Done, and failing no more: due again only if asked for since.
       this.#write(() => {
-        if (JSON.stringify(this.#deliverAt()) === JSON.stringify(due)) {
-          this.ctx.storage.kv.delete(deliverAtKey);
-        }
+        this.conversation.marks.done(postsDestination, due);
       });
       if (more) {
         this.#deliver();
@@ -742,22 +731,19 @@ export class ChannelConversation extends ConversationObject {
       // the next try: nothing written meanwhile is lost.
       let within = true;
       this.#write(() => {
-        const now = Date.now();
-        const was = this.#deliverAt()?.failing;
-        const failing = {
-          since: was?.since ?? now,
-          tries: (was?.tries ?? 0) + 1,
-        };
-        within = now - failing.since < retryWindowMs;
-        const doubled = doublingMs(retryFirstMs, failing.tries, retryMostMs);
-        const spread = spreadOf(`${this.ctx.id.toString()}:${failing.tries}`);
-        const pause = Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2));
-        // Given up past its window (`#giveUp`): due again in a minute,
-        // should that fail first, never at a time already past.
-        this.ctx.storage.kv.put(deliverAtKey, {
-          at: now + (within ? pause : retryMostMs),
-          failing,
-        });
+        const failing = this.conversation.marks.failed(
+          postsDestination,
+          ({ since, tries }) => {
+            within = Date.now() - since < retryWindowMs;
+            const doubled = doublingMs(retryFirstMs, tries, retryMostMs);
+            const spread = spreadOf(`${this.ctx.id.toString()}:${tries}`);
+            // Given up past its window (`#giveUp`): due again in a minute,
+            // should that fail first, never at a time already past.
+            return within
+              ? Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2))
+              : retryMostMs;
+          }
+        );
         log.warn("channel.delivery_failed", {
           channelConversation: this.ctx.id.name,
           tries: failing.tries,
@@ -799,7 +785,7 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: unposted.through });
-      this.ctx.storage.kv.delete(deliverAtKey);
+      this.conversation.marks.done(postsDestination);
     });
     this.#owed = [];
   }
@@ -973,9 +959,8 @@ export class ChannelConversation extends ConversationObject {
     return kept?.turn === turn ? kept.ids : [];
   }
 
-  #deliverAt(): DeliverAt | undefined {
-    return deliverAtSchema.safeParse(this.ctx.storage.kv.get(deliverAtKey))
-      .data;
+  #deliverAt(): DeliveryMark | undefined {
+    return this.conversation.marks.of(postsDestination);
   }
 
   /**
