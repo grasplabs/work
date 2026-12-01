@@ -340,8 +340,11 @@ describe("pages", { timeout: 60_000 }, () => {
       // modules by the directory that holds them (its own, by its
       // artifact), the kit's files by theirs, and nothing else: no
       // inline script or handler the page writes, no data: or blob:
-      // module, no eval.
+      // module, no eval. WebAssembly compiles, which runs no JavaScript.
       scripts: scripts.toSorted(),
+      // Workers from blob: and data: addresses, importing from the same
+      // two directories.
+      workers: frame.policy.get("worker-src")?.toSorted(),
       kit: kitAddresses.every((address) =>
         /^\/_kit\/[0-9a-f]{64}\.js$/u.test(new URL(address).pathname)
       ),
@@ -358,6 +361,13 @@ describe("pages", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       scripts: [
         ...frame.inline,
+        `${origin}${pageKitPath}/`,
+        `${origin}/page-modules/${bundle.artifact}/`,
+        "'wasm-unsafe-eval'",
+      ].toSorted(),
+      workers: [
+        "blob:",
+        "data:",
         `${origin}${pageKitPath}/`,
         `${origin}/page-modules/${bundle.artifact}/`,
       ].toSorted(),
@@ -537,7 +547,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     );
   });
 
-  it("serves a build's frame so no markup its page writes is parsed, and no name looked up ahead of time", async () => {
+  it("serves a build's frame so markup its page writes is parsed only through the frame's own policy, and no name looked up ahead of time", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const served = await frameDocument(await builder.api.pages.open(app));
@@ -551,7 +561,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     }).toStrictEqual({
       status: 200,
       trustedTypes: ["'script'"],
-      policies: ["'none'"],
+      policies: ["default"],
       prefetch: "off",
     });
   });

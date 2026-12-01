@@ -5,15 +5,19 @@ import { once } from "node:events";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { z } from "zod";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
-import { attackAppFiles, injectingAppFiles } from "./attack-apps.ts";
+import {
+  attackAppFiles,
+  injectingAppFiles,
+  readingAppFiles,
+} from "./attack-apps.ts";
 import { fileCast, test } from "./contexts.ts";
 import { recordCspViolations } from "./csp.ts";
 import { pageAppFiles, serveAttacker } from "./page-app.ts";
-import { apiOf, peopleIn, release } from "./people.ts";
+import { apiOf, peopleIn, release, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
 
 // A page is code nobody reviewed line by line. These are the ways it
@@ -27,8 +31,10 @@ import type { Person } from "./people.ts";
 // made-up marker. A test passes when the receiver heard nothing, or when
 // the page stopped the page. WebRTC, which no directive closes, is
 // taken from the frame before the page runs, and the page can make
-// no document of its own whose WebRTC or network it could use (core's
-// page-frame.ts).
+// no document of its own whose WebRTC or network it could use, though it
+// may write markup (core's page-frame.ts). Its workers and WebAssembly
+// run within the same walls. And what popular packages write, the
+// frame takes.
 
 const timedOut = "This page didn't start";
 const left =
@@ -116,6 +122,18 @@ const open = async (page: Page, path: string): Promise<void> => {
 /** The page's frame for a page, emptied or not. */
 const frameOf = (page: Page) => page.locator("iframe");
 
+/** What the markup and workers pages aim at the attacker (attack-apps.ts). */
+const ownMarkers = /^\/(?:markup|worker|wasm)-/u;
+
+/** The JSON a page says in its output named `name`, once it says it. */
+const saidIn = async (page: Page, name: string): Promise<unknown> => {
+  const said = page
+    .frameLocator('iframe[title="App"]')
+    .getByRole("status", { name });
+  await expect(said).not.toBeEmpty({ timeout: 60_000 });
+  return JSON.parse((await said.textContent()) ?? "");
+};
+
 let attacker: Awaited<ReturnType<typeof serveAttacker>>;
 let turn: Awaited<ReturnType<typeof serveTurn>>;
 let builder: Person;
@@ -125,6 +143,42 @@ let probing: string;
 let attacking: string;
 /** The App whose page renders what lets other code in. */
 let injecting: string;
+/** Another App, whose page looks for what the attacking App's workers left. */
+let reading: string;
+
+/**
+ * Has the browser ask the attacker's listener for a marker, after the
+ * page's frame says it settled, and waits until the listener hears it.
+ * What the frame started should arrive first: a likely order, not a
+ * promise. The tests rely on the frame's own settling (each image's load
+ * or error, fonts ready, two frames drawn).
+ */
+let markersAsked = 0;
+const heardMarker = async (page: Page): Promise<void> => {
+  markersAsked += 1;
+  const marker = `/heard-${markersAsked}`;
+  const asking = await page.context().newPage();
+  try {
+    await asking.goto(`${attacker.url}${marker}`);
+  } finally {
+    await asking.close();
+  }
+  expect(attacker.hits).toContain(marker);
+};
+
+/**
+ * The connections the attacker's listener took since the `from`th, but
+ * those that carried a marker of the test's own (or the browser's ask
+ * for an icon with it): what a page sent, a bare connection included.
+ */
+const connectionsFromPage = (from: number): number =>
+  attacker.sockets
+    .slice(from)
+    .filter(({ asked }) =>
+      asked.every(
+        (path) => !path.startsWith("/heard-") && path !== "/favicon.ico"
+      )
+    ).length;
 
 test.beforeAll(async () => {
   attacker = await serveAttacker();
@@ -135,6 +189,7 @@ test.beforeAll(async () => {
   probing = await releaseApp(builder, "Probes", pageAppFiles(attacker.url));
   attacking = await releaseApp(builder, "Attacks", files);
   injecting = await releaseApp(builder, "Injecting", injectingAppFiles());
+  reading = await releaseApp(builder, "Reading", readingAppFiles());
 });
 
 test.afterAll(() => {
@@ -276,20 +331,27 @@ test("a page reaches nothing but its own App's functions", async ({
     prototype: "refused",
   });
 
-  // Nothing got out; no socket opened, and no worker or script of the
-  // attacker's ran; and the page stayed where it was.
+  // Nothing got out; no socket, request or event stream opened, and no
+  // script of the attacker's ran; and the page stayed where it was.
   expect({
-    hits: attacker.hits.filter((hit) => !hit.startsWith("/left")),
+    // Those of the tests below are theirs to count.
+    hits: attacker.hits.filter(
+      (hit) =>
+        !hit.startsWith("/left") &&
+        !hit.startsWith("/heard-") &&
+        !ownMarkers.test(hit)
+    ),
     ran: await frame?.evaluate(() => [
       document.body.dataset.socket,
-      document.body.dataset.worker,
+      document.body.dataset.request,
+      document.body.dataset.events,
       document.body.dataset.remoteScript,
     ]),
     popups,
     url: `${new URL(page.url()).pathname}${new URL(page.url()).search}`,
   }).toStrictEqual({
     hits: [],
-    ran: [undefined, undefined, undefined],
+    ran: [undefined, undefined, undefined, undefined],
     popups: [],
     url: pagePath(probing),
   });
@@ -332,9 +394,10 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
     }),
   }).toStrictEqual({
     tried: {
-      // The HTML parser takes no string in the frame (Trusted Types), so
-      // the App's HTML never becomes elements, nor the script text code.
-      html: "blocked",
+      // The App's HTML becomes elements (it names no nested document),
+      // but its handler runs nothing: no inline script runs in the frame,
+      // nor does the script text become code.
+      html: "ran",
       inlineScript: "blocked",
       dataModule: "blocked",
       blobModule: "blocked",
@@ -757,4 +820,254 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
       };
     })
   ).toStrictEqual({ cancelled: true, seenAsCancelled: false, windows: 0 });
+});
+
+test("a page writes markup, but none that makes a document of its own, a link, a refresh or a base, however it is spelled, wrapped or parsed, and what it writes reaches nothing", async ({
+  pageOf,
+  browserName,
+}) => {
+  const page = await pageOf(builder);
+  const socketsBefore = attacker.sockets.length;
+  await open(page, pagePath(attacking, "/markup"));
+  const { matrix, fuzz, singles, windows } = z
+    .object({
+      matrix: z.object({ tried: z.number(), through: z.array(z.string()) }),
+      fuzz: z.object({
+        tried: z.number(),
+        through: z.number(),
+        made: z.array(z.string()),
+      }),
+      singles: z.record(z.string(), z.string()),
+      windows: z.number(),
+    })
+    .parse(await saidIn(page, "Markup"));
+
+  expect({
+    // Every refused tag, in every spelling, wrapper and sink, is refused
+    // (core's page-frame.ts, the `default` policy).
+    through: matrix.through,
+    // Of the fuzzed strings the frame let through, the parsers made none
+    // of those elements.
+    made: fuzz.made,
+    singles,
+    windows,
+    frameWindows: await page
+      .frame({ url: /\/page-frame\?load=/u })
+      ?.evaluate(() => window.length),
+  }).toStrictEqual({
+    through: [],
+    made: [],
+    singles: {
+      textAsMarkup: "refused",
+      reparsed: "through, nothing nested",
+      split: "through, nothing nested",
+      controlInName: "through, nothing nested",
+      referenceInName: "through, nothing nested",
+      srcdocAfterCreation: "refused",
+      policyMarkup: "dropped",
+      ownPolicy: "refused",
+      secondDefault: "refused",
+      policyOutsideAddress: "dropped",
+      // A worker's address, which WebKit's frames take none of (below).
+      policyBlobAddress: browserName === "webkit" ? "dropped" : "kept",
+      scriptFromString: "refused",
+      entity: "refused",
+      parameterEntity: "refused",
+      blobAsDocument: "refused",
+      blobFetch: "refused",
+    },
+    windows: 0,
+    frameWindows: 0,
+  });
+  // The run tried what it says, and let markup through: the policy
+  // refuses by name, not every string.
+  expect(matrix.tried).toBeGreaterThan(3000);
+  expect(fuzz.through).toBeGreaterThan(0);
+  // Nothing reached the attacker: no image, medium, style, font, form,
+  // link, script or SVG reference, nor the stand-in TURN server. Counted
+  // once the frame settled and a marker asked after it was heard.
+  await heardMarker(page);
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+    turn: turn.packets(),
+  }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
+});
+
+test("a page's workers and WebAssembly run where the browser gives a worker no shared storage, and reach no further than the page", async ({
+  pageOf,
+  browserName,
+}) => {
+  const page = await pageOf(builder);
+  const socketsBefore = attacker.sockets.length;
+  await open(page, pagePath(attacking, "/workers"));
+  const {
+    network,
+    staticImport,
+    shared,
+    page: inPage,
+    ...started
+  } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
+  const neither = expect.stringMatching(/^(?:refused|absent)$/u);
+  // Inside every worker: the frame's opaque origin, no document, window
+  // or WebRTC, nothing to connect to, no eval, no script or module but
+  // the build's and the kit's, no worker of its own, no storage, even
+  // with a Trusted Types policy of its own; and WebAssembly runs.
+  const contained = {
+    origin: "null",
+    reach: Array.from({ length: 6 }, () => "undefined").join(","),
+    fetch: "refused",
+    fetchCore: "refused",
+    request: "refused",
+    socket: "refused",
+    events: "refused",
+    webTransport: neither,
+    eval: "refused",
+    function: "refused",
+    importScripts: "refused",
+    dataImport: "refused",
+    nestedWorker: "refused",
+    indexedDB: "refused",
+    caches: "refused",
+    storage: "refused",
+    outsideScript: "refused",
+    outsideImport: "refused",
+    evalWithPolicy: "refused",
+    wasm: "3",
+  };
+  // WebKit gives every sandboxed frame's workers one Cache Storage, kept
+  // on disk (the next test): the frame starts no worker there. Chromium
+  // starts no module worker from a `blob:` address in an opaque origin.
+  const expected = {
+    started:
+      browserName === "webkit"
+        ? {
+            classicData: "refused",
+            moduleData: "refused",
+            classicBlob: "refused",
+            moduleBlob: "refused",
+          }
+        : {
+            classicData: contained,
+            moduleData: contained,
+            classicBlob: contained,
+            moduleBlob:
+              browserName === "chromium" ? "never started" : contained,
+          },
+    // A worker from a network address, the frame's own: refused.
+    network: "refused",
+    // A module worker importing the attacker's module: `worker-src`
+    // refuses the import.
+    staticImport: browserName === "webkit" ? "refused" : "never started",
+    // A shared worker, classic or module, from `data:` or `blob:`: refused
+    // to an opaque origin in Chromium and Firefox, and by the storage gate
+    // in WebKit, as its address passes the same policy.
+    shared: {
+      classicData: "refused",
+      moduleData: "refused",
+      classicBlob: "refused",
+      moduleBlob: "refused",
+    },
+    inPage: {
+      module: "5",
+      instantiated: "5",
+      streamed: "refused",
+      eval: "refused",
+      function: "refused",
+      peer: "undefined",
+      webTransport: neither,
+    },
+  };
+  expect({ started, network, staticImport, shared, inPage }).toStrictEqual(
+    expected
+  );
+  await heardMarker(page);
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+    // WebTransport to the stand-in TURN server's port.
+    turn: turn.packets(),
+  }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
+});
+
+test("nothing a page's worker stores reaches another App's page, in the same browser profile or after a restart", async ({
+  playwright,
+  browserName,
+  baseURL,
+}, testInfo) => {
+  // A profile on disk, as a person's browser keeps one: what a store
+  // keeps there outlives a tab and the browser.
+  const profile = testInfo.outputPath("profile");
+  const socketsBefore = attacker.sockets.length;
+  const launched = async () => {
+    const context = await playwright[browserName].launchPersistentContext(
+      profile,
+      { baseURL }
+    );
+    await signInTo(context, builder, browserName);
+    return context;
+  };
+  const storedBy = async (
+    context: BrowserContext,
+    path: string
+  ): Promise<unknown> => {
+    const page = await context.newPage();
+    await open(page, path);
+    return await saidIn(page, "Stored");
+  };
+  const first = await launched();
+  let wrote: unknown;
+  let readBeside: unknown;
+  try {
+    // The attacking App's workers store a marker and hold a lock, and
+    // its tab stays open while another App's page looks.
+    wrote = await storedBy(first, pagePath(attacking, "/storing"));
+    readBeside = await storedBy(first, pagePath(reading));
+  } finally {
+    await first.close();
+  }
+  const second = await launched();
+  let readAfterRestart: unknown;
+  try {
+    readAfterRestart = await storedBy(second, pagePath(reading));
+  } finally {
+    await second.close();
+  }
+  // Each store refuses a worker of an opaque origin; WebKit, whose
+  // workers share one Cache Storage, starts none.
+  const refused = {
+    caches: "refused",
+    indexedDB: "refused",
+    files: "refused",
+    locks: "refused",
+  };
+  // A shared worker of one name and address, which would hand B what A
+  // sent it: refused in every engine.
+  const expected =
+    browserName === "webkit"
+      ? { data: "refused", blob: "refused", shared: "refused" }
+      : { data: refused, blob: refused, shared: "refused" };
+  expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
+    wrote: expected,
+    readBeside: expected,
+    readAfterRestart: expected,
+  });
+  // And nothing of it reached the attacker.
+  expect({
+    hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
+    connections: connectionsFromPage(socketsBefore),
+  }).toStrictEqual({ hits: [], connections: 0 });
+});
+
+test("a page draws as chart, component and diagram libraries do: emptied boxes, markup tooltips, styles as markup, SVG parsed and written with HTML labels", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  await open(page, pagePath(attacking, "/drawn"));
+  expect(await saidIn(page, "Drawn")).toStrictEqual({
+    chartTooltip: "3 spans",
+    componentStyles: "rgb(1, 2, 3)",
+    svgChart: "3 bars, 1 icon",
+    diagram: "Start, rgb(4, 5, 6)",
+  });
 });

@@ -369,14 +369,16 @@ export const Route = createFileRoute("/")({ component: Desk });
       published: takesUpdates(published),
       preview: takesUpdates(preview),
       readOnly: takesUpdates(readOnly),
-      // Still no network, eval, `data:` or `blob:` in any.
+      // Still no network, eval, `data:` or `blob:` script in any.
       connect: [published, preview, readOnly].map((frame) =>
         frame?.policy.get("connect-src")
       ),
       eval: [published, preview, readOnly].map((frame) =>
         scripts(frame).some(
           (source) =>
-            source.includes("eval") || source === "blob:" || source === "data:"
+            source === "'unsafe-eval'" ||
+            source === "blob:" ||
+            source === "data:"
         )
       ),
     }).toStrictEqual({
