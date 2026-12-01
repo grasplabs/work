@@ -606,6 +606,45 @@ describe("asking for packages", () => {
     expect(Object.keys(lock.packages)).toHaveLength(libraries.length + 2);
   });
 
+  it("refuses at the cap a chain of peers past it, having read no more packages than the cap allows", async () => {
+    const base = named("chain");
+    const link = (at: number) => `${base}-${at}`;
+    const length = dependencyMaxPackages + 50;
+    await Promise.all(
+      Array.from(
+        { length },
+        async (_, at) =>
+          await publish(
+            plain(
+              link(at),
+              "1.0.0",
+              at + 1 < length
+                ? { peerDependencies: { [link(at + 1)]: "^1.0.0" } }
+                : {}
+            )
+          )
+      )
+    );
+    const { builder, app } = await appOfBuilder();
+    const earlier = await askedPaths();
+
+    const { code } = await failure(
+      asked(builder, app, { [link(0)]: "^1.0.0" })
+    );
+
+    const paths = await askedPaths();
+    const read = paths
+      .slice(earlier.length)
+      .filter((path) => decodeURIComponent(path).startsWith(`/${base}-`));
+    expect({
+      code,
+      readAtMost: read.length <= dependencyMaxPackages,
+    }).toStrictEqual({
+      code: "package.quota",
+      readAtMost: true,
+    });
+  });
+
   it("links a peer to the App's own package when it meets the range, before another package's own copy, a prerelease one included", async () => {
     const [shared, holder, pinner, plugin] = [
       named("shared"),
