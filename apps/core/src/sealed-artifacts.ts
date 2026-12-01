@@ -6,8 +6,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { sdkArtifactRefs, sdkArtifacts } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// The artifacts seals name: an App release's (app-releases.ts) and a JSON
-// workflow build's (workflow-builds.ts), content-addressed and shared,
+// The artifacts seals name: an App release's (app-releases.ts), a JSON
+// workflow build's (workflow-builds.ts) and a stored npm package
+// version's (packages/stored.ts), content-addressed and shared,
 // collected once nothing references them. The standard scheme, a
 // generation per artifact: each artifact is a row (`sdk_artifacts`), one
 // live row per SHA-256, with a random generation made as the row is, and
@@ -43,6 +44,12 @@ import { inList } from "./db/d1.ts";
 //   generation is no row's (`sweepStrayKeys`); a key's generation is never
 //   a row's again, so this deletes nothing a reference can come to name.
 
+/** What storing and collecting artifacts reads of core's env. */
+export interface ArtifactEnv {
+  DB: D1Database;
+  FILES: Pick<R2Bucket, "put" | "delete">;
+}
+
 /** How long a seal's references stay while no row names it. */
 export const unnamedSealMs = 24 * 60 * 60_000;
 
@@ -67,7 +74,7 @@ const keysPerDelete = 1000;
  * failure is thrown.
  */
 export const storeArtifacts = async (
-  env: Env,
+  env: { DB: D1Database; FILES: Pick<R2Bucket, "put"> },
   seal: string,
   artifacts: Iterable<readonly [string, Uint8Array]>
 ): Promise<void> => {
@@ -174,7 +181,7 @@ const unreferenced = sql`NOT EXISTS (SELECT 1 FROM sdk_artifact_refs AS refs
  * garbage no load reads.
  */
 const deleteKeys = async (
-  env: Env,
+  env: ArtifactEnv,
   gone: readonly { sha256: string; generation: string }[]
 ): Promise<void> => {
   const keys = gone.map(({ sha256, generation }) =>
@@ -198,7 +205,7 @@ const deleteKeys = async (
  * checks, then their bytes (`deleteKeys`).
  */
 export const collectArtifacts = async (
-  env: Env,
+  env: ArtifactEnv,
   hashes: readonly string[]
 ): Promise<void> => {
   if (hashes.length === 0) {
@@ -216,10 +223,12 @@ export const collectArtifacts = async (
 
 /**
  * That no row names the seal of the reference `sdk_artifact_refs`, as SQL:
- * no release, workflow version or test run.
+ * no release, workflow version, test run or stored package.
  */
 const unnamedSql = sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS manifests
     WHERE manifests.seal_id = sdk_artifact_refs.seal)
+  AND NOT EXISTS (SELECT 1 FROM stored_packages AS stored
+    WHERE stored.seal_id = sdk_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions
     WHERE versions.seal_id = sdk_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_candidate_runs AS candidates
@@ -231,7 +240,10 @@ const unnamedSql = sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS manife
  * a seal whose row wasn't written, or went. A row written though its batch
  * answered an error keeps them.
  */
-export const releaseSeal = async (env: Env, seal: string): Promise<void> => {
+export const releaseSeal = async (
+  env: ArtifactEnv,
+  seal: string
+): Promise<void> => {
   const dropped = await drizzle(env.DB)
     .delete(sdkArtifactRefs)
     .where(and(eq(sdkArtifactRefs.seal, seal), unnamedSql))
@@ -244,7 +256,7 @@ export const releaseSeal = async (env: Env, seal: string): Promise<void> => {
 
 /** `releaseSeal`, logging a failure rather than throwing it. */
 export const releaseSealQuietly = async (
-  env: Env,
+  env: ArtifactEnv,
   seal: string
 ): Promise<void> => {
   try {

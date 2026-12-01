@@ -1,0 +1,400 @@
+import { actorOf } from "@grasp-os/shared/audit";
+import { wholeEntry } from "@grasp-os/shared/packages";
+import type { PackageImports } from "@grasp-os/shared/packages";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { createApp } from "../src/apps.ts";
+import type { Acting } from "../src/auth/identity.ts";
+import { buildPackages } from "../src/packages/build.ts";
+import { decideDependency } from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
+import { readsAtOnce, storedReader } from "../src/packages/stored.ts";
+import { artifactKey } from "../src/sealed-artifacts.ts";
+import {
+  named,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
+import { person } from "./sealed-apps.ts";
+import { outcome, unique } from "./sign-in.ts";
+
+// Package versions stored once for every App (src/packages/stored.ts),
+// and builds reading only the files they load: what a build reads, that a
+// version is stored once, made again when it is gone, never used once
+// changed in storage, never read once revoked, and how many storage reads
+// a build has waiting at once.
+
+/** Every entry taken whole. */
+const whole = (entries: readonly string[]): PackageImports =>
+  Object.fromEntries(entries.map((entry) => [entry, [wholeEntry]]));
+
+/** A new App of a new builder's, its packages `names` asked for and approved, taking `entries`. */
+const approvedApp = async (names: string[], entries?: string[]) => {
+  const builder = await person("builder");
+  const { id: app } = await createApp(env, builder, { name: `s-${unique()}` });
+  const request = await resolveDependencies(env, builder, {
+    app,
+    purpose: "Chart the quarter.",
+    dependencies: names.map((name) => ({ name, range: "^1.0.0" })),
+    ...(entries === undefined ? {} : { entries }),
+  });
+  await decideDependency(env, builder, request.id, {
+    approved: true,
+    graphHash: request.graphHash,
+  });
+  return { builder, app, request };
+};
+
+/** The build of `app`'s approved graph `graphHash`, taken whole, by `builder`. */
+const built = async (builder: Acting, app: string, graphHash: string) =>
+  await buildPackages(
+    env,
+    actorOf(builder),
+    { type: "app", id: app },
+    graphHash,
+    "browser",
+    whole
+  );
+
+/** Where `integrity`'s stored blob is: its artifact's key and its size; undefined while it isn't stored. */
+const storedAt = async (
+  integrity: string
+): Promise<{ key: string; size: number } | undefined> => {
+  const row = await env.DB.prepare(
+    `SELECT stored_packages.sha256 AS sha256, stored_packages.size AS size, sdk_artifacts.generation AS generation
+     FROM stored_packages JOIN sdk_artifacts USING (sha256) WHERE integrity = ?`
+  )
+    .bind(integrity)
+    .first<{ sha256: string; size: number; generation: string }>();
+  return row === null
+    ? undefined
+    : { key: artifactKey(row.sha256, row.generation), size: row.size };
+};
+
+/** How many rows store `integrity`. */
+const rowsOf = async (integrity: string): Promise<number> =>
+  (await env.DB.prepare(
+    "SELECT count(*) AS n FROM stored_packages WHERE integrity = ?"
+  )
+    .bind(integrity)
+    .first<number>("n")) ?? 0;
+
+/**
+ * What `run` read of the artifact store: each read's key and how many
+ * bytes it asked for.
+ */
+const readsDuring = async <T>(
+  run: () => Promise<T>
+): Promise<{ answer: T; reads: { key: string; length: number }[] }> => {
+  const spied = vi.spyOn(env.FILES, "get");
+  try {
+    const answer = await run();
+    return {
+      answer,
+      reads: spied.mock.calls.flatMap(([key, options]) =>
+        key.startsWith("artifacts/")
+          ? [
+              {
+                key,
+                length:
+                  options !== undefined &&
+                  "range" in options &&
+                  options.range !== undefined &&
+                  "length" in options.range
+                    ? (options.range.length ?? 0)
+                    : -1,
+              },
+            ]
+          : []
+      ),
+    };
+  } finally {
+    spied.mockRestore();
+  }
+};
+
+/** A package of 200 modules, and an entry `./one` that imports one of them. */
+const manyModules = async (): Promise<string> => {
+  const name = named("many");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js", "./one": "./one.js" },
+    },
+    files: {
+      ...Object.fromEntries(
+        Array.from({ length: 200 }, (_, at) => [
+          `m${at}.js`,
+          `export const v${at} = ${JSON.stringify(`module ${at} `)} + ${JSON.stringify(Array.from({ length: 300 }, (__, item) => (at * 7919 + item * 104_729) % 1_000_003))}.join();`,
+        ])
+      ),
+      "index.js": Array.from(
+        { length: 200 },
+        (_, at) => `export * from "./m${at}.js";`
+      ).join("\n"),
+      "one.js": 'export { v7 } from "./m7.js";',
+    },
+  });
+  return name;
+};
+
+describe("package versions stored for builds", () => {
+  it("reads only the files a build loads: of a package of 200 modules, the index and the two its entry reaches", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp(
+      [name],
+      [`${name}/one`]
+    );
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const stored = await storedAt(integrity);
+
+    const { answer, reads } = await readsDuring(
+      async () => await built(builder, app, request.graphHash)
+    );
+    const read = reads.reduce((total, { length }) => total + length, 0);
+
+    expect({
+      built: answer.modules[`${name}/one`]?.includes("module 7 "),
+      other: answer.modules[`${name}/one`]?.includes("module 8 "),
+      ofItsBlob: reads.every(({ key }) => key === stored?.key),
+      // Its index, then `one.js` (read once to see it is an ES module, then
+      // to build) and `m7.js`: at most four ranges, a small part of what
+      // is stored.
+      reads: reads.length <= 4,
+      part: read * 10 < (stored?.size ?? 0),
+    }).toStrictEqual({
+      built: true,
+      other: false,
+      ofItsBlob: true,
+      reads: true,
+      part: true,
+    });
+  });
+
+  it("stores a version once for every App that approves it, and builds each App the same files from it", async () => {
+    const name = await manyModules();
+    const first = await approvedApp([name]);
+    const second = await approvedApp([name]);
+    const integrity =
+      first.request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+
+    const [one, two] = [
+      await built(first.builder, first.app, first.request.graphHash),
+      await built(second.builder, second.app, second.request.graphHash),
+    ];
+
+    expect({
+      rows: await rowsOf(integrity),
+      same: one.modules[name] === two.modules[name],
+      built: one.modules[name]?.includes("module 199 "),
+    }).toStrictEqual({ rows: 1, same: true, built: true });
+  });
+
+  it("stores a version a build finds missing, from its tarball, and builds the same files as before", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const before = await built(builder, app, request.graphHash);
+    await env.DB.prepare("DELETE FROM stored_packages WHERE integrity = ?")
+      .bind(integrity)
+      .run();
+
+    const after = await built(builder, app, request.graphHash);
+
+    expect({
+      rows: await rowsOf(integrity),
+      same: after.modules[name] === before.modules[name],
+    }).toStrictEqual({ rows: 1, same: true });
+  });
+
+  it("never uses a stored blob changed in storage, its files or its index: it is stored again from the tarball, and the build is what it was", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const before = await built(builder, app, request.graphHash);
+    const stored = await storedAt(integrity);
+    if (stored === undefined) {
+      throw new Error("Not stored.");
+    }
+    // Every byte but the length changed: its files and its index alike.
+    const object = await env.FILES.get(stored.key);
+    const bytes = new Uint8Array(
+      (await object?.arrayBuffer()) ?? new ArrayBuffer(0)
+    );
+    await env.FILES.put(
+      stored.key,
+      bytes.map((byte) => (byte + 1) % 256)
+    );
+    const warned = vi.spyOn(console, "warn");
+
+    const after = await built(builder, app, request.graphHash);
+    const again = await env.FILES.get(stored.key);
+    const restored = await again?.arrayBuffer();
+
+    expect({
+      same: after.modules[name] === before.modules[name],
+      noticed: warned.mock.calls.some(
+        ([entry]: unknown[]) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "packages.stored_corrupt"
+      ),
+      // Stored again: the same bytes as first stored.
+      restored: restored?.byteLength,
+    }).toStrictEqual({
+      same: true,
+      noticed: true,
+      restored: bytes.byteLength,
+    });
+    warned.mockRestore();
+  });
+
+  it("reads nothing stored of a graph revoked as malware: its build is refused first", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    await reportToOsv(name, "1.0.0", "MAL-2026-40101");
+    await rescannedUntil(request.id, rescanDue());
+
+    const { answer, reads } = await readsDuring(
+      async () => await outcome(built(builder, app, request.graphHash))
+    );
+
+    expect({ answer, reads: reads.length }).toStrictEqual({
+      answer: "dependency.revoked",
+      reads: 0,
+    });
+  });
+});
+
+/**
+ * A bucket whose reads wait until let go, one blob of `size` bytes of
+ * each byte's own value under any key: the reads it has waiting, and a
+ * way to let the oldest go.
+ */
+const heldBucket = (size: number) => {
+  const blob = Uint8Array.from({ length: size }, (_, at) => at % 251);
+  const waiting: {
+    range: { offset: number; length: number };
+    go: () => void;
+  }[] = [];
+  let most = 0;
+  const files = {
+    get: async (
+      _key: string,
+      { range }: { range: { offset: number; length: number } }
+    ) => {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      waiting.push({
+        range,
+        go: () => {
+          resolve(null);
+        },
+      });
+      most = Math.max(most, waiting.length);
+      await promise;
+      return {
+        arrayBuffer: async () =>
+          await Promise.resolve(
+            blob.slice(range.offset, range.offset + range.length).buffer
+          ),
+      };
+    },
+  };
+  return {
+    files,
+    blob,
+    waiting,
+    most: () => most,
+    /** Lets the oldest waiting read go, and its answers settle. */
+    goOne: async () => {
+      waiting.shift()?.go();
+      await scheduler.wait(0);
+    },
+  };
+};
+
+describe("a build's reads of stored packages", () => {
+  it(`has at most ${readsAtOnce} storage reads waiting at once, reads of one blob near each other going as one, each answered its part`, async () => {
+    const bucket = heldBucket(4 * 1024 * 1024);
+    const read = storedReader(
+      bucket.files,
+      new Map([
+        ["a@1.0.0", { sha256: "a", generation: "1", size: 4 * 1024 * 1024 }],
+      ])
+    );
+    // Twelve reads far apart, then ten side by side.
+    const far = Array.from(
+      { length: 12 },
+      async (_, at) => await read("a@1.0.0", at * 200_000, 1000)
+    );
+    const near = Array.from(
+      { length: 10 },
+      async (_, at) => await read("a@1.0.0", 3_000_000 + at * 100, 100)
+    );
+    await scheduler.wait(0);
+    const atFirst = bucket.waiting.length;
+    while (bucket.waiting.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- one read let go at a time
+      await bucket.goOne();
+    }
+    const answers = await Promise.all([...far, ...near]);
+
+    expect({
+      atFirst,
+      most: bucket.most(),
+      // The answers are the very bytes of each range.
+      right: answers.every((bytes, at) => {
+        const offset = at < 12 ? at * 200_000 : 3_000_000 + (at - 12) * 100;
+        return bytes.every(
+          (byte, index) => byte === bucket.blob[offset + index]
+        );
+      }),
+    }).toStrictEqual({ atFirst: readsAtOnce, most: readsAtOnce, right: true });
+  });
+
+  it("merges reads of one blob waiting together into one range, and refuses a read of a package the build wasn't given or past its blob", async () => {
+    const bucket = heldBucket(1024 * 1024);
+    const read = storedReader(
+      bucket.files,
+      new Map([
+        ["a@1.0.0", { sha256: "a", generation: "1", size: 1024 * 1024 }],
+      ])
+    );
+    // Six reads hold every place; ten side by side wait behind them.
+    const holding = Array.from(
+      { length: readsAtOnce },
+      async (_, at) => await read("a@1.0.0", at * 100_000, 10)
+    );
+    const near = Array.from(
+      { length: 10 },
+      async (_, at) => await read("a@1.0.0", 900_000 + at * 1000, 1000)
+    );
+    await scheduler.wait(0);
+    await bucket.goOne();
+    // The ten went as one read, now waiting.
+    const merged = bucket.waiting.at(-1)?.range;
+    while (bucket.waiting.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- one read let go at a time
+      await bucket.goOne();
+    }
+    await Promise.all([...holding, ...near]);
+    const refused = await Promise.allSettled([
+      read("b@1.0.0", 0, 10),
+      read("a@1.0.0", 1024 * 1024 - 5, 10),
+    ]);
+
+    expect({
+      merged,
+      refused: refused.map(({ status }) => status),
+    }).toStrictEqual({
+      merged: { offset: 900_000, length: 10_000 },
+      refused: ["rejected", "rejected"],
+    });
+  });
+});

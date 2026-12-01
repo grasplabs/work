@@ -76,7 +76,7 @@ describe("a build task's CPU on-prem", () => {
         entries: ["missing"],
         packages: {},
       },
-      [],
+      new Map(),
       "worker",
       { missing: [wholeEntry] }
     );

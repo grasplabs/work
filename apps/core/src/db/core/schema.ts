@@ -17,6 +17,7 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import type { StoredPackage } from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
   DeclaredPermission,
@@ -1542,6 +1543,23 @@ export const sdkArtifactRefs = sqliteTable(
     index("sdk_artifact_refs_sha256").on(table.sha256),
   ]
 );
+
+/**
+ * Each npm package version as stored for builds (src/packages/stored.ts),
+ * by its tarball's integrity (the lock's SHA-512): the artifact holding
+ * its blob (`sha256`, in `sdk_artifacts`), referenced by the seal this row
+ * names (`seal_id`), the blob's size, and where its index is in it, with
+ * what grouping reads of it before a build (`StoredPackage`). Made once,
+ * for every App; a package's code is public and shared, so a row stays.
+ */
+export const storedPackages = sqliteTable("stored_packages", {
+  integrity: text().primaryKey(),
+  sealId: text("seal_id").notNull(),
+  sha256: text().notNull(),
+  size: integer().notNull(),
+  index: text({ mode: "json" }).notNull().$type<StoredPackage>(),
+  createdAt: timestamp("created_at").notNull(),
+});
 
 /**
  * What keeps a sealed release past its retention (spec 16.3): an open

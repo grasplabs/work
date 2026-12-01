@@ -1,9 +1,11 @@
 /**
  * Builds an approved lock into one ES module per entry, the code entries
  * share split into chunks they import, in the package builder's isolate
- * (worker.ts): no network, no bindings, nothing of the packages run. Core
- * checked every tarball against the lock's integrity before it handed it
- * over. What a package could try here, and what stops it:
+ * (worker.ts): no network, no bindings, nothing of the packages run. Each
+ * package version was stored once from a tarball core checked against the
+ * lock's integrity (stored.ts); a build reads each package's index, then
+ * only the files it loads, each checked against what was stored. What a
+ * package could try here, and what stops it:
  *
  * - Reaching a package nobody approved: every bare import is resolved
  *   through the importing package's own edges in the lock, to that exact
@@ -20,11 +22,8 @@
  * - Loading code at run time from elsewhere: a URL import (`https:`,
  *   `data:`, `//`) is refused; every module is bundled, so nothing is
  *   fetched when it runs.
- * - An archive bomb: unpacking counts gzip's output as it streams and
- *   stops past `packageLimits.unpackedBytes` for the whole graph; only
- *   the JavaScript and JSON are held, each file deflated as it streams
- *   in, at most `packageLimits.codeBytes` with every file's name; the
- *   rest is read past.
+ * - An archive bomb, or more files than a build can list: stopped as the
+ *   package is stored (stored.ts), never at a build.
  * - Holding the builder's CPU or stack with its own metadata: a
  *   `sideEffects` pattern is matched as an automaton, in time linear in
  *   the path for each pattern, never by a backtracking regular
@@ -57,7 +56,7 @@ import type {
   GraspLock,
   PackageBuildAnswer,
   PackageImports,
-  PackageTarball,
+  StoredPackage,
 } from "@grasp-os/shared/packages";
 import { parse as parseModule } from "es-module-lexer/js";
 import type {
@@ -66,8 +65,6 @@ import type {
   OnResolveResult,
   Plugin,
 } from "esbuild-wasm";
-import { deflateSync, inflateSync } from "fflate";
-import { createTarDecoder } from "modern-tar";
 import {
   exports as exportsOf,
   imports as importsOf,
@@ -76,6 +73,16 @@ import {
 
 import { kitPeers, packageFileName } from "../kit.ts";
 import { startedEsbuild } from "./esbuild.ts";
+import {
+  CorruptError,
+  RefusedError,
+  codeExtensions,
+  storedFile,
+  storedIndex,
+  storedIndexBytes,
+  withinPackage,
+} from "./stored.ts";
+import type { StoredIndex, StoredRead } from "./stored.ts";
 
 /**
  * Where a build runs: a page, in the browser, beside the kit's React; or
@@ -96,12 +103,6 @@ const conditionsOf: Record<PackageTarget, string[]> = {
 
 /** React's own packages: in a page, only ever the kit's. */
 const reactPackages = new Set(["react", "react-dom"]);
-
-/** What a build reads of a package: its JavaScript and JSON, package.json among them. */
-const codeExtensions = [".js", ".mjs", ".cjs", ".json"];
-
-const isCode = (path: string): boolean =>
-  codeExtensions.some((extension) => path.endsWith(extension));
 
 /** The extensions and index files Node tries for a path without one. */
 const candidates = (path: string): string[] => [
@@ -197,46 +198,27 @@ const anything = /.*/;
  */
 type BrowserMap = ReadonlyMap<string, string | false>;
 
-/**
- * One file of a package's code as a build holds it: deflated, and its
- * size; only its size for one past what one build may load, which no
- * build can read.
- */
-interface Held {
-  size: number;
-  deflated?: Uint8Array;
-}
+/** One file of a package's code in its stored index: path, size, and where it is stored. */
+type StoredFile = StoredIndex["files"][number];
 
 /**
- * One package's code, by path within it, held deflated; the paths of its
- * other files (read past, never held); its package.json, its `browser`
- * map, and which of its files its `sideEffects` says have none.
+ * One package as a build sees it, from its stored index: its code, by
+ * path within it (each file's size and where it is stored); the paths of
+ * its other files, which a build never reads; its package.json, its
+ * `browser` map, and which of its files its `sideEffects` says have none.
  */
 interface Unpacked {
-  files: Map<string, Held>;
+  files: Map<string, StoredFile>;
   others: Set<string>;
   manifest: Record<string, unknown>;
   browser: BrowserMap;
   sideEffectFree: (file: string) => boolean;
 }
 
-/** A path within a package, normalised, or undefined if it would leave it. */
-export const withinPackage = (path: string): string | undefined => {
-  if (path.startsWith("/") || path.includes("\\")) {
-    return undefined;
-  }
-  const segments: string[] = [];
-  for (const segment of path.split("/")) {
-    if (segment === "..") {
-      if (segments.pop() === undefined) {
-        return undefined;
-      }
-    } else if (segment !== "." && segment !== "") {
-      segments.push(segment);
-    }
-  }
-  return segments.includes("node_modules") ? undefined : segments.join("/");
-};
+/** The packages a build reads, each from its index as it is first needed. */
+interface Packages {
+  get: (key: string) => Unpacked | undefined;
+}
 
 /**
  * Whether a `browser` key or value is a path (`./x`, `../x`, `/x`, `.`,
@@ -414,45 +396,23 @@ const sideEffectFreeOf = (
   return (path) => !patterns.some((steps) => globMatches(steps, path));
 };
 
-/** A file of a package's code, inflated as a build reads it. */
-const inflated = (held: Held | undefined): Uint8Array | undefined =>
-  held?.deflated === undefined
-    ? undefined
-    : inflateSync(held.deflated, { out: new Uint8Array(held.size) });
-
 /**
  * Which files of a package have no side effects, by the `sideEffects` of
  * the package.json nearest each file, as esbuild reads it (the enclosing
  * package.json of the file's folder), and webpack: a folder's own
  * package.json (`dist/esm/package.json` saying only `"type": "module"`)
  * stands for its files whatever the package's says, and one without the
- * field, or that can't be read, says they have them. Each is read as the
- * package is unpacked, before a build loads any file.
+ * field, or that can't be read, says they have them. Each nested one's
+ * field was read as the package was stored (stored.ts).
  */
 const sideEffectsByFolder = (
-  files: ReadonlyMap<string, Held>,
-  manifest: Record<string, unknown>
+  index: StoredIndex
 ): ((file: string) => boolean) => {
   const folders = new Map<string, (path: string) => boolean>([
-    ["", sideEffectFreeOf(manifest)],
+    ["", sideEffectFreeOf(index.manifest)],
   ]);
-  for (const [path, held] of files) {
-    if (path.endsWith("/package.json")) {
-      // One at a time, and only its rule kept: never every manifest
-      // inflated at once.
-      let nested: unknown;
-      try {
-        nested = JSON.parse(utf8.decode(inflated(held) ?? new Uint8Array()));
-      } catch {
-        nested = undefined;
-      }
-      folders.set(
-        path.slice(0, -"/package.json".length),
-        typeof nested === "object" && nested !== null && !Array.isArray(nested)
-          ? sideEffectFreeOf({ ...nested })
-          : () => false
-      );
-    }
+  for (const [folder, sideEffects] of index.nested) {
+    folders.set(folder, sideEffectFreeOf({ sideEffects }));
   }
   return (file) => {
     for (
@@ -470,184 +430,14 @@ const sideEffectsByFolder = (
   };
 };
 
-/** Why a build stops, in words the person who asked for it reads. */
-class RefusedError extends Error {
-  override name = "RefusedError";
-  /** The limit of `packageLimits` the packages are past, when that is why. */
-  readonly limit: "unpackedBytes" | "codeBytes" | undefined;
-
-  constructor(message: string, limit?: "unpackedBytes" | "codeBytes") {
-    super(message);
-    this.limit = limit;
-  }
-}
-
-/**
- * What a graph's build may still spend: every byte gunzip makes as it is
- * unpacked, and what it holds: every file's name and its code, deflated.
- */
-interface Budget {
-  unpacked: number;
-  code: number;
-}
-
-/**
- * A gzipped tarball's bytes, decompressed as they are read, failing past
- * `budget.unpacked` bytes, which it spends.
- */
-const gunzipped = (
-  tarball: Uint8Array,
-  budget: Budget
-): ReadableStream<Uint8Array> =>
-  new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(tarball);
-      controller.close();
-    },
-  })
-    .pipeThrough(new DecompressionStream("gzip"))
-    .pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform: (chunk, controller) => {
-          budget.unpacked -= chunk.byteLength;
-          if (budget.unpacked < 0) {
-            throw new RefusedError(
-              `The packages unpack to more than ${megabytes(packageLimits.unpackedBytes)}, more than a build reads.`,
-              "unpackedBytes"
-            );
-          }
-          controller.enqueue(chunk);
-        },
-      })
-    );
-
-/**
- * What holding one file costs besides its name and its bytes: its entry,
- * object and buffer. Measured in workerd and Node at 280 to 340 bytes a
- * file for tarballs of 100,000 to 450,000 empty modules, which otherwise
- * held 127 MB within every limit; the largest graph measured (MUI with
- * its icons, 49,344 files) counts 17 MB of it.
- */
-const fileBytes = 340;
-
-/** Spends `bytes` of what a build holds, failing past it. */
-const hold = (budget: Budget, bytes: number): void => {
-  budget.code -= bytes;
-  if (budget.code < 0) {
-    throw new RefusedError(
-      `The packages' files take more than ${megabytes(packageLimits.codeBytes)} to hold, even compressed.`,
-      "codeBytes"
-    );
-  }
-};
-
-/**
- * Reads `body` to its end, its bytes let go as they come: skipping an
- * entry this way, never by cancelling it, keeps modern-tar's decoder
- * going, and the bytes still count as unpacked.
- */
-const drained = async (body: ReadableStream<Uint8Array>): Promise<void> => {
-  const reader = body.getReader();
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one chunk after another
-    const { done } = await reader.read();
-    if (done) {
-      return;
-    }
-  }
-};
-
-/**
- * One tarball's code, its first directory (npm's `package/`) taken off:
- * plain files only, each inside the package. Each file of its JavaScript
- * and JSON is deflated as the tarball streams in (fflate, level 1: about
- * a quarter of its size), so no more than one is ever held inflated, and
- * a build inflates each as it reads it. A file past what one build may
- * load is read past, and only its size kept: no build can load it. Every
- * file's name and entry (`fileBytes`) and every deflated byte spend
- * `budget.code`; every other file is read past.
- */
-const unpack = async (
-  key: string,
-  tarball: Uint8Array,
-  budget: Budget
-): Promise<Unpacked> => {
-  const files = new Map<string, Held>();
-  const others = new Set<string>();
-  const entries = gunzipped(tarball, budget)
-    .pipeThrough(createTarDecoder({ strict: true }))
-    .getReader();
-  try {
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- one entry after another, as the tarball streams
-      const next = await entries.read();
-      if (next.done) {
-        break;
-      }
-      const { header, body } = next.value;
-      // npm's `package/` taken off, as modern-tar's `strip: 1` does.
-      const path = withinPackage(
-        header.name.split("/").filter(Boolean).slice(1).join("/")
-      );
-      const file =
-        (header.type ?? "file") === "file" && path !== undefined && path !== "";
-      if (file) {
-        hold(budget, path.length + fileBytes);
-      }
-      if (!file || !isCode(path)) {
-        if (file) {
-          others.add(path);
-        }
-        // oxlint-disable-next-line no-await-in-loop -- read past, as above
-        await drained(body);
-        continue;
-      }
-      // A package.json is read as metadata, never loaded as a module:
-      // held whatever its size, within what a build holds.
-      if (
-        header.size > packageLimits.buildBytes &&
-        path !== "package.json" &&
-        !path.endsWith("/package.json")
-      ) {
-        files.set(path, { size: header.size });
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await drained(body);
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const bytes = new Uint8Array(await new Response(body).arrayBuffer());
-      const deflated = deflateSync(bytes, { level: 1 });
-      hold(budget, deflated.byteLength);
-      files.set(path, { size: bytes.byteLength, deflated });
-    }
-  } catch (error) {
-    throw error instanceof RefusedError
-      ? error
-      : new RefusedError(`${key}: its tarball can't be read.`);
-  }
-  const json = inflated(files.get("package.json"));
-  let manifest: unknown;
-  try {
-    manifest = json === undefined ? undefined : JSON.parse(utf8.decode(json));
-  } catch {
-    manifest = undefined;
-  }
-  if (
-    typeof manifest !== "object" ||
-    manifest === null ||
-    Array.isArray(manifest)
-  ) {
-    throw new RefusedError(`${key}: its package.json can't be read.`);
-  }
-  const parsed: Record<string, unknown> = { ...manifest };
-  return {
-    files,
-    others,
-    manifest: parsed,
-    browser: browserMapOf(parsed),
-    sideEffectFree: sideEffectsByFolder(files, parsed),
-  };
-};
+/** A package as a build sees it, from its stored `index`. */
+const unpackedOf = (index: StoredIndex): Unpacked => ({
+  files: new Map(index.files.map((file) => [file[0], file])),
+  others: new Set(index.others),
+  manifest: index.manifest,
+  browser: browserMapOf(index.manifest),
+  sideEffectFree: sideEffectsByFolder(index),
+});
 
 /** The first file of `path`'s candidates a package has. */
 const fileOf = (pkg: Unpacked, path: string): string | undefined =>
@@ -764,7 +554,8 @@ type Resolve = (
  */
 const lockPlugin = (
   lock: GraspLock,
-  packages: ReadonlyMap<string, Unpacked>,
+  packages: Packages,
+  readFile: (at: Located) => Promise<Uint8Array | undefined>,
   target: PackageTarget
 ): {
   plugin: Plugin;
@@ -1049,7 +840,7 @@ const lockPlugin = (
         if (!counted.has(id)) {
           counted.add(id);
           loaded.add(id);
-          size += packages.get(at.key)?.files.get(at.file)?.size ?? 0;
+          size += packages.get(at.key)?.files.get(at.file)?.[1] ?? 0;
         }
         return past() ? { errors: [{ text: pastLimits }] } : result;
       };
@@ -1100,40 +891,45 @@ const lockPlugin = (
         contents: `throw Object.assign(new Error(${JSON.stringify(`Cannot find module '${path}': it is an optional dependency, which isn't installed.`)}), { code: "MODULE_NOT_FOUND" });`,
         loader: "js",
       }));
-      on.onLoad({ filter: anything, namespace: "pkg" }, ({ pluginData }) => {
-        if (!isLocated(pluginData)) {
+      on.onLoad(
+        { filter: anything, namespace: "pkg" },
+        async ({ pluginData }) => {
+          if (!isLocated(pluginData)) {
+            return {
+              errors: [{ text: "A module was loaded without its package." }],
+            };
+          }
+          // Only code was stored.
+          const pkg = packages.get(pluginData.key);
+          if (pkg?.files.has(pluginData.file) !== true) {
+            return {
+              errors: [
+                { text: `${pluginData.key} has no ${pluginData.file}.` },
+              ],
+            };
+          }
+          // Asked for before the build went past them: nothing more is read.
+          if (past()) {
+            return { errors: [{ text: pastLimits }] };
+          }
+          // Read now, and only now; its imports are resolved from where it is.
           return {
-            errors: [{ text: "A module was loaded without its package." }],
+            contents: await readFile(pluginData),
+            loader: pluginData.file.endsWith(".json") ? "json" : "js",
+            pluginData,
           };
         }
-        // Only code was kept as it unpacked.
-        const pkg = packages.get(pluginData.key);
-        if (pkg?.files.has(pluginData.file) !== true) {
-          return {
-            errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
-          };
-        }
-        // Asked for before the build went past them: nothing more is read.
-        if (past()) {
-          return { errors: [{ text: pastLimits }] };
-        }
-        // Its imports are resolved from where it is.
-        return {
-          contents: inflated(pkg.files.get(pluginData.file)),
-          loader: pluginData.file.endsWith(".json") ? "json" : "js",
-          pluginData,
-        };
-      });
+      );
     },
   };
   return { plugin, resolve, specifierOf, facades, loaded: () => loadedBy };
 };
 
-/** Module `at`'s source, if it is a package's JavaScript the build holds. */
-const sourceOf = (
+/** Module `at`'s source, if it is a package's JavaScript the build reads. */
+const sourceOf = async (
   at: OnResolveResult,
-  packages: ReadonlyMap<string, Unpacked>
-): { located: Located; source: string } | undefined => {
+  readFile: (at: Located) => Promise<Uint8Array | undefined>
+): Promise<{ located: Located; source: string } | undefined> => {
   const where: unknown = at.pluginData;
   if (
     at.namespace !== "pkg" ||
@@ -1142,7 +938,7 @@ const sourceOf = (
   ) {
     return undefined;
   }
-  const bytes = inflated(packages.get(where.key)?.files.get(where.file));
+  const bytes = await readFile(where);
   try {
     return bytes === undefined
       ? undefined
@@ -1215,26 +1011,37 @@ const exportResolver = (
   entry: string,
   start: Located,
   resolve: Resolve,
-  packages: ReadonlyMap<string, Unpacked>
-): ((name: string) => Resolution) => {
-  // Each module's export statements, read once; undefined for one this
-  // can't read.
-  const exportsByModule = new Map<string, Statements | undefined>();
-  const statementsOf = (at: Located) => {
+  packages: Packages,
+  readFile: (at: Located) => Promise<Uint8Array | undefined>
+): ((name: string) => Promise<Resolution>) => {
+  // Each module's export statements, read once, and so at once where
+  // several are wanted; undefined for one this can't read.
+  const exportsByModule = new Map<string, Promise<Statements | undefined>>();
+  const read = async (at: Located): Promise<Statements | undefined> => {
+    const source = await sourceOf(
+      { namespace: "pkg", pluginData: at satisfies Located },
+      readFile
+    );
+    return source === undefined || !isModule(source.source)
+      ? undefined
+      : parseModule(source.source)[1].filter((each) => !each.typeOnly);
+  };
+  const statementsOf = async (at: Located): Promise<Statements | undefined> => {
     const id = `${at.key}/${at.file}`;
-    if (!exportsByModule.has(id)) {
-      const read = sourceOf(
-        { namespace: "pkg", pluginData: at satisfies Located },
-        packages
-      );
-      exportsByModule.set(
-        id,
-        read === undefined || !isModule(read.source)
-          ? undefined
-          : parseModule(read.source)[1].filter((each) => !each.typeOnly)
-      );
+    let statements = exportsByModule.get(id);
+    if (statements === undefined) {
+      statements = read(at);
+      exportsByModule.set(id, statements);
     }
-    return exportsByModule.get(id);
+    return await statements;
+  };
+  /** Starts reading `at`'s statements, for a walk that will want them. */
+  const readAhead = async (at: Located): Promise<void> => {
+    try {
+      await statementsOf(at);
+    } catch {
+      // The walk reaching it hears of it.
+    }
   };
   /** The module `from` names in `at`, if it is one of the build's. */
   const moduleOf = (from: string, at: Located): Located | undefined => {
@@ -1243,12 +1050,12 @@ const exportResolver = (
       ? resolved.pluginData
       : undefined;
   };
-  const resolveIn = (
+  const resolveIn = async (
     at: Located,
     name: string,
     seen: Set<string>,
     depth: number
-  ): Resolution => {
+  ): Promise<Resolution> => {
     const id = `${at.key}/${at.file}\0${name}`;
     if (seen.has(id)) {
       return null;
@@ -1259,18 +1066,20 @@ const exportResolver = (
         `${entry} re-exports its names through more than ${maxReexportDepth} modules, one after another: more than a build follows.`
       );
     }
-    const statements = statementsOf(at);
+    const statements = await statementsOf(at);
     if (statements === undefined) {
       return "unknown";
     }
     const free = packages.get(at.key)?.sideEffectFree(at.file) === true;
     const here: Origin = { at, name, passes: false, passedFree: true };
     // oxlint-disable-next-line no-use-before-define -- each resolves through the other
-    const own = byName(at, here, statements, seen, depth);
+    const own = await byName(at, here, statements, seen, depth);
     const found =
       own ??
-      // oxlint-disable-next-line no-use-before-define -- as above
-      (name === "default" ? null : starred(at, name, statements, seen, depth));
+      (name === "default"
+        ? null
+        : // oxlint-disable-next-line no-use-before-define -- as above
+          await starred(at, name, statements, seen, depth));
     // Found past `at`: re-exported through it on the way.
     return found === here || typeof found !== "object" || found === null
       ? found
@@ -1281,13 +1090,13 @@ const exportResolver = (
    * does: `here` for a name it defines, a namespace (`export * as ns`),
    * or a module this can't follow, as far as this reads.
    */
-  const byName = (
+  const byName = async (
     at: Located,
     here: Origin,
     statements: Statements,
     seen: Set<string>,
     depth: number
-  ): Resolution | undefined => {
+  ): Promise<Resolution | undefined> => {
     const { name } = here;
     const own = statements.find(
       (each) => each.type !== "reexport-all" && each.name === name
@@ -1302,26 +1111,40 @@ const exportResolver = (
     if (inner === undefined || own.type !== "reexport") {
       return here;
     }
-    const found = resolveIn(inner, own.importName ?? name, seen, depth + 1);
+    const found = await resolveIn(
+      inner,
+      own.importName ?? name,
+      seen,
+      depth + 1
+    );
     return found === "unknown" ? here : found;
   };
   /** What the `export *` of `at` give as `name`: one module's, or none. */
-  const starred = (
+  const starred = async (
     at: Located,
     name: string,
     statements: Statements,
     seen: Set<string>,
     depth: number
-  ): Resolution => {
+  ): Promise<Resolution> => {
     let given: Origin | null = null;
     let unknown = false;
+    // Every star is followed, each in turn: their modules read at once.
+    for (const each of statements) {
+      const inner =
+        each.type === "reexport-all" ? moduleOf(each.from, at) : undefined;
+      if (inner !== undefined) {
+        void readAhead(inner);
+      }
+    }
     for (const each of statements) {
       if (each.type === "reexport-all") {
         const inner = moduleOf(each.from, at);
         const found =
           inner === undefined
             ? "unknown"
-            : resolveIn(inner, name, seen, depth + 1);
+            : // oxlint-disable-next-line no-await-in-loop -- each star in its order, as the module system reads them
+              await resolveIn(inner, name, seen, depth + 1);
         if (found === "ambiguous") {
           return found;
         }
@@ -1339,7 +1162,7 @@ const exportResolver = (
     // A star this can't read may give the name too, from elsewhere.
     return unknown ? "unknown" : given;
   };
-  return (name) => resolveIn(start, name, new Set(), 0);
+  return async (name) => await resolveIn(start, name, new Set(), 0);
 };
 
 const quoted = (text: string): string => JSON.stringify(text);
@@ -1399,21 +1222,34 @@ const commonJsFacade = (entry: string, names: readonly string[]): string => {
  * surely lacks, it is empty, so a misspelt name is refused as one rather
  * than read with the whole entry.
  */
-const moduleFacade = (
+const moduleFacade = async (
   entry: string,
   names: readonly string[],
   start: Located,
   resolve: Resolve,
   specifierOf: (at: Located) => string,
-  packages: ReadonlyMap<string, Unpacked>
-): string => {
-  const resolveExport = exportResolver(entry, start, resolve, packages);
-  const lines = names.flatMap((name) => {
+  packages: Packages,
+  readFile: (at: Located) => Promise<Uint8Array | undefined>
+): Promise<string> => {
+  const resolveExport = exportResolver(
+    entry,
+    start,
+    resolve,
+    packages,
+    readFile
+  );
+  // Each name resolved on its own, all at once, the lines in their order.
+  const origins = await Promise.all(
+    names.map(async (name) =>
+      name === entryLoads ? undefined : await resolveExport(name)
+    )
+  );
+  const lines = names.flatMap((name, at) => {
     if (name === entryLoads) {
       return [`import ${quoted(entry)};`];
     }
-    const origin = resolveExport(name);
-    if (origin === null) {
+    const origin = origins[at];
+    if (origin === null || origin === undefined) {
       return [];
     }
     // Ambiguous, or not known for sure: never guessed, but left to the
@@ -1443,14 +1279,18 @@ interface Start {
  * (`names`): the entry itself when it takes it whole and it is an ES
  * module; otherwise a module standing in for it, exporting just that.
  */
-const startOf = (
+const startOf = async (
   entry: string,
   names: readonly string[],
   resolve: Resolve,
   specifierOf: (at: Located) => string,
-  packages: ReadonlyMap<string, Unpacked>
-): Start => {
-  const read = sourceOf(resolve(entry, undefined, "entry-point"), packages);
+  packages: Packages,
+  readFile: (at: Located) => Promise<Uint8Array | undefined>
+): Promise<Start> => {
+  const read = await sourceOf(
+    resolve(entry, undefined, "entry-point"),
+    readFile
+  );
   if (read !== undefined && !isModule(read.source)) {
     return {
       facade: commonJsFacade(entry, names),
@@ -1461,13 +1301,14 @@ const startOf = (
   return names.includes(wholeEntry) || read === undefined
     ? { narrowed: false, commonJs: false }
     : {
-        facade: moduleFacade(
+        facade: await moduleFacade(
           entry,
           names,
           read.located,
           resolve,
           specifierOf,
-          packages
+          packages,
+          readFile
         ),
         narrowed: true,
         commonJs: false,
@@ -1574,79 +1415,6 @@ const overlapping = (
   return [...groups.values()];
 };
 
-/** Whether `path` is a package.json: metadata, never a module a build loads. */
-const isManifest = (path: string): boolean =>
-  path === "package.json" || path.endsWith("/package.json");
-
-/**
- * Whether `pkg` holds code a build could load: any file of its JavaScript
- * or JSON but a package.json. A package of types alone (`@types/react`,
- * `csstype`) holds none, so no build reaches anything through it.
- */
-const holdsCode = (pkg: Unpacked | undefined): boolean =>
-  pkg !== undefined && [...pkg.files.keys()].some((path) => !isManifest(path));
-
-/** The bytes a specifier is quoted with (`"`, `'`, a backtick), and a path's slash. */
-const quoteBytes = new Set([0x22, 0x27, 0x60]);
-const slashByte = 0x2f;
-
-const utf8Encoder = new TextEncoder();
-
-/**
- * Which of `names` (packages `pkg` depends on) its code names where an
- * import does, in quotes, alone or followed by a path (`"prop-types"`,
- * `'react-is/cjs'`), in a file of its code or in its package.json's
- * `browser` and `imports` maps. A search of the bytes, not a parse, and
- * never decoded to text: one file inflated at a time. A name in a comment
- * or a string counts too; one written another way (an escape) is missed,
- * which the builds' own check makes up for (`buildLock`).
- */
-const namedBy = (pkg: Unpacked, names: readonly string[]): Set<string> => {
-  const named = new Set<string>();
-  // Each name's bytes, by its first byte.
-  const byFirst = new Map<number, [string, Uint8Array][]>();
-  for (const name of names) {
-    const bytes = utf8Encoder.encode(name);
-    const [first] = bytes;
-    if (first !== undefined) {
-      byFirst.set(first, [...(byFirst.get(first) ?? []), [name, bytes]]);
-    }
-  }
-  const search = (bytes: Uint8Array): void => {
-    for (let at = 0; at + 1 < bytes.length; at += 1) {
-      const starting = quoteBytes.has(bytes[at] ?? 0)
-        ? byFirst.get(bytes[at + 1] ?? 0)
-        : undefined;
-      for (const [name, spelt] of starting ?? []) {
-        const after = bytes[at + 1 + spelt.length];
-        if (
-          !named.has(name) &&
-          after !== undefined &&
-          (quoteBytes.has(after) || after === slashByte) &&
-          spelt.every((byte, offset) => bytes[at + 1 + offset] === byte)
-        ) {
-          named.add(name);
-        }
-      }
-    }
-  };
-  search(
-    utf8Encoder.encode(
-      JSON.stringify([pkg.manifest.browser, pkg.manifest.imports])
-    )
-  );
-  for (const [path, held] of pkg.files) {
-    if (named.size === names.length) {
-      break;
-    }
-    const bytes = isManifest(path) ? undefined : inflated(held);
-    if (bytes !== undefined) {
-      search(bytes);
-    }
-  }
-  return named;
-};
-
 /**
  * `sorted` (entries, by name) in groups: two entries are in one group
  * where the packages they reach meet, each from its own package through
@@ -1709,39 +1477,31 @@ const groupedBy = (
  * `entries` (the App imports each) in groups that share no package, each
  * group's entries and the groups by name: two entries are in one group
  * where the packages they reach in the lock, each from its own package
- * through the dependencies its code names (`namedBy`), meet. React's are
- * left out in a page, where they are the kit's and never bundled, and so
- * is a package that holds no code (`holdsCode`). Each group is one build,
+ * through the dependencies its code names, meet: what its stored index
+ * says (`StoredPackage.unnamed`). React's are left out in a page, where
+ * they are the kit's and never bundled, and so is a package that holds no
+ * code (`StoredPackage.holdsCode`). Each group is one build,
  * so what two entries could share, they share once. Only a first guess,
  * to save builds: `buildLock` joins groups whose builds loaded the same
  * module and splits a group too large into the entries whose own builds
  * really share modules, so a wrong guess costs builds, never a copy or a
  * refusal.
  *
- * The lock's links come first; only entries they join are searched for
- * the names, so an App whose entries share nothing reads no code here.
+ * The lock's links come first; only entries they join are narrowed by
+ * the names. Nothing of the packages' code is read here.
  */
 const groupsOf = (
   lock: GraspLock,
   entries: readonly string[],
   target: PackageTarget,
-  packages: ReadonlyMap<string, Unpacked>
+  stored: Readonly<Record<string, StoredPackage>>
 ): string[][] => {
   const linked = (name: string, to: string): boolean =>
     (target !== "browser" || !reactPackages.has(name)) &&
-    holdsCode(packages.get(to));
-  const named = new Map<string, Set<string>>();
-  const namedOf = (key: string): Set<string> => {
-    let found = named.get(key);
-    if (found === undefined) {
-      const pkg = packages.get(key);
-      found =
-        pkg === undefined
-          ? new Set()
-          : namedBy(pkg, Object.keys(lock.packages[key]?.dependencies ?? {}));
-      named.set(key, found);
-    }
-    return found;
+    stored[to]?.holdsCode === true;
+  const named = (from: string, name: string): boolean => {
+    const unnamed = stored[from]?.unnamed;
+    return unnamed !== undefined && !unnamed.includes(name);
   };
   return groupedBy(lock, entries.toSorted(), (_, to, name) => linked(name, to))
     .flatMap((group) =>
@@ -1750,7 +1510,7 @@ const groupsOf = (
         : groupedBy(
             lock,
             group,
-            (from, to, name) => linked(name, to) && namedOf(from).has(name)
+            (from, to, name) => linked(name, to) && named(from, name)
           )
     )
     .toSorted(([a = ""], [b = ""]) => (a < b ? -1 : 1));
@@ -1807,37 +1567,84 @@ const tooLargeTogether = (entries: readonly string[], entry: string): string =>
  */
 export const buildLock = async (
   lock: GraspLock,
-  tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
+  stored: Readonly<Record<string, StoredPackage>>,
+  read: StoredRead,
   target: PackageTarget,
   imports: PackageImports,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
   const build = await startedEsbuild(wasmModule);
-  const packages = new Map<string, Unpacked>();
-  const budget: Budget = {
-    unpacked: packageLimits.unpackedBytes,
-    code: packageLimits.codeBytes,
-  };
-  try {
-    // One at a time: each spends the graph's budget as it unpacks.
-    for await (const { key, tarball } of tarballs) {
-      packages.set(key, await unpack(key, tarball, budget));
-    }
-  } catch (error) {
-    if (error instanceof RefusedError) {
-      return {
-        ok: false,
-        refusals: [error.message],
-        ...(error.limit === undefined ? {} : { limit: error.limit }),
-      };
-    }
-    throw error;
+  // The stored packages read back other than they were stored: nothing
+  // built from them is answered.
+  const corrupt = new Set<string>();
+  const corruptAnswer = (): PackageBuildAnswer => ({
+    ok: false,
+    corrupt: [...corrupt].toSorted(),
+  });
+  // Each package's index, as stored (deflated), read at once; each is
+  // inflated only as a build first reaches its package.
+  const indexes = new Map<string, Uint8Array>();
+  await Promise.all(
+    Object.entries(stored).map(async ([key, at]) => {
+      try {
+        indexes.set(key, await storedIndexBytes(read, key, at));
+      } catch (error) {
+        if (!(error instanceof CorruptError)) {
+          throw error;
+        }
+        corrupt.add(key);
+      }
+    })
+  );
+  if (corrupt.size > 0) {
+    return corruptAnswer();
   }
+  const unpacked = new Map<string, Unpacked | undefined>();
+  const packages: Packages = {
+    get: (key) => {
+      if (!unpacked.has(key)) {
+        const bytes = indexes.get(key);
+        let pkg: Unpacked | undefined;
+        try {
+          pkg =
+            bytes === undefined
+              ? undefined
+              : unpackedOf(storedIndex(key, bytes, stored[key]?.size ?? 0));
+        } catch (error) {
+          if (!(error instanceof CorruptError)) {
+            throw error;
+          }
+          corrupt.add(key);
+        }
+        unpacked.set(key, pkg);
+        // Held once, as the package: its stored bytes are let go.
+        indexes.delete(key);
+      }
+      return unpacked.get(key);
+    },
+  };
+  /** Module `at`'s code, read from storage as it is asked for. */
+  const readFile = async (at: Located): Promise<Uint8Array | undefined> => {
+    const file = packages.get(at.key)?.files.get(at.file);
+    if (file === undefined || file[2] < 0) {
+      return undefined;
+    }
+    try {
+      return await storedFile(read, at.key, file);
+    } catch (error) {
+      if (!(error instanceof CorruptError)) {
+        throw error;
+      }
+      corrupt.add(at.key);
+      return undefined;
+    }
+  };
   const takenOf = (entry: string): readonly string[] =>
     (Object.hasOwn(imports, entry) ? imports[entry] : undefined) ?? [];
   const { plugin, resolve, specifierOf, facades, loaded } = lockPlugin(
     lock,
     packages,
+    readFile,
     target
   );
   const bundled = async (
@@ -2063,7 +1870,15 @@ export const buildLock = async (
     try {
       starts.set(
         entry,
-        startOf(entry, takenOf(entry), resolve, specifierOf, packages)
+        // oxlint-disable-next-line no-await-in-loop -- one entry at a time, as before any build
+        await startOf(
+          entry,
+          takenOf(entry),
+          resolve,
+          specifierOf,
+          packages,
+          readFile
+        )
       );
     } catch (error) {
       unbuilt[entry] = refusalOf(entry, failedWith(error));
@@ -2101,8 +1916,8 @@ export const buildLock = async (
     }
     return await split(group, one.messages);
   };
-  let pending = groupsOf(lock, [...starts.keys()], target, packages);
-  while (pending.length > 0) {
+  let pending = groupsOf(lock, [...starts.keys()], target, stored);
+  while (pending.length > 0 && corrupt.size === 0) {
     const next: string[][] = [];
     for (const group of pending) {
       // One group at a time: esbuild's memory is the isolate's.
@@ -2125,6 +1940,9 @@ export const buildLock = async (
       );
     }
     pending = next;
+  }
+  if (corrupt.size > 0) {
+    return corruptAnswer();
   }
   const built: Built = { modules: {}, chunks: {} };
   for (const outcome of outcomes.values()) {

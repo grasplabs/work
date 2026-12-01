@@ -591,7 +591,7 @@ export const doubled = query({
     expect(quadrupled).toMatchObject({ ok: true, value: 84 });
   });
 
-  it("say on a save that a package's tarball isn't the one approved, logged for staff", async () => {
+  it("say on a save that a package's tarball isn't the one approved, where its stored copy is gone and it is stored again, logged for staff", async () => {
     const name = named("swapped");
     const version = {
       name,
@@ -606,11 +606,16 @@ export const doubled = query({
       withPage(showing("const shown = 1;")),
       "Charts"
     );
-    await approved(fixture, [name]);
+    const request = await approved(fixture, [name]);
     await publish({
       ...version,
       files: { "index.js": "export const Bars = () => 'swapped';" },
     });
+    // Stored as approved, then lost: the save stores it again from the
+    // registry's other bytes.
+    await env.DB.prepare("DELETE FROM stored_packages WHERE integrity = ?")
+      .bind(request.lock.packages[`${name}@1.0.0`]?.integrity ?? "")
+      .run();
     const logged = vi.spyOn(console, "error");
 
     const pages = await pagesSaved(fixture.app, pageOnlyFiles(name).files);

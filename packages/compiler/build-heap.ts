@@ -28,10 +28,10 @@
  *   makes the same files and checks them in the release's checker: V8
  *   ends it should the heap pass the cap.
  * - `node --wasm-max-mem-pages=<pages> build-heap.ts package <release>`
- *   builds two packages (`generatedPackages`) in the release's package
- *   builder and prints what it built: esbuild's Go runtime can't grow its
- *   WebAssembly memory past the cap, and fails the build should it need
- *   more.
+ *   stores two packages (`generatedPackages`) in the release's package
+ *   builder, then builds them from what was stored, and prints what it
+ *   built: esbuild's Go runtime can't grow its WebAssembly memory past the
+ *   cap, and fails the build should it need more.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -40,6 +40,7 @@ import { pathToFileURL } from "node:url";
 import { deserialize, getHeapStatistics, serialize } from "node:v8";
 import { gzipSync } from "node:zlib";
 
+import { chunkBytes } from "@grasp-os/shared/chunks";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
 import { wholeEntry } from "@grasp-os/shared/packages";
@@ -47,7 +48,8 @@ import type {
   GraspLock,
   PackageBuildAnswer,
   PackageImports,
-  PackageTarball,
+  PackageStoreAnswer,
+  StoredPackage,
 } from "@grasp-os/shared/packages";
 import { packTar } from "modern-tar";
 import { z } from "zod";
@@ -189,9 +191,17 @@ interface Checker {
 
 /** The package builder's entrypoint (src/packages/worker.ts). */
 interface PackageBuilder {
+  store: (
+    key: string,
+    size: number,
+    read: (name: string, offset: number) => Promise<unknown>,
+    write: (piece: Uint8Array) => Promise<unknown>
+  ) => Promise<PackageStoreAnswer>;
   build: (
     lock: GraspLock,
-    tarballs: PackageTarball[],
+    stored: Record<string, StoredPackage>,
+    read: (key: string, at: number, length: number) => Promise<unknown>,
+    write: (file: string, piece: Uint8Array) => Promise<unknown>,
     target: "browser",
     imports: PackageImports
   ) => Promise<PackageBuildAnswer>;
@@ -497,7 +507,7 @@ const generatedModule = (at: number): string => {
  */
 const generatedPackages = async (): Promise<{
   lock: GraspLock;
-  tarballs: PackageTarball[];
+  tarballs: { key: string; tarball: Uint8Array }[];
   imports: PackageImports;
 }> => {
   const version = "1.0.0";
@@ -511,7 +521,7 @@ const generatedPackages = async (): Promise<{
   const index = modules
     .map((_, at) => `export * from "./lib/module${at}.js";\n`)
     .join("");
-  const tarballs: PackageTarball[] = [];
+  const tarballs: { key: string; tarball: Uint8Array }[] = [];
   const packages: GraspLock["packages"] = {};
   for (const name of names) {
     const tarball = new Uint8Array(
@@ -560,8 +570,9 @@ const generatedPackages = async (): Promise<{
 };
 
 /**
- * Builds `generatedPackages` in the release's package builder, as its own
- * isolate does, and prints what it built.
+ * Stores `generatedPackages` in the release's package builder, then
+ * builds them from what was stored, as its own isolate does, and prints
+ * what it built.
  */
 const buildPackages = async (release: string): Promise<void> => {
   const { lock, tarballs, imports } = await generatedPackages();
@@ -573,7 +584,41 @@ const buildPackages = async (release: string): Promise<void> => {
     release,
     compilerAssets.packageBuilder
   )) as PackageBuilder;
-  const answer = await builder.build(lock, tarballs, "browser", imports);
+  const blobs = new Map<string, Uint8Array>();
+  const stored: Record<string, StoredPackage> = {};
+  for (const { key, tarball } of tarballs) {
+    let blob = new Uint8Array(0);
+    // oxlint-disable-next-line no-await-in-loop -- one package at a time
+    const answer = await builder.store(
+      key,
+      tarball.byteLength,
+      async (_, offset) =>
+        await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
+      async (piece) => {
+        const grown = new Uint8Array(blob.byteLength + piece.byteLength);
+        grown.set(blob);
+        grown.set(piece, blob.byteLength);
+        blob = grown;
+        await Promise.resolve();
+      }
+    );
+    if (!answer.ok) {
+      throw new Error(answer.refusals.join(" "));
+    }
+    blobs.set(key, blob);
+    stored[key] = answer.index;
+  }
+  const answer = await builder.build(
+    lock,
+    stored,
+    async (key, at, length) =>
+      await Promise.resolve(blobs.get(key)?.slice(at, at + length)),
+    async () => {
+      await Promise.resolve();
+    },
+    "browser",
+    imports
+  );
   console.info(
     JSON.stringify(
       answer.ok

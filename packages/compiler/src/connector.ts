@@ -16,7 +16,8 @@
 import { parse } from "es-module-lexer/js";
 import type { build, Plugin } from "esbuild-wasm";
 
-import { messagesOf, refusalsOf, withinPackage } from "./packages/build.ts";
+import { messagesOf, refusalsOf } from "./packages/build.ts";
+import { withinPackage } from "./packages/stored.ts";
 
 /** What a connector imports, besides its own files. */
 export const sdkConnector = "@grasp-os/sdk/connector";

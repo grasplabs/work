@@ -484,7 +484,7 @@ describe(
         packageBuilderCode,
         packageBuilderSettings,
         "build",
-        [{ entries: [], packages: {} }, [], "worker"],
+        [{ entries: [], packages: {} }, {}, () => null, () => null, "worker"],
       ],
     ] as const)(
       "refuse %s in an isolate handed a binding",
@@ -496,7 +496,7 @@ describe(
       }
     );
 
-    it("refuses a build's tarballs in an isolate handed a binding before reading a byte of them", async () => {
+    it("refuses to store a tarball in an isolate handed a binding before reading a byte of it", async () => {
       let reads = 0;
       const read = async (): Promise<Uint8Array> => {
         reads += 1;
@@ -509,14 +509,13 @@ describe(
           { DB: "a credential" }
         )
       ).getEntrypoint();
-      const refused = await refusalOf(bound, "buildRead", [
-        { entries: [header.key], packages: {} },
-        [{ key: header.key, size: 1 }],
+      const refused = await refusalOf(bound, "store", [
+        header.key,
+        1,
         read,
         async () => {
           // Nothing is written.
         },
-        "worker",
       ]);
 
       expect({ refused, reads }).toStrictEqual({

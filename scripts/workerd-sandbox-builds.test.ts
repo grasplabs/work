@@ -81,7 +81,7 @@ describe("the package builder on the on-prem sandbox", () => {
       status: "ok",
       value: {
         ok: false,
-        refusals: [expect.stringContaining("unpack to more than")],
+        refusals: [expect.stringContaining("unpacks to more than")],
       },
     });
   }, 60_000);
