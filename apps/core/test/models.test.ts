@@ -388,7 +388,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
       "model.not_allowed"
     );
     await expect(call(anthropic)).rejects.toMatchObject({
-      message: "This deployment doesn't allow that model.",
+      code: "model.not_allowed",
       details: { model: anthropic },
     });
     expect(provider.requests).toStrictEqual([]);

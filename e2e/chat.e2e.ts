@@ -112,7 +112,7 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   // (e2e/model-fake.ts): the answer says so once the turn ends, and who can
   // put it right.
   await expect(messages.getByRole("alert")).toContainText(
-    "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
+    "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
     { timeout: 30_000 }
   );
   // It is the first chat in the window, named after the question: ⌘K
@@ -152,7 +152,7 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   ).toHaveCount(1);
   await expect(messages.getByRole("alert")).toHaveCount(1);
   await expect(messages.getByRole("alert")).toContainText(
-    "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
+    "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
     { timeout: 30_000 }
   );
 
@@ -777,7 +777,7 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
     messages.getByRole("article", { name: "You" }).first()
   ).toContainText(question);
   await expect(messages.getByRole("alert")).toContainText(
-    "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
+    "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
     { timeout: 30_000 }
   );
   // The page stayed where it was.

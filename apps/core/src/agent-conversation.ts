@@ -3197,7 +3197,10 @@ export class AgentConversation {
       this.#ctx.storage.kv.put(runningKey, false);
       Object.assign(this.shown, {
         running: false,
-        stopped: agentErrors.create("agent.turn_lost").message,
+        stopped: {
+          code: "agent.turn_lost",
+          message: agentErrors.create("agent.turn_lost").message,
+        },
       });
       this.#surface.changed();
       log.error("chat.gave_up", {

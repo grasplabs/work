@@ -1,3 +1,11 @@
+import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
+import {
+  chatFileMaxBytes,
+  chatFilesMax,
+  chatFilesPerQuestionMax,
+  chatPictureMaxBytes,
+  chatPictureMaxPixels,
+} from "@grasp-os/shared/chat";
 import { requestIdOf, withReference } from "@grasp-os/shared/errors";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
@@ -12,7 +20,8 @@ import { msg } from "@lingui/core/macro";
 // it, in every locale, keyed by the code. Core's own message stays
 // English, for the API and the agent, and is what a code with no words
 // here shows. Each says what happened and what the person can do. Only
-// dependency-free limits are imported: this loads with every page.
+// limits are imported, from modules every page loads anyway (the chat's
+// is on every page), never the store or App data modules.
 
 /** The most records one export of a table holds. */
 const exportMax = appDataExportMaxRecords;
@@ -22,6 +31,16 @@ const fileMax = platformLimits.appFileBytes / 1024 / 1024;
 const linkedMax = cascadeJobMaxRecords;
 /** The most AI requests one workflow run makes. */
 const aiRequestsMax = platformLimits.lineageModelRequests;
+/** The largest file a chat or an agent takes, in MB. */
+const chatFileMax = chatFileMaxBytes / 1024 / 1024;
+/** The largest picture a chat takes, in MB, and in pixels on a side. */
+const pictureMax = chatPictureMaxBytes / 1024 / 1024;
+const picturePixels = chatPictureMaxPixels;
+/** The most agents of their own one person keeps. */
+const agentsMax = ownAgentsMax;
+/** The most files one message carries, and one chat keeps. */
+const filesPerMessage = chatFilesPerQuestionMax;
+const filesPerChat = chatFilesMax;
 
 const words: Readonly<Record<string, MessageDescriptor>> = {
   "permission.binding_not_found": msg`This setting no longer exists. Reload the page.`,
@@ -227,6 +246,70 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.item_test_unavailable": msg`This test no longer exists, or you can't see it.`,
   "workflow.failed_after_effect": msg`The step did its work, then failed. What it already did stays done.`,
   "workflow.raised": msg`The workflow stopped with an error of its own.`,
+  "agent.chat_not_found": msg`This chat no longer exists.`,
+  "agent.held_call_not_found": msg`This is no longer waiting for you: it was already answered, or it expired.`,
+  "agent.held_asked_before_update": msg`Grasp was updated after this was asked, so it can't be done. Ask for it again.`,
+  "agent.held_call_failed": msg`The App ran into a problem with this change, so it may not have been made. Check the App.`,
+  "agent.record_invalid": msg`The agent's name, job or picture can't be used. Check them and try again.`,
+  "agent.unknown": msg`This agent no longer exists.`,
+  "agent.name_taken": msg`Another agent already has that name.`,
+  "agent.too_many_own": msg`You've reached the limit of ${agentsMax} agents. Delete one to create another.`,
+  "agent.not_offered": msg`This agent isn't shared with your company.`,
+  "agent.own_off": msg`Your company has turned off personal agents. An admin can turn them back on.`,
+  "agent.app_unknown": msg`Your company doesn't offer this app.`,
+  "agent.first_stays": msg`The company's first agent can't be deleted.`,
+  "agent.model_unknown": msg`This AI model isn't allowed for your company. Choose another one.`,
+  "agent.document_unsupported": msg`Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file.`,
+  "agent.document_too_large": msg`This file is too large. A document can be up to ${chatFileMax} MB, with up to 1 MB of text.`,
+  "agent.document_busy": msg`The document's text couldn't be read just now. Add it again in a moment.`,
+  "agent.document_unknown": msg`This document is no longer there. Reload the page.`,
+  "agent.documents_full": msg`This agent's documents are full. Remove a document first.`,
+  "agent.document_named": msg`The agent already has another document with that name. Remove it first, or rename the file.`,
+  "agent.wake_invalid": msg`This schedule can't be saved. Choose a time in the future, a person, and what to ask.`,
+  "agent.wake_unknown": msg`This schedule no longer exists.`,
+  "agent.settings_elsewhere": msg`Change who can use the company's first agent, and what it may do, on its own page under Access.`,
+  "agent.busy": msg`Grasp is still answering in this chat. Wait for it to finish, or stop it.`,
+  "agent.nothing_to_continue": msg`The last answer in this chat wasn't cut off, so there's nothing to continue.`,
+  "agent.conversation_answering": msg`Stephen is still answering one of your conversations. Try again in a moment.`,
+  "agent.delete_under_way": msg`Your conversations are being deleted. If any remain, try again in a moment.`,
+  "agent.invalid_question": msg`This message couldn't be sent. Reload the page and send it again.`,
+  "agent.invalid_title": msg`Give the chat a name of 1 to 200 characters.`,
+  "agent.too_many_chats": msg`You've reached the limit of 500 chats. Delete one to start a new chat.`,
+  "agent.too_many_watches": msg`Too much is open on this page at once. Reload the page.`,
+  "agent.chat_full": msg`This chat has become too long. Start a new chat to continue.`,
+  "agent.file_unsupported": msg`This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images.`,
+  "agent.file_too_large": msg`This file is too large. A file can be up to ${chatFileMax} MB with up to 1 MB of text, and an image up to ${pictureMax} MB and ${picturePixels} pixels on each side.`,
+  "agent.search_unavailable": msg`Searching your chats isn't available right now. Your chats are all still here.`,
+  "agent.too_many_files": msg`A message can carry up to ${filesPerMessage} files, and a chat up to ${filesPerChat}. Start a new chat to attach more.`,
+  "agent.file_busy": msg`The file's text couldn't be read just now. Attach it again in a moment.`,
+  "agent.plan_not_found": msg`This plan is no longer here, or it was already built.`,
+  "agent.plan_needs_connection": msg`This plan needs a connection that isn't set up yet. Connect it, then choose Build it.`,
+  "agent.file_not_found": msg`This file is no longer attached. Attach it again.`,
+  "agent.history_revoked": msg`This answer stopped because it used something you no longer have access to.`,
+  "agent.history_unchecked": msg`Grasp couldn't check your access just now, so the answer stopped.`,
+  "agent.turn_unchecked": msg`Grasp couldn't check your access just now, so the answer stopped.`,
+  "agent.erasure_unchecked": msg`Grasp couldn't check this chat just now. Try again in a moment.`,
+  "agent.turn_overdue": msg`This answer took too long, so it was stopped.`,
+  "agent.turn_lost": msg`Grasp couldn't reach this chat for a while, so the answer stopped.`,
+  "instructions.too_large": msg`These instructions are too long. Shorten them.`,
+  "instructions.changed": msg`Someone else saved these instructions since you opened them. Reload the page to see their version, then make your change.`,
+  "permission.denied": msg`Grasp doesn't have access to do this, so nothing was done.`,
+  "model.invalid_call": msg`The AI model couldn't take this request. If it keeps happening, contact Grasp support.`,
+  "model.unconfigured": msg`Grasp's AI isn't set up here yet. An admin can connect your company's own AI provider in Settings › AI and spend.`,
+  "model.no_provider": msg`AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend.`,
+  "model.provider_key_failed": msg`Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.`,
+  "model.provider_unavailable": msg`The AI model isn't responding, probably because of an outage. Try again later.`,
+  "model.not_allowed": msg`This AI model isn't allowed for your company. Choose another one.`,
+  "model.rate_limited": msg`The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.`,
+  "model.provider_out_of_credit": msg`Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider.`,
+  "model.answer_too_long": msg`This AI model can't write an answer that long. Ask for a shorter answer, or choose another model.`,
+  "model.grasp_limit_reached": msg`Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend.`,
+  "model.failed": msg`Grasp couldn't get an answer from the AI model. Try again.`,
+  "model.request_refused": msg`The AI model refused this request. Change what's asked, or tell an admin if it keeps happening.`,
+  "model.invalid_output": msg`The AI model gave an answer Grasp couldn't use. Try again.`,
+  "model.timeout": msg`The AI model took too long to answer. Try again.`,
+  "model.declined": msg`The AI model declined to answer this. Try asking in a different way.`,
+  "model.context_too_long": msg`This chat has become too long. Start a new chat to continue.`,
 };
 
 /** What `error` holds under `key`, if it is an object that holds it. */

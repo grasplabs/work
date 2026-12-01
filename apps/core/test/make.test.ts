@@ -6,7 +6,6 @@ import type {
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import type { Subject } from "@grasp-os/shared/subject";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -674,7 +673,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       apps: [made.app?.id],
       workflows: [],
       said: { text: "Build it", built: { plan: callId, app: made.app } },
-      stopped: workflowResourceErrors.create("workflow.resource_limit").message,
+      stopped: { code: "workflow.resource_limit" },
       appChat: chat.id,
       again: "agent.plan_not_found",
     });

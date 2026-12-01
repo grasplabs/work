@@ -1,4 +1,4 @@
-import { ownAgentsMax } from "@grasp-os/shared/agents";
+import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

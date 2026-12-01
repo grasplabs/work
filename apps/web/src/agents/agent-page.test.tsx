@@ -150,7 +150,9 @@ const fakeConnections = () => {
       // As core refuses a save over a version it didn't start from.
       const now = files.get(agentOf(file));
       if ((now?.version ?? 0) !== after) {
-        throw new Error("Someone saved this instruction file since.");
+        throw new Error(
+          "Someone else saved these instructions since you opened them."
+        );
       }
       const version = after + 1;
       files.set(agentOf(file), { version, text });
@@ -258,7 +260,9 @@ const fakeConnections = () => {
       asked.push(["wake", agentId, input]);
       // As core refuses what isn't a wake-up.
       if (input.opening === "refuse this") {
-        throw new Error("That isn't a wake-up.");
+        throw new Error(
+          "This schedule can't be saved. Choose a time in the future, a person, and what to ask."
+        );
       }
       const made: AgentWake = {
         id: `wake-${wakes.length + 1}`,
@@ -306,7 +310,9 @@ const fakeConnections = () => {
       ]);
       // As core refuses a file that isn't what its name says.
       if (file.name.endsWith(".pdf")) {
-        throw new Error("Only PDF, Word and text files can be attached.");
+        throw new Error(
+          "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file."
+        );
       }
       const made = {
         id: `document-${documents.length + 1}`,
@@ -1374,7 +1380,9 @@ describe("an agent's page", () => {
     await press(exactButton("Add"));
     expect(asked.at(-1)?.[0]).toBe("wake");
     expect(field("What to ask it each time").value).toBe("refuse this");
-    expect(document.body.textContent).toContain("That isn't a wake-up.");
+    expect(document.body.textContent).toContain(
+      "This schedule can't be saved. Choose a time in the future, a person, and what to ask."
+    );
   });
 
   it("shows the time zone a wake-up was made in, by its name", async () => {
@@ -1465,7 +1473,7 @@ describe("an agent's page", () => {
     expect({
       asked: asked.map((each) => each[2]),
       said: document.body.textContent.includes(
-        "Only PDF, Word and text files can be attached."
+        "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file."
       ),
       kept: ["a.md", "c.md"].map((file) => documentsListed().includes(file)),
     }).toStrictEqual({
@@ -1535,7 +1543,7 @@ describe("an agent's page", () => {
       asked,
       at: router.state.location.pathname,
       said: document.body.textContent.includes(
-        "This instruction file is over its size limit."
+        "These instructions are too long. Shorten them."
       ),
     }).toStrictEqual({ length: 7990, asked: [], at: "/", said: true });
   });

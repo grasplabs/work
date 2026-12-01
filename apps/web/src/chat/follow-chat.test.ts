@@ -38,12 +38,17 @@ describe("a chat as the page shows it", () => {
   it("drops why the last question stopped once the next one runs", () => {
     const stopped = applyUpdate(
       emptyView,
-      update({ stopped: "You're no longer a member of this organization." })
+      update({
+        stopped: {
+          code: "permission.person_inactive",
+          message: "You're no longer a member of this organization.",
+        },
+      })
     );
     const next = applyUpdate(stopped, update({ running: true }));
 
-    expect([stopped.stopped, next.stopped]).toStrictEqual([
-      "You're no longer a member of this organization.",
+    expect([stopped.stopped?.code, next.stopped]).toStrictEqual([
+      "permission.person_inactive",
       null,
     ]);
   });

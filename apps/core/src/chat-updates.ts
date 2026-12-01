@@ -7,6 +7,7 @@ import type {
   ChatPartialUpdate,
   ChatProvenance,
   ChatQueued,
+  ChatStop,
   ChatToolEvent,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -24,7 +25,7 @@ export interface ChatState {
   running: boolean;
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
-  stopped: string | null;
+  stopped: ChatStop | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   held: number;

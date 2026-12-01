@@ -6,13 +6,13 @@ import {
   seedTitleOf,
 } from "@grasp-os/shared/chat";
 import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
-import { failureText } from "@grasp-os/shared/errors";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";

@@ -8,6 +8,7 @@ import type {
   ChatPlan,
   ChatSearchSnippet,
   ChatRating,
+  ChatStop,
   ChatStopped,
   ChatToolEvent,
   ChatUpdate,
@@ -869,7 +870,7 @@ export class ChatSession extends ConversationObject {
       text,
       built,
       stopped,
-    }: { text: string; built: QuestionBuilt; stopped: string }
+    }: { text: string; built: QuestionBuilt; stopped: ChatStop }
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const { plan, app, workflow } = built;

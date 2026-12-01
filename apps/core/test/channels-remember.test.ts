@@ -501,7 +501,8 @@ describe("a memory whose notice the person can't see in Teams", () => {
     async () => {
       const depot = `d${unique()}`;
       const { said, statement, saves } = depotSaid(depot, marker());
-      const failed = say("failed", "en");
+      // A provider failing with a 500 is down: its own line.
+      const failed = say("aiDown", "en");
       const ann = await member(
         idp,
         { ...readApiStep("chat"), text: "Let me look that up for you." },
@@ -542,6 +543,9 @@ describe("a memory whose notice the person can't see in Teams", () => {
     async () => {
       const depot = `d${unique()}`;
       const { said, statement, saves } = depotSaid(depot, marker());
+      // A provider failing with a 500 is down: its own line, refused by
+      // Teams; once delivery gives up, the line that it couldn't answer.
+      const down = say("aiDown", "en");
       const failed = say("failed", "en");
       const ann = await member(
         idp,
@@ -552,9 +556,9 @@ describe("a memory whose notice the person can't see in Teams", () => {
         says("Noted."),
         says("Fine.")
       );
-      await failsOnce(ann.teams.conversation, failed, 429);
+      await failsOnce(ann.teams.conversation, down, 429);
       await handOver(messageFrom(ann.teams, { text: "What's on tomorrow?" }));
-      await refusedIn(ann.teams.conversation, failed);
+      await refusedIn(ann.teams.conversation, down);
       await handOver(messageFrom(ann.teams, { text: said }));
       const { object } = await teamsConversationOf(
         ann.userId,
@@ -567,7 +571,7 @@ describe("a memory whose notice the person can't see in Teams", () => {
       });
       // Teams has refused its posts for ten minutes now, and refuses the
       // next try too: delivery gives up.
-      await failsOnce(ann.teams.conversation, failed, 429);
+      await failsOnce(ann.teams.conversation, down, 429);
       await runInDurableObject(object, (_instance, state) => {
         const now = Date.now();
         state.storage.kv.put("delivery:posts", {

@@ -1,8 +1,30 @@
+import { modelErrors } from "@grasp-os/shared/models";
+import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { failureText, inWords } from "./error-words.ts";
+import { codeText, failureText, inWords } from "./error-words.ts";
 import { messages as dutch } from "./locales/nl/messages.po";
+
+/** Each of the model gateway's error codes, which the type keeps complete. */
+const modelCodes: Readonly<Record<ModelErrorCode, true>> = {
+  "model.invalid_call": true,
+  "model.unconfigured": true,
+  "model.no_provider": true,
+  "model.provider_key_failed": true,
+  "model.provider_unavailable": true,
+  "model.not_allowed": true,
+  "model.rate_limited": true,
+  "model.provider_out_of_credit": true,
+  "model.answer_too_long": true,
+  "model.grasp_limit_reached": true,
+  "model.failed": true,
+  "model.request_refused": true,
+  "model.invalid_output": true,
+  "model.timeout": true,
+  "model.declined": true,
+  "model.context_too_long": true,
+};
 
 /** A refusal as core sends it: its code, its English, its reference. */
 const refusal = (code: string, message: string): Error =>
@@ -66,5 +88,22 @@ describe("a refusal's text", () => {
       "English.",
       "not a refusal",
     ]);
+  });
+
+  it("has words of its own, translated, for every code the model gateway sends", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const codes = Object.keys(modelCodes).flatMap((code) => {
+      const known = modelErrors.codeOf({ code });
+      return known === undefined ? [] : [known];
+    });
+    const untranslated = codes.filter((code) => {
+      const said = codeText(code, "");
+      return said === "" || said === modelErrors.create(code).message;
+    });
+
+    expect({ codes: codes.length, untranslated }).toStrictEqual({
+      codes: Object.keys(modelCodes).length,
+      untranslated: [],
+    });
   });
 });

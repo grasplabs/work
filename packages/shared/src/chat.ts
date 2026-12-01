@@ -1189,6 +1189,17 @@ export interface ChatMade {
 export const chatHistoryPage = 40;
 
 /**
+ * Why a turn stopped short of an answer, as a refusal is sent: its code
+ * (the page says it in its own words), core's English for it, and, for an
+ * unplanned failure, the request ID of its log line to quote.
+ */
+export interface ChatStop {
+  code: string;
+  message: string;
+  details?: { requestId: string };
+}
+
+/**
  * What changed in a chat since the last update: the messages stored since,
  * and the chat as it is now. The first update of a `watch` catches up: the
  * messages after the one it named, what the agent is writing then, and
@@ -1247,10 +1258,12 @@ export interface ChatUpdate {
   provenance?: ChatProvenance;
   /**
    * Why the last question stopped before the agent answered, when it
-   * wasn't the model (the person left). Kept
-   * until the next question starts (then `null`), and not over a restart.
+   * wasn't the model (the person left): its code, for the page's words
+   * for it, with core's English, and the request ID of an unplanned
+   * failure to quote. Kept until the next question starts (then `null`),
+   * and not over a restart.
    */
-  stopped: string | null;
+  stopped: ChatStop | null;
   /**
    * Whether the chat's last turn ended short of an answer, failed or cut
    * off, and not by its person's stop: `continueTurn` picks it up from

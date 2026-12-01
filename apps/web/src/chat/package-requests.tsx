@@ -3,7 +3,6 @@ import type {
   DependencyRequest,
 } from "@grasp-os/shared/dependencies";
 import { packageKey } from "@grasp-os/shared/dependencies";
-import { messageOf } from "@grasp-os/shared/errors";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Confirmation,
@@ -24,6 +23,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { errorMessage } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -80,7 +80,7 @@ const readRequests = async (
     );
     return { state: "ready", requests };
   } catch (error) {
-    return { state: "refused", message: messageOf(error) };
+    return { state: "refused", message: errorMessage(error) };
   }
 };
 

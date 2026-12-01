@@ -185,8 +185,7 @@ const holding = (label: string): { held: boolean; said: string } => {
 };
 
 /** The pause, as it is said. */
-const pauseSaid =
-  "Its answers can be used in a moment, so a press meant for the one before doesn't answer it.";
+const pauseSaid = "You can answer this in a moment.";
 
 describe("the chat's package requests", () => {
   afterEach(() => {

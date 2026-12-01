@@ -190,7 +190,7 @@ describe("a chat's list row, told by its own object", () => {
     await object.keepBuilt(userId, {
       text: "Build it",
       built,
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     await vi.waitFor(() => {
       expect(hold.held).toBeTruthy();
@@ -199,7 +199,7 @@ describe("a chat's list row, told by its own object", () => {
     await object.keepBuilt(userId, {
       text: "Build it again",
       built,
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     hold.released = true;
 
@@ -453,7 +453,7 @@ describe("what a chat's own object delivers again from its alarm", () => {
     await chat.object.keepBuilt(chat.userId, {
       text: "Build it",
       built: { plan: "plan-1", app: { id: "app-1", name: "Notes" } },
-      stopped: "It couldn't go on.",
+      stopped: { code: "agent.turn_lost", message: "It couldn't go on." },
     });
     flags.released = true;
     await woken;

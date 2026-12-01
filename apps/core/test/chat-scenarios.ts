@@ -2,6 +2,7 @@ import { applyPartial } from "@grasp-os/shared/chat";
 import type {
   ChatMessage,
   ChatPartial,
+  ChatStop,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -129,7 +130,7 @@ interface TabView {
   messages: ChatMessage[];
   partial: ChatPartial | null;
   running: boolean;
-  stopped: string | null;
+  stopped: ChatStop | null;
   /** Whether it offers Continue for a turn cut off. */
   cutOff: boolean;
   /** The questions it shows waiting for the agent, by their words. */
