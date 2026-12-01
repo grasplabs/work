@@ -252,12 +252,16 @@ export const serveAttacker = async (): Promise<{
   hits: string[];
   /** How many TCP connections reached it, asking anything or not. */
   connections: () => number;
+  /** Each TCP connection that reached it, in order, with what it asked. */
+  sockets: { asked: string[] }[];
   server: Server;
 }> => {
   const hits: string[] = [];
-  let connections = 0;
+  const sockets: { asked: string[] }[] = [];
+  const askedOn = new WeakMap<object, string[]>();
   const server = createServer((request, response) => {
     hits.push(request.url ?? "");
+    askedOn.get(request.socket)?.push(request.url ?? "");
     // A page, so a frame sent here loads it as any attacker's would.
     response.setHeader("content-type", "text/html");
     response.end("stolen");
@@ -268,8 +272,10 @@ export const serveAttacker = async (): Promise<{
     socket.destroy();
   });
   // A socket opened and never asked anything (a preconnect) counts here.
-  server.on("connection", () => {
-    connections += 1;
+  server.on("connection", (socket) => {
+    const asked: string[] = [];
+    askedOn.set(socket, asked);
+    sockets.push({ asked });
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
   const address = server.address();
@@ -279,7 +285,8 @@ export const serveAttacker = async (): Promise<{
   return {
     url: `http://127.0.0.1:${address.port}`,
     hits,
-    connections: () => connections,
+    connections: () => sockets.length,
+    sockets,
     server,
   };
 };

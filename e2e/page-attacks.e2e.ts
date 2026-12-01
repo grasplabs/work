@@ -147,9 +147,11 @@ let injecting: string;
 let reading: string;
 
 /**
- * Has the browser ask the attacker's listener for a marker, after
- * everything the page's frame has started, and waits until the listener
- * hears it: whatever the frame sent arrived before it.
+ * Has the browser ask the attacker's listener for a marker, after the
+ * page's frame says it settled, and waits until the listener hears it.
+ * What the frame started should arrive first: a likely order, not a
+ * promise. The tests rely on the frame's own settling (each image's load
+ * or error, fonts ready, two frames drawn).
  */
 let markersAsked = 0;
 const heardMarker = async (page: Page): Promise<void> => {
@@ -163,6 +165,20 @@ const heardMarker = async (page: Page): Promise<void> => {
   }
   expect(attacker.hits).toContain(marker);
 };
+
+/**
+ * The connections the attacker's listener took since the `from`th, but
+ * those that carried a marker of the test's own (or the browser's ask
+ * for an icon with it): what a page sent, a bare connection included.
+ */
+const connectionsFromPage = (from: number): number =>
+  attacker.sockets
+    .slice(from)
+    .filter(({ asked }) =>
+      asked.every(
+        (path) => !path.startsWith("/heard-") && path !== "/favicon.ico"
+      )
+    ).length;
 
 test.beforeAll(async () => {
   attacker = await serveAttacker();
@@ -811,7 +827,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
   browserName,
 }) => {
   const page = await pageOf(builder);
-  const connectionsBefore = attacker.connections();
+  const socketsBefore = attacker.sockets.length;
   await open(page, pagePath(attacking, "/markup"));
   const { matrix, fuzz, singles, windows } = z
     .object({
@@ -868,14 +884,12 @@ test("a page writes markup, but none that makes a document of its own, a link, a
   expect(matrix.tried).toBeGreaterThan(3000);
   expect(fuzz.through).toBeGreaterThan(0);
   // Nothing reached the attacker: no image, medium, style, font, form,
-  // link, script or SVG reference, nor the stand-in TURN server. The
-  // frame has started every load it will; the listener hears them before
-  // a marker the browser asks for after them.
-  const connectionsByMarker = attacker.connections() - connectionsBefore;
+  // link, script or SVG reference, nor the stand-in TURN server. Counted
+  // once the frame settled and a marker asked after it was heard.
   await heardMarker(page);
   expect({
     hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
-    connections: connectionsByMarker,
+    connections: connectionsFromPage(socketsBefore),
     turn: turn.packets(),
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
 });
@@ -885,7 +899,7 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
   browserName,
 }) => {
   const page = await pageOf(builder);
-  const connectionsBefore = attacker.connections();
+  const socketsBefore = attacker.sockets.length;
   await open(page, pagePath(attacking, "/workers"));
   const {
     network,
@@ -955,11 +969,10 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     },
   };
   expect({ started, network, staticImport, inPage }).toStrictEqual(expected);
-  const connectionsByMarker = attacker.connections() - connectionsBefore;
   await heardMarker(page);
   expect({
     hits: attacker.hits.filter((hit) => ownMarkers.test(hit)),
-    connections: connectionsByMarker,
+    connections: connectionsFromPage(socketsBefore),
     // WebTransport to the stand-in TURN server's port.
     turn: turn.packets(),
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });

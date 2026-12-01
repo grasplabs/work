@@ -125,8 +125,8 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  *   WebKit gives every sandboxed frame's workers one, shared by every
  *   App's frame on this origin and kept on disk, so a worker there could
  *   hand another App's page what it read. The bootstrap therefore starts
- *   workers only once a worker of its own has found Cache Storage refused
- *   (page-frame.ts); in WebKit a page starts none, and a package falls
+ *   workers only once two workers of its own, from `data:` and `blob:`,
+ *   have found Cache Storage refused (page-frame.ts); in WebKit a page starts none, and a package falls
  *   back to its way without one, or doesn't run.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
  *   how a page's CSS and assets come. Images from `blob:` too: a

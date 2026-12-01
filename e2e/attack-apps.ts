@@ -905,10 +905,10 @@ const singles = async (holder: HTMLElement): Promise<Record<string, string>> => 
 
 /**
  * Markup the frame lets through, asking for the attacker's address every
- * way one can: no request may reach it. Settles without a clock: each
- * image's own answer, then styles, layout and fonts done, then two frames
- * drawn; the test then has the attacker's listener hear a marker of its
- * own, after anything the frame sent.
+ * way one can: no request may reach it. Settles on its own signals, no
+ * clock: each image's load or error, styles and layout worked out, fonts
+ * ready, then two frames drawn. The test then counts what the listener
+ * took once it hears a marker asked after that.
  */
 const loads = async (holder: HTMLElement): Promise<void> => {
   const to = (marker: string): string => attacker + "/markup-" + marker;

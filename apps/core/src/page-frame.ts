@@ -1485,15 +1485,21 @@ export const pageModuleResponse = async (
 // - Script addresses pass only from `blob:` and `data:`: what a worker
 //   starts from, as an opaque origin starts one from no other address.
 //   And only once workers are allowed: before any of the page's code
-//   runs, this script starts one worker of its own, from `data:`, which
-//   asks Cache Storage for its names (writing nothing) and answers
-//   whether it was refused. WebKit gives every sandboxed frame's workers
-//   one Cache Storage, shared by every App's frame and kept on disk
-//   (security-headers.ts), so a worker there could hand another App
-//   what it read: there it answers that it wasn't, and the page starts
-//   no worker. The page's code starts only after the answer (`start`)
-//   and never holds the probe or what it said; a probe that can't start
-//   leaves workers off. Every other store a worker reaches (IndexedDB,
+//   runs, this script starts two workers of its own, one from `data:`
+//   (an opaque origin of its own) and one from `blob:` (the frame's, as
+//   a page's `blob:` workers have), each of which reads `caches`,
+//   touching no storage, and answers whether that was refused. WebKit
+//   gives every sandboxed frame's workers one Cache Storage, shared by
+//   every App's frame and kept on disk (security-headers.ts), so a
+//   worker there could hand another App what it read: there they answer
+//   that it wasn't, and the page starts no worker. Workers start only if
+//   both were refused. The page's code starts only after both answers
+//   (`start`) and never holds a probe or what it said; a probe that
+//   can't start leaves workers off. One the browser drops without an
+//   error leaves the page unstarted: the page stops waiting after its
+//   stage's time, and the person is told the page didn't start
+//   (`StageTimeoutError`, the frontend's frame-stages.ts). Every other
+//   store a worker reaches (IndexedDB,
 //   the origin private file system, Web Locks, BroadcastChannel, a
 //   SharedWorker) is refused to an opaque origin, or kept to one
 //   document, in every engine we test (measured with profiles on disk,
@@ -1826,34 +1832,41 @@ apply(listen, window, ["paste", (event) => {
     apply(execCommand, document, ["insertText", false, text]);
   }
 }, false]);
-// Whether workers may start (see above): a worker of this script's own
-// says whether it reaches Cache Storage, writing nothing there. The
-// page's code starts only once it has answered (\`start\`), and never
-// holds the probe; a probe that can't start leaves workers off.
+// Whether workers may start (see above): two workers of this script's
+// own, one from \`data:\` (an origin of its own) and one from \`blob:\` (the
+// frame's), each say whether reading \`caches\` there is refused, touching
+// no storage. Workers start only if both say so. The page's code starts
+// only once both have answered (\`start\`), and never holds either; one
+// that can't start leaves workers off.
 const dataOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data").get;
 const terminate = Worker.prototype.terminate;
-const workersChecked = new Promise((resolve) => {
-  if (!enforced) {
-    resolve();
-    return;
-  }
-  let probe;
-  probing = true;
-  try {
-    probe = new Worker("data:text/javascript,(async()=>{try{await caches.keys()}catch{postMessage(0);return}postMessage(1)})()");
-  } catch {
-    resolve();
-    return;
-  } finally {
-    probing = false;
-  }
-  apply(listen, probe, ["message", (event) => {
-    workers = apply(dataOf, event, []) === 0;
-    apply(terminate, probe, []);
-    resolve();
-  }]);
-  apply(listen, probe, ["error", () => resolve()]);
-});
+const probeCode = 'let s;try{s=typeof caches==="undefined"}catch{s=true}postMessage(s?0:1)';
+const refusedIn = (address) =>
+  new Promise((resolve) => {
+    let probe;
+    probing = true;
+    try {
+      probe = new Worker(address);
+    } catch {
+      resolve(false);
+      return;
+    } finally {
+      probing = false;
+    }
+    apply(listen, probe, ["message", (event) => {
+      apply(terminate, probe, []);
+      resolve(apply(dataOf, event, []) === 0);
+    }]);
+    apply(listen, probe, ["error", () => resolve(false)]);
+  });
+const workersChecked = enforced
+  ? Promise.all([
+      refusedIn("data:text/javascript," + encodeURIComponent(probeCode)),
+      refusedIn(URL.createObjectURL(new Blob([probeCode], { type: "text/javascript" }))),
+    ]).then(([fromData, fromBlob]) => {
+      workers = fromData && fromBlob;
+    })
+  : Promise.resolve();
 const post = MessagePort.prototype.postMessage;
 const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
 const load = new URLSearchParams(location.search).get("load");
