@@ -4,7 +4,6 @@ import {
   hostSchema,
   isNeverPath,
   isNeverTool,
-  jsonSchemaOf,
   keyHeaderSchema,
   plainEndpointSchema,
   routeSchema,
@@ -731,10 +730,7 @@ const candidateOf = (from: Source): Candidate => {
       : {
           operation: operationId,
           // As the generator declares its tool (openapi-source.ts).
-          ruled: {
-            input: jsonSchemaOf(args.descriptor),
-            paths: [`${from.base}${path}`],
-          },
+          ruled: { paths: [`${from.base}${path}`] },
         }
   );
   if ("problem" in naming) {

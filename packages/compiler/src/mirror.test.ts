@@ -8,8 +8,8 @@ import { readSpec } from "./openapi.ts";
 import { readRoute } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
-/** What the tool rules read of a tool that takes nothing and sends nowhere. */
-const unruled: RuledShape = { input: { type: "object" }, paths: [] };
+/** What the tool rules read of a tool that sends nowhere and mails no one. */
+const unruled: RuledShape = { paths: [] };
 
 /** A problem as one line: what it is of, and what is wrong. */
 const lineOf = (problem: MirrorProblem): string =>
@@ -753,6 +753,18 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
     }).toStrictEqual({ sorting: [], undeclared: [] });
   });
 
+  it("never takes a literal a tool Grasp never runs is named with as its plain name", () => {
+    const route = "POST /x/{id}/revo";
+    const revo = new Map([[route, "x.revo"]]);
+    expect({
+      plain: named([tool("x.revo.create", route)], revo),
+      vendors: named([tool("x.revo", route)], revo),
+    }).toStrictEqual({
+      plain: [],
+      vendors: ["x.revo: POST /x/{id}/revo is named x.revo.create."],
+    });
+  });
+
   it("never takes a standard action's name, or one an App can't list", () => {
     const literals = new Map([
       ["POST /deals/{id}/get", "deals.get"],
@@ -795,6 +807,80 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
           message:
             "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
         },
+      ],
+    });
+  });
+});
+
+describe("a tool held to its vendor's spec, narrowed", () => {
+  it("keeps the name the generator gave it whatever arguments it drops, which no argument decides", async () => {
+    const chat = await readSpec(
+      JSON.stringify({
+        openapi: "3.1.0",
+        info: { title: "Chat", version: "1" },
+        servers: [{ url: "https://api.example.test/api" }],
+        paths: {
+          "/channels/{id}/messages": {
+            post: {
+              operationId: "chat.channels.messages",
+              parameters: [
+                {
+                  name: "id",
+                  in: "path",
+                  required: true,
+                  schema: { type: "integer" },
+                },
+              ],
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        text: { type: "string" },
+                        user: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                "200": {
+                  description: "ok",
+                  content: {
+                    "application/json": {
+                      schema: { type: "object", properties: {} },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+      "https://developers.example.test/chat.json"
+    );
+    const [operation] = chat.operations;
+    const { user: _dropped, ...narrowed } =
+      operation?.args.kind === "object" ? operation.args.fields : {};
+    const narrowedTo = (name: string): MirrorTool => ({
+      name,
+      routes: ["POST /channels/{id}/messages"],
+      args: narrowed,
+      returns: operation?.returns ?? v.null().descriptor,
+      ruled: { paths: ["/api/channels/{id}/messages"] },
+    });
+    expect({
+      generated: operation?.name,
+      plain: checkMirror([narrowedTo("channels.messages.create")], chat).map(
+        lineOf
+      ),
+      vendors: checkMirror([narrowedTo("channels.messages")], chat).map(lineOf),
+    }).toStrictEqual({
+      generated: "channels.messages.create",
+      plain: [],
+      vendors: [
+        "channels.messages: POST /channels/{id}/messages is named channels.messages.create.",
       ],
     });
   });

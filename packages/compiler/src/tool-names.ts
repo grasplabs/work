@@ -1,7 +1,10 @@
-import { httpMethods, ruledDeclaration } from "@grasp-os/runtime/connector";
+import {
+  httpMethods,
+  isNeverTool,
+  ruledDeclaration,
+} from "@grasp-os/runtime/connector";
 import type { DeclaredMail } from "@grasp-os/runtime/connector";
 import { isImplicitAction } from "@grasp-os/runtime/host";
-import type { Json } from "@grasp-os/shared/json";
 
 // How a connector's tool is named: from its route, never by choice (the
 // mirror rule, GRA-2319). A tool is one route of the vendor's API, and its
@@ -188,12 +191,10 @@ export const primaryRoute = (routes: readonly string[]): string | undefined => {
 };
 
 /**
- * What the tool rules read of a tool besides its name
- * (`ruledDeclaration`): the JSON Schema of its input, its routes' paths as
- * it sends them, and its mail.
+ * What the tool rules read of a tool besides its name and input
+ * (`ruledDeclaration`): its routes' paths as it sends them, and its mail.
  */
 export interface RuledShape {
-  readonly input: Json;
   readonly paths: readonly string[];
   readonly mail?: DeclaredMail;
 }
@@ -204,25 +205,36 @@ export interface VendorOperation {
   readonly ruled: RuledShape;
 }
 
+/** An input with no properties: the rules then read a name by itself. */
+const noInput = { type: "object" };
+
 /**
  * Whether the tool rules class a tool sending `method` named `named` no
  * lower than one named `plain` (`ruledDeclaration` from the least a tool
- * may claim, as `ruled`): no stricter in what it changes or whom it
- * reaches.
+ * may claim, as `ruled`): never run where that one is, and no stricter in
+ * what it changes or whom it reaches.
+ *
+ * They read no input, so a tool's name never depends on its fields, which
+ * a tool held to its vendor's spec may narrow. They read its mail, as a
+ * mail tool that only sorts its mailbox writes no conversation, whatever
+ * its name's words: `users.messages.move` is named so only as such a tool.
+ * So a change to a tool's mail can change its name, which the mirror
+ * check then refuses until the tool is renamed.
  */
 const classedNoLower = (
   named: string,
   plain: string,
   method: HttpMethod,
-  { input, paths, mail }: RuledShape
+  { paths, mail }: RuledShape
 ): boolean => {
   const least = {
     readOnly: method === "GET" || method === "HEAD",
     reach: "own" as const,
   };
-  const byNamed = ruledDeclaration(named, input, least, paths, mail);
-  const byPlain = ruledDeclaration(plain, input, least, paths, mail);
+  const byNamed = ruledDeclaration(named, noInput, least, paths, mail);
+  const byPlain = ruledDeclaration(plain, noInput, least, paths, mail);
   return (
+    (!isNeverTool(plain) || isNeverTool(named)) &&
     (byPlain.readOnly || !byNamed.readOnly) &&
     (byPlain.reach !== "others" || byNamed.reach === "others")
   );

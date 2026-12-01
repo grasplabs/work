@@ -193,7 +193,7 @@ const checkMirrorOf = async (
       if (action === undefined) {
         throw new Error(`${name} isn't in ${declaration.name}'s manifest`);
       }
-      const { contract, routes, mail, resource } = action;
+      const { routes, mail, resource } = action;
       return {
         name,
         routes: each.routes,
@@ -202,7 +202,6 @@ const checkMirrorOf = async (
         // What the tool rules read of it, as its manifest's check reads it
         // (`declarationProblem`).
         ruled: {
-          input: contract.input,
           paths: routes.map((route) => route.path),
           mail:
             mail === undefined || resource === null
