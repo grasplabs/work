@@ -27,13 +27,29 @@
  *   `node --expose-gc --max-heap-size=<MB> build-heap.ts held <release>`
  *   makes the same files and checks them in the release's checker: V8
  *   ends it should the heap pass the cap.
+ * - `node --wasm-max-mem-pages=<pages> build-heap.ts package <release>`
+ *   builds two packages (`generatedPackages`) in the release's package
+ *   builder and prints what it built: esbuild's Go runtime can't grow its
+ *   WebAssembly memory past the cap, and fails the build should it need
+ *   more.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { deserialize, getHeapStatistics, serialize } from "node:v8";
+import { gzipSync } from "node:zlib";
 
+import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
+import { sha512Integrity } from "@grasp-os/shared/encoding";
+import { wholeEntry } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  PackageBuildAnswer,
+  PackageImports,
+  PackageTarball,
+} from "@grasp-os/shared/packages";
+import { packTar } from "modern-tar";
 import { z } from "zod";
 
 import { appAtLimits, atLimits } from "./app-at-limits.ts";
@@ -169,6 +185,16 @@ interface Compiler {
 /** The type checker's entrypoint (src/checker.ts). */
 interface Checker {
   check: (request: TypeCheckRequest) => TypeCheckAnswer;
+}
+
+/** The package builder's entrypoint (src/packages/worker.ts). */
+interface PackageBuilder {
+  build: (
+    lock: GraspLock,
+    tarballs: PackageTarball[],
+    target: "browser",
+    imports: PackageImports
+  ) => Promise<PackageBuildAnswer>;
 }
 
 /** A module of the release's WebAssembly, compiled, as an isolate's module. */
@@ -430,6 +456,132 @@ const checkHeld = async (release: string): Promise<void> => {
   );
 };
 
+/** How many packages `generatedPackages` has, of how many modules, of how many items each. */
+const generatedEntries = 2;
+const generatedModules = 600;
+const generatedItems = 40;
+
+/** A file of a package's tarball, as `packTar` takes it. */
+const tarFile = (
+  filePath: string,
+  text: string
+): { header: { name: string; size: number }; body: Uint8Array } => {
+  const body = new TextEncoder().encode(text);
+  return {
+    header: { name: `package/${filePath}`, size: body.byteLength },
+    body,
+  };
+};
+
+/** Module `at` of a generated package: a table, a class and a function over it. */
+const generatedModule = (at: number): string => {
+  const items = Array.from(
+    { length: generatedItems },
+    (_, item) =>
+      `  { id: ${at * generatedItems + item}, label: "item ${item} of module ${at}", tags: ["t${item % 7}", "m${at % 11}"], weight: ${(item * 31 + at) % 97} },\n`
+  ).join("");
+  return `export const items${at} = [\n${items}];\n\nexport class Module${at} {\n  constructor(options) {\n    this.options = { ...options, id: ${at} };\n  }\n  pick(tag) {\n    return items${at}.filter((item) => item.tags.includes(tag)).map((item) => \`\${item.label} (\${item.weight})\`);\n  }\n}\n\nexport function weigh${at}(values) {\n  let total = 0;\n  for (const value of values) {\n    total += value.weight * ${at + 1};\n  }\n  return total;\n}\n`;
+};
+
+/**
+ * Packages of the same plain modules under their own names, each an entry
+ * the App takes whole, as an App takes a few packages of many modules: the
+ * package builder's esbuild parses, links and prints every module of each,
+ * one entry after another in one esbuild. The same bytes every time: no
+ * randomness, no clock.
+ */
+const generatedPackages = async (): Promise<{
+  lock: GraspLock;
+  tarballs: PackageTarball[];
+  imports: PackageImports;
+}> => {
+  const version = "1.0.0";
+  const names = Array.from(
+    { length: generatedEntries },
+    (_, at) => `generated-${at}`
+  );
+  const modules = Array.from({ length: generatedModules }, (_, at) =>
+    tarFile(`lib/module${at}.js`, generatedModule(at))
+  );
+  const index = modules
+    .map((_, at) => `export * from "./lib/module${at}.js";\n`)
+    .join("");
+  const tarballs: PackageTarball[] = [];
+  const packages: GraspLock["packages"] = {};
+  for (const name of names) {
+    const tarball = new Uint8Array(
+      gzipSync(
+        // oxlint-disable-next-line no-await-in-loop -- one package at a time
+        await packTar([
+          tarFile(
+            "package.json",
+            JSON.stringify({
+              name,
+              version,
+              type: "module",
+              main: "index.js",
+              license: "MIT",
+            })
+          ),
+          tarFile("index.js", index),
+          ...modules,
+        ])
+      )
+    );
+    const key = `${name}@${version}`;
+    tarballs.push({ key, tarball });
+    packages[key] = {
+      name,
+      version,
+      // oxlint-disable-next-line no-await-in-loop -- one package at a time
+      integrity: await sha512Integrity(tarball),
+      license: "MIT",
+      publishedAt: "2026-01-01T00:00:00.000Z",
+      dependencies: {},
+    };
+  }
+  return {
+    lock: {
+      lockfileVersion: 2,
+      registry: npmRegistryOrigin,
+      requested: Object.fromEntries(names.map((name) => [name, version])),
+      direct: Object.fromEntries(names.map((name) => [name, version])),
+      entries: names,
+      packages,
+    },
+    tarballs,
+    imports: Object.fromEntries(names.map((name) => [name, [wholeEntry]])),
+  };
+};
+
+/**
+ * Builds `generatedPackages` in the release's package builder, as its own
+ * isolate does, and prints what it built.
+ */
+const buildPackages = async (release: string): Promise<void> => {
+  const { lock, tarballs, imports } = await generatedPackages();
+  hookRelease(release);
+  // SAFETY: the release's package builder module is src/packages/worker.ts
+  // built, whose default export is the entrypoint of this shape.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const builder = (await entrypointOf(
+    release,
+    compilerAssets.packageBuilder
+  )) as PackageBuilder;
+  const answer = await builder.build(lock, tarballs, "browser", imports);
+  console.info(
+    JSON.stringify(
+      answer.ok
+        ? {
+            ok: true,
+            modules: Object.keys(answer.modules),
+            refused: answer.refused,
+          }
+        : answer
+    )
+  );
+};
+
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "loaded") {
   // The App's files alone, once made: what `held` adds the checker to.
@@ -459,8 +611,11 @@ if (mode === "loaded") {
 } else if (mode === "check") {
   const [release = "", answers = ""] = args;
   await checkAll(release, answers);
+} else if (mode === "package") {
+  const [release = ""] = args;
+  await buildPackages(release);
 } else {
   throw new Error(
-    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release>"
+    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release> | package <release>"
   );
 }
