@@ -280,7 +280,7 @@ describe(BrainQuestions, () => {
       moved: {
         shown: true,
         held: true,
-        said: "Its answers can be used in a moment, so a press meant for the one before doesn't answer it.",
+        said: "You can answer this in a moment.",
       },
       pressedInThePause: ["close gap-open"],
       calls: ["close gap-open", "close gap-next"],

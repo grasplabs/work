@@ -603,7 +603,7 @@ const sharing = async (parts: DictationParts) => {
 
 /** What a box says when its dictation stopped as it went out of sight. */
 const awayWords =
-  "Dictation stopped as its box went out of sight. What was heard is kept.";
+  "Dictation stopped because the message box went off screen. What you said is kept.";
 
 /** Takes dictation away from the box, or gives it back. */
 const toggleOff = (): void => {
@@ -685,7 +685,7 @@ describe("dictating in the box", () => {
       listening: false,
       text: "For finance: which invoices are late",
       problem:
-        "Dictation stopped as you left this tab. What was heard is kept.",
+        "Dictation stopped because you left this tab. What you said is kept.",
     });
   });
 
@@ -727,7 +727,7 @@ describe("dictating in the box", () => {
       listening: false,
       text: "For finance: which invoices are late",
       problem:
-        "Dictation stopped as you went to another page. What was heard is kept.",
+        "Dictation stopped because you went to another page. What you said is kept.",
     });
   });
 
@@ -1019,7 +1019,7 @@ describe("dictating in the box", () => {
         await fake.give();
         fake.line().options.onRefused?.("transcription.refused");
       },
-      "Dictation stopped. What was heard is kept.",
+      "Dictation stopped. What you said is kept.",
     ],
     [
       "the microphone lost",
@@ -1028,7 +1028,7 @@ describe("dictating in the box", () => {
         fake.line().options.onLive(true);
         fake.lose();
       },
-      "Dictation stopped: the microphone was lost. What was heard is kept.",
+      "Dictation stopped because the microphone was disconnected. What you said is kept.",
     ],
     [
       "the day's 30 minutes used",

@@ -141,7 +141,7 @@ export const useChatMenu = ({
         i18n.locale
       );
     } catch {
-      toast.error(t`The export didn't work. Try again.`);
+      toast.error(t`The chat couldn't be exported. Try again.`);
     }
   };
   const actions: DropdownMenuMoreItem[] = [

@@ -320,7 +320,7 @@ const testFailureText = (code: string, i18n: I18n): string => {
   const short = Object.hasOwn(testFailures, code)
     ? testFailures[code]
     : undefined;
-  return short === undefined ? failureMessage(code, i18n) : i18n._(short);
+  return short === undefined ? failureMessage(code) : i18n._(short);
 };
 
 /** Test: one tiny call; working, then Works, or Failed and why under the name. */

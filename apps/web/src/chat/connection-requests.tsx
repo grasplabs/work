@@ -1,5 +1,4 @@
 import type { ChatConnectionRequest } from "@grasp-os/shared/chat";
-import { messageOf } from "@grasp-os/shared/errors";
 import {
   Confirmation,
   ConfirmationActions,
@@ -18,6 +17,7 @@ import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
+import { errorMessage } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { DecisionButton } from "./decision-button.tsx";
@@ -49,7 +49,7 @@ const readRequests = async (
     );
     return { state: "ready", requests };
   } catch (error) {
-    return { state: "refused", message: messageOf(error) };
+    return { state: "refused", message: errorMessage(error) };
   }
 };
 

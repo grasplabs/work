@@ -130,11 +130,11 @@ const connect = async (
 
 /** Why the model didn't answer, said to the admin who just gave the key. */
 const useWhy = () => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   return (code: string, label: string): string =>
     code === "model.provider_key_failed"
       ? t`${label} refused that key. Check it in your provider's console and paste it again.`
-      : failureMessage(code, i18n);
+      : failureMessage(code);
 };
 
 /** That a model answers, after a tick. */

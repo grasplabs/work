@@ -1,4 +1,3 @@
-import { agentDocumentsTextMaxBytes, ownAgentsMax } from "./agents.ts";
 import {
   chatFileMaxBytes,
   chatPictureMaxBytes,
@@ -10,93 +9,96 @@ import { defineErrorFamily } from "./errors.ts";
 
 /** Why a chat's agent refused a question. */
 export const agentErrors = defineErrorFamily({
-  "agent.chat_not_found": "There's no such chat.",
+  "agent.chat_not_found": "This chat no longer exists.",
   "agent.held_call_not_found":
-    "Nothing like this waits for you in this chat: it was decided already, or waited past its day.",
+    "This is no longer waiting for you: it was already answered, or it expired at the end of the day.",
   "agent.held_asked_before_update":
-    "This was asked for before an update, so it can't be carried out: ask again.",
+    "Grasp was updated after this was asked, so it can't be done. Ask for it again.",
   "agent.held_call_in_chat_app":
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
-    "The App refused or failed this write, so it may not have been done. It no longer waits for you.",
+    "The App couldn't make this change, so it may not have been done. Check the App.",
   // Making and changing the company's agents (agents.ts).
-  "agent.record_invalid": "That isn't an agent's name, job or picture.",
-  "agent.unknown": "The company has no such agent.",
+  "agent.record_invalid":
+    "The agent's name, job or picture can't be used. Check them and try again.",
+  "agent.unknown": "This agent no longer exists.",
   "agent.name_taken": "Another agent already has that name.",
-  "agent.too_many_own": `You have ${ownAgentsMax} agents of your own, the most a person keeps. Delete one to make another.`,
-  "agent.not_offered":
-    "This agent isn't offered to the company, or its owner took the offer back.",
+  "agent.too_many_own":
+    "You already have the most agents you can have. Delete one to create another.",
+  "agent.not_offered": "This agent isn't shared with your company.",
   "agent.own_off":
-    "Your company has turned off agents of people's own. An admin can turn them back on.",
-  "agent.app_unknown": "That isn't an app your company offers.",
+    "Your company has turned off personal agents. An admin can turn them back on.",
+  "agent.app_unknown": "Your company doesn't offer this app.",
   "agent.first_stays": "The company's first agent can't be deleted.",
   "agent.model_unknown":
-    "That isn't a model your organization has chosen. Pick one in Settings › Models.",
+    "Your company doesn't offer this AI model. Choose another one.",
   // An agent's documents (core's agent-documents.ts).
   "agent.document_unsupported":
-    "A document is a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file, with a name that ends in .pdf, .docx, .xlsx, .md, .txt, .csv or .json.",
-  "agent.document_too_large": `A document is at most ${chatFileMaxBytes / 1024 / 1024} MB, and its text at most 1 MB.`,
+    "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file.",
+  "agent.document_too_large": `This file is too large. A document can be up to ${chatFileMaxBytes / 1024 / 1024} MB, with up to 1 MB of text.`,
   "agent.document_busy":
     "The document's text couldn't be read just now. Add it again in a moment.",
-  "agent.document_unknown": "The agent has no such document.",
-  "agent.documents_full": `The agent's documents together hold as much text as an agent keeps (${agentDocumentsTextMaxBytes / 1024 / 1024} MB). Remove one first.`,
+  "agent.document_unknown":
+    "This document is no longer there. Reload the page.",
+  "agent.documents_full":
+    "This agent's documents hold as much text as they can. Remove a document first.",
   "agent.document_named":
     "The agent already has another document with that name. Remove it first, or rename the file.",
   // An agent's wake-ups (core's agent-wakes.ts).
   "agent.wake_invalid":
-    "That isn't a wake-up: it needs a schedule that names a time to come, a person of the company, and what to ask.",
-  "agent.wake_unknown": "The agent has no such wake-up.",
+    "This schedule can't be saved. Choose a time in the future, a person, and what to ask.",
+  "agent.wake_unknown": "This schedule no longer exists.",
   "agent.settings_elsewhere":
-    "Who reaches the company's first agent, and what it may do, is set on its own page, under Access.",
+    "Change who can use the company's first agent, and what it may do, on its own page under Access.",
   "agent.busy":
-    "The agent is still working in this chat. Wait for it, or stop it.",
+    "Grasp is still answering in this chat. Wait for it to finish, or stop it.",
   "agent.nothing_to_continue":
     "The last answer in this chat wasn't cut off, so there's nothing to continue.",
   "agent.conversation_answering":
-    "One of your conversations in a chat app is still being answered. Try again in a moment.",
+    "Stephen is still answering one of your conversations. Try again in a moment.",
   "agent.delete_under_way":
-    "Your conversations in chat apps are being deleted. If any remain, try again in a moment.",
-  "agent.invalid_question": "That isn't a question the agent can take.",
+    "Your conversations are being deleted. If any remain, try again in a moment.",
+  "agent.invalid_question":
+    "This message can't be sent. A message can be up to 100,000 characters.",
   "agent.invalid_request": "That isn't a valid request for a chat.",
-  "agent.invalid_title": "A chat's title is 1 to 200 characters.",
+  "agent.invalid_title": "Give the chat a name of 1 to 200 characters.",
   "agent.too_many_chats":
-    "You have 500 chats, the most a person keeps. Delete one to start another.",
+    "You've reached the limit of 500 chats. Delete one to start a new chat.",
   "agent.too_many_watches":
-    "Too many of your pages follow chats at once. Close some, then try again.",
-  "agent.question_too_long":
-    "This question, with what the agent reads before it, is too long for this model. Shorten it, or choose a model that reads more.",
-  "agent.chat_full": "This chat is full. Start a new chat to go on.",
+    "Grasp is open in too many tabs. Close some, then try again.",
+  "agent.chat_full": "This chat is full. Start a new chat to continue.",
   "agent.run_ended":
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":
-    "Only PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files can be attached, with a name that ends in .pdf, .docx, .xlsx, .md, .txt, .csv or .json, and PNG, JPEG, WebP and GIF pictures.",
-  "agent.file_too_large": `A file attached to a question is at most ${chatFileMaxBytes / 1024 / 1024} MB, and its text at most 1 MB. A picture is at most ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels a side.`,
+    "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images.",
+  "agent.file_too_large": `This file is too large. A file can be up to ${chatFileMaxBytes / 1024 / 1024} MB with up to 1 MB of text, and an image up to ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels on each side.`,
   "agent.search_unavailable":
     "Searching your chats isn't available right now. Your chats are all still here.",
-  "agent.too_many_files": `A question carries at most ${chatFilesPerQuestionMax} files, and a chat keeps at most ${chatFilesMax}. Start a new chat to attach more.`,
+  "agent.too_many_files": `A message can carry up to ${chatFilesPerQuestionMax} files, and a chat up to ${chatFilesMax}. Start a new chat to attach more.`,
   "agent.file_busy":
     "The file's text couldn't be read just now. Attach it again in a moment.",
   "agent.plan_not_found":
-    "There's no such plan in this chat, or it was built already.",
+    "This plan is no longer here, or it was already built.",
   "agent.plan_needs_connection":
-    "This plan needs a connection that isn't there yet. Connect it, then build it.",
-  "agent.file_not_found":
-    "There's no such file in this chat, or another question carried it already. Attach it again.",
+    "This plan needs a connection that isn't set up yet. Connect it, then choose Build it.",
+  "agent.file_not_found": "This file is no longer attached. Attach it again.",
   "agent.run_revoked":
     "A permission of this chat's agent was revoked while this code run was under way, so its APIs don't answer any more.",
+  // A turn its guard stopped: said beside Continue, or beside a Try
+  // again that asks the question again, so none says which to press.
   "agent.history_revoked":
-    "This turn read something its chat can no longer read, so it stopped. Ask again to go on without it.",
+    "This answer stopped because it used something you no longer have access to.",
   "agent.history_unchecked":
-    "What this chat read couldn't be checked just now, so nothing more was sent. Ask again in a moment.",
+    "Grasp couldn't check your access just now, so the answer stopped.",
   // A check of what the turn may use couldn't run (its database out of
-  // reach): told apart from a "no", worded as an unplanned failure was.
-  "agent.turn_unchecked": "Something went wrong.",
+  // reach): told apart from a "no".
+  "agent.turn_unchecked":
+    "Grasp couldn't check your access just now, so the answer stopped.",
   "agent.erasure_unchecked":
-    "What this chat read can't be checked against what was erased right now. Try again in a moment.",
-  "agent.turn_overdue":
-    "This answer ran for too long without ending, so it was stopped. Ask again.",
+    "Grasp couldn't check this chat just now. Try again in a moment.",
+  "agent.turn_overdue": "This answer took too long, so it was stopped.",
   "agent.turn_lost":
-    "This answer couldn't go on: the chat couldn't be opened for a while. Try again.",
+    "Grasp couldn't reach this chat for a while, so the answer stopped.",
   "agent.run_calls_spent":
     "This code run has made all the API calls one run may. Run the rest in another code step.",
   "agent.write_untraced":

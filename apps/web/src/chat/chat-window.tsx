@@ -1,7 +1,6 @@
 import { chatTitleSchema } from "@grasp-os/shared/chat";
 import type { ChatSearchHit, ChatSummary } from "@grasp-os/shared/chat";
 import { hasEvery } from "@grasp-os/shared/chat-search";
-import { failureText } from "@grasp-os/shared/errors";
 import { AgentIndicator } from "@grasp-os/ui/components/agent-indicator";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -51,6 +50,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
+import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useActiveChat } from "./active-chat.ts";

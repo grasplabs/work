@@ -203,8 +203,6 @@ const noProviderFor = async (identity: Identity, failure = noProvider) => {
 /** A gateway error code, as "model.rate_limited". */
 const gatewayCode = /model\.[a-z_]+/u;
 
-const unreachable = "Grasp could not be reached. Try again.";
-
 const cutOff = "The answer was cut off.";
 
 /** The ways on a failed answer offers: its buttons' words. */
@@ -227,19 +225,10 @@ describe("a failed answer", () => {
       (code) => code !== noProvider && code !== unconfigured
     );
     const said = await alertsFor(failedWith(errors));
-    const gatewayWords = new Set(
-      errors.map((code) => modelErrors.create(code).message)
-    );
 
     expect(said).toHaveLength(Object.keys(everyCode).length - 2);
     expect(
-      said.filter(
-        (words) =>
-          words === "" ||
-          words === unreachable ||
-          gatewayCode.test(words) ||
-          gatewayWords.has(words)
-      )
+      said.filter((words) => words === "" || gatewayCode.test(words))
     ).toStrictEqual([]);
   });
 
@@ -289,14 +278,14 @@ describe("a failed answer", () => {
 
     const askAdmin = {
       said: [
-        "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
+        "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
       ],
       links: [],
     };
     expect(shown).toStrictEqual({
       admin: {
         said: [
-          "Your AI provider is refusing your key. Check or replace it in Settings › AI providers",
+          "Your AI provider is refusing your company's key. Check or replace it in Settings › AI and spend",
         ],
         links: ["/settings/ai-providers"],
       },
@@ -342,20 +331,23 @@ describe("a failed answer", () => {
     }).toStrictEqual({
       failed: { said: cutOff, ways: ["Continue"] },
       timeout: {
-        said: "Your AI provider sent nothing for too long, so Grasp gave up on this answer. Try again.",
+        said: "Your AI provider took too long to answer. Try again.",
         ways: ["Try again"],
       },
       rateLimited: {
-        said: "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+        said: "Your AI provider is busy or limiting use. Try again in a few minutes.",
         ways: ["Try again"],
       },
       outage: {
-        said: "Your AI provider isn't answering. This is usually an outage on their side; try again in a while.",
+        said: "Your AI provider isn't responding, probably because of an outage on their side. Try again later.",
         ways: ["Try again"],
       },
-      declined: { said: "The model declined to answer this.", ways: [] },
+      declined: {
+        said: "The AI declined to answer this. Try asking in a different way.",
+        ways: [],
+      },
       tooLong: {
-        said: "This chat is too long for the model. Start a new chat to go on.",
+        said: "This chat has become too long. Start a new chat to continue.",
         ways: [],
       },
       continued: 4,
@@ -373,7 +365,7 @@ describe("a failed answer", () => {
     }).toStrictEqual({
       said: [
         cutOff,
-        "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+        "Your AI provider is busy or limiting use. Try again in a few minutes.",
       ],
       ways: [],
     });

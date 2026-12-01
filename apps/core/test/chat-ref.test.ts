@@ -517,8 +517,8 @@ describe("a chat's Workspace object", () => {
         ),
       annsChats: await ann.api.chats.list(),
     }).toStrictEqual({
-      made: "There's no such chat.",
-      started: "There's no such chat.",
+      made: "This chat no longer exists.",
+      started: "This chat no longer exists.",
       annsChats: [],
     });
   });

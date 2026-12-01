@@ -538,7 +538,7 @@ const needsProvider: ReadonlySet<unknown> = new Set([
 const KeyFailed = () => (
   <Link asChild variant="plain">
     <RouterLink to="/settings/ai-providers">
-      <Trans>Check or replace it in Settings › AI providers</Trans>
+      <Trans>Check or replace it in Settings › AI and spend</Trans>
     </RouterLink>
   </Link>
 );
@@ -1200,14 +1200,12 @@ const AnswerEnding = ({
       <Text as="p" color="muted" size="sm">
         {ending.thought && thinkingControl ? (
           <Trans>
-            The model used up its output limit before it finished. Ask it to
-            continue, or choose a lower level under “How hard it thinks”.
+            The answer reached its length limit before it finished. To leave
+            more room for the answer, choose a lower level under “How hard it
+            thinks”.
           </Trans>
         ) : (
-          <Trans>
-            The model used up its output limit before it finished. Ask it to
-            continue.
-          </Trans>
+          <Trans>The answer reached its length limit before it finished.</Trans>
         )}
       </Text>
     ) : null}
@@ -1492,7 +1490,7 @@ const AnswerFailure = ({
     >
       {keyFailedForAdmin ? (
         <>
-          {t`Your AI provider is refusing your key.`}{" "}
+          {t`Your AI provider is refusing your company's key.`}{" "}
           {/* With the failure it fixes: the way to check or replace the key. */}
           <KeyFailed />
         </>

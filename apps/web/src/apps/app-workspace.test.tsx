@@ -1872,7 +1872,7 @@ describe(AppWorkspace, () => {
       async () => {
         await Promise.resolve();
         // Core's answer for a chat that is gone, or not the person's.
-        throw Object.assign(new Error("There's no such chat."), {
+        throw Object.assign(new Error("This chat no longer exists."), {
           code: "agent.chat_not_found",
         });
       }
@@ -1893,7 +1893,7 @@ describe(AppWorkspace, () => {
         // chats at once.
         throw Object.assign(
           new Error(
-            "Too many of your pages follow chats at once. Close some, then try again."
+            "Grasp is open in too many tabs. Close some, then try again."
           ),
           { code: "agent.too_many_watches" }
         );
@@ -1906,14 +1906,12 @@ describe(AppWorkspace, () => {
         await Promise.resolve();
       });
       expect(
-        says(
-          "Too many of your pages follow chats at once. Close some, then try again."
-        )
+        says("Grasp is open in too many tabs. Close some, then try again.")
       ).toBeTruthy();
     });
 
     const said = says(
-      "Too many of your pages follow chats at once. Close some, then try again."
+      "Grasp is open in too many tabs. Close some, then try again."
     );
     await press(button("More"));
 
@@ -1938,7 +1936,7 @@ describe(AppWorkspace, () => {
       undefined,
       async () => {
         await Promise.resolve();
-        throw Object.assign(new Error("There's no such chat."), {
+        throw Object.assign(new Error("This chat no longer exists."), {
           code: "agent.chat_not_found",
         });
       }

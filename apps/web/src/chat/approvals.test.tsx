@@ -999,7 +999,7 @@ describe("a step's held calls", () => {
     expect({
       reason: pageText().includes("It waited past its day."),
       older: pageText().includes(
-        "This App or agent has no permission to do that."
+        "Grasp doesn't have access to do this, so it wasn't done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
@@ -1010,7 +1010,7 @@ describe("a step's held calls", () => {
 
     expect({
       reason: pageText().includes(
-        "This App or agent has no permission to do that."
+        "Grasp doesn't have access to do this, so it wasn't done."
       ),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, approve: "Approve" });
@@ -1164,7 +1164,7 @@ describe("a step's held calls", () => {
       reasons: { [issue.id]: "permission.denied" },
       answer: async () => await promise,
     });
-    const reason = "This App or agent has no permission to do that.";
+    const reason = "Grasp doesn't have access to do this, so it wasn't done.";
     const before = {
       reason: pageText().includes(reason),
       approve: approves().find(({ name }) => name === "Approve: Create issue")
@@ -1278,7 +1278,7 @@ describe("a step's held calls", () => {
       reads: appReads(),
       shown: marks().includes("Notes"),
       refused: pageText().includes(
-        "The writes to Apps waiting here can't be shown right now."
+        "The App changes waiting for you can't be shown right now."
       ),
     }).toStrictEqual({ reads: 2, shown: true, refused: false });
   });
@@ -1293,7 +1293,7 @@ describe("a step's held calls", () => {
     ];
     const neutral = (): boolean =>
       pageText().includes(
-        "The writes to Apps waiting here can't be shown right now."
+        "The App changes waiting for you can't be shown right now."
       );
     const before = content();
     refuse("apps", "This chat can't be checked against an erasure right now.");

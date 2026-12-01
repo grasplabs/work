@@ -68,7 +68,7 @@ export const PauseNote = ({ id }: { id: string }) => {
   const { t } = useLingui();
   return (
     <span id={id} {...stylex.props(visuallyHidden)}>
-      {t`Its answers can be used in a moment, so a press meant for the one before doesn't answer it.`}
+      {t`You can answer this in a moment.`}
     </span>
   );
 };

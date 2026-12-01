@@ -7,7 +7,7 @@ import type {
 import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { expectedMessageOf, failureText } from "@grasp-os/shared/errors";
+import { expectedMessageOf } from "@grasp-os/shared/errors";
 import {
   Alert,
   AlertAction,
@@ -32,6 +32,7 @@ import { toolWords } from "../connections/tool-choices.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
+import { codeText, failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { ApprovalCard } from "./approval-card.tsx";
@@ -174,8 +175,9 @@ const decided = async <T,>(
   }
 };
 
-/** Why a confirmation core refused as it ran waits again, in core's words. */
-const reasonText = (code: string): string => expectedMessageOf(code) ?? code;
+/** Why a confirmation core refused as it ran waits again, in the page's words for its code. */
+const reasonText = (code: string): string =>
+  codeText(code, expectedMessageOf(code) ?? code);
 
 /**
  * What the page keeps of a step's call once connect gave it, to say how
@@ -546,7 +548,7 @@ const CallsRefused = ({
   const { t } = useLingui();
   return (
     <Alert variant="warning">
-      <AlertTitle>{t`The writes to Apps waiting here can't be shown right now.`}</AlertTitle>
+      <AlertTitle>{t`The App changes waiting for you can't be shown right now.`}</AlertTitle>
       <AlertDescription>{reason}</AlertDescription>
       <AlertAction>
         <Button onClick={onRetry} size="sm" variant="outline">

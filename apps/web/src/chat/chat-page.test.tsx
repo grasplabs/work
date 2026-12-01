@@ -856,8 +856,7 @@ describe("a chat's own page", () => {
       text: "Let me look.",
       code: [{ callId: "call-1", code: "export default async () => 1;" }],
     };
-    const overdue =
-      "This answer ran for too long without ending, so it was stopped. Ask again.";
+    const overdue = "This answer took too long, so it was stopped.";
     const shownFor = async (stopped: string | null) => {
       const { asked } = await opened(
         "chat-a",
@@ -922,7 +921,7 @@ describe("a chat's own page", () => {
       stopped: { said: [], ways: ["Ask again"] },
       rateLimited: {
         said: [
-          "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+          "Your AI provider is busy or limiting use. Try again in a few minutes.",
         ],
         ways: ["Try again"],
       },
