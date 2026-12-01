@@ -10,6 +10,7 @@ import {
   foldTeams,
   mapProblems,
   numbersIn,
+  privateProblems,
   themeProblems,
 } from "../src/onboarding/opportunity-map-checks.ts";
 import type { MapInput } from "../src/onboarding/opportunity-map-checks.ts";
@@ -343,12 +344,18 @@ describe("whose names the checks catch", () => {
       draftOf(slide({ points: [{ text, sources: ["coverage"] }] }))
     );
 
-  it("leaves Dutch running text, a verb at a sentence's start and a word a small team's short name spells alone", () => {
+  it("leaves Dutch running text, a drawn step's verb at a sentence's start and a word a small team's short name spells alone", () => {
     expect({
       dutch: said(
         "Controleer de factuur van de klant en zet hem ter goedkeuring klaar."
       ),
-      verb: said("Mark the invoice as paid, then send it to the client."),
+      verb: privateProblems({ names: ["Mark Smit"], smallTeams: [] }, [
+        {
+          where: "step 1",
+          text: "Mark the invoice as paid. Mark it sent.",
+          step: true,
+        },
+      ]),
       it: said("Send it to the client once it is checked."),
     }).toStrictEqual({ dutch: [], verb: [], it: [] });
   });
@@ -358,8 +365,20 @@ describe("whose names the checks catch", () => {
       whole: said("jan van dijk checks every invoice.").length,
       surname: said("Smit checks every invoice.").length,
       firstName: said("Every morning Jan checks the invoices.").length,
+      // Outside a drawn step, a first name opening a sentence is a name.
+      leads: said("Mark leads the review.").length,
+      stepLater: privateProblems({ names: ["Mark Smit"], smallTeams: [] }, [
+        { where: "step 1", text: "Send it to Mark for review.", step: true },
+      ]).length,
       team: said("The IT team checks every invoice.").length,
-    }).toStrictEqual({ whole: 1, surname: 1, firstName: 1, team: 1 });
+    }).toStrictEqual({
+      whole: 1,
+      surname: 1,
+      firstName: 1,
+      leads: 1,
+      stepLater: 1,
+      team: 1,
+    });
   });
 });
 

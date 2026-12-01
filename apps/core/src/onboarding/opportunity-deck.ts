@@ -491,15 +491,15 @@ const deckLinesOf = (
     const of = titled
       ? `process ${i + 1} (${JSON.stringify(process.title)})`
       : `process ${i + 1}`;
-    const lines: [string, string | null][] = [
+    const lines: [string, string | null, boolean?][] = [
       [`process ${i + 1}'s title`, process.title],
       [`${of}, its team`, process.team],
       [`${of}, what starts it`, process.trigger],
       [`${of}, its own way of keeping it`, process.own],
       ...process.steps.flatMap(
-        ({ text, short, tool }, k): [string, string | null][] => [
-          [`${of}, step ${k + 1}`, text],
-          [`${of}, step ${k + 1}'s label`, short],
+        ({ text, short, tool }, k): [string, string | null, boolean?][] => [
+          [`${of}, step ${k + 1}`, text, true],
+          [`${of}, step ${k + 1}'s label`, short, true],
           [`${of}, step ${k + 1}'s tool`, tool],
         ]
       ),
@@ -523,8 +523,8 @@ const deckLinesOf = (
         (label): [string, string | null] => [`${of}, a stop's name`, label]
       ),
     ];
-    return lines.flatMap(([where, text]) =>
-      text === null ? [] : [{ where, text }]
+    return lines.flatMap(([where, text, step]) =>
+      text === null ? [] : [{ where, text, step }]
     );
   }),
   ...deck.roadmap.map((text, i) => ({ where: `roadmap point ${i + 1}`, text })),

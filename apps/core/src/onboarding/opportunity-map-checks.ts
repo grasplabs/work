@@ -142,7 +142,7 @@ interface NameMark {
   word: string;
   /** Any way of case (the whole name), or only as written. */
   caseless: boolean;
-  /** Not as the first word of its sentence or line (a first name alone). */
+  /** Not as the first word of a sentence in a drawn step (a first name alone). */
   midSentence: boolean;
 }
 
@@ -150,10 +150,11 @@ interface NameMark {
  * What of someone's name gives them away: the whole name, any way of
  * case; each part as the staff list writes it, with its capital, so "Bo"
  * and not "bonus" or "bo". A part the list writes in lower case ("van",
- * "de", "ter") is part of a name only inside it, never alone. A first
- * name alone counts only past the start of its sentence: a step starts
- * with its verb, and a verb may be a name ("Mark the invoice as paid"),
- * while a surname, or the whole name, counts wherever it is. A short part
+ * "de", "ter") is part of a name only inside it, never alone. In a drawn
+ * step a first name alone counts only past the start of its sentence: a
+ * step starts with its verb, and a verb may be a name ("Mark the invoice
+ * as paid"). Anywhere else ("Ingrid leads the review"), and a surname or
+ * the whole name in a step too, it counts wherever it is. A short part
  * may still be an ordinary word ("Jan" in January's place): such a draft
  * is sent back, the cheaper mistake.
  */
@@ -179,8 +180,16 @@ const nameMarks = (name: string): NameMark[] => {
 /** Where a sentence or a line begins: nothing before, or a full stop, a colon or a break and space. */
 const sentenceStart = /(?:^|[.!?:;\n])[\s"'‘’“”(]*$/u;
 
-/** Where `text` holds `mark` as a whole word, as it is looked for: the words as written there, or none. */
-const markIn = (text: string, mark: NameMark): string | undefined =>
+/**
+ * Where `text` holds `mark` as a whole word, as it is looked for: the
+ * words as written there, or none. In a drawn step (`step`) a first name
+ * alone at a sentence's start is its verb.
+ */
+const markIn = (
+  text: string,
+  mark: NameMark,
+  step = false
+): string | undefined =>
   [
     ...text.matchAll(
       new RegExp(
@@ -190,7 +199,7 @@ const markIn = (text: string, mark: NameMark): string | undefined =>
     ),
   ].find(
     ({ index }) =>
-      !mark.midSentence || !sentenceStart.test(text.slice(0, index))
+      !(mark.midSentence && step) || !sentenceStart.test(text.slice(0, index))
   )?.[0];
 
 /** How a small team's name is looked for: a short one as written, a longer one any way of case. */
@@ -363,6 +372,8 @@ interface Line {
   text: string;
   /** Words the kickoff said, which may name its people. */
   kickoffQuote: boolean;
+  /** A drawn step or its label, which starts with its verb. */
+  step?: boolean;
 }
 
 const themeLinesOf = (analysis: MapAnalysis): Line[] =>
@@ -541,7 +552,7 @@ const nameProblems = (
     const text = withoutIds(line.text);
     for (const name of input.names) {
       const found = nameMarks(name)
-        .map((mark) => markIn(text, mark))
+        .map((mark) => markIn(text, mark, line.step))
         .find((one) => one !== undefined);
       if (found !== undefined) {
         problems.push(
@@ -602,6 +613,8 @@ const lineProblems = (
 export interface PlacedText {
   where: string;
   text: string;
+  /** A drawn step or its label, which starts with its verb. */
+  step?: boolean;
 }
 
 /**
