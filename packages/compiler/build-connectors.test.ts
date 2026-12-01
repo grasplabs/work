@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectorBuilder } from "./build-connectors.ts";
+import { buildConnectorSdk, connectorBuilder } from "./build-connectors.ts";
 import type { ConnectorFiles } from "./src/connector.ts";
 
 // The compiler's `connector` target, as connect's build runs it in Node
@@ -187,6 +187,72 @@ describe("a connector's build", { timeout: 120_000 }, () => {
           structuredContent: { error: { code: "too_large" } },
         },
       },
+    });
+  });
+
+  it("refuses the SDK's modules by their file names, and reads a file of the connector's own of that name as its own", async () => {
+    const [build, { entries, files }] = await Promise.all([
+      connectorBuilder(),
+      buildConnectorSdk(),
+    ]);
+    const entryFiles = Object.values(entries);
+    const shared = Object.keys(files).find(
+      (file) => !entryFiles.includes(file)
+    );
+    const [entryFile] = entryFiles;
+    const importing = (source: string): string =>
+      connector
+        .replace('import { title } from "./title.ts";\n', "")
+        .replace(
+          "export default",
+          `import { title } from ${JSON.stringify(source)};\nexport default`
+        );
+    const refused = async (source: string): Promise<boolean | "built"> => {
+      const built = await build(
+        folder({ [entry]: importing(source), ...ownFiles })
+      );
+      return built.ok
+        ? "built"
+        : built.refusals.some((text) => text.includes("nothing else"));
+    };
+    const own = await build(
+      folder({
+        [entry]: importing(`./${shared}`),
+        [`src/${shared}`]: 'export const title = "Own";\n',
+      })
+    );
+    const file = path.join(
+      mkdtempSync(path.join(tmpdir(), "connector-")),
+      "connector.mjs"
+    );
+    writeFileSync(file, own.ok ? own.code : "");
+    const loaded: unknown = await import(pathToFileURL(file).href);
+    const manifest = isModule(loaded)
+      ? await loaded.default.fetch(
+          new Request("https://connector.internal/mcp", {
+            method: "POST",
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "grasp-os/manifest",
+              params: {},
+            }),
+          })
+        )
+      : undefined;
+
+    expect({
+      sharedNamed: shared?.endsWith(".js"),
+      shared: await refused(`./${shared}`),
+      bareShared: await refused(`${shared}`),
+      entry: await refused(`./${entryFile}`),
+      own: await manifest?.json(),
+    }).toMatchObject({
+      sharedNamed: true,
+      shared: true,
+      bareShared: true,
+      entry: true,
+      own: { result: { name: "tracker", title: "Own" } },
     });
   });
 
