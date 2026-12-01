@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { makeOpportunityDeck } from "../src/onboarding/opportunity-deck.ts";
 import {
   mapInputOf,
   writeOpportunityMap,
@@ -363,6 +364,52 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
         opportunities: true,
         claim: true,
       },
+    });
+  });
+
+  it("puts the deck together on Grasp's key alone, its drawings' words too, whatever the company chose", async () => {
+    await auditedTeam(uniqueWord());
+    const { listed } = await opportunitiesOf();
+    const shown = listed.map(({ id }) => id);
+    const { requests } = await mapWith(
+      (caller) => {
+        if (caller === "analyst") {
+          return analysisOf(shown);
+        }
+        if (caller === "writer") {
+          return draftOf(shown[0] ?? "", "Handling tickets takes the most.");
+        }
+        // The drawings' words: refused, which is enough to see where they went.
+        return caller === "reviewer"
+          ? passes
+          : { status: 400, errorType: "invalid_request_error" };
+      },
+      async () => {
+        await makeOpportunityDeck(env, staff, actorOf(staff), "Acme");
+        return { status: "too_early", reason: "no_kickoff" };
+      }
+    );
+    const drawings = requests.filter(
+      (request) => callerOf(request) === "other"
+    );
+    expect({
+      asked: drawings.length > 0,
+      models: [
+        ...new Set(
+          drawings.map(({ body }) =>
+            typeof body === "object" && body !== null && "model" in body
+              ? body.model
+              : null
+          )
+        ),
+      ],
+      keys: [
+        ...new Set(drawings.map(({ headers }) => headers.get("authorization"))),
+      ],
+    }).toStrictEqual({
+      asked: true,
+      models: [platformAi.opportunityMap.model.slice("openai/".length)],
+      keys: [`Bearer ${platformOpenAiKey}`],
     });
   });
 

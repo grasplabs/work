@@ -18,8 +18,9 @@ import { z } from "zod";
 import { staffLetIn } from "../admin-kickoff.ts";
 import { signInConfig } from "../auth/config.ts";
 import { organizationName } from "../brain-rpc.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
+import { platformAi } from "../platform-ai.ts";
 import {
   languageNames,
   mapInputOf,
@@ -107,15 +108,18 @@ Use only what the process says. Answer with JSON only.`;
 const runSystem = (language: string): string =>
   `You label stops on a process slide. Each run is consecutive steps an AI agent now does in one go (steps marked approves are prepared by the agent and approved once by a person), so the slide shows them as one stop. Write one label per run in ${language}: what the agent does, verb first, plain words, sentence case, at most ${shortMax} characters, no "agent", drop articles ("Reads and files invoice", "Checks and declares", "Releases and closes file"). Cover the whole run, not only its first steps. Use only what the steps say. Answer with JSON only.`;
 
-/** One call to the fast model, with its answer checked against `schema`. */
+/**
+ * One call to the map's model on Grasp's key (`models(env).opportunityMap`), as the map's own
+ * calls go: Grasp pays for the whole deck, whatever the company chose. Its answer checked against
+ * `schema`.
+ */
 const ask = async <T>(
   env: Env,
   by: AuditActor,
   call: { system: string; input: string; schema: z.ZodType<T> }
 ): Promise<T> => {
-  const model = defaultModelOf(await modelSettings(env));
-  const { output } = await models(env).call({
-    model,
+  const { output } = await models(env).opportunityMap({
+    model: platformAi.opportunityMap.model,
     purpose: "onboarding.opportunity_map",
     trigger: by,
     work: { onboarding: true },
