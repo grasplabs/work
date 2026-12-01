@@ -210,6 +210,14 @@ export const currentApproval = async (
   (await latestApproval(env, { type: "app", id: app })) ?? null;
 
 /**
+ * The largest type check state the gate keeps (`GateStore.checkState`):
+ * a few times the largest measured (307 KB, a whole 2,000-file App), far
+ * within a row's 8 MB. One larger is let go of, and the next check is
+ * whole, rather than a write that fails at every try past the row's limit.
+ */
+const maxCheckStateBytes = 1024 * 1024;
+
+/**
  * What the gate keeps in the App's object, beside its draft, in the
  * draft's own schema (db/draft-store): its records, the set the latest
  * gate used of each kind, and its verdict of the newest revision it
@@ -249,7 +257,8 @@ export class GateStore {
    * digest), so any other is no state, and the check is whole. Kept only
    * as a check ran to its conclusion, in place of the row before; a check
    * that didn't leaves none, so the next is whole (a state tsc can't read
-   * never comes back). Nothing is kept once the draft was erased.
+   * never comes back); nor does one past `maxCheckStateBytes`. Nothing is
+   * kept once the draft was erased.
    */
   checkState(check: string, base: number): CheckState {
     return {
@@ -271,7 +280,7 @@ export class GateStore {
           if (draftErased(this.#ctx.storage)) {
             return;
           }
-          if (state === undefined) {
+          if (state === undefined || state.length > maxCheckStateBytes) {
             this.#db
               .delete(checkStates)
               .where(eq(checkStates.check, check))

@@ -42,6 +42,7 @@ const requestSchema = z.strictObject({
   incremental: z
     .strictObject({ state: z.instanceof(Uint8Array).optional() })
     .optional(),
+  augmenting: z.array(z.string()).optional(),
 });
 
 /** What a check answers: its run, and whether it was this isolate's first. */

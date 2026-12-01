@@ -271,6 +271,8 @@ const checkAnswerSchema = z.object({
   memoryBytes: z.number(),
   cold: z.boolean(),
   state: z.instanceof(Uint8Array).optional(),
+  fromState: z.literal(true).optional(),
+  nearCeiling: z.literal(true).optional(),
 });
 
 /**
@@ -314,7 +316,12 @@ const checkerRun = async (
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way. */
   stage: string
-): Promise<{ diagnostics: Diagnostic[]; state?: Uint8Array }> => {
+): Promise<{
+  diagnostics: Diagnostic[];
+  state?: Uint8Array;
+  fromState?: true;
+  nearCeiling?: true;
+}> => {
   const started = Date.now();
   const answer = checkAnswerSchema.safeParse(
     await runner.run("type-checker", "check", [request])
@@ -324,7 +331,15 @@ const checkerRun = async (
       "The type checker answered something else than diagnostics."
     );
   }
-  const { diagnostics, files, memoryBytes, cold, state } = answer.data;
+  const {
+    diagnostics,
+    files,
+    memoryBytes,
+    cold,
+    state,
+    fromState,
+    nearCeiling,
+  } = answer.data;
   const fields = {
     [`${stage}TypeCheckFiles`]: files,
     [`${stage}TypeCheckMb`]: Math.round(memoryBytes / megabyte),
@@ -343,6 +358,8 @@ const checkerRun = async (
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     diagnostics: diagnostics as Diagnostic[],
     ...(state === undefined ? {} : { state }),
+    ...(fromState === undefined ? {} : { fromState }),
+    ...(nearCeiling === undefined ? {} : { nearCeiling }),
   };
 };
 
@@ -1077,7 +1094,7 @@ export interface PreviewRecords {
  */
 export interface CheckState {
   read: (request: string) => Uint8Array | undefined;
-  keep: (request: string, state: Uint8Array | undefined) => void;
+  keep: (request: string, state?: Uint8Array) => void;
 }
 
 /**
@@ -1094,6 +1111,75 @@ const checkedWith = async ({
   await sha256Hex(
     JSON.stringify([options, allowed ?? null, unreported ?? null])
   );
+
+/**
+ * What the state of a check the gate keeps (`CheckState`) holds when the
+ * last check from a state peaked near the ceiling and was checked again
+ * whole: nothing, so the draft's next checks are whole too, one check
+ * each, until what the state stands for changes (its base, at a publish;
+ * the toolchain).
+ */
+const checkWhole = new Uint8Array();
+
+/**
+ * The pages check of `request`, from the state the gate keeps of it
+ * (`state`) when it stands for this check, so tsc checks again only what
+ * the change reaches; whole otherwise. A check from a state is checked
+ * again whole when it is no whole check's verdict:
+ *
+ * | From a state, it | Checked again | Then kept |
+ * | --- | --- | --- |
+ * | ran to its conclusion, well under the ceiling | no | its state |
+ * | peaked near the ceiling (`nearCeiling`; a whole check may go over) | whole | `checkWhole`: the next checks are whole |
+ * | stopped (`rule: "check"`) or crashed | whole | nothing: the next starts whole |
+ *
+ * A check without a state is whole (and leaves a state); one that ran into
+ * the ceiling is checked again without keeping a state, which takes a
+ * little memory more (about 1 MB at 2,000 files), so the verdict there is
+ * a whole check's, as publishing's. Only a state of a check that ran to its
+ * conclusion is kept (the gate's one rule). A check that throws (the
+ * checker away) keeps what was kept: a state stands only for the files it
+ * was made of, file by file.
+ */
+const checkedIncrementally = async (
+  runner: PlatformRunner,
+  request: TypeCheckRequest,
+  state: CheckState
+): Promise<{
+  diagnostics: Diagnostic[];
+  how: "full" | "incremental";
+  state?: Uint8Array;
+}> => {
+  const options = await checkedWith(request);
+  const kept = state.read(options);
+  if (kept?.length === 0) {
+    const { diagnostics } = await checkerRun(runner, request, "pages");
+    return { diagnostics, how: "full" };
+  }
+  const first = await checkerRun(
+    runner,
+    { ...request, incremental: kept === undefined ? {} : { state: kept } },
+    "pages"
+  );
+  const concluded = stopOf(first.diagnostics) === undefined;
+  if (first.fromState === true && (first.nearCeiling === true || !concluded)) {
+    const { diagnostics } = await checkerRun(runner, request, "pages");
+    state.keep(options, first.nearCeiling === true ? checkWhole : undefined);
+    return { diagnostics, how: "full" };
+  }
+  if (ranIntoCeiling(first.diagnostics)) {
+    const { diagnostics } = await checkerRun(runner, request, "pages");
+    state.keep(options);
+    return { diagnostics, how: "full" };
+  }
+  const next = concluded ? first.state : undefined;
+  state.keep(options, next);
+  return {
+    diagnostics: first.diagnostics,
+    how: first.fromState === true ? "incremental" : "full",
+    ...(next === undefined ? {} : { state: next }),
+  };
+};
 
 /** Whether `value` is what the compiler's `buildIncrementally` answers, its build aside. */
 const incrementalShaped = (
@@ -1235,36 +1321,20 @@ export const compiledPreview = async (
       }
       const checking = Date.now();
       // From the state the last check of the draft's pages left, when it
-      // stands for this check: then tsc checks again only what the change
-      // reaches, and finds what a whole check finds; otherwise whole.
-      const state = records.checkState("pages");
-      const request = await checkedWith(plan.request);
-      const kept = state.read(request);
-      const incremental = await checkerRun(
+      // stands for this check (`checkedIncrementally`); otherwise whole.
+      const {
+        diagnostics,
+        how,
+        state: next,
+      } = await checkedIncrementally(
         runner,
-        {
-          ...plan.request,
-          incremental: kept === undefined ? {} : { state: kept },
-        },
-        "pages"
+        plan.request,
+        records.checkState("pages")
       );
-      // Its state takes a check a little more memory than a whole one
-      // (about 1 MB at 2,000 files): one that ran into the ceiling is
-      // checked again whole, keeping nothing, so the verdict there is a
-      // whole check's, as publishing's.
-      const whole = ranIntoCeiling(incremental.diagnostics);
-      const { diagnostics, state: next } = whole
-        ? await checkerRun(runner, plan.request, "pages")
-        : incremental;
-      // Its state kept only as it ran to its conclusion (the gate's one
-      // rule: nothing unfinished is kept); else let go of, so the next
-      // check is whole.
-      const concluded = stopOf(diagnostics) === undefined;
-      state.keep(request, concluded ? next : undefined);
       noteStages({
-        pagesTypeCheck: kept === undefined || whole ? "full" : "incremental",
+        pagesTypeCheck: how,
         pagesTypeCheckMs: Date.now() - checking,
-        pagesTypeCheckStateBytes: concluded ? (next?.length ?? 0) : 0,
+        pagesTypeCheckStateBytes: next?.length ?? 0,
       });
       const checked = withTypeCheck(unchecked, diagnostics);
       // SAFETY: as `built` above, with its type check's diagnostics in.

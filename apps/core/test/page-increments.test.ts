@@ -101,7 +101,7 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
       env,
       app,
       files,
-      new GateStore(state).previewRecords()
+      new GateStore(state).previewRecords(0)
     );
     return built;
   });

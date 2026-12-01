@@ -14,8 +14,12 @@ import type { HostFileSystem } from "@tsrs/wasm/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { baseline, versionIn } from "./build-harness.ts";
+import { oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
+import { routeTreePath } from "./src/inputs.ts";
 import { compilerAssets } from "./src/kit.ts";
+import { startOxc } from "./src/oxc.ts";
+import { routeTree } from "./src/route-tree.ts";
 import {
   appCodeTarget,
   checkFileSystem,
@@ -41,6 +45,9 @@ import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 // finds what parsing every declaration file whole finds.
 
 const tsrs = await tsrsWasmModule();
+// The route tree's generator reads the pages' syntax with oxc, as the
+// compiler's isolate starts it.
+startOxc(await oxcWasmModule());
 /** tsrs's own module, as its package ships it: what ours must check alike. */
 const tsrsOwn = new NodeModule(
   readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
@@ -345,15 +352,21 @@ export type NoteList = Doc<"notes">[];
  * own): every kind of edit an incremental check must find what a whole
  * one finds after.
  */
-const incrementalSteps = (): [string, Record<string, string>, number][] => {
-  const steps: [string, Record<string, string>, number][] = [];
+const incrementalSteps = (): [
+  string,
+  Record<string, string>,
+  number,
+  boolean,
+][] => {
+  const steps: [string, Record<string, string>, number, boolean][] = [];
   const step = (
     name: string,
     errors: number,
-    edit: (files: Record<string, string>) => Record<string, string>
+    edit: (files: Record<string, string>) => Record<string, string>,
+    fromState = steps.length > 0
   ) => {
     const before = steps.at(-1)?.[1] ?? notesApp;
-    steps.push([name, edit({ ...before }), errors]);
+    steps.push([name, edit({ ...before }), errors, fromState]);
   };
   step("first", 12, (files) => files);
   step("nothing changed", 12, (files) => files);
@@ -408,10 +421,16 @@ const incrementalSteps = (): [string, Record<string, string>, number][] => {
     ...files,
     "src/routes/b.tsx": `import dayjs from "dayjs";\n${files["src/routes/b.tsx"] ?? ""}export const today = dayjs();\n`,
   }));
-  step("the package approved", 12, (files) => ({
-    ...files,
-    ".grasp/packages.d.ts": 'declare module "dayjs";\n',
-  }));
+  step(
+    "the package approved",
+    12,
+    (files) => ({
+      ...files,
+      ".grasp/packages.d.ts": 'declare module "dayjs";\n',
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
   step("an App declaration file added", 12, (files) => ({
     ...files,
     "src/money.d.ts": "type Cents = number;\n",
@@ -424,6 +443,186 @@ const incrementalSteps = (): [string, Record<string, string>, number][] => {
     } = files;
     return rest;
   });
+  return steps;
+};
+
+/**
+ * Each of `steps` checked whole, and incrementally from the state the
+ * check of the step before left: whether the two found the same, how many
+ * diagnostics the whole check found, and whether a state was left.
+ */
+const againstWhole = (
+  steps: readonly [string, Record<string, string>, number, boolean][]
+) => {
+  let state: Uint8Array | undefined;
+  return steps.map(([step, files]) => {
+    const request = pagesRequest(files);
+    const whole = typeCheck(tsrs, kit, request);
+    const incremental = typeCheck(tsrs, kit, {
+      ...request,
+      incremental: state === undefined ? {} : { state },
+    });
+    ({ state } = incremental);
+    return {
+      step,
+      same: isDeepStrictEqual(incremental.diagnostics, whole.diagnostics),
+      errors: whole.diagnostics.length,
+      kept: incremental.state !== undefined,
+      fromState: incremental.fromState === true,
+    };
+  });
+};
+
+/** What `againstWhole` finds of `steps` when every incremental check finds what a whole one does. */
+const expectedOf = (
+  steps: readonly [string, Record<string, string>, number, boolean][]
+) =>
+  steps.map(([step, , errors, fromState]) => ({
+    step,
+    same: true,
+    errors,
+    kept: true,
+    fromState,
+  }));
+
+/** `files` with their route tree, as the compiler's pages build makes it (route-tree.ts). */
+const routed = async (
+  files: Record<string, string>
+): Promise<Record<string, string>> => {
+  const tree = await routeTree(files);
+  return tree.source === undefined
+    ? files
+    : { ...files, ...tree.routes, [routeTreePath]: tree.source };
+};
+
+/** A page at `/${name}` linking to `/${to}`. */
+const linkingPage = (
+  name: string,
+  to: string
+): string => `import { createFileRoute, Link } from "@tanstack/react-router";
+
+function Page${name.toUpperCase()}() {
+  return <Link to="/${to}">On</Link>;
+}
+
+export const Route = createFileRoute("/${name}")({ component: Page${name.toUpperCase()} });
+`;
+
+/** A module that augments `./config` with `body`. */
+const augment = (body: string): string =>
+  `export {};\ndeclare module "./config" {\n  ${body}\n}\n`;
+
+/**
+ * Each step of pages in which one file augments another's module, the
+ * route tree registers the routes with the router (an augmentation of it
+ * too), and a global script declares what a page reads, with how many
+ * diagnostics a whole check finds: what tsc's incremental state misses
+ * should a check start from it (the augmented file keeps what it found).
+ */
+const augmentingSteps = async (): Promise<
+  [string, Record<string, string>, number, boolean][]
+> => {
+  const config = `export interface Base { v: string }
+export interface Other { v: number }
+export interface Settings extends Base { theme: string }
+export const defaults: Settings = { v: "1", theme: "dark", size: 1 };
+`;
+  const pages = {
+    "src/lib/config.ts": config,
+    "src/lib/use.ts": `import { defaults } from "./config";\nexport const theme: string = defaults.theme;\n`,
+    "src/routes/__root.tsx": `import { createRootRoute, Outlet } from "@tanstack/react-router";\n\nexport const Route = createRootRoute({ component: Outlet });\n`,
+    "src/routes/a.tsx": linkingPage("a", "b"),
+    "src/globals.d.ts": "declare const APP_VERSION: string;\n",
+    "src/lib/version.ts": "export const version: string = APP_VERSION;\n",
+    "src/x.ts": "export const x = 1;\n",
+  };
+  const steps: [string, Record<string, string>, number, boolean][] = [];
+  const step = async (
+    name: string,
+    errors: number,
+    edit: (files: Record<string, string>) => Record<string, string>,
+    fromState = steps.length > 0
+  ) => {
+    const before = steps.at(-1)?.[1] ?? pages;
+    steps.push([name, await routed(edit({ ...before })), errors, fromState]);
+  };
+  await step(
+    "first: an excess member, a link to no route",
+    2,
+    (files) => files
+  );
+  await step(
+    "an augmentation supplies the member",
+    1,
+    (files) => ({
+      ...files,
+      "src/lib/augment.ts": augment("interface Settings { size: number }"),
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step("an unrelated edit", 1, (files) => ({
+    ...files,
+    "src/x.ts": "export const x = 2;\n",
+  }));
+  await step(
+    "the augmentation's member of another type",
+    2,
+    (files) => ({
+      ...files,
+      "src/lib/augment.ts": augment("interface Settings { size: string }"),
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step(
+    "the augmentation adds a member the value lacks",
+    2,
+    (files) => ({
+      ...files,
+      "src/lib/augment.ts": augment(
+        "interface Settings { size: number; label: string }"
+      ),
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step(
+    "the augmentation adds a conflicting base",
+    2,
+    (files) => ({
+      ...files,
+      "src/lib/augment.ts": augment(
+        "interface Settings extends Other { size: number }"
+      ),
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step(
+    "the augmentation removed",
+    2,
+    (files) => {
+      const { "src/lib/augment.ts": _augment, ...rest } = files;
+      return rest;
+    },
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step(
+    "the route a page links to added",
+    1,
+    (files) => ({
+      ...files,
+      "src/routes/b.tsx": linkingPage("b", "a"),
+    }),
+    // An augmenting file changed (`augmenting`): whole.
+    false
+  );
+  await step("a global script's declaration changed", 2, (files) => ({
+    ...files,
+    "src/globals.d.ts": "declare const APP_VERSION: number;\n",
+  }));
   return steps;
 };
 
@@ -515,31 +714,12 @@ describe(
     describe("an incremental check", () => {
       it("finds what a whole check of the same files finds after every kind of edit, from the state the check before left", () => {
         const steps = incrementalSteps();
-        let state: Uint8Array | undefined;
-        const found = steps.map(([step, files]) => {
-          const request = pagesRequest(files);
-          const whole = typeCheck(tsrs, kit, request);
-          const incremental = typeCheck(tsrs, kit, {
-            ...request,
-            incremental: state === undefined ? {} : { state },
-          });
-          ({ state } = incremental);
-          return {
-            step,
-            same: isDeepStrictEqual(incremental.diagnostics, whole.diagnostics),
-            errors: whole.diagnostics.length,
-            kept: incremental.state !== undefined,
-          };
-        });
+        expect(againstWhole(steps)).toStrictEqual(expectedOf(steps));
+      });
 
-        expect(found).toStrictEqual(
-          steps.map(([step, , errors]) => ({
-            step,
-            same: true,
-            errors,
-            kept: true,
-          }))
-        );
+      it("finds what a whole check finds as a file augments another module, the route tree included, or a global script changes", async () => {
+        const steps = await augmentingSteps();
+        expect(againstWhole(steps)).toStrictEqual(expectedOf(steps));
       });
 
       it("checks whole, and finds the same, from a state that isn't one or is another check's", () => {
