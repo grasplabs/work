@@ -17,6 +17,7 @@ import {
   setObjectEnv,
   steeredObjects,
   storedInChat,
+  testRunOpening,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -686,6 +687,51 @@ describe("a chat followed on its own object, while it reads", () => {
       hold.released = true;
 
       await expect(following).resolves.toStrictEqual({ refused: 404 });
+    }
+  );
+
+  it(
+    "sends a page the object lost track of as it woke a call of the chat's code made while its next frame is read",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      // It wakes with the page still following, knowing nothing of it, and
+      // checks what an erasure took.
+      await evictDurableObject(object);
+      // The page's first frame since, read as the object wakes, waits once
+      // it is read; a call is made then.
+      const hold = holdingTranscript("frameAfter", "after");
+      hold.armed = true;
+      await object.history(userId, 1e9);
+      const run = await object.openCodeRun(
+        userId,
+        crypto.randomUUID(),
+        testRunOpening
+      );
+      await object.heldChanged(userId);
+      await vi.waitFor(() => {
+        expect(hold.held).toBeTruthy();
+      }, carried);
+      await object.recordToolCall(userId, run, {
+        method: "chat.info",
+        target: null,
+        summary: {},
+        outcome: "ok",
+        reason: null,
+      });
+      hold.released = true;
+
+      await vi.waitFor(() => {
+        expect(
+          page.frames
+            .flatMap(({ tools }) => tools ?? [])
+            .map(({ method }) => method)
+        ).toContain("chat.info");
+      }, carried);
     }
   );
 

@@ -214,8 +214,22 @@ export const frameBytes = 4 * 1024 * 1024;
 const bytesOf = (message: Message): number => JSON.stringify(message).length;
 
 /** The size in bytes of `shown` as a frame counts it (`frameBytes`). */
-export const shownBytes = (shown: readonly Shown[]): number =>
-  shown.reduce((bytes, each) => bytes + bytesOf(each.shown.message), 0);
+export const shownBytes = (
+  shown: readonly Shown[],
+  /** The runs whose results are shown withheld, by their short stand-in. */
+  withheld: ReadonlySet<string> = new Set()
+): number => {
+  let bytes = 0;
+  for (const { shown: each } of shown) {
+    const run = resultRunId(each.message);
+    bytes += bytesOf(
+      run !== undefined && withheld.has(run)
+        ? withheldCopy(each.message)
+        : each.message
+    );
+  }
+  return bytes;
+};
 
 /** How many entries one read of pi's history takes. */
 const pageEntries = 50;

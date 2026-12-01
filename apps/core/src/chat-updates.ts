@@ -149,10 +149,10 @@ export class ChatUpdates {
   #first: FirstUpdate;
 
   /**
-   * How far into the chat's messages that read otherwise this follower
-   * was sent (chat-session.ts `#replaced`); none for one it has nothing of
-   * yet, or the object lost track of, which is sent what reads otherwise
-   * now whole.
+   * The count of the chat's messages that read otherwise this follower
+   * was sent through (chat-session.ts `#replaced`); none for one it has
+   * nothing of yet, or the object lost track of, which is sent what reads
+   * otherwise now whole.
    */
   replacedThrough: number | undefined;
 

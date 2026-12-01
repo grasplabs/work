@@ -21,7 +21,9 @@ import { readTo } from "./chat-watch.ts";
 // watch arrive is never unread. Opened with answers they hadn't seen, the
 // thread draws a New line over the first of them, decided once as it
 // opens and kept while it stays open: reading it moves nothing, and the
-// next time the chat opens it is gone. Their own questions are never news.
+// next time the chat opens it is gone. Their own questions are never news,
+// but when everything it opened with is new (more was unread than core
+// sends at once), the line goes over the first of it, their question too.
 // A chat made before chats kept this counts as read.
 
 /**

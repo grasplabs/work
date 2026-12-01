@@ -849,6 +849,85 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
+    "sends a page that follows again a message larger than a frame alone, and the result erased meanwhile in the update after, never the newest window",
+    slow,
+    async () => {
+      const depot = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const { person, chat, ask, stub } = await recallingChats(
+        says("Hi."),
+        codeStep(
+          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+        ),
+        says("Noted.")
+      );
+      const source = await added(
+        `${depot} ships on Fridays`,
+        owner(person.userId)
+      );
+      await ask("Hello.");
+      await ask(`What about ${depot}?`);
+      const page = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId
+      );
+      await vi.waitFor(
+        () => {
+          expect(
+            resultsOf(page.messages()).some((text) => text.includes(depot))
+          ).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const last = page.messages().at(-1)?.id ?? 0;
+      page.close();
+      await eraseSource(env, {
+        source,
+        readers: owner(person.userId),
+        reason: "deleted",
+      });
+      // Small as a row, past a frame as JSON: each character escaped.
+      const [large] = await storedInChat(stub, chat.id, person.userId, [
+        {
+          message: {
+            role: "user",
+            content: [{ type: "text", text: "\u0001".repeat(800_000) }],
+            timestamp: Date.now(),
+          },
+        },
+      ]);
+      const back = await followedChat(
+        chatObjectOf(stub, chat.id),
+        person.userId,
+        last
+      );
+      const [first, second] = await vi.waitFor(
+        () => {
+          expect(back.frames.length).toBeGreaterThan(1);
+          return back.frames;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        first: {
+          messages: first?.messages.map(({ id }) => id),
+          replaced: first?.replaced,
+        },
+        second: {
+          messages: second?.messages.length,
+          replaced: resultsOf(second?.replaced ?? []),
+        },
+        windows: back.frames.filter(({ older }) => older !== undefined).length,
+      }).toStrictEqual({
+        first: { messages: [large], replaced: undefined },
+        second: { messages: 0, replaced: [withheldResult] },
+        windows: 0,
+      });
+    }
+  );
+
+  it(
     "sends a page that follows again the result it was shown withheld while the Brain couldn't say what was erased, as it reads once it can",
     slow,
     async () => {
