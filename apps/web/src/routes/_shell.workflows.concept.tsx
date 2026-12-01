@@ -59,7 +59,7 @@ import {
   FlowViewport,
   useFlowView,
 } from "../workflows/canvas/flow-viewport.tsx";
-import type { FlowView } from "../workflows/canvas/flow-viewport.tsx";
+import type { FlowView, View } from "../workflows/canvas/flow-viewport.tsx";
 import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
 import { labSampleOf, labSamples } from "../workflows/canvas/sample-lab.ts";
 import type { StepDetail } from "../workflows/canvas/sample-lab.ts";
@@ -94,7 +94,13 @@ const styles = stylex.create({
     gap: space["2"],
   },
   // Concept E's controls over its canvas: how phases show, and the filter.
-  controls: { display: "flex", alignItems: "center", gap: space["3"] },
+  // Each switch wraps whole to the next line where the canvas narrows, never its words.
+  controls: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["3"],
+  },
   // Concept B: Grasp's chat on the left, the canvas taking the rest.
   split: { display: "flex", flexGrow: 1, minHeight: 0 },
   chat: {
@@ -498,10 +504,13 @@ const panelOf = (value: string | undefined): StepPanelSeat =>
 
 /** The lab's switches: the layout, the sample and the step panel's seat, and what Auto chose. */
 const LabControls = ({
+  switcher,
   lab,
   chosen,
   collisions,
 }: {
+  /** Which concept shows, A to E: the lab's, not the page's bar's. */
+  switcher: ReactNode;
   lab: LabSearch;
   chosen: Chosen | undefined;
   /** What the drawn canvas's check found; null with no layout chosen. */
@@ -530,6 +539,7 @@ const LabControls = ({
   return (
     <span {...stylex.props(styles.lab)}>
       <span {...stylex.props(styles.controls)}>
+        {switcher}
         <ToggleGroup
           aria-label={t`Layout`}
           onValueChange={(next) => {
@@ -705,24 +715,39 @@ const ConceptE = ({
     open === undefined
       ? { before: [], after: [] }
       : neighboursOf(open.id, edges, every, sample.starts, t`Done`);
+  // The view as it stood before a step opened: closing it goes back there,
+  // so the canvas is as the person left it, not where the panel moved it.
+  const [before0, setBefore0] = useState<View | null>(null);
+  const close = (): void => {
+    setSelected(null);
+    if (before0 !== null) {
+      flow.setView(before0);
+      setBefore0(null);
+    }
+  };
   const onSelectStep = (task: DiagramTask): void => {
     const next = task.id === selected ? null : task.id;
-    setSelected(next);
-    if (next !== null) {
-      // Once the panel has taken its room (the canvas narrows by its
-      // width; the layout keeps the room it had), the step and the steps
-      // just before and after it stand in view, moved the least they must.
-      const near = neighboursOf(next, edges, every, "", "");
-      const keys = [
-        next,
-        ...[...near.before, ...near.after].map((each) => each.id),
-      ];
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          flow.reveal(...keys.map((key) => `[data-node="${CSS.escape(key)}"]`));
-        });
-      });
+    if (next === null) {
+      close();
+      return;
     }
+    setSelected(next);
+    if (selected === null) {
+      setBefore0(flow.view);
+    }
+    // Once the panel has taken its room (the canvas narrows by its
+    // width; the layout keeps the room it had), the step and the steps
+    // just before and after it stand in view, moved the least they must.
+    const near = neighboursOf(next, edges, every, "", "");
+    const keys = [
+      next,
+      ...[...near.before, ...near.after].map((each) => each.id),
+    ];
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        flow.reveal(...keys.map((key) => `[data-node="${CSS.escape(key)}"]`));
+      });
+    });
   };
   // In bands' order, which is the phases' own.
   const ordered = phases.flatMap(
@@ -785,9 +810,7 @@ const ConceptE = ({
           onSelectStep(next);
         }
       },
-      onClose: () => {
-        setSelected(null);
-      },
+      onClose: close,
       onRemove: () => {
         setTasks(without(tasks, step.id));
         setPhases(
@@ -851,7 +874,8 @@ const ConceptE = ({
           lean
           name={sample.name}
           status={<ConceptTabs look={look} tab={tab} />}
-          switcher={switcher}
+          // The lab's A to E stand over the canvas, so the bar keeps room for the workflow's name.
+          switcher={null}
         />
       }
     >
@@ -872,6 +896,7 @@ const ConceptE = ({
             docked === undefined ? (
               <span {...stylex.props(styles.controls)}>
                 <LabControls
+                  switcher={switcher}
                   chosen={chosen}
                   collisions={layout === undefined ? null : collisions.length}
                   lab={lab}
@@ -1003,7 +1028,8 @@ const ConceptPage = () => {
 };
 
 export const Route = createFileRoute("/_shell/workflows/concept")({
-  staticData: { chat: chatPresence.hidden },
+  // The chat's bar at the canvas's foot; asked, the chat docks beside it.
+  staticData: { chat: chatPresence.canvas },
   validateSearch: (search: Record<string, unknown>) => ({
     c: typeof search.c === "string" ? search.c : "a",
     ...(typeof search.tab === "string" ? { tab: search.tab } : {}),

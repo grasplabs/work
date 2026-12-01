@@ -1852,7 +1852,7 @@ msgstr "{word} in {0}"
 #. placeholder {0}: task.scopes.length
 #: src/workflows/canvas/flow-lab.tsx
 msgid "{word}, {0} ways"
-msgstr "{word}, {0} kanten"
+msgstr "{word}, {0} wegen"
 
 #. placeholder {0}: detail.waits
 #: src/workflows/canvas/flow-lab.tsx
@@ -4059,7 +4059,7 @@ msgstr "Bouwt Apps en workflows, en vraagt de rechten die nodig zijn."
 
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Builds it"
-msgstr "Bouwt hem"
+msgstr "Bouwt eraan"
 
 #: src/activity/audit-words.ts
 msgid "Built approved packages"
@@ -6393,7 +6393,7 @@ msgstr "Naast de pagina zetten"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Docked"
-msgstr "Vast"
+msgstr "Vastgezet"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -6916,7 +6916,7 @@ msgstr "Toegang wordt beëindigd"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "where a workflow ends"
 msgid "Ends it"
-msgstr "Rondt hem af"
+msgstr "Rondt de workflow af"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -8158,7 +8158,7 @@ msgstr "Opgegeven op {date}"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "Gives up after"
-msgstr "Stopt na"
+msgstr "Geeft op na"
 
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
@@ -17045,7 +17045,7 @@ msgstr "Begint {starts}"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "a workflow's trigger"
 msgid "Starts it"
-msgstr "Start hem"
+msgstr "Start de workflow"
 
 #: src/settings/event-sources.tsx
 msgid "Starts no workflow yet"
@@ -17112,7 +17112,7 @@ msgstr "Stap {step} · {word} · {inner, plural, one {# stap} other {# stappen}}
 
 #: src/workflows/canvas/flow-wrap.tsx
 msgid "Step {step} · {word} · {ways, plural, one {# way} other {# ways}}"
-msgstr "Stap {step} · {word} · {ways, plural, one {# kant} other {# kanten}}"
+msgstr "Stap {step} · {word} · {ways, plural, one {# weg} other {# wegen}}"
 
 #: src/frame/ui-words.tsx
 msgid "Step {step} of {total}"
@@ -19735,7 +19735,7 @@ msgstr "Gebruikt"
 
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Uses it"
-msgstr "Gebruikt hem"
+msgstr "Werkt ermee"
 
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
@@ -20405,7 +20405,7 @@ msgstr "Wat het doet"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it does there"
-msgstr "Wat hij daar doet"
+msgstr "Wat de stap daar doet"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
@@ -20444,7 +20444,7 @@ msgstr "Wat hij opleverde"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it says when it stops"
-msgstr "Wat hij zegt als hij stopt"
+msgstr "Wat de stap meldt als hij stopt"
 
 #: src/chat/approval-parts.tsx
 msgid "What it sends"
@@ -20604,7 +20604,7 @@ msgstr "Wat de afzender nodig heeft: de URL, en het geheim waarmee hij onderteke
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What they are asked"
-msgstr "Wat ze gevraagd wordt"
+msgstr "Wat er gevraagd wordt"
 
 #: src/agents/own-agents-admin.tsx
 msgid "What they cost couldn't be loaded."
@@ -20944,7 +20944,7 @@ msgstr "Wie verantwoordelijk is voor de app: aan wie er vragen over gesteld word
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "Who approves"
-msgstr "Wie keurt goed"
+msgstr "Wie het goedkeurt"
 
 #: src/brain/brain.ts
 msgid "Who approves a new tool"

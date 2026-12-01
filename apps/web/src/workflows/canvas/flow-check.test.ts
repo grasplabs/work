@@ -3,7 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import { edgesFrom } from "./flow-graph.tsx";
 import { linesOf } from "./flow-lab.tsx";
-import { SLOT_H, place, rowLimit } from "./flow-layouts.ts";
+import { EDGE_ROOM, SLOT_H, place, rowLimit } from "./flow-layouts.ts";
 import type { LayoutName, Placement, RouteBox } from "./flow-layouts.ts";
 import { labSamples } from "./sample-lab.ts";
 
@@ -89,6 +89,21 @@ describe("the layout lab", () => {
                 ...[...cards.values()].map((card) => card.right),
                 ...lines.flatMap((line) => line.points.map((point) => point.x))
               );
+              // Every card stands within the width a row may take, and the
+              // drawing with its edge room within the canvas's visible width.
+              const cardRight = Math.max(
+                ...[...cards.values()].map((card) => card.right)
+              );
+              if (cardRight > rowLimit(room.width)) {
+                found.push(
+                  `${sample.id} ${layout} ${String(room.width)}: a card ends at ${String(Math.round(cardRight))}, past ${String(rowLimit(room.width))}`
+                );
+              }
+              if (placement.width + EDGE_ROOM * 2 > room.width) {
+                found.push(
+                  `${sample.id} ${layout} ${String(room.width)}: the drawing is ${String(Math.round(placement.width + EDGE_ROOM * 2))} wide`
+                );
+              }
               // A row's last line turns down just past its card (its stub, 20px): within the edge.
               if (right > rowLimit(room.width) + 28) {
                 found.push(

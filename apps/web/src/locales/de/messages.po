@@ -4059,7 +4059,7 @@ msgstr "Erstellt Apps und Workflows und beantragt die nötigen Berechtigungen."
 
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Builds it"
-msgstr "Baut ihn"
+msgstr "Baut daran"
 
 #: src/activity/audit-words.ts
 msgid "Built approved packages"
@@ -6916,7 +6916,7 @@ msgstr "Zugriff wird beendet"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "where a workflow ends"
 msgid "Ends it"
-msgstr "Beendet ihn"
+msgstr "Beendet den Workflow"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -17045,7 +17045,7 @@ msgstr "Beginnt am {starts}"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "a workflow's trigger"
 msgid "Starts it"
-msgstr "Startet ihn"
+msgstr "Startet den Workflow"
 
 #: src/settings/event-sources.tsx
 msgid "Starts no workflow yet"
@@ -19735,7 +19735,7 @@ msgstr "Nutzt"
 
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Uses it"
-msgstr "Nutzt ihn"
+msgstr "Arbeitet damit"
 
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
@@ -20405,7 +20405,7 @@ msgstr "Was es macht"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it does there"
-msgstr "Was er dort tut"
+msgstr "Was der Schritt dort tut"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
@@ -20444,7 +20444,7 @@ msgstr "Was er zurückgab"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it says when it stops"
-msgstr "Was er beim Stoppen sagt"
+msgstr "Was der Schritt beim Stoppen meldet"
 
 #: src/chat/approval-parts.tsx
 msgid "What it sends"

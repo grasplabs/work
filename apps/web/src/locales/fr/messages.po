@@ -6916,7 +6916,7 @@ msgstr "Fin de l'accès en cours"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "where a workflow ends"
 msgid "Ends it"
-msgstr "Le termine"
+msgstr "Termine le workflow"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -17045,7 +17045,7 @@ msgstr "Commence le {starts}"
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "a workflow's trigger"
 msgid "Starts it"
-msgstr "Le lance"
+msgstr "Lance le workflow"
 
 #: src/settings/event-sources.tsx
 msgid "Starts no workflow yet"
@@ -20405,7 +20405,7 @@ msgstr "Ce qu’elle fait"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it does there"
-msgstr "Ce qu’elle y fait"
+msgstr "Ce que l’étape y fait"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
@@ -20444,7 +20444,7 @@ msgstr "Ce qu’elle a renvoyé"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it says when it stops"
-msgstr "Ce qu’elle dit en s’arrêtant"
+msgstr "Ce que l’étape indique en s’arrêtant"
 
 #: src/chat/approval-parts.tsx
 msgid "What it sends"

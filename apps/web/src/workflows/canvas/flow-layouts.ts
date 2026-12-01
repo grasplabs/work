@@ -825,34 +825,39 @@ const fitsHung = (
   return false;
 };
 
-/** The rows `part` makes of `row`: one, with it at the end, or `row` and a new row. */
+/**
+ * The rows `part` makes of `row`: one, with it at the end, or `row` and a
+ * new row. A step whose branches hang below it ends its row: nothing
+ * stands beside its branches, which would leave a hole under the row and
+ * long lines down past them. The flow goes on at the next row's start.
+ */
 const placeNext = (
   row: readonly Part[],
   part: Part,
   limit: number,
   hung: Set<string>
 ): Part[][] => {
+  const last = row.at(-1);
+  if (last?.kind === "fork" && hangs(last, limit, hung)) {
+    return [[...row], [part]];
+  }
   const next = [...row, part];
-  // A step with branches, or a repeat, that does not fit across beside the row may fit hung.
+  // A step with branches, or a repeat, that does not fit across beside the row may fit hung, at its end.
   if (
     fits(next, limit, hung) ||
     (part.kind !== "step" && fitsHung(next, part.key, limit, hung))
   ) {
     return [next];
   }
-  const last = row.at(-1);
-  if (last?.kind !== "fork" || hangs(last, limit, hung)) {
+  if (last?.kind !== "fork") {
     return [[...row], [part]];
   }
   if (row.length > 1 && fits([last, part], limit, hung)) {
     return [row.slice(0, -1), [last, part]];
   }
-  // Alone on its row: its branches hang, and the step after may fit beside them hung too.
+  // Alone on its row and too wide across: its branches hang, and it ends the row.
   hung.add(last.key);
-  if (part.kind !== "step") {
-    fitsHung(next, part.key, limit, hung);
-  }
-  return fits(next, limit, hung) ? [next] : [[...row], [part]];
+  return [[...row], [part]];
 };
 
 /** Ending its rows (a phase's last step), branches across would rejoin past the width with no room for their join: they hang. */

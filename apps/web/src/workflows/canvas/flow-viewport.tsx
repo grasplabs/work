@@ -9,12 +9,13 @@ import {
   MinusIcon,
   PlusIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size as sizes, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 
+import { useChatBarShown } from "../../chat/global-chat.tsx";
 import { formatPercent } from "../../format.ts";
 
 // Concept E's ground (concept/workflow-canvas only): a field the drawing
@@ -55,6 +56,14 @@ const PITCH = 16;
 const clamp = (scale: number): number => Math.min(Math.max(scale, MIN), MAX);
 
 const place = stylex.create({
+  // The controls stand over the bar: the band keeps the bar's room under them.
+  over: (height: number) => ({
+    paddingBlockEnd: `calc(${String(height)}px + 2 * ${space["4"]})`,
+  }),
+  // The band as tall as the chat's bar and the room the frame keeps round it (`space4` each side).
+  band: (height: number) => ({
+    minHeight: `calc(${String(height)}px + 2 * ${space["4"]})`,
+  }),
   view: (x: number, y: number, scale: number) => ({
     transform: `translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`,
   }),
@@ -102,18 +111,65 @@ const styles = stylex.create({
     gap: space["3"],
     pointerEvents: "none",
   },
+  // The canvas's foot: a band of its own under the drawing, never over
+  // it, its controls at its start. While the chat's bar stands at the
+  // page's foot the band is as tall as the bar and its room round it, so
+  // the bar stands in it beside the controls: one calm bar.
   foot: {
-    position: "absolute",
-    insetInline: space["4"],
-    insetBlockEnd: space["4"],
+    flexShrink: 0,
     display: "grid",
     gridTemplateColumns: "1fr auto 1fr",
     alignItems: "center",
     gap: space["3"],
-    pointerEvents: "none",
+    paddingInline: space["4"],
+    paddingBlock: space["3"],
+    backgroundColor: colors.muted,
+    borderBlockStartWidth: sizes.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
   },
   part: { pointerEvents: "auto", justifySelf: "start" },
+  // Under the chat's bar: no part in the middle, where the bar stands.
+  // The controls level with the bar's box, under the warning it may carry.
+  under: {
+    gridTemplateColumns: "1fr",
+    alignItems: "end",
+    paddingBlockEnd: space["6"],
+  },
 });
+
+/** The chat's idle bar's height while it stands at the page's foot (app-frame.tsx's dock), or none. */
+const useBarBox = (
+  shown: boolean
+): { width: number; height: number } | null => {
+  const [box, setBox] = useState<{ width: number; height: number } | null>(
+    null
+  );
+  useEffect(() => {
+    const bar = shown
+      ? document.querySelector<HTMLElement>(
+          "[data-slot=app-shell-dock] > * > *"
+        )
+      : null;
+    if (bar === null) {
+      return () => {
+        // No bar to follow.
+      };
+    }
+    const observer = new ResizeObserver(() => {
+      const { width, height } = bar.getBoundingClientRect();
+      setBox({ width: Math.ceil(width), height: Math.ceil(height) });
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+    };
+  }, [shown]);
+  return shown ? box : null;
+};
+
+/** The zoom controls' width and the room kept between them and the chat's bar. */
+const CONTROLS = 180;
 
 /** Takes a click that ends a drag, so it presses nothing. */
 const swallow = (click: MouseEvent): void => {
@@ -313,6 +369,12 @@ export const FlowViewport = ({
 }) => {
   const { t } = useLingui();
   const { view, setView, room, setRoom, attach, fit, zoomAt } = flow;
+  const barBox = useBarBox(useChatBarShown());
+  const bar = barBox?.height ?? null;
+  // Beside the bar where the room either side of it holds the controls;
+  // above it, in the same band, where it does not (a narrow window).
+  const above =
+    barBox !== null && (flow.size.width - barBox.width) / 2 < CONTROLS;
   const [dragging, setDragging] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   // A press in progress: where it last was, and whether it has become a drag.
@@ -464,7 +526,14 @@ export const FlowViewport = ({
           <span {...stylex.props(styles.part)}>{top}</span>
         </div>
       )}
-      <div {...stylex.props(styles.foot)}>
+      <div
+        {...stylex.props(
+          styles.foot,
+          bar !== null && styles.under,
+          bar !== null && place.band(bar),
+          above && bar !== null && place.over(bar)
+        )}
+      >
         <span {...stylex.props(styles.part)}>
           <ButtonGroup aria-label={t`Zoom`}>
             <Button
@@ -500,11 +569,11 @@ export const FlowViewport = ({
             </Button>
           </ButtonGroup>
         </span>
-        {foot === undefined ? null : (
+        {foot === undefined || bar !== null ? null : (
           <span {...stylex.props(styles.part)}>{foot}</span>
         )}
         {/* Keeps the foot's middle in the middle. */}
-        <span />
+        {bar === null ? <span /> : null}
       </div>
     </section>
   );
