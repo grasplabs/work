@@ -28,7 +28,11 @@ import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, RouteText, VendorErrors } from "./api.ts";
 import { fromBase64 } from "./content.ts";
-import type { ActionManifest, Route } from "./manifest.ts";
+import type {
+  ActionManifest,
+  ConnectorCatalogInput,
+  Route,
+} from "./manifest.ts";
 import {
   changeMetaKey,
   maxChangeBytes,
@@ -621,9 +625,17 @@ interface DeclarationBase {
   syncs?: Readonly<Record<string, ConnectorReader>>;
 }
 
+/**
+ * How the catalog shows a connector of its own tools: its `group` among
+ * Grasp's kinds of app, its `categories`, and the `products` it reaches,
+ * by their own names, which a routine naming one of them is in.
+ */
+export type CatalogDeclaration = ConnectorCatalogInput;
+
 /** A connector of its own tools, each a route of the vendor's API. */
 interface ApiConnectorDeclaration extends DeclarationBase {
   mcp?: never;
+  catalog?: CatalogDeclaration;
   /**
    * Whose connections its calls get, and whose sign-in its `auth` is:
    * its `name` unless it says otherwise.
@@ -666,6 +678,7 @@ interface ApiConnectorDeclaration extends DeclarationBase {
  */
 interface McpConnectorDeclaration extends DeclarationBase {
   mcp: McpDeclaration;
+  catalog?: never;
   provider?: never;
   hosts?: never;
   base?: never;
@@ -1302,6 +1315,9 @@ const serveDeclared = (
       {
         name,
         title,
+        ...(declaration.catalog === undefined
+          ? {}
+          : { catalog: declaration.catalog }),
         provider: declaration.provider ?? name,
         ...(declaration.mcp === undefined
           ? { signIn: { ...declaration.auth.signIn, name: title } }

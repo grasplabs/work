@@ -2,6 +2,7 @@ import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
 import {
   actionShowsSchema,
   appProviderSchema,
+  catalogGroups,
   connectorKeyHeaderSchema,
   connectorProviderSchema,
   connectorTitleSchema,
@@ -407,6 +408,18 @@ export const mcpManifestSchema = z
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 
+/**
+ * How the catalog shows a native connector: its group among Grasp's kinds
+ * of app, its categories, and the products it reaches, by their own names,
+ * which a routine naming one of them is in.
+ */
+const connectorCatalogSchema = z.strictObject({
+  group: z.enum(catalogGroups),
+  categories: z.array(z.string().min(1).max(128)).max(8).default([]),
+  products: z.array(z.string().min(1).max(64)).max(16).default([]),
+});
+export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
+
 export const connectorManifestSchema = z
   .strictObject({
     name: connectorNameSchema,
@@ -415,6 +428,8 @@ export const connectorManifestSchema = z
      * shows of a connector without a provider record to name it.
      */
     title: connectorTitleSchema.optional(),
+    /** How the catalog shows it; none for one serving an MCP server. */
+    catalog: connectorCatalogSchema.optional(),
     /**
      * Whose token or key a call gets: a connection with this provider's.
      * A suite (`microsoft`, `google`) or an app with its own record.
@@ -486,6 +501,11 @@ export const connectorManifestSchema = z
         Object.keys(actions).length === 0 &&
         Object.keys(syncs).length === 0),
     "A connector serving an MCP server has no hosts, scopes, actions or syncs of its own"
+  )
+  .refine(
+    ({ mcp, catalog }) => mcp === undefined || catalog === undefined,
+    // The catalog lists it as a connector, by its title alone.
+    "A connector serving an MCP server has no catalog entry of its own"
   )
   .refine(
     ({ signIn, scopes }) =>

@@ -153,6 +153,13 @@ export default withNativeSyncs(
     name: "google-workspace",
     provider: "google",
     title: "Google Workspace",
+    // First mail and calendar to the people connecting it, whatever its
+    // category would say.
+    catalog: {
+      group: "Email and calendar",
+      categories: ["Productivity"],
+      products: ["Gmail", "Google Calendar", "Google Drive"],
+    },
     auth: googleAuth,
     hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
     errors: googleErrors,

@@ -1305,6 +1305,21 @@ describe("a connector's definition", () => {
     }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
   });
 
+  it("takes how the catalog shows a connector of its own tools, and none for one serving its vendor's MCP server", () => {
+    const catalog = { group: "CRM", products: ["Stock"] };
+    expect({
+      own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
+        .catalog,
+      mcp: connectorManifestSchema.safeParse({
+        ...tracker("tracker").manifest,
+        catalog,
+      }).success,
+    }).toStrictEqual({
+      own: { group: "CRM", categories: [], products: ["Stock"] },
+      mcp: false,
+    });
+  });
+
   it("finds a connector serving an MCP server under another connector's provider", () => {
     const { manifest } = tracker("tracker");
     const suite = { ...stock.manifest, name: "tracker-suite" };

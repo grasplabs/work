@@ -20,6 +20,7 @@ export {
 export type {
   AccountDeclaration,
   AttachedFile,
+  CatalogDeclaration,
   Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,

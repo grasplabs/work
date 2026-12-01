@@ -6,6 +6,7 @@ import { checkedManifest } from "#connector-manifest";
 
 import type {
   ActionManifest,
+  ConnectorCatalogInput,
   ConnectorManifest,
   McpManifestInput,
   RecoveryMode,
@@ -434,6 +435,8 @@ export interface ConnectorBase {
   name: string;
   /** Its vendor's name, as people read it. */
   title?: string;
+  /** How the catalog shows it (manifest.ts `connectorCatalogSchema`). */
+  catalog?: ConnectorCatalogInput;
   provider: ConnectorProvider;
   /** An app's provider record (sign-in.ts); never a suite's. */
   signIn?: SignInInput;
