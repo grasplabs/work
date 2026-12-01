@@ -15,7 +15,8 @@
 import { Agent, createServer, request as forward } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { connect } from "node:net";
-import type { Duplex } from "node:stream";
+import type { Duplex, Readable, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
 import { corePort, coreRouterSecret, routedCorePort } from "./stack.ts";
@@ -27,6 +28,22 @@ const routedHeaders = (request: IncomingMessage) => ({
   ...request.headers,
   [routerSecretHeader]: coreRouterSecret,
 });
+
+/**
+ * Passes `from` on to `to`, each end and every byte; when either is gone
+ * before the end, or fails, both are destroyed and `gone` runs.
+ */
+const relay = async (
+  from: Readable,
+  to: Writable,
+  gone: () => void
+): Promise<void> => {
+  try {
+    await pipeline(from, to);
+  } catch {
+    gone();
+  }
+};
 
 const answer = (request: IncomingMessage, response: ServerResponse): void => {
   const upstream = forward(
@@ -40,9 +57,13 @@ const answer = (request: IncomingMessage, response: ServerResponse): void => {
     },
     (answered) => {
       response.writeHead(answered.statusCode ?? 502, answered.rawHeaders);
-      answered.pipe(response);
+      // Either side gone mid-answer takes the other with it.
+      void relay(answered, response, () => {
+        upstream.destroy();
+      });
     }
   );
+  // Core unreachable, or gone mid-answer: the browser's answer ends too.
   upstream.on("error", () => {
     if (response.headersSent) {
       response.destroy();
@@ -50,7 +71,17 @@ const answer = (request: IncomingMessage, response: ServerResponse): void => {
       response.writeHead(502).end();
     }
   });
-  request.pipe(upstream);
+  // The browser gone before its answer ended, core's answer begun or not:
+  // the request to core goes too.
+  response.on("close", () => {
+    if (!response.writableFinished) {
+      upstream.destroy();
+    }
+  });
+  // An upload the browser stopped is not passed on as if it were whole.
+  void relay(request, upstream, () => {
+    upstream.destroy();
+  });
 };
 
 /** A WebSocket's opening, and every byte after it both ways, as sent. */
@@ -66,13 +97,24 @@ const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
       `${request.method} ${request.url} HTTP/1.1\r\n${headers.join("")}\r\n`
     );
     upstream.write(head);
-    upstream.pipe(socket);
-    socket.pipe(upstream);
+    // Either side gone, or failing, takes the other with it; one that
+    // ends passes its end on.
+    const bothGone = () => {
+      socket.destroy();
+      upstream.destroy();
+    };
+    void relay(upstream, socket, bothGone);
+    void relay(socket, upstream, bothGone);
   });
+  // Either side failing before core answered the connection.
   upstream.on("error", () => {
     socket.destroy();
   });
   socket.on("error", () => {
+    upstream.destroy();
+  });
+  // The browser gone before core answered the connection.
+  socket.on("close", () => {
     upstream.destroy();
   });
 };
