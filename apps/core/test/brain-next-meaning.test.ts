@@ -366,19 +366,39 @@ describe("recall by meaning, through core", () => {
     when: "after a failed question" | "while the files are missing";
     bucket: "throws" | "hangs";
     reason: string;
+    /** How often the recall asks the question embedder. */
+    asked: number;
   }>([
-    { when: "after a failed question", bucket: "throws", reason: "failed" },
-    { when: "after a failed question", bucket: "hangs", reason: "failed" },
-    { when: "while the files are missing", bucket: "throws", reason: "failed" },
-    // The look at the bucket takes the whole limit, so the question is late.
+    {
+      when: "after a failed question",
+      bucket: "throws",
+      reason: "failed",
+      asked: 1,
+    },
+    {
+      when: "after a failed question",
+      bucket: "hangs",
+      reason: "failed",
+      asked: 1,
+    },
+    {
+      when: "while the files are missing",
+      bucket: "throws",
+      reason: "failed",
+      asked: 1,
+    },
+    // The look at the bucket takes the whole limit, so the question is
+    // late and the embedder isn't asked: a call then would reach it after
+    // the recall gave up, and break it while the test mends it.
     {
       when: "while the files are missing",
       bucket: "hangs",
       reason: "timed_out",
+      asked: 0,
     },
   ])(
     "answers by words within the question's limit when the model files bucket $bucket $when",
-    async ({ when, bucket, reason }) => {
+    async ({ when, bucket, reason, asked }) => {
       const files = env.MODEL_FILES;
       await questions().breakAs("crash");
       if (when === "while the files are missing") {
@@ -398,6 +418,7 @@ describe("recall by meaning, through core", () => {
             : await Promise.withResolvers<never>().promise,
       };
       Reflect.set(env, "MODEL_FILES", broken);
+      const askedBefore = calls.length;
       const startedAt = Date.now();
       try {
         const { value, warned } = await recalled(withWords);
@@ -409,10 +430,14 @@ describe("recall by meaning, through core", () => {
         expect({
           pack: value,
           warned,
+          asked: calls
+            .slice(askedBefore)
+            .filter(({ texts }) => texts.includes(withWords)).length,
           inTime: tookMs < 2000,
         }).toStrictEqual({
           pack: byWords,
           warned: [{ event: "brain.recall.without_meaning", reason }],
+          asked,
           inTime: true,
         });
       } finally {
