@@ -624,7 +624,11 @@ export class AppPreview extends DurableObject<Env> {
     }
   }
 
-  /** Notes the build of `artifact` before it is staged, to delete once the pass ended unless kept (`#deleteLetGo`). */
+  /**
+   * Notes the build of `artifact` before it is staged, to delete once the
+   * pass ended unless kept (`#deleteLetGo`). A note that can't be stored
+   * throws, so nothing of it is staged and the pass ends unchecked.
+   */
   readonly #staging = (artifact: string, modules: readonly string[]): void => {
     this.#results.letGo(artifact, modules, Date.now());
   };

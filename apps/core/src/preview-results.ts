@@ -169,11 +169,19 @@ export class PreviewResults<Said> {
       this.#storage.put(resultKey, kept);
     }
     if (before !== undefined && before.artifact !== kept?.artifact) {
-      this.letGo(
-        before.artifact,
-        modulesOf(before),
-        Date.now() + previewAccessMs
-      );
+      // Logged, never thrown: the build it came with is kept all the same.
+      try {
+        this.letGo(
+          before.artifact,
+          modulesOf(before),
+          Date.now() + previewAccessMs
+        );
+      } catch (error) {
+        log.warn("preview.let_go_unnoted", {
+          artifact: before.artifact,
+          ...errorFields(error),
+        });
+      }
     }
   }
 
@@ -181,24 +189,20 @@ export class PreviewResults<Said> {
    * Notes the build of `artifact` to delete from `until` on, with those of
    * its App modules `modules` the build kept doesn't use: the kept one's
    * are noted once it is let go of in turn, so a note holds the few a
-   * change changed. A note that can't be stored is logged, never thrown:
-   * the build it came with is kept all the same.
+   * change changed. Throws as the storage does: a build about to be
+   * staged is then never staged (app-preview.ts `#staging`).
    */
   letGo(artifact: string, modules: readonly string[], until: number): void {
     const kept = this.kept();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
-    try {
-      this.#storage.put(letGoKey, [
-        ...this.#letGone(),
-        {
-          artifact,
-          modules: modules.filter((address) => !used.has(address)),
-          until,
-        },
-      ]);
-    } catch (error) {
-      log.warn("preview.let_go_unnoted", { artifact, ...errorFields(error) });
-    }
+    this.#storage.put(letGoKey, [
+      ...this.#letGone(),
+      {
+        artifact,
+        modules: modules.filter((address) => !used.has(address)),
+        until,
+      },
+    ]);
   }
 
   #letGone(): LetGo[] {

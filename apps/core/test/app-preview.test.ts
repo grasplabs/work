@@ -1649,6 +1649,66 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }).toStrictEqual({ staged: 1, left: false });
   });
 
+  it("stages nothing of a build it can't note first, answers its pass unchecked, and builds the next pass", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const good = await keptOf(app);
+    const before = await stagedModules(app);
+    // The object's storage refuses its notes of builds to delete.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const { kv } = state.storage;
+      const put = kv.put.bind(kv);
+      kv.put = (key: string, value: unknown): void => {
+        if (key === "let-go") {
+          throw new Error("The storage is full.");
+        }
+        put(key, value);
+      };
+    });
+    const framed: string[] = [];
+    const refused = await withR2(
+      {
+        put: async (key, done) => {
+          if (key.startsWith("page-frames/")) {
+            framed.push(key);
+          }
+          return await done();
+        },
+      },
+      async () => {
+        const revision = await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Unnoted"),
+        });
+        return await previewOf(app).checked(revision);
+      }
+    );
+    const stagedThen = await stagedModules(app);
+    // A restart puts the storage back as it is.
+    await evictDurableObject(previewOf(app));
+    const next = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Next"),
+    });
+    const after = await previewOf(app).checked(next);
+    const kept = await keptOf(app);
+
+    expect({
+      refused: refused.outcome,
+      framed,
+      staged: stagedThen,
+      kept: kept.artifact === good.artifact,
+      after: after.outcome,
+    }).toStrictEqual({
+      refused: "unchecked",
+      framed: [],
+      staged: before,
+      kept: false,
+      after: "passed",
+    });
+  });
+
   it("deletes nothing the build kept uses once a package approval rebuilt it", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
