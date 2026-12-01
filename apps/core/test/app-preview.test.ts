@@ -1896,6 +1896,54 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     }).toStrictEqual({ frame: true, fallback: true });
   });
 
+  it("shows the App's version as fixing when the first change after a deploy, with nothing kept, is refused for code the version has too", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    // A version whose code this release's gate refuses: a promise made by
+    // hand, which the lint refuses.
+    const desk = `import { createFileRoute } from "@tanstack/react-router";
+
+const wait = () => new Promise((resolve) => setTimeout(resolve, 1));
+
+const Desk = () => <main>Released {String(typeof wait)}</main>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": desk,
+    });
+    await makeLive(env, await builder.api.whoami(), app, version);
+    // The deploy kept nothing of the App's preview.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    // An agent's change of that file that keeps that code: refused all
+    // the same, as the lint reads what the draft changes.
+    const refused = await writeDraft(
+      builder,
+      app,
+      { "src/routes/index.tsx": `${desk}// Changed.\n` },
+      version
+    );
+    const checked = await previewOf(app).checked(refused);
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+
+    expect({
+      checked: checked.outcome,
+      fallback: opened.fallback,
+      appVersion: opened.refresh?.appVersion,
+      loaded: frame?.status,
+    }).toStrictEqual({
+      checked: "refused",
+      fallback: true,
+      appVersion: version,
+      loaded: 200,
+    });
+  });
+
   it("opens nothing of a build kept in an older format: built again once", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -1953,9 +2001,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const shown = await servedAll(frame, opened.refresh ?? { modules: {} });
     const asked = await answer(apps.preview.update(app, broken, {}));
     // The last good build's frame goes (a module not as core staged it):
-    // nothing stands in for the draft, which says why it doesn't build.
+    // the App's version stands, built as the next open asks.
     await env.FILES.delete(frameKey(opened.artifact));
-    const lost = await answer(apps.preview.open(app));
+    const lost = await apps.preview.open(app);
     const fixedAt = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Fixed"),
     });
@@ -1969,7 +2017,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         says: /["`]Good ["`]/u.test(shown.code),
       },
       asked,
-      lost,
+      lost: {
+        waited: lost.cold,
+        fallback: lost.fallback,
+        appVersion: lost.refresh?.appVersion,
+      },
       fixed: fixed.revision,
     }).toStrictEqual({
       // The draft's own last build, not the App's version.
@@ -1980,7 +2032,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         says: true,
       },
       asked: "page.build_failed",
-      lost: "page.build_failed",
+      lost: { waited: true, fallback: true, appVersion: 1 },
       fixed: fixedAt,
     });
   });
@@ -2069,18 +2121,22 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await revokeUnheard(chart, request);
     // The open frame asks for the draft's revision it shows once more.
     const updated = await answer(apps.preview.update(app, charted, {}));
-    const reopened = await answer(apps.preview.open(app));
+    const reopened = await apps.preview.open(app);
 
     expect({
       opened: { revision: opened.revision, bundled },
       updated,
-      reopened,
+      reopened: {
+        fallback: reopened.fallback,
+        appVersion: reopened.refresh?.appVersion,
+        bundled: graphsOf(await loadFrame(reopened)),
+      },
     }).toStrictEqual({
       opened: { revision: charted, bundled: [request.graphHash] },
       // Its page imports what is no longer approved: it doesn't build.
       updated: "page.build_failed",
-      // Nothing of it opens, nor stands in for it: it says why.
-      reopened: "page.build_failed",
+      // Nothing of it opens: the App's version, "fixing", bundling none.
+      reopened: { fallback: true, appVersion: 1, bundled: [] },
     });
   });
 
@@ -2123,9 +2179,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await rescannedUntil(request.id, rescanDue());
     // The build the revocation started (packages/rescan.ts), waited for.
     await previewOf(app).prepare();
-    // The build that bundles it no longer opens, and nothing stands in for
-    // a draft that imports what is no longer approved: it says why.
-    const revoked = await answer(apps.preview.open(app));
+    // The build that bundles it no longer opens: the App's version does,
+    // "fixing", the draft importing what is no longer approved.
+    const revoked = await apps.preview.open(app);
 
     expect({
       unapproved: {
@@ -2137,12 +2193,15 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         fallback: approved.fallback,
         waited: approved.cold,
       },
-      revoked,
+      revoked: {
+        fallback: revoked.fallback,
+        appVersion: revoked.refresh?.appVersion,
+      },
     }).toStrictEqual({
       unapproved: { fallback: true, appVersion: 1 },
       // Built as the approval came, not as it opened.
       approved: { revision: charted, fallback: undefined, waited: undefined },
-      revoked: "page.build_failed",
+      revoked: { fallback: true, appVersion: 1 },
     });
   });
 
@@ -2305,7 +2364,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, says why the draft doesn't build", async () => {
+  it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens on the App's version", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -2340,11 +2399,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const restarted = await apps.preview.open(app);
     const restartAsked = await answer(apps.preview.update(app, refused, {}));
     const restartBuilds = linesOf(logged, { event: "preview.prepare" });
-    // That build's frame goes (a module not as core staged it): nothing
-    // stands in for the draft, which says why it doesn't build.
+    // That build's frame goes (a module not as core staged it): the App's
+    // version stands, built as the next open asks.
     await env.FILES.delete(frameKey(good.artifact));
     logged.mockClear();
-    const lost = await answer(apps.preview.open(app));
+    const lost = await apps.preview.open(app);
     const pageChecks = linesOf(logged, {
       event: "build.type_check",
       stage: "pages",
@@ -2376,7 +2435,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         builds: restartBuilds,
         asked: restartAsked,
       },
-      lost,
+      lost: {
+        waited: lost.cold,
+        fallback: lost.fallback,
+        appVersion: lost.refresh?.appVersion,
+      },
       pageChecks,
       fixed: fixed.revision,
       reopened: {
@@ -2403,9 +2466,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         builds: 0,
         asked: "page.build_failed",
       },
-      lost: "page.build_failed",
-      // Nothing built: its refused verdict says all.
-      pageChecks: 0,
+      lost: { waited: true, fallback: true, appVersion: 1 },
+      // The version alone, gated as a draft that changes nothing is: the
+      // draft's refused verdict says all of it.
+      pageChecks: 1,
       fixed: fixedAt,
       reopened: { revision: fixedAt, fallback: undefined, behind: undefined },
     });

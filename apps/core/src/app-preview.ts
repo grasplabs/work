@@ -21,7 +21,7 @@ import { z } from "zod";
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
-import type { GateAnswer, GateBuilds, GateFrame } from "./app-gate.ts";
+import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -633,7 +633,7 @@ export class AppPreview extends DurableObject<Env> {
       if (now.schema === schema && now.moving === undefined) {
         return storeId;
       }
-      const draft = await this.#shownOf(this.#stored(), false);
+      const draft = await this.#shownOf(this.#stored());
       const drafted =
         draft.revision === revision
           ? await draftSchemaOf(this.env, this.#app, draft, this.#sealer)
@@ -1016,13 +1016,20 @@ export class AppPreview extends DurableObject<Env> {
     // of what is no longer so.
     const generation = this.#results.begin();
     // A refused draft, as a restart found it: "fixing" on its last good
-    // build again, or, with none, why it doesn't build; built nothing. A
-    // draft that changes nothing with no build kept is built: a refused
-    // version whose pages compile keeps its own frame (`#gateNow`).
+    // build again, or, with none, on the App's version (`#keepVersion`), or
+    // why it doesn't build; the draft built nothing again. A draft that
+    // changes nothing with no build kept is built: a refused version whose
+    // pages compile keeps its own frame (`#gateNow`).
     if (
       verdict?.outcome === "refused" &&
       (kept !== undefined || changesAnything(draft))
     ) {
+      if (kept === undefined && base !== null) {
+        await this.#keepVersion(draft, generation, {
+          appId: this.#app,
+          revision,
+        });
+      }
       this.#results.fail(revision, refusalOf(verdict.builds), true, generation);
       return undefined;
     }
@@ -1082,14 +1089,7 @@ export class AppPreview extends DurableObject<Env> {
   ): Promise<GateAnswer> {
     const { revision } = draft;
     const shown = await this.#shownOf(draft);
-    const run = await gate(
-      this.env,
-      this.#app,
-      shown,
-      this.#gate,
-      this.#sealer,
-      this.#staging
-    );
+    const run = await this.#gateOf(shown);
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
     if (
@@ -1112,8 +1112,12 @@ export class AppPreview extends DurableObject<Env> {
         generation
       );
     } else {
-      // Its last good build stands, "fixing"; with none, its frames are
+      // Its last good build stands, "fixing", or, with none, the App's
+      // version (`#keepVersion`); with no version either, its frames are
       // told why: no page left, or what the gate found.
+      if (base !== null && (await this.#kept()) === undefined) {
+        await this.#keepVersion(draft, generation, line);
+      }
       this.#results.fail(
         revision,
         outcome === "passed"
@@ -1124,6 +1128,39 @@ export class AppPreview extends DurableObject<Env> {
       );
     }
     return { revision, outcome, builds };
+  }
+
+  /**
+   * Keeps the App's version that `draft` is over, built as a draft that
+   * changes nothing is (`#gateNow`), whatever its gate finds: what stands
+   * for a refused change with no build kept. Never the draft's own code,
+   * and no verdict of it: the gate's answer stays the draft's.
+   */
+  async #keepVersion(
+    draft: DraftState,
+    generation: number,
+    line: StageFields
+  ): Promise<void> {
+    const version = await this.#shownOf({ ...draft, changes: {} });
+    const { frame } = await withStages(
+      { appId: this.#app, revision: draft.revision },
+      async () => await this.#gateOf(version)
+    );
+    if (frame !== undefined) {
+      this.#keepFrame(frame, version, draft.revision, generation, line);
+    }
+  }
+
+  /** The gate of `shown`, what the preview shows (app-gate.ts). */
+  async #gateOf(shown: DraftState): Promise<GateRun> {
+    return await gate(
+      this.env,
+      this.#app,
+      shown,
+      this.#gate,
+      this.#sealer,
+      this.#staging
+    );
   }
 
   /** The draft's own seals: never a call of this object back into itself. */
