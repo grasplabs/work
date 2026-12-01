@@ -85,9 +85,16 @@ const packagesRefusal = (error: unknown): string | undefined => {
     return undefined;
   }
   const details = z
-    .object({ refusals: z.array(z.string()) })
+    .object({
+      refusals: z.array(z.string()).optional(),
+      fact: z.string().optional(),
+    })
     .safeParse(error instanceof Error ? Reflect.get(error, "details") : null);
-  return [messageOf(error), ...(details.data?.refusals ?? [])].join(" ");
+  return [
+    messageOf(error),
+    ...(details.data?.refusals ?? []),
+    ...(details.data?.fact === undefined ? [] : [details.data.fact]),
+  ].join(" ");
 };
 
 /**

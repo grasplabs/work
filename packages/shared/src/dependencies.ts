@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema, identifierMaxLength } from "./ids.ts";
-import type { DependencyIntent, GraspLock } from "./packages.ts";
+import type { GraspLock } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 
 // npm packages an App asks for, and its builder's decision on them. The
@@ -170,6 +170,12 @@ export const dependencyErrors = defineErrorFamily({
     "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it.",
   "dependency.revoked":
     "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.",
+  // Said of one package (packages/build.ts): "{name} is too large to use
+  // in an App.", or "{name} can't be added: the App's packages are too
+  // large together.", then what to do; the limit and its fact in details.
+  "dependency.too_large": "A package is too large to use in an App.",
+  "dependency.unchecked":
+    "The packages couldn't be checked right now. Try again in a minute.",
 });
 
 /**
@@ -178,12 +184,6 @@ export const dependencyErrors = defineErrorFamily({
  * agent, a workflow or App code.
  */
 export interface DependenciesApi {
-  /**
-   * Resolves what the source asks for into an exact graph from the npm
-   * registry and proposes it, for one of the subject's builders: a request
-   * that waits for a decision and allows nothing.
-   */
-  resolve: (intent: DependencyIntent) => Promise<DependencyRequest>;
   /** How an App's packages stand, for its builders. */
   status: (subject: DependencySubjectRef) => Promise<DependencyStatus>;
   /**

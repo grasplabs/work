@@ -1273,6 +1273,9 @@ importers:
       esbuild-wasm:
         specifier: 'catalog:'
         version: 0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       lucide-react:
         specifier: 'catalog:'
         version: 1.47.0(react@19.3.0)

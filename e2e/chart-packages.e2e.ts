@@ -49,31 +49,13 @@ test("a builder approves the packages the agent asked for, a page draws and coun
   try {
     const name = `Totals ${crypto.randomUUID().slice(0, 8)}`;
     const { id: app } = await api.apps.create({ name });
-    const chat = await chatAskingForPackages(api, `Build ${name}`);
-    const { userId } = await api.whoami();
-    // Asked for in the chat, as its agent asks (`build.resolveDependencies`):
-    // resolved from the npm registry, then named as the chat's.
-    const request = await api.dependencies.resolve({
-      app,
-      purpose: "Draw and count the totals.",
-      dependencies: [
-        { name: "react-minimal-pie-chart", range: "8.4.0" },
-        { name: "lodash", range: "4.18.1" },
-        { name: "date-fns", range: "4.4.0" },
-      ],
-    });
-    await execute(
-      `UPDATE dependency_requests SET requested_via = ${quoted(
-        JSON.stringify({
-          type: "agent",
-          agentId: "chat-agent",
-          onBehalfOf: userId,
-          workspaceId: `person:${userId}`,
-          chatId: chat.id,
-        })
-      )} WHERE id = ${quoted(request.id)}`,
-      "core"
-    );
+    // Asked for in the App's own chat, by its agent's code
+    // (`env.build.resolveDependencies`): resolved from the npm registry.
+    const chat = await chatAskingForPackages(api, `Build ${name}`, app);
+    const { pending: request } = await api.dependencies.status({ app });
+    if (request === null) {
+      throw new Error("The agent's request for the packages isn't waiting");
+    }
 
     const page = await pageOf(builder);
     await page.goto(`/chats/${chat.id}`);

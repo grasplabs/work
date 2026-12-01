@@ -30,6 +30,7 @@ import validRange from "semver/ranges/valid";
 
 import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
+import { checkPackages } from "./build.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
 import { scanPackages, whenFree } from "./malware.ts";
 import { latestOf, meets, pickVersion } from "./pick.ts";
@@ -53,6 +54,9 @@ import { builtSubject } from "./subjects.ts";
 //   never npm packages, so one in the `@grasp-os/` scope is refused.
 // - Known malware: refused before anything is proposed, audited. Every
 //   other finding (a lookalike name, an advisory) is shown to the builder.
+// - A graph too large to build: fetched and unpacked by its build's own
+//   check before it is proposed (`checkPackages`), and refused naming the
+//   package to change.
 
 /** Most metadata reads at once: a package's metadata can be tens of MiB in connect's isolate. */
 const metadataConcurrency = 2;
@@ -414,6 +418,11 @@ export const resolveDependencies = async (
   ]
     .toSorted((a, b) => findingGravity[b.severity] - findingGravity[a.severity])
     .slice(0, dependencyMaxFindings);
+  // A graph that can't be built never reaches a builder: the agent is told
+  // which package to change. Nothing is checked when nothing is added.
+  if (intent.dependencies.length > 0) {
+    await checkPackages(env, subject, lock, Object.keys(asked));
+  }
   await admit?.();
   return await propose(
     env,
