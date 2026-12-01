@@ -355,4 +355,5 @@ peerDependencyRules:
     "@typescript-eslint/typescript-estree>typescript": "7"
 
 patchedDependencies:
+  esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
   miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch
