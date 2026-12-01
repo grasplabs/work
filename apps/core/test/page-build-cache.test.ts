@@ -194,13 +194,14 @@ describe("the build cache", { timeout: 120_000 }, () => {
 
   it("builds again when a kept entry can't be read", async () => {
     const { files, built, key, text } = await keptBuild();
-    const unreadable: Pick<R2Bucket, "get" | "put"> = {
+    const unreadable: Pick<R2Bucket, "get" | "head" | "put"> = {
       get: async (...args: Parameters<R2Bucket["get"]>) => {
         if (args[0] === key) {
           throw new Error("R2 is out");
         }
         return await env.FILES.get(...args);
       },
+      head: env.FILES.head.bind(env.FILES),
       put: async (...args: Parameters<R2Bucket["put"]>) =>
         await env.FILES.put(...args),
     };
@@ -223,8 +224,9 @@ describe("the build cache", { timeout: 120_000 }, () => {
   it("still builds when R2 can't be read or written, and keeps nothing", async () => {
     const files = page();
     // Every read and write of R2 fails, as in an outage.
-    const out: Pick<R2Bucket, "get" | "put"> = {
+    const out: Pick<R2Bucket, "get" | "head" | "put"> = {
       get: async () => await Promise.reject(new Error("R2 is out")),
+      head: async () => await Promise.reject(new Error("R2 is out")),
       put: async () => await Promise.reject(new Error("R2 is out")),
     };
     const built = await buildPages({ ...env, FILES: out }, files, "app-test");
@@ -248,9 +250,10 @@ describe("the build cache", { timeout: 120_000 }, () => {
     // R2 takes the write only once the build has answered, and fails it.
     const answered = Promise.withResolvers<true>();
     const refused = Promise.withResolvers<true>();
-    const late: Pick<R2Bucket, "get" | "put"> = {
+    const late: Pick<R2Bucket, "get" | "head" | "put"> = {
       get: async (...args: Parameters<R2Bucket["get"]>) =>
         await env.FILES.get(...args),
+      head: env.FILES.head.bind(env.FILES),
       put: async () => {
         await answered.promise;
         refused.resolve(true);

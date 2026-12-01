@@ -18,6 +18,7 @@ import {
 import type { PlatformEnv } from "../../src/platform-sandbox.ts";
 import { inOrderReader, runInSession } from "../../src/sandbox-session.ts";
 import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { artifactKey } from "../../src/sealed-artifacts.ts";
 
 // The package builder on plain workerd
 // (scripts/workerd-sandbox-builds*.test.ts): a package stored through the
@@ -36,6 +37,8 @@ interface StandInEnv {
   /** The package builder and esbuild's WebAssembly, as core's build makes them. */
   PACKAGE_BUILDER: string;
   ESBUILD_WASM: ArrayBuffer;
+  /** A bucket of the on-prem R2 service, as on-prem binds core's. */
+  FILES: R2Bucket;
 }
 
 /** A package builder's module of these methods: what a package that took it over runs. */
@@ -126,6 +129,7 @@ const holding = (blob: Uint8Array): RangeReads => ({
       arrayBuffer: async () =>
         await Promise.resolve(blob.slice(offset, offset + length).buffer),
     }),
+  head: async () => await Promise.resolve({ size: blob.byteLength }),
 });
 
 /**
@@ -501,7 +505,7 @@ export default {
      * builder answered. A builder that took over the build is handed
      * nothing stored.
      */
-    const built = async (): Promise<unknown> => {
+    const built = async (cut = false): Promise<unknown> => {
       let blob: Uint8Array = new Uint8Array(0);
       const stored = new Map<string, Stored>();
       if (builder !== "overwrite") {
@@ -532,8 +536,17 @@ export default {
           index: parsed.data.index,
         });
       }
+      if (cut) {
+        // In the on-prem R2 service, cut to its first bytes, before its
+        // first file ends: the index, and every read past the end, R2
+        // refuses rather than answer short.
+        await env.FILES.put(artifactKey("stand-in", "0"), blob.slice(0, 8));
+      }
       return await runBuilder(
-        { ...builderEnv, FILES: holding(blob) },
+        {
+          ...builderEnv,
+          FILES: cut ? env.FILES : holding(blob),
+        },
         whose,
         lock,
         stored,
@@ -541,6 +554,10 @@ export default {
         Object.fromEntries(lock.entries.map((entry) => [entry, [wholeEntry]]))
       );
     };
+    if (pathname === "/cut-short") {
+      // Stored, then cut short in storage, and built.
+      return Response.json(await outcomeOf(async () => await built(true)));
+    }
     if (pathname === "/build-twice") {
       // Two builds, each starting the builder afresh.
       return Response.json(

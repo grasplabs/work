@@ -9,7 +9,12 @@ import type { Acting } from "../src/auth/identity.ts";
 import { buildPackages } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { readsAtOnce, storedReader } from "../src/packages/stored.ts";
+import {
+  checkStorable,
+  readsAtOnce,
+  storedPackagesOf,
+  storedReader,
+} from "../src/packages/stored.ts";
 import { artifactKey } from "../src/sealed-artifacts.ts";
 import {
   manifestEntry,
@@ -447,6 +452,78 @@ describe("package versions stored for builds", () => {
     }).toStrictEqual({ same: true, failed: true, corrupt: false, kept: true });
   });
 
+  it("stores again a blob cut short in storage, before its index: a read past its end is no answer from storage, but a blob other than stored", async () => {
+    const name = await manyModules();
+    const { builder, app, request } = await approvedApp([name]);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const before = await built(builder, app, request.graphHash);
+    const stored = await storedAt(integrity);
+    if (stored === undefined) {
+      throw new Error("Not stored.");
+    }
+    const first = await rowOf(integrity);
+    // Its first kilobyte only: every file past it, and the index, gone.
+    const object = await env.FILES.get(stored.key, {
+      range: { offset: 0, length: 1024 },
+    });
+    await env.FILES.put(
+      stored.key,
+      new Uint8Array((await object?.arrayBuffer()) ?? new ArrayBuffer(0))
+    );
+
+    let after: Awaited<ReturnType<typeof built>> | undefined;
+    const corrupt = await warnedCorruptDuring(async () => {
+      after = await built(builder, app, request.graphHash);
+    });
+    const again = await rowOf(integrity);
+
+    expect({
+      same: after?.modules[name] === before.modules[name],
+      corrupt,
+      storedAgain: again?.seal !== first?.seal,
+    }).toStrictEqual({ same: true, corrupt: true, storedAgain: true });
+  });
+
+  it("stores and checks on while another request's store never ends, as one whose request was cancelled: nothing waits for it", async () => {
+    const [held, queued, next] = [
+      await manyModules(),
+      await manyModules(),
+      await manyModules(),
+    ];
+    const asked = async (name: string) => {
+      const { request } = await approvedApp([name]);
+      return request.lock;
+    };
+    const [heldLock, queuedLock, nextLock] = [
+      await asked(held),
+      await asked(queued),
+      await asked(next),
+    ];
+    // Storage that takes a blob's upload and never ends it: the request
+    // storing stops there, its continuations never run.
+    const uploading = Promise.withResolvers<null>();
+    const neverEnds = {
+      ...env,
+      FILES: {
+        get: env.FILES.get.bind(env.FILES),
+        head: env.FILES.head.bind(env.FILES),
+        put: async (): Promise<R2Object> => {
+          uploading.resolve(null);
+          return await Promise.withResolvers<R2Object>().promise;
+        },
+      },
+    };
+
+    // One stopped mid-store, one asked for after it.
+    void storedPackagesOf(neverEnds, "app:held", heldLock);
+    await uploading.promise;
+    void storedPackagesOf(neverEnds, "app:queued", queuedLock);
+    await checkStorable(env, "app:next", nextLock);
+    const stored = await storedPackagesOf(env, "app:next", nextLock);
+
+    expect([...stored.keys()]).toStrictEqual([`${next}@1.0.0`]);
+  });
+
   it("reads nothing stored of a graph revoked as malware: its build is refused first", async () => {
     const name = await manyModules();
     const { builder, app, request } = await approvedApp([name]);
@@ -477,6 +554,7 @@ const heldBucket = (size: number) => {
   }[] = [];
   let most = 0;
   const files = {
+    head: async () => await Promise.resolve({ size }),
     get: async (
       _key: string,
       { range }: { range: { offset: number; length: number } }

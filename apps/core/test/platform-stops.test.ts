@@ -35,6 +35,7 @@ const countingFiles = () => {
   let kept = 0;
   const files = {
     get: env.FILES.get.bind(env.FILES),
+    head: env.FILES.head.bind(env.FILES),
     put: async (...args: Parameters<R2Bucket["put"]>) => {
       kept += 1;
       return await env.FILES.put(...args);

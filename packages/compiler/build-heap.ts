@@ -32,6 +32,10 @@
  *   builder, then builds them from what was stored, and prints what it
  *   built: esbuild's Go runtime can't grow its WebAssembly memory past the
  *   cap, and fails the build should it need more.
+ * - `node build-heap.ts barrel <release>` stores a package whose entry
+ *   re-exports 400 modules by `export *` and builds one name of it,
+ *   answering reads only once the build asks for no more, and prints the
+ *   most bytes its reads held waiting at once.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -42,7 +46,7 @@ import { gzipSync } from "node:zlib";
 
 import { chunkBytes } from "@grasp-os/shared/chunks";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
-import { sha512Integrity } from "@grasp-os/shared/encoding";
+import { sha512Integrity, toBase64 } from "@grasp-os/shared/encoding";
 import { wholeEntry } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -571,6 +575,174 @@ const generatedPackages = async (): Promise<{
   };
 };
 
+/** How many modules the barrel of `barrelPackage` re-exports, and how long each one's text is. */
+const barrelModules = 400;
+const barrelModuleText = 32 * 1024;
+
+/**
+ * Text that deflate can't shrink much, the same every time: base64 of a
+ * linear congruential generator's bytes, from `seed`.
+ */
+const noiseOf = (seed: number, length: number): string => {
+  const bytes = new Uint8Array(Math.ceil((length * 3) / 4));
+  let state = seed;
+  for (let at = 0; at < bytes.length; at += 1) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    // The high bits: a power-of-two modulus leaves the low ones periodic.
+    bytes[at] = Math.floor(state / 65_536) % 256;
+  }
+  return toBase64(bytes).slice(0, length);
+};
+
+/**
+ * A package whose entry re-exports `barrelModules` modules, each of
+ * `barrelModuleText` of text deflate can't shrink much, by `export *`:
+ * one name taken of it reads every module's export statements, ahead of
+ * the walk that wants them.
+ */
+const barrelPackage = async (): Promise<{
+  lock: GraspLock;
+  key: string;
+  tarball: Uint8Array;
+}> => {
+  const name = "barrel";
+  const version = "1.0.0";
+  const tarball = new Uint8Array(
+    gzipSync(
+      await packTar([
+        tarFile(
+          "package.json",
+          JSON.stringify({
+            name,
+            version,
+            type: "module",
+            main: "index.js",
+            license: "MIT",
+            sideEffects: false,
+          })
+        ),
+        tarFile(
+          "index.js",
+          Array.from(
+            { length: barrelModules },
+            (_, at) => `export * from "./m${at}.js";\n`
+          ).join("")
+        ),
+        ...Array.from({ length: barrelModules }, (_, at) =>
+          tarFile(
+            `m${at}.js`,
+            `export const v${at} = ${JSON.stringify(noiseOf(at + 1, barrelModuleText))};\n`
+          )
+        ),
+      ])
+    )
+  );
+  const key = `${name}@${version}`;
+  return {
+    key,
+    tarball,
+    lock: {
+      lockfileVersion: 2,
+      registry: npmRegistryOrigin,
+      requested: { [name]: version },
+      direct: { [name]: version },
+      entries: [name],
+      packages: {
+        [key]: {
+          name,
+          version,
+          integrity: await sha512Integrity(tarball),
+          license: "MIT",
+          publishedAt: "2026-01-01T00:00:00.000Z",
+          dependencies: {},
+        },
+      },
+    },
+  };
+};
+
+/**
+ * Stores `barrelPackage` in the release's package builder, then builds
+ * one name of it, answering each read the build asks for only once it
+ * asks for no more (the next turn of the event loop), and prints the most
+ * bytes its reads asked for and not yet answered held at once: what the
+ * builder had allocated for them, waiting.
+ */
+const barrelReads = async (release: string): Promise<void> => {
+  const { lock, key, tarball } = await barrelPackage();
+  hookRelease(release);
+  // SAFETY: as in `buildPackages`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const builder = (await entrypointOf(
+    release,
+    compilerAssets.packageBuilder
+  )) as PackageBuilder;
+  const pieces: Uint8Array[] = [];
+  const stored = await builder.store(
+    key,
+    tarball.byteLength,
+    async (_, offset) =>
+      await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
+    [],
+    async () => {
+      await Promise.resolve();
+    },
+    async (piece) => {
+      pieces.push(new Uint8Array(piece));
+      await Promise.resolve();
+    }
+  );
+  if (!stored.ok) {
+    throw new Error(stored.refusals.join(" "));
+  }
+  const blob = new Uint8Array(await new Blob(pieces).arrayBuffer());
+  const asked: { at: number; length: number; answer: () => void }[] = [];
+  let waiting = 0;
+  let most = 0;
+  let answering = false;
+  const answerAll = (): void => {
+    answering = false;
+    for (let read = asked.shift(); read !== undefined; read = asked.shift()) {
+      waiting -= read.length;
+      read.answer();
+    }
+  };
+  const answer = await builder.build(
+    lock,
+    { [key]: stored.index },
+    async (_, at, length) => {
+      const { promise, resolve } = Promise.withResolvers<Uint8Array>();
+      asked.push({
+        at,
+        length,
+        answer: () => {
+          resolve(blob.slice(at, at + length));
+        },
+      });
+      waiting += length;
+      most = Math.max(most, waiting);
+      if (!answering) {
+        answering = true;
+        setImmediate(answerAll);
+      }
+      return await promise;
+    },
+    async () => {
+      await Promise.resolve();
+    },
+    "browser",
+    { [lock.entries[0] ?? ""]: ["v7"] }
+  );
+  console.info(
+    JSON.stringify({
+      ok: answer.ok,
+      modules: answer.ok ? Object.keys(answer.modules) : [],
+      blobBytes: blob.byteLength,
+      mostWaiting: most,
+    })
+  );
+};
+
 /**
  * Stores `generatedPackages` in the release's package builder, then
  * builds them from what was stored, as its own isolate does, and prints
@@ -670,8 +842,11 @@ if (mode === "loaded") {
 } else if (mode === "package") {
   const [release = ""] = args;
   await buildPackages(release);
+} else if (mode === "barrel") {
+  const [release = ""] = args;
+  await barrelReads(release);
 } else {
   throw new Error(
-    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release> | package <release>"
+    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release> | package <release> | barrel <release>"
   );
 }

@@ -337,12 +337,6 @@ const bundle = async (
   return { modules, chunks, refused, commonJs };
 };
 
-/** Most checks one isolate runs at once (`checkPackages`). */
-const maxChecks = 2;
-
-/** Checks running in this isolate now. */
-let checking = 0;
-
 /**
  * Checks, as `subject`'s packages are asked for (`asked`, by name), that
  * `lock` can be built at all, keeping nothing: every tarball not stored
@@ -363,13 +357,9 @@ export const checkPackages = async (
   lock: GraspLock,
   asked: readonly string[]
 ): Promise<void> => {
-  // Each check fetches a graph's tarballs, holding one at a time: a few
-  // at once in one isolate would hold several, so one past `maxChecks` is
-  // told to try again.
-  if (checking >= maxChecks) {
-    throw dependencyErrors.create("dependency.unchecked");
-  }
-  checking += 1;
+  // Each check holds one tarball at a time, as a first build storing
+  // does, and waits on no other request: a cancelled one never runs its
+  // continuations, so a count of checks under way would never come down.
   try {
     // Without a sandbox to build in, as a build would be: unavailable.
     sessionHost(env);
@@ -380,8 +370,6 @@ export const checkPackages = async (
     throw error instanceof SandboxUnavailableError
       ? dependencyErrors.create("dependency.unchecked")
       : error;
-  } finally {
-    checking -= 1;
   }
 };
 

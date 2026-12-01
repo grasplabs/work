@@ -170,6 +170,7 @@ describe("the App compiler on-prem", () => {
       SANDBOX_DEADLINE_MS: String(DEADLINE_MS),
       FILES: {
         get: env.FILES.get.bind(env.FILES),
+        head: env.FILES.head.bind(env.FILES),
         put: async (...args: Parameters<R2Bucket["put"]>) => {
           // A whole build says whether it is `ok`; a transform doesn't.
           if (typeof args[1] === "string" && args[1].startsWith('{"ok":')) {

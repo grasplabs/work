@@ -1,6 +1,5 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
@@ -1752,27 +1751,32 @@ describe("building approved packages", () => {
     });
   });
 
-  it("turns a third check of packages at once away, telling it to try again: each holds a tarball while it checks it", async () => {
+  it("checks packages while other checks never end, as ones whose requests were cancelled: none holds a place another waits for or is turned away for", async () => {
     const holder = await published("holder");
     const { builder, app } = await appOfBuilder();
     const approved = await asked(builder, app, { [holder]: "^1.0.0" });
-    // Each check counts itself before it awaits anything: two run, a
-    // third at once is turned away.
-    const checks = await Promise.allSettled(
-      [1, 2, 3].map(async () => {
-        await checkPackages(env, { type: "app", id: app }, approved.lock, [
-          holder,
-        ]);
-      })
-    );
+    // Connect that takes a tarball's download and never answers it: the
+    // checks asking stop there, their continuations never run.
+    const neverEnds = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, property): unknown =>
+          property === "npmTarball"
+            ? async () => await Promise.withResolvers<Uint8Array>().promise
+            : Reflect.get(target, property),
+      }),
+    };
+    const check = async (on: typeof env) => {
+      await checkPackages(on, { type: "app", id: app }, approved.lock, [
+        holder,
+      ]);
+    };
 
-    expect(
-      checks.map((check) =>
-        check.status === "fulfilled"
-          ? "checked"
-          : dependencyErrors.codeOf(check.reason)
-      )
-    ).toStrictEqual(["checked", "checked", "dependency.unchecked"]);
+    void check(neverEnds);
+    void check(neverEnds);
+    void check(neverEnds);
+
+    await expect(outcome(check(env))).resolves.toBe("ok");
   });
 
   it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past what one request downloads, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {

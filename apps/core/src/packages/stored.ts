@@ -47,6 +47,13 @@ import {
 // - What the builder says of its blob: its SHA-256 names the artifact and
 //   storage checks it as the bytes stream in; the index's is checked here
 //   from the blob's last bytes.
+// - Requests storing at once, or one cancelled mid-store: no request
+//   waits on another's (workerd never runs a cancelled request's
+//   continuations, so a turn it holds would never end). Each request
+//   holds one tarball at a time (at most 16 MB), a piece and the index's
+//   tail, less than a build held of its graph's tarballs before. A
+//   cancelled store leaves an unnamed seal, which the retention sweep
+//   collects, and an upload R2 never kept.
 // - Two requests storing the same version at once: the artifact is
 //   content-addressed, so the same bytes land once; the row is written
 //   over with the same, and the other seal's references, which no row
@@ -67,7 +74,7 @@ import {
 /** What storing and reading packages reads of core's env. */
 export type StoredEnv = PlatformEnv &
   Pick<Env, "DB" | "CONNECT"> & {
-    FILES: Pick<R2Bucket, "get" | "put">;
+    FILES: Pick<R2Bucket, "get" | "head" | "put">;
   };
 
 /** One stored package version, as a build is pointed at it. */
@@ -140,25 +147,6 @@ const storedOf = async (
         : [];
     })
   );
-};
-
-/** The last store asked for in this isolate: each waits for the one before. */
-let storing: Promise<null> = Promise.resolve(null);
-
-/** `work`, once the stores asked for before it in this isolate are done. */
-const oneAtATime = async <Answer>(
-  work: () => Promise<Answer>
-): Promise<Answer> => {
-  const before = storing;
-  const { promise, resolve } = Promise.withResolvers<null>();
-  storing = promise;
-  try {
-    await before;
-    return await work();
-  } finally {
-    // The next goes on whatever this one did; its caller hears of it.
-    resolve(null);
-  }
 };
 
 /** One version of a lock to store: its key, name, version, integrity and the names it depends on there. */
@@ -379,9 +367,7 @@ export const checkStorable = async (
   };
   for (const version of missing) {
     // oxlint-disable-next-line no-await-in-loop -- one at a time: each holds a tarball
-    await oneAtATime(async () => {
-      await checked(version);
-    });
+    await checked(version);
   }
 };
 
@@ -406,15 +392,9 @@ export const storedPackagesOf = async (
   for (const version of missing) {
     if (runner !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one store at a time: each holds a tarball
-      await oneAtATime(async () => {
-        await storePackage(
-          env,
-          runner,
-          version,
-          await tarballOf(env, version),
-          true
-        );
-      });
+      const tarball = await tarballOf(env, version);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await storePackage(env, runner, version, tarball, true);
     }
   }
   if (missing.length > 0) {
@@ -463,21 +443,43 @@ const readGap = 16 * 1024;
  */
 const readSpan = chunkBytes;
 
-/** What a build's reads read storage through: ranges of objects, as R2 answers them. */
+/**
+ * What a build's reads read storage through: ranges of objects, as R2
+ * answers them, and an object's size, to tell a range past its end from
+ * a failed read.
+ */
 export interface RangeReads {
   get: (
     key: string,
     options: { range: { offset: number; length: number } }
   ) => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> } | null>;
+  head: (key: string) => Promise<{ size: number } | null>;
 }
+
+/** Object `key`'s size, 0 where it isn't there; unknown where storage didn't say. */
+const sizeOf = async (
+  files: RangeReads,
+  key: string
+): Promise<number | "unknown"> => {
+  try {
+    const object = await files.head(key);
+    return object?.size ?? 0;
+  } catch {
+    return "unknown";
+  }
+};
 
 /** How many times a storage read that fails is tried. */
 const readTries = 3;
 
 /**
- * `length` bytes from `offset` of object `key`, or as many as it has
- * (none where it isn't there). A read that fails is tried again, up to
- * `readTries` times: storage that didn't answer is no corruption.
+ * `length` bytes from `offset` of object `key`, or none where the object
+ * isn't there or ends before them: then the build finds the blob other
+ * than stored, and it is stored again. R2, on Cloudflare and on-prem
+ * alike, refuses a range past an object's end (10039) rather than answer
+ * it short, so a read that fails is told apart by the object's size: one
+ * that ends before the range is that; any other failure is storage not
+ * answering, tried again up to `readTries` times, and no corruption.
  */
 const rangeOf = async (
   files: RangeReads,
@@ -493,6 +495,11 @@ const rangeOf = async (
       const bytes = object === null ? null : await object.arrayBuffer();
       return new Uint8Array(bytes ?? new ArrayBuffer(0));
     } catch (error) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const size = await sizeOf(files, key);
+      if (size !== "unknown" && size < offset + length) {
+        return new Uint8Array(0);
+      }
       if (tried >= readTries) {
         throw error;
       }

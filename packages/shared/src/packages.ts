@@ -290,6 +290,16 @@ export const packageLimits = {
    */
   buildIndexBytes: 8 * 1024 * 1024,
   /**
+   * The reads one build call has under way at once, of package files and
+   * indexes, and the bytes they hold together, deflated and inflated: a
+   * read waits for its place before it allocates. Many small reads under
+   * way let core merge them into few storage reads (`storedReader`); the
+   * bytes bound what a barrel's `export *` read ahead, or esbuild loading
+   * hundreds of modules at once, holds.
+   */
+  buildReads: 256,
+  buildReadBytes: 4 * 1024 * 1024,
+  /**
    * What one build may load, in modules and in bytes of code, counted as
    * esbuild asks for each: esbuild parses every module a build reaches,
    * kept or not, in memory that grows with each module and each byte. A

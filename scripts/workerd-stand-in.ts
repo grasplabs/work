@@ -9,12 +9,14 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 
-import { serveOnWorkerd, tempDir } from "./workerd-test-server.ts";
+import { r2Bindings, r2Services, writeR2Service } from "./workerd-r2.ts";
+import { serveOnWorkerd, storageDir, tempDir } from "./workerd-test-server.ts";
 
 const repo = path.join(import.meta.dirname, "..");
 
@@ -104,17 +106,34 @@ export const bundle = (
  * answers its URL:
  * `bindings` as text bindings, `files` as text bindings of the files'
  * contents (too large to write into the config itself), and `dataFiles`
- * as data bindings of theirs (bytes that aren't text).
+ * as data bindings of theirs (bytes that aren't text), and `buckets` as
+ * R2 buckets of the on-prem R2 service, through workerd's own R2 client,
+ * as on-prem binds core's.
  */
 export const serveStandIn = async (
   worker: string,
   socket: string,
   bindings: Readonly<Record<string, string>> = {},
   files: Readonly<Record<string, string>> = {},
-  dataFiles: Readonly<Record<string, string>> = {}
+  dataFiles: Readonly<Record<string, string>> = {},
+  buckets: readonly string[] = []
 ): Promise<string> => {
   const out = tempDir();
   const modules = bundle(out, worker);
+  const r2: { services: string[]; bindings: string[] } = {
+    services: [],
+    bindings: [],
+  };
+  if (buckets.length > 0) {
+    writeR2Service(out);
+    const bodies = path.join(tempDir(), "files");
+    mkdirSync(bodies);
+    r2.services = [
+      `(name = "r2-storage", disk = (path = "${storageDir()}", writable = true))`,
+      ...r2Services("r2-storage", bodies),
+    ];
+    r2.bindings = r2Bindings(buckets);
+  }
   const texts = [
     ...Object.entries(bindings).map(
       ([name, value]) => `(name = "${name}", text = "${value}")`
@@ -127,6 +146,7 @@ export const serveStandIn = async (
       copyFileSync(file, path.join(out, `${name}.bin`));
       return `(name = "${name}", data = embed "${name}.bin")`;
     }),
+    ...r2.bindings,
   ];
   const served = await serveOnWorkerd(
     out,
@@ -136,6 +156,7 @@ const config :Workerd.Config = (
   services = [
     (name = "core", worker = .core),
     (name = "sandbox", external = (address = "unix:${socket}", http = ())),
+    ${r2.services.join(",\n    ")}
   ],
   sockets = [(name = "http", address = "${address}", http = (), service = "core")],
 );

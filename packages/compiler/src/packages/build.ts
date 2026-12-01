@@ -1592,6 +1592,60 @@ const tooLargeTogether = (entries: readonly string[], entry: string): string =>
   );
 
 /**
+ * Places for reads under way: at most `count` at once, holding at most
+ * `bytes` together (one larger than that alone), each read taking its
+ * place, in the order asked, before it allocates anything, and giving it
+ * up once done. All within one build call: no request waits on another's.
+ */
+const readPlaces = (
+  count: number,
+  bytes: number
+): (<Answer>(
+  wants: number,
+  read: () => Promise<Answer>
+) => Promise<Answer>) => {
+  let active = 0;
+  let held = 0;
+  const waiting: { wants: number; go: () => void }[] = [];
+  const fits = (wants: number): boolean =>
+    active < count && (held + wants <= bytes || active === 0);
+  const letWaitingIn = (): void => {
+    for (;;) {
+      const [first] = waiting;
+      if (first === undefined || !fits(first.wants)) {
+        return;
+      }
+      waiting.shift();
+      active += 1;
+      held += first.wants;
+      first.go();
+    }
+  };
+  return async (wants, read) => {
+    if (waiting.length === 0 && fits(wants)) {
+      active += 1;
+      held += wants;
+    } else {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      waiting.push({
+        wants,
+        go: () => {
+          resolve(null);
+        },
+      });
+      await promise;
+    }
+    try {
+      return await read();
+    } finally {
+      active -= 1;
+      held -= wants;
+      letWaitingIn();
+    }
+  };
+};
+
+/**
  * Builds `lock` for the App, each entry the App's code imports down to
  * what it takes of it (`imports`), from the tarballs core checked
  * against it, each taken as it is unpacked: none is held once its code
@@ -1679,6 +1733,13 @@ export const buildLock = async (
   // much.
   const unpacked = new Map<string, Unpacked | undefined>();
   const reaching = new Map<string, Promise<void>>();
+  // Every index and file read waits for its place before it allocates
+  // anything: an esbuild that loads hundreds of modules at once, or a
+  // barrel's `export *` read ahead, holds no more than these bound.
+  const inPlace = readPlaces(
+    packageLimits.buildReads,
+    packageLimits.buildReadBytes
+  );
   let held = 0;
   let pastIndexes = false;
   const reachIndex = async (key: string): Promise<void> => {
@@ -1691,22 +1752,27 @@ export const buildLock = async (
       return;
     }
     held += at.size;
-    const bytes = await answered(
-      key,
-      async () => await storedIndexBytes(read, key, at)
-    );
-    let pkg: Unpacked | undefined;
-    try {
-      pkg =
-        bytes === undefined
-          ? undefined
-          : unpackedOf(storedIndex(key, bytes, at.size));
-    } catch (error) {
-      if (!(error instanceof CorruptError)) {
-        throw error;
+    // Read and parsed in its place among the reads under way: what it
+    // holds is its deflated bytes and their text.
+    const pkg = await inPlace(at.length + at.size, async () => {
+      const bytes = await answered(
+        key,
+        async () => await storedIndexBytes(read, key, at)
+      );
+      let found: Unpacked | undefined;
+      try {
+        found =
+          bytes === undefined
+            ? undefined
+            : unpackedOf(storedIndex(key, bytes, at.size));
+      } catch (error) {
+        if (!(error instanceof CorruptError)) {
+          throw error;
+        }
+        corrupt.add(key);
       }
-      corrupt.add(key);
-    }
+      return found;
+    });
     unpacked.set(key, pkg);
   };
   const packages: Packages = {
@@ -1737,9 +1803,13 @@ export const buildLock = async (
       const file = unpacked.get(at.key)?.files.get(at.file);
       return file === undefined || file[2] < 0
         ? undefined
-        : await answered(
-            at.key,
-            async () => await storedFile(read, at.key, file)
+        : await inPlace(
+            file[3] + file[1],
+            async () =>
+              await answered(
+                at.key,
+                async () => await storedFile(read, at.key, file)
+              )
           );
     })();
     reading.add(underWay);
