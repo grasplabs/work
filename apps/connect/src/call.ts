@@ -1068,9 +1068,8 @@ export const requireHeldFiles = async (
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
  * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`), or of a turn nobody was there for, is
- * held for the person instead (`pending`), unless it is the held action
- * `held` they just confirmed.
+ * web address too, `visitsOf`) is held for the person instead
+ * (`pending`), unless it is the held action `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */

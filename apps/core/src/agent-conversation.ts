@@ -1757,6 +1757,8 @@ export class AgentConversation {
         return undefined;
       }
       this.#migrate();
+      // Skipped as the object woke (the constructor): facts unread then.
+      this.runs.closeInterrupted();
       transcript.keepFacts({ ...held, privateRead: false });
     }
     return transcript.facts;

@@ -26,13 +26,13 @@ import type { SessionCheck } from "./session-check.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Side effects that connect holds for their person (threat model R7):
-// from chat, from a person using an App, and from a turn nobody was there
-// for; as core shows them to that person and lets them decide. Connect keeps
-// the held actions; core names the person from their session, read
-// fresh on every call, as it does for connecting accounts. Confirming is
-// the one way a held action runs: core checks the App's or agent's
-// permission and its context again, as for any call, and signs a
-// capability that confirms exactly that action for that person. A held
+// from chat and from a person using an App; as core shows them to that
+// person and lets them decide. Connect keeps the held actions; core names
+// the person from their session, read fresh on every call, as it does for
+// connecting accounts. Confirming is the one way a held action runs: core
+// checks the App's or agent's permission and its context again, as for
+// any call, and signs a capability that confirms exactly that action for
+// that person. A held
 // action of a chat that read what only its person may read runs on
 // confirmation too; the list warns of it.
 // Nothing an App or agent holds reaches this: it is only on `/rpc`, behind

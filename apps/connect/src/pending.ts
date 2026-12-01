@@ -78,10 +78,9 @@ import { heldDeletions } from "./held-deletions.ts";
 
 // Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
-// using an App), and every side effect of a turn nobody was there for, is
-// stored here, exactly, bound to the person it acts for and to the
-// connection's account, and connect returns a reference to it instead of
-// carrying it out. The person sees it, with its exact input, through core,
+// using an App) is stored here, exactly, bound to the person it acts for
+// and to the connection's account, and connect returns a reference to it
+// instead of carrying it out. The person sees it, with its exact input, through core,
 // from their own session; confirming runs that stored input through the
 // normal call path, with its idempotency key, and declining drops it.
 // Nothing of it is left but the audit events and, for a chat's under a

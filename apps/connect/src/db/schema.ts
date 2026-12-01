@@ -489,10 +489,9 @@ export const idempotentCalls = sqliteTable(
 
 /**
  * Side effects held until the person they act for confirms them (threat
- * model R7, CN7, CN15): those from chat or from a person using an App,
- * and every one of a turn nobody was there for. The exact
- * call, and everything its confirmation is checked against. One per
- * subject, person, connection, action and idempotency key, like the
+ * model R7, CN7, CN15): those from chat or from a person using an App.
+ * The exact call, and everything its confirmation is checked against.
+ * One per subject, person, connection, action and idempotency key, like the
  * answers above, so a repeat of the call finds the same one. A row exists
  * only while it waits: confirming, declining or dropping it deletes it, in
  * one batch with its audit event.
