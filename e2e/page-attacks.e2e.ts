@@ -188,8 +188,9 @@ const heardMarker = async (page: Page): Promise<void> => {
 /**
  * The connections the attacker's listener took since the `from`th, but
  * those that carried a marker of the test's own: what a page sent, a bare
- * connection included. One that also carried anything else counts: a tab
- * opened at the attacker asks on the connection its request came on.
+ * connection included. A marker is asked from a browser context of its
+ * own (`heardMarker`), which shares no connection with the page's, so a
+ * connection that carried one carried nothing of the page's.
  */
 const connectionsFromPage = (from: number): number =>
   attacker.sockets

@@ -1696,39 +1696,43 @@ export const pageModuleResponse = async (
 //   and Firefox opened links on a middle, Command or Shift click. So the
 //   window's first capturing listeners cancel, and show the page as not
 //   cancelled (as a paste; cancelling can't be undone):
-//   - every \`auxclick\`: no click but the primary one has a default
+//   - every `auxclick`: no click but the primary one has a default
 //     action a page needs (middle-click scrolling and the context menu are
 //     other events);
-//   - every \`click\` whose path holds what a browser may follow: an \`a\`
-//     or \`area\`, an SVG \`use\` (its copy, which may hold a link, sits in
+//   - every `click` whose path holds what a browser may follow: an `a`
+//     or `area`, an SVG `use` (its copy, which may hold a link, sits in
 //     a closed shadow root of the browser's own, out of the path), any
-//     MathML element (Firefox follows MathML's \`href\`), or any element
-//     with an \`href\` attribute, in no namespace or XLink's; whatever its
-//     target: markup sets one past any setter, a \`<base>\` made by script
-//     sets one, a target holding a newline and a "<" reads as \`_blank\`,
+//     MathML element (Firefox follows MathML's `href`), or any element
+//     with an `href` attribute, in no namespace or XLink's; whatever its
+//     target: markup sets one past any setter, a `<base>` made by script
+//     sets one, a target holding a newline and a "<" reads as `_blank`,
 //     and the page can change any of them while the click is on its way;
-//   - every \`click\` with Control, Command, Shift or Alt held whose path
-//     holds no form control (\`input\`, \`textarea\`, \`select\`, \`option\`,
-//     \`button\`, \`label\`), so a kind of link not listed here opens no tab
+//   - every `click` with Control, Command, Shift or Alt held whose path
+//     holds no form control (`input`, `textarea`, `select`, `option`,
+//     `button`, `label`), so a kind of link not listed here opens no tab
 //     either, while Shift and Command clicks in forms work.
 //   For the path to hold every link the page makes, every shadow root is
-//   open (one asked for closed too) and \`setHTMLUnsafe\` takes no markup
+//   open (one asked for closed too) and `setHTMLUnsafe` takes no markup
 //   that declares one. A click script makes that passes such an element
 //   where these listeners can't cancel it (one that can't be cancelled,
 //   or won't reach the document: an element not in it, which WebKit
 //   follows too, or an event kept inside a shadow root) isn't dispatched,
-//   and \`click()\` and \`dispatchEvent\` answer as for a cancelled click, so
+//   and `click()` and `dispatchEvent` answer as for a cancelled click, so
 //   a package's "save as file" fails quietly, as downloads always did
-//   here (no \`allow-downloads\`). A link to a part of this document still
-//   scrolls there, found as a browser finds it (an id, else an \`a\` by
+//   here (no `allow-downloads`). A link to a part of this document still
+//   scrolls there, found as a browser finds it (an id, else an `a` by
 //   name, as written and then decoded), from a bubbling listener on the
 //   window unless the page cancelled the click, without changing the
 //   frame's address: WebKit counts that as a load of the frame, which the
 //   page stops. So a page routes with its router (memory history), never
 //   by the address's fragment. A form with a target sends nothing
-//   (\`form-action 'none'\`) and \`window.open\` opens nothing (no
-//   \`allow-popups\`). A person can still open a link they see from the
+//   (`form-action 'none'`) and `window.open` opens nothing (no
+//   `allow-popups`). A person can still open a link they see from the
 //   browser's own menu, as they can copy its address, or drag one out.
+//   In the code: a script click's way is walked as the browser takes it
+//   (a node's slot, else its parent node, else a shadow root's host when
+//   the event crosses), and `dispatchEvent` answers `false` for a
+//   cancelable click it doesn't dispatch, `true` for one that isn't.
 //
 // All of it is one closure, so nothing it keeps is reachable from the
 // page's code. A classic script's top-level `const` is a binding of the
@@ -1996,8 +2000,6 @@ apply(listen, window, ["paste", (event) => {
     apply(execCommand, document, ["insertText", false, text]);
   }
 }, false]);
-// No link is followed (see above): every shadow root is open, so a
-// click's path holds every link it passes through.
 const attachShadow = Element.prototype.attachShadow;
 lock(Element.prototype, "attachShadow", {
   writable: false,
@@ -2021,11 +2023,6 @@ for (const owner of [Element.prototype, globalThis.ShadowRoot?.prototype]) {
     });
   }
 }
-// What a browser may follow as a link, by any name it has now or comes
-// to have: an \`a\` or \`area\`, an SVG \`use\` (whose copy, which may hold a
-// link, sits in a closed shadow root of the browser's own), any MathML
-// element, and any element with an \`href\` attribute, in no namespace or
-// XLink's.
 const getter = (owner, name) => Object.getOwnPropertyDescriptor(owner, name).get;
 const namespaceOf = getter(Element.prototype, "namespaceURI");
 const hasAttributeNS = Element.prototype.hasAttributeNS;
@@ -2064,8 +2061,6 @@ const linkOf = (event) => {
 };
 const keyOf = (name) => getter(MouseEvent.prototype, name);
 const modifiers = [keyOf("ctrlKey"), keyOf("metaKey"), keyOf("shiftKey"), keyOf("altKey")];
-// A click with a modifier held opens a link in a new tab or window: one
-// that passes no form control is cancelled too, whatever it passes.
 const opensTab = (event) => {
   let held = false;
   for (let at = 0; at < modifiers.length; at += 1) {
@@ -2089,11 +2084,7 @@ apply(listen, window, ["click", (event) => {
     shield(event);
   }
 }, true]);
-// Any click but the primary one: none has a default action a page needs.
 apply(listen, window, ["auxclick", shield, true]);
-// A link to a part of this document scrolls there, unless the page
-// cancelled the click, as a browser finds the part: by id, else an \`a\`
-// by name, the fragment as it is and then decoded; else the top.
 const getAttribute = Element.prototype.getAttribute;
 const byId = Document.prototype.getElementById;
 const byName = Document.prototype.getElementsByName;
@@ -2135,10 +2126,6 @@ apply(listen, window, ["click", (event) => {
     apply(scrollTo, window, [0, 0]);
   }
 }, false]);
-// A click script makes that passes a link where the window's listeners
-// can't cancel it (one that can't be cancelled, or won't reach the
-// document) isn't dispatched, as the browser takes its way: a node's
-// slot, else its parent node, else a shadow root's host if it crosses.
 const parents = [getter(Element.prototype, "assignedSlot"), getter(Text.prototype, "assignedSlot"), getter(Node.prototype, "parentNode"), getter(ShadowRoot.prototype, "host")];
 const parentOf = (node, composed) => {
   for (let at = 0; at < (composed ? 4 : 3); at += 1) {
@@ -2177,7 +2164,6 @@ lock(EventTarget.prototype, "dispatchEvent", {
     const type = apply(typeOf, event, []);
     if (type === "click" || type === "auxclick") {
       const cancelable = apply(cancelableOf, event, []);
-      // As the browser answers: false for an event that was cancelled.
       if (unguarded(this, cancelable, apply(composedOf, event, []))) {
         return !cancelable;
       }

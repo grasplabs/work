@@ -2152,7 +2152,9 @@ build: {
    * already holds. A package that needs a web worker runs in Chrome, Edge
    * and Firefox but not in Safari, where a Page starts none: prefer a
    * package, or a mode of one, that works without, and tell the person
-   * plainly when their App needs one. Don't ask for packages that fetch in the browser (map
+   * plainly when their App needs one. Use inline SVG icons, not \`<use>\`
+   * sprites: a click on a \`<use>\` does nothing in a Page, in a label or
+   * button too. Don't ask for packages that fetch in the browser (map
    * tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load
    * their own \`.wasm\` or worker file (sql.js, onnxruntime-web), or
    * compile code from strings (ajv without standalone code, template
