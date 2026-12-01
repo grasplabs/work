@@ -50,6 +50,7 @@ import type { ReactNode } from "react";
 
 import { kickoffFn } from "../clients/kickoff-functions.ts";
 import type { KickoffAnswer, KickoffRefusal } from "../clients/kickoff.ts";
+import { wordsOf } from "../shared-words.ts";
 import { InvalidFieldError, useAction } from "../use-action.ts";
 import { formatDate } from "./words.ts";
 
@@ -123,6 +124,9 @@ export const visionWords: Record<VisionField, string> = {
   languages: "The languages the teams work in",
 };
 
+/** Core's English for a kickoff code. */
+const kickoffWords = wordsOf(kickoffErrors);
+
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
@@ -131,12 +135,12 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
     "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
   refused: "The company’s Grasp turned the request away.",
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
-  "kickoff.too_short": kickoffErrors.create("kickoff.too_short").message,
-  "kickoff.too_long": kickoffErrors.create("kickoff.too_long").message,
-  "kickoff.unreadable": kickoffErrors.create("kickoff.unreadable").message,
-  "kickoff.not_read": kickoffErrors.create("kickoff.not_read").message,
-  "kickoff.invalid": kickoffErrors.create("kickoff.invalid").message,
-  "kickoff.purged": kickoffErrors.create("kickoff.purged").message,
+  "kickoff.too_short": kickoffWords("kickoff.too_short"),
+  "kickoff.too_long": kickoffWords("kickoff.too_long"),
+  "kickoff.unreadable": kickoffWords("kickoff.unreadable"),
+  "kickoff.not_read": kickoffWords("kickoff.not_read"),
+  "kickoff.invalid": kickoffWords("kickoff.invalid"),
+  "kickoff.purged": kickoffWords("kickoff.purged"),
   not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
 };
 

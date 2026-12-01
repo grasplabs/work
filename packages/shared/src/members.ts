@@ -387,7 +387,7 @@ export const memberErrors = defineErrorFamily({
     "Use an email address at one of the domains your company signs in with.",
   "member.invite_member": "They're a member already.",
   "member.invite_removed":
-    "This person was removed from your company, so they can't be invited again. If they were erased and their address now belongs to someone else, an admin can release it in Settings › Members and roles.",
+    "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles.",
   "member.invite_pending": "They're invited already.",
   "member.guest_email": "Enter a valid email address.",
   "member.guest_refused":

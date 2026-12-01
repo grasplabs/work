@@ -12,16 +12,17 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 
-import { isUnplannedText } from "../error-words.ts";
-import { splitReference } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { shownFailure } from "./page-states.tsx";
 
-// How a part of a Brain page says it didn't load, from the reference's
-// frame (#2503's `frame/part-failed.tsx`): Damsko's Alert in the danger
-// colour with core's sentence, its reference to copy, and Try again. A whole page that didn't
-// load is the failed page (frame/page-states.tsx, PageNotLoaded); this is
-// for a list inside a page that did.
+// How a part of a page says it didn't load, as #2503's frame says it for
+// every part (its `frame/part-failed.tsx`): Damsko's Alert in the danger
+// colour with core's sentence, the reference to quote to support as words
+// to copy (never a raw ID in the sentence), and Try again. A whole page
+// that didn't load is the failed page (page-states.tsx, PageNotLoaded),
+// which shows the same of a reason (`shownFailure`); this is for a section
+// or a list inside a page that did, so what did load stays.
 
 const styles = stylex.create({
   part: {
@@ -34,9 +35,8 @@ const styles = stylex.create({
 
 /**
  * Why a part of a page did not load: core's reason, its reference to
- * copy, and Try again, which
- * reads the page again, or what the part reads itself (`onRetry`). Nothing
- * once it has its data.
+ * copy, and Try again, which reads the page again, or what the part reads
+ * itself (`onRetry`). Nothing once it has its data.
  */
 export const PartNotLoaded = ({
   page,
@@ -44,7 +44,7 @@ export const PartNotLoaded = ({
   onRetry,
 }: {
   page: Loaded<unknown>;
-  /** What didn't load, as the Alert's title, where the place doesn't say it. */
+  /** What didn't load, as the Alert's title, where the place doesn't say it ("Used by"). */
   what?: string;
   /** Reads it again; the page's own read when left out. */
   onRetry?: () => Promise<void> | void;
@@ -56,17 +56,10 @@ export const PartNotLoaded = ({
   if (page.state === "ready" || reason === undefined) {
     return null;
   }
-  const canRetry = onRetry !== undefined || router !== null;
-  const split = splitReference(reason);
-  const { reference } = split;
-  // Only words that tell the reader something: never a bare "it failed".
-  const words = split.sentence.trim();
-  const sentence =
-    words === "" || isUnplannedText(words) || words === t`Something went wrong.`
-      ? undefined
-      : words;
+  const { sentence, reference } = shownFailure(reason);
   const title =
     what ?? (sentence === undefined ? t`This didn't load` : undefined);
+  const canRetry = onRetry !== undefined || router !== null;
   return (
     <div data-slot="part-failed" {...stylex.props(styles.part)}>
       <Alert variant="destructive">

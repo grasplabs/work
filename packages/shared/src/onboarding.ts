@@ -593,16 +593,13 @@ export const onboardingErrors = defineErrorFamily({
     "The kickoff is deleted. What was drawn from it is still being erased, and that finishes by itself.",
   "onboarding.teams_unfinished":
     "The teams are being erased from the Brain. That isn't finished yet, and it finishes by itself.",
-  "onboarding.past": "Choose a start date in the future.",
+  "onboarding.past": "Choose today or a later start date.",
   "onboarding.no_link": "This person hasn't been sent an interview link yet.",
   "onboarding.not_found": "This person is no longer on the list.",
   "onboarding.no_team": "This team is no longer on the list.",
-  "onboarding.team_taken": "There is a team with this name already.",
   "onboarding.no_work": "This task is no longer part of their team's work.",
   "onboarding.not_now":
-    "Interview links can't be sent now: the interviews are paused, the agreements aren't in yet, or this person doesn't take part.",
-  "onboarding.no_map":
-    "The team lead hasn't confirmed anything yet, so there's nothing to show for this team.",
+    "Interviews aren't running now: they aren't planned yet, they're paused, the agreements aren't in yet, or the interview period has ended.",
   "onboarding.no_failed_mail": "No email to this person failed.",
   "onboarding.nudged_today":
     "This team got your reminder today already. You can remind it again tomorrow.",

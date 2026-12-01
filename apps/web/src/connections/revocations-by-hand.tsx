@@ -17,8 +17,8 @@ import { Await } from "@tanstack/react-router";
 import { Fragment } from "react";
 
 import { formatDate } from "../format.ts";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { PartNotLoaded } from "./part-not-loaded.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 import { SectionCard } from "./section-card.tsx";
 

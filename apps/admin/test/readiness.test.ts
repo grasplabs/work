@@ -9,7 +9,10 @@ import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { fetchReadiness } from "../src/admin/readiness.ts";
+import {
+  deployerCheckFailure,
+  fetchReadiness,
+} from "../src/admin/readiness.ts";
 import type { Readiness } from "../src/admin/readiness.ts";
 import { releases } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";
@@ -156,6 +159,26 @@ describe("Platform's Readiness", () => {
         "The deployer's token can't reach"
       ),
     }).toStrictEqual({ deployer: "blocked", deployerWords: true });
+  });
+
+  it("blames the deployer's token only for Cloudflare's refusal, not for a failure, a missing secret or a check that didn't finish", () => {
+    const namespace = clientsNamespace("production");
+    const said = (code: string): string =>
+      deployerCheckFailure(namespace, code);
+
+    expect({
+      refused: said("cloudflare_403_10000"),
+      limited: said("cloudflare_429"),
+      failed: said("cloudflare_502"),
+      secret: said("store_secret_missing: DEPLOYER_API_TOKEN"),
+      unfinished: said("unexpected"),
+    }).toStrictEqual({
+      refused: `The deployer's token can't reach ${namespace} in Grasp's account (cloudflare_403_10000). Give the token Workers for Platforms edit on that account, or put the right one in the stage's 1Password Environment as DEPLOYER_API_TOKEN, then run Deploy platform.`,
+      limited: `Cloudflare failed the check of ${namespace} for now (cloudflare_429). Reload the page to check again.`,
+      failed: `Cloudflare failed the check of ${namespace} for now (cloudflare_502). Reload the page to check again.`,
+      secret: `Secrets Store has no DEPLOYER_API_TOKEN, so ${namespace} wasn't checked: add it (Deploy platform copies the store's secrets from 1Password), then reload the page.`,
+      unfinished: `The check of ${namespace} didn't finish (unexpected): it timed out or failed in the admin. Reload the page to check again; the admin Worker's logs say why if it keeps failing.`,
+    });
   });
 
   it("names each permission a Composio connection needs that Composio refuses the key, what to give it and where, asking with the shared key alone", async () => {

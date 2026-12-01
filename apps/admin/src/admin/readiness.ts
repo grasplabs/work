@@ -211,6 +211,31 @@ const deployerWaiting = (words: string): ReadinessCheck => ({
 });
 
 /**
+ * Why the deployer's check of `namespace` failed, by its code: only
+ * Cloudflare's refusal (a 4xx but 429) says anything of the token; a 429
+ * or 5xx is Cloudflare failing the check for now; a secret missing from
+ * Secrets Store means it never ran; anything else (a timeout among them)
+ * is the check itself not finishing.
+ */
+export const deployerCheckFailure = (
+  namespace: string,
+  code: string
+): string => {
+  if (/^cloudflare_4(?!29)/u.test(code)) {
+    return `The deployer's token can't reach ${namespace} in Grasp's account (${code}). Give the token Workers for Platforms edit on that account, or put the right one in the stage's 1Password Environment as DEPLOYER_API_TOKEN, then run Deploy platform.`;
+  }
+  if (code.startsWith("cloudflare_")) {
+    return `Cloudflare failed the check of ${namespace} for now (${code}). Reload the page to check again.`;
+  }
+  const secret = /^store_secret_missing: (?<name>\w+)$/u.exec(code)?.groups
+    ?.name;
+  if (secret !== undefined) {
+    return `Secrets Store has no ${secret}, so ${namespace} wasn't checked: add it (Deploy platform copies the store's secrets from 1Password), then reload the page.`;
+  }
+  return `The check of ${namespace} didn't finish (${code}): it timed out or failed in the admin. Reload the page to check again; the admin Worker's logs say why if it keeps failing.`;
+};
+
+/**
  * Whether the deployer's token reaches the stage's destination: Grasp's
  * account and the stage's clients' Workers for Platforms namespace
  * (@grasp-os/shared/names), read as the deployer.
@@ -252,16 +277,10 @@ const deployerCheck = async (
       words: `The deployer's token reaches ${namespace} in Grasp's account.`,
     };
   } catch (error) {
-    const code = errorCode(error);
-    // Only Cloudflare's refusal says anything of the token: a timeout, a
-    // 429 or a 5xx says Cloudflare didn't answer.
-    const refused = /^cloudflare_4(?!29)/u.test(code);
     return {
       ...check,
       status: "blocked",
-      words: refused
-        ? `The deployer's token can't reach ${namespace} in Grasp's account (${code}). Give the token Workers for Platforms edit on that account, or put the right one in the stage's 1Password Environment as DEPLOYER_API_TOKEN, then run Deploy platform.`
-        : `Cloudflare didn't answer the check of ${namespace} (${code}). Reload the page to check again.`,
+      words: deployerCheckFailure(namespace, errorCode(error)),
     };
   }
 };

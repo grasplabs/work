@@ -83,9 +83,8 @@ const DeletedReason = ({ reason }: { reason: DirectoryDeletedFailure }) => {
     ),
     "directory.deleted_unsupported": (
       <Trans>
-        Grasp couldn’t read your directory’s list of them, so nobody was
-        suspended for an account deleted there. It tries again at the next daily
-        read; if this keeps happening, contact Grasp support.
+        Grasp couldn’t read the list of accounts deleted in your directory, so
+        nobody was suspended for them. Grasp tries again at the next daily read.
       </Trans>
     ),
   };

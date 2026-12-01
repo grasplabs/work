@@ -12,8 +12,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
 
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { PartNotLoaded } from "./part-not-loaded.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { useChange } from "./use-change.ts";
 

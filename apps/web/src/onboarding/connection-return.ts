@@ -30,9 +30,17 @@ const otherWayCodes: ReadonlySet<string> = new Set([
 
 /** A sign-in that came back without connecting: what the step says, and whether another way in may serve better. */
 export interface ConnectionReturn {
+  code: string;
   said: string;
   otherWay: boolean;
 }
+
+/** What a setup step says of a sign-in that came back with `code`, a code from a link: never the code itself. */
+export const connectionReturnOf = (code: string): ConnectionReturn => ({
+  code,
+  said: connectionErrorMessage(code),
+  otherWay: otherWayCodes.has(code) || !isKnownConnectionCode(code),
+});
 
 /** What a setup step says of a sign-in that came back without connecting, once; null when it didn't come back so. */
 export const useConnectionReturn = (): ConnectionReturn | null => {
@@ -57,10 +65,5 @@ export const useConnectionReturn = (): ConnectionReturn | null => {
       });
     }
   }, [code, navigate]);
-  return kept === null
-    ? null
-    : {
-        said: connectionErrorMessage(kept),
-        otherWay: otherWayCodes.has(kept) || !isKnownConnectionCode(kept),
-      };
+  return kept === null ? null : connectionReturnOf(kept);
 };

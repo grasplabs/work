@@ -35,6 +35,7 @@ import { useRef } from "react";
 
 import { commandFn } from "../clients/command-functions.ts";
 import type { CommandRefusal } from "../clients/commands.ts";
+import { wordsOf } from "../shared-words.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 
 const styles = stylex.create({
@@ -56,6 +57,9 @@ const styles = stylex.create({
   threshold: { width: "auto" },
 });
 
+/** Core's English for an onboarding code. */
+const onboardingWords = wordsOf(onboardingErrors);
+
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
   not_deployed:
@@ -65,27 +69,18 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   refused: "The company’s Grasp turned the request away.",
   pending: "That is being done right now. Try again in a moment.",
   // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
-  "onboarding.no_link": onboardingErrors.create("onboarding.no_link").message,
-  "onboarding.no_team": onboardingErrors.create("onboarding.no_team").message,
-  "onboarding.no_work": onboardingErrors.create("onboarding.no_work").message,
-  "onboarding.no_failed_mail": onboardingErrors.create(
-    "onboarding.no_failed_mail"
-  ).message,
-  "onboarding.no_address": onboardingErrors.create("onboarding.no_address")
-    .message,
-  "onboarding.reminder_not_owed": onboardingErrors.create(
+  "onboarding.no_link": onboardingWords("onboarding.no_link"),
+  "onboarding.no_team": onboardingWords("onboarding.no_team"),
+  "onboarding.no_work": onboardingWords("onboarding.no_work"),
+  "onboarding.no_failed_mail": onboardingWords("onboarding.no_failed_mail"),
+  "onboarding.no_address": onboardingWords("onboarding.no_address"),
+  "onboarding.reminder_not_owed": onboardingWords(
     "onboarding.reminder_not_owed"
-  ).message,
-  "onboarding.nothing_to_draw": onboardingErrors.create(
-    "onboarding.nothing_to_draw"
-  ).message,
-  "onboarding.invalid": onboardingErrors.create("onboarding.invalid").message,
-  "onboarding.agreements_kept": onboardingErrors.create(
-    "onboarding.agreements_kept"
-  ).message,
-  "onboarding.interviews_kept": onboardingErrors.create(
-    "onboarding.interviews_kept"
-  ).message,
+  ),
+  "onboarding.nothing_to_draw": onboardingWords("onboarding.nothing_to_draw"),
+  "onboarding.invalid": onboardingWords("onboarding.invalid"),
+  "onboarding.agreements_kept": onboardingWords("onboarding.agreements_kept"),
+  "onboarding.interviews_kept": onboardingWords("onboarding.interviews_kept"),
   not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
 };
 

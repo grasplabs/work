@@ -21,9 +21,9 @@ import {
   parseIntegrationKey,
 } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
-import { PartNotLoaded } from "../connections/part-not-loaded.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";

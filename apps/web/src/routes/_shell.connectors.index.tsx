@@ -67,7 +67,6 @@ import type {
   Integration,
   IntegrationSections,
 } from "../connections/integrations.ts";
-import { PartNotLoaded } from "../connections/part-not-loaded.tsx";
 import { RecommendedApps } from "../connections/recommended-apps.tsx";
 import { nothingKnown, recommendedOf } from "../connections/recommended.ts";
 import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
@@ -76,6 +75,7 @@ import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 

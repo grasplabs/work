@@ -43,6 +43,7 @@ import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { codeText, failureText, inWords } from "./error-words.ts";
+import { messages as englishCatalog } from "./locales/en/messages.po";
 import { messages as dutch } from "./locales/nl/messages.po";
 
 /** Each of the model gateway's error codes, which the type keeps complete. */
@@ -412,7 +413,8 @@ const settingsCodes: [string, string][] = [
   }),
   ...personCodes(onboardingErrors, {
     "onboarding.invalid": false,
-    // Grasp's staff read these, in the admin's words.
+    // Grasp's staff read these, in the admin, in core's English; the
+    // admin says `onboarding.staff_only` in a line of its own.
     "onboarding.staff_only": false,
     "onboarding.no_link": false,
     "onboarding.no_work": false,
@@ -422,11 +424,9 @@ const settingsCodes: [string, string][] = [
     "onboarding.agreements_kept": false,
     "onboarding.interviews_kept": false,
     // The setup says these in words of its own (forget-kickoff.tsx,
-    // forget-teams.tsx), or nothing sends them.
+    // forget-teams.tsx).
     "onboarding.kickoff_unfinished": false,
     "onboarding.teams_unfinished": false,
-    "onboarding.no_map": false,
-    "onboarding.team_taken": false,
     "onboarding.no_roster": true,
     "onboarding.past": true,
     "onboarding.not_found": true,
@@ -601,6 +601,28 @@ describe("a refusal's text", () => {
     });
 
     expect(untranslated).toStrictEqual([]);
+  });
+
+  it("says in English exactly what core says, for every code of these areas a person reads", () => {
+    i18n.loadAndActivate({ locale: "en", messages: englishCatalog });
+    const models = Object.keys(modelCodes).flatMap(
+      (code): [string, string][] => {
+        const known = modelErrors.codeOf({ code });
+        return known === undefined
+          ? []
+          : [[known, modelErrors.create(known).message]];
+      }
+    );
+    // A limit both sides take from one constant (`upload.too_large`'s
+    // `uploadMaxBytes`) is compared as each says it, filled in.
+    const drifted = [...models, ...areaCodes, ...settingsCodes].flatMap(
+      ([code, core]) => {
+        const said = codeText(code, "");
+        return said === core ? [] : [{ code, said, core }];
+      }
+    );
+
+    expect(drifted).toStrictEqual([]);
   });
 
   it("has words of its own, translated, for every code of company settings, the setup and the interview that a person or an admin reads", () => {
