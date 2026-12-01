@@ -679,12 +679,17 @@ describe(
         }
       );
       const [made] = outcomes;
+      const { api } = await signedInApi(idp, "admin");
+      const [first] = await api.opportunities.list();
+      const title = first?.local ?? first?.name ?? "";
       expect({
         heldBack:
           made !== undefined && "heldBack" in made ? made.heldBack : made,
         named: JSON.stringify(made).includes("Max"),
       }).toStrictEqual({
-        heldBack: ["process 1 names someone on the staff list."],
+        heldBack: [
+          `process 1 (${JSON.stringify(title)}), what starts it names someone on the staff list.`,
+        ],
         named: false,
       });
     });

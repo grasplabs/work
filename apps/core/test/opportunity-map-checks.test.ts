@@ -124,7 +124,7 @@ describe("the opportunity map's checks", () => {
         slide({ points: [{ text: "Typing hurts.", sources: ["claim:c9"] }] })
       )
     );
-    expect(problems).toStrictEqual([
+    expect(problems.map(({ staff }) => staff)).toStrictEqual([
       "theme 1 names an opportunity it wasn't given.",
       '"opportunity:invoices" has hours and is in no theme.',
       "slide 1 (summary), point 1, rests on a source it wasn't given.",
@@ -212,10 +212,12 @@ describe("the opportunity map's checks", () => {
     const bare = slide({
       points: [{ text: "Ingrid Jansen types all day.", sources: [] }],
     });
-    const problems = mapProblems(input, twice, draftOf(bare));
-    expect(problems.join(" ")).toContain("in 2 themes");
-    expect(problems.join(" ")).toContain("rests on nothing");
-    expect(problems.join(" ")).not.toContain("Jansen");
+    const problems = mapProblems(input, twice, draftOf(bare))
+      .map(({ staff }) => staff)
+      .join(" ");
+    expect(problems).toContain("in 2 themes");
+    expect(problems).toContain("rests on nothing");
+    expect(problems).not.toContain("Jansen");
     const none = mapProblems(
       input,
       {
@@ -224,7 +226,7 @@ describe("the opportunity map's checks", () => {
       },
       draftOf(slide())
     );
-    expect(none.join(" ")).toContain("in no theme");
+    expect(none.map(({ staff }) => staff).join(" ")).toContain("in no theme");
   });
 
   it("refuses an id written into the words once, without reading its digits as figures", () => {
@@ -238,7 +240,7 @@ describe("the opportunity map's checks", () => {
     });
     const problems = mapProblems(input, analysis, draftOf(withId));
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("writes an id");
+    expect(problems[0]?.staff).toContain("writes an id");
     const themed: MapAnalysis = {
       ...analysis,
       themes: [
@@ -267,7 +269,11 @@ describe("the opportunity map's checks", () => {
       )
     );
     expect(problems).toStrictEqual([
-      "slide 1 (summary) names a team with fewer than 5 people.",
+      {
+        staff: "slide 1 (summary) names a team with fewer than 5 people.",
+        writer:
+          'slide 1 (summary) names a team with fewer than 5 people: "Legal".',
+      },
     ]);
   });
 
@@ -382,11 +388,22 @@ describe("what the checks say of a draft held back", () => {
         })
       )
     );
-    const said = problems.join(" ");
+    const forStaff = problems.map(({ staff }) => staff).join(" ");
+    const forWriter = problems.map(({ writer }) => writer).join(" ");
     expect({
       found: problems.length,
-      withheld: ["Legal", "made-up"].filter((words) => said.includes(words)),
-    }).toStrictEqual({ found: 4, withheld: [] });
+      withheld: ["Legal", "made-up"].filter((words) =>
+        forStaff.includes(words)
+      ),
+      // The model that wrote them is told what it wrote, to put it right.
+      told: ["Legal", "made-up-payroll", "made-up-c9", "made-up-o9"].filter(
+        (words) => forWriter.includes(words)
+      ),
+    }).toStrictEqual({
+      found: 4,
+      withheld: [],
+      told: ["Legal", "made-up-payroll", "made-up-c9", "made-up-o9"],
+    });
   });
 });
 

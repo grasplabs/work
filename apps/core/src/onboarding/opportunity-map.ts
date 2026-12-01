@@ -466,7 +466,7 @@ export const writeOpportunityMap = async (
     // oxlint-disable-next-line no-await-in-loop -- each round reads the last themes
     analysis = await ask(env, by, {
       system: analystSystem(language),
-      input: `${brief(input)}\n\n<themes>\n${asJson(analysis)}\n</themes>\n\n<problems>\n${wrong.map((one) => `- ${one}`).join("\n")}\n</problems>\n\nAnswer again with every problem put right. Keep what the problems don't touch.`,
+      input: `${brief(input)}\n\n<themes>\n${asJson(analysis)}\n</themes>\n\n<problems>\n${wrong.map(({ writer }) => `- ${writer}`).join("\n")}\n</problems>\n\nAnswer again with every problem put right. Keep what the problems don't touch.`,
       schema: mapAnalysisSchema,
     });
   }
@@ -496,7 +496,10 @@ export const writeOpportunityMap = async (
     // oxlint-disable-next-line no-await-in-loop -- each round revises the last draft
     draft = await ask(env, by, {
       system: writerSystem(language),
-      input: revised(input, analysis, draft, [...problems, ...review.notes]),
+      input: revised(input, analysis, draft, [
+        ...problems.map(({ writer }) => writer),
+        ...review.notes,
+      ]),
       schema: mapDraftSchema,
     });
     problems = mapProblems(input, analysis, draft);
@@ -507,5 +510,10 @@ export const writeOpportunityMap = async (
         map: mapOf(input, analysis, draft),
         rounds: mapReviewRoundsMax,
       }
-    : { status: "blocked", problems, rounds: mapReviewRoundsMax };
+    : {
+        status: "blocked",
+        // As staff read them: never the words the checks keep out.
+        problems: problems.map(({ staff }) => staff),
+        rounds: mapReviewRoundsMax,
+      };
 };

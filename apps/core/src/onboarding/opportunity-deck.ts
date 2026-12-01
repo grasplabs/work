@@ -22,7 +22,7 @@ import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import { platformAi } from "../platform-ai.ts";
 import { privateProblems } from "./opportunity-map-checks.ts";
-import type { PlacedText } from "./opportunity-map-checks.ts";
+import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";
 import {
   hoursRangeOf,
   languageNames,
@@ -417,26 +417,62 @@ const dayOf = (at: Date, locale: InterviewLocale): string =>
     year: "numeric",
   });
 
-/** Every line of the deck a person or the model wrote, and where it stands, for the name checks. */
-const deckLinesOf = (deck: OpportunityDeck): PlacedText[] => [
+/**
+ * Every line of the deck a person or the model wrote, and where it stands,
+ * for the name checks: which process, by its place and its title (unless
+ * the title is what names someone), and which kind of line, so staff can
+ * put the source right: a step's words come from the Brain as drawn, and
+ * no model is asked to write them again.
+ */
+const deckLinesOf = (
+  deck: OpportunityDeck,
+  names: Pick<MapInput, "names" | "smallTeams">
+): PlacedText[] => [
   ...deck.summary.flatMap(({ title, points }, i) =>
     [title, ...points].map((text) => ({ where: `summary card ${i + 1}`, text }))
   ),
-  ...deck.processes.flatMap((process, i) =>
-    [
-      process.title,
-      process.team,
-      process.trigger,
-      process.own,
-      ...process.steps.flatMap(({ text, short, tool }) => [text, short, tool]),
-      ...process.exceptions.flatMap(({ short, when }) => [short, when]),
-      ...process.waits.flatMap(({ short, text }) => [short, text]),
-      ...process.phases.map(({ name }) => name),
-      ...Object.values(process.agentLabels),
-    ].flatMap((text) =>
-      text === null ? [] : [{ where: `process ${i + 1}`, text }]
-    )
-  ),
+  ...deck.processes.flatMap((process, i) => {
+    const titled =
+      privateProblems(names, [{ where: "", text: process.title }]).length === 0;
+    const of = titled
+      ? `process ${i + 1} (${JSON.stringify(process.title)})`
+      : `process ${i + 1}`;
+    const lines: [string, string | null][] = [
+      [`process ${i + 1}'s title`, process.title],
+      [`${of}, its team`, process.team],
+      [`${of}, what starts it`, process.trigger],
+      [`${of}, its own way of keeping it`, process.own],
+      ...process.steps.flatMap(
+        ({ text, short, tool }, k): [string, string | null][] => [
+          [`${of}, step ${k + 1}`, text],
+          [`${of}, step ${k + 1}'s label`, short],
+          [`${of}, step ${k + 1}'s tool`, tool],
+        ]
+      ),
+      ...process.exceptions.flatMap(
+        ({ short, when }, k): [string, string | null][] => [
+          [`${of}, exception ${k + 1}`, when],
+          [`${of}, exception ${k + 1}'s label`, short],
+        ]
+      ),
+      ...process.waits.flatMap(
+        ({ short, text }, k): [string, string | null][] => [
+          [`${of}, wait ${k + 1}`, text],
+          [`${of}, wait ${k + 1}'s label`, short],
+        ]
+      ),
+      ...process.phases.map(({ name }, k): [string, string | null] => [
+        `${of}, phase ${k + 1}'s name`,
+        name,
+      ]),
+      ...Object.values(process.agentLabels).map(
+        (label): [string, string | null] => [`${of}, a stop's name`, label]
+      ),
+    ];
+    return lines.flatMap(([where, text]) =>
+      text === null ? [] : [{ where, text }]
+    );
+  }),
   ...deck.roadmap.map((text, i) => ({ where: `roadmap point ${i + 1}`, text })),
 ];
 
@@ -551,7 +587,11 @@ export const makeOpportunityDeck = async (
   });
   // The drawings' words and the labels the model wrote reach staff beside
   // the map: held to the map's name checks, as every line of the map is.
-  const naming = [...new Set(privateProblems(input, deckLinesOf(deck)))];
+  const naming = [
+    ...new Set(
+      privateProblems(input, deckLinesOf(deck, input)).map((one) => one.staff)
+    ),
+  ];
   return naming.length > 0 ? { heldBack: naming } : { deck };
 };
 
