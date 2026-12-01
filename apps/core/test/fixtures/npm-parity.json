@@ -1,0 +1,7172 @@
+{
+  "real": [
+    {
+      "id": "mui",
+      "request": {
+        "@mui/material": "^9.0.0",
+        "@emotion/react": "^11.14.0",
+        "@emotion/styled": "^11.14.0"
+      },
+      "registry": {
+        "@babel/code-frame": {
+          "latest": "8.0.6",
+          "versions": {
+            "7.29.7": {
+              "dependencies": {
+                "js-tokens": "^4.0.0",
+                "picocolors": "^1.1.1",
+                "@babel/helper-validator-identifier": "^7.29.7"
+              }
+            },
+            "8.0.6": {
+              "dependencies": {
+                "js-tokens": "^10.0.0",
+                "@babel/helper-validator-identifier": "^8.0.6"
+              }
+            }
+          }
+        },
+        "@babel/generator": {
+          "latest": "8.1.4",
+          "versions": {
+            "8.1.4": {
+              "dependencies": {
+                "jsesc": "^3.0.2",
+                "@babel/types": "^8.1.3",
+                "@types/jsesc": "^2.5.0",
+                "@babel/parser": "^8.1.3",
+                "@jridgewell/gen-mapping": "0.4.0-beta.0",
+                "@jridgewell/trace-mapping": "^0.3.31"
+              }
+            },
+            "7.29.16": {
+              "dependencies": {
+                "jsesc": "^3.0.2",
+                "@babel/types": "^7.29.15",
+                "@babel/parser": "^7.29.15",
+                "@jridgewell/gen-mapping": "^0.3.12",
+                "@jridgewell/trace-mapping": "^0.3.28"
+              }
+            }
+          }
+        },
+        "@babel/helper-globals": {
+          "latest": "8.0.6",
+          "versions": {
+            "7.29.7": {},
+            "8.0.6": {}
+          }
+        },
+        "@babel/helper-module-imports": {
+          "latest": "8.0.0",
+          "versions": {
+            "7.29.7": {
+              "dependencies": {
+                "@babel/types": "^7.29.7",
+                "@babel/traverse": "^7.29.7"
+              }
+            },
+            "8.0.0": {
+              "dependencies": {
+                "@babel/types": "^8.0.0",
+                "@babel/traverse": "^8.0.0"
+              }
+            }
+          }
+        },
+        "@babel/helper-string-parser": {
+          "latest": "8.1.3",
+          "versions": {
+            "8.1.3": {},
+            "7.29.15": {}
+          }
+        },
+        "@babel/helper-validator-identifier": {
+          "latest": "8.0.6",
+          "versions": {
+            "7.29.7": {},
+            "8.0.6": {}
+          }
+        },
+        "@babel/parser": {
+          "latest": "8.1.3",
+          "versions": {
+            "8.1.3": {
+              "dependencies": {
+                "@babel/types": "^8.1.3"
+              }
+            },
+            "7.29.15": {
+              "dependencies": {
+                "@babel/types": "^7.29.15"
+              }
+            }
+          }
+        },
+        "@babel/runtime": {
+          "latest": "8.1.4",
+          "versions": {
+            "7.29.16": {},
+            "8.1.4": {}
+          }
+        },
+        "@babel/template": {
+          "latest": "8.1.2",
+          "versions": {
+            "7.29.7": {
+              "dependencies": {
+                "@babel/types": "^7.29.7",
+                "@babel/parser": "^7.29.7",
+                "@babel/code-frame": "^7.29.7"
+              }
+            },
+            "8.1.2": {
+              "dependencies": {
+                "@babel/types": "^8.1.2",
+                "@babel/parser": "^8.1.2",
+                "@babel/code-frame": "^8.0.6"
+              }
+            }
+          }
+        },
+        "@babel/traverse": {
+          "latest": "8.1.4",
+          "versions": {
+            "8.1.4": {
+              "dependencies": {
+                "obug": "^3.0.0",
+                "@babel/types": "^8.1.3",
+                "@babel/parser": "^8.1.3",
+                "@babel/template": "^8.1.2",
+                "@babel/generator": "^8.1.4",
+                "@babel/code-frame": "^8.0.6",
+                "@babel/helper-globals": "^8.0.6"
+              }
+            },
+            "7.29.16": {
+              "dependencies": {
+                "debug": "^4.3.1",
+                "@babel/types": "^7.29.15",
+                "@babel/parser": "^7.29.15",
+                "@babel/template": "^7.29.7",
+                "@babel/generator": "^7.29.16",
+                "@babel/code-frame": "^7.29.7",
+                "@babel/helper-globals": "^7.29.7"
+              }
+            }
+          }
+        },
+        "@babel/types": {
+          "latest": "8.1.3",
+          "versions": {
+            "7.29.15": {
+              "dependencies": {
+                "@babel/helper-string-parser": "^7.29.15",
+                "@babel/helper-validator-identifier": "^7.29.7"
+              }
+            },
+            "8.1.3": {
+              "dependencies": {
+                "@babel/helper-string-parser": "^8.1.3",
+                "@babel/helper-validator-identifier": "^8.0.6"
+              }
+            }
+          }
+        },
+        "@emotion/babel-plugin": {
+          "latest": "11.13.5",
+          "versions": {
+            "11.13.5": {
+              "dependencies": {
+                "stylis": "4.2.0",
+                "find-root": "^1.1.0",
+                "source-map": "^0.5.7",
+                "@emotion/hash": "^0.9.2",
+                "@babel/runtime": "^7.18.3",
+                "@emotion/memoize": "^0.9.0",
+                "@emotion/serialize": "^1.3.3",
+                "convert-source-map": "^1.5.0",
+                "babel-plugin-macros": "^3.1.0",
+                "escape-string-regexp": "^4.0.0",
+                "@babel/helper-module-imports": "^7.16.7"
+              }
+            }
+          }
+        },
+        "@emotion/cache": {
+          "latest": "11.14.0",
+          "versions": {
+            "11.14.0": {
+              "dependencies": {
+                "stylis": "4.2.0",
+                "@emotion/sheet": "^1.4.0",
+                "@emotion/utils": "^1.4.2",
+                "@emotion/memoize": "^0.9.0",
+                "@emotion/weak-memoize": "^0.4.0"
+              }
+            }
+          }
+        },
+        "@emotion/hash": {
+          "latest": "0.9.2",
+          "versions": {
+            "0.9.2": {}
+          }
+        },
+        "@emotion/is-prop-valid": {
+          "latest": "1.4.0",
+          "versions": {
+            "1.4.0": {
+              "dependencies": {
+                "@emotion/memoize": "^0.9.0"
+              }
+            }
+          }
+        },
+        "@emotion/memoize": {
+          "latest": "0.9.0",
+          "versions": {
+            "0.9.0": {}
+          }
+        },
+        "@emotion/react": {
+          "latest": "11.14.0",
+          "versions": {
+            "11.14.0": {
+              "dependencies": {
+                "@babel/runtime": "^7.18.3",
+                "@emotion/cache": "^11.14.0",
+                "@emotion/utils": "^1.4.2",
+                "@emotion/serialize": "^1.3.3",
+                "@emotion/babel-plugin": "^11.13.5",
+                "@emotion/weak-memoize": "^0.4.0",
+                "hoist-non-react-statics": "^3.3.1",
+                "@emotion/use-insertion-effect-with-fallbacks": "^1.2.0"
+              },
+              "peerDependencies": {
+                "react": ">=16.8.0"
+              },
+              "optionalPeers": ["@types/react"]
+            }
+          }
+        },
+        "@emotion/serialize": {
+          "latest": "1.3.3",
+          "versions": {
+            "1.3.3": {
+              "dependencies": {
+                "csstype": "^3.0.2",
+                "@emotion/hash": "^0.9.2",
+                "@emotion/utils": "^1.4.2",
+                "@emotion/memoize": "^0.9.0",
+                "@emotion/unitless": "^0.10.0"
+              }
+            }
+          }
+        },
+        "@emotion/sheet": {
+          "latest": "1.4.0",
+          "versions": {
+            "1.4.0": {}
+          }
+        },
+        "@emotion/styled": {
+          "latest": "11.14.1",
+          "versions": {
+            "11.14.1": {
+              "dependencies": {
+                "@babel/runtime": "^7.18.3",
+                "@emotion/utils": "^1.4.2",
+                "@emotion/serialize": "^1.3.3",
+                "@emotion/babel-plugin": "^11.13.5",
+                "@emotion/is-prop-valid": "^1.3.0",
+                "@emotion/use-insertion-effect-with-fallbacks": "^1.2.0"
+              },
+              "peerDependencies": {
+                "react": ">=16.8.0",
+                "@emotion/react": "^11.0.0-rc.0"
+              },
+              "optionalPeers": ["@types/react"]
+            }
+          }
+        },
+        "@emotion/unitless": {
+          "latest": "0.10.0",
+          "versions": {
+            "0.10.0": {}
+          }
+        },
+        "@emotion/use-insertion-effect-with-fallbacks": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "react": ">=16.8.0"
+              }
+            }
+          }
+        },
+        "@emotion/utils": {
+          "latest": "1.4.2",
+          "versions": {
+            "1.4.2": {}
+          }
+        },
+        "@emotion/weak-memoize": {
+          "latest": "0.4.0",
+          "versions": {
+            "0.4.0": {}
+          }
+        },
+        "@jridgewell/gen-mapping": {
+          "latest": "0.3.13",
+          "versions": {
+            "0.3.13": {
+              "dependencies": {
+                "@jridgewell/trace-mapping": "^0.3.24",
+                "@jridgewell/sourcemap-codec": "^1.5.0"
+              }
+            }
+          }
+        },
+        "@jridgewell/resolve-uri": {
+          "latest": "3.1.3",
+          "versions": {
+            "3.1.3": {}
+          }
+        },
+        "@jridgewell/sourcemap-codec": {
+          "latest": "1.6.0",
+          "versions": {
+            "1.6.0": {}
+          }
+        },
+        "@jridgewell/trace-mapping": {
+          "latest": "0.3.31",
+          "versions": {
+            "0.3.31": {
+              "dependencies": {
+                "@jridgewell/resolve-uri": "^3.1.0",
+                "@jridgewell/sourcemap-codec": "^1.4.14"
+              }
+            }
+          }
+        },
+        "@mui/core-downloads-tracker": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {}
+          }
+        },
+        "@mui/material": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "clsx": "^2.1.1",
+                "csstype": "^3.2.3",
+                "react-is": "^19.3.0",
+                "@mui/types": "^9.6.0",
+                "@mui/utils": "^9.6.0",
+                "prop-types": "^15.8.1",
+                "@mui/system": "^9.6.0",
+                "@babel/runtime": "^7.29.7 || ^8.0.5",
+                "@popperjs/core": "^2.11.8",
+                "react-transition-group": "^4.4.5",
+                "@mui/core-downloads-tracker": "^9.6.0",
+                "@types/react-transition-group": "^4.4.12"
+              },
+              "peerDependencies": {
+                "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@emotion/react": "^11.5.0",
+                "@emotion/styled": "^11.3.0",
+                "@mui/material-pigment-css": "^9.6.0"
+              },
+              "optionalPeers": [
+                "@types/react",
+                "@emotion/react",
+                "@emotion/styled",
+                "@mui/material-pigment-css"
+              ]
+            }
+          }
+        },
+        "@mui/material-pigment-css": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "@mui/system": "9.6.0",
+                "@babel/runtime": "^7.29.7 || ^8.0.5"
+              },
+              "peerDependencies": {
+                "@pigment-css/react": "^0.0.30 || ^0.0.31"
+              }
+            }
+          }
+        },
+        "@mui/private-theming": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "@mui/utils": "^9.6.0",
+                "prop-types": "^15.8.1",
+                "@babel/runtime": "^7.29.7 || ^8.0.5"
+              },
+              "peerDependencies": {
+                "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0"
+              },
+              "optionalPeers": ["@types/react"]
+            }
+          }
+        },
+        "@mui/styled-engine": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "csstype": "^3.2.3",
+                "prop-types": "^15.8.1",
+                "@babel/runtime": "^7.29.7 || ^8.0.5",
+                "@emotion/cache": "^11.14.0",
+                "@emotion/sheet": "^1.4.0",
+                "@emotion/serialize": "^1.3.3"
+              },
+              "peerDependencies": {
+                "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@emotion/react": "^11.4.1",
+                "@emotion/styled": "^11.3.0"
+              },
+              "optionalPeers": ["@emotion/react", "@emotion/styled"]
+            }
+          }
+        },
+        "@mui/system": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "clsx": "^2.1.1",
+                "csstype": "^3.2.3",
+                "@mui/types": "^9.6.0",
+                "@mui/utils": "^9.6.0",
+                "prop-types": "^15.8.1",
+                "@babel/runtime": "^7.29.7 || ^8.0.5",
+                "@mui/styled-engine": "^9.6.0",
+                "@mui/private-theming": "^9.6.0"
+              },
+              "peerDependencies": {
+                "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@emotion/react": "^11.5.0",
+                "@emotion/styled": "^11.3.0"
+              },
+              "optionalPeers": [
+                "@types/react",
+                "@emotion/react",
+                "@emotion/styled"
+              ]
+            }
+          }
+        },
+        "@mui/types": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "@babel/runtime": "^7.29.7 || ^8.0.5"
+              },
+              "peerDependencies": {
+                "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0"
+              },
+              "optionalPeers": ["@types/react"]
+            }
+          }
+        },
+        "@mui/utils": {
+          "latest": "9.6.0",
+          "versions": {
+            "9.6.0": {
+              "dependencies": {
+                "clsx": "^2.1.1",
+                "react-is": "^19.3.0",
+                "@mui/types": "^9.6.0",
+                "prop-types": "^15.8.1",
+                "@babel/runtime": "^7.29.7 || ^8.0.5",
+                "@types/prop-types": "^15.7.15"
+              },
+              "peerDependencies": {
+                "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+                "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0"
+              },
+              "optionalPeers": ["@types/react"]
+            }
+          }
+        },
+        "@popperjs/core": {
+          "latest": "2.11.8",
+          "versions": {
+            "2.11.8": {}
+          }
+        },
+        "@types/parse-json": {
+          "latest": "7.0.0",
+          "versions": {
+            "4.0.2": {},
+            "7.0.0": {
+              "dependencies": {
+                "parse-json": "*"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "@types/prop-types": {
+          "latest": "15.7.15",
+          "versions": {
+            "15.7.15": {}
+          }
+        },
+        "@types/react": {
+          "latest": "19.3.3",
+          "versions": {
+            "19.3.3": {
+              "dependencies": {
+                "csstype": "^3.2.2"
+              }
+            }
+          }
+        },
+        "@types/react-transition-group": {
+          "latest": "4.4.12",
+          "versions": {
+            "4.4.12": {
+              "peerDependencies": {
+                "@types/react": "*"
+              }
+            }
+          }
+        },
+        "babel-plugin-macros": {
+          "latest": "3.1.0",
+          "versions": {
+            "3.1.0": {
+              "dependencies": {
+                "@babel/runtime": "^7.12.5",
+                "cosmiconfig": "^7.0.0",
+                "resolve": "^1.19.0"
+              }
+            }
+          }
+        },
+        "callsites": {
+          "latest": "4.2.0",
+          "versions": {
+            "3.1.0": {},
+            "4.2.0": {}
+          }
+        },
+        "clsx": {
+          "latest": "2.1.1",
+          "versions": {
+            "2.1.1": {}
+          }
+        },
+        "convert-source-map": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.9.0": {},
+            "2.0.0": {}
+          }
+        },
+        "cosmiconfig": {
+          "latest": "10.0.1",
+          "versions": {
+            "7.1.0": {
+              "dependencies": {
+                "yaml": "^1.10.0",
+                "path-type": "^4.0.0",
+                "parse-json": "^5.0.0",
+                "import-fresh": "^3.2.1",
+                "@types/parse-json": "^4.0.0"
+              }
+            },
+            "10.0.1": {
+              "dependencies": {
+                "js-yaml": "^5.4.1",
+                "env-paths": "^2.2.1"
+              }
+            }
+          }
+        },
+        "csstype": {
+          "latest": "3.2.4",
+          "versions": {
+            "3.2.4": {}
+          }
+        },
+        "debug": {
+          "latest": "4.4.3",
+          "versions": {
+            "4.4.3": {
+              "dependencies": {
+                "ms": "^2.1.3"
+              },
+              "optionalPeers": ["supports-color"]
+            }
+          }
+        },
+        "dom-helpers": {
+          "latest": "6.0.1",
+          "versions": {
+            "5.2.1": {
+              "dependencies": {
+                "csstype": "^3.0.2",
+                "@babel/runtime": "^7.8.7"
+              }
+            },
+            "6.0.1": {
+              "dependencies": {
+                "@babel/runtime": "^7.27.1",
+                "csstype": "^3.1.3"
+              }
+            }
+          }
+        },
+        "error-ex": {
+          "latest": "1.3.4",
+          "versions": {
+            "1.3.4": {
+              "dependencies": {
+                "is-arrayish": "^0.2.1"
+              }
+            }
+          }
+        },
+        "es-errors": {
+          "latest": "1.3.0",
+          "versions": {
+            "1.3.0": {}
+          }
+        },
+        "escape-string-regexp": {
+          "latest": "5.0.0",
+          "versions": {
+            "4.0.0": {},
+            "5.0.0": {}
+          }
+        },
+        "find-root": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {}
+          }
+        },
+        "function-bind": {
+          "latest": "1.1.2",
+          "versions": {
+            "1.1.2": {}
+          }
+        },
+        "hasown": {
+          "latest": "2.0.4",
+          "versions": {
+            "2.0.4": {
+              "dependencies": {
+                "function-bind": "^1.1.2"
+              }
+            }
+          }
+        },
+        "hoist-non-react-statics": {
+          "latest": "3.3.2",
+          "versions": {
+            "3.3.2": {
+              "dependencies": {
+                "react-is": "^16.7.0"
+              }
+            }
+          }
+        },
+        "import-fresh": {
+          "latest": "4.0.1",
+          "versions": {
+            "3.3.1": {
+              "dependencies": {
+                "resolve-from": "^4.0.0",
+                "parent-module": "^1.0.0"
+              }
+            },
+            "4.0.1": {}
+          }
+        },
+        "is-arrayish": {
+          "latest": "0.3.4",
+          "versions": {
+            "0.2.1": {},
+            "0.3.4": {}
+          }
+        },
+        "is-core-module": {
+          "latest": "2.18.0",
+          "versions": {
+            "2.18.0": {
+              "dependencies": {
+                "hasown": "^2.0.4"
+              }
+            }
+          }
+        },
+        "js-tokens": {
+          "latest": "10.0.2",
+          "versions": {
+            "4.0.0": {},
+            "10.0.2": {}
+          }
+        },
+        "jsesc": {
+          "latest": "3.1.0",
+          "versions": {
+            "3.1.0": {}
+          }
+        },
+        "json-parse-even-better-errors": {
+          "latest": "6.0.0",
+          "versions": {
+            "2.3.1": {},
+            "6.0.0": {}
+          }
+        },
+        "lines-and-columns": {
+          "latest": "2.0.4",
+          "versions": {
+            "1.2.4": {},
+            "2.0.4": {}
+          }
+        },
+        "loose-envify": {
+          "latest": "1.4.0",
+          "versions": {
+            "1.4.0": {
+              "dependencies": {
+                "js-tokens": "^3.0.0 || ^4.0.0"
+              }
+            }
+          }
+        },
+        "ms": {
+          "latest": "2.1.3",
+          "versions": {
+            "2.1.3": {}
+          }
+        },
+        "object-assign": {
+          "latest": "4.1.1",
+          "versions": {
+            "4.1.1": {}
+          }
+        },
+        "parent-module": {
+          "latest": "3.2.0",
+          "versions": {
+            "1.0.1": {
+              "dependencies": {
+                "callsites": "^3.0.0"
+              }
+            },
+            "3.2.0": {
+              "dependencies": {
+                "callsites": "^4.1.0"
+              }
+            }
+          }
+        },
+        "parse-json": {
+          "latest": "8.3.0",
+          "versions": {
+            "5.2.0": {
+              "dependencies": {
+                "error-ex": "^1.3.1",
+                "@babel/code-frame": "^7.0.0",
+                "lines-and-columns": "^1.1.6",
+                "json-parse-even-better-errors": "^2.3.0"
+              }
+            },
+            "8.3.0": {
+              "dependencies": {
+                "@babel/code-frame": "^7.26.2",
+                "index-to-position": "^1.1.0",
+                "type-fest": "^4.39.1"
+              }
+            }
+          }
+        },
+        "path-parse": {
+          "latest": "1.0.7",
+          "versions": {
+            "1.0.7": {}
+          }
+        },
+        "path-type": {
+          "latest": "6.0.0",
+          "versions": {
+            "4.0.0": {},
+            "6.0.0": {}
+          }
+        },
+        "picocolors": {
+          "latest": "1.1.1",
+          "versions": {
+            "1.1.1": {}
+          }
+        },
+        "prop-types": {
+          "latest": "15.8.1",
+          "versions": {
+            "15.8.1": {
+              "dependencies": {
+                "loose-envify": "^1.4.0",
+                "object-assign": "^4.1.1",
+                "react-is": "^16.13.1"
+              }
+            }
+          }
+        },
+        "react": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {}
+          }
+        },
+        "react-dom": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {
+              "dependencies": {
+                "scheduler": "^0.28.0"
+              },
+              "peerDependencies": {
+                "react": "^19.3.1"
+              }
+            }
+          }
+        },
+        "react-is": {
+          "latest": "19.3.1",
+          "versions": {
+            "16.13.1": {},
+            "19.3.1": {}
+          }
+        },
+        "react-transition-group": {
+          "latest": "4.4.5",
+          "versions": {
+            "4.4.5": {
+              "dependencies": {
+                "@babel/runtime": "^7.5.5",
+                "dom-helpers": "^5.0.1",
+                "loose-envify": "^1.4.0",
+                "prop-types": "^15.6.2"
+              },
+              "peerDependencies": {
+                "react": ">=16.6.0",
+                "react-dom": ">=16.6.0"
+              }
+            }
+          }
+        },
+        "resolve": {
+          "latest": "1.22.14",
+          "versions": {
+            "1.22.14": {
+              "dependencies": {
+                "es-errors": "^1.3.0",
+                "path-parse": "^1.0.7",
+                "is-core-module": "^2.18.0",
+                "supports-preserve-symlinks-flag": "^1.0.0"
+              }
+            }
+          }
+        },
+        "resolve-from": {
+          "latest": "5.0.0",
+          "versions": {
+            "4.0.0": {},
+            "5.0.0": {}
+          }
+        },
+        "scheduler": {
+          "latest": "0.28.0",
+          "versions": {
+            "0.28.0": {}
+          }
+        },
+        "source-map": {
+          "latest": "0.8.0",
+          "versions": {
+            "0.5.7": {},
+            "0.8.0": {}
+          }
+        },
+        "stylis": {
+          "latest": "4.4.0",
+          "versions": {
+            "4.2.0": {},
+            "4.4.0": {}
+          }
+        },
+        "supports-preserve-symlinks-flag": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {}
+          }
+        },
+        "yaml": {
+          "latest": "2.9.1",
+          "versions": {
+            "1.10.3": {},
+            "2.9.1": {}
+          }
+        }
+      },
+      "npm": {
+        "@babel/code-frame@7.29.7": {
+          "@babel/helper-validator-identifier": "7.29.7",
+          "js-tokens": "4.0.0",
+          "picocolors": "1.1.1"
+        },
+        "@babel/generator@7.29.16": {
+          "@babel/parser": "7.29.15",
+          "@babel/types": "7.29.15",
+          "@jridgewell/gen-mapping": "0.3.13",
+          "@jridgewell/trace-mapping": "0.3.31",
+          "jsesc": "3.1.0"
+        },
+        "@babel/helper-globals@7.29.7": {},
+        "@babel/helper-module-imports@7.29.7": {
+          "@babel/traverse": "7.29.16",
+          "@babel/types": "7.29.15"
+        },
+        "@babel/helper-string-parser@7.29.15": {},
+        "@babel/helper-validator-identifier@7.29.7": {},
+        "@babel/parser@7.29.15": {
+          "@babel/types": "7.29.15"
+        },
+        "@babel/runtime@7.29.16": {},
+        "@babel/template@7.29.7": {
+          "@babel/code-frame": "7.29.7",
+          "@babel/parser": "7.29.15",
+          "@babel/types": "7.29.15"
+        },
+        "@babel/traverse@7.29.16": {
+          "@babel/code-frame": "7.29.7",
+          "@babel/generator": "7.29.16",
+          "@babel/helper-globals": "7.29.7",
+          "@babel/parser": "7.29.15",
+          "@babel/template": "7.29.7",
+          "@babel/types": "7.29.15",
+          "debug": "4.4.3"
+        },
+        "@babel/types@7.29.15": {
+          "@babel/helper-string-parser": "7.29.15",
+          "@babel/helper-validator-identifier": "7.29.7"
+        },
+        "@emotion/babel-plugin@11.13.5": {
+          "@babel/helper-module-imports": "7.29.7",
+          "@babel/runtime": "7.29.16",
+          "@emotion/hash": "0.9.2",
+          "@emotion/memoize": "0.9.0",
+          "@emotion/serialize": "1.3.3",
+          "babel-plugin-macros": "3.1.0",
+          "convert-source-map": "1.9.0",
+          "escape-string-regexp": "4.0.0",
+          "find-root": "1.1.0",
+          "source-map": "0.5.7",
+          "stylis": "4.2.0"
+        },
+        "@emotion/cache@11.14.0": {
+          "@emotion/memoize": "0.9.0",
+          "@emotion/sheet": "1.4.0",
+          "@emotion/utils": "1.4.2",
+          "@emotion/weak-memoize": "0.4.0",
+          "stylis": "4.2.0"
+        },
+        "@emotion/hash@0.9.2": {},
+        "@emotion/is-prop-valid@1.4.0": {
+          "@emotion/memoize": "0.9.0"
+        },
+        "@emotion/memoize@0.9.0": {},
+        "@emotion/react@11.14.0": {
+          "@babel/runtime": "7.29.16",
+          "@emotion/babel-plugin": "11.13.5",
+          "@emotion/cache": "11.14.0",
+          "@emotion/serialize": "1.3.3",
+          "@emotion/use-insertion-effect-with-fallbacks": "1.2.0",
+          "@emotion/utils": "1.4.2",
+          "@emotion/weak-memoize": "0.4.0",
+          "hoist-non-react-statics": "3.3.2",
+          "react": "19.3.1"
+        },
+        "@emotion/serialize@1.3.3": {
+          "@emotion/hash": "0.9.2",
+          "@emotion/memoize": "0.9.0",
+          "@emotion/unitless": "0.10.0",
+          "@emotion/utils": "1.4.2",
+          "csstype": "3.2.4"
+        },
+        "@emotion/sheet@1.4.0": {},
+        "@emotion/styled@11.14.1": {
+          "@babel/runtime": "7.29.16",
+          "@emotion/babel-plugin": "11.13.5",
+          "@emotion/is-prop-valid": "1.4.0",
+          "@emotion/react": "11.14.0",
+          "@emotion/serialize": "1.3.3",
+          "@emotion/use-insertion-effect-with-fallbacks": "1.2.0",
+          "@emotion/utils": "1.4.2",
+          "react": "19.3.1"
+        },
+        "@emotion/unitless@0.10.0": {},
+        "@emotion/use-insertion-effect-with-fallbacks@1.2.0": {
+          "react": "19.3.1"
+        },
+        "@emotion/utils@1.4.2": {},
+        "@emotion/weak-memoize@0.4.0": {},
+        "@jridgewell/gen-mapping@0.3.13": {
+          "@jridgewell/sourcemap-codec": "1.6.0",
+          "@jridgewell/trace-mapping": "0.3.31"
+        },
+        "@jridgewell/resolve-uri@3.1.3": {},
+        "@jridgewell/sourcemap-codec@1.6.0": {},
+        "@jridgewell/trace-mapping@0.3.31": {
+          "@jridgewell/resolve-uri": "3.1.3",
+          "@jridgewell/sourcemap-codec": "1.6.0"
+        },
+        "@mui/core-downloads-tracker@9.6.0": {},
+        "@mui/material@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@emotion/react": "11.14.0",
+          "@emotion/styled": "11.14.1",
+          "@mui/core-downloads-tracker": "9.6.0",
+          "@mui/system": "9.6.0",
+          "@mui/types": "9.6.0",
+          "@mui/utils": "9.6.0",
+          "@popperjs/core": "2.11.8",
+          "@types/react": "19.3.3",
+          "@types/react-transition-group": "4.4.12",
+          "clsx": "2.1.1",
+          "csstype": "3.2.4",
+          "prop-types": "15.8.1",
+          "react": "19.3.1",
+          "react-dom": "19.3.1",
+          "react-is": "19.3.1",
+          "react-transition-group": "4.4.5"
+        },
+        "@mui/private-theming@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@mui/utils": "9.6.0",
+          "@types/react": "19.3.3",
+          "prop-types": "15.8.1",
+          "react": "19.3.1"
+        },
+        "@mui/styled-engine@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@emotion/cache": "11.14.0",
+          "@emotion/react": "11.14.0",
+          "@emotion/serialize": "1.3.3",
+          "@emotion/sheet": "1.4.0",
+          "@emotion/styled": "11.14.1",
+          "csstype": "3.2.4",
+          "prop-types": "15.8.1",
+          "react": "19.3.1"
+        },
+        "@mui/system@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@emotion/react": "11.14.0",
+          "@emotion/styled": "11.14.1",
+          "@mui/private-theming": "9.6.0",
+          "@mui/styled-engine": "9.6.0",
+          "@mui/types": "9.6.0",
+          "@mui/utils": "9.6.0",
+          "@types/react": "19.3.3",
+          "clsx": "2.1.1",
+          "csstype": "3.2.4",
+          "prop-types": "15.8.1",
+          "react": "19.3.1"
+        },
+        "@mui/types@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@types/react": "19.3.3"
+        },
+        "@mui/utils@9.6.0": {
+          "@babel/runtime": "7.29.16",
+          "@mui/types": "9.6.0",
+          "@types/prop-types": "15.7.15",
+          "@types/react": "19.3.3",
+          "clsx": "2.1.1",
+          "prop-types": "15.8.1",
+          "react": "19.3.1",
+          "react-is": "19.3.1"
+        },
+        "@popperjs/core@2.11.8": {},
+        "@types/parse-json@4.0.2": {},
+        "@types/prop-types@15.7.15": {},
+        "@types/react-transition-group@4.4.12": {
+          "@types/react": "19.3.3"
+        },
+        "@types/react@19.3.3": {
+          "csstype": "3.2.4"
+        },
+        "babel-plugin-macros@3.1.0": {
+          "@babel/runtime": "7.29.16",
+          "cosmiconfig": "7.1.0",
+          "resolve": "1.22.14"
+        },
+        "callsites@3.1.0": {},
+        "clsx@2.1.1": {},
+        "convert-source-map@1.9.0": {},
+        "cosmiconfig@7.1.0": {
+          "@types/parse-json": "4.0.2",
+          "import-fresh": "3.3.1",
+          "parse-json": "5.2.0",
+          "path-type": "4.0.0",
+          "yaml": "1.10.3"
+        },
+        "csstype@3.2.4": {},
+        "debug@4.4.3": {
+          "ms": "2.1.3"
+        },
+        "dom-helpers@5.2.1": {
+          "@babel/runtime": "7.29.16",
+          "csstype": "3.2.4"
+        },
+        "error-ex@1.3.4": {
+          "is-arrayish": "0.2.1"
+        },
+        "es-errors@1.3.0": {},
+        "escape-string-regexp@4.0.0": {},
+        "find-root@1.1.0": {},
+        "function-bind@1.1.2": {},
+        "hasown@2.0.4": {
+          "function-bind": "1.1.2"
+        },
+        "hoist-non-react-statics@3.3.2": {
+          "react-is": "16.13.1"
+        },
+        "import-fresh@3.3.1": {
+          "parent-module": "1.0.1",
+          "resolve-from": "4.0.0"
+        },
+        "is-arrayish@0.2.1": {},
+        "is-core-module@2.18.0": {
+          "hasown": "2.0.4"
+        },
+        "js-tokens@4.0.0": {},
+        "jsesc@3.1.0": {},
+        "json-parse-even-better-errors@2.3.1": {},
+        "lines-and-columns@1.2.4": {},
+        "loose-envify@1.4.0": {
+          "js-tokens": "4.0.0"
+        },
+        "ms@2.1.3": {},
+        "object-assign@4.1.1": {},
+        "parent-module@1.0.1": {
+          "callsites": "3.1.0"
+        },
+        "parse-json@5.2.0": {
+          "@babel/code-frame": "7.29.7",
+          "error-ex": "1.3.4",
+          "json-parse-even-better-errors": "2.3.1",
+          "lines-and-columns": "1.2.4"
+        },
+        "path-parse@1.0.7": {},
+        "path-type@4.0.0": {},
+        "picocolors@1.1.1": {},
+        "prop-types@15.8.1": {
+          "loose-envify": "1.4.0",
+          "object-assign": "4.1.1",
+          "react-is": "16.13.1"
+        },
+        "react-dom@19.3.1": {
+          "react": "19.3.1",
+          "scheduler": "0.28.0"
+        },
+        "react-is@16.13.1": {},
+        "react-is@19.3.1": {},
+        "react-transition-group@4.4.5": {
+          "@babel/runtime": "7.29.16",
+          "dom-helpers": "5.2.1",
+          "loose-envify": "1.4.0",
+          "prop-types": "15.8.1",
+          "react": "19.3.1",
+          "react-dom": "19.3.1"
+        },
+        "react@19.3.1": {},
+        "resolve-from@4.0.0": {},
+        "resolve@1.22.14": {
+          "es-errors": "1.3.0",
+          "is-core-module": "2.18.0",
+          "path-parse": "1.0.7",
+          "supports-preserve-symlinks-flag": "1.0.0"
+        },
+        "scheduler@0.28.0": {},
+        "source-map@0.5.7": {},
+        "stylis@4.2.0": {},
+        "supports-preserve-symlinks-flag@1.0.0": {},
+        "yaml@1.10.3": {}
+      }
+    },
+    {
+      "id": "cm",
+      "request": {
+        "codemirror": "^6.0.0",
+        "@codemirror/lang-javascript": "^6.0.0",
+        "@codemirror/lang-python": "^6.0.0"
+      },
+      "registry": {
+        "@codemirror/autocomplete": {
+          "latest": "6.20.4",
+          "versions": {
+            "6.20.4": {
+              "dependencies": {
+                "@lezer/common": "^1.0.0",
+                "@codemirror/view": "^6.17.0",
+                "@codemirror/state": "^6.0.0",
+                "@codemirror/language": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/commands": {
+          "latest": "6.11.2",
+          "versions": {
+            "6.11.2": {
+              "dependencies": {
+                "@lezer/common": "^1.1.0",
+                "@codemirror/view": "^6.27.0",
+                "@codemirror/state": "^6.7.0",
+                "@codemirror/language": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/lang-javascript": {
+          "latest": "6.2.5",
+          "versions": {
+            "6.2.5": {
+              "dependencies": {
+                "@lezer/common": "^1.0.0",
+                "@codemirror/lint": "^6.0.0",
+                "@codemirror/view": "^6.17.0",
+                "@codemirror/state": "^6.0.0",
+                "@lezer/javascript": "^1.0.0",
+                "@codemirror/language": "^6.6.0",
+                "@codemirror/autocomplete": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/lang-python": {
+          "latest": "6.2.1",
+          "versions": {
+            "6.2.1": {
+              "dependencies": {
+                "@lezer/common": "^1.2.1",
+                "@lezer/python": "^1.1.4",
+                "@codemirror/state": "^6.0.0",
+                "@codemirror/language": "^6.8.0",
+                "@codemirror/autocomplete": "^6.3.2"
+              }
+            }
+          }
+        },
+        "@codemirror/language": {
+          "latest": "6.13.1",
+          "versions": {
+            "6.13.1": {
+              "dependencies": {
+                "@lezer/lr": "^1.0.0",
+                "style-mod": "^4.0.0",
+                "@lezer/common": "^1.5.0",
+                "@codemirror/view": "^6.23.0",
+                "@lezer/highlight": "^1.0.0",
+                "@codemirror/state": "^6.0.0",
+                "@codemirror/streamparser": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/lint": {
+          "latest": "6.9.8",
+          "versions": {
+            "6.9.8": {
+              "dependencies": {
+                "crelt": "^1.0.5",
+                "@codemirror/view": "^6.42.0",
+                "@codemirror/state": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/search": {
+          "latest": "6.7.3",
+          "versions": {
+            "6.7.3": {
+              "dependencies": {
+                "crelt": "^1.0.5",
+                "@codemirror/view": "^6.37.0",
+                "@codemirror/state": "^6.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/state": {
+          "latest": "6.7.6",
+          "versions": {
+            "6.7.6": {
+              "dependencies": {
+                "@marijn/find-cluster-break": "^1.0.0"
+              }
+            }
+          }
+        },
+        "@codemirror/streamparser": {
+          "latest": "6.0.0",
+          "versions": {
+            "6.0.0": {}
+          }
+        },
+        "@codemirror/view": {
+          "latest": "6.44.2",
+          "versions": {
+            "6.44.2": {
+              "dependencies": {
+                "crelt": "^1.0.6",
+                "style-mod": "^4.1.0",
+                "w3c-keyname": "^2.2.4",
+                "@codemirror/state": "^6.7.0"
+              }
+            }
+          }
+        },
+        "@lezer/common": {
+          "latest": "1.5.7",
+          "versions": {
+            "1.5.7": {}
+          }
+        },
+        "@lezer/highlight": {
+          "latest": "1.2.5",
+          "versions": {
+            "1.2.5": {
+              "dependencies": {
+                "@lezer/common": "^1.3.0"
+              }
+            }
+          }
+        },
+        "@lezer/javascript": {
+          "latest": "1.5.7",
+          "versions": {
+            "1.5.7": {
+              "dependencies": {
+                "@lezer/lr": "^1.3.0",
+                "@lezer/common": "^1.2.0",
+                "@lezer/highlight": "^1.1.3"
+              }
+            }
+          }
+        },
+        "@lezer/lr": {
+          "latest": "1.4.13",
+          "versions": {
+            "1.4.13": {
+              "dependencies": {
+                "@lezer/common": "^1.0.0"
+              }
+            }
+          }
+        },
+        "@lezer/python": {
+          "latest": "1.1.20",
+          "versions": {
+            "1.1.20": {
+              "dependencies": {
+                "@lezer/lr": "^1.0.0",
+                "@lezer/common": "^1.2.0",
+                "@lezer/highlight": "^1.0.0"
+              }
+            }
+          }
+        },
+        "@marijn/find-cluster-break": {
+          "latest": "1.0.4",
+          "versions": {
+            "1.0.4": {}
+          }
+        },
+        "codemirror": {
+          "latest": "6.0.2",
+          "versions": {
+            "6.0.2": {
+              "dependencies": {
+                "@codemirror/lint": "^6.0.0",
+                "@codemirror/view": "^6.0.0",
+                "@codemirror/state": "^6.0.0",
+                "@codemirror/search": "^6.0.0",
+                "@codemirror/commands": "^6.0.0",
+                "@codemirror/language": "^6.0.0",
+                "@codemirror/autocomplete": "^6.0.0"
+              }
+            }
+          }
+        },
+        "crelt": {
+          "latest": "1.0.7",
+          "versions": {
+            "1.0.7": {}
+          }
+        },
+        "style-mod": {
+          "latest": "4.1.5",
+          "versions": {
+            "4.1.5": {}
+          }
+        },
+        "w3c-keyname": {
+          "latest": "2.2.8",
+          "versions": {
+            "2.2.8": {}
+          }
+        }
+      },
+      "npm": {
+        "@codemirror/autocomplete@6.20.4": {
+          "@codemirror/language": "6.13.1",
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2",
+          "@lezer/common": "1.5.7"
+        },
+        "@codemirror/commands@6.11.2": {
+          "@codemirror/language": "6.13.1",
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2",
+          "@lezer/common": "1.5.7"
+        },
+        "@codemirror/lang-javascript@6.2.5": {
+          "@codemirror/autocomplete": "6.20.4",
+          "@codemirror/language": "6.13.1",
+          "@codemirror/lint": "6.9.8",
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2",
+          "@lezer/common": "1.5.7",
+          "@lezer/javascript": "1.5.7"
+        },
+        "@codemirror/lang-python@6.2.1": {
+          "@codemirror/autocomplete": "6.20.4",
+          "@codemirror/language": "6.13.1",
+          "@codemirror/state": "6.7.6",
+          "@lezer/common": "1.5.7",
+          "@lezer/python": "1.1.20"
+        },
+        "@codemirror/language@6.13.1": {
+          "@codemirror/state": "6.7.6",
+          "@codemirror/streamparser": "6.0.0",
+          "@codemirror/view": "6.44.2",
+          "@lezer/common": "1.5.7",
+          "@lezer/highlight": "1.2.5",
+          "@lezer/lr": "1.4.13",
+          "style-mod": "4.1.5"
+        },
+        "@codemirror/lint@6.9.8": {
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2",
+          "crelt": "1.0.7"
+        },
+        "@codemirror/search@6.7.3": {
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2",
+          "crelt": "1.0.7"
+        },
+        "@codemirror/state@6.7.6": {
+          "@marijn/find-cluster-break": "1.0.4"
+        },
+        "@codemirror/streamparser@6.0.0": {},
+        "@codemirror/view@6.44.2": {
+          "@codemirror/state": "6.7.6",
+          "crelt": "1.0.7",
+          "style-mod": "4.1.5",
+          "w3c-keyname": "2.2.8"
+        },
+        "@lezer/common@1.5.7": {},
+        "@lezer/highlight@1.2.5": {
+          "@lezer/common": "1.5.7"
+        },
+        "@lezer/javascript@1.5.7": {
+          "@lezer/common": "1.5.7",
+          "@lezer/highlight": "1.2.5",
+          "@lezer/lr": "1.4.13"
+        },
+        "@lezer/lr@1.4.13": {
+          "@lezer/common": "1.5.7"
+        },
+        "@lezer/python@1.1.20": {
+          "@lezer/common": "1.5.7",
+          "@lezer/highlight": "1.2.5",
+          "@lezer/lr": "1.4.13"
+        },
+        "@marijn/find-cluster-break@1.0.4": {},
+        "codemirror@6.0.2": {
+          "@codemirror/autocomplete": "6.20.4",
+          "@codemirror/commands": "6.11.2",
+          "@codemirror/language": "6.13.1",
+          "@codemirror/lint": "6.9.8",
+          "@codemirror/search": "6.7.3",
+          "@codemirror/state": "6.7.6",
+          "@codemirror/view": "6.44.2"
+        },
+        "crelt@1.0.7": {},
+        "style-mod@4.1.5": {},
+        "w3c-keyname@2.2.8": {}
+      }
+    },
+    {
+      "id": "ag",
+      "request": {
+        "ag-grid-react": "^36.0.0"
+      },
+      "registry": {
+        "ag-charts-types": {
+          "latest": "14.3.0",
+          "versions": {
+            "14.3.0": {}
+          }
+        },
+        "ag-grid-community": {
+          "latest": "36.3.0",
+          "versions": {
+            "36.3.0": {
+              "dependencies": {
+                "ag-stack": "36.3.0",
+                "ag-charts-types": "14.3.0"
+              }
+            }
+          }
+        },
+        "ag-grid-react": {
+          "latest": "36.3.0",
+          "versions": {
+            "36.3.0": {
+              "dependencies": {
+                "prop-types": "^15.8.1",
+                "ag-grid-community": "36.3.0"
+              },
+              "peerDependencies": {
+                "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
+                "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0"
+              }
+            }
+          }
+        },
+        "ag-stack": {
+          "latest": "36.3.0",
+          "versions": {
+            "36.3.0": {}
+          }
+        },
+        "js-tokens": {
+          "latest": "10.0.2",
+          "versions": {
+            "4.0.0": {},
+            "10.0.2": {}
+          }
+        },
+        "loose-envify": {
+          "latest": "1.4.0",
+          "versions": {
+            "1.4.0": {
+              "dependencies": {
+                "js-tokens": "^3.0.0 || ^4.0.0"
+              }
+            }
+          }
+        },
+        "object-assign": {
+          "latest": "4.1.1",
+          "versions": {
+            "4.1.1": {}
+          }
+        },
+        "prop-types": {
+          "latest": "15.8.1",
+          "versions": {
+            "15.8.1": {
+              "dependencies": {
+                "loose-envify": "^1.4.0",
+                "object-assign": "^4.1.1",
+                "react-is": "^16.13.1"
+              }
+            }
+          }
+        },
+        "react": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {}
+          }
+        },
+        "react-dom": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {
+              "dependencies": {
+                "scheduler": "^0.28.0"
+              },
+              "peerDependencies": {
+                "react": "^19.3.1"
+              }
+            }
+          }
+        },
+        "react-is": {
+          "latest": "19.3.1",
+          "versions": {
+            "16.13.1": {},
+            "19.3.1": {}
+          }
+        },
+        "scheduler": {
+          "latest": "0.28.0",
+          "versions": {
+            "0.28.0": {}
+          }
+        }
+      },
+      "npm": {
+        "ag-charts-types@14.3.0": {},
+        "ag-grid-community@36.3.0": {
+          "ag-charts-types": "14.3.0",
+          "ag-stack": "36.3.0"
+        },
+        "ag-grid-react@36.3.0": {
+          "ag-grid-community": "36.3.0",
+          "prop-types": "15.8.1",
+          "react": "19.3.1",
+          "react-dom": "19.3.1"
+        },
+        "ag-stack@36.3.0": {},
+        "js-tokens@4.0.0": {},
+        "loose-envify@1.4.0": {
+          "js-tokens": "4.0.0"
+        },
+        "object-assign@4.1.1": {},
+        "prop-types@15.8.1": {
+          "loose-envify": "1.4.0",
+          "object-assign": "4.1.1",
+          "react-is": "16.13.1"
+        },
+        "react-dom@19.3.1": {
+          "react": "19.3.1",
+          "scheduler": "0.28.0"
+        },
+        "react-is@16.13.1": {},
+        "react@19.3.1": {},
+        "scheduler@0.28.0": {}
+      }
+    },
+    {
+      "id": "star",
+      "request": {
+        "react": "*",
+        "date-fns": "*",
+        "lodash": "*"
+      },
+      "registry": {
+        "date-fns": {
+          "latest": "4.4.0",
+          "versions": {
+            "4.4.0": {}
+          }
+        },
+        "lodash": {
+          "latest": "4.18.1",
+          "versions": {
+            "4.18.1": {}
+          }
+        },
+        "react": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {}
+          }
+        }
+      },
+      "npm": {
+        "date-fns@4.4.0": {},
+        "lodash@4.18.1": {},
+        "react@19.3.1": {}
+      }
+    },
+    {
+      "id": "pre",
+      "request": {
+        "react": "^19.0.0-rc.0"
+      },
+      "registry": {
+        "react": {
+          "latest": "19.3.1",
+          "versions": {
+            "19.3.1": {}
+          }
+        }
+      },
+      "npm": {
+        "react@19.3.1": {}
+      }
+    }
+  ],
+  "random": [
+    {
+      "id": "sparse-101-98",
+      "request": {
+        "p2": ">=2.0.0 <3.0.0",
+        "p3": "^1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {}
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p4": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "*",
+                "p4": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {},
+            "3.0.0": {
+              "tooNew": true
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p3": "^2.1.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p2@2.1.0": {
+          "p3": "2.1.0",
+          "p4": "1.2.0"
+        },
+        "p3@1.2.0": {},
+        "p3@2.1.0": {},
+        "p4@1.2.0": {
+          "p3": "2.1.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-101-109",
+      "request": {
+        "p0": "~1.0.0",
+        "p2": "1.x || 2.x",
+        "p4": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p2": "~1.0.0"
+              }
+            },
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p3": "~1.0.0"
+              },
+              "deprecated": true,
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p2": "1.x || 2.x",
+                "p3": ">=2.0.0 <3.0.0"
+              },
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              },
+              "optionalPeers": ["p4"]
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "^3.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p1": ">=1.1.0"
+              },
+              "peerDependencies": {
+                "p0": ">=1.1.0"
+              },
+              "optionalPeers": ["p0"]
+            },
+            "3.0.0-beta.1": {
+              "optionalDependencies": {
+                "p3": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p4": "*",
+                "p5": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^1.0.0",
+                "p5": "1.x || 2.x"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.0.0": {
+          "p2": "1.0.0"
+        },
+        "p2@1.0.0": {
+          "p4": "3.0.0"
+        },
+        "p4@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-112",
+      "request": {
+        "p0": ">=2.0.0 <3.0.0",
+        "p2": ">=2.0.0 <3.0.0",
+        "p4": "*",
+        "p5": "^2.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p1": "^2.0.0",
+                "p3": "*"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^1.1.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "^1.1.0",
+                "p5": "~1.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p3": "*"
+              },
+              "peerDependencies": {
+                "p2": "^1.0.0"
+              },
+              "optionalPeers": ["p2"]
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p5": "^3.0.0"
+              },
+              "peerDependencies": {
+                "p4": "^2.0.0"
+              }
+            },
+            "1.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0",
+                "p4": ">=2.0.0 <3.0.0",
+                "p5": "1.x || 2.x"
+              }
+            },
+            "2.1.0": {}
+          }
+        },
+        "p3": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p6": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p6": "~1.0.0"
+              },
+              "peerDependencies": {
+                "p2": "^2.0.0"
+              },
+              "optionalPeers": ["p2"]
+            },
+            "2.1.0": {}
+          }
+        },
+        "p5": {
+          "latest": null,
+          "versions": {
+            "1.0.0": {},
+            "2.0.0": {
+              "peerDependencies": {
+                "p6": "^1.1.0"
+              },
+              "optionalPeers": ["p6"]
+            },
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {},
+            "2.0.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.0.0": {
+          "p1": "2.0.0",
+          "p3": "3.1.0-rc.1"
+        },
+        "p1@2.0.0": {
+          "p3": "3.1.0-rc.1"
+        },
+        "p2@2.1.0": {},
+        "p3@3.1.0-rc.1": {
+          "p6": "1.0.0"
+        },
+        "p4@2.1.0": {},
+        "p5@2.0.0": {},
+        "p6@1.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-191",
+      "request": {
+        "p0": "*",
+        "p2": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.0.0": {},
+            "3.1.0-rc.1": {
+              "optionalDependencies": {
+                "p1": "^1.0.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.1.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p2": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p3": "^1.1.0"
+              },
+              "tooNew": true
+            },
+            "2.0.0": {},
+            "3.0.0": {
+              "peerDependencies": {
+                "p1": "^2.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {},
+        "p1@2.1.0": {
+          "p2": "2.0.0"
+        },
+        "p2@2.0.0": {},
+        "p2@3.0.0": {
+          "p1": "2.1.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-101-209",
+      "request": {
+        "p0": "^3.0.0-beta.0",
+        "p3": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p1": "1.x || 2.x",
+                "p2": "^3.0.0"
+              },
+              "tooNew": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": null,
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p3": "1.2.0"
+        },
+        "p3@1.2.0": {},
+        "p3@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-223",
+      "request": {
+        "p1": "~1.0.0",
+        "p4": "^3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p2": "^1.1.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p6": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p2": "^2.0.0",
+                "p3": "^3.0.0-beta.0"
+              },
+              "peerDependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "1.2.0": {
+              "optionalDependencies": {
+                "p3": "^1.1.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": "*",
+                "p4": "^1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": "*"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p3": "~1.0.0"
+              },
+              "peerDependencies": {
+                "p6": ">=2.0.0 <3.0.0"
+              },
+              "optionalPeers": ["p6"]
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p0": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "deprecated": true
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p1": "^1.0.0",
+                "p4": "^2.0.0",
+                "p6": "*"
+              },
+              "peerDependencies": {
+                "p2": ">=1.1.0"
+              },
+              "optionalPeers": ["p2"]
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {
+              "optionalDependencies": {
+                "p1": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p6": "*"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "deprecated": true
+            },
+            "2.0.0": {
+              "deprecated": true
+            },
+            "3.0.0": {
+              "optionalDependencies": {
+                "p1": "^2.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@1.2.0": {
+          "p2": "1.1.0"
+        },
+        "p1@1.0.0": {
+          "p2": "2.0.0",
+          "p3": "3.0.0-beta.1",
+          "p5": "2.1.0"
+        },
+        "p2@1.1.0": {
+          "p3": "1.0.0",
+          "p6": "2.0.0"
+        },
+        "p2@2.0.0": {
+          "p0": "1.2.0"
+        },
+        "p3@1.0.0": {},
+        "p3@3.0.0-beta.1": {
+          "p1": "1.0.0",
+          "p2": "2.0.0",
+          "p4": "2.0.0",
+          "p6": "2.0.0"
+        },
+        "p4@2.0.0": {},
+        "p4@3.0.0": {},
+        "p5@2.1.0": {
+          "p6": "2.0.0"
+        },
+        "p6@2.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-231",
+      "request": {
+        "p0": "^2.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p1": "~1.0.0",
+                "p2": "^3.0.0-beta.0",
+                "p4": ">=2.0.0 <3.0.0"
+              },
+              "optionalDependencies": {
+                "p6": "~1.0.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p1": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p4": "^2.0.0"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": "^2.0.0",
+                "p3": "^3.0.0-beta.0"
+              },
+              "deprecated": true
+            },
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p2": "^2.0.0"
+              },
+              "optionalPeers": ["p2"],
+              "deprecated": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^2.1.0",
+                "p5": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p6": "^2.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p5": "^2.1.0"
+              },
+              "optionalPeers": ["p5"]
+            }
+          }
+        },
+        "p5": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p6": "~1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "1.x || 2.x"
+              }
+            },
+            "3.1.0-rc.1": {
+              "deprecated": true
+            }
+          }
+        },
+        "p6": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {},
+            "1.1.0": {},
+            "1.2.0": {
+              "tooNew": true
+            },
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p1": "1.0.0",
+          "p2": "3.0.0",
+          "p4": "2.1.0"
+        },
+        "p1@1.0.0": {
+          "p4": "2.1.0"
+        },
+        "p2@3.0.0": {
+          "p4": "2.1.0",
+          "p5": "3.0.0"
+        },
+        "p4@2.1.0": {
+          "p6": "2.1.0"
+        },
+        "p5@3.0.0": {
+          "p6": "2.1.0"
+        },
+        "p6@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-232",
+      "request": {
+        "p0": "1.x || 2.x",
+        "p1": "^2.0.0",
+        "p2": "^3.0.0-beta.0",
+        "p4": "^1.0.0",
+        "p5": "^1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": null,
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p1": "^2.1.0",
+                "p2": "^1.1.0"
+              },
+              "optionalPeers": ["p1"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              },
+              "peerDependencies": {
+                "p5": "^2.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.1.0": {
+              "deprecated": true
+            },
+            "1.2.0": {
+              "tooNew": true
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p4": "1.x || 2.x"
+              },
+              "optionalDependencies": {
+                "p5": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p5": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.1.0": {},
+            "2.1.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p0": "^2.1.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.0.0": {
+          "p1": "2.1.0",
+          "p2": "3.0.0-beta.1"
+        },
+        "p1@2.1.0": {
+          "p3": "3.0.0",
+          "p5": "1.1.0"
+        },
+        "p2@3.0.0-beta.1": {
+          "p5": "1.1.0"
+        },
+        "p3@3.0.0": {
+          "p4": "1.2.0"
+        },
+        "p4@1.2.0": {},
+        "p5@1.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-312",
+      "request": {
+        "p0": "^1.0.0",
+        "p3": "*",
+        "p4": "^3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p3": "~1.0.0"
+              },
+              "deprecated": true
+            },
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^3.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p4": "^2.0.0"
+              },
+              "peerDependencies": {
+                "p2": ">=1.1.0"
+              },
+              "optionalPeers": ["p2"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p0": "^2.0.0"
+              },
+              "optionalPeers": ["p0"]
+            },
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p1": "^3.0.0",
+                "p4": "*"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {
+              "deprecated": true,
+              "tooNew": true
+            },
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.0.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.2.0": {
+          "p4": "3.0.0"
+        },
+        "p3@2.1.0": {},
+        "p4@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-348",
+      "request": {
+        "p0": "*",
+        "p1": "^3.0.0-beta.0",
+        "p2": "^1.1.0",
+        "p6": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p1": "^3.0.0",
+                "p4": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p3": "1.x || 2.x",
+                "p4": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p1": "^3.0.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "deprecated": true
+            },
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p6": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": ">=2.0.0 <3.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p6": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {},
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.1.0-rc.1": {
+          "p1": "3.0.0",
+          "p4": "2.0.0"
+        },
+        "p1@3.0.0": {},
+        "p2@1.1.0": {
+          "p1": "3.0.0"
+        },
+        "p4@2.0.0": {
+          "p6": "2.0.0"
+        },
+        "p6@2.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-349",
+      "request": {
+        "p2": "^2.0.0",
+        "p4": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              },
+              "peerDependencies": {
+                "p4": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p6": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p4": "*",
+                "p5": "*"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p1": "^1.0.0"
+              },
+              "optionalDependencies": {
+                "p5": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p6": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "3.0.0": {
+              "deprecated": true
+            }
+          }
+        }
+      },
+      "npm": {
+        "p2@2.1.0": {
+          "p4": "3.0.0",
+          "p5": "1.2.0"
+        },
+        "p4@3.0.0": {
+          "p6": "3.0.0"
+        },
+        "p5@1.2.0": {},
+        "p6@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-352",
+      "request": {
+        "p3": "^1.0.0",
+        "p6": "~1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p2": ">=1.1.0"
+              },
+              "peerDependencies": {
+                "p3": "^2.0.0"
+              },
+              "optionalPeers": ["p3"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^1.0.0",
+                "p6": "^3.0.0-beta.0"
+              },
+              "optionalDependencies": {
+                "p5": "~1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^2.1.0",
+                "p6": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {},
+            "3.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p6": "^1.0.0"
+              }
+            },
+            "2.1.0": {
+              "optionalDependencies": {
+                "p5": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p6": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "deprecated": true
+            },
+            "1.2.0": {
+              "dependencies": {
+                "p1": "1.x || 2.x",
+                "p6": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p6": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p0": "1.x || 2.x"
+              }
+            },
+            "1.1.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.1.0": {
+          "p2": "3.0.0"
+        },
+        "p2@3.0.0": {},
+        "p3@1.1.0": {
+          "p6": "1.0.0"
+        },
+        "p6@1.0.0": {
+          "p0": "1.1.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-101-411",
+      "request": {
+        "p0": ">=2.0.0 <3.0.0",
+        "p2": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "deprecated": true
+            },
+            "2.0.0": {
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p2": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p1": "^1.0.0"
+              }
+            },
+            "1.1.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.0.0": {
+          "p2": "1.1.0"
+        },
+        "p2@1.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-415",
+      "request": {
+        "p0": "^3.0.0-beta.0",
+        "p1": "1.x || 2.x",
+        "p3": "1.x || 2.x",
+        "p4": "^1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p1": "^1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p1": ">=2.0.0 <3.0.0",
+                "p4": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p2": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p3": "^2.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p4": ">=1.1.0"
+              }
+            },
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p1": "2.1.0",
+          "p4": "1.2.0"
+        },
+        "p1@2.1.0": {
+          "p2": "1.2.0",
+          "p3": "1.2.0"
+        },
+        "p2@1.2.0": {
+          "p3": "2.1.0"
+        },
+        "p3@1.2.0": {
+          "p4": "1.2.0"
+        },
+        "p3@2.1.0": {},
+        "p4@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-427",
+      "request": {
+        "p0": "*",
+        "p6": "^3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "^2.1.0",
+                "p6": "^1.0.0"
+              },
+              "peerDependencies": {
+                "p5": "^3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p2": "1.x || 2.x",
+                "p4": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^3.0.0-beta.0",
+                "p5": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {},
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": null,
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p2": "~1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p6": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p0": "~1.0.0",
+                "p4": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0-beta.1": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.0.0": {
+          "p4": "2.1.0",
+          "p5": "3.0.0",
+          "p6": "1.2.0"
+        },
+        "p4@2.1.0": {},
+        "p4@3.0.0": {},
+        "p5@3.0.0": {
+          "p6": "1.2.0"
+        },
+        "p6@1.2.0": {
+          "p0": "1.0.0",
+          "p4": "2.1.0"
+        },
+        "p6@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-442",
+      "request": {
+        "p0": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p2": "^3.0.0-beta.0"
+              }
+            },
+            "1.1.0": {
+              "peerDependencies": {
+                "p1": "~1.0.0"
+              },
+              "optionalPeers": ["p1"],
+              "tooNew": true
+            },
+            "1.2.0": {
+              "dependencies": {
+                "p3": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "deprecated": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.0.0": {
+              "deprecated": true
+            },
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.1.0": {},
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p2": ">=2.0.0 <3.0.0"
+              },
+              "optionalPeers": ["p2"]
+            }
+          }
+        },
+        "p5": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.2.0": {
+          "p3": "2.1.0"
+        },
+        "p3@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-449",
+      "request": {
+        "p0": "^3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p2": "^1.0.0"
+              },
+              "optionalDependencies": {
+                "p6": "^1.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p2": "*",
+                "p6": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^3.0.0-beta.0",
+                "p5": "*"
+              },
+              "peerDependencies": {
+                "p1": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.0.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p4": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p6": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p6": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.0.0": {},
+            "3.0.0": {
+              "deprecated": true
+            }
+          }
+        },
+        "p6": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^2.0.0"
+              },
+              "peerDependencies": {
+                "p3": "^2.1.0"
+              }
+            },
+            "2.1.0": {},
+            "3.0.0-beta.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p1": "1.2.0",
+          "p4": "3.0.0-beta.1",
+          "p5": "2.0.0"
+        },
+        "p1@1.2.0": {
+          "p5": "2.0.0"
+        },
+        "p4@3.0.0-beta.1": {
+          "p6": "2.1.0"
+        },
+        "p5@2.0.0": {},
+        "p6@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-464",
+      "request": {
+        "p1": "^3.0.0-beta.0",
+        "p3": ">=1.1.0",
+        "p4": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p4": "1.x || 2.x",
+                "p5": ">=1.1.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^2.1.0",
+                "p5": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "optionalDependencies": {
+                "p4": "^2.1.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p0": "^2.0.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {
+          "p4": "2.1.0",
+          "p5": "1.2.0"
+        },
+        "p3@2.0.0": {},
+        "p4@2.1.0": {
+          "p5": "1.2.0"
+        },
+        "p4@3.0.0": {
+          "p5": "1.2.0"
+        },
+        "p5@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-101-472",
+      "request": {
+        "p2": "*",
+        "p6": "^2.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p3": "^3.0.0",
+                "p6": "^3.0.0-beta.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p5": ">=1.1.0"
+              }
+            },
+            "1.2.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p3": "*"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p6": ">=1.1.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p1": "~1.0.0",
+                "p6": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p6": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0-beta.1": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p2@3.0.0-beta.1": {
+          "p3": "3.0.0"
+        },
+        "p3@3.0.0": {
+          "p6": "2.1.0"
+        },
+        "p6@2.1.0": {
+          "p3": "3.0.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-101-496",
+      "request": {
+        "p5": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "^1.1.0",
+                "p6": "1.x || 2.x"
+              },
+              "optionalDependencies": {
+                "p2": "1.x || 2.x"
+              }
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p1": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^3.0.0-beta.0",
+                "p5": "^3.0.0"
+              }
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p5": "^1.0.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p4": "*"
+              },
+              "peerDependencies": {
+                "p5": "~1.0.0"
+              },
+              "optionalPeers": ["p5"]
+            },
+            "2.1.0": {
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p0": "^3.0.0-beta.0",
+                "p4": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p5": "1.x || 2.x"
+              },
+              "tooNew": true
+            },
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p1": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {},
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p1": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p6": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p5@1.2.0": {}
+      }
+    },
+    {
+      "id": "dense-202-21",
+      "request": {
+        "p2": "^3.0.0",
+        "p4": "^3.0.0-beta.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p1": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p1": "^3.0.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p2": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "optionalDependencies": {
+                "p3": "^2.0.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "*"
+              },
+              "peerDependencies": {
+                "p1": "^1.1.0",
+                "p2": ">=2.0.0 <3.0.0"
+              },
+              "optionalPeers": ["p1"]
+            }
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {},
+        "p2@2.1.0": {
+          "p1": "3.0.0"
+        },
+        "p2@3.0.0": {},
+        "p3@3.0.0": {
+          "p2": "2.1.0"
+        },
+        "p4@3.0.0": {
+          "p1": "3.0.0",
+          "p2": "3.0.0",
+          "p3": "3.0.0"
+        }
+      }
+    },
+    {
+      "id": "dense-202-38",
+      "request": {
+        "p2": "^3.0.0-beta.0",
+        "p4": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {
+              "optionalDependencies": {
+                "p4": "^1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^2.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p2": "^3.0.0"
+              },
+              "optionalDependencies": {
+                "p4": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^3.0.0"
+              }
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p0": "^1.0.0",
+                "p4": ">=1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^2.0.0"
+              },
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p1": "^2.0.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "peerDependencies": {
+                "p2": "~1.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.2.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p2": "^1.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p2": "^3.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p3": "2.1.0"
+        },
+        "p1@2.1.0": {},
+        "p2@1.2.0": {
+          "p0": "3.0.0"
+        },
+        "p2@3.0.0": {
+          "p3": "2.1.0",
+          "p4": "3.0.0"
+        },
+        "p3@2.1.0": {
+          "p1": "2.1.0"
+        },
+        "p4@3.0.0": {
+          "p2": "1.2.0"
+        }
+      }
+    },
+    {
+      "id": "dense-202-97",
+      "request": {
+        "p0": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p3": "1.x || 2.x"
+              },
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              },
+              "optionalPeers": ["p2"]
+            },
+            "2.1.0": {}
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p2": "*"
+              },
+              "peerDependencies": {
+                "p3": "1.x || 2.x"
+              },
+              "optionalPeers": ["p3"]
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p0": "^2.1.0",
+                "p1": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p1": "^1.0.0"
+              },
+              "peerDependencies": {
+                "p0": "^2.0.0"
+              }
+            },
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {}
+      }
+    },
+    {
+      "id": "dense-202-109",
+      "request": {
+        "p0": "^3.0.0-beta.0",
+        "p2": "~1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p3": "^1.0.0"
+              },
+              "optionalPeers": ["p3"]
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p1": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p2": "^3.0.0-beta.0"
+              },
+              "optionalDependencies": {
+                "p0": "^2.1.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p0": "^3.0.0-beta.0",
+                "p3": "^1.1.0"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": ">=1.1.0"
+              }
+            },
+            "2.1.0": {
+              "tooNew": true
+            },
+            "3.0.0-beta.1": {
+              "peerDependencies": {
+                "p1": "~1.0.0"
+              },
+              "optionalPeers": ["p1"],
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p0": "^1.1.0"
+              }
+            },
+            "1.2.0": {},
+            "3.0.0": {
+              "peerDependencies": {
+                "p1": "^1.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p1": "2.1.0"
+        },
+        "p1@2.1.0": {
+          "p0": "3.0.0",
+          "p3": "1.2.0"
+        },
+        "p2@1.0.0": {
+          "p3": "1.2.0"
+        },
+        "p3@1.2.0": {}
+      }
+    },
+    {
+      "id": "dense-202-120",
+      "request": {
+        "p0": "^2.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p1": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p0": "^3.0.0"
+              },
+              "optionalPeers": ["p0"]
+            },
+            "3.0.0": {
+              "deprecated": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {},
+            "3.0.0": {
+              "peerDependencies": {
+                "p0": "^3.0.0"
+              },
+              "optionalPeers": ["p0"]
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p2": "3.0.0"
+        },
+        "p2@3.0.0": {}
+      }
+    },
+    {
+      "id": "dense-202-197",
+      "request": {
+        "p0": ">=1.1.0",
+        "p2": "^1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.0.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p1": "^3.0.0-beta.0"
+              },
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p0": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.1.0": {},
+            "3.1.0-rc.1": {
+              "tooNew": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p2": "^3.0.0-beta.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {},
+        "p2@1.1.0": {}
+      }
+    },
+    {
+      "id": "dense-202-200",
+      "request": {
+        "p1": "^2.0.0",
+        "p3": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p2": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p3": ">=1.1.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p0": "^3.0.0",
+                "p3": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p1": "1.x || 2.x"
+              }
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p3": "~1.0.0"
+              },
+              "peerDependencies": {
+                "p0": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.0.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p0": ">=1.1.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@2.1.0": {
+          "p3": "3.0.0"
+        },
+        "p3@3.0.0": {}
+      }
+    },
+    {
+      "id": "dense-202-222",
+      "request": {
+        "p0": "*",
+        "p1": "1.x || 2.x",
+        "p4": "^3.0.0-beta.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p4": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "*"
+              }
+            },
+            "2.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "optionalDependencies": {
+                "p4": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p3": "^2.0.0"
+              }
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p2": ">=1.1.0"
+              },
+              "optionalPeers": ["p2"]
+            },
+            "3.0.0-beta.1": {
+              "peerDependencies": {
+                "p1": "~1.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "optionalDependencies": {
+                "p2": "^3.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.1.0-rc.1": {
+          "p4": "3.0.0-beta.1"
+        },
+        "p1@1.0.0": {
+          "p3": "3.0.0"
+        },
+        "p3@3.0.0": {},
+        "p4@3.0.0-beta.1": {
+          "p1": "1.0.0"
+        }
+      }
+    },
+    {
+      "id": "dense-202-239",
+      "request": {
+        "p5": ">=2.0.0 <3.0.0",
+        "p6": ">=2.0.0 <3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0",
+                "p4": ">=1.1.0"
+              },
+              "optionalDependencies": {
+                "p1": "^2.1.0"
+              }
+            },
+            "1.1.0": {
+              "dependencies": {
+                "p3": "^1.0.0",
+                "p4": "^1.1.0"
+              },
+              "tooNew": true
+            },
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p6": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p1": "~1.0.0"
+              },
+              "optionalPeers": ["p1"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {},
+            "1.1.0": {
+              "peerDependencies": {
+                "p4": "^1.1.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p6": "*"
+              },
+              "optionalDependencies": {
+                "p2": "*"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^3.0.0-beta.0"
+              },
+              "peerDependencies": {
+                "p1": "^3.0.0"
+              },
+              "optionalPeers": ["p1"]
+            },
+            "2.1.0": {},
+            "3.0.0": {
+              "peerDependencies": {
+                "p3": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p1": ">=1.1.0",
+                "p6": ">=1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p2": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p0": "^3.0.0"
+              }
+            },
+            "1.2.0": {
+              "dependencies": {
+                "p1": "^2.1.0",
+                "p5": "*"
+              },
+              "tooNew": true
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p0": "*"
+              }
+            },
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "optionalDependencies": {
+                "p4": "^3.0.0"
+              }
+            },
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              },
+              "optionalPeers": ["p2"]
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^3.0.0-beta.0",
+                "p3": "*"
+              },
+              "optionalDependencies": {
+                "p0": "^2.0.0",
+                "p5": "^3.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p0": "~1.0.0"
+              },
+              "peerDependencies": {
+                "p5": "^2.1.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {
+          "p2": "3.0.0",
+          "p5": "1.2.0",
+          "p6": "2.1.0"
+        },
+        "p2@3.0.0": {
+          "p3": "1.2.0"
+        },
+        "p3@1.2.0": {
+          "p1": "3.0.0",
+          "p6": "2.1.0"
+        },
+        "p5@1.2.0": {},
+        "p5@2.1.0": {},
+        "p6@2.1.0": {
+          "p2": "3.0.0",
+          "p3": "1.2.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-303-28",
+      "request": {
+        "p0": "^1.0.0",
+        "p1": "^2.0.0",
+        "p2": "^2.1.0",
+        "p3": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p1": "^3.0.0-beta.0",
+                "p2": "^1.0.0",
+                "p3": "*"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "2.0.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p3": "*"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.1.0": {},
+            "1.2.0": {
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.0.0": {
+          "p1": "3.0.0-beta.1",
+          "p2": "1.0.0",
+          "p3": "3.0.0"
+        },
+        "p1@2.0.0": {},
+        "p1@3.0.0-beta.1": {
+          "p3": "3.0.0"
+        },
+        "p2@1.0.0": {},
+        "p2@2.1.0": {
+          "p3": "3.0.0"
+        },
+        "p3@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-33",
+      "request": {
+        "p0": ">=2.0.0 <3.0.0",
+        "p3": "^3.0.0-beta.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p1": "^2.0.0",
+                "p3": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.0.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {},
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p2": "^3.0.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.0.0": {
+          "p1": "2.0.0",
+          "p3": "3.0.0"
+        },
+        "p1@2.0.0": {},
+        "p3@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-82",
+      "request": {
+        "p0": "^2.0.0",
+        "p2": "^2.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p3": ">=1.1.0",
+                "p5": "*"
+              },
+              "optionalPeers": ["p3"]
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^3.0.0",
+                "p4": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p3": "^3.0.0",
+                "p4": "^1.1.0",
+                "p6": "^3.0.0"
+              },
+              "optionalPeers": ["p3"],
+              "deprecated": true,
+              "tooNew": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p3": ">=1.1.0",
+                "p4": "^1.0.0",
+                "p5": ">=1.1.0",
+                "p6": "~1.0.0"
+              },
+              "tooNew": true
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": ">=1.1.0",
+                "p6": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p5": "^3.0.0-beta.0"
+              },
+              "optionalPeers": ["p5"]
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^3.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p5": "^2.0.0",
+                "p6": "^3.0.0-beta.0"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p1": "^2.0.0"
+              },
+              "deprecated": true
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p1": "^2.1.0"
+              }
+            },
+            "2.0.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {},
+            "1.1.0": {
+              "peerDependencies": {
+                "p0": "1.x || 2.x"
+              },
+              "optionalPeers": ["p0"]
+            },
+            "2.1.0": {},
+            "3.0.0-beta.1": {
+              "deprecated": true
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p2": "3.0.0",
+          "p4": "2.1.0"
+        },
+        "p2@2.1.0": {
+          "p3": "2.0.0",
+          "p5": "2.0.0",
+          "p6": "2.1.0"
+        },
+        "p2@3.0.0": {
+          "p5": "3.0.0"
+        },
+        "p3@2.0.0": {
+          "p5": "2.0.0",
+          "p6": "3.0.0-beta.1"
+        },
+        "p4@2.1.0": {
+          "p3": "2.0.0"
+        },
+        "p5@2.0.0": {},
+        "p5@3.0.0": {},
+        "p6@2.1.0": {},
+        "p6@3.0.0-beta.1": {}
+      }
+    },
+    {
+      "id": "sparse-303-137",
+      "request": {
+        "p0": ">=1.1.0",
+        "p2": "^2.1.0",
+        "p5": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              },
+              "optionalDependencies": {
+                "p1": "^3.0.0-beta.0"
+              }
+            },
+            "2.0.0": {
+              "tooNew": true
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p1": "^2.1.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^1.1.0",
+                "p5": "*"
+              },
+              "optionalDependencies": {
+                "p4": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p5": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p2": "~1.0.0",
+                "p4": "^3.0.0-beta.0"
+              },
+              "optionalPeers": ["p2", "p4"]
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p0": ">=2.0.0 <3.0.0",
+                "p3": "^2.1.0",
+                "p4": "^3.0.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p5": "1.x || 2.x"
+              },
+              "peerDependencies": {
+                "p4": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p0": "^1.1.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p5": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "1.0.0": {},
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p3": "1.2.0",
+          "p5": "1.2.0"
+        },
+        "p2@2.1.0": {
+          "p4": "2.1.0",
+          "p5": "1.2.0"
+        },
+        "p3@1.2.0": {
+          "p5": "1.2.0"
+        },
+        "p4@2.1.0": {},
+        "p5@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-150",
+      "request": {
+        "p0": "^3.0.0",
+        "p2": ">=1.1.0",
+        "p4": "~1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p5": "^1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p2": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "*"
+              }
+            },
+            "1.1.0": {
+              "peerDependencies": {
+                "p4": "^3.0.0-beta.0"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "3.0.0": {},
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {
+              "optionalDependencies": {
+                "p4": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {
+              "deprecated": true
+            },
+            "1.1.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p2": "1.1.0",
+          "p3": "2.1.0"
+        },
+        "p2@1.1.0": {
+          "p4": "1.0.0"
+        },
+        "p3@2.1.0": {},
+        "p4@1.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-165",
+      "request": {
+        "p0": "~1.0.0",
+        "p1": ">=1.1.0",
+        "p5": "^2.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p2": ">=2.0.0 <3.0.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p1": "^3.0.0-beta.0",
+                "p3": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p5": "~1.0.0"
+              },
+              "optionalDependencies": {
+                "p3": "*"
+              }
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p5": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p5": {
+          "latest": null,
+          "versions": {
+            "1.0.0": {},
+            "1.1.0": {},
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.0.0": {
+          "p2": "2.1.0"
+        },
+        "p1@3.0.0": {},
+        "p2@2.1.0": {
+          "p5": "1.1.0"
+        },
+        "p5@1.1.0": {},
+        "p5@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-172",
+      "request": {
+        "p0": ">=1.1.0",
+        "p2": ">=1.1.0",
+        "p3": "^2.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": "^2.0.0",
+                "p3": ">=1.1.0"
+              },
+              "peerDependencies": {
+                "p4": "*"
+              },
+              "optionalPeers": ["p4"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {}
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "2.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p2": "2.0.0",
+          "p3": "2.1.0"
+        },
+        "p2@2.0.0": {},
+        "p3@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-174",
+      "request": {
+        "p0": "^2.1.0",
+        "p1": "1.x || 2.x",
+        "p2": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "~1.0.0"
+              },
+              "optionalDependencies": {
+                "p4": "^1.0.0"
+              }
+            },
+            "2.1.0": {}
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^2.0.0",
+                "p4": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {
+              "optionalDependencies": {
+                "p3": "^3.0.0"
+              }
+            },
+            "2.0.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {},
+            "2.0.0": {
+              "optionalDependencies": {
+                "p4": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {},
+            "3.0.0-beta.1": {},
+            "3.1.0-rc.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {},
+        "p1@2.1.0": {
+          "p2": "1.2.0",
+          "p3": "2.0.0",
+          "p4": "1.2.0"
+        },
+        "p2@1.2.0": {},
+        "p3@2.0.0": {},
+        "p4@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-191",
+      "request": {
+        "p0": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p3": "~1.0.0",
+                "p4": ">=1.1.0",
+                "p5": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p2": "^3.0.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "1.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p5": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {},
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.1.0": {
+          "p3": "1.0.0",
+          "p4": "2.0.0",
+          "p5": "2.1.0"
+        },
+        "p3@1.0.0": {},
+        "p4@2.0.0": {
+          "p5": "2.1.0"
+        },
+        "p5@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-195",
+      "request": {
+        "p1": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p1": "^3.0.0-beta.0",
+                "p2": "^1.0.0"
+              },
+              "optionalPeers": ["p1", "p2"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "1.x || 2.x",
+                "p2": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "peerDependencies": {
+                "p2": "1.x || 2.x"
+              },
+              "optionalPeers": ["p2"],
+              "deprecated": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {
+              "dependencies": {
+                "p0": "*"
+              }
+            },
+            "3.0.0": {
+              "tooNew": true
+            }
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-198",
+      "request": {
+        "p3": ">=1.1.0",
+        "p5": ">=1.1.0",
+        "p6": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p1": "^1.0.0",
+                "p5": "^2.0.0"
+              },
+              "peerDependencies": {
+                "p2": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.0.0-beta.1": {
+              "peerDependencies": {
+                "p5": "^1.1.0"
+              },
+              "optionalDependencies": {
+                "p6": ">=1.1.0"
+              },
+              "optionalPeers": ["p5"],
+              "tooNew": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {}
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.1.0": {
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              },
+              "optionalDependencies": {
+                "p6": "^3.0.0"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "1.2.0": {
+              "peerDependencies": {
+                "p4": "~1.0.0"
+              },
+              "optionalDependencies": {
+                "p6": "^2.0.0"
+              },
+              "tooNew": true
+            },
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p6": "~1.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p6": "1.x || 2.x"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p6": ">=1.1.0"
+              },
+              "optionalPeers": ["p6"]
+            },
+            "2.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p0": ">=1.1.0"
+              },
+              "optionalPeers": ["p0"]
+            },
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p3@3.0.0": {},
+        "p5@1.2.0": {
+          "p6": "2.1.0"
+        },
+        "p6@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-208",
+      "request": {
+        "p3": "^3.0.0",
+        "p5": ">=2.0.0 <3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^1.0.0",
+                "p5": "~1.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p2": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p5": "~1.0.0"
+              }
+            },
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p3": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p5": "^3.0.0-beta.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p5": "~1.0.0"
+              }
+            },
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p5": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "deprecated": true
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p1": ">=1.1.0",
+                "p2": "*"
+              }
+            },
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@1.2.0": {
+          "p2": "3.0.0-beta.1"
+        },
+        "p2@3.0.0-beta.1": {},
+        "p3@3.0.0": {
+          "p5": "2.1.0"
+        },
+        "p5@2.1.0": {
+          "p1": "1.2.0",
+          "p2": "3.0.0-beta.1"
+        }
+      }
+    },
+    {
+      "id": "sparse-303-242",
+      "request": {
+        "p1": "^2.0.0",
+        "p3": "1.x || 2.x",
+        "p4": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p3": "^2.0.0",
+                "p4": "^1.1.0"
+              },
+              "optionalPeers": ["p4"],
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": "^2.0.0"
+              },
+              "peerDependencies": {
+                "p4": "^2.0.0"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "2.0.0": {
+              "dependencies": {
+                "p6": "*"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p4": "*"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "peerDependencies": {
+                "p4": "^1.0.0",
+                "p6": "^1.1.0"
+              },
+              "optionalPeers": ["p4"],
+              "tooNew": true
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p5": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p5": "^2.1.0"
+              }
+            },
+            "1.2.0": {
+              "deprecated": true
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p3": "^2.0.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p4": "*"
+              }
+            },
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@2.0.0": {
+          "p6": "2.1.0"
+        },
+        "p3@2.1.0": {
+          "p5": "3.0.0"
+        },
+        "p4@3.0.0": {
+          "p5": "3.0.0"
+        },
+        "p5@3.0.0": {},
+        "p6@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-254",
+      "request": {
+        "p1": ">=1.1.0",
+        "p3": "*"
+      },
+      "registry": {
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {},
+            "3.0.0-beta.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@1.2.0": {
+          "p3": "3.0.0-beta.1"
+        },
+        "p3@3.0.0-beta.1": {}
+      }
+    },
+    {
+      "id": "sparse-303-277",
+      "request": {
+        "p0": ">=1.1.0",
+        "p1": "^3.0.0-beta.0",
+        "p4": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p1": "^1.0.0",
+                "p5": "^1.1.0",
+                "p6": ">=1.1.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p5": "1.x || 2.x"
+              },
+              "peerDependencies": {
+                "p4": "1.x || 2.x"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p4": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "peerDependencies": {
+                "p3": "^3.0.0"
+              },
+              "optionalDependencies": {
+                "p4": "^3.0.0-beta.0"
+              },
+              "optionalPeers": ["p3"]
+            }
+          }
+        },
+        "p3": {
+          "latest": null,
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p5": "^3.0.0"
+              },
+              "optionalDependencies": {
+                "p6": "1.x || 2.x"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^1.1.0"
+              },
+              "peerDependencies": {
+                "p4": "*"
+              },
+              "optionalPeers": ["p4"]
+            },
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        },
+        "p6": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p0": "^3.0.0-beta.0"
+              }
+            },
+            "3.0.0-beta.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {},
+        "p1@3.0.0": {
+          "p4": "1.0.0"
+        },
+        "p4@1.0.0": {
+          "p5": "3.0.0"
+        },
+        "p4@3.0.0": {
+          "p5": "2.1.0"
+        },
+        "p5@2.1.0": {},
+        "p5@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-279",
+      "request": {
+        "p1": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p2": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p3": "^2.1.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              },
+              "peerDependencies": {
+                "p3": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p4": "^2.1.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": ">=2.0.0 <3.0.0"
+              },
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "peerDependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              },
+              "optionalPeers": ["p4"]
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {},
+            "2.0.0": {
+              "dependencies": {
+                "p0": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "tooNew": true
+            },
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {
+          "p2": "2.1.0",
+          "p4": "2.1.0"
+        },
+        "p2@2.1.0": {
+          "p4": "2.1.0"
+        },
+        "p4@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-289",
+      "request": {
+        "p1": "^2.0.0",
+        "p3": "^3.0.0-beta.0",
+        "p4": "^1.0.0",
+        "p5": "^1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p2": "~1.0.0",
+                "p4": "^1.0.0"
+              }
+            },
+            "3.0.0": {
+              "peerDependencies": {
+                "p1": "~1.0.0"
+              },
+              "optionalPeers": ["p1"]
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.0.0": {},
+            "2.0.0": {},
+            "2.1.0": {
+              "dependencies": {
+                "p2": ">=2.0.0 <3.0.0",
+                "p5": ">=1.1.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.0.0": {},
+            "2.1.0": {},
+            "3.0.0-beta.1": {
+              "optionalDependencies": {
+                "p4": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p0": "1.x || 2.x",
+                "p5": "*"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p0": "^2.1.0",
+                "p2": "~1.0.0",
+                "p5": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {},
+            "3.0.0": {
+              "peerDependencies": {
+                "p0": "^3.0.0-beta.0"
+              }
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p2": "1.0.0",
+          "p4": "1.2.0"
+        },
+        "p1@2.0.0": {},
+        "p2@1.0.0": {},
+        "p3@3.0.0-beta.1": {
+          "p0": "2.1.0",
+          "p5": "1.2.0"
+        },
+        "p4@1.2.0": {
+          "p0": "2.1.0",
+          "p2": "1.0.0",
+          "p5": "3.0.0"
+        },
+        "p5@1.2.0": {},
+        "p5@3.0.0": {
+          "p0": "2.1.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-303-294",
+      "request": {
+        "p1": ">=2.0.0 <3.0.0",
+        "p3": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p2": "^2.1.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p2": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p3": "^3.0.0-beta.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {},
+            "2.0.0": {
+              "dependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p4": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0-beta.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@2.0.0": {
+          "p2": "3.0.0"
+        },
+        "p2@3.0.0": {
+          "p3": "2.0.0"
+        },
+        "p3@2.0.0": {
+          "p4": "2.1.0"
+        },
+        "p4@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-305",
+      "request": {
+        "p0": "1.x || 2.x",
+        "p1": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.0.0": {
+              "peerDependencies": {
+                "p2": "~1.0.0"
+              },
+              "optionalPeers": ["p2"]
+            },
+            "2.1.0": {
+              "tooNew": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p2": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.0.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.0.0": {
+          "p2": "3.0.0"
+        },
+        "p1@2.0.0": {
+          "p2": "3.0.0"
+        },
+        "p2@3.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-315",
+      "request": {
+        "p2": ">=1.1.0",
+        "p4": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p5": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.1.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^3.0.0",
+                "p5": "^1.1.0"
+              },
+              "tooNew": true
+            },
+            "2.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p4": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0": {},
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p5": {
+          "latest": "2.1.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {},
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p2@2.0.0": {},
+        "p4@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-320",
+      "request": {
+        "p0": ">=2.0.0 <3.0.0",
+        "p3": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p2": "*",
+                "p3": ">=2.0.0 <3.0.0",
+                "p4": "^1.1.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p2": ">=1.1.0",
+                "p5": ">=2.0.0 <3.0.0"
+              },
+              "peerDependencies": {
+                "p3": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {},
+            "3.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p4": "^3.0.0-beta.0",
+                "p6": "^2.1.0"
+              }
+            },
+            "2.1.0": {}
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "3.0.0-beta.1": {
+              "peerDependencies": {
+                "p5": "^1.0.0",
+                "p6": "1.x || 2.x"
+              },
+              "optionalPeers": ["p6"]
+            }
+          }
+        },
+        "p5": {
+          "latest": null,
+          "versions": {
+            "1.1.0": {},
+            "2.0.0": {
+              "deprecated": true
+            }
+          }
+        },
+        "p6": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "tooNew": true
+            },
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p2": "3.0.0-beta.1",
+          "p3": "2.1.0",
+          "p4": "1.2.0"
+        },
+        "p2@3.0.0-beta.1": {},
+        "p3@2.1.0": {},
+        "p4@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-337",
+      "request": {
+        "p0": "^2.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "optionalDependencies": {
+                "p1": "^2.1.0"
+              },
+              "deprecated": true,
+              "tooNew": true
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": ">=1.1.0"
+              },
+              "peerDependencies": {
+                "p4": "^1.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p4": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {}
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {
+              "tooNew": true
+            },
+            "3.0.0": {
+              "peerDependencies": {
+                "p4": "1.x || 2.x"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "1.1.0": {
+              "deprecated": true
+            },
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@2.1.0": {
+          "p3": "3.0.0",
+          "p4": "1.1.0"
+        },
+        "p3@3.0.0": {
+          "p4": "1.1.0"
+        },
+        "p4@1.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-341",
+      "request": {
+        "p4": "^3.0.0-beta.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p1": "^3.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p5": "^1.1.0"
+              }
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": "^1.0.0",
+                "p5": "^3.0.0"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p5": "^3.0.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p1": "~1.0.0",
+                "p4": "^2.1.0"
+              },
+              "optionalDependencies": {
+                "p3": "~1.0.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "peerDependencies": {
+                "p4": "^1.1.0"
+              },
+              "optionalPeers": ["p4"]
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.1.0": {},
+            "2.1.0": {},
+            "3.0.0": {
+              "dependencies": {
+                "p2": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              }
+            },
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p2@3.0.0": {},
+        "p4@3.0.0": {
+          "p2": "3.0.0"
+        }
+      }
+    },
+    {
+      "id": "sparse-303-345",
+      "request": {
+        "p0": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.2.0": {},
+            "2.0.0": {
+              "dependencies": {
+                "p2": "^3.0.0-beta.0"
+              },
+              "tooNew": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p2": "~1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p2": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "tooNew": true
+            },
+            "2.0.0": {
+              "deprecated": true
+            }
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0": {
+          "p2": "1.0.0"
+        },
+        "p2@1.0.0": {
+          "p3": "2.0.0"
+        },
+        "p3@2.0.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-355",
+      "request": {
+        "p1": "1.x || 2.x",
+        "p2": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {
+              "optionalDependencies": {
+                "p1": "^2.0.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "peerDependencies": {
+                "p2": "^1.1.0"
+              }
+            },
+            "2.0.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.1.0": {},
+            "2.0.0": {},
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@1.2.0": {
+          "p2": "1.1.0"
+        },
+        "p2@1.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-389",
+      "request": {
+        "p0": "~1.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p2": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              },
+              "optionalPeers": ["p3"]
+            },
+            "1.1.0": {
+              "dependencies": {
+                "p2": "^2.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "2.1.0",
+          "versions": {
+            "2.1.0": {}
+          }
+        },
+        "p2": {
+          "latest": "3.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p4": "^2.1.0"
+              }
+            },
+            "2.1.0": {
+              "dependencies": {
+                "p3": ">=1.1.0"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "dependencies": {
+                "p3": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p3": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {
+              "peerDependencies": {
+                "p0": "^1.1.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@1.0.0": {
+          "p2": "2.1.0",
+          "p3": "1.2.0"
+        },
+        "p2@2.1.0": {
+          "p3": "1.2.0"
+        },
+        "p3@1.2.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-432",
+      "request": {
+        "p0": "^3.0.0-beta.0",
+        "p1": "^1.0.0",
+        "p3": "^3.0.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p3": "^2.1.0"
+              }
+            },
+            "2.1.0": {},
+            "3.0.0-beta.1": {
+              "dependencies": {
+                "p2": "*"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p4": ">=1.1.0"
+              },
+              "optionalPeers": ["p4"],
+              "tooNew": true
+            },
+            "1.1.0": {
+              "peerDependencies": {
+                "p2": "~1.0.0",
+                "p3": "*",
+                "p4": "*"
+              },
+              "optionalPeers": ["p2", "p3", "p4"]
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "^2.0.0"
+              }
+            },
+            "2.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p4": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p0": ">=2.0.0 <3.0.0"
+              }
+            },
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p4": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p4": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0-beta.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p0@3.0.0-beta.1": {
+          "p2": "1.0.0"
+        },
+        "p1@1.1.0": {
+          "p2": "1.0.0",
+          "p3": "3.0.0",
+          "p4": "2.1.0"
+        },
+        "p2@1.0.0": {
+          "p4": "2.1.0"
+        },
+        "p3@3.0.0": {
+          "p0": "3.0.0-beta.1",
+          "p4": "2.1.0"
+        },
+        "p4@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-434",
+      "request": {
+        "p3": "^1.1.0",
+        "p4": "^1.0.0",
+        "p5": "1.x || 2.x"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.0.0-beta.1",
+          "versions": {
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p1": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "peerDependencies": {
+                "p5": "^3.0.0"
+              },
+              "optionalPeers": ["p5"]
+            }
+          }
+        },
+        "p2": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p4": "~1.0.0"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p3": {
+          "latest": "3.0.0",
+          "versions": {
+            "1.2.0": {
+              "dependencies": {
+                "p5": "^2.0.0"
+              }
+            },
+            "2.0.0": {
+              "optionalDependencies": {
+                "p2": "1.x || 2.x"
+              },
+              "deprecated": true
+            },
+            "3.0.0": {
+              "peerDependencies": {
+                "p5": "^2.0.0"
+              },
+              "deprecated": true
+            }
+          }
+        },
+        "p4": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.0.0": {},
+            "1.2.0": {
+              "dependencies": {
+                "p3": ">=2.0.0 <3.0.0"
+              },
+              "tooNew": true
+            }
+          }
+        },
+        "p5": {
+          "latest": "1.2.0",
+          "versions": {
+            "1.2.0": {},
+            "2.1.0": {},
+            "3.0.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p3@1.2.0": {
+          "p5": "2.1.0"
+        },
+        "p4@1.0.0": {},
+        "p5@2.1.0": {}
+      }
+    },
+    {
+      "id": "sparse-303-455",
+      "request": {
+        "p1": "^3.0.0",
+        "p4": "*",
+        "p6": "*"
+      },
+      "registry": {
+        "p0": {
+          "latest": "1.1.0",
+          "versions": {
+            "1.1.0": {
+              "dependencies": {
+                "p3": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p1": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "dependencies": {
+                "p4": "1.x || 2.x"
+              }
+            },
+            "3.0.0": {
+              "optionalDependencies": {
+                "p2": "^2.1.0",
+                "p6": ">=1.1.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p3": "^1.0.0"
+              },
+              "optionalPeers": ["p3"]
+            },
+            "2.1.0": {
+              "peerDependencies": {
+                "p3": "*"
+              },
+              "optionalPeers": ["p3"],
+              "deprecated": true
+            }
+          }
+        },
+        "p3": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "1.0.0": {
+              "peerDependencies": {
+                "p5": "^3.0.0-beta.0"
+              }
+            },
+            "3.1.0-rc.1": {}
+          }
+        },
+        "p4": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {
+              "dependencies": {
+                "p6": ">=2.0.0 <3.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "3.0.0",
+          "versions": {
+            "3.0.0": {
+              "peerDependencies": {
+                "p0": "*"
+              },
+              "optionalDependencies": {
+                "p3": "*"
+              },
+              "optionalPeers": ["p0"]
+            }
+          }
+        },
+        "p6": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "2.1.0": {},
+            "3.0.0": {},
+            "3.1.0-rc.1": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@3.0.0": {},
+        "p4@2.0.0": {
+          "p6": "2.1.0"
+        },
+        "p6@2.1.0": {},
+        "p6@3.1.0-rc.1": {}
+      }
+    },
+    {
+      "id": "sparse-303-495",
+      "request": {
+        "p1": "*",
+        "p5": ">=1.1.0"
+      },
+      "registry": {
+        "p0": {
+          "latest": "3.1.0-rc.1",
+          "versions": {
+            "3.1.0-rc.1": {
+              "dependencies": {
+                "p1": "*"
+              },
+              "peerDependencies": {
+                "p3": "^3.0.0-beta.0"
+              },
+              "optionalDependencies": {
+                "p4": "^3.0.0"
+              },
+              "optionalPeers": ["p3"]
+            }
+          }
+        },
+        "p1": {
+          "latest": null,
+          "versions": {
+            "2.1.0": {
+              "dependencies": {
+                "p5": "^2.1.0"
+              },
+              "peerDependencies": {
+                "p2": "*",
+                "p3": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p2": {
+          "latest": "2.0.0",
+          "versions": {
+            "2.0.0": {}
+          }
+        },
+        "p3": {
+          "latest": "1.0.0",
+          "versions": {
+            "1.0.0": {},
+            "3.0.0-beta.1": {}
+          }
+        },
+        "p4": {
+          "latest": null,
+          "versions": {
+            "3.0.0": {
+              "dependencies": {
+                "p5": "^1.0.0"
+              }
+            }
+          }
+        },
+        "p5": {
+          "latest": "2.0.0",
+          "versions": {
+            "1.0.0": {},
+            "2.0.0": {},
+            "2.1.0": {}
+          }
+        }
+      },
+      "npm": {
+        "p1@2.1.0": {
+          "p2": "2.0.0",
+          "p3": "1.0.0",
+          "p5": "2.1.0"
+        },
+        "p2@2.0.0": {},
+        "p3@1.0.0": {},
+        "p5@2.1.0": {}
+      }
+    }
+  ]
+}

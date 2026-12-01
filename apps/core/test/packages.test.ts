@@ -196,7 +196,7 @@ describe("asking for packages", () => {
     });
   });
 
-  it("picks the version npm installs: the latest tag's where the range takes it, moved back past a release too new as pnpm moves it, else the newest it takes, passing over deprecated versions and prereleases", async () => {
+  it("picks the version npm installs: the latest tag's where the range takes it, else the newest it takes, passing over one too new, deprecated versions and prereleases", async () => {
     const [
       retagged,
       recent,
@@ -218,7 +218,8 @@ describe("asking for packages", () => {
     // of its own: the range takes those too, `latest` names the one meant.
     await publish(plain(retagged, "6.0.2"));
     await publish({ ...plain(retagged, "6.65.7"), tag: "legacy" });
-    // The same, with `latest` moved to a release too new to resolve to.
+    // The same, with `latest` moved to a release too new to resolve to:
+    // npm's `before` passes over it to the newest the range takes.
     await publish(plain(recent, "6.0.2"));
     await publish({ ...plain(recent, "6.65.7"), tag: "legacy" });
     await publish({ ...plain(recent, "6.0.3"), publishedAt: daysAgo(1) });
@@ -247,7 +248,7 @@ describe("asking for packages", () => {
 
     expect(lock.direct).toStrictEqual({
       [retagged]: "6.0.2",
-      [recent]: "6.0.2",
+      [recent]: "6.65.7",
       [above]: "1.2.0",
       [deprecated]: "1.0.0",
       [onlyDeprecated]: "1.0.0",
@@ -338,7 +339,7 @@ describe("asking for packages", () => {
     });
   });
 
-  it("links a peer only to a package of its range or the App's own, never another package's own dependency, and resolves the same set to the same graph in any order", async () => {
+  it("links peers as npm does: one of its range beside its package though another package's own dependency is older, two in conflict to the first with a warning, as `--force` does, and the same set to the same graph in any order", async () => {
     const [holder, plugin, shared, first, second, wide, narrow, both] = [
       named("holder"),
       named("plugin"),
@@ -392,9 +393,33 @@ describe("asking for packages", () => {
       holder: { [shared]: "1.0.0" },
       plugin: { [shared]: "2.0.0" },
       first: { [both]: "1.0.0" },
-      second: { [both]: "2.0.0" },
+      second: { [both]: "1.0.0" },
       peersInEitherOrder: peers,
       depsInEitherOrder: deps,
+    });
+  });
+
+  it("picks a peer beside its package, for the App's own range of it, the newest that meets the peer's range too, as npm's peer set does", async () => {
+    const [engine, binding] = [named("engine"), named("binding")];
+    await publish(plain(engine, "1.0.0"));
+    await publish(plain(engine, "1.1.0"));
+    await publish(plain(engine, "2.0.0"));
+    await publish(
+      plain(binding, "1.0.0", { peerDependencies: { [engine]: "^1.0.0" } })
+    );
+    const { builder, app } = await appOfBuilder();
+
+    const { lock } = await asked(builder, app, {
+      [engine]: "*",
+      [binding]: "^1.0.0",
+    });
+
+    expect({
+      direct: lock.direct,
+      binding: lock.packages[`${binding}@1.0.0`]?.dependencies,
+    }).toStrictEqual({
+      direct: { [engine]: "1.1.0", [binding]: "1.0.0" },
+      binding: { [engine]: "1.1.0" },
     });
   });
 
@@ -440,14 +465,16 @@ describe("asking for packages", () => {
     });
   });
 
-  it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, and three through peers", async () => {
-    const [one, two, self, peerA, peerB, peerC] = [
+  it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, three through peers, and two whose majors each ask for the other's other major", async () => {
+    const [one, two, self, peerA, peerB, peerC, odd, even] = [
       named("one"),
       named("two"),
       named("self"),
       named("peer-a"),
       named("peer-b"),
       named("peer-c"),
+      named("odd"),
+      named("even"),
     ];
     const rc = "1.0.0-rc.1";
     await publish(plain(one, rc, { dependencies: { [two]: "*" } }));
@@ -456,6 +483,12 @@ describe("asking for packages", () => {
     await publish(plain(peerA, rc, { peerDependencies: { [peerB]: "*" } }));
     await publish(plain(peerB, rc, { peerDependencies: { [peerC]: "*" } }));
     await publish(plain(peerC, rc, { peerDependencies: { [peerA]: "*" } }));
+    // Each major asks for the other's other one: npm links each copy
+    // to the one of its version above it, never nesting on.
+    await publish(plain(odd, "1.0.0", { dependencies: { [even]: "^2.0.0" } }));
+    await publish(plain(odd, "2.0.0", { dependencies: { [even]: "^1.0.0" } }));
+    await publish(plain(even, "1.0.0", { dependencies: { [odd]: "^1.0.0" } }));
+    await publish(plain(even, "2.0.0", { dependencies: { [odd]: "^2.0.0" } }));
     const { builder, app } = await appOfBuilder();
     const edgesOf = async (dependencies: Record<string, string>) => {
       const { lock } = await asked(builder, app, dependencies);
@@ -471,6 +504,7 @@ describe("asking for packages", () => {
       pair: await edgesOf({ [one]: "*" }),
       alone: await edgesOf({ [self]: "*" }),
       peers: await edgesOf({ [peerA]: "*" }),
+      majors: await edgesOf({ [odd]: "^1.0.0" }),
     }).toStrictEqual({
       pair: {
         [`${one}@${rc}`]: { [two]: rc },
@@ -481,6 +515,12 @@ describe("asking for packages", () => {
         [`${peerA}@${rc}`]: { [peerB]: rc },
         [`${peerB}@${rc}`]: { [peerC]: rc },
         [`${peerC}@${rc}`]: { [peerA]: rc },
+      },
+      majors: {
+        [`${odd}@1.0.0`]: { [even]: "2.0.0" },
+        [`${even}@2.0.0`]: { [odd]: "2.0.0" },
+        [`${odd}@2.0.0`]: { [even]: "1.0.0" },
+        [`${even}@1.0.0`]: { [odd]: "1.0.0" },
       },
     });
   });
