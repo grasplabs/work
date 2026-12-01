@@ -177,6 +177,29 @@ const kindOf = ({ shown }: PostedCard) => ({
 
 /**
  * A builder on Teams with a live Notes App the Teams agent may write to,
+ * each of whose turns does what `steps` says in turn, then says `said`.
+ */
+const notesInTeams = async (steps: readonly Step[], said: string) => {
+  const builder = await signedInApi(idp, "builder");
+  const { app, release } = await liveNotes(builder);
+  await requestGranted(idp, builder, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "app", appId: app },
+    actions: ["read", "write"],
+    binding: bindingOf("NOTES"),
+  });
+  await fakeProvider(
+    ...steps.flatMap((step) => [step(app, release), says(said)])
+  );
+  const { oid } = builder.person;
+  if (typeof oid !== "string") {
+    throw new TypeError("Expected an Entra object id");
+  }
+  return { person: { ...builder, teams: teamsPerson(oid) }, app, release };
+};
+
+/**
+ * A builder on Teams with a live Notes App the Teams agent may write to,
  * whose direct message, asked about a depot only their own store knows,
  * writes a note titled `title` (or does `first`), and on each later
  * question what `later` says in turn: the cards the first turn sent, the
@@ -195,25 +218,10 @@ const heldInTeams = async (
     refused?: string;
   } = {}
 ) => {
-  const builder = await signedInApi(idp, "builder");
-  const { app, release } = await liveNotes(builder);
-  await requestGranted(idp, builder, {
-    subject: { type: "agent", agentId: chatAgentId },
-    object: { type: "app", appId: app },
-    actions: ["read", "write"],
-    binding: bindingOf("NOTES"),
-  });
-  await fakeProvider(
-    ...[first, ...later].flatMap((step) => [
-      step(app, release),
-      says("It waits for you to confirm it."),
-    ])
+  const { person, app, release } = await notesInTeams(
+    [first, ...later],
+    "It waits for you to confirm it."
   );
-  const { oid } = builder.person;
-  if (typeof oid !== "string") {
-    throw new TypeError("Expected an Entra object id");
-  }
-  const person = { ...builder, teams: teamsPerson(oid) };
   const depot = word();
   await ownSource(person.userId, `Depot ${depot} opens at seven.`);
   const question = `When does depot ${depot} open? Note it.`;
@@ -249,7 +257,7 @@ const heldInTeams = async (
     /** Asks the same again in the same direct message: the cards that turn sent. */
     askAgain: ask,
     /** The App's notes, as its builder reads them. */
-    titles: async () => await noteTitles(builder.userId, app, release),
+    titles: async () => await noteTitles(person.userId, app, release),
     /** The person's own Workspace, which keeps their chats. */
     ownWorkspace,
     /** The direct message's own object, which keeps the hold. */
@@ -818,6 +826,39 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         afterFirst: { waiting: [second], alarm: secondAt + heldStartMs },
         waiting: [],
         decisions: ["chat.app_call.lapsed", "chat.app_call.lapsed"],
+      });
+    }
+  );
+});
+
+describe("a write to an App in a new Teams direct message", () => {
+  it(
+    "runs at once while the turn handed over nothing only its person may read, and the conversation isn't marked as having done so",
+    slow,
+    async () => {
+      const title = `unheld-${unique()}`;
+      const { person, app, release } = await notesInTeams(
+        [(notes, live) => writesNote(notes, live, title)],
+        "Noted."
+      );
+      const { conversation } = person.teams;
+      await post(messageFrom(person.teams, { text: `Note "${title}".` }));
+      // Its own object, which keeps what the conversation is (its facts)
+      // and whether it read something only its person may.
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+
+      expect({
+        privateRead: await object.isPrivateRead(),
+        cards: await cardsIn(conversation),
+        titles: await noteTitles(person.userId, app, release),
+      }).toStrictEqual({
+        privateRead: false,
+        cards: [],
+        titles: [title],
       });
     }
   );
