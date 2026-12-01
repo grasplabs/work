@@ -15,6 +15,7 @@ import {
   MeterLabel,
   MeterValue,
 } from "@grasp-os/ui/components/progress";
+import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, Icon, SparklesIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -95,7 +96,19 @@ const styles = stylex.create({
   ringFailed: {
     boxShadow: `0 0 0 ${size.ringWidth} ${colors.destructiveBorder}`,
   },
-  ringRunning: { boxShadow: `0 0 0 ${size.ringWidth} ${colors.ring}` },
+  // Picked: the focus ring's colour round a white card, no fill.
+  ringSelected: { boxShadow: `0 0 0 ${size.ringWidth} ${colors.ring}` },
+  // Running: a ring in the accent, its own, and its status turning.
+  ringRunning: {
+    boxShadow: `0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.mintDeep} 70%, transparent)`,
+  },
+  // A card waiting for its data keeps its frame: the card's ground and edge.
+  frame: { backgroundColor: colors.card, boxShadow: size.borderStrong },
+  // The panel's placeholder, as tall as two rows of what it will hold.
+  skeleton: {
+    width: "100%",
+    height: `calc(${font.textSmLine} * 2 + ${space["3"]} * 2)`,
+  },
   ringWaiting: {
     boxShadow: `0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.warning} 40%, transparent)`,
   },
@@ -120,14 +133,14 @@ const styles = stylex.create({
   toneDestructive: { "--tone": colors.destructive },
   toneNeutral: { "--tone": colors.mutedForeground },
   // A repeat stands on a stack: two cards' edges under its own.
-  // Two cards under it, each a little narrower, their edges showing: a stack, read at a glance.
+  // Two cards' edges under it, each a little narrower, in the border's colour: a stack, read at a
+  // glance. Drawn as shadows past its foot, into the gap under it: the card is no taller.
   stack: {
-    marginBlockEnd: space["4"],
     boxShadow: [
       `0 ${space["2"]} 0 calc(-1 * ${space["1"]}) ${colors.card}`,
       `0 ${space["2"]} 0 calc(${size.hairline} - ${space["1"]}) ${colors.borderStrongColor}`,
       `0 ${space["4"]} 0 calc(-1 * ${space["2"]}) ${colors.card}`,
-      `0 ${space["4"]} 0 calc(${size.hairline} - ${space["2"]}) ${colors.border}`,
+      `0 ${space["4"]} 0 calc(${size.hairline} - ${space["2"]}) ${colors.borderStrongColor}`,
     ].join(", "),
   },
 
@@ -192,6 +205,8 @@ const styles = stylex.create({
   },
   keep: { flexShrink: 0 },
   end: { marginInlineStart: "auto", flexShrink: 0 },
+  // Under the head's words, where they start: past the tile and the gap after it.
+  under: { paddingInlineStart: `calc(${size.iconTile} + ${space["4"]})` },
   // A condition's rule: its parts on one line, wrapping between them as words do.
   rule: {
     display: "flex",
@@ -209,8 +224,13 @@ const styles = stylex.create({
     gap: space["2"],
     width: "100%",
   },
+  // Only the way's name, in the middle of its box, the step it goes to on its line.
+  wayLabel: { justifyItems: "center" },
   way: {
     display: "grid",
+    alignContent: "start",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     minWidth: 0,
     paddingBlock: space["2"],
     paddingInline: space["3"],
@@ -258,6 +278,8 @@ export interface FlowCardProps {
   treatment?: CardTreatment;
   /** A state the lab shows it in, whatever its run and settings say. */
   state?: CardState;
+  /** A condition's ways at its foot: each way's name and where it goes, or the names alone. */
+  waysLook?: "full" | "labels";
 }
 
 /** How long a step took, as its status says it: under a second in ms. */
@@ -304,9 +326,12 @@ const useStatus = () => {
   return (
     props: FlowCardProps,
     state: CardState
-  ): { word: string; tone: PillTone } | undefined => {
+  ): { word: string; tone: PillTone; turning?: boolean } | undefined => {
     const { run } = props;
     if (state === "done") {
+      if (run?.total === 0) {
+        return { word: t`No items yet`, tone: "default" };
+      }
       if (run?.total !== undefined) {
         const done = run.done ?? 0;
         const { total } = run;
@@ -315,18 +340,19 @@ const useStatus = () => {
       const time = took(run?.ms ?? 318, i18n.locale);
       return { word: t`✓ ${time}`, tone: "success" };
     }
-    const words: Partial<Record<CardState, { word: string; tone: PillTone }>> =
-      {
-        running: { word: t`Running`, tone: "info" },
-        waiting: { word: t`Waiting`, tone: "warning" },
-        failed: { word: t`Failed`, tone: "destructive" },
-        skipped: { word: t`Skipped`, tone: "default" },
-        missing: { word: t`Not connected`, tone: "warning" },
-        draft: {
-          word: t({ message: "To set up", context: "a step not set up yet" }),
-          tone: "default",
-        },
-      };
+    const words: Partial<
+      Record<CardState, { word: string; tone: PillTone; turning?: boolean }>
+    > = {
+      running: { word: t`Running`, tone: "info", turning: true },
+      waiting: { word: t`Waiting`, tone: "warning" },
+      failed: { word: t`Failed`, tone: "destructive" },
+      skipped: { word: t`Skipped`, tone: "default" },
+      missing: { word: t`Not connected`, tone: "warning" },
+      draft: {
+        word: t({ message: "To set up", context: "a step not set up yet" }),
+        tone: "default",
+      },
+    };
     return words[state];
   };
 };
@@ -348,6 +374,10 @@ const useSubtitle = () => {
     if (detail?.waits !== undefined) {
       const waits = wordsOf(detail.waits);
       return t`${word} · at most ${waits}`;
+    }
+    if (detail?.who !== undefined) {
+      const who = wordsOf(detail.who);
+      return t`${word} · ${who}`;
     }
     if (detail?.uses !== undefined && detail.uses.length > 0) {
       const count = detail.uses.length;
@@ -616,18 +646,31 @@ const summaryOf = (props: FlowCardProps): string | undefined => {
 };
 
 /** A condition's ways at its foot, side by side: each one's name and where it goes. */
-const Ways = ({ ways }: { ways: readonly { name: string; to: string }[] }) => (
+const Ways = ({
+  ways,
+  look,
+}: {
+  ways: readonly { name: string; to: string }[];
+  look: "full" | "labels";
+}) => (
   <span {...stylex.props(styles.ways)}>
-    {ways.map((way) => (
-      <span key={way.name} {...stylex.props(styles.way)}>
-        <Text color="muted" size="sm" truncate>
-          {way.name}
-        </Text>
-        <Text size="sm" truncate>
-          {way.to}
-        </Text>
-      </span>
-    ))}
+    {ways.map((way) =>
+      look === "labels" ? (
+        <span key={way.name} {...stylex.props(styles.way, styles.wayLabel)}>
+          <Text color="muted" size="sm" truncate>
+            {way.name}
+          </Text>
+        </span>
+      ) : (
+        <span key={way.name} {...stylex.props(styles.way)}>
+          <Text color="muted" size="sm" truncate>
+            {way.name}
+          </Text>
+          {/* Where it goes first, whole, on two lines at most. */}
+          <span {...stylex.props(styles.title)}>{way.to}</span>
+        </span>
+      )
+    )}
   </span>
 );
 
@@ -656,14 +699,13 @@ const frameOf = (kind: string, state: CardState, washed: boolean) => [
   state === "failed" && styles.ringFailed,
   state === "waiting" && styles.ringWaiting,
   state === "running" && styles.ringRunning,
+  state === "selected" && styles.ringSelected,
   state === "skipped" && styles.skipped,
 ];
 
 /** The approver a decision's card shows as its face. */
 const whoOf = (props: FlowCardProps): string | undefined =>
-  props.task.kind === "decide" && props.detail?.who !== undefined
-    ? wordsOf(props.detail.who)
-    : undefined;
+  props.task.kind === "decide" ? props.detail?.person : undefined;
 
 /** Whether a card has anything to hold under its head: never an empty panel. */
 const holdsSomething = (
@@ -708,7 +750,23 @@ const footOf = (
     shown,
     thinks,
   } = props;
+  const summary =
+    treatment === "quiet" && !compact ? summaryOf(props) : undefined;
   return [
+    summary === undefined ? null : (
+      <ItemFooter key="summary">
+        <span
+          {...stylex.props(
+            styles.holds,
+            styles.muted,
+            styles.line,
+            styles.under
+          )}
+        >
+          {summary}
+        </span>
+      </ItemFooter>
+    ),
     shown && holdsSomething(props, reason) ? (
       <ItemFooter key="holds">
         <span
@@ -724,21 +782,30 @@ const footOf = (
     ) : null,
     task.kind === "if" && !compact && ways.length > 1 ? (
       <ItemFooter key="ways">
-        <Ways ways={ways} />
+        <Ways look={props.waysLook ?? "full"} ways={ways} />
       </ItemFooter>
     ) : null,
   ];
 };
 
 /** A card waiting for its data: Damsko's placeholders, each part its own size. */
-const LoadingCard = ({ id }: { id: string }) => (
-  <span data-node={id} data-state="loading" {...stylex.props(styles.card)}>
-    <Item loading style={fill.it} variant="outline">
+const LoadingCard = ({ id, compact }: { id: string; compact: boolean }) => (
+  <span
+    data-node={id}
+    data-state="loading"
+    {...stylex.props(styles.card, styles.frame)}
+  >
+    <Item loading style={fill.it}>
       <ItemMedia align="center" variant="icon" />
       <ItemContent>
         <ItemTitle />
         <ItemDescription />
       </ItemContent>
+      {compact ? null : (
+        <ItemFooter>
+          <Skeleton style={styles.skeleton} variant="rectangular" />
+        </ItemFooter>
+      )}
     </Item>
   </span>
 );
@@ -754,7 +821,7 @@ export const FlowCard = (props: FlowCardProps) => {
   const status = statusOf(props, state);
   const reason = reasonOf(props, state);
   if (state === "loading") {
-    return <LoadingCard id={task.id} />;
+    return <LoadingCard compact={compact} id={task.id} />;
   }
   const thinks = task.kind === "agent" || task.kind === "generate";
   // A wait is only its head: a short card, known by its shortness.
@@ -762,7 +829,7 @@ export const FlowCard = (props: FlowCardProps) => {
   const washed = treatment === "tinted" || task.kind === "agent";
   const who = whoOf(props);
   const shown = !(compact || waits || treatment === "quiet");
-  const summary = treatment === "quiet" ? summaryOf(props) : undefined;
+  const subtitle = subtitleOf(props);
   const pressable = state !== "readonly";
   return (
     <span
@@ -771,7 +838,6 @@ export const FlowCard = (props: FlowCardProps) => {
       {...stylex.props(...frameOf(task.kind, state, washed))}
     >
       <Item
-        active={state === "selected"}
         onClick={
           pressable
             ? () => {
@@ -800,11 +866,13 @@ export const FlowCard = (props: FlowCardProps) => {
           <ItemDescription>
             <span data-part="quiet" {...stylex.props(styles.row)}>
               <Text color="muted" size="sm" truncate>
-                {summary ?? subtitleOf(props)}
+                {subtitle}
               </Text>
               {status === undefined ? null : (
                 <span {...stylex.props(styles.keep)}>
-                  <Pill tone={status.tone}>{status.word}</Pill>
+                  <Pill loading={status.turning} tone={status.tone}>
+                    {status.word}
+                  </Pill>
                 </span>
               )}
             </span>
@@ -854,12 +922,24 @@ export const StartCard = ({
           </ItemTitle>
           <ItemDescription>
             <Text color="muted" size="sm" truncate>
-              {treatment === "quiet" && message !== undefined
-                ? wordsOf(message.subject)
-                : kind}
+              {kind}
             </Text>
           </ItemDescription>
         </ItemContent>
+        {treatment === "quiet" && !compact && message !== undefined ? (
+          <ItemFooter>
+            <span
+              {...stylex.props(
+                styles.holds,
+                styles.muted,
+                styles.line,
+                styles.under
+              )}
+            >
+              {wordsOf(message.subject)}
+            </span>
+          </ItemFooter>
+        ) : null}
         {shown && message !== undefined ? (
           <ItemFooter>
             <span

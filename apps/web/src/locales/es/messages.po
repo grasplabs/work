@@ -1882,6 +1882,10 @@ msgid "{word} · {when}"
 msgstr "{word} · {when}"
 
 #: src/workflows/canvas/flow-card.tsx
+msgid "{word} · {who}"
+msgstr "{word} · {who}"
+
+#: src/workflows/canvas/flow-card.tsx
 msgid "{word} · at most {waits}"
 msgstr "{word} · como mucho {waits}"
 
@@ -2157,6 +2161,10 @@ msgstr "Un nombre largo, cortado tras dos líneas"
 msgid "A model call was refused"
 msgstr "Se rechazó una llamada a un modelo"
 
+#: src/workflows/canvas/card-lab.tsx
+msgid "A named person approves: their face"
+msgstr "Aprueba una persona con nombre: su cara"
+
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Un nuevo aviso de seguridad afecta a los paquetes de {name}"
@@ -2229,6 +2237,10 @@ msgstr "Una repetición sin elementos"
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "Un informe en cuatro partes: Hecho, Con retraso, Pendiente de decisión y Las tres cosas más importantes."
+
+#: src/workflows/canvas/card-lab.tsx
+msgid "A role's icon in its tile, the question under it; a named person shows their face (F)."
+msgstr "El icono de un rol en su mosaico, la pregunta debajo; una persona con nombre muestra su cara (F)."
 
 #: src/inbox/items.ts
 msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
@@ -5531,6 +5543,10 @@ msgctxt "a workflow step that branches"
 msgid "Condition"
 msgstr "Condición"
 
+#: src/workflows/canvas/card-lab.tsx
+msgid "Condition, only the ways' names"
+msgstr "Condición, solo los nombres de los caminos"
+
 #: src/activity/type-labels.ts
 msgid "Configuration"
 msgstr "Configuración"
@@ -8547,7 +8563,6 @@ msgstr "Nota al pie {number}"
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
 #: src/inbox/item-detail.tsx
-#: src/workflows/canvas/card-lab.tsx
 msgid "For"
 msgstr "Para"
 
@@ -10678,8 +10693,8 @@ msgid "Its pages and server code may hand files people can read to the workflows
 msgstr "Sus páginas y su código de servidor pueden pasar archivos que las personas pueden leer a los flujos de trabajo que vincula."
 
 #: src/workflows/canvas/card-lab.tsx
-msgid "Its rule on one row, its ways side by side at its foot."
-msgstr "Su regla en una fila, sus caminos uno al lado del otro al pie."
+msgid "Its rule on one row; at its foot each way and the step it goes to."
+msgstr "Su regla en una fila; al pie cada camino y el paso al que lleva."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its runs have written no file you may see."
@@ -12743,6 +12758,10 @@ msgstr "Sin primera línea"
 msgid "No goals yet."
 msgstr "Aún no hay objetivos."
 
+#: src/workflows/canvas/flow-card.tsx
+msgid "No items yet"
+msgstr "Aún no hay elementos"
+
 #: src/agents/agents-overview.tsx
 msgid "No job written yet"
 msgstr "Aún no se ha descrito su tarea"
@@ -12920,6 +12939,10 @@ msgstr "Aún no hay equipos."
 #: src/settings/time-zone-field.tsx
 msgid "No time zone by that name"
 msgstr "Ninguna zona horaria con ese nombre"
+
+#: src/workflows/canvas/card-lab.tsx
+msgid "No tinted version: a grey wash says nothing about this kind. Tints are for a thinking step and a decision."
+msgstr "Sin variante teñida: un velo gris no dice nada de este tipo. Los tintes son para un paso que piensa y una decisión."
 
 #: src/connections/app/words.ts
 msgid "No tool matches"
@@ -19969,6 +19992,10 @@ msgstr "Los administradores de la propia organización conectan aquí su proveed
 msgid "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
 msgstr "El origen es https:// y un nombre de host público, sin nada detrás: https://api.example.com."
 
+#: src/workflows/canvas/card-lab.tsx
+msgid "The other way: only \"If true\" and \"Otherwise\" at its foot, the steps on its lines."
+msgstr "La otra forma: solo «Si se cumple» y «Si no» al pie, los pasos en sus líneas."
+
 #: src/projects/project-view.tsx
 msgid "the owner"
 msgstr "el propietario"
@@ -20001,10 +20028,6 @@ msgstr "La persona para la que trabaja su horario ya no está en la empresa."
 #: src/apps/access-view.tsx
 msgid "the person who added it"
 msgstr "quien lo añadió"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "The person's face in its tile, the question under it."
-msgstr "La cara de la persona en su mosaico, la pregunta debajo."
 
 #: src/settings/directory-placement.tsx
 msgid "The pin on {who} couldn't be released. Try again."
@@ -21469,6 +21492,11 @@ msgstr "Usado por"
 msgid "Used by {queries}"
 msgstr "Usado por {queries}"
 
+#: src/workflows/canvas/card-lab.tsx
+msgctxt "the pills table: what a pill is for"
+msgid "Used for"
+msgstr "Se usa para"
+
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the default's provider is down"
 msgstr "Se usan en este orden si el proveedor del modelo predeterminado no responde"
@@ -22642,6 +22670,10 @@ msgid "When an agent reads for you through an account you connected yourself, th
 msgstr "Cuando un agente lee para ti a través de una cuenta que conectaste tú mismo, el cerebro guarda lo que leyó solo para ti, mientras esa cuenta siga conectada: un mensaje o un adjunto de Gmail, una página de OneNote, o la respuesta de una lectura en otra app, incluidos los registros de la empresa. Todo lo demás lo buscan los agentes en directo cuando lo pides, y el cerebro no guarda nada de ello."
 
 #: src/workflows/canvas/sample-words.ts
+msgid "When an email arrives"
+msgstr "Cuando llega un correo"
+
+#: src/workflows/canvas/sample-words.ts
 msgid "When an email arrives at aanvragen@"
 msgstr "Cuando llega un correo a aanvragen@"
 
@@ -22649,17 +22681,13 @@ msgstr "Cuando llega un correo a aanvragen@"
 msgid "When an email arrives at its own address"
 msgstr "Cuando llega un correo a su propia dirección"
 
-#: src/workflows/canvas/sample-words.ts
-msgid "When an email arrives at support@"
-msgstr "Cuando llega un correo a support@"
-
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives for {localPart}"
 msgstr "Cuando llega un correo para {localPart}"
 
 #: src/workflows/canvas/sample-words.ts
-msgid "When an invoice arrives at facturen@"
-msgstr "Cuando llega una factura a facturen@"
+msgid "When an invoice arrives"
+msgstr "Cuando llega una factura"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "When an order comes in from the web shop"

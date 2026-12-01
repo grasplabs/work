@@ -68,6 +68,11 @@ const styles = stylex.create({
   // gap is the words' own margin: the lead's room.
   afterMark: { marginInlineStart: `calc((${HEIGHT} - ${MARK}) / 2)` },
   afterFace: { marginInlineStart: `calc((${HEIGHT} - ${FACE}) / 2)` },
+  // A face in a neutral pill: before its words, the room after it its own.
+  ownFace: {
+    marginInlineEnd: `calc((${size.badgeLabelHeightSm} - ${FACE}) / 2)`,
+    marginBlockStart: `calc((${LINE} - ${FACE}) / 2)`,
+  },
 });
 
 /** What leads a pill: an app's mark, an icon, a person's face, or nothing. */
@@ -81,19 +86,89 @@ export type PillLead =
 /** Damsko's status tones: a tinted ground, its hue in front; `default` the neutral one. */
 export type PillTone = Exclude<BadgeVariant, "secondary" | "outline">;
 
+/** The words and the value after them, stronger: "Deal **€36K**". */
+const Words = ({
+  value,
+  children,
+}: {
+  value: ReactNode;
+  children: ReactNode;
+}) => (
+  <>
+    {children}
+    {value === undefined ? null : (
+      <>
+        {" "}
+        <strong>{value}</strong>
+      </>
+    )}
+  </>
+);
+
+/**
+ * A neutral pill: Damsko's label Badge (`secondary`, its small shape), a
+ * flat translucent tint that shows on a white card and on a grey panel
+ * alike, with no edge. An app's mark or an icon leads it in the Badge's
+ * own icon place; a face stands before the words.
+ */
+const Neutral = ({
+  lead,
+  value,
+  loading,
+  children,
+}: {
+  lead: PillLead;
+  value: ReactNode;
+  loading: boolean | undefined;
+  children: ReactNode;
+}) => {
+  let icon: IconData | undefined;
+  let face: ReactNode = null;
+  if (lead !== undefined && "logo" in lead) {
+    icon = lead.logo;
+  } else if (lead !== undefined && "icon" in lead) {
+    ({ icon } = lead);
+  } else if (lead !== undefined && "person" in lead) {
+    face = (
+      <span {...stylex.props(styles.lead, styles.ownFace)}>
+        <Avatar decorative name={lead.person} size="2xs">
+          <AvatarFallback />
+        </Avatar>
+      </span>
+    );
+  }
+  return (
+    <Badge icon={icon} loading={loading} size="sm" variant="secondary">
+      {face}
+      <Words value={value}>{children}</Words>
+    </Badge>
+  );
+};
+
 /** A pill: a tone, what leads it, and its words. */
 export const Pill = ({
   tone = "default",
   lead,
   value,
+  loading,
   children,
 }: {
+  /** `default` the neutral tint; a status tone its own. */
   tone?: PillTone;
   lead?: PillLead;
   /** A figure after the words, stronger: "Deal **€36K**", the words its key. */
   value?: ReactNode;
+  /** Working: the Badge's turning mark where its lead would stand. */
+  loading?: boolean;
   children: ReactNode;
 }) => {
+  if (tone === "default") {
+    return (
+      <Neutral lead={lead} loading={loading} value={value}>
+        {children}
+      </Neutral>
+    );
+  }
   let mark: ReactNode = null;
   let after = styles.alone;
   if (lead !== undefined && "logo" in lead) {
@@ -138,16 +213,10 @@ export const Pill = ({
     after = styles.afterFace;
   }
   return (
-    <Badge variant={tone}>
-      {mark}
+    <Badge loading={loading} variant={tone}>
+      {loading === true ? null : mark}
       <span {...stylex.props(styles.words, after)}>
-        {children}
-        {value === undefined ? null : (
-          <>
-            {" "}
-            <strong>{value}</strong>
-          </>
-        )}
+        <Words value={value}>{children}</Words>
       </span>
     </Badge>
   );

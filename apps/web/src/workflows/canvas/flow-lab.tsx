@@ -965,6 +965,7 @@ export const FlowLab = ({
   moved,
   onMove,
   starts,
+  startsIn,
   selected,
   onSelect,
   onAdd,
@@ -1005,6 +1006,8 @@ export const FlowLab = ({
   /** A card dragged by (dx, dy) more, in the drawing's own pixels. */
   onMove: (key: string, dx: number, dy: number) => void;
   starts: ReactNode;
+  /** Where what starts it comes from (a mailbox, an app): the start's quiet line. */
+  startsIn?: string | undefined;
   selected: string | null;
   onSelect: (task: DiagramTask) => void;
   onAdd?: (kind: StepKindName, at: GraphInsertAt) => void;
@@ -1311,7 +1314,7 @@ export const FlowLab = ({
               <StartCard
                 compact={compact}
                 content={startContent}
-                kind={kind}
+                kind={startsIn ?? kind}
                 title={starts}
               />
             ) : (

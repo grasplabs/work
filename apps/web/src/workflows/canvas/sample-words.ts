@@ -277,11 +277,8 @@ const phrases: ReadonlyMap<string, MessageDescriptor> = new Map([
     "When an email arrives at aanvragen@",
     msg`When an email arrives at aanvragen@`,
   ],
-  ["When an email arrives at support@", msg`When an email arrives at support@`],
-  [
-    "When an invoice arrives at facturen@",
-    msg`When an invoice arrives at facturen@`,
-  ],
+  ["When an email arrives", msg`When an email arrives`],
+  ["When an invoice arrives", msg`When an invoice arrives`],
   ["When the contact form is sent", msg`When the contact form is sent`],
   [
     "Where the answer was new, add it to the help centre as a draft article.",

@@ -74,6 +74,7 @@ export const CardContext = ({ sample }: { sample: LabSample }) => {
         selected={null}
         startContent={sampleContent[sample.id]?.start}
         starts={sample.starts}
+        startsIn={sample.startsIn}
         tasks={tasks}
       />
     </div>

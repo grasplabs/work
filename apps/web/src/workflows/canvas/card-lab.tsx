@@ -258,11 +258,13 @@ const KindCard = ({
   own,
   props,
   starts,
+  startsIn,
   treatment,
 }: {
   own: "start" | "end" | undefined;
   props: FlowCardProps | undefined;
   starts: string;
+  startsIn: string | undefined;
   treatment: CardTreatment;
 }) => {
   const { t } = useLingui();
@@ -271,7 +273,10 @@ const KindCard = ({
       <StartCard
         compact={false}
         content={sampleContent.long?.start}
-        kind={t({ message: "Starts it", context: "a workflow's trigger" })}
+        kind={
+          startsIn ??
+          t({ message: "Starts it", context: "a workflow's trigger" })
+        }
         title={starts}
         treatment={treatment}
       />
@@ -300,6 +305,8 @@ const TypesSection = ({ samples }: { samples: Samples }) => {
     /** Its card's props in a treatment; the start and the end draw their own. */
     propsFor?: (treatment: CardTreatment) => FlowCardProps | undefined;
     own?: "start" | "end";
+    /** Only a kind whose tone says something has a tinted version: a thinking step, a decision. */
+    tints?: boolean;
   }[] = [
     {
       name: t`Trigger`,
@@ -315,20 +322,30 @@ const TypesSection = ({ samples }: { samples: Samples }) => {
       name: t`AI step`,
       note: t`One model call: what it chose, how sure it was.`,
       propsFor: (treatment) => propsOf(long, "code", { treatment }),
+      tints: true,
     },
     {
       name: t`Agent`,
       note: t`Always washed in the accent, its apps and model as pills.`,
       propsFor: (treatment) => propsOf(agent, "sort", { treatment }),
+      tints: true,
     },
     {
       name: t`Condition`,
-      note: t`Its rule on one row, its ways side by side at its foot.`,
+      note: t`Its rule on one row; at its foot each way and the step it goes to.`,
       propsFor: (treatment) => propsOf(long, "known", { treatment }),
+      tints: true,
+    },
+    {
+      name: t`Condition, only the ways' names`,
+      note: t`The other way: only "If true" and "Otherwise" at its foot, the steps on its lines.`,
+      propsFor: (treatment) =>
+        propsOf(long, "known", { treatment, waysLook: "labels" }),
+      tints: true,
     },
     {
       name: t`Approval`,
-      note: t`The person's face in its tile, the question under it.`,
+      note: t`A role's icon in its tile, the question under it; a named person shows their face (F).`,
       propsFor: (treatment) => propsOf(long, "cfo", { treatment }),
     },
     {
@@ -389,12 +406,19 @@ const TypesSection = ({ samples }: { samples: Samples }) => {
           <div {...stylex.props(styles.grid)}>
             {visible.map((each) => (
               <Cell caption={each.label} key={each.value}>
-                <KindCard
-                  own={kind.own}
-                  props={kind.propsFor?.(each.value)}
-                  starts={long.starts}
-                  treatment={each.value}
-                />
+                {each.value === "tinted" && kind.tints !== true ? (
+                  <Text color="muted" size="sm">
+                    {t`No tinted version: a grey wash says nothing about this kind. Tints are for a thinking step and a decision.`}
+                  </Text>
+                ) : (
+                  <KindCard
+                    own={kind.own}
+                    props={kind.propsFor?.(each.value)}
+                    starts={long.starts}
+                    startsIn={long.startsIn}
+                    treatment={each.value}
+                  />
+                )}
               </Cell>
             ))}
           </div>
@@ -579,7 +603,10 @@ const PillsSection = () => {
       <Card>
         <div {...stylex.props(styles.pills)}>
           <Text color="muted" size="sm" weight="medium">
-            {t`For`}
+            {t({
+              message: "Used for",
+              context: "the pills table: what a pill is for",
+            })}
           </Text>
           <Text color="muted" size="sm" weight="medium">
             {t`Before`}
@@ -607,6 +634,12 @@ const StressSection = ({ samples }: { samples: Samples }) => {
       caption: t`A long name, cut after two lines`,
       props: propsOf(long, "book", {
         task: { ...findStepOr(long, "book"), label: longTitle },
+      }),
+    },
+    {
+      caption: t`A named person approves: their face`,
+      props: propsOf(long, "cfo", {
+        detail: { who: "Sanne de Wit", person: "Sanne de Wit" },
       }),
     },
     {

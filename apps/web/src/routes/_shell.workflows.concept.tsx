@@ -40,14 +40,18 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { chatPresence } from "../chat/chat-presence.ts";
 import { formatNumber } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
-import { CardLab } from "../workflows/canvas/card-lab.tsx";
 import { CommentPins } from "../workflows/canvas/comment-pins.tsx";
 import type { CanvasComment } from "../workflows/canvas/comment-pins.tsx";
 import type { ConditionProps } from "../workflows/canvas/condition-panel.tsx";
@@ -114,8 +118,6 @@ import type {
 // history (before this branch's round 16).
 
 const styles = stylex.create({
-  // The card lab's board: the page's whole height, scrolling.
-  board: { height: "100%", overflowY: "auto" },
   // A workflow with nothing in it yet: what to do first, in the middle of the canvas.
   empty: {
     position: "absolute",
@@ -1539,6 +1541,7 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
               placement={chosen.placement}
               selected={selected}
               starts={sample.starts}
+              startsIn={sample.startsIn}
               tasks={tasks}
             />
           )}
@@ -1552,14 +1555,7 @@ const ConceptE = ({ tab, lab }: { tab: string; lab: LabSearch }) => {
 };
 
 const ConceptPage = () => {
-  const { tab, s, l, k, ln, pal, panel, lane, run, v } = Route.useSearch();
-  if (v === "lab") {
-    return (
-      <div {...stylex.props(styles.board)}>
-        <CardLab />
-      </div>
-    );
-  }
+  const { tab, s, l, k, ln, pal, panel, lane, run } = Route.useSearch();
   return (
     <ConceptE
       key={s ?? "onboarding"}
@@ -1572,6 +1568,13 @@ const ConceptPage = () => {
 export const Route = createFileRoute("/_shell/workflows/concept")({
   // The chat's bar at the canvas's foot; asked, the chat docks beside it.
   staticData: { chat: chatPresence.canvas },
+  // `?v=lab` is the card lab, a board of its own with no chat over it.
+  beforeLoad: ({ search }) => {
+    if (search.v === "lab") {
+      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+      throw redirect({ to: "/workflows/card-lab", replace: true });
+    }
+  },
   validateSearch: (search: Record<string, unknown>) => ({
     // `?c=` named a concept (A to E) while there were five; E is the one
     // left, so an old link's `c` is read as E and dropped.

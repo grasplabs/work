@@ -56,6 +56,8 @@ export interface StepDetail {
   /** The app has no account connected: the step cannot run. */
   missing?: boolean;
   who?: Words;
+  /** The one named person who approves, when it is a person and not a role: their face on the card. */
+  person?: string;
   waits?: Words;
   over?: Words;
   /** The apps an agent may use. */
@@ -84,6 +86,8 @@ export interface LabSample {
   id: string;
   name: string;
   starts: string;
+  /** Where what starts it comes from: a mailbox, an app. Its card's quiet line. */
+  startsIn?: string;
   tasks: DiagramTask[];
   phases: LabPhase[];
   details: Readonly<Record<string, StepDetail>>;
@@ -148,7 +152,8 @@ const tiny: LabSample = {
 const long: LabSample = {
   id: "long",
   name: "Supplier invoices",
-  starts: "When an invoice arrives at facturen@",
+  starts: "When an invoice arrives",
+  startsIn: "facturen@noordkade.nl",
   tasks: [
     task("read", "call", "Read the invoice in the email"),
     task("fields", "generate", "Pull out the supplier, amounts and VAT"),
@@ -290,6 +295,7 @@ const complex: LabSample = {
   id: "complex",
   name: "Web shop orders",
   starts: "When an order comes in from the web shop",
+  startsIn: "Shopify",
   tasks: [
     task("read", "call", "Read the order"),
     task("customer", "call", "Find the customer in HubSpot"),
@@ -377,7 +383,8 @@ const complex: LabSample = {
 const bigEmailAgent: LabSample = {
   id: "big-email-agent",
   name: "Support inbox",
-  starts: "When an email arrives at support@",
+  starts: "When an email arrives",
+  startsIn: "support@noordkade.nl",
   tasks: [
     task("read", "call", "Read the email and its thread"),
     task("customer", "call", "Find the customer in HubSpot"),
