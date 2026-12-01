@@ -32,6 +32,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { loadCoreStatus } from "../core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import type { Session } from "../core.ts";
 import { PageError } from "../frame/page-states.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
@@ -416,7 +417,9 @@ export const Route = createFileRoute("/setup")({
   beforeLoad: async ({ context: { core }, location }) => {
     const { connected, identity, signInOptions } = await loadCoreStatus(core);
     if (!connected) {
-      throw new Error("Grasp can't be reached right now.");
+      // Core out of reach or failing: the page's error says it can't be
+      // reached, with a way to ask again, and reports no fault.
+      throw new CoreTimeoutError(timeoutMs);
     }
     if (identity === undefined) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect

@@ -450,6 +450,7 @@ overrides:
   vitest: 4.1.11
 
 patchedDependencies:
+  esbuild-wasm@0.28.2: 0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89
   miniflare@5.20261113.0-beta: 97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1
 
 importers:
@@ -1265,7 +1266,7 @@ importers:
         version: 3.0.4
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.2
+        version: 0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89)
       lucide-react:
         specifier: 'catalog:'
         version: 1.47.0(react@19.3.0)
@@ -16976,7 +16977,7 @@ snapshots:
 
   es-toolkit@1.52.0: {}
 
-  esbuild-wasm@0.28.2: {}
+  esbuild-wasm@0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89): {}
 
   esbuild@0.18.20:
     optionalDependencies:

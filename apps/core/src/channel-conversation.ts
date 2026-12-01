@@ -21,6 +21,7 @@ import {
   channelPoster,
   heldCards,
   lineFor,
+  lineForFailure,
   refusalOf,
   typingIn,
 } from "./channels/answer.ts";
@@ -34,6 +35,7 @@ import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
+import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -404,7 +406,8 @@ export class ChannelConversation extends ConversationObject {
     if ("stopped" in end) {
       line = lineFor(end.stopped);
     } else if (end.end.outcome === "failed") {
-      line = end.end.error === "model.rate_limited" ? "busy" : undefined;
+      // Its error is the gateway's sentence, which names the code it failed with.
+      line = lineForFailure(modelFailureOf(end.end.error));
     }
     this.#ends.set(key, {
       calls: "stopped" in end ? [] : end.end.calls,

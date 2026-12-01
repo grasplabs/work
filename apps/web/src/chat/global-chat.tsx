@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
 import {
@@ -124,20 +124,15 @@ export type ModelsUnavailable =
 const useModelsUnavailable = (
   models: Loaded<Offered> | undefined
 ): ModelsUnavailable | undefined => {
-  const { t } = useLingui();
+  const { i18n } = useLingui();
   if (models === undefined || models.state === "ready") {
     return models?.state === "ready" && models.data.models.length === 0
       ? { why: "provider" }
       : undefined;
   }
-  if (models.state === "offline") {
-    return {
-      why: "read",
-      text: t`Grasp can't be reached right now. Try again in a moment.`,
-    };
-  }
-  return models.state === "refused"
-    ? { why: "read", text: models.message }
+  const text = notLoadedText(models, i18n);
+  return models.state !== "missing" && text !== undefined
+    ? { why: "read", text }
     : undefined;
 };
 

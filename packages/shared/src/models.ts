@@ -13,6 +13,15 @@ export const modelErrors = defineErrorFamily({
   "model.not_allowed": "This deployment doesn't allow that model.",
   "model.rate_limited":
     "Your AI provider is limiting requests (a rate or spending limit at the provider), so this call wasn't answered. Try again after a while.",
+  /**
+   * The organization's AI provider account has no credit left, or reached
+   * its spending limit: asking again fails the same until an admin adds
+   * credit or raises the limit at the provider. What a chat's answer
+   * fails with (core's models.ts `streamFailureMessage`); a call that
+   * throws says `model.rate_limited` with no wait to keep for the same.
+   */
+  "model.provider_out_of_credit":
+    "Your AI provider account has no credit left, or reached its spending limit, so this wasn't answered. An admin can add credit or raise the limit at the provider.",
   "model.answer_too_long":
     "That model can't give an answer as long as this call asks for, so it wasn't sent. Choose a model with a larger window, or ask for a shorter answer.",
   "model.grasp_limit_reached":

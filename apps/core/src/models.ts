@@ -2263,6 +2263,14 @@ const troubleMessages: Readonly<Record<ProviderTrouble, string>> = {
   limiting: "Your AI provider is limiting requests (model.rate_limited).",
 };
 
+/**
+ * What a stream ends with when its provider limited it because the key's
+ * account has no credit left (`quota`): never a wait that passes, so told
+ * apart from a rate limit.
+ */
+const outOfCreditEnd =
+  "Your AI provider account has no credit left (model.provider_out_of_credit).";
+
 /** Records that `from` fell back to `to`'s model, and why. Metadata only. */
 const auditFallback = async (
   env: Env,
@@ -2608,8 +2616,11 @@ const streamFailureMessage = (
   if (retryAfter !== undefined) {
     return `The model's provider is limiting requests for now (model.rate_limited). Try again in ${retryAfter} seconds.`;
   }
-  return trouble === undefined
-    ? failureMessage(failure)
+  if (trouble === undefined) {
+    return failureMessage(failure);
+  }
+  return trouble === "limiting" && sent.failure?.kind === "quota"
+    ? outOfCreditEnd
     : troubleMessages[trouble];
 };
 

@@ -15,6 +15,7 @@ const failureWords: Readonly<Record<ModelErrorCode, MessageDescriptor>> = {
   "model.provider_unavailable": msg`Your AI provider isn't answering. This is usually an outage on their side; try again in a while.`,
   "model.not_allowed": msg`Your organization doesn't allow this model. Pick another one.`,
   "model.rate_limited": msg`Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.`,
+  "model.provider_out_of_credit": msg`Your organization's AI account has reached its limit. Ask your admin to add credit or raise the limit at your AI provider.`,
   "model.answer_too_long": msg`This model can't give an answer that long. Pick another model, or ask for less.`,
   "model.grasp_limit_reached": msg`This month's limit for Grasp's AI is reached. Your admin can switch to your organization's own key in Settings › AI providers, or Grasp's AI is back next month.`,
   "model.failed": msg`The model couldn't answer. Try again.`,
