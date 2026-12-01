@@ -106,6 +106,7 @@ const ratedSchema = z.strictObject({
  */
 const askedSchema = lazy(() =>
   questionSchema.omit({ built: true }).extend({
+    model: questionSchema.shape.model.unwrap(),
     subject: subjectSchema.optional(),
     mentions: chatMentionsSchema.optional(),
     key: requestKeySchema.optional(),
@@ -115,9 +116,10 @@ const askedSchema = lazy(() =>
 
 /** Build it as the page sends it (`ChatBuild`). */
 const buildSchema = lazy(() =>
-  questionSchema
-    .pick({ text: true, model: true, effort: true })
-    .extend({ plan: z.string().min(1).max(256) })
+  questionSchema.pick({ text: true, effort: true }).extend({
+    model: questionSchema.shape.model.unwrap(),
+    plan: z.string().min(1).max(256),
+  })
 );
 
 /** Chat `chatId` of `userId`'s: the reference its own object goes by. */

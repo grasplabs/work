@@ -32,7 +32,7 @@ import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { maxDirectionChars, maxSpeechChars } from "@grasp-os/shared/voice";
 
 import { errorResponse } from "../errors.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import type { ModelCall } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
@@ -524,8 +524,8 @@ export const turnStream = async ({
   // No provider connected yet: the interview isn't set up, as the person
   // with the link is told; the log says why (`model.no_provider`).
   const connected = settings.models.length > 0;
-  const quick = connected ? modelForRole(settings, "quick") : undefined;
-  const careful = connected ? modelForRole(settings, "careful") : undefined;
+  const quick = connected ? defaultModelOf(settings) : undefined;
+  const careful = connected ? defaultModelOf(settings) : undefined;
   if (quick === undefined || careful === undefined) {
     log.error("interview.no_model", {
       requestId,

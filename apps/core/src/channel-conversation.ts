@@ -4,7 +4,6 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
@@ -14,6 +13,7 @@ import type {
   Said,
   TurnOver,
 } from "./agent-conversation.ts";
+import { doublingMs } from "./backoff.ts";
 import { turnNotedEvent } from "./brain-next-origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import {
@@ -34,7 +34,6 @@ import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
-import { modelSettings } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -273,14 +272,7 @@ export class ChannelConversation extends ConversationObject {
       // Saved, their notices never posted: nobody will see them now.
       const personId = personOfChannel(this.conversation.ref().workspaceId);
       if (personId !== undefined) {
-        // Past a failed question too, where a pass stops (`answersAfter`).
-        const saved: Said["saved"] = [];
-        let { after } = this.#posted();
-        while ((after ?? 0) < this.conversation.transcript.lastId) {
-          const said = this.conversation.said(after, undefined, true);
-          saved.push(...said.saved);
-          after = said.through;
-        }
+        const { saved } = this.#unposted();
         await retireUnseen(
           this.ownEnv,
           personId,
@@ -322,19 +314,13 @@ export class ChannelConversation extends ConversationObject {
           userId,
         })
       : null;
-    const {
-      models: [model],
-    } = await modelSettings(this.ownEnv);
-    if (model === undefined) {
-      throw modelErrors.create("model.no_provider");
-    }
     const chat = await this.conversation.turnChat(userId);
     const key = keyOf(message.locale, request);
     try {
       await this.conversation.ask(
         chat,
         { title: "", make: null },
-        { text: message.text, model },
+        { text: message.text },
         { id: message.messageId, key },
         (_turnId, end) => {
           this.#ended(key, end);
@@ -720,11 +706,7 @@ export class ChannelConversation extends ConversationObject {
         ...errorFields(error),
       });
       if (refusal === "refused" && line) {
-        try {
-          await thread.post(say("failed", locale));
-        } catch (error_) {
-          log.warn("channel.failed_line_refused", errorFields(error_));
-        }
+        await this.#failedLine(locale, thread);
       }
       return false;
     }
@@ -753,10 +735,7 @@ export class ChannelConversation extends ConversationObject {
           tries: (was?.tries ?? 0) + 1,
         };
         within = now - failing.since < retryWindowMs;
-        const doubled = Math.min(
-          retryFirstMs * 2 ** (failing.tries - 1),
-          retryMostMs
-        );
+        const doubled = doublingMs(retryFirstMs, failing.tries, retryMostMs);
         const spread = spreadOf(`${this.ctx.id.toString()}:${failing.tries}`);
         const pause = Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2));
         // Given up past its window (`#giveUp`): due again in a minute,
@@ -794,32 +773,58 @@ export class ChannelConversation extends ConversationObject {
       channelConversation: this.ctx.id.name,
     });
     const where = await this.#place();
-    const posted = this.#posted();
-    const said = this.conversation.said(posted.after, undefined, true);
-    const { locale } = askedBy(said.asking?.key ?? null);
-    if (
-      posted.part !== undefined ||
-      said.answers.length > 0 ||
-      said.unanswered
-    ) {
-      try {
-        const thread = await this.#poster();
-        await thread.post(say("failed", locale));
-      } catch (error) {
-        log.warn("channel.failed_line_refused", errorFields(error));
-      }
+    const unposted = this.#unposted();
+    if (this.#posted().part !== undefined || unposted.said) {
+      await this.#failedLine(unposted.locale);
     }
     await retireUnseen(
       this.ownEnv,
       where.userId,
       "card_refused",
-      said.saved.map(({ memory }) => memory.memory)
+      unposted.saved.map(({ memory }) => memory.memory)
     );
     this.#write(() => {
-      this.ctx.storage.kv.put(postedKey, { after: said.through });
+      this.ctx.storage.kv.put(postedKey, { after: unposted.through });
       this.ctx.storage.kv.delete(deliverAtKey);
     });
     this.#owed = [];
+  }
+
+  /**
+   * All the conversation said after what is posted, past a failed question
+   * too, where a pass stops (`answersAfter`): whether it said anything, the
+   * memories saved, its last message, and its first question's language.
+   */
+  #unposted(): {
+    said: boolean;
+    saved: Said["saved"];
+    through: number;
+    locale: ChannelLocale;
+  } {
+    const saved: Said["saved"] = [];
+    let said = false;
+    let locale: ChannelLocale | undefined;
+    let { after } = this.#posted();
+    do {
+      const part = this.conversation.said(after, undefined, true);
+      locale ??= askedBy(part.asking?.key ?? null).locale;
+      said ||= part.answers.length > 0 || part.unanswered;
+      saved.push(...part.saved);
+      after = part.through;
+    } while ((after ?? 0) < this.conversation.transcript.lastId);
+    return { said, saved, through: after, locale };
+  }
+
+  /** Posts Stephen's line that something went wrong, best effort. */
+  async #failedLine(
+    locale: ChannelLocale,
+    thread?: Conversation
+  ): Promise<void> {
+    try {
+      await (thread ?? (await this.#poster())).post(say("failed", locale));
+    } catch (error) {
+      log.warn("channel.failed_line_refused", errorFields(error));
+    }
   }
 
   /**

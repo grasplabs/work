@@ -2,7 +2,7 @@ import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -34,6 +34,7 @@ import {
 } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
+  conversationTurn,
   member,
   memberAnsweredBy,
   mentionIn,
@@ -42,6 +43,7 @@ import {
   onGroupRoster,
   post,
   reached,
+  teamsConversationOf,
   watched,
 } from "./teams-door.ts";
 
@@ -878,5 +880,73 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
           JSON.stringify(activity).includes("Noted.")
       ).length,
     }).toStrictEqual({ compacted: true, answered: 6 });
+  });
+
+  it("reads the organization's AI providers and settings once for each model request a message makes", async () => {
+    const { userId } = await member(idp, says("Hello."), says("Hi again."));
+    // Its first message makes the conversation; the second is counted.
+    await conversationTurn(userId, "Hello.");
+    const { object } = await teamsConversationOf(userId);
+    const count = { settings: 0, providers: 0 };
+    /** `target` with each call of `name` that `counts` picks counted as `as`. */
+    const counted = (
+      target: unknown,
+      name: string,
+      as: keyof typeof count,
+      counts: (args: unknown[]) => boolean = () => true
+    ): unknown => {
+      if (typeof target !== "object" || target === null) {
+        throw new TypeError("Expected a binding");
+      }
+      return new Proxy(target, {
+        get: (inner, key): unknown => {
+          const value: unknown = Reflect.get(inner, key);
+          if (typeof value !== "function") {
+            return value;
+          }
+          return (...args: unknown[]): unknown => {
+            count[as] += key === name && counts(args) ? 1 : 0;
+            return Reflect.apply(value, inner, args);
+          };
+        },
+      });
+    };
+    const real = await runInDurableObject(object, (instance) => {
+      const objectEnv = envOf(instance);
+      const db: unknown = Reflect.get(objectEnv, "DB");
+      const connect: unknown = Reflect.get(objectEnv, "CONNECT");
+      const was = { DB: db, CONNECT: connect };
+      Reflect.set(
+        objectEnv,
+        "DB",
+        counted(was.DB, "prepare", "settings", ([query]) =>
+          String(query).includes("org_settings")
+        )
+      );
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        counted(was.CONNECT, "aiProviderRoutes", "providers")
+      );
+      return was;
+    });
+    onTestFinished(async () => {
+      await runInDurableObject(object, (instance) => {
+        Reflect.set(envOf(instance), "DB", real.DB);
+        Reflect.set(envOf(instance), "CONNECT", real.CONNECT);
+      });
+    });
+
+    const { outcome: answered } = await conversationTurn(userId, "Hi.");
+
+    // Seven routings: the turn's model admitted, and again by pi, its one
+    // request, the recall's analysis, and the request's sorting (its
+    // models, its name and whether it was answered). Each reads the
+    // providers once and the settings in one query; the message itself
+    // reads neither before its turn.
+    expect({ answered, count }).toStrictEqual({
+      answered: "answered",
+      count: { settings: 7, providers: 7 },
+    });
   });
 });

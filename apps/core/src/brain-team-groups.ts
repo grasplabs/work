@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "./db/core/schema.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { defaultModelOf, modelSettings, models } from "./models.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
 // prototype's `Workspace.teamGroups`. The kickoff's teams (GRA-528) carry
@@ -270,7 +270,7 @@ const modelAnswer = async (
     throw new Error("No AI provider to arrange the Brain's teams with.");
   }
   const { output } = await models(env).call({
-    model: modelForRole(settings, "quick"),
+    model: defaultModelOf(settings),
     system: instructions,
     input: JSON.stringify({
       teams: unplaced.map(({ id, name }) => ({ id, name })),

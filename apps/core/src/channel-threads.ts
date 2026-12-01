@@ -5,7 +5,7 @@ import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { outboxed } from "./audit-outbox.ts";
@@ -33,33 +33,32 @@ export interface ChannelThread {
 
 /**
  * The ref of `thread`'s conversation, made on its first message: of two
- * first messages at once, one row is made and both read it back.
+ * first messages at once, one row is made and both read it back. One
+ * statement: a row already there has `direct`, in no index, set to what
+ * it holds, which changes nothing and returns it.
  */
 export const channelThreadOf = async (
   env: Env,
   thread: ChannelThread
 ): Promise<ChatRef> => {
-  const db = drizzle(env.DB);
-  const where = and(
-    eq(channelThreads.userId, thread.userId),
-    eq(channelThreads.platform, thread.platform),
-    eq(channelThreads.threadId, thread.threadId)
-  );
-  await db
+  const row = await drizzle(env.DB)
     .insert(channelThreads)
     .values({
       ...thread,
       chatId: chatIdSchema.parse(crypto.randomUUID()),
       createdAt: new Date(),
     })
-    .onConflictDoNothing()
-    .run();
-  const row = await db
-    .select({ chatId: channelThreads.chatId })
-    .from(channelThreads)
-    .where(where)
+    .onConflictDoUpdate({
+      target: [
+        channelThreads.userId,
+        channelThreads.platform,
+        channelThreads.threadId,
+      ],
+      set: { direct: sql`${channelThreads.direct}` },
+    })
+    .returning({ chatId: channelThreads.chatId })
     .get();
-  // Gone between the two statements only if forgotten meanwhile.
+  // Never: the statement returns the row it made or found.
   if (row === undefined) {
     throw agentErrors.create("agent.chat_not_found");
   }

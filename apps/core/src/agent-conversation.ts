@@ -47,6 +47,7 @@ import type {
 import type { CodeRunEnd } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
+import { doublingMs } from "./backoff.ts";
 import { eraseChat } from "./brain-next-origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
@@ -1367,8 +1368,13 @@ export class AgentConversation {
     return await this.#guardOf(personId);
   }
 
-  /** The check of the chat's own turn for its person (`turnGuard`). */
+  /**
+   * The check of the chat's own turn for its person (`turnGuard`): whether
+   * they are a member and what the runs read that they may, read at once.
+   */
   async #guardOf(personId: string): Promise<TurnGuard> {
+    const rows = this.runs.runSourceRows();
+    const readable = this.#readableOf(rows);
     const active = await this.#checked(
       "chat.person_unchecked",
       async () => await memberRole(this.#env.DB, personId)
@@ -1378,15 +1384,13 @@ export class AgentConversation {
     // (`person_inactive`), which withholds nothing for good.
     if (active === undefined) {
       return {
-        withheld: [
-          ...new Set(this.runs.runSourceRows().map(({ runId }) => runId)),
-        ],
+        withheld: [...new Set(rows.map(({ runId }) => runId))],
         sources: this.runs.sources(),
         stop: "person_inactive",
       };
     }
     return {
-      withheld: [...(await this.#withheldRuns())],
+      withheld: [...(await this.#withheldRuns(rows, await readable))],
       sources: this.runs.sources(),
     };
   }
@@ -1455,26 +1459,27 @@ export class AgentConversation {
    * that fails refuses (`agent.history_unchecked`): nothing is sent, and
    * nothing is withheld for good for an outage, so the person asks again
    * once it is over. Nothing is read from core for a chat whose runs read
-   * nothing.
+   * nothing. `found` is what was read of `rows` (`#readableOf`).
    */
-  async #withheldRuns(): Promise<Set<string>> {
-    const rows = this.runs.runSourceRows();
+  async #withheldRuns(
+    rows: ReturnType<ChatCodeRuns["runSourceRows"]>,
+    found:
+      | { value: Awaited<ReturnType<typeof readableSources>> }
+      | { error: unknown }
+  ): Promise<Set<string>> {
     if (rows.length === 0) {
       return new Set();
     }
     const scope = this.#scope();
-    const checked = [...new Set(rows.map(({ sourceId }) => sourceId))];
-    let found: Awaited<ReturnType<typeof readableSources>>;
-    try {
-      found = await readableSources(this.#env, scope, checked);
-    } catch (error) {
+    if ("error" in found) {
       log.error("agent.history_check_failed", {
         chatSession: this.#ctx.id.name,
-        ...errorFields(error),
+        ...errorFields(found.error),
       });
       throw agentErrors.create("agent.history_unchecked");
     }
-    const { readable, audience } = found;
+    const checked = [...new Set(rows.map(({ sourceId }) => sourceId))];
+    const { readable, audience } = found.value;
     const unreadable = checked.filter((source) => !readable.has(source));
     const back = rows.flatMap(({ runId, sourceId, withheldAt }) =>
       withheldAt !== null && readable.has(sourceId)
@@ -1513,6 +1518,18 @@ export class AgentConversation {
         withheld.has(sourceId) ? [runId] : []
       )
     );
+  }
+
+  /** What of the sources `rows` read the agent may read now, or why it couldn't be read. */
+  async #readableOf(rows: ReturnType<ChatCodeRuns["runSourceRows"]>) {
+    try {
+      const sources = [...new Set(rows.map(({ sourceId }) => sourceId))];
+      return {
+        value: await readableSources(this.#env, this.#scope(), sources),
+      };
+    } catch (error) {
+      return { error };
+    }
   }
 
   /**
@@ -1946,8 +1963,7 @@ export class AgentConversation {
     const kept = z.int().safeParse(this.#ctx.storage.kv.get(auditTriesKey));
     const tries = (kept.success ? kept.data : 0) + 1;
     this.#ctx.storage.kv.put(auditTriesKey, tries);
-    const at =
-      Date.now() + Math.min(auditRetryMs * 2 ** (tries - 1), auditRetryMostMs);
+    const at = Date.now() + doublingMs(auditRetryMs, tries, auditRetryMostMs);
     this.#ctx.storage.kv.put(auditRetryKey, at);
     await this.armChores();
     return left;
@@ -2684,6 +2700,22 @@ export class AgentConversation {
       // What the model reads besides the question, and the model admitted,
       // at once: neither reads the other. A refusal of the context's is
       // said first, as before.
+      // Refuses a model the deployment or its rules don't allow before
+      // anything is kept or shown as started. pi admits it again for its
+      // turn, as it sets up a turn a restart cut short on its own, with
+      // nobody here to admit it; and every request by the rules then. A
+      // question that names none (a chat app's) has the default admitted
+      // first: with no AI provider, nothing of its context is read.
+      const admitting = this.#admitModel(
+        parsed.data.model,
+        parsed.data.effort,
+        authority,
+        work,
+        via
+      );
+      if (parsed.data.model === undefined) {
+        await admitting;
+      }
       const [context, asked] = await allInOrder([
         turnContext(
           this.#env,
@@ -2693,17 +2725,7 @@ export class AgentConversation {
           { shared, personal },
           role
         ),
-        // Refuses a model the deployment or its rules don't allow before
-        // anything is kept or shown as started. pi admits it again for its
-        // turn, as it sets up a turn a restart cut short on its own, with
-        // nobody here to admit it; and every request by the rules then.
-        this.#admitModel(
-          parsed.data.model,
-          parsed.data.effort,
-          authority,
-          work,
-          via
-        ),
+        admitting,
       ]);
       // Under way: its list shows it running before its asker hears it
       // started, once pi has its question (`run`).
@@ -2741,18 +2763,18 @@ export class AgentConversation {
   /**
    * Admits `model` for a turn of the chat as `authority`, in `work`, by the
    * deployment's and its rules' say, with what the chat read so far
-   * (`ChatCodeRuns.sources`); the model, once admitted.
+   * (`ChatCodeRuns.sources`); the model, once admitted, the default for none.
    */
   async #admitModel(
-    model: string,
+    model: string | undefined,
     effort: Question["effort"],
     authority: Authority,
     work: WorkContext,
     via: ChatChannel
   ): Promise<string> {
-    await models(this.#env).agent(
+    const { name } = await models(this.#env).agent(
       {
-        model,
+        ...(model === undefined ? {} : { model }),
         effort,
         purpose: chatTurnPurpose,
         trigger: delegateActorOf(authority, via),
@@ -2761,7 +2783,7 @@ export class AgentConversation {
       },
       () => this.runs.sources()
     );
-    return model;
+    return name;
   }
 
   /**

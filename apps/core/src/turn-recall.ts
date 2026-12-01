@@ -36,7 +36,7 @@ import type { Reads } from "./brain-search.ts";
 import { questionText } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { models } from "./models.ts";
 
 // The recall before a chat's question (GRA-1732), from the Brain
 // (brain-next.ts), as the person whose chat it is. The question is
@@ -216,7 +216,6 @@ const analyse = async (
   try {
     const authority = chatAuthority(scope);
     const { output } = await models(env).call({
-      model: modelForRole(await modelSettings(env), "quick"),
       system: analysisInstructions,
       input,
       schema: analysisSchema,

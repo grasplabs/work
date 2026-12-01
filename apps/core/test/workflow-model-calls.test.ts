@@ -64,7 +64,7 @@ const idp = mockIdp();
 /**
  * The read of the organization's chosen models, as the gateway routes a
  * call, after the call was authorized and before the ledger admits its
- * request (ai-model-choice.ts, `readModelChoice`).
+ * request (ai-model-choice.ts, `readAiSettings`).
  */
 const modelChoiceRead = /from "org_settings"/iu;
 

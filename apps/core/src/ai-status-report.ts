@@ -19,7 +19,7 @@ import { log } from "@grasp-os/shared/log";
 import { platformAiFeatures } from "@grasp-os/shared/platform-ai";
 import { z } from "zod";
 
-import { readAiSource, readModelChoice } from "./ai-model-choice.ts";
+import { readAiSettings } from "./ai-model-choice.ts";
 import { consoleSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { parseModelRef } from "./model-catalog.ts";
@@ -97,12 +97,11 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
   const now = new Date();
   const thisMonth = periodOf(now, 0);
   const lastMonth = periodOf(now, 1);
-  const [keys, health, choice, spend, source, grasp] = await Promise.all([
+  const [keys, health, { choice, source }, spend, grasp] = await Promise.all([
     env.CONNECT.aiProviderKeys(),
     providerHealthOf(env),
-    readModelChoice(env),
+    readAiSettings(env),
     platformSpend(env, [thisMonth, lastMonth]),
-    readAiSource(env),
     graspAiMonth(env, thisMonth),
   ]);
   const chosen =

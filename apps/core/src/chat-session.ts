@@ -20,6 +20,7 @@ import type { ConversationSurface } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
+import { doublingMs } from "./backoff.ts";
 import { outputOf } from "./chat-code-runs.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
@@ -92,10 +93,6 @@ const listTriesKey = "listTries";
 /** The first pause before the list is told again, doubling, and the longest. */
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
-
-/** The pause before try `tries` of telling the list that failed in a row. */
-const retryPauseOf = (tries: number): number =>
-  Math.min(listRetryMs * 2 ** (tries - 1), listRetryMostMs);
 
 /**
  * A message's position as a watch names it in its socket's address: a
@@ -690,7 +687,10 @@ export class ChatSession extends ConversationObject {
     const kept = z.int().safeParse(this.ctx.storage.kv.get(listTriesKey));
     const tries = (kept.success ? kept.data : 0) + 1;
     this.ctx.storage.kv.put(listTriesKey, tries);
-    this.ctx.storage.kv.put(listRetryKey, Date.now() + retryPauseOf(tries));
+    this.ctx.storage.kv.put(
+      listRetryKey,
+      Date.now() + doublingMs(listRetryMs, tries, listRetryMostMs)
+    );
     try {
       await this.conversation.armChores();
     } catch {
