@@ -104,8 +104,8 @@ const coreBackWithinMs = 30_000;
 const coreAskedEveryMs = 250;
 
 /**
- * Resolves once core answers its health check (`/health`, which the stack
- * serves without the router's secret) through the dev server again; throws,
+ * Resolves once core answers its health check (`/health`) through the
+ * router's stand-in (e2e/router-stand-in.ts) again; throws,
  * with what it last met and `why` the retry was needed, when it hasn't
  * within `coreBackWithinMs`. A dropped request is tried again only after
  * this, so the retry doesn't fall in the same outage.

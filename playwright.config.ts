@@ -16,12 +16,14 @@ import {
   corePort,
   connectConfig,
   coreConfig,
+  coreRouterSecret,
   idpInspectorPort,
   idpOrigin,
   idpPort,
   migratedStateDir,
   modelFakePort,
   origin,
+  routedCorePort,
   stateDir,
   workersPerStack,
 } from "./e2e/stack.ts";
@@ -296,12 +298,15 @@ export default defineConfig({
               'rm -rf "$DEV_PERSIST_TO" &&',
               "vp run --filter @grasp-os/core dev",
             ]),
-        `--local --port ${corePort} --inspector-port ${coreInspectorPort}`,
+        `--local --port ${routedCorePort} --inspector-port ${coreInspectorPort}`,
         // Core as a release builds it, from its source too: none of the
         // local stack's shortcuts behind `import.meta.env.DEV`
         // (apps/core/src/env.d.ts), which the release's bundle doesn't
         // hold, so a journey that passes here passes in CI.
         "--define 'import.meta.env.DEV:false'",
+        // Reached through the router's stand-in below, as a release is
+        // through the router: a release lets no request in without it.
+        devVar("ROUTER_SECRET", coreRouterSecret),
         devVar("BETTER_AUTH_SECRET", testAuthSecret),
         ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
           devVar(
@@ -345,7 +350,7 @@ export default defineConfig({
         WRANGLER_LOG: "warn",
         WRANGLER_LOG_PATH: coreLog,
       },
-      port: corePort,
+      port: routedCorePort,
       reuseExistingServer: false,
       // Its output too, not only its errors: miniflare says on stdout, as a
       // warning, when the Workers runtime crashed and is being restarted,
@@ -358,6 +363,14 @@ export default defineConfig({
       // CI runner, so a runner a few seconds slower missed a 120 s limit
       // before any test ran.
       timeout: 240_000,
+    },
+    // Stands in for the router: the stack's origin, which adds the router
+    // secret to every request to core (e2e/router-stand-in.ts).
+    {
+      command: "node e2e/router-stand-in.ts",
+      port: corePort,
+      reuseExistingServer: false,
+      timeout: 30_000,
     },
     // Stands in for the AI providers: connect sends every model request
     // here, so none leaves the machine (e2e/model-fake.ts).

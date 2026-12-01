@@ -10,9 +10,9 @@ import path from "node:path";
 const root = path.join(import.meta.dirname, "..");
 
 /**
- * Ports from 20000 up, six per checkout, picked by its path: parallel
+ * Ports from 20000 up, seven per checkout, picked by its path: parallel
  * worktrees each get their own, and none is dev's (8787 and 8788). Two
- * checkouts that land on the same six fail loudly, as Playwright never
+ * checkouts that land on the same seven fail loudly, as Playwright never
  * reuses a server (playwright.config.ts); `E2E_PORT` then moves one.
  *
  * All below 32768, where Linux starts handing out ephemeral ports (the
@@ -24,7 +24,7 @@ const root = path.join(import.meta.dirname, "..");
  */
 const firstPort = 20_000;
 const ephemeralPorts = 32_768;
-const portsEach = 6;
+const portsEach = 7;
 const portBlocks = Math.floor((ephemeralPorts - firstPort) / portsEach);
 const hashed =
   firstPort +
@@ -71,6 +71,14 @@ export const idpInspectorPort = corePort + 4;
  * own, in this checkout's block like the rest.
  */
 export const adminPort = corePort + 5;
+/**
+ * Core itself (with connect), behind the router's stand-in
+ * (e2e/router-stand-in.ts), which takes the origin's port.
+ */
+export const routedCorePort = corePort + 6;
+
+/** The secret the router's stand-in and core share (apps/core/src/router-secret.ts). */
+export const coreRouterSecret = "e2e-router-secret";
 
 export const origin = `http://localhost:${corePort}`;
 export const idpOrigin = `http://localhost:${idpPort}`;

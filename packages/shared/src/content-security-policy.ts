@@ -2,6 +2,7 @@
 // here so the frontend's dev server sends the frontend's too
 // (apps/web/vite.config.ts), and a fault it refuses shows in development.
 
+import type { AiProviderId } from "./ai-providers.ts";
 import { interviewPagePath } from "./interview-links.ts";
 
 /** A policy of `directives`, each a name and its sources. */
@@ -79,38 +80,52 @@ export const frontendDirectives = (origin: string): Record<string, string> => ({
 });
 
 /**
- * Where the interview page (`interviewPagePath`)
- * holds someone's live conversation with Grasp's ElevenLabs agent, and
- * nothing else of ElevenLabs's: core hands the page a token for the agent
- * (onboarding/voice.ts), at its EU residency host on every deployment but
- * a staging one set to its usual host for testing (`PLATFORM_AI_USUAL_HOSTS`),
- * so both are named. Spoken, the SDK (@elevenlabs/client) joins
- * ElevenLabs's LiveKit room over its socket, with LiveKit's check on the
- * same host when it can't join; typed, it opens the signed socket core
- * was handed, on the API host. Sound itself goes over WebRTC, which this
- * policy doesn't govern.
+ * Where the interview page (`interviewPagePath`) holds someone's live
+ * conversation with Grasp's ElevenLabs agent, and nothing else of
+ * ElevenLabs's: core hands the page a token for the agent
+ * (onboarding/voice.ts), at its EU residency hosts. Spoken, the SDK
+ * (@elevenlabs/client) joins ElevenLabs's LiveKit room over its socket,
+ * with LiveKit's check on the same host when it can't join; typed, it
+ * opens the signed socket core was handed, on the API host. Sound itself
+ * goes over WebRTC, which this policy doesn't govern.
  */
-export const interviewVoiceSources = [
+const interviewVoiceSources = [
   "wss://livekit.rtc.eu.residency.elevenlabs.io",
   "https://livekit.rtc.eu.residency.elevenlabs.io",
   "wss://api.eu.residency.elevenlabs.io",
+];
+
+/**
+ * The same at ElevenLabs's usual hosts, outside the EU, added only where a
+ * staging deployment sends ElevenLabs there for testing
+ * (`PLATFORM_AI_USUAL_HOSTS` names it: `usualHostProviders` in
+ * ./ai-providers.ts); no other deployment's interview page can reach them.
+ */
+const interviewVoiceUsualSources = [
   "wss://livekit.rtc.elevenlabs.io",
   "https://livekit.rtc.elevenlabs.io",
   "wss://api.elevenlabs.io",
-].join(" ");
+];
 
 /**
  * The interview page's directives: the frontend's, and its voice
- * conversation's hosts (`interviewVoiceSources`). Only that page connects
- * to them; it loads its own route tree from its address alone (the web's
+ * conversation's hosts: ElevenLabs's EU residency hosts, and its usual
+ * hosts too where the deployment's `usual` providers
+ * (`usualHostProviders`) name it. Only that page connects to them; it
+ * loads its own route tree from its address alone (the web's
  * boot-path.ts), so no other page of the app becomes it without loading
  * again under this policy.
  */
 export const interviewDirectives = (
-  origin: string
+  origin: string,
+  usual: readonly AiProviderId[]
 ): Record<string, string> => ({
   ...frontendDirectives(origin),
-  "connect-src": `'self' ${interviewVoiceSources}`,
+  "connect-src": [
+    "'self'",
+    ...interviewVoiceSources,
+    ...(usual.includes("elevenlabs") ? interviewVoiceUsualSources : []),
+  ].join(" "),
 });
 
 /**
