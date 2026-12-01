@@ -14,7 +14,9 @@ import { uniqueLetters } from "./sign-in.ts";
 // snapshots, each with the graph npm 11 (Arborist 10, `--force`, optional
 // packages left out) resolved it to, recorded without the network. The
 // real requests are trimmed to the versions any range in them picks; the
-// random graphs are those an earlier resolver answered differently.
+// random graphs are those an earlier resolver answered differently. npm
+// may give copies of one version different links; the lock holds one set
+// per version, one npm gave, and says so in a finding.
 
 const rangesSchema = z.record(z.string(), z.string());
 
@@ -40,8 +42,12 @@ const snapshotSchema = z.strictObject({
       ),
     })
   ),
-  /** Each `name@version` npm installs, with the version each edge got. */
-  npm: z.record(z.string(), rangesSchema),
+  npm: z.strictObject({
+    /** The version each of the App's own edges got. */
+    direct: rangesSchema,
+    /** Each `name@version` npm installs, with each set of links its copies got. */
+    packages: z.record(z.string(), z.array(rangesSchema).min(1)),
+  }),
 });
 type Snapshot = z.infer<typeof snapshotSchema>;
 
@@ -92,39 +98,82 @@ const published = async ({ registry }: Snapshot) => {
 };
 
 /** What `by` gets for each snapshot, as npm writes it. */
+/** What `by` gets for each snapshot, named as the snapshot names it. */
 const resolved = async (by: Acting, snapshots: readonly Snapshot[]) => {
   const { id: app } = await createApp(env, by, {
     name: `p-${uniqueLetters()}`,
   });
-  const graphs: Record<string, Snapshot["npm"]> = {};
+  const graphs: Record<string, unknown> = {};
   for (const snapshot of snapshots) {
     // oxlint-disable-next-line no-await-in-loop -- one request at a time
     const { theirs, renamed } = await published(snapshot);
     // oxlint-disable-next-line no-await-in-loop -- one request at a time
-    const { lock } = await resolveDependencies(env, by, {
+    const { lock, findings } = await resolveDependencies(env, by, {
       app,
       purpose: "Use what the snapshot asks for.",
       dependencies: Object.entries(renamed(snapshot.request)).map(
         ([name, range]) => ({ name, range })
       ),
     });
-    graphs[snapshot.id] = Object.fromEntries(
-      Object.values(lock.packages).map(({ name, version, dependencies }) => [
-        `${theirs(name)}@${version}`,
-        Object.fromEntries(
-          Object.entries(dependencies).map(([dependency, exact]) => [
-            theirs(dependency),
-            exact,
-          ])
-        ),
-      ])
-    );
+    const named = (links: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(links)
+          .map(([name, version]): [string, string] => [theirs(name), version])
+          .toSorted(([a], [b]) => Number(a > b) - Number(a < b))
+      );
+    graphs[snapshot.id] = {
+      direct: named(lock.direct),
+      packages: Object.fromEntries(
+        Object.values(lock.packages).map(({ name, version, dependencies }) => [
+          `${theirs(name)}@${version}`,
+          named(dependencies),
+        ])
+      ),
+      differing: findings
+        .filter(({ kind }) => kind === "links")
+        .map(({ package: { name, version } }) => `${theirs(name)}@${version}`)
+        .toSorted(),
+    };
   }
   return graphs;
 };
 
-const expected = (snapshots: readonly Snapshot[]) =>
-  Object.fromEntries(snapshots.map(({ id, npm }) => [id, npm]));
+/**
+ * npm's answer as the lock can hold it: for each version the links of
+ * the copy the lock has when npm gave it, else npm's first; and each
+ * version npm linked differently in its copies named.
+ */
+const expected = (
+  snapshots: readonly Snapshot[],
+  graphs: Record<string, unknown>
+) =>
+  Object.fromEntries(
+    snapshots.map(({ id, npm }) => {
+      const ours = z
+        .object({ packages: z.record(z.string(), rangesSchema) })
+        .safeParse(graphs[id]);
+      const packages = ours.success ? ours.data.packages : {};
+      return [
+        id,
+        {
+          direct: npm.direct,
+          packages: Object.fromEntries(
+            Object.entries(npm.packages).map(([key, [first, ...others]]) => [
+              key,
+              [first, ...others].find(
+                (links) =>
+                  JSON.stringify(links) === JSON.stringify(packages[key])
+              ) ?? first,
+            ])
+          ),
+          differing: Object.entries(npm.packages)
+            .filter(([, sets]) => sets.length > 1)
+            .map(([key]) => key)
+            .toSorted(),
+        },
+      ];
+    })
+  );
 
 describe("resolving as npm does", () => {
   it("resolves real requests to npm's graph: MUI with Emotion, CodeMirror, AG Grid, `*` and a prerelease range", async () => {
@@ -132,7 +181,7 @@ describe("resolving as npm does", () => {
 
     const graphs = await resolved(builder, real);
 
-    expect(graphs).toStrictEqual(expected(real));
+    expect(graphs).toStrictEqual(expected(real, graphs));
   });
 
   it("resolves random graphs to npm's graph: peers beside the package that asks, a replaced copy's own dropped, a `latest` too new passed over, `*` and prerelease tags", async () => {
@@ -140,6 +189,6 @@ describe("resolving as npm does", () => {
 
     const graphs = await resolved(builder, random);
 
-    expect(graphs).toStrictEqual(expected(random));
+    expect(graphs).toStrictEqual(expected(random, graphs));
   });
 });

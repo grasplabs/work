@@ -63,6 +63,13 @@ import { builtSubject } from "./subjects.ts";
 /** Most metadata reads at once: a package's metadata can be tens of MiB in connect's isolate. */
 const metadataConcurrency = 2;
 
+/**
+ * Most copies placed per package the cap allows: npm's tree may hold a
+ * version at several places, and replace one; a graph past this many
+ * placements is refused, so resolving always ends.
+ */
+const placementsPerPackage = 4;
+
 /** The platform's own scope, never an npm package's. */
 const platformScope = "@grasp-os/";
 
@@ -75,6 +82,9 @@ interface Edge {
   /** Never installed on its own account. */
   optional: boolean;
 }
+
+/** A version that may be resolved to: mature, with an integrity. */
+type Release = NpmVersion & { integrity: string; publishedAt: string };
 
 /** Where a copy may go, as npm's `can-place-dep` answers. */
 type Decision = "ok" | "keep" | "replace" | "conflict";
@@ -111,8 +121,6 @@ const inOrder = (a: Node, b: Node): number =>
  */
 const meets = (version: string, range: string): boolean =>
   range === "*" || range === "" || satisfies(version, range);
-const fits = (copy: Node, edge: Edge): boolean =>
-  meets(copy.version, edge.range);
 const found = (from: Node | undefined, name: string): Node | undefined =>
   from && (from.children.get(name) ?? found(from.parent, name));
 const under = (copy: Node | undefined, at: Node): boolean =>
@@ -122,6 +130,16 @@ const nesting = (from: Node, name: string): Node =>
   from.parent && from.edges.get(name)?.peer === true
     ? nesting(from.parent, name)
     : from;
+
+/** `dep` placed at `target`, with edges of its own. */
+const copyOf = (dep: Node, target: Node): Node => ({
+  ...dep,
+  edges: new Map([...dep.edges].map(([name, out]) => [name, { ...out }])),
+  children: new Map(),
+  parent: target,
+  depth: target.depth + 1,
+  path: `${target.path}${target.parent ? "/" : ""}node_modules/${dep.name}`,
+});
 
 /** The range an edge asks for, or refused if it isn't one. */
 const registryRange = (edge: Edge, from: string): Edge => {
@@ -136,11 +154,12 @@ const registryRange = (edge: Edge, from: string): Edge => {
 };
 
 /**
- * The edges `version` brings, one per name, as npm 7 and later read
- * them: its peers, then its dependencies, then its optional dependencies,
- * each list taking a name from those before it.
+ * The edges `version` of `from` brings, one per name, as npm 7 and later
+ * read them: its peers, then its dependencies, then its optional
+ * dependencies, each list taking a name from those before it. Those that
+ * may install must be registry ranges.
  */
-const edgesOf = (version: NpmVersion): Map<string, Edge> => {
+const edgesOf = (version: NpmVersion, from: string): Map<string, Edge> => {
   const edges = new Map<string, Edge>();
   const add = (
     ranges: Record<string, string>,
@@ -156,6 +175,11 @@ const edgesOf = (version: NpmVersion): Map<string, Edge> => {
   );
   add(version.dependencies, false, () => false);
   add(version.optionalDependencies, false, () => true);
+  for (const edge of edges.values()) {
+    if (!edge.optional) {
+      registryRange(edge, from);
+    }
+  }
   return edges;
 };
 
@@ -182,8 +206,16 @@ const resolveGraph = async (
   env: Env,
   requested: Record<string, string>,
   entries: string[]
-): Promise<GraspLock> => {
+): Promise<{ lock: GraspLock; findings: DependencyFinding[] }> => {
   const mature = Date.now() - packageMaturityMs;
+  /** Whether `copy` meets `edge`, each version and range read once. */
+  const verdicts = new Map<string, boolean>();
+  const fits = (copy: Node, edge: Edge): boolean => {
+    const asked = `${copy.version} ${edge.range}`;
+    const verdict = verdicts.get(asked) ?? meets(copy.version, edge.range);
+    verdicts.set(asked, verdict);
+    return verdict;
+  };
   const metadata = new Map<string, Promise<NpmMetadata>>();
   const metadataOf = async (name: string): Promise<NpmMetadata> => {
     const read =
@@ -207,15 +239,21 @@ const resolveGraph = async (
    * deprecated; else the highest the range takes, one not deprecated
    * before one that is.
    */
+  const releases = new Map<string, Release[]>();
   const pick = async (name: string, range: string): Promise<Node> => {
+    // An optional peer's range is checked here, before anything is read.
+    registryRange({ name, range, peer: false, optional: false }, name);
     const { versions, latest } = await metadataOf(name);
-    const usable = versions.filter(
-      ({ integrity, publishedAt }) =>
-        integrity !== null &&
-        publishedAt !== null &&
-        Date.parse(publishedAt) <= mature
-    );
-    const highest = (among: NpmVersion[]) => {
+    const usable =
+      releases.get(name) ??
+      versions.filter(
+        (release): release is Release =>
+          release.integrity !== null &&
+          release.publishedAt !== null &&
+          Date.parse(release.publishedAt) <= mature
+      );
+    releases.set(name, usable);
+    const highest = (among: Release[]) => {
       const top = maxSatisfying(
         among.map(({ version }) => version),
         range
@@ -228,11 +266,7 @@ const resolveGraph = async (
         ? tagged
         : (highest(usable.filter(({ deprecated }) => !deprecated)) ??
           highest(usable));
-    if (
-      chosen === undefined ||
-      chosen.integrity === null ||
-      chosen.publishedAt === null
-    ) {
+    if (chosen === undefined) {
       throw packageErrors.create("package.unresolvable", {
         package: name,
         range: range.slice(0, 128),
@@ -241,9 +275,16 @@ const resolveGraph = async (
     const { version, integrity, license, publishedAt } = chosen;
     const entry = { name, version, integrity, license, publishedAt };
     return {
-      ...node(name, version, edgesOf(chosen)),
+      ...node(name, version, edgesOf(chosen, packageKey(entry))),
       entry: { ...entry, dependencies: {} },
     };
+  };
+  /** Each range's pick, once per resolution. */
+  const picks = new Map<string, Promise<Node>>();
+  const picked = async (name: string, range: string): Promise<Node> => {
+    const known = picks.get(`${name} ${range}`) ?? pick(name, range);
+    picks.set(`${name} ${range}`, known);
+    return await known;
   };
   const root: Node = node(
     "",
@@ -370,15 +411,20 @@ const resolveGraph = async (
    * What `edge` gets with the peers that go beside it (npm's peer set):
    * each for the range `source` asks for it, preferring one that meets
    * the peer's own too, else for the peer's own. An optional peer joins
-   * when `source` asks for it or the copy there doesn't meet it, and
-   * none that fails.
+   * when `source` asks for it or the copy there doesn't meet it. A peer
+   * that can't be picked is left out, as npm leaves it unplaced: its own
+   * edge fails later, if the package that needs it is placed.
    */
   const peerSet = async (source: Node, edge: Edge) => {
     const set = new Map<string, Node>();
-    const add = async (name: string, range: string, peer?: Edge) => {
-      let dep = await pick(name, range);
+    const add = async (
+      name: string,
+      range: string,
+      peer?: Edge
+    ): Promise<Node> => {
+      let dep = await picked(name, range);
       if (peer && !fits(dep, peer)) {
-        const other = await pick(name, peer.range).catch(() => dep);
+        const other = await picked(name, peer.range).catch(() => dep);
         dep = meets(other.version, range) ? other : dep;
       }
       set.set(name, dep);
@@ -392,24 +438,27 @@ const resolveGraph = async (
         ) {
           // oxlint-disable-next-line no-await-in-loop -- one at a time, as npm
           await add(next.name, own?.range ?? next.range, own && next).catch(
-            (error: unknown) => {
-              if (!next.optional) {
-                throw error;
-              }
-            }
+            () => null
           );
         }
       }
+      return dep;
     };
-    await add(edge.name, edge.range);
-    return set;
+    return { dep: await add(edge.name, edge.range), set };
   };
-  let queue: Node[] = [];
+  const queue = [root];
+  /** Queued in npm's order, after those equal to it. */
+  const enqueue = (copy: Node): void => {
+    const at = queue.findIndex((queued) => inOrder(copy, queued) < 0);
+    queue.splice(at === -1 ? queue.length : at, 0, copy);
+  };
   const seen = new Set<Node>();
   /** Peer edges left outside their range, with a warning. */
   const conflicted = new Set<Edge>();
-  /** Copies placed: every one counts, so nothing can be added past the cap. */
-  let placed = 0;
+  /** Each `name@version` placed: every one counts towards the cap. */
+  const placedVersions = new Set<string>();
+  /** Copies placed, a nested or replaced one too: bounded so resolving always ends. */
+  let placements = 0;
   /**
    * Where `dep` goes for `edge` (`place-dep`): from the deepest place it
    * may go up to the highest where it and its peers fit, else alone where
@@ -440,31 +489,17 @@ const resolveGraph = async (
     }
     return chosen ?? alone ?? [root, "conflict"];
   };
-  /** `dep` placed at `target`, each edge its own and a registry range. */
-  const copyOf = (dep: Node, target: Node): Node => ({
-    ...dep,
-    edges: new Map(
-      [...dep.edges].map(([name, out]) => [
-        name,
-        { ...(out.optional ? out : registryRange(out, packageKey(dep))) },
-      ])
-    ),
-    children: new Map(),
-    parent: target,
-    depth: target.depth + 1,
-    path: `${target.path}${target.parent ? "/" : ""}node_modules/${dep.name}`,
-  });
-  /** Places `edge`'s package from `set`, with its peers beside it. */
+  /** Places `dep` for `edge`, with its peers from `set` beside it. */
   const place = (
     asking: Node,
     from: Node,
     edge: Edge,
+    dep: Node,
     set: Map<string, Node>,
     start: Node
   ): void => {
-    const dep = set.get(edge.name);
     const now = found(from, edge.name);
-    if (!dep || (now && fits(now, edge))) {
+    if (now && fits(now, edge)) {
       return;
     }
     const [target, decision] = where(dep, edge, set, asking, start);
@@ -487,34 +522,34 @@ const resolveGraph = async (
     const copy = copyOf(dep, target);
     target.children.set(dep.name, copy);
     tree = undefined;
-    placed += 1;
-    if (placed > dependencyMaxPackages) {
+    placedVersions.add(packageKey(copy));
+    placements += 1;
+    if (
+      placedVersions.size > dependencyMaxPackages ||
+      placements > placementsPerPackage * dependencyMaxPackages
+    ) {
       throw packageErrors.create("package.quota", {
         limit: dependencyMaxPackages,
       });
     }
     // What now finds it outside its range is taken again.
-    queue.push(copy);
+    enqueue(copy);
     for (const [user, use] of users(copy)) {
       if (use !== edge && !fits(copy, use) && !conflicted.has(use)) {
         if (old) {
           seen.delete(user);
         }
-        queue.push(user);
+        enqueue(user);
       }
     }
     for (const peer of byName(copy.edges.values())) {
       const member = set.get(peer.name);
       if (peer.peer && member && fits(member, peer)) {
-        place(asking, copy, peer, set, nesting(start, peer.name));
+        place(asking, copy, peer, member, set, nesting(start, peer.name));
       }
     }
   };
-  for (
-    let at: Node | undefined = root;
-    at;
-    [at, ...queue] = queue.toSorted(inOrder)
-  ) {
+  for (let at = queue.shift(); at; at = queue.shift()) {
     if (seen.has(at) || !inTree().has(at)) {
       continue;
     }
@@ -538,7 +573,7 @@ const resolveGraph = async (
           .map(async ({ name }) => await metadataOf(name).catch(() => null))
       );
     }
-    const sets: [Edge, Map<string, Node>][] = [];
+    const sets: [Edge, { dep: Node; set: Map<string, Node> }][] = [];
     for (const edge of problems) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- read ahead above
@@ -550,47 +585,102 @@ const resolveGraph = async (
         }
       }
     }
-    for (const [edge, set] of sets) {
-      place(at, at, edge, set, nesting(at, edge.name));
+    for (const [edge, { dep, set }] of sets) {
+      place(at, at, edge, dep, set, nesting(at, edge.name));
     }
   }
   const live = installed();
-  const direct: Record<string, string> = {};
-  const packages: Record<string, LockedPackage> = {};
-  for (const at of [...live].toSorted(inOrder)) {
-    const linked: Record<string, string> = {};
+  /** What `at` links each edge to, and the links outside their range. */
+  const linksOf = (at: Node) => {
+    const links: Record<string, string> = {};
+    const unmet: Edge[] = [];
     for (const edge of at.edges.values()) {
       const copy = found(at, edge.name);
       if (
-        !copy ||
-        !live.has(copy) ||
-        (edge.optional && !edge.peer && !fits(copy, edge))
+        copy &&
+        live.has(copy) &&
+        (!edge.optional || edge.peer || fits(copy, edge))
       ) {
-        continue;
+        links[edge.name] = copy.version;
+        if (!fits(copy, edge)) {
+          unmet.push(edge);
+        }
       }
-      if (!fits(copy, edge)) {
-        log.warn("dependencies.peer_unmet", {
-          package: packageKey(at),
-          peer: edge.name,
-          range: edge.range.slice(0, 128),
-          version: copy.version,
-        });
-      }
-      linked[edge.name] = copy.version;
     }
-    if (at.entry) {
-      packages[packageKey(at)] ??= { ...at.entry, dependencies: linked };
-    } else {
-      Object.assign(direct, linked);
+    return { links, unmet };
+  };
+  // The lock holds one set of links per version: of its copies, one whose
+  // links all meet their ranges, then the one most copies agree with,
+  // then the shallowest. The App's own level has no entry.
+  const copies = [...live].toSorted(inOrder).flatMap((at) => {
+    const { links, unmet } = linksOf(at);
+    const key = packageKey(at);
+    const linked = `${key} ${JSON.stringify(links)}`;
+    return at.entry ? [{ at, key, entry: at.entry, links, unmet, linked }] : [];
+  });
+  const score = (copy: (typeof copies)[number]) =>
+    (copy.unmet.length === 0 ? copies.length : 0) +
+    copies.filter(({ linked }) => linked === copy.linked).length;
+  const chosen = new Map<string, (typeof copies)[number]>();
+  for (const copy of copies) {
+    const before = chosen.get(copy.key);
+    if (!before || score(copy) > score(before)) {
+      chosen.set(copy.key, copy);
     }
   }
+  const packages: Record<string, LockedPackage> = {};
+  const findings: DependencyFinding[] = [];
+  for (const [key, { at, entry, links, unmet }] of chosen) {
+    packages[key] = { ...entry, dependencies: links };
+    for (const edge of unmet) {
+      log.warn("dependencies.peer_unmet", {
+        package: key,
+        peer: edge.name,
+        range: edge.range.slice(0, 128),
+        version: links[edge.name],
+      });
+    }
+    for (const [name, version] of Object.entries(links)) {
+      const other = copies.find(
+        (copy) => copy.key === key && (copy.links[name] ?? version) !== version
+      );
+      if (other) {
+        findings.push({
+          kind: "links",
+          package: { name: at.name, version: at.version },
+          severity: "moderate",
+          id: null,
+          summary: `Needs ${name} ${version} in one place and ${other.links[name]} in another, but gets ${version} in both: check it works with ${version}.`,
+        });
+      }
+    }
+  }
+  // What only a copy left out links to is left out too.
+  const reached = new Set<string>();
+  const reach = (links: Record<string, string>): void => {
+    for (const key of Object.entries(links).map(
+      ([name, version]) => `${name}@${version}`
+    )) {
+      if (!reached.has(key)) {
+        reached.add(key);
+        reach(packages[key]?.dependencies ?? {});
+      }
+    }
+  };
+  const direct = linksOf(root).links;
+  reach(direct);
   return {
-    lockfileVersion: 2,
-    registry: npmRegistryOrigin,
-    requested,
-    direct,
-    entries,
-    packages,
+    lock: {
+      lockfileVersion: 2,
+      registry: npmRegistryOrigin,
+      requested,
+      direct,
+      entries,
+      packages: Object.fromEntries(
+        Object.entries(packages).filter(([key]) => reached.has(key))
+      ),
+    },
+    findings,
   };
 };
 
@@ -643,7 +733,9 @@ export const resolveDependencies = async (
     ...(approved?.entries ?? []).filter((entry) => kept(entryPackage(entry))),
     ...(intent.entries ?? Object.keys(asked)),
   ].toSorted();
-  const lock = await resolveGraph(env, requested, [...new Set(entries)]);
+  const { lock, findings: resolved } = await resolveGraph(env, requested, [
+    ...new Set(entries),
+  ]);
   const refs = Object.values(lock.packages);
   // A scan that can't be read fails the resolve: never proposed as one
   // without findings.
@@ -663,6 +755,7 @@ export const resolveDependencies = async (
     );
   }
   const findings: DependencyFinding[] = [
+    ...resolved,
     ...lookalikeFindings(refs),
     ...advisories.map(({ advisory, package: ref }) => ({
       kind: "security" as const,

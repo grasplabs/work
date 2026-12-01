@@ -1,6 +1,10 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import {
+  dependencyErrors,
+  dependencyMaxPackages,
+  packageKey,
+} from "@grasp-os/shared/dependencies";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
@@ -31,6 +35,7 @@ import { SandboxUnavailableError } from "../src/sandboxed.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import {
   advise,
+  askedPaths,
   daysAgo,
   failure,
   manifestEntry,
@@ -423,6 +428,81 @@ describe("asking for packages", () => {
     });
   });
 
+  it("links each version once, to links that meet their ranges, and tells the builder where its copies would link differently, as npm's tree can", async () => {
+    const [react, plugin, alpha, beta] = [
+      named("react"),
+      named("plugin"),
+      named("alpha"),
+      named("beta"),
+    ];
+    await publish(plain(react, "17.0.0"));
+    await publish(plain(react, "18.0.0"));
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [react]: ">=17.0.0" } })
+    );
+    await publish(plain(plugin, "2.0.0"));
+    await publish(
+      plain(alpha, "1.0.0", {
+        dependencies: { [react]: "^17.0.0", [plugin]: "^1.0.0" },
+      })
+    );
+    await publish(
+      plain(beta, "1.0.0", { dependencies: { [plugin]: "^1.0.0" } })
+    );
+    const { builder, app } = await appOfBuilder();
+
+    // alpha's copy of plugin finds React 17, beta's the App's React 18.
+    const { lock, findings } = await asked(builder, app, {
+      [react]: "^18.0.0",
+      [plugin]: "^2.0.0",
+      [alpha]: "^1.0.0",
+      [beta]: "^1.0.0",
+    });
+
+    expect({
+      plugin: lock.packages[`${plugin}@1.0.0`]?.dependencies,
+      findings: findings
+        .filter(({ kind }) => kind === "links")
+        .map(({ package: ref, summary }) => [packageKey(ref), summary]),
+    }).toStrictEqual({
+      plugin: { [react]: "17.0.0" },
+      findings: [
+        [
+          `${plugin}@1.0.0`,
+          `Needs ${react} 17.0.0 in one place and 18.0.0 in another, but gets 17.0.0 in both: check it works with 17.0.0.`,
+        ],
+      ],
+    });
+  });
+
+  it("counts each version once towards the cap, however many places npm's tree has it", async () => {
+    const shared = named("shared");
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    // Each library nests its own copy of shared 1 under it: more copies
+    // than the cap, but few enough versions.
+    const libraries = Array.from(
+      { length: (dependencyMaxPackages - 2) / 2 + 1 },
+      () => named("library")
+    );
+    await Promise.all(
+      libraries.map(
+        async (library) =>
+          await publish(
+            plain(library, "1.0.0", { dependencies: { [shared]: "^1.0.0" } })
+          )
+      )
+    );
+    const { builder, app } = await appOfBuilder();
+
+    const { lock } = await asked(builder, app, {
+      [shared]: "^2.0.0",
+      ...Object.fromEntries(libraries.map((library) => [library, "^1.0.0"])),
+    });
+
+    expect(Object.keys(lock.packages)).toHaveLength(libraries.length + 2);
+  });
+
   it("links a peer to the App's own package when it meets the range, before another package's own copy, a prerelease one included", async () => {
     const [shared, holder, pinner, plugin] = [
       named("shared"),
@@ -525,13 +605,36 @@ describe("asking for packages", () => {
     });
   });
 
-  it("refuses sources other than the registry, and someone else's package in the platform's scope", async () => {
+  it("refuses sources other than the registry, and someone else's package in the platform's scope, asked for or a peer's, a peer's peer too, before reading it", async () => {
+    const [gitPeer, filePeer, peersFile, platformPeer] = [
+      named("git-peer"),
+      named("file-peer"),
+      named("peers-file"),
+      named("platform-peer"),
+    ];
+    await publish(
+      plain(gitPeer, "1.0.0", { peerDependencies: { b: "github:acme/b" } })
+    );
+    await publish(
+      plain(peersFile, "1.0.0", { peerDependencies: { c: "file:../c" } })
+    );
+    await publish(
+      plain(filePeer, "1.0.0", { peerDependencies: { [peersFile]: "^1.0.0" } })
+    );
+    await publish(
+      plain(platformPeer, "1.0.0", {
+        peerDependencies: { "@grasp-os/sdk": "^1.0.0" },
+      })
+    );
     const { builder, app } = await appOfBuilder();
     const sources: Record<string, string>[] = [
       { a: "github:acme/a" },
       { a: "latest" },
       { a: "npm:other@1" },
       { "@grasp-os/sdk": "^1.0.0" },
+      { [gitPeer]: "^1.0.0" },
+      { [filePeer]: "^1.0.0" },
+      { [platformPeer]: "^1.0.0" },
     ];
     const codes = await Promise.all(
       sources.map(async (dependencies) => {
@@ -540,9 +643,17 @@ describe("asking for packages", () => {
       })
     );
 
-    expect(codes).toStrictEqual(
-      Array.from({ length: 4 }, () => "package.unsupported_source")
-    );
+    const paths = await askedPaths();
+
+    expect({
+      codes,
+      read: paths.some((path) =>
+        decodeURIComponent(path).startsWith("/@grasp-os/")
+      ),
+    }).toStrictEqual({
+      codes: Array.from(sources, () => "package.unsupported_source"),
+      read: false,
+    });
   });
 
   it("shows the builder a lookalike name and the registry's advisories", async () => {

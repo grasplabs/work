@@ -82,12 +82,14 @@ export const packageKey = ({ name, version }: DependencyPackageRef): string =>
 
 /**
  * Something reported about a package, for the person who decides: named
- * like a popular package (`lookalike`), or a known vulnerability
- * (`security`, an advisory by its ID). Evidence, not proof: a graph
- * without findings isn't shown to be safe.
+ * like a popular package (`lookalike`), a known vulnerability
+ * (`security`, an advisory by its ID), or used in two places that need
+ * its dependencies at different versions, where the lock gives it one
+ * (`links`). Evidence, not proof: a graph without findings isn't shown
+ * to be safe.
  */
 export interface DependencyFinding {
-  kind: "security" | "lookalike";
+  kind: "security" | "lookalike" | "links";
   package: DependencyPackageRef;
   severity: "info" | "low" | "moderate" | "high" | "critical";
   /** What names it elsewhere: an advisory's ID; null for a lookalike. */
