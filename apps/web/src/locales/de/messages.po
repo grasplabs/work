@@ -2081,6 +2081,10 @@ msgstr "Eine Vorschau behält keine Dateien."
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "Ein Projekt bündelt Apps und Workflows für einen Prozess, ein Team oder ein Ziel. Was darin liegt, wird mit niemandem geteilt."
 
+#: src/connections/permissions/permission-choice.tsx
+msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+msgstr "Ein Lesen-Tool läuft, ohne zu fragen, außer wenn ein Chat eine Webadresse besuchen würde, die die Person dort nicht eingegeben hat."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
 msgstr "Ein Beleg für jede Zahlung"

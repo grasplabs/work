@@ -83,7 +83,8 @@ export const PermissionChoice = ({
     {
       value: "look",
       label: t`View only`,
-      description: t`Reads what is in ${app}, changes nothing.`,
+      // A Read tool's one exception, as connect holds it (#2898): a web address the chat found itself.
+      description: `${t`Reads what is in ${app}, changes nothing.`} ${t`A Read tool runs without asking, except when a chat would visit a web address the person didn't type there.`}`,
       recommended: true,
     },
     {

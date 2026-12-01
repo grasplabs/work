@@ -2081,6 +2081,10 @@ msgstr "Un aperçu ne conserve aucun fichier."
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "Un projet regroupe des apps et des workflows pour un processus, une équipe ou un objectif. Y placer quelque chose ne le partage avec personne."
 
+#: src/connections/permissions/permission-choice.tsx
+msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+msgstr "Un outil en Lecture s'exécute sans demander, sauf si un chat visiterait une adresse web que la personne n'y a pas saisie."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
 msgstr "Un reçu pour chaque paiement"

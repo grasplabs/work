@@ -2081,6 +2081,10 @@ msgstr "Una vista previa no guarda archivos."
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "Un proyecto agrupa apps y flujos de trabajo de un proceso, un equipo o un objetivo. Poner algo en él no lo comparte con nadie."
 
+#: src/connections/permissions/permission-choice.tsx
+msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+msgstr "Una herramienta en Leer se ejecuta sin preguntar, salvo cuando un chat visitaría una dirección web que la persona no escribió allí."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
 msgstr "Un recibo por cada pago"

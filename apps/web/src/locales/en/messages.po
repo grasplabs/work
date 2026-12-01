@@ -2081,6 +2081,10 @@ msgstr "A preview keeps no files."
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 
+#: src/connections/permissions/permission-choice.tsx
+msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+msgstr "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
 msgstr "A receipt for each payment"

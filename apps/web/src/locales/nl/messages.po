@@ -2081,6 +2081,10 @@ msgstr "Een voorbeeld bewaart geen bestanden."
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "Een project groepeert apps en workflows voor een proces, een team of een doel. Iets erin zetten deelt het met niemand."
 
+#: src/connections/permissions/permission-choice.tsx
+msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
+msgstr "Een Lezen-tool draait zonder te vragen, behalve wanneer een chat een webadres zou bezoeken dat de persoon daar niet zelf typte."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
 msgstr "Een betaalbewijs voor elke betaling"
