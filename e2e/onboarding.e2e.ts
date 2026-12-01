@@ -370,7 +370,7 @@ test("staff ask a team in late, its lead first", async ({ cspViolations }) => {
   expect(cspViolations).toStrictEqual([]);
 });
 
-test("the company's admin goes through their onboarding: the staff list, the organization as Stephen will interview it, the plan and letting Grasp's mail through", async ({
+test("the company's admin goes through their onboarding: the staff list, the organization as Stephen will interview it, and the plan", async ({
   page,
   cspViolations,
 }) => {
@@ -402,24 +402,23 @@ test("the company's admin goes through their onboarding: the staff list, the org
   // page's clock: the test goes on it to read them (`readOn`).
   await installReadingClock(page);
   await page.goto("/setup?step=welcome");
+  // A language picked goes straight on.
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Let’s start" }).click();
 
-  // Which AI Grasp thinks with, before anything needs it: connected here.
+  // Which AI Grasp runs on, before anything needs it: connected here.
   await expect(
-    page.getByRole("heading", { name: "Which AI should I think with?" })
+    page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
   ).toBeVisible();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // The story told at once: the plan, summed up.
+  // Who works where, from a staff list read in the browser: kept, the step
+  // goes on as Stephen says so, on the page's quick clock (`readOn`).
   await expect(
-    page.getByText(/^Your people, documents and tools first\./u)
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Who works where, from a staff list read in the browser.
-  await expect(
-    page.getByRole("heading", { name: "Who’s who at your company?" })
+    page.getByRole("heading", {
+      level: 1,
+      name: /^(?:Import your staff|Upload your staff list)$/u,
+    })
   ).toBeVisible();
   const run = crypto.randomUUID().slice(0, 8);
   await page.locator('input[type="file"]').setInputFiles({
@@ -435,55 +434,29 @@ test("the company's admin goes through their onboarding: the staff list, the org
       ].join("\n")
     ),
   });
+  // Where the documents live, and documents, are passed by (e2e/setup-voice.e2e.ts notes them).
   await expect(
-    page.getByText(
-      "Thank you. From your staff list I can see 4 people in 3 teams."
-    )
+    page.getByRole("heading", {
+      name: "Where does your company’s knowledge live?",
+    })
   ).toBeVisible();
-  // A plan is set: nobody new gets a link before the organization is confirmed.
-  await expect(
-    page.getByText(
-      "4 people new on your list get their links once you confirm your organization."
-    )
-  ).toBeVisible();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
-
-  // Where the documents live and Pulse are skipped (e2e/setup-voice.e2e.ts notes them).
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", {
       name: "Upload documents about how you work",
     })
   ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Which tools do people actually use?" })
-  ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await readOn(
-    page,
-    page.getByRole("button", { name: "We don’t use an HR platform" })
-  );
-  await page
-    .getByRole("button", { name: "We don’t use an HR platform" })
-    .click();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("button", { name: "Continue" }).click();
 
   // The leads as the list said them; Ops gets Ona as its lead, and Legal does not take part.
   await expect(
-    page.getByRole("heading", {
-      name: "Almost done: is this your organization?",
-    })
+    page.getByRole("heading", { name: "Choose who to interview" })
   ).toBeVisible();
-  await page.getByRole("combobox", { name: "Lead of Ops" }).click();
-  await page.getByRole("option", { name: "Ona Smit" }).click();
-  await page.getByRole("switch", { name: "Legal takes part" }).click();
-  await page.getByRole("button", { name: "This is right" }).click();
-  await expect(
-    page.getByText("Thank you. I’ll start with these 2 leads.")
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Ona Smit leads the team" }).click();
+  await page.getByRole("checkbox", { name: "Everyone in Legal" }).click();
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
 
   // The message to send, the day the first links go out, and Ops held back.
@@ -505,42 +478,20 @@ test("the company's admin goes through their onboarding: the staff list, the org
   // Only the teams that take part are there to hold back.
   await expect(page.getByRole("button", { name: /^Legal/u })).toHaveCount(0);
   await page.getByRole("button", { name: /^Ops/u }).click();
-  // Taken out, Ops waits, unplanned, and the summary says so.
-  await expect(page.getByText("Ops gets no link yet.")).toBeVisible();
-  const next = page
-    .getByRole("status")
-    .filter({ hasText: "What happens next" })
-    .getByText(/^The lead of 1 team gets their link /u);
-  await expect(next).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "I sent it" }));
-  await page.getByRole("button", { name: "I sent it" }).click();
-
-  await expect(
-    page.getByRole("heading", {
-      name: "That’s everything from you. Now I’ll talk to your team.",
-    })
-  ).toBeVisible();
-  await expect(page.getByText(/^Starts /u)).toBeVisible();
-
-  // Before the links go out: let Grasp's mail through the mail filter,
-  // its sending domain named, with the steps for either suite.
-  await expect(page.getByText("Let Grasp’s mail through")).toBeVisible();
-  await expect(page.getByText("mail.localhost", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Google Workspace" }).click();
+  // Taken out, Ops waits, unplanned, and what happens next says so. Support,
+  // asked in late above, is on the list still: a staff list adds to the
+  // one saved before (apps/web/src/onboarding/staff-list.ts `addedTo`).
   await expect(
     page.getByText(
-      "Under Spam, bypass spam filters for an approved senders list, and add mail.localhost to it."
+      /^The leads of 2 teams get their link .* Ops gets no link yet\.$/u
     )
   ).toBeVisible();
-  await page.getByRole("button", { name: "It’s done" }).click();
-  await expect(page.getByText("Settled: It’s done")).toBeVisible();
-  // Done, it no longer asks, and nothing needs the admin.
-  await page.reload();
-  await expect(page.getByText(/^Starts /u)).toBeVisible();
-  await expect(page.getByText("Let Grasp’s mail through")).toBeHidden();
-  await page.goto("/setup?step=review");
+  await readOn(page, page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // The story of what happens next, from the day set.
   await expect(
-    page.getByRole("heading", { name: "Nothing needs you" })
+    page.getByRole("heading", { name: "What happens next" })
   ).toBeVisible();
 
   // Core keeps what was set: the leads, Legal off, the plan from that day
@@ -555,9 +506,12 @@ test("the company's admin goes through their onboarding: the staff list, the org
       roster?.people.find((person) => person.id === teamOf(name)?.lead)?.name;
     const ops = teamOf("Ops")?.id ?? "";
     const opsAt = plan?.later?.[ops];
-    // Everyone who takes part, none of their links out yet.
+    // Everyone on this list who takes part, none of their links out yet
+    // (the list adds to the one saved before, whose people stay).
     const links = await api.onboarding.links();
-    const waiting = links.filter(({ path: link }) => link === null).length;
+    const waiting = links.filter(
+      ({ path: link, email }) => link === null && email.includes(`.${run}@`)
+    ).length;
     expect({
       leads: [leadOf("Sales"), leadOf("Ops")],
       off: roster?.teams.filter((team) => team.off).map(({ name }) => name),
