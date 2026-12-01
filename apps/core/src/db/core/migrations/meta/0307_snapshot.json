@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "762c46c5-c60d-4d85-919c-d9f0e058d277",
+  "id": "151191bd-4189-46f3-bfa9-3c85216c0aa0",
   "prevId": "de41a73a-fe5e-41ad-8363-6768490d7f4f",
   "tables": {
     "access_revocations": {
@@ -15005,14 +15005,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "restricted": {
-          "name": "restricted",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "created_at": {
           "name": "created_at",
