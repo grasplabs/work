@@ -549,11 +549,14 @@ const underSavedIds = (
  * A staff list read again, with what the admin set on the one before kept
  * for the teams and people in both, by id: a team they switched off stays
  * off, someone marked away stays away, a lead they picked stays the lead
- * while still in that team, and what a team does stays said.
+ * while still in that team, and what a team does stays said. `alongside`
+ * are who else stays in their team besides the list (`addedTo`): a lead
+ * among them stays the lead too.
  */
 export const withSaved = (
   read: StaffList["roster"],
-  saved: Roster | null
+  saved: Roster | null,
+  alongside: readonly { id: string; team: string }[] = []
 ): StaffList["roster"] => {
   if (saved === null) {
     return read;
@@ -564,7 +567,7 @@ export const withSaved = (
     saved.people.map((person) => [person.id, person])
   );
   const teamOf = new Map(
-    roster.people.map((person) => [person.id, person.team])
+    [...alongside, ...roster.people].map((person) => [person.id, person.team])
   );
   return {
     teams: roster.teams.map((team) => {
@@ -608,7 +611,8 @@ export const addedTo = (
   read: StaffList["roster"],
   saved: Roster | null
 ): StaffList["roster"] => {
-  const kept = withSaved(read, saved);
+  // Whoever only the saved roster has stays in their team, so a lead picked among them stays.
+  const kept = withSaved(read, saved, saved?.people);
   if (saved === null) {
     return kept;
   }

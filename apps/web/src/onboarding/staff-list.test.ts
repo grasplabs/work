@@ -779,6 +779,45 @@ describe("a list added to the roster", () => {
     });
   });
 
+  it("keeps the leads already picked for a team when a list adds someone to it without them", () => {
+    const saved = rosterSchema.parse(
+      staffListOf(
+        csvRows(
+          "name,email,team\nDaan Bakker,daan@acme.test,Sales\nLisa Jansen,lisa@acme.test,Sales\nSem Visser,sem@acme.test,Sales"
+        ),
+        "Other"
+      ).roster
+    );
+    const idOf = (name: string) =>
+      saved.people.find((person) => person.name === name)?.id ?? "";
+    const picked = {
+      ...saved,
+      teams: saved.teams.map((team) => ({
+        ...team,
+        lead: idOf("Daan Bakker"),
+        coLeads: [idOf("Lisa Jansen")],
+      })),
+    };
+    const added = addedTo(
+      staffListOf(
+        csvRows("name,email,team\nNoor de Vries,noor@acme.test,Sales"),
+        "Other"
+      ).roster,
+      picked
+    );
+    const nameOf = (id: string | null | undefined) =>
+      added.people.find((person) => person.id === id)?.name;
+    expect(
+      added.teams.map(({ name, lead, coLeads }) => ({
+        name,
+        lead: nameOf(lead),
+        coLeads: (coLeads ?? []).map(nameOf),
+      }))
+    ).toStrictEqual([
+      { name: "Sales", lead: "Daan Bakker", coLeads: ["Lisa Jansen"] },
+    ]);
+  });
+
   it("is refused when the two together hold more people than an onboarding takes", () => {
     const saved = rosterSchema.parse(
       staffListOf(
