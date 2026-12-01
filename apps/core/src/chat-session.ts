@@ -1376,50 +1376,37 @@ export class ChatSession extends ConversationObject {
       return member.identity;
     };
     const held = conversation.heldStep(userId);
-    // Each kind's items, and how many wait in all when it read only some.
-    const readers: Record<
-      ChatWaitingKind,
-      () => Promise<{ items: ChatWaiting[]; total?: number }>
-    > = {
+    // How many wait in all, of a kind read only in part.
+    const totals: Partial<Record<ChatWaitingKind, number>> = {};
+    const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
       step: async () => {
         const step = await held;
-        return { items: step === null ? [] : [{ kind: "step", item: step }] };
+        return step === null ? [] : [{ kind: "step", item: step }];
       },
       action: async () => {
         const step = await held;
         const ids = new Set(step?.calls.map(({ id }) => id));
         if (ids.size === 0) {
-          return { items: [] };
+          return [];
         }
         const actions = await heldInGrasp(env, await identity());
-        return {
-          items: actions.flatMap((action) =>
-            ids.has(action.id) ? [{ kind: "action", item: action }] : []
-          ),
-        };
+        return actions.flatMap((action) =>
+          ids.has(action.id) ? [{ kind: "action", item: action }] : []
+        );
       },
       appWrite: async () => {
-        const { rows, total } = await conversation.heldAppCallsFirst(
-          userId,
-          Date.now()
-        );
-        const calls = await shownAppCalls(env, rows);
-        return {
-          items: calls.map((item) => ({ kind: "appWrite", item })),
-          total,
-        };
+        const first = await conversation.heldAppCallsFirst(userId, Date.now());
+        totals.appWrite = first.total;
+        const calls = await shownAppCalls(env, first.rows);
+        return calls.map((item) => ({ kind: "appWrite", item }));
       },
       connection: async () => {
         const requests = await chatRequests(env, await identity(), ref);
-        return {
-          items: requests.map((item) => ({ kind: "connection", item })),
-        };
+        return requests.map((item) => ({ kind: "connection", item }));
       },
       packages: async () => {
         const requests = await chatPackageRequests(env, ref);
-        return {
-          items: requests.map((item) => ({ kind: "packages", item })),
-        };
+        return requests.map((item) => ({ kind: "packages", item }));
       },
     };
     const kinds: readonly ChatWaitingKind[] = [
@@ -1434,14 +1421,14 @@ export class ChatSession extends ConversationObject {
       kinds.map(
         async (kind): Promise<Omit<ChatWaits, "at">> =>
           await readers[kind]().then(
-            ({ items, total = items.length }) => ({
-              waiting: items.slice(0, chatWaitingSent),
-              more:
-                total > chatWaitingSent
-                  ? [{ kind, count: total - chatWaitingSent }]
-                  : [],
-              refused: [],
-            }),
+            (items) => {
+              const more = (totals[kind] ?? items.length) - chatWaitingSent;
+              return {
+                waiting: items.slice(0, chatWaitingSent),
+                more: more > 0 ? [{ kind, count: more }] : [],
+                refused: [],
+              };
+            },
             (error: unknown) => {
               // An unplanned failure logged once while reads go on failing.
               const stop = stopReason(ref.chatId, error, waits.logged);
