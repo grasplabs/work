@@ -1814,6 +1814,9 @@ const parseCall = <Schema extends z.ZodType>(
  * - `interview`: a turn of an onboarding interview (onboarding/
  *   interview.ts), Grasp's own feature: one of the models fixed for it in
  *   src/platform-ai.ts, with Grasp's key, whatever the organization chose.
+ * - `opportunityMap`: a call writing the opportunity map (onboarding/
+ *   opportunity-map.ts), Grasp's own feature too: its one model, with
+ *   Grasp's key, whatever the organization chose.
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
  *   to its default's small model (`smallModelOf`) alone, with no fallback:
  *   of the default's maker, on the same key, and cheaper. Only core's own
@@ -1825,6 +1828,7 @@ type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
   | { kind: "interview" }
+  | { kind: "opportunityMap" }
   | { kind: "small" };
 
 const chosenVia: Via = { kind: "chosen" };
@@ -1964,23 +1968,50 @@ const platformTargetOf = (
 };
 
 /**
- * Where a turn of an interview goes: to one of the models fixed for it
+ * Grasp's own text features of the onboarding: the provider whose key
+ * each goes on, and the models fixed for it (src/platform-ai.ts).
+ */
+const onboardingFeatures = {
+  interview: {
+    provider: platformAi.interview.provider,
+    admits: isInterviewModel,
+  },
+  opportunity_map: {
+    provider: platformAi.opportunityMap.provider,
+    admits: (model: string): boolean =>
+      model === platformAi.opportunityMap.model,
+  },
+} as const satisfies Partial<
+  Record<
+    PlatformAiFeature,
+    {
+      provider: ConnectTarget["provider"];
+      admits: (model: string) => boolean;
+    }
+  >
+>;
+
+/**
+ * Where a call of one of Grasp's own onboarding features goes (a turn of
+ * an interview, the opportunity map): to one of the models fixed for it
  * (src/platform-ai.ts), on Grasp's key for their provider, and nothing
  * else. Only core's own onboarding asks, never an App or a person's chat;
  * a provider Grasp has no key for leaves it refused, never served by the
  * organization's own.
  */
-const interviewRouting = async (
+const onboardingRouting = async (
   env: Env,
   call: Session,
   routes: AiProviderRoutes,
-  ref: ModelRef | undefined
+  ref: ModelRef | undefined,
+  feature: keyof typeof onboardingFeatures
 ): Promise<{ ref: ModelRef; routing: Routing }> => {
+  const { provider, admits } = onboardingFeatures[feature];
   const onboarding = call.work !== undefined && "onboarding" in call.work;
-  if (ref === undefined || !onboarding || !isInterviewModel(call.model)) {
+  if (ref === undefined || !onboarding || !admits(call.model)) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
-  const target = platformTargetOf(env, routes, platformAi.interview.provider);
+  const target = platformTargetOf(env, routes, provider);
   if (target === "model.not_allowed") {
     return await refuse(env, call, { code: target, because: "platform" });
   }
@@ -1989,7 +2020,7 @@ const interviewRouting = async (
   }
   return {
     ref,
-    routing: await connectRouting(env, call, ref, target, [], "interview"),
+    routing: await connectRouting(env, call, ref, target, [], feature),
   };
 };
 
@@ -2009,7 +2040,10 @@ const routingOf = async (
     (route) => route.provider === provider
   );
   if (via.kind === "interview") {
-    return await interviewRouting(env, call, routes, ref);
+    return await onboardingRouting(env, call, routes, ref, "interview");
+  }
+  if (via.kind === "opportunityMap") {
+    return await onboardingRouting(env, call, routes, ref, "opportunity_map");
   }
   if (via.kind === "test") {
     if (
@@ -3963,6 +3997,16 @@ export const models = (env: Env) => ({
     agent: async (session: AgentSession): Promise<AgentModel> =>
       await agentModel(env, session, () => [], undefined, interviewVia),
   },
+  /**
+   * A call writing the opportunity map (onboarding/opportunity-map.ts):
+   * to its one model (src/platform-ai.ts), on Grasp's key, whatever the
+   * organization chose; judged, metered and audited like any, and
+   * recorded as Grasp's `opportunity_map` feature.
+   */
+  opportunityMap: async <Output = undefined>(
+    call: ModelCall<Output>
+  ): Promise<ModelAnswer<Output>> =>
+    await callModel(env, call, { kind: "opportunityMap" }),
   /** Says a line. */
   speak: async (call: SpeechCall, signal?: AbortSignal): Promise<Speech> =>
     await speakLine(env, call, signal),

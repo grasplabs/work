@@ -74,6 +74,15 @@ export const platformAi = {
     notes: "mistral/mistral-medium-latest",
   },
   /**
+   * The opportunity map (onboarding/opportunity-map.ts), the audit's
+   * report Grasp's staff ask for and Grasp pays for: OpenAI's GPT-5.5,
+   * one of the two models Grasp's AI runs an organization's own work on
+   * (`graspAi` in the shared ai-providers), and the one of them with an EU
+   * data residency host. Which model writes it is the owner's to settle;
+   * this is the one place it is set.
+   */
+  opportunityMap: { provider: "openai", model: "openai/gpt-5.5" },
+  /**
    * The interview held as a live conversation with Grasp's ElevenLabs
    * agent (core's onboarding/voice.ts): who Stephen is, what he says
    * first, his voice, his ears and the model he answers with are the

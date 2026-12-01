@@ -563,6 +563,7 @@ export const aiPlatformFeatures = [
   "speech",
   "interview",
   "conversation",
+  "opportunity_map",
 ] as const;
 export type AiPlatformFeature = (typeof aiPlatformFeatures)[number];
 

@@ -1411,6 +1411,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         "speech: ElevenLabs, European Union",
         "interview: Mistral AI, European Union (France)",
         "conversation: ElevenLabs, European Union",
+        "opportunity_map: OpenAI, European Union",
       ]);
     });
   });

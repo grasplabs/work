@@ -209,7 +209,8 @@ const platformProvider = (
  * switch them off here, but they see where that data goes.
  */
 const platformUses = (env: Env): AiPlatformUse[] => {
-  const { transcription, speech, interview, agent } = platformAi;
+  const { transcription, speech, interview, agent, opportunityMap } =
+    platformAi;
   return [
     {
       feature: "transcription",
@@ -225,6 +226,12 @@ const platformUses = (env: Env): AiPlatformUse[] => {
     {
       feature: "conversation",
       provider: platformProvider(env, agent.provider),
+    },
+    // The opportunity map Grasp's staff ask for, written from what the
+    // company reads of its interviews.
+    {
+      feature: "opportunity_map",
+      provider: platformProvider(env, opportunityMap.provider),
     },
   ];
 };

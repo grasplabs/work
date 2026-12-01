@@ -21,8 +21,9 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
+import { platformAi } from "../platform-ai.ts";
 import {
   foldTeams,
   mapProblems,
@@ -55,11 +56,13 @@ import { onboardingStore } from "./store.ts";
 // that still fails after the last round is held back, never shown. Every
 // figure is worked out here, never by a model.
 
-/** How long one call may take: the writer's answer is a whole deck. */
+/**
+ * How long one call may take: the writer's answer is a whole deck. With
+ * the schemas, this is each call's bound. No cap of its own on how much a
+ * call may answer: the model's thinking counts inside it, so a cap would
+ * cut a long-thinking answer off and throw the whole run away.
+ */
 const callTimeoutMs = 240_000;
-
-/** What the writer may answer in: a deck is long. */
-const draftTokensMax = 16_000;
 
 /** The language the map is written in, by name, for the instructions. */
 const languageNames: Record<InterviewLocale, string> = {
@@ -371,7 +374,11 @@ export const mapInputOf = async (
   };
 };
 
-/** One call to the careful model, with its answer checked against `schema`. */
+/**
+ * One call to the map's own model, with its answer checked against
+ * `schema`: on Grasp's key (`platformAi.opportunityMap`), for Grasp makes
+ * the map for itself, never on the company's own key or models.
+ */
 const ask = async <T>(
   env: Env,
   by: AuditActor,
@@ -379,12 +386,10 @@ const ask = async <T>(
     system: string;
     input: string;
     schema: z.ZodType<T>;
-    maxTokens: number;
   }
 ): Promise<T> => {
-  const model = modelForRole(await modelSettings(env), "careful");
-  const { output } = await models(env).call({
-    model,
+  const { output } = await models(env).opportunityMap({
+    model: platformAi.opportunityMap.model,
     purpose: "onboarding.opportunity_map",
     trigger: by,
     work: { onboarding: true },
@@ -392,7 +397,6 @@ const ask = async <T>(
     system: call.system,
     input: call.input,
     schema: call.schema,
-    maxTokens: call.maxTokens,
     timeoutMs: callTimeoutMs,
   });
   return output;
@@ -425,7 +429,6 @@ export const writeOpportunityMap = async (
     system: analystSystem(language),
     input: brief(input),
     schema: mapAnalysisSchema,
-    maxTokens: 8000,
   });
   // The writer can't put a theme right, so the analyst does, first.
   for (let round = 1; round < mapReviewRoundsMax; round += 1) {
@@ -438,14 +441,12 @@ export const writeOpportunityMap = async (
       system: analystSystem(language),
       input: `${brief(input)}\n\n<themes>\n${asJson(analysis)}\n</themes>\n\n<problems>\n${wrong.map((one) => `- ${one}`).join("\n")}\n</problems>\n\nAnswer again with every problem put right. Keep what the problems don't touch.`,
       schema: mapAnalysisSchema,
-      maxTokens: 8000,
     });
   }
   let draft = await ask(env, by, {
     system: writerSystem(language),
     input: `${brief(input, analysis)}\n\nWrite the deck.`,
     schema: mapDraftSchema,
-    maxTokens: draftTokensMax,
   });
   let problems = mapProblems(input, analysis, draft);
   for (let round = 1; round <= mapReviewRoundsMax; round += 1) {
@@ -454,7 +455,6 @@ export const writeOpportunityMap = async (
       system: reviewerSystem(language),
       input: `${brief(input, analysis)}\n\n<draft>\n${asJson(draft)}\n</draft>`,
       schema: mapReviewSchema,
-      maxTokens: 4000,
     });
     if (review.pass && problems.length === 0) {
       return {
@@ -471,7 +471,6 @@ export const writeOpportunityMap = async (
       system: writerSystem(language),
       input: revised(input, analysis, draft, [...problems, ...review.notes]),
       schema: mapDraftSchema,
-      maxTokens: draftTokensMax,
     });
     problems = mapProblems(input, analysis, draft);
   }

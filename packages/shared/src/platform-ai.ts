@@ -17,6 +17,8 @@ export const platformAiFeatures = [
   "interview",
   /** An interview held as one live conversation with Grasp's ElevenLabs agent. */
   "conversation",
+  /** The opportunity map Grasp's staff ask for: the audit's report. */
+  "opportunity_map",
   /**
    * Not a feature of Grasp's: the organization's own AI, where it runs on
    * Grasp's key (`graspAi`, @grasp-os/shared/ai-providers). Grasp pays the
