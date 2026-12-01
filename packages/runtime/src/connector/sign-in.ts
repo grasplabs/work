@@ -373,6 +373,12 @@ const oauth2SignInSchema = z
     tokenEndpoint: plainEndpointTemplateSchema,
     /** RFC 7009; without one, disconnecting deletes the tokens only. */
     revocationEndpoint: plainEndpointSchema.optional(),
+    /**
+     * Where an account's owner removes Grasp's access by hand, where the
+     * app has one place for it: shown to admins with a revoke connect
+     * couldn't make. Without one, it is in the app's own settings.
+     */
+    revokeByHand: plainEndpointSchema.optional(),
     scopes: signInScopesSchema,
     /** How the scopes are joined: RFC 6749 says a space; some apps a comma. */
     scopeSeparator: z.enum([" ", ","]).default(" "),

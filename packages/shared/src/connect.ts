@@ -710,6 +710,12 @@ export interface RevocationByHand {
   accountName: string | null;
   /** A personal connection's owner, by ID (core adds their name). */
   ownerUserId: string | null;
+  /**
+   * Where the account's owner removes Grasp's access by hand, as the
+   * provider's sign-in declares it; null where that is in the app's own
+   * settings.
+   */
+  revokeByHand: string | null;
 }
 
 /** As people see it: a personal connection's owner by name too. */
@@ -721,18 +727,6 @@ export interface RevocationToDo extends RevocationByHand {
    */
   ownerIsMember: boolean;
 }
-
-/**
- * Where an account's owner removes Grasp's access by hand at a provider
- * whose grants Grasp revokes, where the provider has one place for it;
- * undefined where it is in the app's own settings.
- */
-export const revokeByHandAt = (provider: string): string | undefined =>
-  provider === "google" ||
-  provider === "google-directory" ||
-  provider === "google-documents"
-    ? "https://myaccount.google.com/connections"
-    : undefined;
 
 /** One connection, as people see it: never its tokens. */
 export interface ConnectionSummary {

@@ -38,6 +38,7 @@ const toDo = (change: Partial<RevocationToDo> = {}): RevocationToDo => ({
   ownerUserId: "u1",
   ownerName: "Ada",
   ownerIsMember: true,
+  revokeByHand: "https://myaccount.google.com/connections",
   ...change,
 });
 
@@ -85,6 +86,21 @@ describe("the access to remove by hand", () => {
     await expect(shown({ state: "ready", data: [toDo()] })).resolves.toContain(
       "Ask Ada to remove Grasp"
     );
+  });
+
+  it("sends them where the app's sign-in says its access is removed, and else to the app's settings", async () => {
+    const text = await shown({
+      state: "ready",
+      data: [toDo(), toDo({ id: "r2", revokeByHand: null })],
+    });
+    expect({
+      declared: text.includes(
+        "Ask Ada to remove Grasp at myaccount.google.com/connections."
+      ),
+      undeclared: text.includes(
+        "Ask Ada to remove Grasp's access in Google Workspace's settings for connected apps."
+      ),
+    }).toStrictEqual({ declared: true, undeclared: true });
   });
 
   it("sends a former member's, their name still known, to the app's admin settings", async () => {

@@ -447,6 +447,12 @@ export type OAuth2Declaration = {
   tokenUrl: string;
   /** RFC 7009; without one, disconnecting deletes the tokens only. */
   revokeUrl?: string;
+  /**
+   * Where an account's owner removes Grasp's access by hand, where the
+   * vendor has one place for it (a page of their account's connected
+   * apps): shown to admins with a revoke connect couldn't make.
+   */
+  revokeByHand?: string;
   /** Each scope it may ask for, and what it allows. */
   scopes: Readonly<Record<string, string>>;
   /** Parameters the authorization request adds; values may hold `{tenant}`. */

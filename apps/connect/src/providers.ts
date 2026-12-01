@@ -122,6 +122,11 @@ export interface OAuthProviderConfig {
   /** RFC 7009 revocation; none where the provider has no such endpoint. */
   revocationEndpoint?: string;
   /**
+   * Where an account's owner removes Grasp's access by hand, as its
+   * sign-in declares; none where that is in the app's own settings.
+   */
+  revokeByHand?: string;
+  /**
    * Where one grant covers every token of an account with one of Grasp's
    * OAuth clients, the group of providers that share it: revoking any
    * token of the account revokes them all. Google's grant is the account's
@@ -651,6 +656,9 @@ export const appProvider = ({
     ...(signIn.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: signIn.revocationEndpoint }),
+    ...(signIn.revokeByHand === undefined
+      ? {}
+      : { revokeByHand: signIn.revokeByHand }),
     ...(signIn.grant === "account" ? { accountWideGrant: provider } : {}),
     // Without rights by class, all of its scopes; with them, as a suite's,
     // those of the classes on by default (`rightsFor`).

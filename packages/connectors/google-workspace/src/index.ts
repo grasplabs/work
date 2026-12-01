@@ -56,6 +56,8 @@ const googleAuth = auth.oauth2({
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
+  // Where a Google account lists the apps it gave access to.
+  revokeByHand: "https://myaccount.google.com/connections",
   grant: "account",
   tenant: "domain",
   params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },

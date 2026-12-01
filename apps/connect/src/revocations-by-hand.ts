@@ -17,6 +17,7 @@ import {
   givenUpRevocations,
   tokenRevocations,
 } from "./db/schema.ts";
+import { providerFor } from "./providers.ts";
 import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 
 // The revokes at a provider connect couldn't make, for the company's
@@ -101,14 +102,24 @@ const oldestStillOwed = async <T>(
   return kept.slice(0, revocationsListed);
 };
 
-/** A connection, as the list names it: never a personal account. */
-const who = (connection: typeof connections.$inferSelect) => ({
-  connectionId: connection.id,
-  provider: connection.provider,
-  scope: connection.scope,
-  accountName: connection.scope === "shared" ? connection.accountName : null,
-  ownerUserId: connection.scope === "personal" ? connection.ownerUserId : null,
-});
+/**
+ * A connection, as the list names it: never a personal account. With
+ * where its owner removes the access by hand, where its provider's
+ * sign-in declares a place for it.
+ */
+const who = (connection: typeof connections.$inferSelect) => {
+  const provider = providerFor(connection.provider);
+  return {
+    connectionId: connection.id,
+    provider: connection.provider,
+    scope: connection.scope,
+    accountName: connection.scope === "shared" ? connection.accountName : null,
+    ownerUserId:
+      connection.scope === "personal" ? connection.ownerUserId : null,
+    revokeByHand:
+      provider?.kind === "oauth" ? (provider.revokeByHand ?? null) : null,
+  };
+};
 /** The revokes to make by hand, oldest first: for admins and staff only. */
 export const revocationsByHand = async (
   env: Env,

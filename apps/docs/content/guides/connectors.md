@@ -356,7 +356,7 @@ A mail tool puts `call.stamp`, when a workflow run sends the mail, on what it se
 Connect runs the sign-in the connector declares, and keeps the token or key:
 
 - `auth.apiKey({ header, prefix, account })`: a key the person pastes, sent in `header` on every request, after `prefix` (such as `"Bearer "`) if there is one.
-- `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only.
+- `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only. `revokeByHand` is the page where an account's owner removes Grasp's access themselves, where the vendor has one place for it (its list of connected apps): admins are sent there when connect couldn't revoke a grant. Without it, they are told to look in the app's settings.
 - `auth.login({ fields, account, request, token, expiresIn })`: a sign-in with a call, for a system with no API key or OAuth, such as an ERP that takes a user name and a password and answers with a session. See [Session logins](#session-logins).
 
 ```ts oauth.ts

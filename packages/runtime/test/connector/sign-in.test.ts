@@ -76,6 +76,7 @@ describe("an app's provider record", () => {
         { ...oauth2, authorizationEndpoint: endpoint },
         { ...oauth2, tokenEndpoint: endpoint },
         { ...oauth2, revocationEndpoint: endpoint },
+        { ...oauth2, revokeByHand: endpoint },
         { ...apiKey, account: { ...apiKey.account, url: endpoint } },
       ]
         .filter((record) => signInSchema.safeParse(record).success)

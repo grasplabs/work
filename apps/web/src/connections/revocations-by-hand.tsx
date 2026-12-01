@@ -1,4 +1,3 @@
-import { revokeByHandAt } from "@grasp-os/shared/connect";
 import type { RevocationToDo } from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
@@ -38,11 +37,11 @@ const WhereToRemove = ({
   toDo: RevocationToDo;
   app: string;
 }) => {
-  const at = revokeByHandAt(toDo.provider);
+  const at = toDo.revokeByHand;
   const owner = toDo.ownerName ?? "";
   const account = toDo.accountName ?? "";
   const link =
-    at === undefined ? null : (
+    at === null ? null : (
       <TextLink external href={at}>
         {new URL(at).host + new URL(at).pathname}
       </TextLink>
