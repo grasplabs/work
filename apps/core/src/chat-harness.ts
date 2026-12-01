@@ -16,6 +16,7 @@ import {
   defineDoc,
   defineDocFamily,
   Harness,
+  LiveDoc,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import type {
@@ -27,6 +28,7 @@ import type {
   EntryId,
   EntryRecord,
   JsonObject,
+  LiveState,
   ConversationRetryPolicy,
   Registry,
   SessionEnd,
@@ -225,6 +227,8 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** Whether the chat's last turn ended cut off (`cutOffIn`). */
+  cutOff: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -259,6 +263,16 @@ export interface TurnRequest {
      */
     key?: string;
   };
+  /**
+   * Set for a continue (`ChatSession.continueTurn`): the turn picks up the
+   * chat's last, which was cut off (`cutOffIn`), from what pi kept of it,
+   * with pi's own continue, so nothing is asked again and no finished step
+   * runs again. `question` is then the one it goes on from: its words, for
+   * what the person said (`#saidIn`), and the model and effort it goes on
+   * with. `after` is the chat's newest entry as the continue is claimed
+   * (`#submit`), which its record reads its entries after (`#factsRead`).
+   */
+  continues?: { after?: EntryId };
   /** A chat others share, which reads only what they all may. */
   shared: boolean;
   /**
@@ -799,6 +813,30 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
     : turnRequestSchema.parse(JSON.parse(turn.request));
 
 /**
+ * Whether the chat's last turn, as its record (`turn`) holds it, ended cut
+ * off: settled, with pi's last run ended short of an answer (`live`, pi's
+ * `runFailure`: what pi's continue picks up), neither because a continue
+ * found nothing to answer nor by its person's stop (`stopped`). A model
+ * that failed, a restart, a check that stopped the turn all count. What a
+ * continue needs (`#submit`), and what the page offers Continue for.
+ */
+const cutOffIn = (
+  turn: Readonly<TurnRecord> | undefined,
+  stopped: Readonly<{ turnId: string }> | undefined,
+  live: Readonly<LiveState> | undefined
+): boolean => {
+  const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
+  return (
+    turnId !== undefined &&
+    turn?.ended === true &&
+    live?.run === undefined &&
+    live?.runFailure !== undefined &&
+    live.runFailure.reason !== "nothing_to_answer" &&
+    stopped?.turnId !== turnId
+  );
+};
+
+/**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
  * agent is at work; and the partial answer, if there is one.
  */
@@ -1276,6 +1314,8 @@ export class ChatHarness {
     queued?: string;
     /** The code step it was last told waits on its person (`ChatHost.parked`). */
     parked?: string | null;
+    /** Whether the last turn ended cut off (`cutOffIn`). */
+    cutOff?: boolean;
     /**
      * How that step stood when the chat's pages were last told
      * (`ChatHost.heldChanged`): none as the object opens, as a page
@@ -1873,7 +1913,7 @@ export class ChatHarness {
     const doneAt = Date.now();
     this.#host.waitUntil(
       (async () => {
-        const facts = await this.#factsOf(turnId, upTo);
+        const facts = await this.#factsOf(request, upTo);
         this.#host.keepTurnRecord(
           recordOf(
             { request, end, pace: seen ?? paceOf(turnId, true) },
@@ -1887,23 +1927,24 @@ export class ChatHarness {
   }
 
   /**
-   * What turn `turnId`'s entries, from its question on, say of it: each
-   * tool's calls and their time, the requests pi sent again after a
-   * restart cut them off (`cutAttempt`), the last response's stop reason,
-   * and whether pi compacted the chat meanwhile. None for a turn whose
-   * question isn't in the transcript.
+   * What turn `request`'s entries, from its question on (a continue's
+   * after the entry it was claimed after), say of it: each tool's calls
+   * and their time, the requests pi sent again after a restart cut them
+   * off (`cutAttempt`), the last response's stop reason, and whether pi
+   * compacted the chat meanwhile. None for a turn whose question isn't in
+   * the transcript.
    */
   async #factsOf(
-    turnId: string,
+    request: TurnRequest,
     upTo: EntryId | undefined
   ): Promise<TurnFacts | undefined> {
     try {
-      return await this.#factsRead(turnId, upTo);
+      return await this.#factsRead(request, upTo);
     } catch (error) {
       // A record may go without them; the turn still settles.
       log.warn("chat.turn_facts_unread", {
         chatSession: this.#name,
-        turnId,
+        turnId: request.turnId,
         ...errorFields(error),
       });
       return undefined;
@@ -1912,14 +1953,14 @@ export class ChatHarness {
 
   /** `#factsOf`, read: throws as pi's reads do. */
   async #factsRead(
-    turnId: string,
+    { turnId, continues }: TurnRequest,
     upTo: EntryId | undefined
   ): Promise<TurnFacts | undefined> {
     const placed = await this.#conversation.commit(
       async (tx) => await tx.submissionByRequest(this.#conversation.id, turnId),
       context
     );
-    const question = placed?.type === "input" ? placed.entry : undefined;
+    const question = placed?.type === "input" ? placed.entry : continues?.after;
     if (question === undefined) {
       return undefined;
     }
@@ -1937,7 +1978,12 @@ export class ChatHarness {
         cursor,
         context
       );
-      entries.push(...page.items);
+      // A continue's own begin after the entry it was claimed after.
+      entries.push(
+        ...page.items.filter(
+          ({ id }) => continues === undefined || id !== question
+        )
+      );
       cursor = page.next;
     } while (cursor !== undefined);
     const tools = new Map<string, { calls: number; ms: number }>();
@@ -2048,9 +2094,10 @@ export class ChatHarness {
   }
 
   /**
-   * The last input of turn `turnId` pi keeps: its question, a notice it
-   * took after (`noticeRequestPrefix`), or a question queued into it
-   * (`queuedRequestPrefix`), found by their request IDs.
+   * The last input of turn `turnId` pi keeps: its question (or its
+   * continue), a notice it took after (`noticeRequestPrefix`), or a
+   * question queued into it (`queuedRequestPrefix`), found by their
+   * request IDs.
    */
   async #lastInputOf(turnId: string): Promise<Submission | undefined> {
     let cursor: Cursor | undefined;
@@ -2065,10 +2112,11 @@ export class ChatHarness {
       );
       last = page.items.find(
         ({ type, requestId }) =>
-          type === "input" &&
-          (requestId === turnId ||
-            requestId?.startsWith(noticeRequestPrefix(turnId)) === true ||
-            requestId?.startsWith(queuedRequestPrefix(turnId)) === true)
+          (type === "continue" && requestId === turnId) ||
+          (type === "input" &&
+            (requestId === turnId ||
+              requestId?.startsWith(noticeRequestPrefix(turnId)) === true ||
+              requestId?.startsWith(queuedRequestPrefix(turnId)) === true))
       );
       cursor = page.next;
     } while (last === undefined && cursor !== undefined);
@@ -2091,10 +2139,30 @@ export class ChatHarness {
       throw agentErrors.create("agent.busy");
     }
     this.#stopped = undefined;
+    const continues = request.continues !== undefined;
+    // Where a continue's own entries begin: after the chat's newest now.
+    const newest = continues ? await this.#newest() : undefined;
+    const kept: TurnRequest = continues
+      ? { ...request, continues: { after: newest?.id } }
+      : request;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
-      turn.request = JSON.stringify(request);
+      // A continue only of a turn cut off, checked in the commit that
+      // claims the turn after it; one a restart cut off before its submit
+      // holds the record already, claimed as that check allowed.
+      if (
+        continues &&
+        requestOf(turn)?.turnId !== request.turnId &&
+        !cutOffIn(
+          turn,
+          await tx.doc(StoppedDoc),
+          await tx.doc(LiveDoc, this.#conversation.id)
+        )
+      ) {
+        throw agentErrors.create("agent.nothing_to_continue");
+      }
+      turn.request = JSON.stringify(kept);
       turn.ended = false;
       turn.answerId = null;
       turn.captureOwed = false;
@@ -2115,17 +2183,22 @@ export class ChatHarness {
     // turn asked again sets up and recalls again, a second recall run
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
+    // A continue asks nothing new: its question's recall is in the context.
     const [, recall] = await allInOrder([
       settingUp,
-      this.#recall(turn, request, messages),
+      continues ? undefined : this.#recall(turn, request, messages),
     ]);
     try {
+      // A continue is pi's own: a run on the context as it is, answering
+      // the tool results or the question the cut-off turn left.
       return await this.#conversation.submit(
-        {
-          ...questionInput(request.question, recall),
-          requestId: request.turnId,
-          whenBusy: "reject",
-        },
+        continues
+          ? { type: "continue", requestId: request.turnId }
+          : {
+              ...questionInput(request.question, recall),
+              requestId: request.turnId,
+              whenBusy: "reject",
+            },
         context
       );
     } catch (error) {
@@ -2254,6 +2327,19 @@ export class ChatHarness {
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#active;
+  }
+
+  /**
+   * Whether the chat's last turn ended cut off (`cutOffIn`), with none
+   * claimed since: what a continue picks up.
+   */
+  async cutOff(): Promise<boolean> {
+    const [turn, stopped, live] = await Promise.all([
+      this.#harness.snapshot(TurnDoc, context),
+      this.#harness.snapshot(StoppedDoc, context),
+      this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
+    ]);
+    return this.#active === undefined && cutOffIn(turn, stopped, live);
   }
 
   /**
@@ -3046,7 +3132,7 @@ export class ChatHarness {
     if (stopped !== undefined) {
       return { outcome: "failed", answer: "", stopped };
     }
-    if (settled.type !== "input") {
+    if (settled.type === "write") {
       return { outcome: "failed", answer: "" };
     }
     if (settled.status === "done") {
@@ -3201,12 +3287,26 @@ export class ChatHarness {
       this.#host.show({ running });
       this.#told.running = running;
     }
+    await this.#showCutOff(running);
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await this.#deliver(key);
     }
     // After the copy, so what it said before it waits is kept first.
     this.#showParked();
+  }
+
+  /**
+   * Tells the chat's object whether its last turn ended cut off (`cutOff`),
+   * once that changed: read only while no turn runs (`running`), as none
+   * is cut off while one does.
+   */
+  async #showCutOff(running: boolean): Promise<void> {
+    const cutOff = !running && (await this.cutOff());
+    if (cutOff !== this.#told.cutOff) {
+      this.#host.show({ cutOff });
+      this.#told.cutOff = cutOff;
+    }
   }
 
   /**

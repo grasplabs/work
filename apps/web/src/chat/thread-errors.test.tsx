@@ -21,7 +21,8 @@ import { ChatThread } from "./thread.tsx";
 
 // A failed answer as the thread shows it: why it failed in people's
 // words for every code the model gateway sends, never the gateway's own
-// message, and Grasp could not be reached for anything else.
+// message; cut off where those words would only say to try again, and for
+// anything else; and the way to pick the turn up where it stopped.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -99,7 +100,8 @@ const showThread = async (
   identity: Identity = signedIn("user"),
   onRetry: () => void = () => {
     // The test reads what the thread says, not a retry.
-  }
+  },
+  onContinue?: () => void
 ): Promise<void> => {
   const rootRoute = createRootRoute();
   const shell = createRoute({
@@ -117,6 +119,7 @@ const showThread = async (
         loaded
         messages={messages}
         onRetry={onRetry}
+        onContinue={onContinue}
         output={null}
         partial={null}
         running={false}
@@ -201,6 +204,14 @@ const noProviderFor = async (identity: Identity, failure = noProvider) => {
 const gatewayCode = /model\.[a-z_]+/u;
 
 const unreachable = "Grasp could not be reached. Try again.";
+
+const cutOff = "The answer was cut off.";
+
+/** The ways on a failed answer offers: its buttons' words. */
+const waysOn = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((button) => button.textContent.trim())
+    .filter((words) => ["Continue", "Try again", "Ask again"].includes(words));
 
 describe("a failed answer", () => {
   afterEach(() => {
@@ -294,41 +305,75 @@ describe("a failed answer", () => {
     });
   });
 
-  it("offers Try again only where asking the same again may mend it: never under a decline, or a chat past the model's window", async () => {
+  it("picks a turn cut off up where it stopped: Continue under an answer cut off, a provider's outage's too, Try again under one whose words say what else helps first, a rate limit's among them, and nothing under a decline or a chat past the model's window", async () => {
+    let continued = 0;
     const offered = async (failure: ModelErrorCode) => {
-      await showThread(failedWith([failure]));
-      const alert = document.querySelector('[role="alert"]');
-      const again = [...document.querySelectorAll("button")].some(
-        (button) => button.textContent.trim() === "Try again"
+      await showThread(
+        failedWith([failure]),
+        signedIn("user"),
+        undefined,
+        () => {
+          continued += 1;
+        }
       );
-      const shown = { said: alert?.textContent.trim(), again };
+      const shown = {
+        said: document.querySelector('[role="alert"]')?.textContent.trim(),
+        ways: waysOn(),
+      };
+      for (const button of document.querySelectorAll("button")) {
+        if (shown.ways.includes(button.textContent.trim())) {
+          act(() => {
+            button.click();
+          });
+        }
+      }
       cleared();
       return shown;
     };
 
     expect({
+      failed: await offered("model.failed"),
+      timeout: await offered("model.timeout"),
+      rateLimited: await offered("model.rate_limited"),
+      outage: await offered("model.provider_unavailable"),
       declined: await offered("model.declined"),
       tooLong: await offered("model.context_too_long"),
-      timeout: await offered("model.timeout"),
-      outage: await offered("model.provider_unavailable"),
+      continued,
     }).toStrictEqual({
-      declined: { said: "The model declined to answer this.", again: false },
+      failed: { said: cutOff, ways: ["Continue"] },
+      timeout: { said: cutOff, ways: ["Continue"] },
+      rateLimited: {
+        said: "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+        ways: ["Try again"],
+      },
+      outage: { said: cutOff, ways: ["Continue"] },
+      declined: { said: "The model declined to answer this.", ways: [] },
       tooLong: {
         said: "This chat is too long for the model. Start a new chat to go on.",
-        again: false,
+        ways: [],
       },
-      timeout: {
-        said: "Your AI provider sent nothing for too long, so Grasp gave up on this answer. Try again.",
-        again: true,
-      },
-      outage: {
-        said: "Your AI provider isn't answering. This is usually an outage on their side; try again in a while.",
-        again: true,
-      },
+      continued: 4,
     });
   });
 
-  it("says Grasp could not be reached for a code it doesn't know, or none", async () => {
+  it("offers no way on under a failed answer its turn can't pick up, nor asks the question again from there", async () => {
+    await showThread(failedWith(["model.failed", "model.rate_limited"]));
+
+    expect({
+      said: [...document.querySelectorAll('[role="alert"]')].map((alert) =>
+        alert.textContent.trim()
+      ),
+      ways: waysOn(),
+    }).toStrictEqual({
+      said: [
+        cutOff,
+        "Your AI provider is limiting requests (a rate or spending limit at the provider). Try again in a while.",
+      ],
+      ways: [],
+    });
+  });
+
+  it("says an answer a code it doesn't know ended, or none, was cut off", async () => {
     await expect(
       alertsFor(
         failedWith([
@@ -337,6 +382,6 @@ describe("a failed answer", () => {
           undefined,
         ])
       )
-    ).resolves.toStrictEqual([unreachable, unreachable, unreachable]);
+    ).resolves.toStrictEqual([cutOff, cutOff, cutOff]);
   });
 });

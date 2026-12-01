@@ -217,7 +217,7 @@ const useGlobalChatValue = () => {
   // What each question is about: the page's subject, on the box's bar.
   const subject = useQuestionSubject(slot);
   const { view, failure, gone } = useFollowedChat(chatId);
-  const { composer, ask, box, sendNow } = useAsk(
+  const { composer, ask, box, sendNow, continueTurn } = useAsk(
     chatId,
     offered?.models,
     offered?.efforts,
@@ -271,6 +271,8 @@ const useGlobalChatValue = () => {
     ask,
     /** Has the agent take the questions queued behind its answer at once. */
     sendNow,
+    /** Picks up the chat's last turn where it was cut off (`ChatView.cutOff`). */
+    continueTurn,
     /** The Apps its agent builds, read as it writes them. */
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */

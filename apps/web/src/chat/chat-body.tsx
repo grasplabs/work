@@ -19,6 +19,7 @@ import { BuildsFailure, workOf } from "./builds.tsx";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import type { ChatView } from "./follow-chat.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import {
@@ -123,6 +124,15 @@ const Loading = () => {
   );
 };
 
+/**
+ * Whether the chat offers Continue now: its last turn cut off, none under
+ * way, and no question on its way, which goes first.
+ */
+const continuesNow = (
+  { cutOff, running }: Pick<ChatView, "cutOff" | "running">,
+  pending: unknown
+): boolean => cutOff && !running && pending === undefined;
+
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
@@ -158,6 +168,7 @@ export const ChatConversation = ({
     empty,
     ask,
     sendNow,
+    continueTurn,
     composer,
     sourceNames,
   } = chat;
@@ -192,6 +203,9 @@ export const ChatConversation = ({
     return <div {...stylex.props(styles.grow)} />;
   }
   const lastQuestion = view.messages.findLast(({ role }) => role === "user");
+  // A turn cut off says so in the thread, with Continue: why core stopped
+  // it is for its log, not the person.
+  const stopped = view.cutOff ? null : view.stopped;
   const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading />}>
@@ -220,6 +234,16 @@ export const ChatConversation = ({
             void ask(lastQuestion.text);
           }
         }}
+        // It goes on in the answer it cut off: the person is taken to the
+        // box, as the button goes. Not while a question is on its way.
+        onContinue={
+          continuesNow(view, pending)
+            ? () => {
+                focusBox();
+                void continueTurn(chatId);
+              }
+            : undefined
+        }
         thinkingControl={thinkingShownIn(chat)}
         output={view.output}
         partial={view.partial}
@@ -241,15 +265,14 @@ export const ChatConversation = ({
           onChangePlan: focusBox,
         }}
       >
-        {failure === undefined && view.stopped === null ? null : (
+        {failure === undefined && stopped === null ? null : (
           <div {...stylex.props(styles.stack)}>
             <FailureLine>{failure}</FailureLine>
-            <FailureLine>{view.stopped ?? undefined}</FailureLine>
-            {/* A question stopped before the agent answered (a deploy, say)
-              is asked again from here: it may be the chat's first. */}
-            {view.stopped !== null &&
-            !view.running &&
-            lastQuestion !== undefined ? (
+            <FailureLine>{stopped ?? undefined}</FailureLine>
+            {/* A question stopped before the agent answered that can't be
+              continued (Build it's, which never got under way) is asked
+              again from here: it may be the chat's first. */}
+            {stopped !== null && !view.running && lastQuestion !== undefined ? (
               <div>
                 <Button
                   // It goes as the question runs again: the box takes the focus.
