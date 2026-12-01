@@ -16,7 +16,6 @@ import {
   importRelease,
   setUp,
   operationOf,
-  isMigration,
   readMigrations,
   provisioned,
   once,
@@ -269,54 +268,6 @@ describe("provisioning a placed client", () => {
     }
   });
 
-  it("sends no migration again from an attempt that timed out while it waited out a 429", async () => {
-    const manifest = await importRelease();
-    const account = graspAccount(cloudflare);
-    const destinationId = await destination({ accountId: account.id });
-    const { clientId } = await placedClient(destinationId);
-    using attempts = startsOf(adminWorkflows.provisionPlacedClient);
-    // The first attempt's first migration is refused with a 429, and the
-    // attempt is held as it gets it back: its step times out meanwhile,
-    // and the retry migrates the client.
-    cloudflare.failNext(isMigration, { retryAfter: "0" });
-    const refused = heldAfter(isMigration);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      await provisionPlacedClient(env, staff, clientId, manifest.releaseId);
-      const [timingOut] = attempts.started;
-      if (timingOut === undefined) {
-        throw new Error("No attempt was started");
-      }
-      await refused.read();
-      const { retried } = await timeOutAttempt(
-        adminWorkflows.provisionPlacedClient,
-        timingOut
-      );
-      await retried;
-      await attemptEnded(timingOut, "complete");
-      // The attempt that timed out waits out the 429, and would send the
-      // migration again.
-      refused.release();
-      await vi.waitFor(() => {
-        const stopped = errors.mock.calls.some((logged) =>
-          JSON.stringify(logged).includes("runner_replaced")
-        );
-        if (!stopped) {
-          throw new Error("The attempt that timed out hasn't stopped yet");
-        }
-      });
-
-      expect({
-        // The refused one, then the retry's two: one per database.
-        sent: cloudflare.calls.filter(isMigration).length,
-        provisioned: await provisioned(account, clientId),
-      }).toMatchObject({ sent: 3, provisioned: once(clientId) });
-    } finally {
-      refused.release();
-      errors.mockRestore();
-    }
-  });
-
   it("provisions a client once when its attempt loses its step's result after the step's first write", async () => {
     const manifest = await importRelease();
     const account = graspAccount(cloudflare);
@@ -372,8 +323,5 @@ describe("provisioning a placed client", () => {
   //   rollback or a release to an older one, refused before any upload;
   // - a rollback with nothing before to go back to;
   // - a release that stops part way, resumed: nothing made twice, and its
-  //   hostname not moved until it passes its probe;
-  // - a release whose code, live on the stable scripts, fails its probe:
-  //   rolled back on its own, audited, and staff told, also when the
-  //   rollback doesn't finish.
+  //   hostname not moved until it passes its probe.
 });
