@@ -44,7 +44,7 @@ import {
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
-import type { ChatListed, TurnTold } from "./chat-transcript.ts";
+import type { ChatListed, Shown, TurnTold } from "./chat-transcript.ts";
 import { proposedTitle, turnStopReason } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
@@ -226,10 +226,7 @@ export class ChatSession extends ConversationObject {
   #listing: Promise<void> | undefined;
 
   /** The calls a press took: Build it, Make it, Change it (chat-taken-calls.ts). */
-  readonly #taken = new ChatTakenCalls(
-    this.ctx.storage.kv,
-    this.conversation.transcript
-  );
+  readonly #taken = new ChatTakenCalls(this.ctx.storage.kv);
 
   /**
    * Begins attaching a file to `personId`'s own chat: a pending record of
@@ -486,13 +483,19 @@ export class ChatSession extends ConversationObject {
     notFound: "agent.plan_not_found"
   ): Promise<Taken> {
     await this.conversation.ownChat(personId);
+    // The call read from pi's log first: the turn's check and the mark
+    // then go with no await between, so no turn starts before the mark.
+    const call =
+      typeof callId === "string"
+        ? await this.conversation.transcript.call(tool, callId)
+        : undefined;
     if (
       this.conversation.live !== undefined ||
       (await this.activeTurn()) !== undefined
     ) {
       throw agentErrors.create("agent.busy");
     }
-    return await this.#taken.take(tool, callId, notFound);
+    return this.#taken.take(tool, callId, call, notFound);
   }
 
   /**
@@ -754,8 +757,9 @@ export class ChatSession extends ConversationObject {
     this.#tellList();
     const { transcript } = this.conversation;
     const { after, older } = await transcript.firstPage(readUpTo);
-    const { messages } = await this.#frameAfter(after);
-    return { messages, older };
+    const { shown } = await transcript.frameAfter(after);
+    // Rendered as the chat withholds now, with no await before it goes.
+    return { messages: this.#render(shown), older };
   }
 
   /**
@@ -774,16 +778,8 @@ export class ChatSession extends ConversationObject {
     await this.conversation.replaceErased();
     const { transcript } = this.conversation;
     const { after, older } = await transcript.pageBefore(upTo.data);
-    return {
-      messages: this.#withCarried(
-        await transcript.shownAfter(
-          after,
-          upTo.data,
-          this.conversation.shownWithheld()
-        )
-      ),
-      older,
-    };
+    const shown = await transcript.between(after, upTo.data);
+    return { messages: this.#render(shown), older };
   }
 
   /**
@@ -812,7 +808,7 @@ export class ChatSession extends ConversationObject {
    * is readable again), that it was sent already: never one it hasn't
    * reached, which its catch-up sends as it reads now, so none moves how
    * far it got (chat-sockets.ts `chatFollowersAt`). By ID: each is read
-   * as it goes, as every frame is (`#shownAfter`), never as it read now.
+   * as it goes, and rendered as it is sent, as every frame is (`#render`).
    */
   #resendReplaced(ids: readonly number[]): void {
     for (const { socket, after } of chatFollowersAt(this.ctx)) {
@@ -820,44 +816,23 @@ export class ChatSession extends ConversationObject {
     }
   }
 
-  /** Messages `ids` as every frame shows them now (`#withCarried`). */
-  async #shownAgain(
-    ids: readonly number[],
-    withheld: ReadonlySet<string>
-  ): Promise<ChatMessage[]> {
-    return ids.length === 0
-      ? []
-      : this.#withCarried(
-          await this.conversation.transcript.shownOnly(ids, withheld)
-        );
-  }
-
   /**
-   * The messages after the one with ID `after` that fit one frame
-   * (`ChatTranscript.frameAfter`), as `#withCarried` shows them; the last
-   * message it went through, and whether more follow.
+   * `shown`, read from pi's log, as the person is shown it: rendered as
+   * the chat withholds now (`AgentConversation.shownWithheld`), each
+   * question with the files it carried. Synchronous: every page and frame
+   * goes out with no await after this, so none is rendered as an older
+   * erasure count stood.
    */
-  async #frameAfter(
-    after: number,
-    withheld: ReadonlySet<string> = this.conversation.shownWithheld()
-  ): Promise<{
-    messages: ChatMessage[];
-    through: number;
-    more: boolean;
-  }> {
-    const frame = await this.conversation.transcript.frameAfter(
-      after,
-      withheld
+  #render(shown: readonly Shown[]): ChatMessage[] {
+    return this.#withCarried(
+      this.conversation.transcript.render(
+        shown,
+        this.conversation.shownWithheld()
+      )
     );
-    return { ...frame, messages: this.#withCarried(frame.messages) };
   }
 
-  /**
-   * `messages`, oldest first, each question with the files it carried, as
-   * the person is shown them; each result a run withheld already shown so
-   * by the transcript (`AgentConversation.shownWithheld`): every frame of
-   * the chat's is made through here, so none shows one unchecked.
-   */
+  /** `messages`, oldest first, each question with the files it carried. */
   #withCarried(messages: readonly ChatMessage[]): ChatMessage[] {
     const [first] = messages;
     const last = messages.at(-1);
@@ -1111,21 +1086,16 @@ export class ChatSession extends ConversationObject {
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
     // Read from pi's log, with awaits: whatever the chat shows meanwhile
-    // goes in a flush after the accept below (`#changes`), and what an
-    // erasure withheld meanwhile is sent again (`#withheldSince`).
+    // goes in a flush after the accept below (`#changes`).
     const changes = this.#changes;
-    const withheld = this.conversation.shownWithheld();
-    const { updates, frame } = await this.#firstFrame(
-      after.data,
-      seen.data,
-      withheld
-    );
+    const { updates, frame } = await this.#firstFrame(after.data, seen.data);
     // Erased meanwhile.
     if (this.conversation.erased()) {
       return new Response(null, { status: 404 });
     }
+    // From here on no await: rendered as the chat withholds now, and sent.
     updates.add(
-      frame.messages,
+      this.#render(frame.shown),
       toolsShown(this.conversation.runs.toolEvents())
     );
     const { socket, response } = acceptChatWatcher(
@@ -1139,11 +1109,7 @@ export class ChatSession extends ConversationObject {
       )
     );
     this.#follows.set(socket, updates);
-    const again = this.#withheldSince(withheld);
-    if (again) {
-      updates.sendAgain(frame.messages.map(({ id }) => id));
-    }
-    if (frame.more || again || this.#changes !== changes) {
+    if (frame.more || this.#changes !== changes) {
       this.#watchChanged();
     }
     return response;
@@ -1151,14 +1117,10 @@ export class ChatSession extends ConversationObject {
 
   /**
    * A follow's first frame, after message `after` (none: from the start,
-   * where it opens at what its person hadn't read by `seen`), as `withheld`
-   * stands, with what its first update says once.
+   * where it opens at what its person hadn't read by `seen`), as pi's log
+   * has it, with what its first update says once.
    */
-  async #firstFrame(
-    after: number | null,
-    seen: number | null,
-    withheld: ReadonlySet<string>
-  ) {
+  async #firstFrame(after: number | null, seen: number | null) {
     const { transcript } = this.conversation;
     const page = after === null ? await transcript.firstPage(seen) : undefined;
     const updates = new ChatUpdates(
@@ -1171,7 +1133,7 @@ export class ChatSession extends ConversationObject {
           }
     );
     // A frame at a time: what doesn't fit follows in the next ones.
-    const frame = await this.#frameAfter(page?.after ?? after ?? 0, withheld);
+    const frame = await transcript.frameAfter(page?.after ?? after ?? 0);
     return { updates, frame };
   }
 
@@ -1224,7 +1186,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * Sends each follower its next update, with the messages the chat shows
-   * after the last it was sent, a frame of them (`#frameAfter`): one with
+   * after the last it was sent, a frame of them (`ChatTranscript.frameAfter`): one with
    * more to come gets them in the next flush.
    */
   async #flush(): Promise<void> {
@@ -1237,20 +1199,20 @@ export class ChatSession extends ConversationObject {
       this.conversation.checking = this.#checkForFollowers();
       this.ctx.waitUntil(this.conversation.checking);
     }
-    // Each follower's frame, and what it is sent again, read first: one
-    // read for followers that got as far, all as `withheld` stood then.
-    const withheld = this.conversation.shownWithheld();
+    // Each follower's frame, and what it is sent again, read first from
+    // pi's log: one read for followers that got as far.
+    const { transcript } = this.conversation;
     const frames = new Map<
       number,
-      Promise<{ messages: ChatMessage[]; through: number; more: boolean }>
+      Promise<{ shown: Shown[]; through: number; more: boolean }>
     >();
     const read = await Promise.all(
       chatFollowersAt(this.ctx).map(async ({ socket, after }) => {
         let frame = frames.get(after);
         if (frame === undefined) {
           frame = checked
-            ? this.#frameAfter(after, withheld)
-            : Promise.resolve({ messages: [], through: after, more: false });
+            ? transcript.frameAfter(after)
+            : Promise.resolve({ shown: [], through: after, more: false });
           frames.set(after, frame);
         }
         const follow = this.#followOf(socket);
@@ -1259,25 +1221,25 @@ export class ChatSession extends ConversationObject {
           socket,
           follow,
           frame: await frame,
-          again: {
-            messages: await this.#shownAgain(looked, withheld),
-            looked,
-          },
+          again: { shown: await transcript.only(looked), looked },
         };
       })
     );
+    // From here on no await: each rendered as the chat withholds now, and
+    // sent, so no follower gets a result an erasure counted meanwhile.
     const state = this.#watchState();
     const updates = new Map<
       WebSocket,
       { update: ChatUpdate; through: number }
     >();
     for (const { socket, follow, frame, again } of read) {
-      follow.add(frame.messages);
+      follow.add(this.#render(frame.shown));
+      const resent = this.#render(again.shown);
       const update = follow.next(
         state,
         () => this.conversation.provenance(),
         (ids) => ({
-          messages: again.messages.filter(({ id }) => ids.includes(id)),
+          messages: resent.filter(({ id }) => ids.includes(id)),
           looked: again.looked.filter((id) => ids.includes(id)),
         })
       );
@@ -1287,21 +1249,6 @@ export class ChatSession extends ConversationObject {
       updates.set(socket, { update, through: frame.through });
     }
     pushChatUpdates(this.ctx, updates);
-    // An erasure found while they were read: what they carried goes again,
-    // as it reads now.
-    if (this.#withheldSince(withheld)) {
-      for (const { follow, frame } of read) {
-        follow.sendAgain(frame.messages.map(({ id }) => id));
-      }
-      this.#flushAgain = true;
-    }
-  }
-
-  /** Whether the chat shows a result withheld that it didn't as `before` stood. */
-  #withheldSince(before: ReadonlySet<string>): boolean {
-    return [...this.conversation.shownWithheld()].some(
-      (run) => !before.has(run)
-    );
   }
 
   /** Socket `socket`'s next update, begun anew for one this object lost track of. */

@@ -453,7 +453,7 @@ export class AgentConversation {
     this.transcript = new ChatTranscript(
       this.#db,
       ctx.storage.kv,
-      async () => await this.#harness()
+      async () => await this.#reader()
     );
     this.shown = {
       partial: null,
@@ -2068,6 +2068,21 @@ export class AgentConversation {
   #failedOpens(): number {
     const failed = this.#ctx.storage.kv.get(failedOpensKey);
     return typeof failed === "number" ? failed : 0;
+  }
+
+  /**
+   * The Harness the transcript reads pi's log through: the one open, or
+   * being set up, as `#open` sets it before anything it awaits after pi's
+   * own open; else one opened for the read. Never one that waits on an
+   * open: a read made while pi opens (the check of what an erasure took
+   * as the turn a restart cut short is set up, say) is part of that open,
+   * and waiting on it would wait on itself. None once the erase began.
+   */
+  async #reader(): Promise<ChatHarness> {
+    if (this.erasing) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    return this.#current ?? (await this.#harness());
   }
 
   /**

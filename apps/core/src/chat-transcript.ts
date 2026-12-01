@@ -216,8 +216,11 @@ const bytesOf = (message: Message): number => JSON.stringify(message).length;
 /** How many entries one read of pi's history takes. */
 const pageEntries = 50;
 
-/** A message the chat shows, by its ID. */
-interface Shown {
+/**
+ * A message the chat shows, by its ID, as pi's log has it: what a read
+ * gives, shown to the person only once rendered (`ChatTranscript.render`).
+ */
+export interface Shown {
   id: number;
   shown: ShownMessage;
 }
@@ -403,8 +406,8 @@ export class ChatTranscript {
     }
   }
 
-  /** The messages shown after `after` and before `before`, oldest first. */
-  async #between(after?: number, before?: number): Promise<Shown[]> {
+  /** The messages shown after `after` and before `before`, oldest first, for `render` to show. */
+  async between(after?: number, before?: number): Promise<Shown[]> {
     const shown: Shown[] = [];
     await this.#each(
       "ascending",
@@ -599,7 +602,7 @@ export class ChatTranscript {
       opening = each;
       return false;
     });
-    const rows = await this.#between(after, upTo + 1);
+    const rows = await this.between(after, upTo + 1);
     const groups: {
       question: Shown | undefined;
       text: string;
@@ -911,14 +914,13 @@ export class ChatTranscript {
 
   /**
    * The messages after the one with ID `after` that fit one frame
-   * (`frameBytes`), the first always, as the person is shown them
-   * (`#shownOf`); the last message it went through, and whether more
-   * follow, which a follow gets in the frames after.
+   * (`frameBytes`), the first always, as pi's log has them, for `render`
+   * to show; the last message it went through, and whether more follow,
+   * which a follow gets in the frames after.
    */
   async frameAfter(
-    after: number,
-    withheld: ReadonlySet<string>
-  ): Promise<{ messages: ChatMessage[]; through: number; more: boolean }> {
+    after: number
+  ): Promise<{ shown: Shown[]; through: number; more: boolean }> {
     const shown: Shown[] = [];
     let bytes = 0;
     let end: number | undefined;
@@ -932,29 +934,14 @@ export class ChatTranscript {
       return true;
     });
     return {
-      messages: this.#shownOf(shown, withheld),
+      shown,
       through: end === undefined ? after : end - 1,
       more: end !== undefined,
     };
   }
 
-  /**
-   * The messages after the one with ID `after` and before `before`, as
-   * the person is shown them (`#shownOf`).
-   */
-  async shownAfter(
-    after: number,
-    before: number | undefined,
-    withheld: ReadonlySet<string>
-  ): Promise<ChatMessage[]> {
-    return this.#shownOf(await this.#between(after, before), withheld);
-  }
-
-  /** Messages `ids`, those the chat shows, as the person is shown them (`#shownOf`). */
-  async shownOnly(
-    ids: readonly number[],
-    withheld: ReadonlySet<string>
-  ): Promise<ChatMessage[]> {
+  /** Messages `ids`, those the chat shows, oldest first, for `render` to show. */
+  async only(ids: readonly number[]): Promise<Shown[]> {
     const shown: Shown[] = [];
     for (const id of new Set(ids)) {
       // oxlint-disable-next-line no-await-in-loop -- few: those an erasure replaced
@@ -963,19 +950,18 @@ export class ChatTranscript {
         shown.push({ id, shown: one });
       }
     }
-    return this.#shownOf(
-      shown.toSorted((a, b) => a.id - b.id),
-      withheld
-    );
+    return shown.toSorted((a, b) => a.id - b.id);
   }
 
   /**
    * `shown` as the person reads it: each result of a run in `withheld`
    * as its replacement reads (`withheldCopy`), each answer with how long
    * it thought and what they thought of it (`answers`); a chat whose
-   * answers may ask questions only in Grasp's own app.
+   * answers may ask questions only in Grasp's own app. Synchronous: the
+   * caller takes `withheld` and sends what this renders with no await
+   * between, so nothing goes out rendered as an older erasure count stood.
    */
-  #shownOf(
+  render(
     shown: readonly Shown[],
     withheld: ReadonlySet<string>
   ): ChatMessage[] {

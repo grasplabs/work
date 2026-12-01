@@ -209,20 +209,13 @@ export const transcriptIn = async (
     // cleared yet in this object's life, which a page shows withheld
     // only until one does (`shownWithheld`).
     const withheld = kept.erasedRuns();
-    const messages: Message[] = [];
-    for (const { id } of await shown.shownAfter(0, undefined, new Set())) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      const message = await shown.message(id);
-      if (message !== undefined) {
-        const run = resultRunId(message);
-        messages.push(
-          run !== undefined && withheld.has(run)
-            ? withheldCopy(message)
-            : message
-        );
-      }
-    }
-    return messages;
+    const read = await shown.between();
+    return read.map(({ shown: { message } }) => {
+      const run = resultRunId(message);
+      return run !== undefined && withheld.has(run)
+        ? withheldCopy(message)
+        : message;
+    });
   });
 
 /** The chat's transcript (`transcriptIn`), by its person's workspace and its ID. */
