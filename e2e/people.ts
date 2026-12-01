@@ -542,7 +542,6 @@ const cast = {
   },
   notesApp: { builder: "builder" },
   pageNavigation: { builder: "builder" },
-  appSurfaces: { builder: "builder", user: "user" },
   notesAppSwitch: { first: "builder", next: "user" },
   notesAppTwoTabs: { first: "builder", next: "user" },
   notesAppSignedOut: { first: "builder" },

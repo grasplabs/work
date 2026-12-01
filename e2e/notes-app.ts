@@ -664,31 +664,6 @@ export const Route = createFileRoute("/notes/$id")({ component: Note });
 `,
   });
 
-/**
- * The navigation fixture with surfaces: the list in the sidebar, and
- * preferences as the App's settings.
- */
-export const surfaceFiles = (): TestApp => {
-  const files = navigationFiles();
-  return withFiles(files, {
-    "src/routes/index.tsx": `${files.files["src/routes/index.tsx"] ?? ""}
-export const surface = { kind: "sidebar", title: "All notes" };
-`,
-    "src/routes/prefs.tsx": `import { createFileRoute } from "@tanstack/react-router";
-
-const Prefs = () => {
-  return (
-    <main className="p-6">
-      <h1>Preferences</h1>
-    </main>
-  );
-};
-export const Route = createFileRoute("/prefs")({ component: Prefs });
-export const surface = { kind: "settings", title: "Options" };
-`,
-  });
-};
-
 /** A hop that opens the next as it mounts, up to `hopLimit`. */
 const hopLimit = 5;
 

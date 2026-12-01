@@ -498,8 +498,6 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       // Everything else of their connection answers them as nobody.
       apps: await outcome(guest.api.apps.list()),
       app: await outcome(guest.api.apps.get(shared.app)),
-      sidebar: await outcome(guest.api.pages.sidebar()),
-      surfaces: await outcome(guest.api.pages.surfaces(shared.app)),
       members: await outcome(guest.api.apps.members.list(shared.app)),
       chats: await outcome(guest.api.chats.list()),
       sessions: await outcome(guest.api.sessions.list()),
@@ -518,8 +516,6 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       version: shared.release.manifest.resourceVersion,
       apps: "auth.unauthenticated",
       app: "auth.unauthenticated",
-      sidebar: "auth.unauthenticated",
-      surfaces: "auth.unauthenticated",
       members: "auth.unauthenticated",
       chats: "auth.unauthenticated",
       sessions: "auth.unauthenticated",

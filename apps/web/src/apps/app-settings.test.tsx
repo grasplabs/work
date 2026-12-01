@@ -53,11 +53,8 @@ const billing: ListedConnection = {
   },
 };
 
-/** Core's `apps` and `pages` for one App, as someone with `role` in it reads it. */
-const fakeCore = (
-  role: ViewedApp["role"],
-  { surfacesRefused = false }: { surfacesRefused?: boolean } = {}
-) => {
+/** Core as an App's settings read it, for someone with `role` in the App. */
+const fakeCore = (role: ViewedApp["role"]) => {
   const calls: string[] = [];
   /** Whether core is out of reach from now on. */
   const state = { unreachable: false };
@@ -113,15 +110,6 @@ const fakeCore = (
           await Promise.resolve();
           members = members.filter(({ id }) => id !== ref.id);
         },
-      },
-    },
-    pages: {
-      surfaces: async () => {
-        await Promise.resolve();
-        if (surfacesRefused) {
-          throw new Error("The App's surfaces can't be read now.");
-        }
-        return [];
       },
     },
     // The App may use one HTTP connection, which no catalog entry lists,
@@ -180,16 +168,15 @@ const opened = async (
   section?: AppSettingsSection,
   role: Identity["role"] = "user"
 ) => {
-  const { apps, pages, permissions, connections } = fake;
+  const { apps, permissions, connections } = fake;
   const core = {
     withSession: async <T,>(
       action: (session: {
         apps: typeof apps;
-        pages: typeof pages;
         permissions: typeof permissions;
         connections: typeof connections;
       }) => Promise<T>
-    ): Promise<T> => await action({ apps, pages, permissions, connections }),
+    ): Promise<T> => await action({ apps, permissions, connections }),
     // A section that didn't load reads again once core is back: never, here.
     connected: false,
     onConnected: () => () => {},
@@ -524,18 +511,6 @@ describe(AppSettings, () => {
       origin: true,
       none: false,
       revoke: null,
-    });
-  });
-
-  it("keeps every section usable when one of its reads is refused", async () => {
-    await opened(fakeCore("builder", { surfacesRefused: true }));
-
-    expect({
-      name: nameField()?.value,
-      sections: sections().map(({ name }) => name),
-    }).toStrictEqual({
-      name: "Invoices",
-      sections: ["General", "Sharing", "History", "Webhooks"],
     });
   });
 

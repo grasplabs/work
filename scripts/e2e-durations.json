@@ -2,7 +2,6 @@
   "[brain-meaning] › brain-meaning.e2e.ts › a person's upload is found by a search that shares no word with it, by meaning": 72.0,
   "[chromium] › activity.e2e.ts › an admin approves a permission request, finds it in the audit log, and exports it": 8.2,
   "[chromium] › app-page.e2e.ts › a builder renames an App and says what it is for in its settings, archives it there, and restores it": 9.1,
-  "[chromium] › app-surfaces.e2e.ts › an App's sidebar entry opens its page, and its settings page is its settings' Options": 10.7,
   "[chromium] › apps.e2e.ts › a builder finds an App in the list, opens it and uses its page with live data": 11.3,
   "[chromium] › apps.e2e.ts › a link to an app, opened signed out, leads through sign-in to the app in the frame": 6.3,
   "[chromium] › apps.e2e.ts › signing in goes back to the page asked for, and only to a page of this site": 5.7,

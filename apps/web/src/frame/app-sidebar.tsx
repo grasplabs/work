@@ -1,4 +1,3 @@
-import type { SidebarApp } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import {
@@ -9,7 +8,6 @@ import {
 import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
-  AppWindowIcon,
   BellIcon,
   BrainIcon,
   CableIcon,
@@ -44,20 +42,18 @@ import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx"
 import type { CoreConnection } from "../core-connection.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
-import { appSplat } from "../pages/app-address.ts";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { useWorkflowsWaiting } from "../workflows/nav-item.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
-import { useSidebarApps } from "./surface-nav.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
 // The product's sidebar, as the reference's (#2503's
 // grasp/frame/grasp-sidebar.tsx): the product's sections, the person's
-// recent chats and the Apps' own entries, or what waits, chosen with the
+// recent chats, or what waits, chosen with the
 // Home | Inbox switch under the head; while a page of an area with a
 // navigation of its own is open (Settings, the Brain, Integrations, one
 // App, one agent), that area's level in their place; the person at the
@@ -94,53 +90,13 @@ type SidebarView = "home" | "inbox";
 const isView = (value: string): value is SidebarView =>
   value === "home" || value === "inbox";
 
-/** The Apps' own entries (spec 34.1), a group of their own; none when there are none. */
-const fromAppsGroup = (
-  apps: readonly SidebarApp[],
-  label: string,
-  isCurrent: (app: string) => boolean
-): AppShellNavGroup[] =>
-  apps.length === 0
-    ? []
-    : [
-        {
-          id: "from-apps",
-          label,
-          rows: apps.map((app) => ({
-            id: app.app,
-            label: app.name,
-            icon: AppWindowIcon,
-            render: <Link params={{ app: app.app }} to="/apps/$app" />,
-            current: isCurrent(app.app),
-            rows: app.entries.map((entry) => {
-              const splat = appSplat(entry.path);
-              return {
-                id: entry.path,
-                label: entry.title,
-                render:
-                  splat === "" ? (
-                    <Link params={{ app: app.app }} to="/apps/$app" />
-                  ) : (
-                    <Link
-                      params={{ app: app.app, _splat: splat }}
-                      to="/apps/$app/pages/$"
-                    />
-                  ),
-              };
-            }),
-          })),
-        },
-      ];
-
-/** The product's sections, the recent chats and the Apps' own entries; or, on the Inbox view, what waits. */
+/** The product's sections and the recent chats; or, on the Inbox view, what waits. */
 const useGroups = ({
-  core,
   identity,
   view,
   waitingItems,
   chats,
 }: {
-  core: CoreConnection;
   identity: Identity;
   view: SidebarView;
   waitingItems: readonly InboxItem[] | undefined;
@@ -150,7 +106,6 @@ const useGroups = ({
   const matchRoute = useMatchRoute();
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = useWorkflowsWaiting();
-  const apps = useSidebarApps(core);
   if (identity.onboardingOnly === true) {
     return [];
   }
@@ -227,13 +182,7 @@ const useGroups = ({
             more: chats.more,
           },
         ];
-  const fromApps = fromAppsGroup(
-    apps,
-    t`From your Apps`,
-    (app) =>
-      matchRoute({ to: "/apps/$app", params: { app }, fuzzy: true }) !== false
-  );
-  return view === "inbox" ? inbox : [sections, ...recent, ...fromApps];
+  return view === "inbox" ? inbox : [sections, ...recent];
 };
 
 /**
@@ -296,7 +245,6 @@ export const AppSidebar = ({
   const waiting = waitingItems?.length;
   const chats = useRecentChats({ enabled: searching });
   const groups = useGroups({
-    core,
     identity,
     view,
     waitingItems,

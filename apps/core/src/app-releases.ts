@@ -47,8 +47,6 @@ import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { surfaceKinds } from "@grasp-os/shared/pages";
-import type { SurfaceSummary } from "@grasp-os/shared/pages";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { dataErrors } from "@grasp-os/shared/stores";
@@ -93,7 +91,7 @@ import {
 import { bundlesRevoked } from "./packages/approvals.ts";
 import type { SealedCode } from "./page-frame.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
-import type { BuildProfile, PageBuildResult } from "./pages.ts";
+import type { BuildProfile, BuiltPage } from "./pages.ts";
 import {
   artifactKey,
   generationsOf,
@@ -367,12 +365,6 @@ const olderPagesPath = "pages.json";
 const isPagesPath = (path: string): boolean =>
   sealedPagesPattern.test(path) || path.startsWith("kit/");
 
-/**
- * Where the surfaces those pages declare are, apart: what the host lists
- * of every App it shows, without reading the pages' code.
- */
-const surfacesArtifactPath = "surfaces.json";
-
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
@@ -389,15 +381,6 @@ const sealedPagesSchema = z.strictObject({
   lazyKit: z.array(kitFileSchema),
   css: z.string(),
 });
-
-/** Sealed surfaces, as their artifact holds them. */
-const sealedSurfacesSchema = z.array(
-  z.strictObject({
-    path: z.string(),
-    kind: z.enum(surfaceKinds),
-    title: z.string(),
-  })
-);
 
 /** Where a release's sealed SDK modules are among its artifacts. */
 const sdkArtifactDir = "sdk/";
@@ -784,39 +767,6 @@ export const sealedPages = async (
   return { artifact, read, kitFile };
 };
 
-/**
- * The surfaces the pages of `app`'s sealed `version` declare (spec
- * 34.1): none for a release without pages. `version.artifact_corrupt`
- * when their bytes are missing or changed, and the refusals of a release
- * that can't load (`checkedManifest`).
- */
-export const sealedSurfaces = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<SurfaceSummary[]> => {
-  const { manifest } = await checkedManifest(env, app, version);
-  const entry = manifest.artifacts.find(
-    ({ path }) => path === surfacesArtifactPath
-  );
-  if (entry === undefined) {
-    return [];
-  }
-  const text = await artifactText(await storedArtifacts(env, manifest), entry);
-  try {
-    return sealedSurfacesSchema.parse(JSON.parse(text));
-  } catch (error) {
-    log.error("release.surfaces_corrupt", {
-      app,
-      version,
-      ...errorFields(error),
-    });
-    throw versionErrors.create("version.artifact_corrupt", {
-      path: surfacesArtifactPath,
-    });
-  }
-};
-
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */
 export interface StoredDraft {
   /** Its manifest's canonical text. */
@@ -1175,7 +1125,7 @@ const builtPages = async (
   key: { app: AppId; version: number },
   files: Readonly<Record<string, string>>,
   generated: Readonly<Record<string, string>>
-): Promise<PageBuildResult | null> => {
+): Promise<BuiltPage | null> => {
   if (!Object.keys(files).some((path) => isPageFile(path))) {
     return null;
   }
@@ -1195,9 +1145,9 @@ const builtPages = async (
 /**
  * The artifacts of `pages`, as a release seals them: their own build,
  * named by its artifact (`sealedPagesPath`), each kit file it loads apart
- * (`kitArtifactPath`), and the surfaces they declare.
+ * (`kitArtifactPath`).
  */
-const pagesArtifacts = (pages: PageBuildResult): Promise<Artifact>[] => {
+const pagesArtifacts = (pages: BuiltPage): Promise<Artifact>[] => {
   const { kitCode, ...own } = pages.code;
   return [
     artifactOf(sealedPagesPath(pages.artifact), canonicalText(own)),
@@ -1208,7 +1158,6 @@ const pagesArtifacts = (pages: PageBuildResult): Promise<Artifact>[] => {
       }
       return kept;
     }),
-    artifactOf(surfacesArtifactPath, canonicalText(pages.surfaces)),
   ];
 };
 
@@ -1242,7 +1191,7 @@ const packaged = async (
     definition: string;
     store: DataStoreBinding | null;
     /** The pages, built, sealed beside the code (`builtPages`). */
-    pages?: PageBuildResult | null;
+    pages?: BuiltPage | null;
   }
 ): Promise<PackagedRelease> => {
   const { manifest, generated, final, sdk, schema, evidence, inspection } =

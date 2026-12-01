@@ -149,30 +149,6 @@ export interface OpenableApp {
   description: string;
 }
 
-/** An App's sidebar entries (spec 34.1): its surfaces of kind `sidebar`. */
-export interface SidebarApp {
-  app: string;
-  name: string;
-  entries: SurfaceSummary[];
-}
-
-/** Where the host places a surface (spec 34.1). */
-export const surfaceKinds = ["sidebar", "settings"] as const;
-export type SurfaceKind = (typeof surfaceKinds)[number];
-
-/**
- * One of an App's surfaces at its current version, as the host lists it
- * to place it (spec 34.1): the route of the page it opens, where it
- * goes and its title, as the page's file exports them
- * (`export const surface = { kind, title }`).
- */
-export interface SurfaceSummary {
-  /** The route of the page it opens: `/`, `/settings`. */
-  path: string;
-  kind: SurfaceKind;
-  title: string;
-}
-
 /**
  * An App's pages at its current version, ready for a frame: the frame
  * loads their code from core by `artifact` (`pageFramePath`), and opens
@@ -555,17 +531,6 @@ export interface PagesApi {
    * Which route they show is the frame's router's: core never reads it.
    */
   open: (app: string) => Promise<PageBundle>;
-  /**
-   * The surfaces of the App's current version (spec 34.1), for someone
-   * with a role in it, to place them. Opening one is `open`'s, at its
-   * route.
-   */
-  surfaces: (app: string) => Promise<SurfaceSummary[]>;
-  /**
-   * The sidebar entries of the Apps the person has a role in: each App
-   * with surfaces of kind `sidebar`, with those.
-   */
-  sidebar: () => Promise<SidebarApp[]>;
   /**
    * The live Apps the person may open now, by name: what a guest's home
    * lists (guests reach no other list of Apps).

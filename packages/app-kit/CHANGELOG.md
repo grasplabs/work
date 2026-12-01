@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A page no longer shows elsewhere in Grasp
+
+Surface: 7ec6ed2a71e804a7
+
+- A page that exported where Grasp shows it takes the export out: `export const surface = { kind: "sidebar", title: "All notes" };` → nothing. An App's pages open from the App alone.
+- Behaviour: Grasp no longer reads a page's `surface` export. No page shows as an entry in Grasp's sidebar or as the App's own settings (Options), and the build no longer checks the export: one left in is an unused export, and builds.
+
 ## Starting point
 
 Surface: 7ec6ed2a71e804a7

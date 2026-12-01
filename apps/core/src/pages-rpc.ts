@@ -27,14 +27,12 @@ import type {
   PageBundle,
   PageFrameApi,
   PagesApi,
-  SidebarApp,
-  SurfaceSummary,
 } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { z } from "zod";
 
-import { sealedPages, sealedSurfaces } from "./app-releases.ts";
+import { sealedPages } from "./app-releases.ts";
 import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
@@ -207,93 +205,6 @@ const openPage = async (
 };
 
 /**
- * The surfaces of `app`'s current version (spec 34.1), for someone with a
- * role in it: none while it has no version. Listing them opens nothing:
- * each is opened, and checked, as the App's pages are.
- */
-const appSurfaces = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<SurfaceSummary[]> => {
-  // Counted as one of the person's requests of the App, as opening is.
-  const { id, currentVersion: version } = await admittedApp(env, by, app);
-  return version === null ? [] : await sealedSurfaces(env, id, version);
-};
-
-/** The most Apps the sidebar reads the surfaces of, and how many at once. */
-const sidebarLimits = { apps: 50, together: 5 };
-
-/**
- * How often a person may read the sidebar: one read reads up to
- * `sidebarLimits.apps` Apps, so each person's reads are counted, in this
- * isolate, apart from their requests of any one App.
- */
-const sidebarReads = new TokenBuckets({ burst: 10, perMinute: 30 });
-
-/**
- * One App's sidebar entries; none when its surfaces can't be read now,
- * so one App failing leaves the others' entries as they are.
- */
-const sidebarEntries = async (
-  env: Env,
-  app: App & { currentVersion: number }
-): Promise<SidebarApp> => {
-  let surfaces: SurfaceSummary[] = [];
-  try {
-    // Only what its release sealed: listing never builds or runs App code.
-    const declared = await sealedSurfaces(env, app.id, app.currentVersion);
-    const listed = declared.filter(({ kind }) => kind === "sidebar");
-    // A revoked release's pages get nothing: none of them is offered.
-    // Opening one still checks it, whatever this says.
-    const { releaseRevoked } = await standingOf(env, app.id);
-    surfaces = releaseRevoked ? [] : listed;
-  } catch (error) {
-    if (!isExpectedError(error)) {
-      log.warn("page.sidebar_app_failed", {
-        appId: app.id,
-        ...errorFields(error),
-      });
-    }
-  }
-  return { app: app.id, name: app.name, entries: surfaces };
-};
-
-/**
- * The sidebar entries of the Apps the person has a role in (spec 34.1):
- * each App with sidebar surfaces, with those, in the order the Apps list.
- * At most `sidebarLimits.apps` Apps, read a few at a time; each read is
- * of what their releases sealed, so the listing never builds or runs App
- * code.
- */
-const sidebarSurfaces = async (
-  env: Env,
-  by: Identity
-): Promise<SidebarApp[]> => {
-  if (!sidebarReads.take(by.userId)) {
-    throw rateLimited();
-  }
-  const apps = await listApps(env, by);
-  const found = apps
-    .flatMap((app) =>
-      app.currentVersion === null
-        ? []
-        : [{ ...app, currentVersion: app.currentVersion }]
-    )
-    .slice(0, sidebarLimits.apps);
-  const listed: SidebarApp[] = [];
-  for (let at = 0; at < found.length; at += sidebarLimits.together) {
-    const batch = found.slice(at, at + sidebarLimits.together);
-    // oxlint-disable-next-line no-await-in-loop -- a few Apps at a time, on purpose
-    const read = await Promise.all(
-      batch.map(async (app) => await sidebarEntries(env, app))
-    );
-    listed.push(...read);
-  }
-  return listed.filter(({ entries }) => entries.length > 0);
-};
-
-/**
  * Follows `app`'s current version for `by`'s page (`PagesApi.watchVersion`,
  * spec 11.5), through the connection's way to the App's host
  * (`QuerySubscriptions.follow`), which tells it when another version was
@@ -439,14 +350,20 @@ const hasRoleNow = async (
 };
 
 /**
+ * How often a person may list the Apps they may open: one listing checks
+ * every App they have a role in, so each person's listings are counted,
+ * in this isolate, apart from their requests of any one App.
+ */
+const openableReads = new TokenBuckets({ burst: 10, perMinute: 30 });
+
+/**
  * The live Apps `by` may open now (`PagesApi.opensApps`): each App they
  * have a role in that is live, checked as opening it is (`usableApp`),
  * so one they would be refused (one they can't read, or for a guest one
- * that holds a source) isn't listed. Counted as the
- * sidebar's reads are.
+ * that holds a source) isn't listed. Counted apart (`openableReads`).
  */
 const openableApps = async (env: Env, by: Identity): Promise<OpenableApp[]> => {
-  if (!sidebarReads.take(by.userId)) {
+  if (!openableReads.take(by.userId)) {
     throw rateLimited();
   }
   const found = await listApps(env, by);
@@ -822,20 +739,6 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     return await withPerson(
       this.#open("pages.open"),
       async (by) => await openPage(this.#env, by, app)
-    );
-  }
-
-  async surfaces(app: string): Promise<SurfaceSummary[]> {
-    return await withPerson(
-      this.#check,
-      async (by) => await appSurfaces(this.#env, by, app)
-    );
-  }
-
-  async sidebar(): Promise<SidebarApp[]> {
-    return await withPerson(
-      this.#check,
-      async (by) => await sidebarSurfaces(this.#env, by)
     );
   }
 

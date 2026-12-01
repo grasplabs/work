@@ -8262,10 +8262,6 @@ msgstr "Aus dem, was Ihr Team gesagt hat, Version {version}"
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Aus Ihrem {suite}, Ihren Dokumenten und dem, was Leute angefragt haben."
 
-#: src/frame/app-sidebar.tsx
-msgid "From your Apps"
-msgstr "Aus Ihren Apps"
-
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
 msgstr "Aus Ihren Dokumenten und dem, was Leute angefragt haben."
@@ -13698,11 +13694,6 @@ msgid "Optional"
 msgstr "Optional"
 
 #: src/apps/field-editor.tsx
-msgid "Options"
-msgstr "Optionen"
-
-#: src/apps/settings-sections.ts
-msgctxt "the settings an app offers itself"
 msgid "Options"
 msgstr "Optionen"
 
@@ -19599,10 +19590,6 @@ msgstr "Diese App brauchte zu viel Rechenleistung und wurde gestoppt. Sagen Sie 
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."
 msgstr "Diese App gibt es nicht mehr, oder sie ist nicht mit Ihnen geteilt."
-
-#: src/apps/app-settings.tsx
-msgid "This App offers no options."
-msgstr "Diese App bietet keine Optionen."
 
 #: src/error-words.ts
 msgid "This App or workflow no longer exists, or you can't open it."

@@ -1,12 +1,8 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { SurfaceSummary } from "@grasp-os/shared/pages";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-
-import type { Session } from "../core.ts";
-import type { Loaded } from "../load-from-core.tsx";
 
 // An App's settings sections on their own: the App's sidebar section and
 // its address (the routes' validateSearch) come with the app, its settings
@@ -19,7 +15,6 @@ export const appSettingsSections = [
   "history",
   "connections",
   "webhooks",
-  "options",
 ] as const;
 
 export type AppSettingsSection = (typeof appSettingsSections)[number];
@@ -39,28 +34,12 @@ export const sectionLabels: Record<AppSettingsSection, MessageDescriptor> = {
     context: "an app's settings section",
   }),
   webhooks: msg({ message: "Webhooks", context: "an app's settings section" }),
-  options: msg({
-    message: "Options",
-    context: "the settings an app offers itself",
-  }),
 };
 
-export const readSurfaces = async (session: Session, app: string) =>
-  await session.pages.surfaces(app);
-
-/** The App's settings surface (spec 34.1), if it declares one. */
-export const optionsOf = (
-  surfaces: Loaded<SurfaceSummary[]> | undefined
-): SurfaceSummary | undefined =>
-  surfaces?.state === "ready"
-    ? surfaces.data.find(({ kind }) => kind === "settings")
-    : undefined;
-
-/** The sections `identity` sees of `app`, with Options once core says it declares them. */
+/** The sections `identity` sees of `app`. */
 export const shownSections = (
   app: ViewedApp,
-  identity: Identity,
-  { options }: { options: boolean }
+  identity: Identity
 ): AppSettingsSection[] => {
   const builder = app.role === "builder";
   const shown: Record<AppSettingsSection, boolean> = {
@@ -70,7 +49,6 @@ export const shownSections = (
     history: builder,
     connections: canBuild(identity.role),
     webhooks: builder,
-    options,
   };
   return appSettingsSections.filter((section) => shown[section]);
 };
