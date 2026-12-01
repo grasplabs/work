@@ -1,4 +1,7 @@
-import type { ChatConnectionRequest, ChatWaits } from "@grasp-os/shared/chat";
+import type {
+  ChatConnectionRequest,
+  ChatWaitsPart,
+} from "@grasp-os/shared/chat";
 import {
   Confirmation,
   ConfirmationActions,
@@ -154,7 +157,7 @@ const ConnectionRequest = ({
 
 /**
  * The chat's connection requests, each with its decision, as core sends
- * them (`ChatWaits.connections`); none before it has.
+ * them (`ChatWaitingKinds.connection`); none before it has.
  */
 export const ConnectionRequests = ({
   chatId,
@@ -162,7 +165,7 @@ export const ConnectionRequests = ({
   pause,
 }: {
   chatId: string;
-  requests: ChatWaits["connections"] | undefined;
+  requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
   /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
   pause: AnswersPause;
 }) => {

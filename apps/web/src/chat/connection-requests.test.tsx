@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { ChatConnectionRequest, ChatWaits } from "@grasp-os/shared/chat";
+import type {
+  ChatConnectionRequest,
+  ChatWaitsPart,
+} from "@grasp-os/shared/chat";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -19,7 +22,7 @@ import { ConnectionRequests } from "./connection-requests.tsx";
 import { WaitingForYou } from "./waiting-for-you.tsx";
 
 // The connections a chat's agent asked to use, as core sends them with
-// the chat (`ChatWaits.connections`), and its decisions as the page
+// the chat (`ChatWaitingKinds.connection`), and its decisions as the page
 // reaches them over RPC, faked: the person grants or denies their own
 // connection, naming only the request, each press named for the
 // connection it decides; a refusal is said on the card. A card that moves up
@@ -51,12 +54,12 @@ let root: Root | undefined;
 
 /** What core sent of the chat's requests last, and who hears when it sends again. */
 const sent: {
-  requests: ChatWaits["connections"] | undefined;
+  requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
   listeners: Set<() => void>;
 } = { requests: undefined, listeners: new Set() };
 
 /** Core sends `requests` with the chat, as its follow does. */
-const send = (requests: ChatWaits["connections"]): void => {
+const send = (requests: ChatWaitsPart<ChatConnectionRequest[]>): void => {
   sent.requests = requests;
   for (const listener of sent.listeners) {
     listener();
@@ -136,11 +139,24 @@ const Waiting = () => {
         }}
         running={false}
         sourceNames={new Map()}
-        version={0}
         waits={
           requests === undefined
             ? undefined
-            : { connections: requests, packages: { found: [] } }
+            : {
+                at: 1,
+                // Nothing else waits beside them.
+                waiting:
+                  "found" in requests
+                    ? requests.found.map((item) => ({
+                        kind: "connection" as const,
+                        item,
+                      }))
+                    : [],
+                refused:
+                  "refused" in requests
+                    ? [{ kind: "connection", stop: requests.refused }]
+                    : [],
+              }
         }
       />
       <Probe requests={requests} />
@@ -190,7 +206,7 @@ const shown = async (
 ) => {
   const decided: string[] = [];
   const calls: string[] = [];
-  const left = (): ChatWaits["connections"] =>
+  const left = (): ChatWaitsPart<ChatConnectionRequest[]> =>
     Array.isArray(asked)
       ? {
           found: asked.filter(
@@ -218,9 +234,7 @@ const shown = async (
         denyConnection: async (_chat: string, id: string): Promise<void> => {
           await decide(`deny ${id}`);
         },
-        // The held step and App writes beside them: none waits.
-        heldStep: async () => await Promise.resolve(null),
-        heldCalls: async () => await Promise.resolve([]),
+        // Nothing else waits beside them: no held step or App write.
       },
       {
         get: (target, method): unknown => {

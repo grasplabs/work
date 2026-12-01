@@ -348,6 +348,26 @@ const withWarnings = async (
   );
 };
 
+/**
+ * What connect holds for `person` (none for staff), each with its warning
+ * (`withWarnings`): only what was held in Grasp, as a chat app's
+ * conversation is no chat here (GRA-1919).
+ */
+export const heldInGrasp = async (
+  env: Env,
+  person: Identity
+): Promise<PendingAction[]> =>
+  person.staff
+    ? []
+    : await withWarnings(
+        env,
+        person.userId,
+        await env.CONNECT.listPendingActions(
+          await personOf(env, person),
+          "grasp"
+        )
+      );
+
 /** A signed-in person's held actions, over `/rpc`. */
 export class PendingActionsRpc
   extends CoreRpcTarget
@@ -363,18 +383,10 @@ export class PendingActionsRpc
   }
 
   async list(): Promise<PendingAction[]> {
-    return await withPerson(this.#check, async (person) => {
-      if (person.staff) {
-        return [];
-      }
-      // Only what was held in Grasp: a chat app's conversation is no chat
-      // here, and its writes are decided on their card there (GRA-1919).
-      const waiting = await this.#env.CONNECT.listPendingActions(
-        await personOf(this.#env, person),
-        "grasp"
-      );
-      return await withWarnings(this.#env, person.userId, waiting);
-    });
+    return await withPerson(
+      this.#check,
+      async (person) => await heldInGrasp(this.#env, person)
+    );
   }
 
   async confirm(id: string, inputHash: string): Promise<ConnectResult> {

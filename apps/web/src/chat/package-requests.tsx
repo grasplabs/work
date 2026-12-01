@@ -1,4 +1,4 @@
-import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaitsPart } from "@grasp-os/shared/chat";
 import type {
   DependencyFinding,
   DependencyRequest,
@@ -212,14 +212,14 @@ const PackageRequest = ({
 
 /**
  * The chat's package requests, each with its decision, as core sends
- * them (`ChatWaits.packages`); none before it has.
+ * them (`ChatWaitingKinds.packages`); none before it has.
  */
 export const PackageRequests = ({
   requests,
   pause,
   onApproved,
 }: {
-  requests: ChatWaits["packages"] | undefined;
+  requests: ChatWaitsPart<DependencyRequest[]> | undefined;
   /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
   pause: AnswersPause;
   /**

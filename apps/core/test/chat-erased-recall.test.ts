@@ -50,7 +50,7 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
-import { followedChat } from "./chat-follow.ts";
+import { followedChat, heldCallsOf } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -1324,7 +1324,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
       const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
       await ask(`When does depot ${depot} open? Note it.`);
-      const [held] = await builder.api.chats.heldCalls(chat.id);
+      const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const ref = {
         workspaceId: personalWorkspaceId(builder.userId),
         chatId: chatIdSchema.parse(chat.id),
@@ -1350,14 +1350,14 @@ describe("what a chat shows of what it read from the Brain", () => {
       try {
         away = [
           await confirm(),
-          await outcome(builder.api.chats.heldCalls(chat.id)),
+          await outcome(heldCallsOf(builder.api.chats, chat.id)),
         ];
       } finally {
         await restore();
       }
       // Confirmed as it was shown, before anything else read the chat.
       const confirmed = await confirm();
-      const listed = await builder.api.chats.heldCalls(chat.id);
+      const listed = await heldCallsOf(builder.api.chats, chat.id);
       const exported = await runInDurableObject(
         chatSession(env, ref),
         (_instance, state) =>
@@ -1406,7 +1406,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const sentNext = JSON.stringify(
         chats.provider.requests.slice(sentBefore).map(({ body }) => body)
       );
-      const [after] = await builder.api.chats.heldCalls(chat.id);
+      const [after] = await heldCallsOf(builder.api.chats, chat.id);
       const afterConfirmed = await outcome(
         builder.api.chats.confirmHeldCall(
           chat.id,

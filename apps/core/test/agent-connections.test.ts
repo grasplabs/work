@@ -28,6 +28,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -122,13 +123,12 @@ const refusedOnApproval = async (
   await person.api.chats.decide(chat.chat.id, step.step, [
     { id: held.id, decision: "approve", inputHash: held.inputHash },
   ]);
-  const again = await vi.waitFor(
-    async () => {
-      const read = await person.api.chats.heldStep(chat.chat.id);
-      expect(read?.calls[0]?.reason).toBeTruthy();
-      return read;
-    },
-    { timeout: 20_000, interval: 50 }
+  const again = stepIn(
+    await waitsOf(
+      person.api.chats,
+      chat.chat.id,
+      (now) => typeof stepIn(now)?.calls[0]?.reason === "string"
+    )
   );
   await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
     { id: held.id, decision: "decline" },
@@ -140,8 +140,8 @@ const refusedOnApproval = async (
 /**
  * Runs `asking`, a question whose turn's code steps hold `steps` times one
  * after another, each waiting on its person: each step's calls are
- * declined as it waits, once `seen` read them as `pendingActions` lists
- * them. What the turn ends in once it went on (`turnEnded`).
+ * declined as it waits, once `seen` read them as connect holds them
+ * (`ChatWaits.actions`). What the turn ends in once it went on (`turnEnded`).
  */
 const decliningEach = async (
   person: Person,
@@ -155,19 +155,13 @@ const decliningEach = async (
   const decided = new Set<string>();
   for (let index = 0; index < steps; index += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one step at a time
-    const step = await vi.waitFor(
-      async () => {
-        const found = await person.api.chats.heldStep(chat.chat.id);
-        if (found === null || decided.has(found.step)) {
-          throw new Error("The next step doesn't wait yet");
-        }
-        return found;
-      },
-      { timeout: 20_000, interval: 50 }
-    );
+    const waits = await waitsOf(person.api.chats, chat.chat.id, (now) => {
+      const waiting = stepIn(now);
+      return waiting !== null && !decided.has(waiting.step);
+    });
+    const step = stepIn(waits) ?? { step: "", calls: [] };
     decided.add(step.step);
-    // oxlint-disable-next-line no-await-in-loop -- one step at a time
-    const listed = await person.api.pendingActions.list();
+    const listed = actionsIn(waits);
     seen(
       step.calls.flatMap(
         ({ id }) => listed.find((each) => each.id === id) ?? []

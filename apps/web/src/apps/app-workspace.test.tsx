@@ -363,7 +363,6 @@ const opened = async (
       return await forApp();
     },
     watch,
-    heldCalls: async () => await Promise.resolve([]),
     models: async () => await Promise.resolve(["openai/gpt-5"]),
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
@@ -1325,7 +1324,6 @@ describe(AppWorkspace, () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           ...(worked === undefined ? {} : { worked }),
         });
         await Promise.resolve();
@@ -1377,7 +1375,6 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
-        held: 0,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -1723,7 +1720,6 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
-      held: 0,
     };
     await opened(
       fake.apps,
@@ -1881,7 +1877,6 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
-        held: 0,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -1939,7 +1934,6 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
-        held: 0,
         worked: [],
       });
       await Promise.resolve();
@@ -2228,7 +2222,6 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
-        held: 0,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2702,7 +2695,6 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
-        held: 0,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2949,7 +2941,6 @@ describe(AppWorkspace, () => {
           running: true,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
         });
         return await Promise.resolve(watching());
@@ -3037,7 +3028,6 @@ describe(AppWorkspace, () => {
                   running: false,
                   stopped: null,
                   cutOff: false,
-                  held: 0,
                   worked: wrote(1),
                 }
               : {
@@ -3066,7 +3056,6 @@ describe(AppWorkspace, () => {
                   running: false,
                   stopped: null,
                   cutOff: false,
-                  held: 0,
                   worked: wrote(1),
                 }
           );
@@ -3147,7 +3136,6 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
-      held: 0,
     };
     await opened(
       fakeApps().apps,

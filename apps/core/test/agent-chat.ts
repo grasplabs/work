@@ -50,6 +50,7 @@ import {
   isChannelWorkspace,
   personOfWorkspace,
 } from "../src/personal-workspace.ts";
+import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
@@ -190,6 +191,19 @@ export const conversationIn = (instance: unknown): AgentConversation =>
   (instance as { conversation: AgentConversation }).conversation;
 
 /**
+ * The code step of the chat on `object` that waits on `personId`'s
+ * decision, if one does, as the object holds it (`ChatWaits.step`).
+ */
+export const heldStepIn = async (
+  object: DurableObjectStub<ChatSession>,
+  personId: string
+): Promise<ChatHeldStep | null> =>
+  await runInDurableObject(
+    object,
+    async (instance) => await conversationIn(instance).heldStep(personId)
+  );
+
+/**
  * The transcript of the conversation whose object is `object`, oldest
  * first, as it shows it from pi's log (chat-transcript.ts): what its
  * person reads of it, each result of a run an erasure took shown withheld.
@@ -305,7 +319,7 @@ export const askIn = async (
       }
       // A stub of its own each time: one that saw the object restart is
       // broken for good.
-      if ((await chatObjectOf(stub, chatId).heldStep(personId)) !== null) {
+      if ((await heldStepIn(chatObjectOf(stub, chatId), personId)) !== null) {
         return "waiting" as const;
       }
       throw new Error("The turn is still under way");
@@ -384,40 +398,36 @@ export const personalChatsOf = async (
 /** What reads and decides a chat's held calls: its person's session. */
 interface HeldDecider {
   api: {
-    chats: {
-      heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+    chats: Parameters<typeof waitsOf>[0] & {
       decide: (
         chatId: string,
         step: string,
         decisions: { id: string; decision: "decline" }[]
       ) => Promise<unknown>;
     };
-    pendingActions: { list: () => Promise<PendingAction[]> };
   };
 }
 
 /**
  * The code step of chat `chatId` once it waits on `count` held calls, as
- * its person reads it (`ChatsApi.heldStep`), with those calls' held
- * actions, in the step's order.
+ * its person's page is sent it (`ChatWaits.step`), with what connect
+ * holds of those calls, in the step's order.
  */
 export const waitingStep = async (
   person: HeldDecider,
   chatId: string,
   count = 1
 ): Promise<{ step: ChatHeldStep; held: PendingAction[] }> => {
-  const step = await vi.waitFor(
-    async () => {
-      const found = await person.api.chats.heldStep(chatId);
-      expect(found?.calls.length).toBe(count);
-      return found ?? { step: "", calls: [] };
-    },
-    { timeout: 20_000, interval: 50 }
+  const waits = await waitsOf(
+    person.api.chats,
+    chatId,
+    (now) => stepIn(now)?.calls.length === count
   );
-  const listed = await person.api.pendingActions.list();
+  const found = stepIn(waits);
+  const listed = actionsIn(waits);
   return {
-    step,
-    held: step.calls.flatMap(
+    step: found ?? { step: "", calls: [] },
+    held: (found?.calls ?? []).flatMap(
       ({ id }) => listed.find((action) => action.id === id) ?? []
     ),
   };
@@ -479,7 +489,7 @@ export const askSettled = async (
   const object = chatObjectOf(chat.stub, chat.chat.id);
   const step = await vi.waitFor(
     async () => {
-      const found = await object.heldStep(chat.personId);
+      const found = await heldStepIn(object, chat.personId);
       expect(found).not.toBeNull();
       return found ?? { step: "", calls: [] };
     },

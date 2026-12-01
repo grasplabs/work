@@ -1,9 +1,15 @@
+import { waitingOf } from "@grasp-os/shared/chat";
 import type {
   ChatConnectionRequest,
+  ChatHeldStep,
   ChatUpdate,
+  ChatWaitingKind,
+  ChatWaitingKinds,
   ChatWaits,
   ChatWork,
+  HeldAppCall,
 } from "@grasp-os/shared/chat";
+import type { PendingAction } from "@grasp-os/shared/connect";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -32,7 +38,6 @@ const frameSchema = z.looseObject({
     .nullable()
     .optional(),
   running: z.boolean(),
-  held: z.int(),
   worked: z
     .array(z.looseObject({ kind: z.string(), id: z.string() }))
     .optional(),
@@ -172,27 +177,37 @@ const firstUpdateOf = async (
 };
 
 /**
- * A part of what waits for chat `chatId`'s person, as a page that follows
- * it on `chats` is sent it (`ChatUpdate.waits`): what was found, or thrown
- * as it was refused, by its code.
+ * What waits for chat `chatId`'s person, as a page that follows it on
+ * `chats` is first sent it that `holds` (by default, any): sent once read,
+ * which an update may go before.
  */
-const waitingOf = async <T>(
+export const waitsOf = async (
   chats: Watching,
   chatId: string,
-  part: (
-    waits: ChatWaits
-  ) => { found: T } | { refused: { code: string; message: string } }
-): Promise<T> => {
-  // Sent once read, which an update may go before.
+  holds: (waits: ChatWaits) => boolean = () => true
+): Promise<ChatWaits> => {
   const { waits } = await firstUpdateOf(
     chats,
     chatId,
-    (update) => update.waits !== undefined
+    (update) => update.waits !== undefined && holds(update.waits)
   );
   if (waits === undefined) {
-    throw new Error("The follow sent nothing of what waits");
+    throw new Error("Nothing waits");
   }
-  const read = part(waits);
+  return waits;
+};
+
+/**
+ * What of `kind` waits for chat `chatId`'s person, as a page that follows
+ * it on `chats` is sent it (`waitsOf`): what was found, or thrown as it
+ * was refused, by its code.
+ */
+const foundOf = async <K extends ChatWaitingKind>(
+  chats: Watching,
+  chatId: string,
+  kind: K
+): Promise<ChatWaitingKinds[K][]> => {
+  const read = waitingOf(await waitsOf(chats, chatId), kind);
   if ("refused" in read) {
     throw Object.assign(new Error(read.refused.message), {
       code: read.refused.code,
@@ -201,19 +216,45 @@ const waitingOf = async <T>(
   return read.found;
 };
 
-/** The connections chat `chatId`'s agent asked for that wait (`waitingOf`). */
+/** The connections chat `chatId`'s agent asked for that wait (`foundOf`). */
 export const connectionRequestsOf = async (
   chats: Watching,
   chatId: string
 ): Promise<ChatConnectionRequest[]> =>
-  await waitingOf(chats, chatId, ({ connections }) => connections);
+  await foundOf(chats, chatId, "connection");
 
-/** The packages chat `chatId`'s agent asked for that wait (`waitingOf`). */
+/** The packages chat `chatId`'s agent asked for that wait (`foundOf`). */
 export const packageRequestsOf = async (
   chats: Watching,
   chatId: string
-): Promise<DependencyRequest[]> =>
-  await waitingOf(chats, chatId, ({ packages }) => packages);
+): Promise<DependencyRequest[]> => await foundOf(chats, chatId, "packages");
+
+/** The code step of chat `chatId` that waits on its held calls, if one does (`foundOf`). */
+export const heldStepOf = async (
+  chats: Watching,
+  chatId: string
+): Promise<ChatHeldStep | null> => {
+  const [step] = await foundOf(chats, chatId, "step");
+  return step ?? null;
+};
+
+/** The writes to Apps held in chat `chatId` that wait (`foundOf`). */
+export const heldCallsOf = async (
+  chats: Watching,
+  chatId: string
+): Promise<HeldAppCall[]> => await foundOf(chats, chatId, "appWrite");
+
+/** The step that waits in `waits`, if one does and could be read. */
+export const stepIn = (waits: ChatWaits): ChatHeldStep | null => {
+  const read = waitingOf(waits, "step");
+  return "found" in read ? (read.found[0] ?? null) : null;
+};
+
+/** What connect holds of the step's calls in `waits`; none while it couldn't be read. */
+export const actionsIn = (waits: ChatWaits): PendingAction[] => {
+  const read = waitingOf(waits, "action");
+  return "found" in read ? read.found : [];
+};
 
 /**
  * What chat `chatId` worked on, as a page that follows it on `chats` is

@@ -1,4 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatUpdate } from "@grasp-os/shared/chat";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -985,11 +986,13 @@ const followedPage = async (
     subscription[Symbol.dispose]();
   });
   const asked = (): string[] | undefined => {
-    const waits = updates.findLast((update) => update.waits !== undefined)
-      ?.waits?.connections;
-    return waits === undefined || "refused" in waits
+    const waits = updates.findLast(
+      (update) => update.waits !== undefined
+    )?.waits;
+    const read = waits && waitingOf(waits, "connection");
+    return read === undefined || "refused" in read
       ? undefined
-      : waits.found.map(({ id }) => id);
+      : read.found.map(({ id }) => id);
   };
   return { updates, ended, asked };
 };
@@ -1124,12 +1127,13 @@ describe(
         { timeout: 20_000, interval: 50 }
       );
 
+      const connections = waits && waitingOf(waits, "connection");
       expect({
         connections:
-          waits === undefined || "found" in waits.connections
+          connections === undefined || "found" in connections
             ? undefined
-            : waits.connections.refused.code,
-        packages: waits?.packages,
+            : connections.refused.code,
+        packages: waits && waitingOf(waits, "packages"),
       }).toStrictEqual({
         connections: "permission.person_inactive",
         packages: { found: [] },
@@ -1165,9 +1169,12 @@ describe(
         () => {
           const sent = page.frames
             .flatMap(({ waits }) => (waits === undefined ? [] : [waits]))
-            .map(({ connections }) =>
-              "refused" in connections ? "refused" : connections.found.length
-            );
+            .map((waits) => {
+              const connections = waitingOf(waits, "connection");
+              return "refused" in connections
+                ? "refused"
+                : connections.found.length;
+            });
           expect(sent.at(-1)).toBe(1);
           return sent;
         },

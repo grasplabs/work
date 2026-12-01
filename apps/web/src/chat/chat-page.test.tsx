@@ -166,7 +166,6 @@ const opened = async (
       named.push(question.files ?? []);
       await taking();
     },
-    heldCalls: async () => await Promise.resolve([]),
     cancel: async (chatId: string) => {
       asked.push(`cancel ${chatId}`);
       return await Promise.resolve({ dropped: ["Germany?"] });
@@ -295,7 +294,6 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   queued,
   stopped: null,
   cutOff: false,
-  held: 0,
   worked: [],
   provenance: { sources: [] },
 });
@@ -326,7 +324,6 @@ const answeringWithQueued = async (
     queued: [{ id: "7", text: "Germany?" }],
     stopped: null,
     cutOff: false,
-    held: 0,
     worked: [],
     provenance: { sources: [] },
   });
@@ -395,7 +392,6 @@ const endedAs =
       running: false,
       stopped,
       cutOff,
-      held: 0,
       worked: [],
     });
     return await Promise.withResolvers<never>().promise;
@@ -513,7 +509,6 @@ describe("a chat's own page", () => {
           running: false,
           stopped: null,
           cutOff: false,
-          held: 0,
           worked: [],
         });
         return await Promise.withResolvers<never>().promise;
@@ -668,7 +663,6 @@ describe("a chat's own page", () => {
             running: false,
             stopped: null,
             cutOff: false,
-            held: 0,
             worked: [],
             seenUpTo: 2,
           });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaitsPart } from "@grasp-os/shared/chat";
 import type {
   DependencyDecision,
   DependencyRequest,
@@ -21,7 +21,7 @@ import { useAnswersPause } from "../answer-pause.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 
 // The npm packages a chat's agent asked for, as core sends them with the
-// chat (`ChatWaits.packages`), and their decisions as the page reaches
+// chat (`ChatWaitingKinds.packages`), and their decisions as the page reaches
 // them over RPC, faked: approving them
 // carries the work on (the agent's turn ended asking), denying them
 // doesn't, and neither does an approval core refuses. A request that
@@ -62,12 +62,12 @@ let root: Root | undefined;
 
 /** What core sent of the chat's requests last, and who hears when it sends again. */
 const sent: {
-  requests: ChatWaits["packages"] | undefined;
+  requests: ChatWaitsPart<DependencyRequest[]> | undefined;
   listeners: Set<() => void>;
 } = { requests: undefined, listeners: new Set() };
 
 /** Core sends `requests` with the chat, as its follow does. */
-const send = (requests: ChatWaits["packages"]): void => {
+const send = (requests: ChatWaitsPart<DependencyRequest[]>): void => {
   sent.requests = requests;
   for (const listener of sent.listeners) {
     listener();
@@ -113,7 +113,7 @@ const shown = async (refuse = false, asked = [request]) => {
   const decided: { approved: boolean }[] = [];
   const decidedIds: string[] = [];
   let carriedOn = 0;
-  const left = (): ChatWaits["packages"] => ({
+  const left = (): ChatWaitsPart<DependencyRequest[]> => ({
     found: asked.filter(({ id }) => !decidedIds.includes(id)),
   });
   send(left());

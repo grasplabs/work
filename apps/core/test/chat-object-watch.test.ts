@@ -1,3 +1,4 @@
+import { waitingOf } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
@@ -80,6 +81,9 @@ const resultOf = (run: number, text: string) => ({
     timestamp: Date.now(),
   },
 });
+
+/** The change of what waits `frame` was sent at (`ChatWaits.at`); -1 for none. */
+const waitsAt = (frame: Frame | undefined): number => frame?.waits?.at ?? -1;
 
 /** What a page's frames last said the chat worked on, without when. */
 const workedIn = (frames: readonly Frame[]) =>
@@ -342,11 +346,23 @@ describe("a chat followed on its own object", () => {
         testRunOpening
       );
       await object.codeRunOf(userId, run, app);
+      // What waits, read once each page followed, then again on the
+      // change, alone.
+      const lastWaits = () =>
+        pages.map(({ frames }) =>
+          waitsAt(frames.findLast(({ waits }) => waits !== undefined))
+        );
+      const before = await vi.waitFor(() => {
+        expect(lastWaits().every((at) => at >= 0)).toBeTruthy();
+        return lastWaits();
+      }, carried);
       await object.heldChanged(userId);
       await vi.waitFor(() => {
-        expect(pages.map(({ frames }) => frames.at(-1)?.held)).toStrictEqual([
-          1, 1,
-        ]);
+        expect(
+          pages.map(
+            ({ frames }, at) => waitsAt(frames.at(-1)) > (before[at] ?? 0)
+          )
+        ).toStrictEqual([true, true]);
       }, carried);
       const setOut = pages.map(({ frames }, at) =>
         frames.slice(madeAt[at]).filter(({ worked }) => worked !== undefined)
@@ -493,7 +509,7 @@ describe("a chat followed on its own object", () => {
   );
 
   it(
-    "tells its followers each App write held for its person and each decided, to read what waits again",
+    "sends its followers each App write held for its person as it waits, and no more once decided",
     slow,
     async () => {
       const { userId, object, chats } = await askedChat();
@@ -501,11 +517,17 @@ describe("a chat followed on its own object", () => {
       if ("refused" in watch) {
         throw new Error(`Refused: ${watch.refused}`);
       }
+      /** The writes the last waits sent lists, by ID. */
+      const listedNow = () => {
+        const waits = watch.frames.findLast((frame) => frame.waits)?.waits;
+        const calls = waits && waitingOf(waits, "appWrite");
+        return calls === undefined || !("found" in calls)
+          ? undefined
+          : calls.found.map(({ id }) => id);
+      };
       await vi.waitFor(() => {
-        expect(watch.frames.length).toBeGreaterThan(0);
+        expect(listedNow()).toStrictEqual([]);
       }, carried);
-      const heldNow = () => watch.frames.at(-1)?.held;
-      const before = heldNow() ?? 0;
       const request = JSON.stringify({ title: "Gate code" });
       const now = Date.now();
       const held = await object.holdAppCall(
@@ -521,7 +543,7 @@ describe("a chat followed on its own object", () => {
         now
       );
       await vi.waitFor(() => {
-        expect(heldNow()).toBe(before + 1);
+        expect(listedNow()).toStrictEqual([held.id]);
       }, carried);
       await object.decideHeldAppCall(
         userId,
@@ -531,16 +553,12 @@ describe("a chat followed on its own object", () => {
         now
       );
       await vi.waitFor(() => {
-        expect(heldNow()).toBe(before + 2);
+        expect(listedNow()).toStrictEqual([]);
       }, carried);
 
-      expect({
-        held: heldNow(),
-        messages: watch.messages().length,
-      }).toStrictEqual({
-        held: before + 2,
-        messages: watch.frames[0]?.messages.length,
-      });
+      expect(watch.messages()).toHaveLength(
+        watch.frames[0]?.messages.length ?? 0
+      );
     }
   );
 

@@ -635,7 +635,6 @@ describe("renaming a recent chat from its row", () => {
       names: async () => await Promise.resolve({}),
       summary: async () =>
         await Promise.resolve(chatNamed("chat-1", "Month-end")),
-      heldCalls: async () => await Promise.resolve([]),
       worked: async () => await Promise.resolve([]),
       watch: async () => await Promise.withResolvers<never>().promise,
       markRead: async () => await Promise.withResolvers<never>().promise,

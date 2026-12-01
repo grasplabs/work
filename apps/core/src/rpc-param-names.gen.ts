@@ -159,8 +159,6 @@ export const rpcParamNames: ParamNames = {
     "efforts": [],
     "forSubject": ["subject"],
     "grantConnection": ["chatId","id"],
-    "heldCalls": ["chatId","after"],
-    "heldStep": ["chatId"],
     "history": ["chatId","before"],
     "list": ["options"],
     "markRead": ["chatId","upTo"],

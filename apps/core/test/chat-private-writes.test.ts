@@ -1,5 +1,4 @@
 import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
-import { heldAppCallsPage } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,6 +15,7 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain-next.ts";
+import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
@@ -37,6 +37,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -226,7 +227,7 @@ const heldNote = async ({
     });
   }
   await notes.ask(`When does depot ${depot} open? Note it.`);
-  const [held] = await notes.person.api.chats.heldCalls(notes.chat.id);
+  const [held] = await heldCallsOf(notes.person.api.chats, notes.chat.id);
   if (held === undefined) {
     throw new Error("Nothing was held");
   }
@@ -334,7 +335,7 @@ describe("what a chat writes for others once it used something only its person m
       const said = `When does depot ${depot} open? I always want answers in Dutch.`;
       await ask(said);
       const someone = await signedInApi(idp, "builder");
-      const [held] = await builder.api.chats.heldCalls(chat.id);
+      const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const request = callOf(release, "notes.create", { title: marker });
       const heldId = held?.id ?? "";
       const hash = held?.requestHash ?? "";
@@ -382,7 +383,7 @@ describe("what a chat writes for others once it used something only its person m
         confirmed,
         replayed,
         after: await titles(),
-        waiting: await builder.api.chats.heldCalls(chat.id),
+        waiting: await heldCallsOf(builder.api.chats, chat.id),
         // Their own memory was kept without a question.
         remembered: kept.memories.length > 0,
       }).toStrictEqual({
@@ -608,7 +609,7 @@ describe("what a chat writes for others once it used something only its person m
       await ask(`When does depot ${depot} open?`);
       // Recalls nothing, and writes what the model may still hold.
       await ask(`Add a note about the ${word()} locks.`);
-      const [held] = await builder.api.chats.heldCalls(chat.id);
+      const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const declined = await outcome(
         builder.api.chats.declineHeldCall(chat.id, held?.id ?? "")
       );
@@ -677,7 +678,7 @@ describe("what a chat writes for others once it used something only its person m
 
       expect({
         answers: await answers(chats.stub, chat.id),
-        held: await person.api.chats.heldCalls(chat.id),
+        held: await heldCallsOf(person.api.chats, chat.id),
         after: await titles(),
       }).toStrictEqual({
         answers: ["written"],
@@ -763,7 +764,7 @@ describe("what a chat writes for others once it used something only its person m
 
       expect({
         later,
-        now: await person.api.chats.heldCalls(chat.id),
+        now: await heldCallsOf(person.api.chats, chat.id),
         confirmed: await confirmedAsShown(notes),
         kept,
         after: await titles(),
@@ -942,7 +943,7 @@ describe("what a chat writes for others once it used something only its person m
       );
 
       const tries = {
-        listed: await outcome(person.api.chats.heldCalls(chatId)),
+        listed: await outcome(heldCallsOf(person.api.chats, chatId)),
         confirmed: await outcome(
           person.api.chats.confirmHeldCall(
             chatId,
@@ -1184,22 +1185,16 @@ describe("what a chat writes for others once it used something only its person m
           now + at + 1
         );
       }
-      const first = await person.api.chats.heldCalls(chat.id);
-      const second = await person.api.chats.heldCalls(
-        chat.id,
-        first.at(-1)?.id
-      );
-      const ids = [...first, ...second].map(({ id }) => id);
+      const listed = await heldCallsOf(person.api.chats, chat.id);
+      const ids = listed.map(({ id }) => id);
 
       expect({
-        first: first.length,
-        second: second.length,
+        listed: listed.length,
         once: new Set(ids).size,
         oldestFirst: ids[0] === held.id,
-        lastHeld: second.at(-1)?.request,
+        lastHeld: listed.at(-1)?.request,
       }).toStrictEqual({
-        first: heldAppCallsPage,
-        second: 1,
+        listed: heldAppCallsPage + 1,
         once: heldAppCallsPage + 1,
         oldestFirst: true,
         lastHeld: `{"at":${heldAppCallsPage}}`,

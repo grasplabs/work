@@ -16,6 +16,7 @@ import {
   chatObjectOf,
   chatOf,
   codeStep,
+  heldStepIn,
   model,
   pausedReply,
   says,
@@ -390,7 +391,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
     const object = chatObjectOf(stub, chat.id);
     const step = await vi.waitFor(
       async () => {
-        const found = await object.heldStep(person.userId);
+        const found = await heldStepIn(object, person.userId);
         expect(found).not.toBeNull();
         return found ?? { step: "", calls: [] };
       },

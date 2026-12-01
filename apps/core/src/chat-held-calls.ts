@@ -1,5 +1,4 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { heldAppCallsPage } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -20,6 +19,9 @@ export type HeldOutcome =
   | "expired"
   | "unknown"
   | "failed";
+
+/** The most holds one read of `ChatHeldCalls.waiting` lists: a full page goes on after its last. */
+export const heldAppCallsPage = 50;
 
 /** Most characters of a function's path a held App call keeps. */
 export const maxHeldFunctionChars = 256;

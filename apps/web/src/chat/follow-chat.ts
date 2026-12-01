@@ -51,8 +51,6 @@ export interface ChatView {
   stopped: ChatStop | null;
   /** Whether the last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
-  /** Changes whenever the agent had a write held: read them again. */
-  held: number;
   /**
    * What the agent worked on, the most recently first: the same list
    * until what it worked on changes (`ChatUpdate.worked`).
@@ -113,7 +111,6 @@ export const emptyView: ChatView = {
   provenance: { sources: [] },
   stopped: null,
   cutOff: false,
-  held: 0,
   worked: [],
   checking: false,
   waiting: null,
@@ -172,7 +169,6 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     provenance: update.provenance ?? view.provenance,
     stopped: update.stopped,
     cutOff: update.cutOff,
-    held: update.held,
     worked: sameOr(view.worked, update.worked),
     waits: sameOr(view.waits, update.waits),
     checking: update.checking ?? false,
