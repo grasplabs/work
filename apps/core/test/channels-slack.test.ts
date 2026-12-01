@@ -174,6 +174,14 @@ const post = async (
       await signature(signed.body ?? body, timestamp, signed.secret)
     );
   }
+  // A message handed to its conversation, answered in its own time: what
+  // its channel was sent before it, read before the door has it, as the
+  // turn may post its card before the door's own work ends.
+  const asked = z
+    .object({ event: z.object({ ts: z.string(), channel: z.string() }) })
+    .safeParse(payload).data?.event;
+  const before =
+    caught || asked === undefined ? undefined : await slackSawIn(asked.channel);
   const handed: ChannelMessage[] = [];
   const ctx = createExecutionContext();
   const response = await channelResponse(
@@ -197,14 +205,9 @@ const post = async (
   );
   const text = await response.text();
   await waitOnExecutionContext(ctx);
-  // A message handed to its conversation, answered in its own time.
-  const ts = z
-    .object({ event: z.object({ ts: z.string() }) })
-    .safeParse(payload).data?.event.ts;
-  if (!caught && ts !== undefined) {
-    const before = await slackSawAll();
-    await requestsSettled([`slack:${ts}`], async () => {
-      const now = await slackSawAll();
+  if (asked !== undefined && before !== undefined) {
+    await requestsSettled([`slack:${asked.ts}`], async () => {
+      const now = await slackSawIn(asked.channel);
       return now.slice(before.length);
     });
   }
