@@ -105,7 +105,8 @@ export interface PollRequest {
  * checked. An answer from an isolate is outside input: when step 3 adds
  * that poll, its shape must be validated before events.ts reads it, and
  * its cursor held to about 4 KiB, as it is stored and sent back with
- * every poll.
+ * every poll. Its `reason` must be dropped or held short too, as it is
+ * logged.
  */
 export type PollAnswer =
   | {
@@ -201,7 +202,7 @@ export class SourceError extends Error {
   /**
    * The cursor can't be read on from, as the provider showed in the
    * middle of a poll (a 410, Google's 404, a link to another host), or as
-   * a `truncated` answer without a cursor says: the source loses its
+   * a `truncated` answer says: the source loses its
    * cursor, and its next poll, after the failure's wait, has none.
    */
   readonly resync: boolean;
