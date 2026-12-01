@@ -536,12 +536,12 @@ const Mini = ({
   </>
 );
 
-const HOME: Point = [360, 160];
+const HOME: Point = [LEFT, 392];
 
 /** Where the carried step starts when the demo opens in `phase`. */
 const startOf = (phase: SnapPhase): Point => {
   if (phase === "carry") {
-    return [LEFT + 170, 150];
+    return [LEFT + 90, 150];
   }
   return phase === "over" ? [LEFT, 176] : HOME;
 };

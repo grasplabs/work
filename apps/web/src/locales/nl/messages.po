@@ -2113,9 +2113,17 @@ msgstr "8 december"
 msgid "9 of 10 examples right"
 msgstr "9 van 10 voorbeelden goed"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "a · Floating bar"
+msgstr "a · Zwevende balk"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "A · Kinds of step"
 msgstr "A · Soorten stappen"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "a · List"
+msgstr "a · Lijst"
 
 #: src/connections/http-connections.tsx
 msgid "A bearer token"
@@ -2246,6 +2254,10 @@ msgstr "Een nieuw bestand in Google Drive"
 msgid "A new file in Microsoft 365"
 msgstr "Een nieuw bestand in Microsoft 365"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "A new message or file in a connected account."
+msgstr "Een nieuw bericht of bestand in een gekoppeld account."
+
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Een nieuw record begint als"
@@ -2347,6 +2359,10 @@ msgstr "Een geheim in een header"
 msgid "A short answer, then its sources."
 msgstr "Een kort antwoord, daarna de bronnen."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "A short version of a long text."
+msgstr "Een korte versie van een lange tekst."
+
 #: src/workflows/canvas/sample-words.ts
 msgid "A signed contract comes back"
 msgstr "Er komt een getekend contract terug"
@@ -2407,6 +2423,10 @@ msgstr "Een type dat de code van de App vastlegt"
 #: src/workflows/version-source.tsx
 msgid "A version's definition and source"
 msgstr "Definitie en broncode van een versie"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "A web address an admin approved, nothing else."
+msgstr "Een webadres dat een beheerder goedkeurde, verder niets."
 
 #: src/apps/draft-changes.tsx
 #: src/settings/event-sources.tsx
@@ -2523,6 +2543,11 @@ msgstr "Account"
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Accounteigenaar"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgctxt "a group of workflow actions"
+msgid "Act"
+msgstr "Acties"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
@@ -2695,10 +2720,15 @@ msgstr "Bron toevoegen"
 msgid "Add a source for each system that sends Grasp events."
 msgstr "Voeg een bron toe voor elk systeem dat Grasp events stuurt."
 
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/step-palette.tsx
 msgid "Add a step"
 msgstr "Stap toevoegen"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Add a step · / or +"
+msgstr "Stap toevoegen · / of +"
 
 #: src/workflows/canvas/flow-graph.tsx
 msgid "Add a step here"
@@ -3001,6 +3031,7 @@ msgstr "Na stap {position} gaan sommigen naar {system}: {step}"
 #: src/connections/app/words.ts
 #: src/routes/_shell.agents.$agent.tsx
 #: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Agent"
 msgstr "Agent"
 
@@ -3046,6 +3077,7 @@ msgstr "Agent: licht"
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Agents"
 msgstr "Agents"
 
@@ -3087,6 +3119,22 @@ msgstr "AI"
 msgid "AI · Mistral Small"
 msgstr "AI · Mistral Small"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI · One answer, in fields"
+msgstr "AI · Eén antwoord, in velden"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI · Pull out"
+msgstr "AI · Gegevens halen uit"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI · Sort"
+msgstr "AI · Indelen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI · Summarise"
+msgstr "AI · Samenvatten"
+
 #: src/routes/_shell.settings.ai-providers.tsx
 #: src/routes/_shell.settings.billing.tsx
 #: src/settings/sections.ts
@@ -3098,8 +3146,18 @@ msgid "AI spend"
 msgstr "AI-uitgaven"
 
 #: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "AI step"
 msgstr "AI-stap"
+
+#: src/workflows/canvas/canvas-stage.tsx
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI step · Mistral Small"
+msgstr "AI-stap · Mistral Small"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "AI step · Sonnet 5.5"
+msgstr "AI-stap · Sonnet 5.5"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
@@ -3278,6 +3336,10 @@ msgstr "Een beheerder heeft deze versie ingetrokken, dus die kan niet opnieuw ge
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Een beheerder heeft deze met de hand ingesteld, en de directory laat ze zo."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "An agent with its own tools takes over a task."
+msgstr "Een agent met eigen tools neemt een taak over."
+
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
 msgstr "Het woord van een agent"
@@ -3446,6 +3508,10 @@ msgstr "Ander platform"
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Een andere kant van een betwist feit"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Another system calls an address an admin made."
+msgstr "Een ander systeem roept een adres aan dat een beheerder maakte."
 
 #: src/activity/pending.tsx
 msgid "Another version of this App was published since this list was read. The list now shows it: review that version, then approve again."
@@ -4040,6 +4106,10 @@ msgstr "Toegang vragen"
 msgid "Ask for access for this App"
 msgstr "Toegang vragen voor deze app"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Ask for approval"
+msgstr "Om goedkeuring vragen"
+
 #: src/onboarding/connect-steps.tsx
 msgid "Ask for it"
 msgstr "Doorgeven"
@@ -4052,6 +4122,10 @@ msgstr "Vraag de app aan die je nodig hebt, dan kan een beheerder hem toevoegen.
 #: src/settings/composer-settings.tsx
 msgid "Ask Grasp"
 msgstr "Vraag het Grasp"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Ask Grasp to change this workflow"
+msgstr "Vraag Grasp deze workflow aan te passen"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Ask kindly whether the answer helped. One short paragraph."
@@ -4268,6 +4342,10 @@ msgstr "Hoogstens {tokens} tokens per antwoord"
 msgid "at most 3 days"
 msgstr "hooguit 3 dagen"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "At set times, in your time zone."
+msgstr "Op vaste tijden, in je eigen tijdzone."
+
 #: src/frame/ui-words.tsx
 msgid "At the end of the search, the arrow toward the line's end stars or unstars the highlighted model"
 msgstr "Aan het eind van de zoekopdracht maakt de pijl naar het eind van de regel het gemarkeerde model favoriet, of niet meer"
@@ -4318,6 +4396,14 @@ msgstr "Gemiddeld"
 msgctxt "a tool's state"
 msgid "Awaiting approval"
 msgstr "Wacht op goedkeuring"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "b · Connectors first"
+msgstr "b · Connectoren eerst"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "b · In the composer"
+msgstr "b · In de composer"
 
 #: src/workflows/canvas/card-lab.tsx
 msgid "B · States"
@@ -4649,6 +4735,10 @@ msgctxt "what starts a workflow"
 msgid "By hand"
 msgstr "Met de hand"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "By hand or from a chat"
+msgstr "Met de hand of vanuit de chat"
+
 #: src/brain/sources-page.tsx
 msgctxt "how search found a memory"
 msgid "By its words"
@@ -4677,9 +4767,17 @@ msgctxt "a change's source"
 msgid "by the App"
 msgstr "door de app"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "c · Corners"
+msgstr "c · Hoeken"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "C · Pills"
 msgstr "C · Pillen"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "c · Search first"
+msgstr "c · Zoeken eerst"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -4690,6 +4788,10 @@ msgstr "Cache"
 msgctxt "a group of an app's tools"
 msgid "Calendar"
 msgstr "Agenda"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Call an approved address"
+msgstr "Goedgekeurd adres aanroepen"
 
 #: src/activity/audit-words.ts
 msgid "Called a model"
@@ -5311,6 +5413,7 @@ msgid "Checks"
 msgstr "Controles"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Checks each invoice's VAT rate and amount against the rules."
 msgstr "Controleert het btw-tarief en -bedrag van elke factuur aan de regels."
 
@@ -5499,6 +5602,7 @@ msgstr "Kliffen"
 #: src/interview/destination.tsx
 #: src/projects/project-chats.tsx
 #: src/settings/erasures.tsx
+#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/start-run.tsx
 msgid "Close"
 msgstr "Sluiten"
@@ -5621,6 +5725,10 @@ msgstr "Kolommen"
 msgid "Comes after"
 msgstr "Komt na"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Coming · {line}"
+msgstr "Binnenkort · {line}"
+
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/comment-pins.tsx
 msgid "Comment"
@@ -5630,6 +5738,10 @@ msgstr "Opmerking"
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
 msgstr "Opmerking"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Comment · C"
+msgstr "Opmerking · C"
 
 #: src/inbox/decision-card.tsx
 msgid "Comment (optional)"
@@ -5713,6 +5825,7 @@ msgid "Composio's toolkits can't be listed right now. Try again shortly."
 msgstr "De toolkits van Composio kunnen nu niet worden getoond. Probeer het zo opnieuw."
 
 #: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Condition"
 msgstr "Voorwaarde"
 
@@ -5793,6 +5906,7 @@ msgstr "Bevestigd. Ga verder."
 #: src/onboarding/connect-steps.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
+#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Connect"
 msgstr "Koppelen"
@@ -5992,6 +6106,7 @@ msgstr "Connector"
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/workflows/canvas/flow-overview.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Connectors"
 msgstr "Connectoren"
 
@@ -6082,6 +6197,7 @@ msgid "Contract end"
 msgstr "Einde contract"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Contract reader"
 msgstr "Contractlezer"
 
@@ -6478,9 +6594,17 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Geknipt"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "d · Agents"
+msgstr "d · Agents"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "D · Type"
 msgstr "D · Tekst"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "d · Vertical rail"
+msgstr "d · Verticale rail"
 
 #: src/workflows/canvas/card-lab.tsx
 msgid "Damsko requests"
@@ -7232,6 +7356,10 @@ msgstr "bevat niet"
 msgid "Does something that needs your yes"
 msgstr "Doet iets waarvoor jouw ja nodig is"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Does the next steps for every item, one by one."
+msgstr "Doet de volgende stappen voor elk item, één voor één."
+
 #: src/settings/stephen-settings.tsx
 msgid "Does things for people here"
 msgstr "Doet hier dingen voor mensen"
@@ -7460,6 +7588,7 @@ msgid "Drafts"
 msgstr "Concepten"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Drafts an answer to each customer email for you to send."
 msgstr "Schrijft een concept-antwoord op elke klantmail, dat jij verstuurt."
 
@@ -7537,6 +7666,10 @@ msgstr "Duur"
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Schemer"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "e · Compact rail"
+msgstr "e · Compacte rail"
 
 #: src/workflows/canvas/card-lab.tsx
 msgid "E · Spacing and alignment"
@@ -7787,6 +7920,19 @@ msgstr "Leeg"
 msgid "End"
 msgstr "Einde"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgctxt "a group of workflow endings"
+msgid "End"
+msgstr "Einde"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "End · Stop"
+msgstr "Einde · Stoppen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "End · What it returns"
+msgstr "Einde · Wat het teruggeeft"
+
 #: src/settings/staff-access.tsx
 msgid "End access"
 msgstr "Toegang beëindigen"
@@ -7820,6 +7966,10 @@ msgstr "Toegang wordt beëindigd"
 msgctxt "where a workflow ends"
 msgid "Ends it"
 msgstr "Rondt de workflow af"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Ends the run as failed, saying why."
+msgstr "Beëindigt de run als mislukt en zegt waarom."
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -8043,6 +8193,10 @@ msgstr "Elke bewering in het antwoord komt uit een gevonden artikel"
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Elke vraag of klacht van een klant, van het eerste bericht tot ze is opgelost."
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Every control works: + opens the steps, V H C switch modes, fit and zoom change the drawing, Run plays a test run."
+msgstr "Alles werkt: + opent de stappen, V H C wisselen van modus, passend en zoom veranderen de tekening, Uitvoeren speelt een testrun af."
 
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/words.ts
@@ -8291,7 +8445,9 @@ msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Onderbouwing"
 
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Exact · Action"
 msgstr "Exact · Actie"
 
@@ -8588,6 +8744,10 @@ msgctxt "a group of an app's tools"
 msgid "Files"
 msgstr "Bestanden"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Files · Action"
+msgstr "Bestanden · Actie"
+
 #: src/agents/agent-documents.tsx
 msgid "Files {name} reads when a question needs them. Anyone who may ask it can learn what they say."
 msgstr "Bestanden die {name} leest als een vraag erom vraagt. Wie het iets mag vragen, kan te weten komen wat erin staat."
@@ -8672,6 +8832,7 @@ msgstr "Een chat zoeken"
 
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Find a contact"
 msgstr "Contact zoeken"
 
@@ -8743,6 +8904,14 @@ msgstr "Zoek wat nieuw of gewijzigd is sinds de vorige keer."
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Zoek wat het laatst met hen is afgesproken, en wat nog openstaat."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Finds a supplier by name or VAT number."
+msgstr "Vindt een leverancier op naam of btw-nummer."
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Finds messages by sender, words or date."
+msgstr "Vindt berichten op afzender, woorden of datum."
+
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Zoekt achterstallige facturen en schrijft vriendelijke herinneringen voor."
@@ -8762,6 +8931,14 @@ msgstr "Passend"
 #: src/brain/atlas-overlays.tsx
 msgid "Fit and center"
 msgstr "Passend maken en centreren"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Fit to the screen"
+msgstr "Passend in beeld"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Fit to the screen · Shift+1"
+msgstr "Passend in beeld · Shift+1"
 
 #: src/workflows/canvas/flow-viewport.tsx
 #: src/workflows/workflow-flow.tsx
@@ -8887,6 +9064,10 @@ msgstr "Voor een server in het eigen netwerk van je bedrijf, zonder openbaar adr
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als uw aanmeldprovider het nog voor die persoon heeft."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "For each"
+msgstr "Voor elk"
+
 #: src/workflows/canvas/step-kinds.ts
 msgctxt "a workflow branch"
 msgid "For each"
@@ -8998,6 +9179,7 @@ msgstr "Doorgestuurd naar ons team"
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Found"
 msgstr "Gevonden"
 
@@ -9242,9 +9424,17 @@ msgctxt "a style of the canvas's lines"
 msgid "Glass"
 msgstr "Glas"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Gmail · Action"
+msgstr "Gmail · Actie"
+
 #: src/workflows/canvas/premium-lab.tsx
 msgid "Gmail · facturen@noordkade.nl"
 msgstr "Gmail · facturen@noordkade.nl"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Gmail · Trigger"
+msgstr "Gmail · Trigger"
 
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
@@ -9307,6 +9497,10 @@ msgstr "Doelen"
 #: src/workflows/canvas/step-panel.tsx
 msgid "Goes on to"
 msgstr "Gaat door naar"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Goes one way or the other on a rule."
+msgstr "Gaat de ene of de andere kant op volgens een regel."
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Going out"
@@ -9845,6 +10039,10 @@ msgstr "Hoe voeg ik een tweede winkel toe?"
 msgid "How do you want to make it?"
 msgstr "Hoe wil je hem maken?"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "How far the run is"
+msgstr "Hoe ver de run is"
+
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
@@ -9968,6 +10166,10 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "HR"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "HTTP connection · Action"
+msgstr "HTTP-verbinding · Actie"
+
 #: src/connections/http-connections.tsx
 msgid "HTTP connections"
 msgstr "HTTP-verbindingen"
@@ -9975,6 +10177,10 @@ msgstr "HTTP-verbindingen"
 #: src/connections/http-connections.tsx
 msgid "https:// and a public host name, with nothing after it."
 msgstr "https:// en een openbare hostnaam, zonder iets erachter."
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "HubSpot · Action"
+msgstr "HubSpot · Actie"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -10164,6 +10370,7 @@ msgctxt "a workflow branch"
 msgid "If false"
 msgstr "Zo niet"
 
+#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "If it fails"
 msgstr "Als het mislukt"
@@ -10528,6 +10735,8 @@ msgid "Invoice from Drukkerij Delta booked: €2,480.50, paid on 15 December."
 msgstr "Factuur van Drukkerij Delta geboekt: € 2.480,50, betaald op 15 december."
 
 #: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/canvas-stage.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Invoice reader"
 msgstr "Factuurlezer"
 
@@ -11187,6 +11396,10 @@ msgstr "Houd de maandafsluiting bij: wie wat doet, en herinner mensen eraan als 
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Houd de jaarlijkse compliancecontroles bij: wie welke doet, wanneer, en het bewijs dat het gedaan is."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Keeps a file with the run, or from an app."
+msgstr "Bewaart een bestand bij de run, of uit een app."
+
 #: src/inbox/report-view.tsx
 msgid "Keeps failing"
 msgstr "Mislukt steeds"
@@ -11358,9 +11571,17 @@ msgstr "Laatste run"
 msgid "Last run {since}"
 msgstr "Laatste run {since}"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Last run 2 min ago"
+msgstr "Laatste run 2 min geleden"
+
 #: src/agents/agents-overview.tsx
 msgid "Last run failed"
 msgstr "Laatste run mislukt"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Last run just now"
+msgstr "Laatste run zojuist"
 
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
@@ -11509,6 +11730,10 @@ msgstr "{workflow} laten starten als de webhook wordt aangeroepen?"
 msgid "Let AI write or decide something"
 msgstr "AI iets laten schrijven of beslissen"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Let an agent do it"
+msgstr "Een agent het laten doen"
+
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let an agent handle it"
 msgstr "Een agent het laten doen"
@@ -11652,6 +11877,10 @@ msgstr "Regel ervoor"
 #: src/workflows/canvas/premium-lab.tsx
 msgid "Line under it"
 msgstr "Regel eronder"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Linear, Notion and other connectors' own events."
+msgstr "Eigen gebeurtenissen van Linear, Notion en andere connectoren."
 
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/sample-content.ts
@@ -11884,6 +12113,39 @@ msgctxt "what a code step logged"
 msgid "Logged"
 msgstr "Gelogd"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgctxt "a group of workflow steps"
+msgid "Logic"
+msgstr "Logica"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Approval"
+msgstr "Logica · Goedkeuring"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · For a while or until"
+msgstr "Logica · Even of tot"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Repeat"
+msgstr "Logica · Herhalen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Try"
+msgstr "Logica · Proberen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Wait for"
+msgstr "Logica · Wachten op"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Workflow"
+msgstr "Logica · Workflow"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Logic · Yes or no"
+msgstr "Logica · Ja of nee"
+
 #: src/settings/org-card.tsx
 msgid "Logo"
 msgstr "Logo"
@@ -11913,9 +12175,11 @@ msgstr "Zoek achterstallige facturen en zeg welke."
 msgid "Look the client up in the KvK register"
 msgstr "Zoek de klant op in het KvK-register"
 
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Look the supplier up in Exact"
 msgstr "Zoek de leverancier op in Exact"
 
@@ -11951,6 +12215,10 @@ msgstr "Opgezocht of iets uit het Brain is gewist"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Zoekt"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Looks a person up by name or email."
+msgstr "Zoekt iemand op naam of e-mail."
 
 #: src/agents/setup/words.ts
 msgid "Looks things up online."
@@ -12030,6 +12298,7 @@ msgid "Mail and messages to other people, after they press a card with every rec
 msgstr "Mail en berichten aan anderen, nadat ze op een kaart met elke ontvanger drukken."
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Mail answerer"
 msgstr "Mailbeantwoorder"
 
@@ -12040,6 +12309,10 @@ msgstr "Maildesk"
 #: src/onboarding/review-parts.tsx
 msgid "Mail isn’t available on this hosting yet"
 msgstr "Mail is op deze hosting nog niet beschikbaar"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Mail sent to the workflow's own address starts it."
+msgstr "Mail naar het eigen adres van de workflow start hem."
 
 #: src/agents/agent-templates.ts
 msgid "Mail that asks for something."
@@ -12295,6 +12568,10 @@ msgstr "Genoemd"
 msgid "Mermaid diagram"
 msgstr "Mermaid-diagram"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Message"
+msgstr "Bericht"
+
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Acties bij bericht"
@@ -12341,6 +12618,7 @@ msgid "Mixed"
 msgstr "Gemengd"
 
 #: src/routes/_shell.settings.appearance.tsx
+#: src/workflows/canvas/canvas-stage.tsx
 msgid "Mode"
 msgstr "Modus"
 
@@ -12552,6 +12830,10 @@ msgstr "In de volgende interviews worden meer mensen erover gevraagd."
 msgid "More sources say other things: open it to see them all."
 msgstr "Meer bronnen zeggen iets anders: open het om ze allemaal te zien."
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "More tools"
+msgstr "Meer tools"
+
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Er is meer gevonden dan er past: dit is het beste ervan."
@@ -12609,6 +12891,10 @@ msgstr "Naar voren"
 #: src/frame/ui-words.tsx
 msgid "Move later"
 msgstr "Naar achteren"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Move the canvas · H"
+msgstr "Canvas verschuiven · H"
 
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
@@ -12815,6 +13101,10 @@ msgstr "Nieuw"
 msgid "New agent"
 msgstr "Nieuwe agent"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "New AI step"
+msgstr "Nieuwe AI-stap"
+
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "Nieuwe apps kunnen beginnen vanuit versie {version} van {name}, als kopie zonder de gegevens ervan. {name} zelf blijft zoals hij is."
@@ -12847,6 +13137,10 @@ msgstr "Nieuwe mail in Google"
 #: src/workflows/trigger-description.ts
 msgid "New mail in Microsoft 365"
 msgstr "Nieuwe mail in Microsoft 365"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "New mail or a new file"
+msgstr "Nieuwe mail of nieuw bestand"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -13573,6 +13867,7 @@ msgstr "Nog niet bevestigd door het bestuur"
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/canvas/step-palette.tsx
+#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
 msgstr "Niet verbonden"
@@ -13638,6 +13933,10 @@ msgstr "Niet goed"
 msgctxt "inbox item kind: a mailbox or drive connect stopped hearing"
 msgid "Not hearing"
 msgstr "Geen ontvangst"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Not here?"
+msgstr "Staat het er niet tussen?"
 
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
@@ -13893,6 +14192,10 @@ msgstr "Genoteerd. We nemen contact op om het samen met je op de laptops te zett
 #: src/workflows/canvas/card-lab.tsx
 msgid "Notes"
 msgstr "Notities"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Nothing by that name. Ask Grasp below instead."
+msgstr "Niets met die naam. Vraag het hieronder aan Grasp."
 
 #: src/drafts/share-with-team.tsx
 msgid "Nothing changed since the live version."
@@ -14154,6 +14457,10 @@ msgstr "Aangeboden op {since}"
 msgid "Offered to the company"
 msgstr "Aan het bedrijf aangeboden"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Often after this step"
+msgstr "Vaak na deze stap"
+
 #: src/inbox/report-view.tsx
 msgid "Often corrected"
 msgstr "Vaak gecorrigeerd"
@@ -14223,6 +14530,7 @@ msgid "On a later day"
 msgstr "Op een latere dag"
 
 #: src/agents/setup/schedule-step.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "On a schedule"
 msgstr "Volgens een schema"
 
@@ -14437,6 +14745,10 @@ msgstr "Alleen de laatste vier tekens worden nog getoond."
 #: src/brain/sources-page.tsx
 msgid "Only me"
 msgstr "Alleen ik"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Only steps the platform has; what needs a change is marked as coming. Press one to add it, or drag it onto a line. + or / opens it."
+msgstr "Alleen stappen die het platform heeft; wat een aanpassing nodig heeft staat als binnenkort. Druk erop om toe te voegen, of sleep naar een lijn. + of / opent het."
 
 #: src/apps/access-view.tsx
 #: src/apps/app-data-model.tsx
@@ -14791,6 +15103,10 @@ msgctxt "the settings an app offers itself"
 msgid "Options"
 msgstr "Opties"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Or ask Grasp"
+msgstr "Of vraag het Grasp"
+
 #: src/workflows/canvas/step-palette.tsx
 msgid "Or ask Grasp in the chat below."
 msgstr "Of vraag het Grasp in de chat hieronder."
@@ -14839,6 +15155,7 @@ msgid "Orders today"
 msgstr "Bestellingen vandaag"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Orders what runs low and asks before it spends over €1,000."
 msgstr "Bestelt wat opraakt en vraagt eerst bij meer dan € 1.000."
 
@@ -14978,6 +15295,14 @@ msgstr "In de komende twee weken krijg je een korte persoonlijke link om met Ste
 msgid "Overview"
 msgstr "Overzicht"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Overview map"
+msgstr "Overzichtskaart"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Overview map · M"
+msgstr "Overzichtskaart · M"
+
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Eigen lijst of tool"
@@ -15095,6 +15420,10 @@ msgstr "Paginering"
 #: src/agents/new-agent.tsx
 msgid "Pair in orbit"
 msgstr "Paar in een baan"
+
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Palette shown"
+msgstr "Getoond palet"
 
 #: src/workflows/canvas/card-lab-measure.tsx
 msgid "Panel's padding"
@@ -15750,6 +16079,10 @@ msgstr "Opnieuw publiceren"
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Pull out data"
+msgstr "Gegevens halen uit"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Pull out the company name, KvK number, VAT number and signatory."
 msgstr "Haal de bedrijfsnaam, het KvK-nummer, het btw-nummer en de tekenbevoegde eruit."
@@ -15797,6 +16130,7 @@ msgid "Purchasing"
 msgstr "Inkoop"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Purchasing agent"
 msgstr "Inkoop-agent"
 
@@ -15820,6 +16154,10 @@ msgstr "Terugzetten"
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Mijn wijzigingen opzijzetten"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Puts each item in one of the kinds you give."
+msgstr "Deelt elk item in bij een van de soorten die je geeft."
 
 #: src/workflows/canvas/agent-family.tsx
 msgid "Puts the quarter's figures together and writes what stands out."
@@ -16236,12 +16574,18 @@ msgid "Reads"
 msgstr "Leest"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Reads a contract and pulls out the term, notice and prices."
 msgstr "Leest een contract en haalt looptijd, opzegtermijn en prijzen eruit."
 
 #: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Reads the invoice and pulls out the supplier, amounts and VAT."
 msgstr "Leest de factuur en haalt leverancier, bedragen en btw eruit."
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Reads what came in and answers in the fields you name."
+msgstr "Leest wat binnenkwam en antwoordt in de velden die je noemt."
 
 #: src/connections/app/words.ts
 msgid "Reads without asking, except when a chat would visit a web address, and changes nothing"
@@ -16280,6 +16624,10 @@ msgstr "Uit het Brein opgehaald"
 #: src/inbox/item-detail.tsx
 msgid "Receipt"
 msgstr "Ontvangstbewijs"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Recent"
+msgstr "Recent"
 
 #: src/settings/event-sources.tsx
 msgid "Recent runs"
@@ -16896,6 +17244,10 @@ msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
 msgid "Rests on"
 msgstr "Rust op"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Result"
+msgstr "Resultaat"
+
 #: src/workflows/runs.tsx
 msgctxt "column: what happened in a run"
 msgid "Result"
@@ -17180,6 +17532,11 @@ msgstr "run"
 msgid "Run"
 msgstr "Run"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgctxt "run a workflow once"
+msgid "Run"
+msgstr "Uitvoeren"
+
 #: src/workflows/start-run.tsx
 msgctxt "start a workflow's run by hand"
 msgid "Run"
@@ -17197,6 +17554,10 @@ msgstr "Een actie uitvoeren in deze App"
 #: src/agents/agent-overview.tsx
 msgid "Run history"
 msgstr "Geschiedenis"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Run it once with a test invoice · ⌘↵"
+msgstr "Eén keer uitvoeren met een testfactuur · ⌘↵"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -17234,6 +17595,7 @@ msgid "Running"
 msgstr "Bezig"
 
 #: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/canvas-stage.tsx
 msgctxt "a workflow step's status"
 msgid "Running"
 msgstr "Draait"
@@ -17287,6 +17649,10 @@ msgstr "Runs"
 msgctxt "activity of a workflow: what ran"
 msgid "Runs"
 msgstr "Runs"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Runs a workflow of yours as one step."
+msgstr "Voert een workflow van jou uit als één stap."
 
 #: src/routes/_shell.workflows.$workflow.tsx
 msgctxt "a workflow's builder view"
@@ -17455,6 +17821,7 @@ msgid "Save {name} as a blueprint"
 msgstr "{name} opslaan als blueprint"
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Save a file"
 msgstr "Bestand opslaan"
 
@@ -17506,6 +17873,10 @@ msgstr "Opgeslagen"
 msgctxt "a setting saved"
 msgid "Saved"
 msgstr "Opgeslagen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Saved AI steps"
+msgstr "Opgeslagen AI-stappen"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/field-editor.tsx
@@ -17600,6 +17971,10 @@ msgstr "Zeg wat er moet veranderen"
 msgid "Say what should change here"
 msgstr "Zeg wat hier moet veranderen"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Say what should happen; Grasp adds the steps."
+msgstr "Zeg wat er moet gebeuren; Grasp voegt de stappen toe."
+
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
 msgstr "Zeg hieronder wat hem moet starten en wat hij moet doen, en Grasp bouwt hem. Of kies links een stap."
@@ -17680,6 +18055,7 @@ msgid "Search connectors"
 msgstr "Connectoren doorzoeken"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Search emails"
 msgstr "E-mails zoeken"
 
@@ -17712,6 +18088,14 @@ msgstr "Mensen, teams en rollen zoeken"
 #: src/settings/add-connection/words.ts
 msgid "Search providers"
 msgstr "Aanbieders zoeken"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Search steps, app actions and agents"
+msgstr "Zoek stappen, app-acties en agents"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Search steps, apps, agents"
+msgstr "Zoek stappen, apps, agents"
 
 #: src/apps/apps-overview.tsx
 msgid "Search the Apps"
@@ -17865,6 +18249,10 @@ msgstr "Gezien, maar niet beschreven: {seenOnly}."
 msgid "Seen, never mentioned"
 msgstr "Gezien, nooit genoemd"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Select · V"
+msgstr "Selecteren · V"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "Selected"
 msgstr "Geselecteerd"
@@ -17891,6 +18279,7 @@ msgid "Send a test event"
 msgstr "Een testgebeurtenis sturen"
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Send an email"
 msgstr "E-mail sturen"
 
@@ -17954,6 +18343,10 @@ msgstr "Sendcloud, VIES en Mollie: ook initialen"
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Bezig met sturen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Sends from your account; replies come back to the run."
+msgstr "Verstuurt vanuit je account; antwoorden komen terug bij de run."
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Sends on"
@@ -18128,6 +18521,11 @@ msgstr "Delen"
 
 #: src/brain/note-actions.tsx
 msgctxt "a Brain page's link"
+msgid "Share"
+msgstr "Delen"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgctxt "share a workflow"
 msgid "Share"
 msgstr "Delen"
 
@@ -18802,6 +19200,14 @@ msgstr "Iemand heeft een nieuwe {label}-sleutel opgeslagen sinds je deze opende,
 msgid "Someone saved this file since you started. Put your changes aside to see their version, then make yours again."
 msgstr "Iemand heeft dit bestand opgeslagen sinds je begon. Zet je wijzigingen opzij om die versie te zien en breng de jouwe daarna opnieuw aan."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Someone says yes or no before it goes on."
+msgstr "Iemand zegt ja of nee voor het verdergaat."
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Someone starts it, here or by asking Grasp."
+msgstr "Iemand start hem, hier of door het Grasp te vragen."
+
 #: src/brain/memories-page.tsx
 msgid "Someone's own word"
 msgstr "Iemands eigen woord"
@@ -18814,6 +19220,10 @@ msgstr "Iemands woord"
 #: src/onboarding/connect-steps.tsx
 msgid "Something else"
 msgstr "Iets anders"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Something happens in another app"
+msgstr "Er gebeurt iets in een andere app"
 
 #: src/interview/page.tsx
 msgid "Something new is marked"
@@ -18865,6 +19275,10 @@ msgstr "Deel elk nieuw bericht in als dringend, te doen of te lezen."
 msgid "Sort high to low"
 msgstr "Van hoog naar laag sorteren"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Sort into kinds"
+msgstr "Indelen in soorten"
+
 #: src/frame/ui-words.tsx
 msgid "Sort low to high"
 msgstr "Van laag naar hoog sorteren"
@@ -18879,6 +19293,7 @@ msgid "Sort the inbox"
 msgstr "De inbox sorteren"
 
 #: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Sorts each email and says what the customer needs."
 msgstr "Sorteert elke e-mail en zegt wat de klant nodig heeft."
 
@@ -18994,10 +19409,39 @@ msgstr "Stakeholder aangewezen: de {role}"
 msgid "Starry night"
 msgstr "Sterrennacht"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgctxt "a group of workflow starts"
+msgid "Start"
+msgstr "Starten"
+
 #: src/interview/sound-check.tsx
 msgctxt "begin the interview"
 msgid "Start"
 msgstr "Beginnen"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · By hand"
+msgstr "Start · Met de hand"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · Connector event"
+msgstr "Start · Gebeurtenis in een connector"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · Google or Microsoft 365"
+msgstr "Start · Google of Microsoft 365"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · Its own address"
+msgstr "Start · Eigen adres"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · Schedule"
+msgstr "Start · Schema"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start · Webhook"
+msgstr "Start · Webhook"
 
 #: src/inbox/items.ts
 msgid "Start {name}?"
@@ -19006,6 +19450,10 @@ msgstr "{name} starten?"
 #: src/workflows/start-run.tsx
 msgid "Start a run"
 msgstr "Een run starten"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Start another workflow"
+msgstr "Andere workflow starten"
 
 #: src/interview/sound-check.tsx
 msgid "Start by typing"
@@ -19207,6 +19655,7 @@ msgstr "Stephen buiten Grasp"
 #: src/connections/connect-dialog.tsx
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/flow-graph.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Steps"
 msgstr "Stappen"
 
@@ -19261,6 +19710,11 @@ msgctxt "a workflow step that ends with an error"
 msgid "Stop"
 msgstr "Stop"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgctxt "stop a workflow run"
+msgid "Stop"
+msgstr "Stoppen"
+
 #: src/workflows/stop-run.tsx
 msgctxt "stop a workflow's run"
 msgid "Stop"
@@ -19297,6 +19751,7 @@ msgid "Stop this run?"
 msgstr "Deze run stoppen?"
 
 #: src/workflows/canvas/step-kinds.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Stop with a reason"
 msgstr "Stoppen met een reden"
 
@@ -19387,6 +19842,10 @@ msgstr "Voorgesteld voor {name}: koppel het eerst"
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Suggesties"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Summarise"
+msgstr "Samenvatten"
 
 #: src/agents/agent-templates.ts
 msgid "Summarise documents"
@@ -19582,6 +20041,10 @@ msgstr "Die van hen overnemen"
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
 msgstr "Weggehaald"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Takes names, amounts and dates out of a text or file."
+msgstr "Haalt namen, bedragen en datums uit een tekst of bestand."
 
 #: src/chat/package-requests.tsx
 msgid "Takes out"
@@ -20172,6 +20635,10 @@ msgstr "de budgethouder"
 msgid "The business process {name} serves"
 msgstr "Het bedrijfsproces dat {name} dient"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The canvas toolbar"
+msgstr "De werkbalk van het canvas"
+
 #: src/workflows/canvas/card-lab.tsx
 msgid "The canvas's own card, in every kind, state and size, to choose how it looks."
 msgstr "De kaart van het canvas zelf, in elke soort, toestand en maat, om te kiezen hoe hij eruitziet."
@@ -20714,6 +21181,10 @@ msgstr "De bronbestanden van versie {sourceVersion}"
 msgid "The step, as JSON"
 msgstr "De stap, als JSON"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "The steps to add"
+msgstr "De stappen om toe te voegen"
+
 #: src/interview/words.ts
 msgid "The steps."
 msgstr "De stappen."
@@ -20954,6 +21425,11 @@ msgstr "Ze vinden het onder Workflows en voeren het uit zoals het nu is."
 msgctxt "a style of the canvas's lines"
 msgid "Thin curve"
 msgstr "Dunne curve"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgctxt "a group of AI workflow steps"
+msgid "Think"
+msgstr "Denken"
 
 #: src/workflows/canvas/step-editor.tsx
 msgid "Think first"
@@ -21360,8 +21836,17 @@ msgid "Ticket"
 msgstr "Ticket"
 
 #: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Ticket triage"
 msgstr "Ticket triage"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Tidy the layout"
+msgstr "Indeling opruimen"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Tidy the layout · Shift+L"
+msgstr "Indeling opruimen · Shift+L"
 
 #: src/workflows/canvas/card-lab-measure.tsx
 #: src/workflows/canvas/premium-lab.tsx
@@ -21578,6 +22063,10 @@ msgstr "Iemand uit een team gehaald"
 msgid "Tool"
 msgstr "Tool"
 
+#: src/workflows/canvas/premium-lab.tsx
+msgid "Toolbar shown"
+msgstr "Getoonde werkbalk"
+
 #: src/brain/brain.ts
 #: src/onboarding/setup-frame.tsx
 #: src/workflows/canvas/step-editor.tsx
@@ -21648,6 +22137,10 @@ msgstr "Getoonde uitvoeringen"
 #: src/agents/new-agent.tsx
 msgid "Triangle"
 msgstr "Driehoek"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Tries again, or does something else when a step fails."
+msgstr "Probeert opnieuw, of doet iets anders als een stap mislukt."
 
 #: src/workflows/canvas/card-lab.tsx
 msgid "Trigger"
@@ -22201,6 +22694,7 @@ msgid "VAT"
 msgstr "Btw"
 
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "VAT check"
 msgstr "Btw-controle"
 
@@ -22356,6 +22850,7 @@ msgid "Volume (sound off)"
 msgstr "Volume (geluid uit)"
 
 #: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/step-palettes.tsx
 msgid "Wait"
 msgstr "Wachten"
 
@@ -22381,6 +22876,10 @@ msgstr "Wachten en stoppen"
 msgctxt "a workflow step that waits for an event"
 msgid "Wait for"
 msgstr "Wachten op"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Wait for a reply"
+msgstr "Wachten op antwoord"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Wait for something to happen"
@@ -22531,6 +23030,10 @@ msgstr "Wacht op een persoon"
 msgid "Waits"
 msgstr "Wacht"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Waits for a time, or until a moment."
+msgstr "Wacht een tijd, of tot een moment."
+
 #: src/apps/draft-changes.tsx
 msgid "Waits for an admin to grant it"
 msgstr "Wacht tot een beheerder het toekent"
@@ -22539,6 +23042,10 @@ msgstr "Wacht tot een beheerder het toekent"
 msgctxt "a workflow run's update"
 msgid "Waits for an answer"
 msgstr "Wacht op een antwoord"
+
+#: src/workflows/canvas/step-palettes.tsx
+msgid "Waits for an answer to the mail it sent, at most so long."
+msgstr "Wacht op antwoord op de mail die het stuurde, hooguit zo lang."
 
 #: src/workflows/today-lanes.tsx
 msgid "waits on someone"
@@ -23120,6 +23627,10 @@ msgstr "Wat de run van versie {version} deed"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Wat de afzender nodig heeft: de URL, en het geheim waarmee hij ondertekent."
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "What the workflow gives back when it is done."
+msgstr "Wat de workflow teruggeeft als hij klaar is."
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "What they are asked"
 msgstr "Wat er gevraagd wordt"
@@ -23314,6 +23825,10 @@ msgstr "Als {field} niet is gevonden"
 msgid "When {field} is yes"
 msgstr "Als {field} ja is"
 
+#: src/workflows/canvas/step-palettes.tsx
+msgid "When a webhook is called"
+msgstr "Als een webhook wordt aangeroepen"
+
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"
 msgstr "Zodra een beheerder het toestaat"
@@ -23323,6 +23838,7 @@ msgid "When an agent reads for you through an account you connected yourself, th
 msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het brein bewaart er niets van."
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/step-palettes.tsx
 msgid "When an email arrives"
 msgstr "Als er een e-mail binnenkomt"
 
@@ -23338,6 +23854,7 @@ msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
 msgid "When an email arrives for {localPart}"
 msgstr "Wanneer er een e-mail binnenkomt voor {localPart}"
 
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-words.ts
@@ -24155,6 +24672,10 @@ msgstr "Jij en AI"
 msgid "You approve there. {app} shows what Grasp asks for."
 msgstr "Daar keur je het goed. {app} laat zien wat Grasp vraagt."
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "You are looking at a run: nothing changes here"
+msgstr "Je bekijkt een run: hier verandert niets"
+
 #: src/agents/setup/apps-picker.tsx
 msgid "You can add it now and connect it after the agent is made."
 msgstr "Je kunt hem nu toevoegen en koppelen nadat de agent is gemaakt."
@@ -24585,18 +25106,28 @@ msgstr "Zoom"
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/flow-viewport.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Zoom in"
 msgstr "Inzoomen"
 
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Zoom in · ⌘+"
+msgstr "Inzoomen · ⌘+"
+
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
+#: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/flow-viewport.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Zoom out"
 msgstr "Uitzoomen"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "Zoom out · ⌘−"
+msgstr "Uitzoomen · ⌘−"
 
 #: src/inbox/report-viewer.tsx
 msgid "Zoom to fit"

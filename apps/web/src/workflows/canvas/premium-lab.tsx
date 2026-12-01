@@ -42,6 +42,8 @@ import {
 import { FamilyBoard, useFamily } from "./agent-family.tsx";
 import { AgentCard, AiStepCard } from "./ai-step-lab.tsx";
 import type { AiVariant } from "./ai-step-lab.tsx";
+import { CanvasStage, toolbarVariants } from "./canvas-stage.tsx";
+import type { ToolbarVariant } from "./canvas-stage.tsx";
 import {
   ExactMark,
   MollieMark,
@@ -51,6 +53,8 @@ import {
 import { Ends, flowOf, SnapDemo } from "./connectors.tsx";
 import type { ConnectorStyle, End, Side, SnapPhase } from "./connectors.tsx";
 import { StepEditor } from "./step-editor.tsx";
+import { paletteVariants } from "./step-palettes.tsx";
+import type { PaletteVariant } from "./step-palettes.tsx";
 
 // The premium card board (`/workflows/card-lab?r=3`, concept/workflow-canvas
 // only): the same seven steps drawn two ways, each on a canvas with its
@@ -1345,13 +1349,118 @@ const AiBoard = ({
   );
 };
 
+/** #palette: the step palettes on a real stage, open, a drag from them onto a line opening it. */
+const PaletteSection = ({ pal }: { pal: PaletteVariant | undefined }) => {
+  const { t } = useLingui();
+  const [shown, setShown] = useState<PaletteVariant>(pal ?? "lijst");
+  const names: Record<PaletteVariant, string> = {
+    lijst: t`a · List`,
+    connectoren: t`b · Connectors first`,
+    zoeken: t`c · Search first`,
+    agents: t`d · Agents`,
+    rail: t`e · Compact rail`,
+  };
+  return (
+    <section id="palette" {...stylex.props(styles.section)}>
+      <div {...stylex.props(styles.intro)}>
+        <Heading level={2} size="xs">
+          {t`The steps to add`}
+        </Heading>
+        <Text color="muted" size="sm">
+          {t`Only steps the platform has; what needs a change is marked as coming. Press one to add it, or drag it onto a line. + or / opens it.`}
+        </Text>
+      </div>
+      <ToggleGroup
+        aria-label={t`Palette shown`}
+        onValueChange={(next) => {
+          const value = paletteVariants.find((each) => each === next[0]);
+          if (value !== undefined) {
+            setShown(value);
+          }
+        }}
+        size="sm"
+        value={[shown]}
+      >
+        {paletteVariants.map((each) => (
+          <ToggleGroupItem key={each} value={each}>
+            {names[each]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <CanvasStage key={shown} openPalette palette={shown} toolbar="balk" />
+    </section>
+  );
+};
+
+/** #toolbar: the canvas's toolbar on a real stage at 100%, with the composer at its foot. */
+const ToolbarSection = ({
+  tb,
+  st,
+}: {
+  tb: ToolbarVariant | undefined;
+  st: "running" | "readonly" | undefined;
+}) => {
+  const { t } = useLingui();
+  const [shown, setShown] = useState<ToolbarVariant>(tb ?? "balk");
+  const names: Record<ToolbarVariant, string> = {
+    balk: t`a · Floating bar`,
+    composer: t`b · In the composer`,
+    hoeken: t`c · Corners`,
+    rail: t`d · Vertical rail`,
+  };
+  return (
+    <section id="toolbar" {...stylex.props(styles.section)}>
+      <div {...stylex.props(styles.intro)}>
+        <Heading level={2} size="xs">
+          {t`The canvas toolbar`}
+        </Heading>
+        <Text color="muted" size="sm">
+          {t`Every control works: + opens the steps, V H C switch modes, fit and zoom change the drawing, Run plays a test run.`}
+        </Text>
+      </div>
+      <ToggleGroup
+        aria-label={t`Toolbar shown`}
+        onValueChange={(next) => {
+          const value = toolbarVariants.find((each) => each === next[0]);
+          if (value !== undefined) {
+            setShown(value);
+          }
+        }}
+        size="sm"
+        value={[shown]}
+      >
+        {toolbarVariants.map((each) => (
+          <ToggleGroupItem key={each} value={each}>
+            {names[each]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <CanvasStage
+        key={`${shown}-${st ?? "rest"}`}
+        readOnly={st === "readonly"}
+        running={st === "running"}
+        toolbar={shown}
+      />
+    </section>
+  );
+};
+
 /** The premium card board: Referentie and Inkt, their AI step, their connectors. */
 export const PremiumLab = ({
   ai,
   cn,
   snap,
   ed,
+  tb,
+  st,
+  pal,
 }: {
+  /** `?pal=`: the step palette shown at #palette. */
+  pal?: PaletteVariant;
+  /** `?tb=`: the canvas toolbar shown at #toolbar. */
+  tb?: ToolbarVariant;
+  /** `?st=`: the stage's state: a run under way, or a run looked at. */
+  st?: "running" | "readonly";
   /** `?ed=`: the agent open in the editor, by its id. */
   ed?: string;
   /** `?ai=`: the AI step's variant on the canvases. */
@@ -1408,6 +1517,8 @@ export const PremiumLab = ({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      <PaletteSection pal={pal} />
+      <ToolbarSection st={st} tb={tb} />
       <Reference />
       {directions
         .filter((each) => shown === "all" || each.look === shown)

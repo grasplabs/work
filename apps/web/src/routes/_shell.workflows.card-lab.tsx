@@ -4,6 +4,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { isAiVariant } from "../workflows/canvas/ai-step-lab.tsx";
 import type { AiVariant } from "../workflows/canvas/ai-step-lab.tsx";
+import { isToolbarVariant } from "../workflows/canvas/canvas-stage.tsx";
+import type { ToolbarVariant } from "../workflows/canvas/canvas-stage.tsx";
 import { CardLab } from "../workflows/canvas/card-lab.tsx";
 import {
   isConnectorStyle,
@@ -14,6 +16,8 @@ import type {
   SnapPhase,
 } from "../workflows/canvas/connectors.tsx";
 import { PremiumLab } from "../workflows/canvas/premium-lab.tsx";
+import { isPaletteVariant } from "../workflows/canvas/step-palettes.tsx";
+import type { PaletteVariant } from "../workflows/canvas/step-palettes.tsx";
 
 // The workflow card lab (concept/workflow-canvas only, never merged): a
 // board of its own, where the concept's `?v=lab` leads. The chat has no
@@ -25,12 +29,20 @@ const styles = stylex.create({
 });
 
 const CardLabPage = () => {
-  const { r, ai, cn, snap, ed } = Route.useSearch();
+  const { r, ai, cn, snap, ed, tb, st, pal } = Route.useSearch();
   return (
     <div {...stylex.props(styles.board)}>
       {/* `?r=3`: the premium board; `ai`, `cn` and `snap` choose what it draws. */}
       {r === 3 ? (
-        <PremiumLab ai={ai} cn={cn} ed={ed} snap={snap} />
+        <PremiumLab
+          ai={ai}
+          cn={cn}
+          ed={ed}
+          pal={pal}
+          snap={snap}
+          st={st}
+          tb={tb}
+        />
       ) : (
         <CardLab />
       )}
@@ -48,12 +60,20 @@ export const Route = createFileRoute("/_shell/workflows/card-lab")({
     cn?: ConnectorStyle;
     snap?: SnapPhase;
     ed?: string;
+    tb?: ToolbarVariant;
+    st?: "running" | "readonly";
+    pal?: PaletteVariant;
   } => ({
     ...(typeof search.r === "number" ? { r: search.r } : {}),
     ...(isAiVariant(search.ai) ? { ai: search.ai } : {}),
     ...(isConnectorStyle(search.cn) ? { cn: search.cn } : {}),
     ...(isSnapPhase(search.snap) ? { snap: search.snap } : {}),
     ...(typeof search.ed === "string" ? { ed: search.ed } : {}),
+    ...(isToolbarVariant(search.tb) ? { tb: search.tb } : {}),
+    ...(isPaletteVariant(search.pal) ? { pal: search.pal } : {}),
+    ...(search.st === "running" || search.st === "readonly"
+      ? { st: search.st }
+      : {}),
   }),
   component: CardLabPage,
 });
