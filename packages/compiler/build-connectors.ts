@@ -2,18 +2,23 @@
  * The `connector` target (src/connector.ts) as it runs in Node: for
  * connect's build, which builds the release's connectors with it, and for
  * the package builder's build (build-package-builder.ts), which carries
- * the SDK module it builds connectors with in core.
+ * the SDK modules it builds connectors with in core.
  */
 import { build as esbuild } from "esbuild-wasm";
 import { build, defaultClientConditions } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
-import { buildConnector, sdkConnector } from "./src/connector.ts";
-import type { ConnectorBuild, ConnectorFiles } from "./src/connector.ts";
+import { buildConnector, sdkEntries } from "./src/connector.ts";
+import type {
+  ConnectorBuild,
+  ConnectorFiles,
+  SdkModules,
+} from "./src/connector.ts";
 
 const root = import.meta.dirname;
 
-const entryId = "\0connector-sdk";
+/** The build's input of each of the SDK's entries, by the module it re-exports. */
+const inputOf = (entry: string): string => `\0connector-sdk:${entry}`;
 
 /**
  * The condition a connector is built for its isolate under: the runtime's
@@ -26,12 +31,15 @@ const isolateCondition = "connector-isolate";
 const zodModule = /[\\/]node_modules[\\/]zod[\\/]/u;
 
 /**
- * `@grasp-os/sdk/connector` as one ES module, for its isolate. It must not
- * load Zod: an isolate evaluates its whole module each time it loads, once
- * per call, and Zod with the schemas made with it took most of a call's
- * time.
+ * The SDK's entries a connector imports (`sdkEntries`), built together for
+ * its isolate: a module of each entry, and one of what they share, so
+ * `ToolError` is one class whichever entry throws it, and a connector
+ * carries only the modules of the entries it imports. None may load Zod:
+ * an isolate evaluates its whole module each time it loads, once per call,
+ * and Zod with the schemas made with it took most of a call's time.
  */
-export const buildConnectorSdk = async (): Promise<string> => {
+export const buildConnectorSdk = async (): Promise<SdkModules> => {
+  const inputs = new Map(sdkEntries.map((entry) => [inputOf(entry), entry]));
   const result = await build({
     configFile: false,
     root,
@@ -40,11 +48,13 @@ export const buildConnectorSdk = async (): Promise<string> => {
     plugins: [
       {
         name: "connector-sdk",
-        resolveId: (id) => (id === entryId ? id : null),
-        load: (id) =>
-          id === entryId
-            ? `export * from ${JSON.stringify(sdkConnector)};`
-            : null,
+        resolveId: (id) => (inputs.has(id) ? id : null),
+        load: (id) => {
+          const entry = inputs.get(id);
+          return entry === undefined
+            ? null
+            : `export * from ${JSON.stringify(entry)};`;
+        },
       },
     ],
     resolve: { conditions: [...defaultClientConditions, isolateCondition] },
@@ -55,12 +65,16 @@ export const buildConnectorSdk = async (): Promise<string> => {
       modulePreload: false,
       copyPublicDir: false,
       rolldownOptions: {
-        input: entryId,
+        input: [...inputs.keys()],
         preserveEntrySignatures: "strict",
         // The runtime's own modules, which an isolate refuses anyway: it
         // gets no env and no bindings to import.
         external: [/^cloudflare:/u],
-        output: { format: "es", codeSplitting: false },
+        output: {
+          format: "es",
+          entryFileNames: "entry-[hash].js",
+          chunkFileNames: "shared-[hash].js",
+        },
       },
     },
   });
@@ -68,23 +82,41 @@ export const buildConnectorSdk = async (): Promise<string> => {
     .flat()
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
-  const [chunk, ...rest] = chunks;
-  if (chunk === undefined || rest.length > 0) {
-    throw new Error(`${sdkConnector} didn't build into one module`);
+  if (
+    chunks.some(({ modules }) =>
+      Object.keys(modules).some((id) => zodModule.test(id))
+    )
+  ) {
+    throw new Error(
+      "The connector SDK would load Zod in a connector's isolate"
+    );
   }
-  if (Object.keys(chunk.modules).some((id) => zodModule.test(id))) {
-    throw new Error(`${sdkConnector} would load Zod in a connector's isolate`);
+  const entries = Object.fromEntries(
+    chunks.flatMap(({ facadeModuleId, fileName }) => {
+      const entry =
+        facadeModuleId === null ? undefined : inputs.get(facadeModuleId);
+      return entry === undefined ? [] : [[entry, fileName]];
+    })
+  );
+  const missing = sdkEntries.filter((entry) => !Object.hasOwn(entries, entry));
+  if (missing.length > 0) {
+    throw new Error(`${missing.join(", ")} didn't build into a module`);
   }
-  return chunk.code;
+  return {
+    entries,
+    files: Object.fromEntries(
+      chunks.map(({ fileName, code }) => [fileName, code])
+    ),
+  };
 };
 
 /**
- * The `connector` target in Node, with the SDK's module built once for
+ * The `connector` target in Node, with the SDK's modules built once for
  * every connector it builds.
  */
 export const connectorBuilder = async (): Promise<
   (files: ConnectorFiles) => Promise<ConnectorBuild>
 > => {
-  const sdkModule = await buildConnectorSdk();
-  return async (files) => await buildConnector(files, sdkModule, esbuild);
+  const sdkModules = await buildConnectorSdk();
+  return async (files) => await buildConnector(files, sdkModules, esbuild);
 };

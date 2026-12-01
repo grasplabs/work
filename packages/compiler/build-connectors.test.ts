@@ -38,6 +38,32 @@ const ownFiles = {
   "outside.ts": "export {};\n",
 };
 
+/** A declared connector whose one tool reads `html` with `read`. */
+const reading = (imports: string, read: string): string =>
+  `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+${imports}
+export default defineConnector({
+  name: "pages",
+  title: "Pages",
+  hosts: ["api.pages.test"],
+  auth: auth.apiKey({
+    header: "x-api-key",
+    account: { url: "https://api.pages.test/me", id: "/id" },
+  }),
+  tools: {
+    "pages.read": tool({
+      description: "Reads a page's HTML",
+      readOnly: true,
+      reach: "company",
+      routes: ["GET /pages/{id}"],
+      args: { html: v.string() },
+      returns: v.object({ elements: v.number() }),
+      handler: async ({ html }) => ({ elements: ${read} }),
+    }),
+  },
+});
+`;
+
 const isModule = (
   value: unknown
 ): value is { default: { fetch: (request: Request) => Promise<Response> } } =>
@@ -73,6 +99,8 @@ describe("a connector's build", { timeout: 120_000 }, () => {
       "node:fs",
       "cloudflare:workers",
       "@grasp-os/runtime/connector",
+      "@grasp-os/runtime/connector/formats",
+      "parse5",
       "../../outside.ts",
       "/outside.ts",
       "https://code.example.test/code.js",
@@ -103,6 +131,62 @@ describe("a connector's build", { timeout: 120_000 }, () => {
         },
       },
       refused: Object.fromEntries(imports.map((source) => [source, true])),
+    });
+  });
+
+  it("carries the SDK's readers of formats only into a connector that imports them, whose refusals are the SDK's tool errors", async () => {
+    const build = await connectorBuilder();
+    const [withFormats, without] = await Promise.all([
+      build(
+        folder({
+          [entry]: reading(
+            'import { readHtml } from "@grasp-os/sdk/connector/formats";',
+            "readHtml(html).childNodes.length"
+          ),
+        })
+      ),
+      build(folder({ [entry]: reading("", "html.length") })),
+    ]);
+    const file = path.join(
+      mkdtempSync(path.join(tmpdir(), "connector-")),
+      "connector.mjs"
+    );
+    writeFileSync(file, withFormats.ok ? withFormats.code : "");
+    const loaded: unknown = await import(pathToFileURL(file).href);
+    const call = async (html: string): Promise<unknown> => {
+      if (!isModule(loaded)) {
+        return undefined;
+      }
+      const answer = await loaded.default.fetch(
+        new Request("https://connector.internal/mcp", {
+          method: "POST",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "pages.read", arguments: { html } },
+          }),
+        })
+      );
+      return await answer.json();
+    };
+    // parse5's own words, which only its code carries.
+    const parser = "unexpected-question-mark-instead-of-tag-name";
+    expect({
+      withFormats: withFormats.ok && withFormats.code.includes(parser),
+      without: without.ok && without.code.includes(parser),
+      read: await call("<p>One</p>"),
+      tooDeep: await call("<div>".repeat(600)),
+    }).toMatchObject({
+      withFormats: true,
+      without: false,
+      read: { result: { structuredContent: { elements: 1 } } },
+      tooDeep: {
+        result: {
+          isError: true,
+          structuredContent: { error: { code: "too_large" } },
+        },
+      },
     });
   });
 
