@@ -1791,6 +1791,10 @@ describe("what a tool declares of items, files and confirmation", () => {
         message: v.object({
           subject: v.string().nullable(),
           ccGroups: v.array(v.array(v.string())).optional(),
+          // Texts fixed by the tool: a literal, one of several, or of a set.
+          label: v.literal("Follow up"),
+          tone: v.union(v.literal("plain"), v.literal("formal")),
+          priority: v.literal(1),
           body: v.object({
             content: v.string(),
             contentType: v.enum(["text", "html"]),
@@ -1823,9 +1827,17 @@ describe("what a tool declares of items, files and confirmation", () => {
       shows,
     });
     for (const subject of [
+      ["message", "label"],
+      ["message", "tone"],
+      ["message", "body", "contentType"],
+    ]) {
+      expect(showing(subject)).not.toThrow();
+    }
+    for (const subject of [
       ["message", "cc"],
       ["message", "body"],
       ["message", "toRecipients", "emailAddress"],
+      ["message", "priority"],
       ["saveToSent"],
       ["subject"],
     ]) {

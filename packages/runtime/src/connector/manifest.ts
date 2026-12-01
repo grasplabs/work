@@ -171,7 +171,8 @@ export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
 /**
  * Whether `path` reaches a text in what the JSON Schema `node` allows,
  * through any list, as a card reads it (`ActionShows`), in one branch of
- * each union at least.
+ * each union at least. A text is a string, or one fixed string (`const`,
+ * as `jsonSchemaOf` writes a literal).
  */
 const reachesText = (node: unknown, path: readonly string[]): boolean => {
   if (!isRecord(node)) {
@@ -188,9 +189,12 @@ const reachesText = (node: unknown, path: readonly string[]): boolean => {
   }
   const [name, ...rest] = path;
   if (name === undefined) {
-    return Array.isArray(node.type)
-      ? node.type.includes("string")
-      : node.type === "string";
+    return (
+      typeof node.const === "string" ||
+      (Array.isArray(node.type)
+        ? node.type.includes("string")
+        : node.type === "string")
+    );
   }
   return (
     isRecord(node.properties) &&
