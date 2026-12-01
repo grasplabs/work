@@ -391,6 +391,48 @@ describe("asking for packages", () => {
     });
   });
 
+  it("links a peer to the App's own package when it meets the range, before another package's own copy, a prerelease one included", async () => {
+    const [shared, holder, pinner, plugin] = [
+      named("shared"),
+      named("holder"),
+      named("pinner"),
+      named("plugin"),
+    ];
+    await publish(plain(shared, "1.0.0"));
+    await publish(plain(shared, "2.0.0"));
+    await publish({ ...plain(shared, "3.0.0-rc.1"), tag: "next" });
+    await publish(
+      plain(holder, "1.0.0", { dependencies: { [shared]: "^2.0.0" } })
+    );
+    await publish(
+      plain(pinner, "1.0.0", { dependencies: { [shared]: "3.0.0-rc.1" } })
+    );
+    await publish(
+      plain(plugin, "1.0.0", { peerDependencies: { [shared]: "*" } })
+    );
+    const { builder, app } = await appOfBuilder();
+    const pluginGets = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return lock.packages[`${plugin}@1.0.0`]?.dependencies;
+    };
+
+    expect({
+      beside: await pluginGets({
+        [shared]: "^1.0.0",
+        [holder]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+      besidePrerelease: await pluginGets({
+        [shared]: "^1.0.0",
+        [pinner]: "^1.0.0",
+        [plugin]: "^1.0.0",
+      }),
+    }).toStrictEqual({
+      beside: { [shared]: "1.0.0" },
+      besidePrerelease: { [shared]: "1.0.0" },
+    });
+  });
+
   it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, and three through peers", async () => {
     const [one, two, self, peerA, peerB, peerC] = [
       named("one"),

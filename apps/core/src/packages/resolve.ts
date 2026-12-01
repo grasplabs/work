@@ -32,7 +32,7 @@ import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
 import { scanPackages, whenFree } from "./malware.ts";
-import { meets, pickVersion } from "./pick.ts";
+import { latestOf, meets, pickVersion } from "./pick.ts";
 import { propose } from "./requests.ts";
 import { builtSubject } from "./subjects.ts";
 
@@ -158,6 +158,15 @@ const resolveGraph = async (
   };
   const direct: Record<string, string> = {};
   const packages: Record<string, LockedPackage> = {};
+  /** Each name's copies in the graph, highest first. */
+  const copies = new Map<string, LockedPackage[]>();
+  /** Packages added: every one counts, so nothing can be added past the cap. */
+  let added = 0;
+  /** Each name's usable releases and where `latest` stands among them, once a resolution. */
+  const releases = new Map<
+    string,
+    { usable: NpmVersion[]; tag: string | null }
+  >();
   /**
    * The version of `name` npm installs for `range` (npm-pick-manifest),
    * among those mature with an integrity: the one the `latest` tag names
@@ -170,13 +179,18 @@ const resolveGraph = async (
     name: string,
     range: string
   ): LockedPackage & { edges: NpmVersion } => {
-    const usable = versions.filter(
-      (candidate) =>
-        candidate.integrity !== null &&
-        candidate.publishedAt !== null &&
-        Date.parse(candidate.publishedAt) <= mature
-    );
-    const chosen = pickVersion(usable, latest, range);
+    let known = releases.get(name);
+    if (known === undefined) {
+      const usable = versions.filter(
+        (candidate) =>
+          candidate.integrity !== null &&
+          candidate.publishedAt !== null &&
+          Date.parse(candidate.publishedAt) <= mature
+      );
+      known = { usable, tag: latestOf(usable, latest) };
+      releases.set(name, known);
+    }
+    const chosen = pickVersion(known.usable, known.tag, range);
     if (
       chosen === undefined ||
       chosen.integrity === null ||
@@ -199,29 +213,31 @@ const resolveGraph = async (
   };
   /**
    * The package of the graph `edge` resolves to without installing one:
-   * the highest that meets its range; for a peer, else the App's own
-   * package of that name, outside its range, with a warning, as pnpm
-   * resolves an unmet peer. Never another package's own dependency: a
-   * peer is shared with what the package is used beside.
+   * the App's own package of that name when it meets the range, as npm
+   * finds the copy at the root first; else the highest that meets it; for
+   * a peer, else the App's own package, outside its range, with a
+   * warning, as pnpm resolves an unmet peer. A peer outside its range
+   * never goes to another package's own copy.
    */
   const inGraph = (edge: Edge): LockedPackage | undefined => {
-    const named = Object.values(packages)
-      .filter((entry) => entry.name === edge.name)
-      .toSorted((a, b) => rcompare(a.version, b.version));
-    const meeting = named.find((entry) => meets(entry.version, edge.range));
+    const named = copies.get(edge.name) ?? [];
+    const own = named.find((entry) => entry.version === direct[edge.name]);
+    const meeting =
+      own !== undefined && meets(own.version, edge.range)
+        ? own
+        : named.find((entry) => meets(entry.version, edge.range));
     if (meeting !== undefined || !edge.peer) {
       return meeting;
     }
-    const present = named.find((entry) => entry.version === direct[edge.name]);
-    if (present !== undefined && edge.from !== undefined) {
+    if (own !== undefined && edge.from !== undefined) {
       log.warn("dependencies.peer_unmet", {
         package: packageKey(edge.from),
         peer: edge.name,
         range: edge.range.slice(0, 128),
-        version: present.version,
+        version: own.version,
       });
     }
-    return present;
+    return own;
   };
   const link = ({ name, from }: Edge, version: string): void => {
     if (from === undefined) {
@@ -274,7 +290,14 @@ const resolveGraph = async (
         resolved = packages[packageKey(entry)];
         if (resolved === undefined) {
           packages[packageKey(entry)] = entry;
-          if (Object.keys(packages).length > dependencyMaxPackages) {
+          copies.set(
+            entry.name,
+            [...(copies.get(entry.name) ?? []), entry].toSorted((a, b) =>
+              rcompare(a.version, b.version)
+            )
+          );
+          added += 1;
+          if (added > dependencyMaxPackages) {
             throw packageErrors.create("package.quota", {
               limit: dependencyMaxPackages,
             });

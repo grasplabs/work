@@ -23,12 +23,12 @@ export const meets = (version: string, range: string): boolean =>
 /**
  * The version `latest` names among `usable` (mature, with an integrity),
  * moved, when it names one too new, as pnpm moves a tag past its minimum
- * release age (`filter_pkg_metadata_by_publish_date`): to the highest
- * usable version no newer than it, not deprecated before deprecated, of
- * its own major and stable or not as it is, else a prerelease of its
- * major below it, else a lower major. Null when none is left.
+ * release age (`filterPkgMetadataByPublishDate`): to the highest usable
+ * version no newer than it and as stable as it (a stable `latest` never
+ * moves to a prerelease), not deprecated before deprecated, of its own
+ * major before a lower one. Null when none is left.
  */
-const latestOf = (
+export const latestOf = (
   usable: readonly NpmVersion[],
   latest: string | null
 ): string | null => {
@@ -37,38 +37,36 @@ const latestOf = (
   }
   const stable = prerelease(latest) === null;
   const tier = (version: string): number => {
-    if (!lte(version, latest)) {
+    if (!lte(version, latest) || (prerelease(version) === null) !== stable) {
       return -1;
     }
-    if ((prerelease(version) === null) === stable) {
-      return major(version) === major(latest) ? 2 : 0;
-    }
-    return stable && major(version) === major(latest) ? 1 : -1;
+    return major(version) === major(latest) ? 1 : 0;
   };
+  // Each release's tier worked out once, not once per comparison.
   const [moved] = usable
-    .filter(({ version }) => tier(version) >= 0)
+    .map((release) => ({ release, tier: tier(release.version) }))
+    .filter(({ tier: at }) => at >= 0)
     .toSorted(
       (a, b) =>
-        Number(a.deprecated) - Number(b.deprecated) ||
-        tier(b.version) - tier(a.version) ||
-        rcompare(a.version, b.version)
+        Number(a.release.deprecated) - Number(b.release.deprecated) ||
+        b.tier - a.tier ||
+        rcompare(a.release.version, b.release.version)
     );
-  return moved?.version ?? null;
+  return moved?.release.version ?? null;
 };
 
 /**
  * The version npm installs for `range` among `usable` (npm-pick-manifest):
- * the one `latest` names (`latestOf`) when it meets the range and isn't
- * deprecated; else the highest the range takes as semver reads it (no
- * prerelease unless it names one of the same version), one not
- * deprecated before one that is. Each step looks at the releases once.
+ * the one `tag` names (`latestOf`, worked out once per package) when it
+ * meets the range and isn't deprecated; else the highest the range takes
+ * as semver reads it (no prerelease unless it names one of the same
+ * version), one not deprecated before one that is.
  */
 export const pickVersion = (
   usable: readonly NpmVersion[],
-  latest: string | null,
+  tag: string | null,
   range: string
 ): NpmVersion | undefined => {
-  const tag = latestOf(usable, latest);
   const tagged = usable.find(({ version }) => version === tag);
   if (
     tagged !== undefined &&
