@@ -197,6 +197,8 @@ export const releaseFiles = [
   compilerAssets.oxcWasm,
   compilerAssets.esbuildWasm,
   compilerAssets.checker,
+  compilerAssets.kitTypes,
+  compilerAssets.kitTypesIndex,
   compilerAssets.types,
   compilerAssets.typesIndex,
   compilerAssets.tsrsWasm,

@@ -50,6 +50,8 @@ describe("the compiler's build", { timeout: 120_000 }, () => {
         compilerAssets.oxcWasm,
         compilerAssets.esbuildWasm,
         compilerAssets.checker,
+        compilerAssets.kitTypes,
+        compilerAssets.kitTypesIndex,
         compilerAssets.types,
         compilerAssets.typesIndex,
         compilerAssets.tsrsWasm,

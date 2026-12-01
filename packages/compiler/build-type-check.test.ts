@@ -12,6 +12,7 @@ import {
 } from "@tsrs/wasm/core";
 import type { HostFileSystem } from "@tsrs/wasm/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { baseline, versionIn } from "./build-harness.ts";
 import { NodeModule } from "./pinned-wasm.ts";
@@ -21,7 +22,10 @@ import {
   checkFileSystem,
   kitTypesOf,
   pageTarget,
+  pageTypeImports,
   tsrsEnvironment,
+  typeCheck,
+  typeCheckRequest,
 } from "./src/type-check.ts";
 import type {
   CompilerOptions,
@@ -43,15 +47,23 @@ const tsrsOwn = new NodeModule(
   readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
 );
 
-let kit: KitTypes = kitTypesOf({}, {});
+/** The kit's types in their parts, the kit's first, as a release ships them. */
+let kit: readonly KitTypes[] = [];
 
-/** Each of `kit`'s files, a view into its blob, by path. */
-const filesOf = ({ blob, files }: KitTypes): Record<string, Uint8Array> =>
+/** What App code may import of the kit (`Kit.imports`), as the release's `kit.json` has it. */
+let kitImports: readonly string[] = [];
+
+const kitSchema = z.looseObject({ imports: z.array(z.string()) });
+
+/** Each file of `kit`'s parts, a view into its part's blob, by path, one part after another. */
+const filesOf = (parts: readonly KitTypes[]): Record<string, Uint8Array> =>
   Object.fromEntries(
-    Object.entries(files).map(([file, [offset, length]]) => [
-      file,
-      blob.subarray(offset, offset + length),
-    ])
+    parts.flatMap(({ blob, files }) =>
+      Object.entries(files).map(([file, [offset, length]]) => [
+        file,
+        blob.subarray(offset, offset + length),
+      ])
+    )
   );
 
 /**
@@ -214,20 +226,23 @@ export { count, json, unknownProperty, wrongAccent };
 export type { TooMany };
 `;
 
-/** The `hello` blueprint's server code, as its files have it. */
-const helloServer = (): Record<string, string> => {
+/** The `hello` blueprint's files, as they are: its server code, with `pages` its pages too. */
+const helloFiles = (pages = false): Record<string, string> => {
   const dir = path.join(
     import.meta.dirname,
     "../../apps/core/test/fixtures/blueprints/hello/files"
   );
   const files: Record<string, string> = {};
   for (const file of readdirSync(dir, { recursive: true, encoding: "utf-8" })) {
-    if (file.endsWith(".ts")) {
+    if (file.endsWith(".ts") || (pages && file.endsWith(".tsx"))) {
       files[file] = readFileSync(path.join(dir, file), "utf-8");
     }
   }
   return files;
 };
+
+/** The `hello` blueprint's server code, as its files have it. */
+const helloServer = (): Record<string, string> => helloFiles();
 
 /** Server code that gets the SDK's types wrong. */
 const mistakenServer = `import { query } from "./_generated/server";
@@ -237,6 +252,18 @@ export const wrong = query({
   handler: async (ctx): Promise<number> => await ctx.db.query("nothing").collect(),
 });
 `;
+
+/** What a check found and how many files it read, not the memory it took. */
+const found = ({ diagnostics, files: read }: ReturnType<typeof typeCheck>) => ({
+  diagnostics,
+  read,
+});
+
+/** A page's check's App files, and those among them read for their types alone. */
+type TypeCheckRequestOf = [
+  files: Readonly<Record<string, string>>,
+  unreported: readonly string[],
+];
 
 /** Each fixture: its name, its check, and the files it has errors in. */
 const fixtures: [string, () => Fixture, string[]][] = [
@@ -297,15 +324,23 @@ describe(
         assets,
         compilerAssets.directory(versionIn(versionModule))
       );
-      const index: unknown = JSON.parse(
-        readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
-      );
-      kit = {
+      const part = (blob: string, index: string): KitTypes => ({
         // SAFETY: the release's own index, as build.ts writes it.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        ...(index as KitTypesIndex),
-        blob: readFileSync(path.join(release, compilerAssets.types)),
-      };
+        ...(JSON.parse(
+          readFileSync(path.join(release, index), "utf-8")
+        ) as KitTypesIndex),
+        blob: readFileSync(path.join(release, blob)),
+      });
+      kit = [
+        part(compilerAssets.kitTypes, compilerAssets.kitTypesIndex),
+        part(compilerAssets.types, compilerAssets.typesIndex),
+      ];
+      kitImports = kitSchema.parse(
+        JSON.parse(
+          readFileSync(path.join(release, compilerAssets.kit), "utf-8")
+        )
+      ).imports;
     }, 300_000);
 
     describe("its files", () => {
@@ -319,7 +354,7 @@ describe(
         };
         const theirs = memoryFileSystem({ ...kitFiles, ...app });
         const ours = checkFileSystem(
-          kitTypesOf(kitFiles, {}),
+          [...kit, kitTypesOf(kitEdges, {})],
           "/node_modules/",
           app
         );
@@ -368,6 +403,52 @@ describe(
               ...new Set(lazily.diagnostics.map(({ fileName }) => fileName)),
             ],
           }).toStrictEqual({ lazily: checked(files, false), wrong });
+        }
+      );
+    });
+
+    describe("the kit's part", () => {
+      // What a page's check reads is the kit's part alone, so an App's
+      // pages can be checked against a kit version's part of its own.
+      const pageChecks: [string, () => TypeCheckRequestOf][] = [
+        ["the kit's catalog, as one App's pages", () => [catalog, []]],
+        [
+          "pages with type errors, over types the App augments",
+          () => [
+            {
+              "src/augment.ts": augmented,
+              "src/routes/mistaken.tsx": mistaken,
+            },
+            [],
+          ],
+        ],
+        [
+          "the hello blueprint's pages, its server code read for their types",
+          () => {
+            const files = helloFiles(true);
+            return [
+              files,
+              Object.keys(files).filter((file) => !file.startsWith("src/")),
+            ];
+          },
+        ],
+      ];
+
+      it.each(pageChecks)(
+        "is all a page's check reads, which finds what it finds over both parts: %s",
+        (_name, given) => {
+          const [files, unreported] = given();
+          const request = typeCheckRequest(
+            files,
+            pageTarget(pageTypeImports(kitImports)),
+            unreported
+          );
+          const [kitPart] = kit;
+          expect(
+            found(
+              typeCheck(tsrs, kitPart === undefined ? [] : [kitPart], request)
+            )
+          ).toStrictEqual(found(typeCheck(tsrs, kit, request)));
         }
       );
     });

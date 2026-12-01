@@ -8,6 +8,9 @@
     "#kit": {
       "types": "./src/kit-module.d.ts"
     },
+    "#kit-types": {
+      "types": "./src/types-module.d.ts"
+    },
     "#types": {
       "types": "./src/types-module.d.ts"
     },

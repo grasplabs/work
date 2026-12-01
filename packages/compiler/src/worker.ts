@@ -32,7 +32,6 @@ import {
   isServerModule,
   maxAppTestSuites,
   serverCodeFolders,
-  serverSdkImports,
   serverEntryPath,
   serverEntrySource,
   strayTestFileMessage,
@@ -127,7 +126,12 @@ import { callbackParameters, readsStandIns } from "./stand-ins.ts";
 import { directivesIn, referencedPath, referenceError } from "./steering.ts";
 import type { DirectiveSite } from "./steering.ts";
 import { parsed } from "./syntax.ts";
-import { appCodeTarget, pageTarget, typeCheckRequest } from "./type-check.ts";
+import {
+  appCodeTarget,
+  pageTarget,
+  pageTypeImports,
+  typeCheckRequest,
+} from "./type-check.ts";
 
 // oxc's parser and transform, started once per isolate: oxc.wasm is
 // compiled as the isolate loads, and an instance kept for every build.
@@ -598,21 +602,8 @@ const buildCss = async (
   ]);
 };
 
-/**
- * What a page's type check resolves an App file's imports to by name:
- * the kit's modules, its icons, the JSX runtime the compile names, and
- * the server module's types the data model names (`pageDataModel`). Nothing
- * else of the kit, however a file names it (type-check.ts); a page's own
- * import of the server module is refused at its compile (imports.ts).
- */
-const pagesAllowed: ReadonlySet<string> = new Set([
-  ...kit.imports,
-  "lucide-react",
-  "react/jsx-runtime",
-  // The server code the references' types read imports these: types
-  // alone in a page, whose own imports of them its compile refuses.
-  ...serverSdkImports,
-]);
+/** What a page's type check resolves an App file's imports to by name (`pageTypeImports`). */
+const pagesAllowed = pageTypeImports(kit.imports);
 
 const pagesTarget = pageTarget(pagesAllowed);
 

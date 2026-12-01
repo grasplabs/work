@@ -13,7 +13,7 @@
  *
  * No file's text is a JavaScript string here, where it would take one or
  * two bytes a character beside the UTF-8 tsrs reads: the kit's types are
- * one blob of UTF-8 (a data module, never parsed) that tsrs reads each
+ * two blobs of UTF-8 (data modules, never parsed) that tsrs reads each
  * kit file from, and the App's files come over RPC as UTF-8 too. Held as
  * the strings of a JSON module, the kit's types took 3 MB of the heap and
  * left 8 MB of the parse's garbage at start-up, and each check encoded
@@ -22,16 +22,24 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
+import kitIndex from "#kit-types";
 import index from "#types";
 
 import { assertNoBindings } from "./authority.ts";
+import kitBlob from "./kit-types.bin";
 import tsrsWasm from "./tsrs.wasm";
 import { typeCheck } from "./type-check.ts";
 import type { KitTypes, TypeCheckRun } from "./type-check.ts";
 import blob from "./types.bin";
 
-/** The kit's types: the blob as it is, and where each file is in it. */
-const kit: KitTypes = { ...index, blob: new Uint8Array(blob) };
+/**
+ * The kit's types, in their two parts (type-check.ts `KitTypes`), the
+ * kit's first: each blob as it is, and where each file is in it.
+ */
+const kit: readonly KitTypes[] = [
+  { ...kitIndex, blob: new Uint8Array(kitBlob) },
+  { ...index, blob: new Uint8Array(blob) },
+];
 
 /** A check as it comes over RPC: anything else is refused. */
 const requestSchema = z.strictObject({

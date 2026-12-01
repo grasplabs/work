@@ -58,7 +58,12 @@ import { withTypeCheck } from "./src/checked-build.ts";
 import type { Unchecked } from "./src/checked-build.ts";
 import type { TypeCheckAnswer } from "./src/checker.ts";
 import type { Diagnostic } from "./src/diagnostic.ts";
-import { compilerAssets, kitModule, typesModule } from "./src/kit.ts";
+import {
+  compilerAssets,
+  kitModule,
+  kitTypesModule,
+  typesModule,
+} from "./src/kit.ts";
 import { generatedTarget } from "./src/type-check.ts";
 import type { TypeCheckRequest } from "./src/type-check.ts";
 import type { CompileTarget } from "./src/worker.ts";
@@ -210,6 +215,7 @@ export default new Uint8Array(readFileSync(${JSON.stringify(path.join(release, f
 /** The release's JSON modules, by the name its isolates import each by. */
 const jsonModules: Readonly<Record<string, string>> = {
   [kitModule]: compilerAssets.kit,
+  [kitTypesModule]: compilerAssets.kitTypesIndex,
   [typesModule]: compilerAssets.typesIndex,
 };
 
@@ -240,6 +246,10 @@ const hookRelease = (release: string): void => {
     "./esbuild.wasm": wasmStub(release, compilerAssets.esbuildWasm),
     "./tsrs.wasm": wasmStub(release, compilerAssets.tsrsWasm),
     "./oxc.wasm": wasmStub(release, compilerAssets.oxcWasm),
+    [`./${compilerAssets.kitTypes}`]: dataStub(
+      release,
+      compilerAssets.kitTypes
+    ),
     [`./${compilerAssets.types}`]: dataStub(release, compilerAssets.types),
   };
   registerHooks({

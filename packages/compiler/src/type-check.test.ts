@@ -8,7 +8,7 @@ import {
   typeCheck,
   typeCheckRequest,
 } from "./type-check.ts";
-import type { TscRun, TypeTarget } from "./type-check.ts";
+import type { KitTypes, TscRun, TypeTarget } from "./type-check.ts";
 
 // The type check on its own: tsrs's WebAssembly, run in memory over a kit
 // of two packages, one the App is given and one it isn't. Whatever syntax
@@ -22,25 +22,41 @@ const tsrs = await tsrsWasmModule();
 
 const encoder = new TextEncoder();
 
-const kit = kitTypesOf(
-  Object.fromEntries(
-    Object.entries({
+/** A part of a kit of `files`, by path, that resolves `resolved`. */
+const kitPart = (
+  files: Readonly<Record<string, string>>,
+  resolved: Readonly<Record<string, string>>
+): KitTypes =>
+  kitTypesOf(
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [file, encoder.encode(text)])
+    ),
+    resolved
+  );
+
+// In two parts, as a release ships the kit's types: one's module reads
+// the other's.
+const kit = [
+  kitPart(
+    {
       "/node_modules/given/package.json":
         '{ "name": "given", "types": "index.d.ts" }',
       "/node_modules/given/index.d.ts":
         'import type { Hidden } from "hidden";\nexport type Given = 1;\nexport type Through = Hidden;\n',
+    },
+    { given: "/node_modules/given/index.d.ts" }
+  ),
+  kitPart(
+    {
       "/node_modules/hidden/package.json":
         '{ "name": "hidden", "types": "index.d.ts" }',
       // An error of the kit's own, which never counts.
       "/node_modules/hidden/index.d.ts":
         "export type Hidden = 2;\nexport const broken: Missing;\n",
-    }).map(([file, text]) => [file, encoder.encode(text)])
+    },
+    { hidden: "/node_modules/hidden/index.d.ts" }
   ),
-  {
-    given: "/node_modules/given/index.d.ts",
-    hidden: "/node_modules/hidden/index.d.ts",
-  }
-);
+];
 
 const given = pageTarget(new Set(["given"]));
 

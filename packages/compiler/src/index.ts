@@ -18,7 +18,13 @@ import { version } from "#version";
 
 import { brotliTwinPath } from "./brotli.ts";
 import type TypeChecker from "./checker.ts";
-import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
+import {
+  compilerAssets,
+  kitFilePath,
+  kitModule,
+  kitTypesModule,
+  typesModule,
+} from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
 import type PackageBuilder from "./packages/worker.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
@@ -520,19 +526,25 @@ const typeCheckerWorker = async (
   assets: Fetcher
 ): Promise<WorkerLoaderWorkerCode> =>
   await workerCodeRead(assets, typeCheckerName, async () => {
-    const [source, types, typesIndex, wasm] = await Promise.all([
-      readCompilerFile(assets, compilerAssets.checker, "javascript"),
-      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
-      readCompilerFile(assets, compilerAssets.typesIndex, "json"),
-      readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
-    ]);
+    const [source, kitTypes, kitTypesIndex, types, typesIndex, wasm] =
+      await Promise.all([
+        readCompilerFile(assets, compilerAssets.checker, "javascript"),
+        readCompilerBytes(assets, compilerAssets.kitTypes, "octet-stream"),
+        readCompilerFile(assets, compilerAssets.kitTypesIndex, "json"),
+        readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
+        readCompilerFile(assets, compilerAssets.typesIndex, "json"),
+        readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
+      ]);
+    const kitIndex: unknown = JSON.parse(kitTypesIndex);
     const index: unknown = JSON.parse(typesIndex);
     return {
       ...checkerSettings,
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: source,
-        // Its bytes as they are: the isolate reads each kit file from them.
+        // Their bytes as they are: the isolate reads each kit file from them.
+        [compilerAssets.kitTypes]: { data: kitTypes },
+        [kitTypesModule]: { json: kitIndex },
         [compilerAssets.types]: { data: types },
         [typesModule]: { json: index },
         // Compiled as the isolate loads; the isolate itself can't.
@@ -572,16 +584,27 @@ export const loadTypeChecker = async (
  */
 export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
   await platformCodeRead(assets, typeCheckerName, async () => {
-    const [source, types, typesIndex, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.checker, "javascript"),
-      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
-      readCompilerBytes(assets, compilerAssets.typesIndex, "json"),
-      readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
-    ]);
+    const [source, kitTypes, kitTypesIndex, types, typesIndex, wasm] =
+      await Promise.all([
+        readCompilerBytes(assets, compilerAssets.checker, "javascript"),
+        readCompilerBytes(assets, compilerAssets.kitTypes, "octet-stream"),
+        readCompilerBytes(assets, compilerAssets.kitTypesIndex, "json"),
+        readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
+        readCompilerBytes(assets, compilerAssets.typesIndex, "json"),
+        readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
+      ]);
     return {
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: { type: "js", bytes: new Uint8Array(source) },
+        [compilerAssets.kitTypes]: {
+          type: "data",
+          bytes: new Uint8Array(kitTypes),
+        },
+        [kitTypesModule]: {
+          type: "json",
+          bytes: new Uint8Array(kitTypesIndex),
+        },
         [compilerAssets.types]: { type: "data", bytes: new Uint8Array(types) },
         [typesModule]: { type: "json", bytes: new Uint8Array(typesIndex) },
         [compilerAssets.tsrsWasm]: {

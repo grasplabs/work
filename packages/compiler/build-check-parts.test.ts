@@ -13,12 +13,7 @@ import { routeTreePath } from "./src/inputs.ts";
 import { compilerAssets } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { routeTree } from "./src/route-tree.ts";
-import {
-  kitTypesOf,
-  pageTarget,
-  typeCheck,
-  typeCheckRequest,
-} from "./src/type-check.ts";
+import { pageTarget, typeCheck, typeCheckRequest } from "./src/type-check.ts";
 import type { KitTypes, KitTypesIndex, TypeTarget } from "./src/type-check.ts";
 import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
@@ -37,7 +32,7 @@ import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 const tsrs = await tsrsWasmModule();
 startOxc(await oxcWasmModule());
 
-let kit: KitTypes = kitTypesOf({}, {});
+let kit: readonly KitTypes[] = [];
 /** A page's target, every module of the kit's allowed. */
 let allowed: ReadonlySet<string> = new Set();
 let target: TypeTarget = pageTarget(allowed);
@@ -397,16 +392,19 @@ describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
       assets,
       compilerAssets.directory(versionIn(versionModule))
     );
-    const index: unknown = JSON.parse(
-      readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
-    );
-    kit = {
+    const part = (blob: string, index: string): KitTypes => ({
       // SAFETY: the release's own index, as build.ts writes it.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      ...(index as KitTypesIndex),
-      blob: readFileSync(path.join(release, compilerAssets.types)),
-    };
-    allowed = new Set(Object.keys(kit.resolved));
+      ...(JSON.parse(
+        readFileSync(path.join(release, index), "utf-8")
+      ) as KitTypesIndex),
+      blob: readFileSync(path.join(release, blob)),
+    });
+    kit = [
+      part(compilerAssets.kitTypes, compilerAssets.kitTypesIndex),
+      part(compilerAssets.types, compilerAssets.typesIndex),
+    ];
+    allowed = new Set(kit.flatMap(({ resolved }) => Object.keys(resolved)));
     target = pageTarget(allowed);
   }, 300_000);
 

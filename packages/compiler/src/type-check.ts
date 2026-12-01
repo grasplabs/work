@@ -106,6 +106,25 @@ export const generatedTarget: TypeTarget = {
   mapped: new Set([pageReferences.specifier, pageDataModel.specifier]),
 };
 
+/**
+ * What a page's type check resolves an App file's imports to by name:
+ * the kit's modules (`Kit.imports`), its icons, the JSX runtime the
+ * compile names, and the SDK's server modules, which the server code the
+ * references' types read imports: types alone in a page, whose own
+ * imports of them its compile refuses (imports.ts). Nothing else, however
+ * a file names it, so a page's check reads only the kit's part of the
+ * kit's types (`KitTypes`, build.ts `typesInParts`).
+ */
+export const pageTypeImports = (
+  kitImports: readonly string[]
+): ReadonlySet<string> =>
+  new Set([
+    ...kitImports,
+    "lucide-react",
+    "react/jsx-runtime",
+    ...serverSdkImports,
+  ]);
+
 /** A page's files: the DOM's lib, the kit's modules (`allowed`). */
 export const pageTarget = (allowed: ReadonlySet<string>): TypeTarget => ({
   options: compilerOptions,
@@ -168,14 +187,19 @@ export const appCodeTarget = serverTarget(
 );
 
 /**
- * What the check reads of the kit (build.ts `typeChunks`): the type
- * chunks and the libraries they name, one file's UTF-8 after another in
- * one blob, where each is in it (`[offset, length]` by its path under
+ * One part of what the check reads of the kit (build.ts `typeChunks`):
+ * type chunks and the libraries they name, one file's UTF-8 after another
+ * in one blob, where each is in it (`[offset, length]` by its path under
  * `/node_modules`), and where each module App code may import by name
- * resolves among them, as TypeScript resolves it from an App file. A
- * release ships the blob as it is (`compilerAssets.types`) and the rest as
- * JSON (`KitTypesIndex`, `compilerAssets.typesIndex`); a check reads a
- * file as a view into the blob, never a copy of it.
+ * that the part holds resolves among them, as TypeScript resolves it from
+ * an App file. A release ships two (build.ts `typesInParts`): the kit's,
+ * all a page's check reads (`pageTypeImports`), and the platform's, the
+ * rest, which server code, tests and generated workflows are checked
+ * against besides the kit's. Each blob as it is
+ * (`compilerAssets.kitTypes`, `compilerAssets.types`) and the rest as JSON
+ * (`KitTypesIndex`, `compilerAssets.kitTypesIndex`,
+ * `compilerAssets.typesIndex`); a check reads a file as a view into its
+ * blob, never a copy of it.
  */
 export interface KitTypes {
   readonly blob: Uint8Array;
@@ -186,7 +210,7 @@ export interface KitTypes {
 /** `KitTypes` but for its blob: how a release ships the rest. */
 export type KitTypesIndex = Omit<KitTypes, "blob">;
 
-/** The kit's types of `files` (UTF-8, by path), one after another in one blob. */
+/** A part of the kit's types of `files` (UTF-8, by path), one after another in one blob. */
 export const kitTypesOf = (
   files: Readonly<Record<string, Uint8Array>>,
   resolved: Readonly<Record<string, string>>
@@ -337,14 +361,21 @@ const normalized = (path: string): string => {
 /** A kit's directories under each root, and what each holds (`kitDirectories`). */
 type Directories = ReadonlyMap<string, ReadonlyMap<string, "f" | "d">>;
 
-const directoriesOf = new WeakMap<KitTypes, Map<string, Directories>>();
+const directoriesOf = new WeakMap<
+  readonly KitTypes[],
+  Map<string, Directories>
+>();
 
 /**
- * The directories of `kit`'s files where a check finds them (`root`), and
- * what each holds, made once per kit and root: an isolate's checks all
- * read the one kit (checker.ts), so none makes them again.
+ * The directories of the files of `kit`'s parts where a check finds them
+ * (`root`), and what each holds, made once per kit and root: an
+ * isolate's checks all read the one kit (checker.ts), so none makes them
+ * again.
  */
-const kitDirectories = (kit: KitTypes, root: string): Directories => {
+const kitDirectories = (
+  kit: readonly KitTypes[],
+  root: string
+): Directories => {
   const byRoot = directoriesOf.get(kit) ?? new Map<string, Directories>();
   directoriesOf.set(kit, byRoot);
   const known = byRoot.get(root);
@@ -352,7 +383,7 @@ const kitDirectories = (kit: KitTypes, root: string): Directories => {
     return known;
   }
   const directories = new Map<string, Map<string, "f" | "d">>();
-  for (const path of Object.keys(kit.files)) {
+  for (const path of kit.flatMap(({ files }) => Object.keys(files))) {
     const names = normalized(`${root}${path.slice(kitRoot.length)}`)
       .split("/")
       .slice(1);
@@ -371,41 +402,46 @@ const kitDirectories = (kit: KitTypes, root: string): Directories => {
 
 /**
  * The files a check reads: the App's (and its tsconfig) in tsrs's
- * `memoryFileSystem`, and the kit's under `root` through the index of
- * their directories (`kitDirectories`), answered as `memoryFileSystem`
- * answers them, in the same order (held by build-type-check.test.ts).
- * Its own looks at every file for each directory it is asked about: over
- * the kit's 1,500 files, that took about a quarter of a large App's
- * check. A file is read as the bytes it was handed, never copied: a
- * kit's as a view into its blob, made as it is read.
+ * `memoryFileSystem`, and those of the kit's parts under `root` through
+ * the index of their directories (`kitDirectories`), answered as
+ * `memoryFileSystem` answers them, in the same order, the parts' files one
+ * part after another (held by build-type-check.test.ts). Its own looks at
+ * every file for each directory it is asked about: over the kit's 1,500
+ * files, that took about a quarter of a large App's check. A file is read
+ * as the bytes it was handed, never copied: a kit's as a view into its
+ * part's blob, made as it is read.
  */
 export const checkFileSystem = (
-  kit: KitTypes,
+  kit: readonly KitTypes[],
   root: string,
   app: Readonly<Record<string, Uint8Array | string>>
 ): HostFileSystem => {
   const directories = kitDirectories(kit, root);
-  /** Where `at` (normalized) is in the kit's blob, if it is a kit file. */
-  const kitFile = (at: string): readonly [number, number] | undefined =>
-    at.startsWith(root)
-      ? kit.files[`${kitRoot}${at.slice(root.length)}`]
-      : undefined;
+  /** The kit file at `at` (normalized), if it is one: a view into its part's blob. */
+  const kitFile = (at: string): Uint8Array | undefined => {
+    if (!at.startsWith(root)) {
+      return undefined;
+    }
+    const path = `${kitRoot}${at.slice(root.length)}`;
+    for (const { blob, files } of kit) {
+      const found = files[path];
+      if (found !== undefined) {
+        return blob.subarray(found[0], found[0] + found[1]);
+      }
+    }
+    return undefined;
+  };
   const own = memoryFileSystem(app);
   const entriesOf = (at: string): ["f" | "d", string][] =>
     [...(directories.get(at) ?? [])].map(([name, kind]) => [kind, name]);
   return {
     ...own,
-    readFile: (path) => {
-      const found = kitFile(normalized(path));
-      return found === undefined
-        ? own.readFile(path)
-        : kit.blob.subarray(found[0], found[0] + found[1]);
-    },
+    readFile: (path) => kitFile(normalized(path)) ?? own.readFile(path),
     stat: (path) => {
       const at = normalized(path);
       const found = kitFile(at);
       if (found !== undefined) {
-        return { kind: "f", size: found[1], mtimeNs: 0n };
+        return { kind: "f", size: found.length, mtimeNs: 0n };
       }
       return at !== "/" && directories.has(at)
         ? { kind: "d", size: 0, mtimeNs: 0n }
@@ -686,7 +722,7 @@ export interface TypeCheckRun {
 
 /**
  * Type-checks the App files of `request` (paths relative to the App, e.g.
- * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
+ * `src/routes/index.tsx`) against `kit`'s parts, with tsrs's `module`, and the App's
  * own declaration files among them, which are checked too. Only the App
  * files' diagnostics and the program's own count, never the kit's. A run
  * that ran into the ceiling, crashed or ended otherwise than tsc ends is
@@ -694,7 +730,7 @@ export interface TypeCheckRun {
  */
 export const typeCheck = (
   module: WebAssembly.Module,
-  kit: KitTypes,
+  kit: readonly KitTypes[],
   { files, options, allowed, unreported, part }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
@@ -716,7 +752,9 @@ export const typeCheck = (
   const paths: Record<string, unknown> = {};
   if (allowed !== undefined) {
     for (const name of allowed) {
-      const resolved = kit.resolved[name];
+      const resolved = kit
+        .map((each) => each.resolved[name])
+        .find((found) => found !== undefined);
       if (resolved !== undefined) {
         paths[name] = [`.${root}${resolved.slice(kitRoot.length)}`];
       }

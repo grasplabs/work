@@ -64,6 +64,8 @@ import {
   iconFactory,
   kitFilePath,
   kitModule,
+  kitTypesModule,
+  kitVersionOf,
   typesModule,
   kitModuleName,
   kitPeers,
@@ -78,7 +80,12 @@ import {
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
-import { compilerOptions, kitTypesOf, serverLibs } from "./src/type-check.ts";
+import {
+  compilerOptions,
+  kitTypesOf,
+  pageTypeImports,
+  serverLibs,
+} from "./src/type-check.ts";
 import type { KitTypesIndex } from "./src/type-check.ts";
 import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
@@ -1937,6 +1944,61 @@ const typeChunks = async (
 };
 
 /**
+ * The type chunks (`typeChunks`) in their two parts (type-check.ts
+ * `KitTypes`), each as a release ships it: its blob, and its index as
+ * JSON. The kit's is what a check of the modules a page may import by
+ * name (`pageImports`) reads, as `typeChunks` read the chunks, which is
+ * all a page's check reads of the kit: an App file resolves by name only
+ * those, and its compile refuses a path into the kit (imports.ts). The
+ * platform's is the rest: what server code, tests and generated
+ * workflows read besides, the SDK's workflow and testing modules and the
+ * libraries only they name. Every file is in one of them, at the place
+ * it has in the chunks, so a check of both reads what it read of the
+ * chunks. Fails the build should a page's module not resolve among the
+ * kit's part.
+ */
+const typesInParts = (
+  { files, resolved }: TypeChunks,
+  pageImports: ReadonlySet<string>
+): {
+  kit: { blob: Uint8Array; index: string };
+  platform: { blob: Uint8Array; index: string };
+} => {
+  const { read, error } = readByKit(files, [...pageImports]);
+  if (error !== undefined) {
+    throw new Error(
+      `A page's modules of the kit's types don't type-check: ${messageOf(error)}`
+    );
+  }
+  const unresolved = [...pageImports].filter((specifier) => {
+    const found = resolved[specifier];
+    return found === undefined || !read.has(found);
+  });
+  if (unresolved.length > 0) {
+    throw new Error(
+      `The kit's part of its types doesn't resolve ${unresolved.join(", ")}`
+    );
+  }
+  const encoder = new TextEncoder();
+  const partOf = (kit: boolean): { blob: Uint8Array; index: string } => {
+    const { blob, ...index } = kitTypesOf(
+      Object.fromEntries(
+        Object.entries(files)
+          .filter(([file]) => read.has(file) === kit)
+          .map(([file, text]) => [file, encoder.encode(text)])
+      ),
+      Object.fromEntries(
+        Object.entries(resolved).filter(
+          ([specifier]) => pageImports.has(specifier) === kit
+        )
+      )
+    );
+    return { blob, index: JSON.stringify(index satisfies KitTypesIndex) };
+  };
+  return { kit: partOf(true), platform: partOf(false) };
+};
+
+/**
  * The theme's own colours: the `--color-*` the kit's stylesheet declares,
  * less Tailwind's palette, which the theme imports with Tailwind's
  * default theme (`Kit.colors`), each from Tailwind's own design system.
@@ -2205,14 +2267,16 @@ const buildChecker = async (): Promise<string> => {
       rolldownOptions: {
         external: [
           "cloudflare:workers",
+          "#kit-types",
           "#types",
           "./tsrs.wasm",
+          `./${compilerAssets.kitTypes}`,
           `./${compilerAssets.types}`,
         ],
         output: {
           format: "es",
           codeSplitting: false,
-          paths: { "#types": typesModule },
+          paths: { "#kit-types": kitTypesModule, "#types": typesModule },
         },
       },
     },
@@ -2455,18 +2519,10 @@ const buildAppCompiler = async (
     colors: await themeColors(stylesheets),
   };
   const kitJson = JSON.stringify(kit);
-  const chunks = await typeChunks(typeSources, typed, replaced);
-  const encoder = new TextEncoder();
-  const { blob: typesBlob, ...types } = kitTypesOf(
-    Object.fromEntries(
-      Object.entries(chunks.files).map(([file, text]) => [
-        file,
-        encoder.encode(text),
-      ])
-    ),
-    chunks.resolved
+  const types = typesInParts(
+    await typeChunks(typeSources, typed, replaced),
+    pageTypeImports(imports)
   );
-  const typesIndex = JSON.stringify(types satisfies KitTypesIndex);
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
@@ -2478,6 +2534,15 @@ const buildAppCompiler = async (
   const oxc = await oxcWasm();
   const kitFiles = filesOf(kitBuild);
   const kitPreviewFiles = filesOf(previewKitBuild);
+  // All of the kit an App's pages are built against, checked against and
+  // load: it changes only with the kit.
+  const kitVersion = await kitVersionOf({
+    files: kitFiles,
+    previewFiles: kitPreviewFiles,
+    kit: kitJson,
+    types: types.kit.blob,
+    typesIndex: types.kit.index,
+  });
   // The run hosts', App tests' and JSON workflows' isolates share one set:
   // each imports only its own entry of it (imports.ts).
   const workflowSdkModules = modulesOf(
@@ -2487,13 +2552,12 @@ const buildAppCompiler = async (
     ])
   );
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
-  // Everything a build depends on: the compiler, what it knows of the kit,
-  // and the kit's and the SDK's modules the App's modules import.
+  // Everything a build depends on: the compiler, the kit, the SDK's
+  // modules the App's modules import, and the platform's part of the
+  // kit's types.
   const version = createHash("sha256")
     .update(compiler)
-    .update(kitJson)
-    .update(kitFiles.version)
-    .update(kitPreviewFiles.version)
+    .update(kitVersion)
     .update(workflowSdkModules.version)
     .update(serverSdkModules.version)
     .update(ultracite)
@@ -2501,8 +2565,8 @@ const buildAppCompiler = async (
     .update(packageBuilder)
     .update(esbuild)
     .update(checker)
-    .update(typesBlob)
-    .update(typesIndex)
+    .update(types.platform.blob)
+    .update(types.platform.index)
     .update(tsrsBytes)
     .update(tsrsNotice)
     .digest("hex")
@@ -2520,8 +2584,10 @@ const buildAppCompiler = async (
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
-    [compilerAssets.types]: typesBlob,
-    [compilerAssets.typesIndex]: typesIndex,
+    [compilerAssets.kitTypes]: types.kit.blob,
+    [compilerAssets.kitTypesIndex]: types.kit.index,
+    [compilerAssets.types]: types.platform.blob,
+    [compilerAssets.typesIndex]: types.platform.index,
     [compilerAssets.tsrsWasm]: tsrsBytes,
     [compilerAssets.tsrsNotice]: tsrsNotice,
   });
@@ -2540,7 +2606,7 @@ const buildAppCompiler = async (
   pruneReleases(assets);
   const kitSize = Object.values(kitBuild.code).join("").length;
   console.info(
-    `App compiler ${version}: ${(compiler.length / 1e6).toFixed(1)} MB, Ultracite's lint ${(ultracite.length / 1e6).toFixed(1)} MB, and ${(kitJson.length / 1e6).toFixed(1)} MB of what it knows of the kit; kit ${kitFiles.version}: ${Object.keys(kitBuild.code).length} files, ${(kitSize / 1e6).toFixed(1)} MB`
+    `App compiler ${version}: ${(compiler.length / 1e6).toFixed(1)} MB, Ultracite's lint ${(ultracite.length / 1e6).toFixed(1)} MB, and ${(kitJson.length / 1e6).toFixed(1)} MB of what it knows of the kit; kit ${kitVersion.slice(0, 16)}: ${Object.keys(kitBuild.code).length} files, ${(kitSize / 1e6).toFixed(1)} MB, its types ${(types.kit.blob.length / 1e6).toFixed(1)} MB, the platform's ${(types.platform.blob.length / 1e6).toFixed(1)} MB`
   );
 };
 

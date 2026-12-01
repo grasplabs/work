@@ -221,7 +221,7 @@ export const call${i} = (verb: Verbs${i}) => (api${i}[verb] as (value: Verbs${i}
 
 /** `files` checked as App code is (type-check.ts), with nothing of the kit. */
 const checked = (module: WebAssembly.Module, files: Record<string, string>) =>
-  typeCheck(module, kitTypesOf({}, {}), typeCheckRequest(files)).diagnostics;
+  typeCheck(module, [kitTypesOf({}, {})], typeCheckRequest(files)).diagnostics;
 
 /**
  * The deepest the shadow stack goes for `files` (tsrs's own census: fill
@@ -298,7 +298,7 @@ describe("tsrs.wasm", () => {
     const grown = (module: WebAssembly.Module) => {
       const run = typeCheck(
         module,
-        kitTypesOf({}, {}),
+        [kitTypesOf({}, {})],
         typeCheckRequest(files)
       );
       return {
@@ -346,7 +346,7 @@ describe("tsrs.wasm", () => {
       "export const wrong: string = 1;\nexport const missing = notDefinedAnywhere;\n";
     const run = typeCheck(
       oursModule,
-      kitTypesOf({}, {}),
+      [kitTypesOf({}, {})],
       typeCheckRequest(files)
     );
     expect(run.files).toBeGreaterThan(16_384);
@@ -367,7 +367,7 @@ describe("tsrs.wasm", () => {
     const heavy = tooHeavy(8);
     const stopped = typeCheck(
       oursModule,
-      kitTypesOf({}, {}),
+      [kitTypesOf({}, {})],
       typeCheckRequest(heavy)
     );
     expect(stopped.diagnostics).toStrictEqual([

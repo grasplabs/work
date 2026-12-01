@@ -35,7 +35,7 @@ const typed = (
   return checked(
     request === undefined
       ? []
-      : typeCheck(tsrs, kitTypesOf({}, {}), request).diagnostics
+      : typeCheck(tsrs, [kitTypesOf({}, {})], request).diagnostics
   );
 };
 

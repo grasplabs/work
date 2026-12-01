@@ -1,3 +1,6 @@
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { canonicalJson } from "@grasp-os/shared/json";
+
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
  * release, as a few files of ES modules (`KitFiles`) and as what the
@@ -86,6 +89,51 @@ export interface KitFiles {
 }
 
 /**
+ * What a kit version is made of (`kitVersionOf`): everything of the kit
+ * an App's pages are built against, type-checked against and load. Not the compiler,
+ * its refusals and design rules, the type checker, the lint, the frame,
+ * the SDK's server modules or the platform's part of the kit's types:
+ * those are the platform's, in the compiler's version alone.
+ */
+export interface KitVersionParts {
+  /** The kit's files as pages load them (`KitFiles`), each by the SHA-256 of its bytes. */
+  readonly files: KitFiles;
+  /** The preview kit's (`KitFiles`), as a chat's preview loads them. */
+  readonly previewFiles: KitFiles;
+  /** What the compiler knows of the kit (`Kit`), as a release ships it (`compilerAssets.kit`). */
+  readonly kit: string;
+  /** The kit's part of the kit's types (type-check.ts `KitTypes`): its blob (`compilerAssets.kitTypes`)… */
+  readonly types: Uint8Array;
+  /** …and its index (`compilerAssets.kitTypesIndex`), as a release ships them. */
+  readonly typesIndex: string;
+}
+
+/**
+ * A kit version's ID: the SHA-256, in hex, of its parts
+ * (`KitVersionParts`), each file of either kit by its name, the hash of
+ * its bytes, and the rest by the hash of theirs. The same parts give the
+ * same ID, however their records were put together; a change to a file of
+ * either kit, to what the compiler knows of the kit or to one of the kit's
+ * declarations gives another.
+ */
+export const kitVersionOf = async ({
+  files,
+  previewFiles,
+  kit,
+  types,
+  typesIndex,
+}: KitVersionParts): Promise<string> =>
+  await sha256Hex(
+    canonicalJson({
+      files: { files: files.files, lazy: files.lazy },
+      previewFiles: { files: previewFiles.files, lazy: previewFiles.lazy },
+      kit: await sha256Hex(kit),
+      types: await sha256HexOfBytes(types),
+      typesIndex: await sha256Hex(typesIndex),
+    })
+  );
+
+/**
  * A record's own entry: never one `Object.prototype` has, such as
  * `toString`, which an App could otherwise name.
  */
@@ -129,16 +177,23 @@ export const compilerAssets = {
   /** The type checker's module (src/checker.ts). */
   checker: "checker.js",
   /**
-   * What the type check reads of the kit (type-check.ts `KitTypes`): the
-   * type chunks and the libraries they name, one file's UTF-8 after
-   * another, which the checker's isolate is loaded with as a data module
-   * of this name.
+   * The kit's part of what the type check reads of the kit (type-check.ts
+   * `KitTypes`): all a page's check reads, type chunks and the libraries
+   * they name, one file's UTF-8 after another, which the checker's
+   * isolate is loaded with as a data module of this name.
+   */
+  kitTypes: "kit-types.bin",
+  /**
+   * Where each of them is in `kitTypes` (type-check.ts `KitTypesIndex`),
+   * and where each module a page may import resolves among them.
+   */
+  kitTypesIndex: "kit-types-index.json",
+  /**
+   * The platform's part, as `kitTypes`: what server code, tests and
+   * generated workflows are checked against besides the kit's part.
    */
   types: "types.bin",
-  /**
-   * Where each of them is in `types` (type-check.ts `KitTypesIndex`), and
-   * where each module App code may import resolves among them.
-   */
+  /** Where each of them is in `types`, as `kitTypesIndex`. */
   typesIndex: "types-index.json",
   /** tsrs's WebAssembly, the type checker's, as pinned (tsrs-wasm/). */
   tsrsWasm: "tsrs.wasm",
@@ -160,7 +215,10 @@ export const compilerLock = (assets: string): string =>
 /** The name the compiler's isolate has `Kit` under, as a JSON module. */
 export const kitModule = "kit.json";
 
-/** The name the type checker's isolate has `KitTypesIndex` under, as a JSON module. */
+/** The name the type checker's isolate has the kit's part's `KitTypesIndex` under, as a JSON module. */
+export const kitTypesModule = "kit-types-index.json";
+
+/** The name it has the platform's part's under. */
 export const typesModule = "types-index.json";
 
 /**
