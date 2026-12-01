@@ -90,8 +90,7 @@ export const channels = sqliteTable("channels", {
   updatedAt: timestamp("updated_at").notNull(),
   /**
    * Nothing reads or writes it: a channel's halted rollout says why
-   * nothing new deploys on it. Kept while an older admin, during this
-   * one's deploy, may still read or write it; dropped a release later.
+   * nothing new deploys on it.
    */
   stoppedBy: text("stopped_by"),
 });

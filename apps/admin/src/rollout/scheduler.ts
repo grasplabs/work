@@ -864,9 +864,8 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
 /**
  * The rollout pass, while it holds the lease: once, and once more when a
  * deploy ended as it ran. Nothing while another pass holds it, or while
- * the admin has no CLIENT_DOMAIN, so no
- * client can be deployed. `clock` says what time it is: which
- * maintenance windows are open.
+ * the admin has no CLIENT_DOMAIN, so no client can be deployed. `clock`
+ * says what time it is: which maintenance windows are open.
  */
 export const rolloutPass = async (
   env: Env,
