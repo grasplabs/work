@@ -97,7 +97,6 @@ const published = async ({ registry }: Snapshot) => {
   return { theirs, renamed };
 };
 
-/** What `by` gets for each snapshot, as npm writes it. */
 /** What `by` gets for each snapshot, named as the snapshot names it. */
 const resolved = async (by: Acting, snapshots: readonly Snapshot[]) => {
   const { id: app } = await createApp(env, by, {

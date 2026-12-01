@@ -88,14 +88,21 @@ export const packageKey = ({ name, version }: DependencyPackageRef): string =>
  * (`links`). Evidence, not proof: a graph without findings isn't shown
  * to be safe.
  */
-export interface DependencyFinding {
-  kind: "security" | "lookalike" | "links";
+export type DependencyFinding = {
   package: DependencyPackageRef;
   severity: "info" | "low" | "moderate" | "high" | "critical";
-  /** What names it elsewhere: an advisory's ID; null for a lookalike. */
+  /** What names it elsewhere: an advisory's ID; null otherwise. */
   id: string | null;
+  /** In English, for the agent; the page says it in its own words where it has them. */
   summary: string;
-}
+} & (
+  | { kind: "security" | "lookalike" }
+  | {
+      kind: "links";
+      /** The dependency its copies would link to different versions. */
+      dependency: string;
+    }
+);
 
 /** How grave each severity is: findings are shown, and kept, gravest first. */
 export const findingGravity: Readonly<

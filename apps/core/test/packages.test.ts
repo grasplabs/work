@@ -461,18 +461,121 @@ describe("asking for packages", () => {
 
     expect({
       plugin: lock.packages[`${plugin}@1.0.0`]?.dependencies,
-      findings: findings
-        .filter(({ kind }) => kind === "links")
-        .map(({ package: ref, summary }) => [packageKey(ref), summary]),
+      findings: findings.flatMap((finding) =>
+        finding.kind === "links"
+          ? [
+              [
+                packageKey(finding.package),
+                finding.dependency,
+                finding.severity,
+                finding.summary,
+              ],
+            ]
+          : []
+      ),
     }).toStrictEqual({
       plugin: { [react]: "17.0.0" },
       findings: [
         [
           `${plugin}@1.0.0`,
-          `Needs ${react} 17.0.0 in one place and 18.0.0 in another, but gets 17.0.0 in both: check it works with 17.0.0.`,
+          react,
+          "info",
+          `Its copies would link ${react} 17.0.0 and 18.0.0; the lock links 17.0.0 for all of them.`,
         ],
       ],
     });
+  });
+
+  it("names in a finding only packages the lock holds, never one only a copy left out brings", async () => {
+    // Found by searching random graphs: q6@1.1.0 and q7@1.1.0 come only
+    // with a copy of q4@1.0.0 the lock leaves out, and q7's copies would
+    // link q8 differently.
+    const graph: Record<
+      string,
+      Record<
+        string,
+        {
+          dependencies?: Record<string, string>;
+          peerDependencies?: Record<string, string>;
+        }
+      >
+    > = {
+      q0: {
+        "2.0.0": {
+          dependencies: { q4: "~1.0.0", q6: "~1.0.0" },
+          peerDependencies: { q2: "^3.0.0" },
+        },
+      },
+      q1: {
+        "1.1.0": { dependencies: { q3: "^3.0.0", q4: "~1.0.0" } },
+        "2.0.0": {},
+      },
+      q2: {
+        "3.0.0": { peerDependencies: { q4: "^2.0.0", q6: ">=1.0.0" } },
+        "2.0.0": {},
+      },
+      q3: {
+        "3.0.0": { dependencies: { q4: "~1.0.0", q8: "~1.0.0" } },
+        "2.0.0": {},
+      },
+      q4: {
+        "1.0.0": {
+          dependencies: { q6: "^1.0.0" },
+          peerDependencies: { q8: "^1.0.0" },
+        },
+        "2.0.0": {},
+      },
+      q6: {
+        "1.0.0": {},
+        "1.1.0": { peerDependencies: { q7: "^1.0.0" } },
+        "2.0.0": { dependencies: { q7: "^2.0.0" } },
+      },
+      q7: { "1.1.0": { peerDependencies: { q8: "^1.0.0" } }, "2.0.0": {} },
+      q8: { "1.0.0": {}, "1.1.0": {}, "2.0.0": {} },
+    };
+    const names = new Map(
+      Object.keys(graph).map((base) => [base, named(base)])
+    );
+    const ours = (base: string): string => names.get(base) ?? base;
+    const renamed = (ranges: Record<string, string> = {}) =>
+      Object.fromEntries(
+        Object.entries(ranges).map(([base, range]) => [ours(base), range])
+      );
+    // Each version in order, the last one under `latest`.
+    for (const [base, versions] of Object.entries(graph)) {
+      for (const [version, manifest] of Object.entries(versions)) {
+        // oxlint-disable-next-line no-await-in-loop -- `latest` names the last
+        await publish(
+          plain(ours(base), version, {
+            dependencies: renamed(manifest.dependencies),
+            peerDependencies: renamed(manifest.peerDependencies),
+          })
+        );
+      }
+    }
+    const { builder, app } = await appOfBuilder();
+
+    const { lock, findings } = await asked(builder, app, {
+      [ours("q0")]: "^2.0.0",
+      [ours("q1")]: "^1.0.0",
+    });
+
+    expect(
+      findings.flatMap((finding) =>
+        finding.kind === "links"
+          ? [
+              [
+                packageKey(finding.package),
+                finding.dependency,
+                Object.hasOwn(lock.packages, packageKey(finding.package)),
+              ],
+            ]
+          : []
+      )
+    ).toStrictEqual([
+      [`${ours("q4")}@1.0.0`, ours("q8"), true],
+      [`${ours("q4")}@1.0.0`, ours("q6"), true],
+    ]);
   });
 
   it("counts each version once towards the cap, however many places npm's tree has it", async () => {

@@ -25,9 +25,10 @@ import type {
   NpmMetadata,
   NpmVersion,
 } from "@grasp-os/shared/packages";
+import Range from "semver/classes/range";
 import gte from "semver/functions/gte";
+import rcompare from "semver/functions/rcompare";
 import satisfies from "semver/functions/satisfies";
-import maxSatisfying from "semver/ranges/max-satisfying";
 import validRange from "semver/ranges/valid";
 
 import type { Acting } from "../auth/identity.ts";
@@ -65,10 +66,12 @@ const metadataConcurrency = 2;
 
 /**
  * Most copies placed per package the cap allows: npm's tree may hold a
- * version at several places, and replace one; a graph past this many
- * placements is refused, so resolving always ends.
+ * version at several places (300 libraries each nesting their own copy of
+ * 6 shared packages are 312 packages in 2,106 copies), and replace one. A
+ * graph past this many placements is refused, so resolving always ends,
+ * within a few seconds of CPU.
  */
-const placementsPerPackage = 4;
+const placementsPerPackage = 5;
 
 /** The platform's own scope, never an npm package's. */
 const platformScope = "@grasp-os/";
@@ -87,7 +90,7 @@ interface Edge {
 type Release = NpmVersion & { integrity: string; publishedAt: string };
 
 /** Where a copy may go, as npm's `can-place-dep` answers. */
-type Decision = "ok" | "keep" | "replace" | "conflict";
+type Decision = "place" | "keep" | "conflict";
 
 /**
  * A copy of a package where npm's tree has it, or the App's own level (no
@@ -102,17 +105,19 @@ interface Node {
   children: Map<string, Node>;
   parent?: Node;
   depth: number;
-  /** Where npm puts it: `node_modules/a/node_modules/b`. */
+  /**
+   * The names from the top down to it (`a/b`): npm's location without its
+   * `node_modules/` parts, which sorts the same.
+   */
   path: string;
 }
 
-/** Names and paths in npm's order (`localeCompare`, English). */
-const collator = new Intl.Collator("en");
-const collate = (a: string, b: string): number => collator.compare(a, b);
-const byName = (edges: Iterable<Edge>): Edge[] =>
-  [...edges].toSorted((a, b) => collate(a.name, b.name));
-const inOrder = (a: Node, b: Node): number =>
-  a.depth - b.depth || collate(a.path, b.path);
+/**
+ * The characters of npm's names in the order npm's English collation
+ * (`localeCompare`) gives them: names of only these compare character by
+ * character, without a collator, which costs memory to load.
+ */
+const nameOrder = "_-!.'()@*/~0123456789abcdefghijklmnopqrstuvwxyz";
 /**
  * Whether `version` meets `range`, as npm's `dep-valid` reads it: `*` and
  * an empty range take any version, a prerelease too, as `latest` may name
@@ -138,7 +143,7 @@ const copyOf = (dep: Node, target: Node): Node => ({
   children: new Map(),
   parent: target,
   depth: target.depth + 1,
-  path: `${target.path}${target.parent ? "/" : ""}node_modules/${dep.name}`,
+  path: target.parent ? `${target.path}/${dep.name}` : dep.name,
 });
 
 /** The range an edge asks for, or refused if it isn't one. */
@@ -190,8 +195,8 @@ const edgesOf = (version: NpmVersion, from: string): Map<string, Edge> => {
  * npm's pick, with the peers that go beside it (its peer set); the set
  * goes as high as it fits: it keeps a copy there of its version or one
  * that meets the edge, replaces one when newer and meeting everything
- * using it, else nests. The lock has each `name@version` once, with its
- * shallowest copy's edges, and what the App's edges reach.
+ * using it, else nests. The lock has each `name@version` once, with the
+ * links of one of its copies, and what the App's edges reach.
  *
  * Where it differs from npm, on purpose:
  * - An optional dependency is never fetched; what only an optional peer
@@ -199,8 +204,8 @@ const edgesOf = (version: NpmVersion, from: string): Map<string, Edge> => {
  * - A peer conflict resolves with a warning, as `--force` does; npm
  *   refuses one with the App's own dependency (`ERESOLVE`).
  * - A tag as what is asked for (`next`) is refused (`registryRange`).
- * - Every copy placed counts towards the cap, a replaced one too, so
- *   resolving always ends, whatever the packages' edges say.
+ * - The cap counts each `name@version` once; the copies placed are
+ *   bounded too, so resolving always ends, whatever the edges say.
  */
 const resolveGraph = async (
   env: Env,
@@ -208,7 +213,27 @@ const resolveGraph = async (
   entries: string[]
 ): Promise<{ lock: GraspLock; findings: DependencyFinding[] }> => {
   const mature = Date.now() - packageMaturityMs;
-  /** Whether `copy` meets `edge`, each version and range read once. */
+  /** npm's order of names and paths; a collator only for a character npm's names don't have. */
+  let collator: Intl.Collator | undefined;
+  const collate = (a: string, b: string): number => {
+    for (let at = 0; at < Math.min(a.length, b.length); at += 1) {
+      const x = nameOrder.indexOf(a.charAt(at));
+      const y = nameOrder.indexOf(b.charAt(at));
+      if (x === -1 || y === -1) {
+        collator ??= new Intl.Collator("en");
+        return collator.compare(a, b);
+      }
+      if (x !== y) {
+        return x - y;
+      }
+    }
+    return a.length - b.length;
+  };
+  const byName = (edges: Iterable<Edge>): Edge[] =>
+    [...edges].toSorted((a, b) => collate(a.name, b.name));
+  const inOrder = (a: Node, b: Node): number =>
+    a.depth - b.depth || collate(a.path, b.path);
+  /** Whether `copy` meets `edge`, each version against each range read once. */
   const verdicts = new Map<string, boolean>();
   const fits = (copy: Node, edge: Edge): boolean => {
     const asked = `${copy.version} ${edge.range}`;
@@ -239,6 +264,7 @@ const resolveGraph = async (
    * deprecated; else the highest the range takes, one not deprecated
    * before one that is.
    */
+  /** Each name's releases mature with an integrity, read once. */
   const releases = new Map<string, Release[]>();
   const pick = async (name: string, range: string): Promise<Node> => {
     // An optional peer's range is checked here, before anything is read.
@@ -253,19 +279,18 @@ const resolveGraph = async (
           Date.parse(release.publishedAt) <= mature
       );
     releases.set(name, usable);
-    const highest = (among: Release[]) => {
-      const top = maxSatisfying(
-        among.map(({ version }) => version),
-        range
-      );
-      return among.find(({ version }) => version === top);
-    };
     const tagged = usable.find(({ version }) => version === latest);
-    const chosen =
+    const wanted = new Range(range);
+    const [chosen] =
       tagged && !tagged.deprecated && meets(tagged.version, range)
-        ? tagged
-        : (highest(usable.filter(({ deprecated }) => !deprecated)) ??
-          highest(usable));
+        ? [tagged]
+        : usable
+            .filter(({ version }) => wanted.test(version))
+            .toSorted(
+              (a, b) =>
+                Number(a.deprecated) - Number(b.deprecated) ||
+                rcompare(a.version, b.version)
+            );
     if (chosen === undefined) {
       throw packageErrors.create("package.unresolvable", {
         package: name,
@@ -278,13 +303,6 @@ const resolveGraph = async (
       ...node(name, version, edgesOf(chosen, packageKey(entry))),
       entry: { ...entry, dependencies: {} },
     };
-  };
-  /** Each range's pick, once per resolution. */
-  const picks = new Map<string, Promise<Node>>();
-  const picked = async (name: string, range: string): Promise<Node> => {
-    const known = picks.get(`${name} ${range}`) ?? pick(name, range);
-    picks.set(`${name} ${range}`, known);
-    return await known;
   };
   const root: Node = node(
     "",
@@ -362,27 +380,27 @@ const resolveGraph = async (
             under(user, at) && fits(hidden, use) && !fits(dep, use)
         )
         ? "conflict"
-        : "ok";
+        : "place";
     }
     if (current.version === dep.version) {
       return "keep";
     }
     const newer = gte(dep.version, current.version);
     if (newer && canReplace(current, dep.version)) {
-      return "replace";
+      return "place";
     }
     if (fits(current, edge)) {
       return "keep";
     }
     if (edge.peer && !newer && canReplace(current, dep.version)) {
-      return "replace";
+      return "place";
     }
     const nests = edge.peer
       ? users(current).every(
           ([user, use]) => use === edge || !under(at, nesting(user, dep.name))
         )
       : at === asking;
-    return at === deepest && nests ? "replace" : "conflict";
+    return at === deepest && nests ? "place" : "conflict";
   };
   /** Whether the peers of `dep` in `set` fit beside it at `at`. */
   const peersFit = (
@@ -422,9 +440,9 @@ const resolveGraph = async (
       range: string,
       peer?: Edge
     ): Promise<Node> => {
-      let dep = await picked(name, range);
+      let dep = await pick(name, range);
       if (peer && !fits(dep, peer)) {
-        const other = await picked(name, peer.range).catch(() => dep);
+        const other = await pick(name, peer.range).catch(() => dep);
         dep = meets(other.version, range) ? other : dep;
       }
       set.set(name, dep);
@@ -618,9 +636,13 @@ const resolveGraph = async (
     const linked = `${key} ${JSON.stringify(links)}`;
     return at.entry ? [{ at, key, entry: at.entry, links, unmet, linked }] : [];
   });
+  const alike = new Map<string, number>();
+  for (const { linked } of copies) {
+    alike.set(linked, (alike.get(linked) ?? 0) + 1);
+  }
   const score = (copy: (typeof copies)[number]) =>
     (copy.unmet.length === 0 ? copies.length : 0) +
-    copies.filter(({ linked }) => linked === copy.linked).length;
+    (alike.get(copy.linked) ?? 0);
   const chosen = new Map<string, (typeof copies)[number]>();
   for (const copy of copies) {
     const before = chosen.get(copy.key);
@@ -628,9 +650,24 @@ const resolveGraph = async (
       chosen.set(copy.key, copy);
     }
   }
+  // What the App reaches through the links kept; what only a copy left
+  // out links to is left out too.
+  const reached = new Map<string, (typeof copies)[number]>();
+  const reach = (links: Record<string, string>): void => {
+    for (const [name, version] of Object.entries(links)) {
+      const key = `${name}@${version}`;
+      const copy = chosen.get(key);
+      if (copy && !reached.has(key)) {
+        reached.set(key, copy);
+        reach(copy.links);
+      }
+    }
+  };
+  const direct = linksOf(root).links;
+  reach(direct);
   const packages: Record<string, LockedPackage> = {};
   const findings: DependencyFinding[] = [];
-  for (const [key, { at, entry, links, unmet }] of chosen) {
+  for (const [key, { at, entry, links, unmet }] of reached) {
     packages[key] = { ...entry, dependencies: links };
     for (const edge of unmet) {
       log.warn("dependencies.peer_unmet", {
@@ -643,32 +680,19 @@ const resolveGraph = async (
     for (const [name, version] of Object.entries(links)) {
       const other = copies.find(
         (copy) => copy.key === key && (copy.links[name] ?? version) !== version
-      );
-      if (other) {
+      )?.links[name];
+      if (other !== undefined) {
         findings.push({
           kind: "links",
           package: { name: at.name, version: at.version },
-          severity: "moderate",
+          dependency: name,
+          severity: "info",
           id: null,
-          summary: `Needs ${name} ${version} in one place and ${other.links[name]} in another, but gets ${version} in both: check it works with ${version}.`,
+          summary: `Its copies would link ${name} ${version} and ${other}; the lock links ${version} for all of them.`,
         });
       }
     }
   }
-  // What only a copy left out links to is left out too.
-  const reached = new Set<string>();
-  const reach = (links: Record<string, string>): void => {
-    for (const key of Object.entries(links).map(
-      ([name, version]) => `${name}@${version}`
-    )) {
-      if (!reached.has(key)) {
-        reached.add(key);
-        reach(packages[key]?.dependencies ?? {});
-      }
-    }
-  };
-  const direct = linksOf(root).links;
-  reach(direct);
   return {
     lock: {
       lockfileVersion: 2,
@@ -676,9 +700,7 @@ const resolveGraph = async (
       requested,
       direct,
       entries,
-      packages: Object.fromEntries(
-        Object.entries(packages).filter(([key]) => reached.has(key))
-      ),
+      packages,
     },
     findings,
   };

@@ -92,7 +92,18 @@ const severities: Record<DependencyFinding["severity"], MessageDescriptor> = {
   info: msg({ message: "Info", context: "an advisory's severity" }),
 };
 
-/** What was found of the packages, gravest first, as text: a package's own words. */
+/**
+ * A package used where its dependencies resolve differently (core's
+ * `links` finding), in the page's words: core's summary names versions,
+ * for the agent.
+ */
+const linksWords = msg({
+  message:
+    "Part of this package may not work, because it is used in two places that expect different versions of {name} and only one can be included. If something stops working, ask Grasp to choose other packages.",
+  comment: "{name} is a code package's name, as npm names it",
+});
+
+/** What was found of the packages, gravest first, as text: an advisory's own words. */
 const Findings = ({ findings }: { findings: readonly DependencyFinding[] }) => {
   const { i18n } = useLingui();
   if (findings.length === 0) {
@@ -102,7 +113,11 @@ const Findings = ({ findings }: { findings: readonly DependencyFinding[] }) => {
     <ul {...stylex.props(styles.findings)}>
       {findings.map((finding) => (
         <li
-          key={`${packageKey(finding.package)}:${finding.id ?? finding.kind}`}
+          key={[
+            packageKey(finding.package),
+            finding.kind,
+            finding.kind === "links" ? finding.dependency : finding.id,
+          ].join(":")}
           {...stylex.props(styles.finding)}
         >
           <Badge
@@ -118,7 +133,9 @@ const Findings = ({ findings }: { findings: readonly DependencyFinding[] }) => {
             {packageKey(finding.package)}
           </Text>
           <Text as="span" size="sm" wrap="anywhere">
-            {finding.summary}
+            {finding.kind === "links"
+              ? i18n._({ ...linksWords, values: { name: finding.dependency } })
+              : finding.summary}
           </Text>
         </li>
       ))}

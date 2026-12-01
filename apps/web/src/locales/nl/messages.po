@@ -13433,6 +13433,11 @@ msgstr "Deel {n} van {parts}: {label}"
 msgid "Part of the brain not found"
 msgstr "Onderdeel van de brain niet gevonden"
 
+#. {name} is a code package's name, as npm names it
+#: src/chat/package-requests.tsx
+msgid "Part of this package may not work, because it is used in two places that expect different versions of {name} and only one can be included. If something stops working, ask Grasp to choose other packages."
+msgstr "Een deel van dit pakket werkt mogelijk niet, omdat het op twee plekken wordt gebruikt die verschillende versies van {name} verwachten en er maar één kan worden opgenomen. Als iets niet meer werkt, vraag Grasp dan om andere pakketten te kiezen."
+
 #: src/chat/answer-steps.tsx
 msgid "Part of what came back was left out, to fit what the model reads."
 msgstr "Een deel van wat terugkwam is weggelaten, zodat het past in wat het model leest."
