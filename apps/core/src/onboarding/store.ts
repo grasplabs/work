@@ -1532,12 +1532,12 @@ export class Onboarding extends DurableObject<Env> {
    * the same day. Anywhere else it does nothing.
    */
   clearVoiceUseLocally(): boolean {
-    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
-      return false;
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      this.#db.delete(voiceUse).run();
+      this.#db.delete(voiceConversations).run();
+      return true;
     }
-    this.#db.delete(voiceUse).run();
-    this.#db.delete(voiceConversations).run();
-    return true;
+    return false;
   }
 
   /**
@@ -1548,19 +1548,19 @@ export class Onboarding extends DurableObject<Env> {
    * finds it as new. Anywhere else it does nothing.
    */
   async startOverLocally(): Promise<boolean> {
-    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
-      return false;
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      migrateOnWake(this.ctx, migrations);
+      const start = startingFlowOf(this.env.ONBOARDING_START);
+      this.#db
+        .insert(onboarding)
+        .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
+        .onConflictDoNothing()
+        .run();
+      return true;
     }
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-    migrateOnWake(this.ctx, migrations);
-    const start = startingFlowOf(this.env.ONBOARDING_START);
-    this.#db
-      .insert(onboarding)
-      .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
-      .onConflictDoNothing()
-      .run();
-    return true;
+    return false;
   }
 
   /** The onboarding as its admin sees it. */
@@ -2341,114 +2341,111 @@ export class Onboarding extends DurableObject<Env> {
    * `devInterviewLinkResponse`). What is missing for that is put in place:
    * Noor in a team on the list, a plan running from today, the agreements
    * in, the interviews not paused, and her link sent. None anywhere else.
+   * All of it sits behind the build-time `import.meta.env.DEV`, so a
+   * release holds none of it (dev-shortcuts.bundle.test.ts).
    */
   async devLinkFor(
     address: string,
     now: string = new Date().toISOString()
   ): Promise<string | null> {
-    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
-      return null;
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      const listed = this.#roster()?.people ?? [];
+      const named = (to: string) =>
+        listed.find(({ email }) => foldedAddress(email) === foldedAddress(to));
+      const person = named(address) ?? named(devPerson.email);
+      const id = person?.id ?? devPerson.id;
+      this.ctx.storage.transactionSync(() => {
+        if (person === undefined) {
+          // Noor on the list, in a team of her own when there is none.
+          const team =
+            this.#db
+              .select({ id: teams.id })
+              .from(teams)
+              .orderBy(asc(teams.position))
+              .all()[0]?.id ?? devPerson.team;
+          if (team === devPerson.team) {
+            this.#db
+              .insert(teams)
+              .values({
+                id: devPerson.team,
+                position: 0,
+                name: "Finance",
+                lead: null,
+                does: "Pays the suppliers and closes the books.",
+                off: false,
+              })
+              .onConflictDoNothing()
+              .run();
+          }
+          const position = this.#db
+            .select({ id: people.id })
+            .from(people)
+            .all().length;
+          this.#db
+            .insert(people)
+            .values({
+              id: devPerson.id,
+              position,
+              name: devPerson.name,
+              email: devPerson.email,
+              team,
+              title: "Accounts payable",
+              away: false,
+            })
+            .onConflictDoNothing()
+            .run();
+        }
+        // A plan running today, the agreements in, and not paused.
+        const start = startingFlowOf(this.env.ONBOARDING_START);
+        this.#db
+          .insert(onboarding)
+          .values({
+            id: 1,
+            flow: start === null ? null : JSON.stringify(start),
+          })
+          .onConflictDoNothing()
+          .run();
+        const row = this.#row();
+        const today = dayOf(now);
+        const plan =
+          row.plan !== null &&
+          today >= row.plan.start &&
+          today <= closesOn(row.plan)
+            ? row.plan
+            : { start: today, days: planDays.usual };
+        const agreements: Agreements = {
+          processing: true,
+          assessment: true,
+          council: "none",
+        };
+        this.#db
+          .update(onboarding)
+          .set({
+            plan: JSON.stringify(plan),
+            agreements: JSON.stringify(agreements),
+            pausedAt: null,
+          })
+          .where(eq(onboarding.id, 1))
+          .run();
+        const [link] = this.#db
+          .select({ erasedAt: links.erasedAt })
+          .from(links)
+          .where(eq(links.person, id))
+          .all();
+        if (link?.erasedAt !== null && link !== undefined) {
+          // Erased for good: a new start, as staff would give one.
+          this.#db.delete(links).where(eq(links.person, id)).run();
+          this.#db.delete(linkCodes).where(eq(linkCodes.person, id)).run();
+        }
+        this.#db
+          .insert(links)
+          .values({ person: id, sentAt: now })
+          .onConflictDoNothing()
+          .run();
+      });
+      return await this.linkOf(id);
     }
-    const listed = this.#roster()?.people ?? [];
-    const named = (to: string) =>
-      listed.find(({ email }) => foldedAddress(email) === foldedAddress(to));
-    const person = named(address) ?? named(devPerson.email);
-    const id = person?.id ?? devPerson.id;
-    this.ctx.storage.transactionSync(() => {
-      if (person === undefined) {
-        this.#devListNoor();
-      }
-      this.#devInterviewsRun(now);
-      const [link] = this.#db
-        .select({ erasedAt: links.erasedAt })
-        .from(links)
-        .where(eq(links.person, id))
-        .all();
-      if (link?.erasedAt !== null && link !== undefined) {
-        // Erased for good: a new start, as staff would give one.
-        this.#db.delete(links).where(eq(links.person, id)).run();
-        this.#db.delete(linkCodes).where(eq(linkCodes.person, id)).run();
-      }
-      this.#db
-        .insert(links)
-        .values({ person: id, sentAt: now })
-        .onConflictDoNothing()
-        .run();
-    });
-    return await this.linkOf(id);
-  }
-
-  /** On a local stack: Noor on the list, in a team of her own when there is none. */
-  #devListNoor(): void {
-    const team =
-      this.#db
-        .select({ id: teams.id })
-        .from(teams)
-        .orderBy(asc(teams.position))
-        .all()[0]?.id ?? devPerson.team;
-    if (team === devPerson.team) {
-      this.#db
-        .insert(teams)
-        .values({
-          id: devPerson.team,
-          position: 0,
-          name: "Finance",
-          lead: null,
-          does: "Pays the suppliers and closes the books.",
-          off: false,
-        })
-        .onConflictDoNothing()
-        .run();
-    }
-    const position = this.#db
-      .select({ id: people.id })
-      .from(people)
-      .all().length;
-    this.#db
-      .insert(people)
-      .values({
-        id: devPerson.id,
-        position,
-        name: devPerson.name,
-        email: devPerson.email,
-        team,
-        title: "Accounts payable",
-        away: false,
-      })
-      .onConflictDoNothing()
-      .run();
-  }
-
-  /** On a local stack: a plan running today, the agreements in, and not paused. */
-  #devInterviewsRun(now: string): void {
-    const start = startingFlowOf(this.env.ONBOARDING_START);
-    this.#db
-      .insert(onboarding)
-      .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
-      .onConflictDoNothing()
-      .run();
-    const row = this.#row();
-    const today = dayOf(now);
-    const plan =
-      row.plan !== null &&
-      today >= row.plan.start &&
-      today <= closesOn(row.plan)
-        ? row.plan
-        : { start: today, days: planDays.usual };
-    const agreements: Agreements = {
-      processing: true,
-      assessment: true,
-      council: "none",
-    };
-    this.#db
-      .update(onboarding)
-      .set({
-        plan: JSON.stringify(plan),
-        agreements: JSON.stringify(agreements),
-        pausedAt: null,
-      })
-      .where(eq(onboarding.id, 1))
-      .run();
+    return null;
   }
 
   /**

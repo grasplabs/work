@@ -3,7 +3,8 @@
  * command delivered as the admin delivers it (apps/admin's
  * src/clients/commands.ts), and the snapshot it reads back, each signed
  * with the key the admin derives from the stack's auth secret for that
- * purpose alone. A local stack takes them without the router's secret.
+ * purpose alone. The router's stand-in adds the router's secret
+ * (e2e/router-stand-in.ts).
  */
 import { randomUUID } from "node:crypto";
 

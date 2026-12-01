@@ -10,27 +10,56 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
 
-// A local stack's shortcuts in the onboarding store (src/onboarding/store.ts):
-// whoever is signed in holds every interview link, no link has a rate limit,
-// and an account takes over a link another opened. Each reads the runtime
-// flag `DEV_SKIP_ROUTER_SECRET` behind the build-time `import.meta.env.DEV`
-// (src/env.d.ts), so a release holds none of them and no variable set on a
-// deployment can switch one on. The way that fails, tried here: core's
-// wrangler.jsonc, as every release bundles core, leaving a read of the flag
-// in the store's code. The store is bundled with core's own settings
-// (define, minify, keep_names) by Wrangler itself (a dry run), once as a
-// release and once as `vp run dev` bundles it, which keeps the reads, so a
-// bundle that never held them can't pass for one that dropped them.
+// A local stack's own code in core: its routes under `/api/dev/`
+// (src/onboarding/dev-reset.ts, which src/entry.ts imports), the
+// router-secret check let off for this machine (src/router-secret.ts's
+// `isLocalDevRequest`), and the onboarding store's shortcuts
+// (src/onboarding/store.ts): whoever is signed in holds every interview
+// link, no link has a rate limit, an account takes over a link another
+// opened, and the onboarding and today's voice start over. Each sits
+// behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
+// holds none of it: no route, no handler, no read of the runtime flag
+// `DEV_SKIP_ROUTER_SECRET`, and no variable set on a deployment can switch
+// one on. The ways that fails, tried here: a route registered, or a module
+// imported, outside that branch, which keeps its code in the bundle
+// however unreachable; a shortcut read outside it; or core's wrangler.jsonc
+// bundling a release as a development build. Core's own entry is bundled
+// with core's own settings (define, minify, keep_names) by Wrangler itself
+// (a dry run), as a release bundles it, and once as `vp run dev` bundles
+// it, which holds them all, so a needle that was never there can't pass
+// for one that was dropped.
 
 const here = import.meta.dirname;
-const store = path.join(here, "src/onboarding/store.ts");
 const wrangler = path.join(here, "node_modules/wrangler/bin/wrangler.js");
 /**
  * How long the two bundles may take together: each is a cold Wrangler CLI
- * bundling the store and what it imports, several seconds on a busy CI
- * shard.
+ * bundling the whole of core, several seconds on a busy CI shard.
  */
 const bundlingTimeout = 120_000;
+
+/**
+ * What a local stack's code leaves in a bundle: its routes' paths, its
+ * handlers' and its check's names (which `keep_names` keeps), the person
+ * the store's interview link falls back on, and the flag every shortcut
+ * reads.
+ */
+const devNeedles = [
+  "/api/dev/",
+  "devRoutes",
+  "devResetResponse",
+  "devInterviewLinkResponse",
+  "devVoiceBudgetResponse",
+  "isLocalPost",
+  "isLocalDevRequest",
+  "noor@acme.test",
+  "DEV_SKIP_ROUTER_SECRET",
+] as const;
+
+/**
+ * The names a permission may never take (@grasp-os/shared/permissions),
+ * which list the flag's name as data: no read of it.
+ */
+const reservedNames = "packages/shared/src/permissions.ts";
 
 /** Runs Wrangler with `args` to its end, failing with its output if it fails. */
 const wranglerRun = async (args: string[]): Promise<void> => {
@@ -70,35 +99,44 @@ const bundling = [
   "upload_source_maps",
 ];
 
-describe("the onboarding store's local-stack shortcuts, bundled as core ships", () => {
+describe("a local stack's code, bundled as core ships", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "dev-shortcuts-bundle-"));
 
   /**
-   * The compiler's `#version`, which its build writes into its dist/ and
-   * this project (in Node, with nothing built) doesn't have: the store
-   * imports the compiler, and its version is no part of what is tried here.
+   * What core's build steps and the compiler's write into their dist/,
+   * which this project (in Node, with nothing built) doesn't have: data,
+   * no part of what is tried here.
    */
-  const versionModule = path.join(dir, "version.js");
-  writeFileSync(versionModule, 'export const version = "dev-shortcuts";\n');
+  const builtModule = path.join(dir, "built.js");
+  writeFileSync(
+    builtModule,
+    'export const version = "dev-shortcuts";\nexport default "";\n'
+  );
+  const built = [
+    "#version",
+    "#blueprints",
+    "#blueprints-digest",
+    "#agent-docs",
+    "#seal-code",
+  ];
 
-  /** The store bundled into `<dir>/<name>/out`, with `args` added. */
+  /** Core bundled into `<dir>/<name>/out`, with `args` added. */
   const bundled = async (name: string, args: string[]): Promise<void> => {
-    const fixture = path.join(dir, name);
     const config = coreConfig();
     writeFileSync(
       path.join(dir, `${name}.jsonc`),
       JSON.stringify({
         ...Object.fromEntries(bundling.map((key) => [key, config[key]])),
+        main: path.join(here, String(config.main)),
         name: "dev-shortcuts-bundle",
-        main: store,
-        alias: { "#version": versionModule },
+        alias: Object.fromEntries(built.map((key) => [key, builtModule])),
       })
     );
     await wranglerRun([
       "deploy",
       "--dry-run",
       "--outdir",
-      path.join(fixture, "out"),
+      path.join(dir, name, "out"),
       "--config",
       path.join(dir, `${name}.jsonc`),
       ...args,
@@ -106,28 +144,37 @@ describe("the onboarding store's local-stack shortcuts, bundled as core ships", 
   };
 
   /**
-   * How many reads of `DEV_SKIP_ROUTER_SECRET` the bundle `name` holds that
-   * came from the store's own source, by the bundle's source map.
+   * Where each needle sits in the bundle `name`: the source files, by the
+   * bundle's source map, of every place it is found, but the reserved
+   * names'.
    */
-  const storeReads = (name: string): number => {
+  const needlesIn = (name: string): Record<string, string[]> => {
     const out = path.join(dir, name, "out");
-    const code = readFileSync(path.join(out, "store.js"), "utf-8");
+    const lines = readFileSync(path.join(out, "index.js"), "utf-8").split("\n");
     const map = new TraceMap(
-      readFileSync(path.join(out, "store.js.map"), "utf-8")
+      readFileSync(path.join(out, "index.js.map"), "utf-8")
     );
-    const lines = code.split("\n");
-    return lines
-      .flatMap((line, index) =>
-        [...line.matchAll(/DEV_SKIP_ROUTER_SECRET/gu)].map(
-          (match) =>
-            originalPositionFor(map, {
-              line: index + 1,
-              column: match.index,
-            }).source
-        )
-      )
-      .filter((source) => source?.endsWith("onboarding/store.ts") === true)
-      .length;
+    const root = path.join(here, "../..");
+    const sourceAt = (line: number, column: number): string => {
+      const { source } = originalPositionFor(map, { line, column });
+      return source === null
+        ? "(no source)"
+        : path.relative(root, path.resolve(out, source));
+    };
+    return Object.fromEntries(
+      devNeedles.map((needle) => {
+        const sources = new Set<string>();
+        for (const [index, line] of lines.entries()) {
+          let column = line.indexOf(needle);
+          while (column !== -1) {
+            sources.add(sourceAt(index + 1, column));
+            column = line.indexOf(needle, column + 1);
+          }
+        }
+        sources.delete(reservedNames);
+        return [needle, [...sources].toSorted()];
+      })
+    );
   };
 
   beforeAll(async () => {
@@ -145,10 +192,14 @@ describe("the onboarding store's local-stack shortcuts, bundled as core ships", 
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("holds none in a release, and does in a local stack's build", () => {
+  it("is absent from a release, and present in a local stack's build", () => {
+    const local = needlesIn("dev");
     expect({
-      release: storeReads("release"),
-      local: storeReads("dev") > 0,
-    }).toStrictEqual({ release: 0, local: true });
+      release: needlesIn("release"),
+      local: devNeedles.filter((needle) => local[needle]?.length === 0),
+    }).toStrictEqual({
+      release: Object.fromEntries(devNeedles.map((needle) => [needle, []])),
+      local: [],
+    });
   });
 });

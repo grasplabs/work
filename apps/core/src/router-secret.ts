@@ -10,7 +10,9 @@ type RouterSecretCheck =
 /**
  * Local development runs without the router. Core's `dev` script passes this
  * flag with `wrangler dev --var`; it is never set in wrangler.jsonc. Even when
- * set, it only applies to requests addressed to this machine.
+ * set, it only applies to requests addressed to this machine. Read only
+ * behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
+ * holds neither this nor its callers (dev-shortcuts.bundle.test.ts).
  */
 export const isLocalDevRequest = (request: Request, env: Env): boolean =>
   env.DEV_SKIP_ROUTER_SECRET === "true" &&
@@ -64,7 +66,7 @@ export const checkRouterSecret = async (
   headers.delete(routerSecretHeader);
   const stripped = new Request(request, { headers });
 
-  if (isLocalDevRequest(request, env)) {
+  if (import.meta.env.DEV && isLocalDevRequest(request, env)) {
     return { ok: true, request: stripped };
   }
   if (!env.ROUTER_SECRET) {

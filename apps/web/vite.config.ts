@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
+import { usualHostProviders } from "@grasp-os/shared/ai-providers";
 import {
   frontendDirectives,
   interviewDirectives,
@@ -66,9 +67,16 @@ const preamble = createHash("sha256")
   .update(react.preambleCode.replace("__BASE__", "/"))
   .digest("base64");
 
+/**
+ * The providers core behind this dev server sends to their usual host:
+ * `PLATFORM_AI_USUAL_HOSTS` from the environment `vp run dev` starts with,
+ * which core's `dev:start` passes on to core (apps/core/package.json).
+ */
+const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
+
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)
-    ? interviewDirectives(origin)
+    ? interviewDirectives(origin, usualHosts)
     : frontendDirectives(origin);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({

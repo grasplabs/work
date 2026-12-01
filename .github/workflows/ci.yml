@@ -1045,6 +1045,12 @@ jobs:
           set -euo pipefail
           for stage in staging production; do
             vp build --mode "$stage"
+            # No local dev bypass in a deployed admin (src/access.ts): it
+            # sits behind `import.meta.env.DEV`, which a build drops.
+            if grep -rq --include='*.js' DEV_ACCESS_EMAIL .cloudflare/output; then
+              echo "::error title=admin-build::the $stage build holds the local dev bypass (DEV_ACCESS_EMAIL, src/access.ts)."
+              exit 1
+            fi
             vp exec cf deploy --prebuilt --mode "$stage" --dry-run
           done
       - run: git diff --exit-code -- '*routeTree.gen.ts'
