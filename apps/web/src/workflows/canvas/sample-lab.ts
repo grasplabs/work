@@ -7,10 +7,10 @@ import type { LabPhase } from "./flow-layouts.ts";
 import { samplePhases, sampleSettings, sampleTasksInOrder } from "./sample.ts";
 
 // The layout lab's samples (concept/workflow-canvas only): the same
-// layouts judged on three shapes. Client onboarding (concept E's own, in
-// phases), a short one of four steps in a row and no phases, and a long
-// one of 22 steps with two decisions, a repeat and a wait, in four
-// phases.
+// layouts judged on four shapes: a tiny one of one step and no phases,
+// Client onboarding (concept E's own, in phases), a big one built round
+// an agent, and a long one of 22 steps with two decisions, a repeat and
+// a wait, in four phases.
 
 const task = (
   id: string,
@@ -63,29 +63,15 @@ const teams = { name: "Teams", brand: "microsoft" } as const;
 const hubspot = { name: "HubSpot", brand: "hubspot" } as const;
 const exact = { name: "Exact", brand: null } as const;
 
-const short: LabSample = {
-  id: "short",
-  name: "New lead",
+/** The least a workflow is: what starts it and one step. */
+const tiny: LabSample = {
+  id: "tiny",
+  name: "Thank new leads",
   starts: "When the contact form is sent",
-  tasks: [
-    task("read", "call", "Read what they wrote in the form"),
-    task("contact", "call", "Add them as a contact in HubSpot"),
-    task("confirm", "call", "Send them a thank-you email"),
-    task("tell", "call", "Tell sales in Teams"),
-  ],
+  tasks: [task("thank", "call", "Send them a thank-you email")],
   phases: [],
-  details: {
-    read: { app: outlook },
-    contact: { app: hubspot },
-    confirm: { app: outlook },
-    tell: { app: teams },
-  },
-  settings: {
-    read: { app: "Outlook", action: "Read an email" },
-    contact: { app: "HubSpot", action: "Create a contact" },
-    confirm: { app: "Outlook", action: "Send an email" },
-    tell: { app: "Teams", action: "Post a message" },
-  },
+  details: { thank: { app: outlook } },
+  settings: { thank: { app: "Outlook", action: "Send an email" } },
 };
 
 const long: LabSample = {
@@ -209,6 +195,150 @@ const long: LabSample = {
   },
 };
 
+/**
+ * A big one built round an agent: a support inbox where Grasp reads each
+ * email, sorts it, answers what it can and hands the rest on, in four
+ * phases of 26 steps, with two conditions, a repeat, an approval and a wait.
+ */
+const bigEmailAgent: LabSample = {
+  id: "big-email-agent",
+  name: "Support inbox",
+  starts: "When an email arrives at support@",
+  tasks: [
+    task("read", "call", "Read the email and its thread"),
+    task("customer", "call", "Find the customer in HubSpot"),
+    task("history", "call", "Look up their open tickets"),
+    task("attachments", "forEach", "Go through each attachment", [
+      scope("each", [
+        task("scan", "generate", "Read what the attachment says"),
+      ]),
+    ]),
+    task("sort", "generate", "Sort the email: question, complaint or order"),
+    task("urgent", "if", "It is urgent", [
+      scope("then", [
+        task("page", "call", "Tell the person on duty in Teams"),
+        task("ticketUrgent", "call", "Open an urgent ticket"),
+      ]),
+      scope("else", [task("ticket", "call", "Open a ticket")]),
+    ]),
+    task("search", "generate", "Search the help centre for an answer"),
+    task("draft", "generate", "Draft a reply in the customer's language"),
+    task("check", "generate", "Check the reply against our tone of voice"),
+    task("confident", "if", "The answer is certain", [
+      scope("then", [task("send", "call", "Send the reply")]),
+      scope("else", [
+        task("review", "decide", "Ask support to review the reply"),
+        task("sendReviewed", "call", "Send the reviewed reply"),
+      ]),
+    ]),
+    task("log", "call", "Log the reply on the ticket"),
+    task("wait", "waitForEvent", "Wait up to 2 days for their answer"),
+    task("followUp", "generate", "Write a follow-up if they did not answer"),
+    task("close", "call", "Close the ticket"),
+    task("survey", "call", "Send a short survey"),
+    task("learn", "generate", "Add what was learned to the help centre"),
+    task("summary", "generate", "Write the day's summary"),
+    task("post", "call", "Post the summary in Teams"),
+  ],
+  phases: [
+    {
+      id: "read",
+      title: "Read",
+      steps: ["read", "customer", "history", "attachments"],
+    },
+    { id: "sort", title: "Sort", steps: ["sort", "urgent"] },
+    {
+      id: "answer",
+      title: "Answer",
+      steps: ["search", "draft", "check", "confident", "log"],
+    },
+    {
+      id: "follow",
+      title: "Follow up",
+      steps: [
+        "wait",
+        "followUp",
+        "close",
+        "survey",
+        "learn",
+        "summary",
+        "post",
+      ],
+    },
+  ],
+  details: {
+    read: { app: outlook },
+    customer: { app: hubspot },
+    history: { app: hubspot },
+    attachments: { over: "each attachment" },
+    page: { app: teams },
+    ticketUrgent: { app: hubspot },
+    ticket: { app: hubspot },
+    review: { who: "Support" },
+    send: { app: outlook },
+    sendReviewed: { app: outlook },
+    log: { app: hubspot },
+    wait: { waits: "2 days" },
+    close: { app: hubspot },
+    survey: { app: { name: "Typeform", brand: null }, missing: true },
+    post: { app: teams },
+  },
+  settings: {
+    read: { app: "Outlook", action: "Read an email" },
+    customer: { app: "HubSpot", action: "Find a contact" },
+    history: { app: "HubSpot", action: "List tickets" },
+    attachments: { items: "Each attachment in the email" },
+    scan: {
+      instructions: "Read the attachment and say in a few lines what it holds.",
+    },
+    sort: {
+      instructions:
+        "Say whether the email asks a question, makes a complaint or places an order, and how urgent it is.",
+    },
+    urgent: {
+      condition:
+        "The customer cannot work, or the email says it is urgent and it is",
+    },
+    page: { app: "Teams", action: "Post a message" },
+    ticketUrgent: { app: "HubSpot", action: "Create a ticket" },
+    ticket: { app: "HubSpot", action: "Create a ticket" },
+    search: {
+      instructions: "Find the help centre articles that answer the email.",
+    },
+    draft: {
+      instructions:
+        "Answer in the customer's language, from the articles found. Keep it short and name the next step.",
+    },
+    check: {
+      instructions:
+        "Check the reply follows our tone of voice and fix it if not.",
+    },
+    confident: {
+      condition: "Every claim in the reply comes from an article found",
+    },
+    send: { app: "Outlook", action: "Reply to an email" },
+    review: { who: "Support", question: "Can this reply go out?" },
+    sendReviewed: { app: "Outlook", action: "Reply to an email" },
+    log: { app: "HubSpot", action: "Add a note" },
+    wait: { event: "The customer answers", timeout: "2 days" },
+    followUp: {
+      instructions:
+        "Ask kindly whether the answer helped. One short paragraph.",
+    },
+    close: { app: "HubSpot", action: "Close a ticket" },
+    survey: { app: "Typeform", action: "Send a survey" },
+    learn: {
+      instructions:
+        "Where the answer was new, add it to the help centre as a draft article.",
+    },
+    summary: {
+      instructions:
+        "Summarise the day's emails: how many, what about, what is open.",
+    },
+    post: { app: "Teams", action: "Post a message" },
+  },
+};
+
 const onboarding: LabSample = {
   id: "onboarding",
   name: "Client onboarding",
@@ -228,7 +358,13 @@ const onboarding: LabSample = {
   settings: sampleSettings,
 };
 
-export const labSamples: readonly LabSample[] = [onboarding, short, long];
+/** The lab's samples, smallest first: `?s=tiny`, `onboarding`, `big-email-agent`, `long`. */
+export const labSamples: readonly LabSample[] = [
+  tiny,
+  onboarding,
+  bigEmailAgent,
+  long,
+];
 
 /** A sample by its id, Client onboarding for any other. */
 export const labSampleOf = (id: string | undefined): LabSample =>

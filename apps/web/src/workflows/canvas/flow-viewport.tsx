@@ -102,14 +102,18 @@ const styles = stylex.create({
     transformOrigin: "0 0",
   },
   // What stands over the ground: its controls, at its corners.
+  // Over the drawing's top, a band of its own: the drawing passes under
+  // its edge, never under its controls.
   top: {
-    position: "absolute",
-    insetBlockStart: space["4"],
-    insetInline: space["4"],
+    flexShrink: 0,
     display: "flex",
     alignItems: "center",
     gap: space["3"],
-    pointerEvents: "none",
+    padding: space["4"],
+    backgroundColor: colors.muted,
+    borderBlockEndWidth: sizes.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
   },
   // The canvas's foot: a band of its own under the drawing, never over
   // it, its controls at its start. While the chat's bar stands at the
@@ -493,6 +497,11 @@ export const FlowViewport = ({
 
   return (
     <section aria-label={label} {...stylex.props(styles.canvas)}>
+      {top === undefined ? null : (
+        <div {...stylex.props(styles.top)}>
+          <span {...stylex.props(styles.part)}>{top}</span>
+        </div>
+      )}
       <div
         onPointerCancel={onPointerUp}
         onPointerDown={onPointerDown}
@@ -516,16 +525,6 @@ export const FlowViewport = ({
         </div>
       </div>
       {over}
-      {top === undefined ? null : (
-        <div
-          ref={(element) => {
-            flow.setInset(element === null ? 0 : element.offsetHeight + 16);
-          }}
-          {...stylex.props(styles.top)}
-        >
-          <span {...stylex.props(styles.part)}>{top}</span>
-        </div>
-      )}
       <div
         {...stylex.props(
           styles.foot,

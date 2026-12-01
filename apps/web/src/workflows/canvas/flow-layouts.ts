@@ -733,6 +733,13 @@ const LANE_ROOM = 10;
 export const rowLimit = (width: number): number =>
   width - (EDGE_ROOM + LANE_ROOM) * 2;
 
+/**
+ * After branches across that end their row: room for their lines to meet
+ * and turn down to the next row, less than a join between two steps
+ * (GAP_WIDE), which also holds a + and a label.
+ */
+const FORK_END = 72;
+
 /** After branches hung below their step: room for their rejoining line, less than across. */
 const GAP_HUNG = 128;
 
@@ -852,6 +859,11 @@ const placeNext = (
   if (last?.kind !== "fork") {
     return [[...row], [part]];
   }
+  // Branches across, each a lane of its own beside their step, may end the
+  // row where their lines have room to meet before the width ends.
+  if (seatedWidth(row, limit, hung) + FORK_END <= limit) {
+    return [[...row], [part]];
+  }
   if (row.length > 1 && fits([last, part], limit, hung)) {
     return [row.slice(0, -1), [last, part]];
   }
@@ -872,7 +884,7 @@ const hangEnd = (
     last !== undefined &&
     end?.kind === "fork" &&
     !hangs(end, limit, hung) &&
-    seatedWidth(last, limit, hung) + GAP_WIDE > limit
+    seatedWidth(last, limit, hung) + FORK_END > limit
   ) {
     hung.add(end.key);
   }
@@ -995,9 +1007,23 @@ const placeSeatedRows = (
         // Hung branches ending a row: down past them, then left round the next row's start.
         wrapHint(from, to, { viaY: gap, viaX: -28 }, hints);
       } else {
-        const lastFork =
-          from.kind === "fork" ? joinOf(from, placed) : undefined;
-        wrapHint(from, to, { viaY: gap, viaX: lastFork }, hints);
+        const join = joinOf(from, placed);
+        if (from.kind === "fork" && join !== undefined) {
+          // Branches across ending a row: each turns down just past its
+          // lane, the lower one further out, so each line keeps a stretch
+          // of its own for its + before they meet in the gap under the row.
+          for (const [b, branch] of from.branches.entries()) {
+            const last = branch.at(-1);
+            if (last !== undefined) {
+              hints.set(`${last}>${ends(to).first}`, {
+                viaY: gap,
+                viaX: join - GAP_WIDE + 24 * (b + 1),
+              });
+            }
+          }
+        } else {
+          wrapHint(from, to, { viaY: gap, viaX: undefined }, hints);
+        }
       }
     }
     y += h + ROW_GAP;

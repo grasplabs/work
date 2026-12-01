@@ -373,7 +373,13 @@ const anchorOf = (flow: FlowView, id: string): Anchor | null => {
     Math.max(box.top - frame.top, AROUND),
     Math.max(AROUND, height / 3)
   );
-  return { left, top, height: height - top - AROUND, origin };
+  // The sheet stands in the canvas's section, the room under its top band.
+  return {
+    left,
+    top: top + room.offsetTop,
+    height: height - top - AROUND,
+    origin,
+  };
 };
 
 /** Floating: a sheet beside the pressed card, over the canvas, following it as the canvas moves. */
