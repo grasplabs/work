@@ -15,29 +15,38 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import { Stepper } from "@grasp-os/ui/components/stepper";
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
+import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
+import { Toggle } from "@grasp-os/ui/components/toggle";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import { PlayIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { chatPresence } from "../chat/chat-presence.ts";
+import { formatNumber, formatPercent } from "../format.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { FlowCanvas } from "../workflows/canvas/flow-canvas.tsx";
-import { FlowGraph } from "../workflows/canvas/flow-graph.tsx";
+import type { Collision } from "../workflows/canvas/flow-check.ts";
+import { FlowGraph, useEdgesOf } from "../workflows/canvas/flow-graph.tsx";
 import type {
   GraphInsertAt,
   PhaseBand,
   PhaseLook,
 } from "../workflows/canvas/flow-graph.tsx";
+import { chooseLayout, FlowLab } from "../workflows/canvas/flow-lab.tsx";
+import type { Chosen } from "../workflows/canvas/flow-lab.tsx";
+import type { LayoutName } from "../workflows/canvas/flow-layouts.ts";
 import { FlowOverview } from "../workflows/canvas/flow-overview.tsx";
+import type { FlowPhase } from "../workflows/canvas/flow-phases.tsx";
 import { FlowPhases } from "../workflows/canvas/flow-phases.tsx";
 import { FlowSpine } from "../workflows/canvas/flow-spine.tsx";
 import { FlowTree } from "../workflows/canvas/flow-tree.tsx";
@@ -47,12 +56,12 @@ import {
 } from "../workflows/canvas/flow-viewport.tsx";
 import type { FlowView } from "../workflows/canvas/flow-viewport.tsx";
 import { FlowWrap } from "../workflows/canvas/flow-wrap.tsx";
+import { labSampleOf, labSamples } from "../workflows/canvas/sample-lab.ts";
 import {
   samplePhases,
   sampleRun,
   sampleSettings,
   sampleTasks,
-  sampleTasksInOrder,
 } from "../workflows/canvas/sample.ts";
 import { stepKinds } from "../workflows/canvas/step-kinds.ts";
 import type { StepKindName } from "../workflows/canvas/step-kinds.ts";
@@ -63,6 +72,13 @@ import { StepPanel } from "../workflows/canvas/step-panel.tsx";
 // a letter (`?c=a`), to choose from.
 
 const styles = stylex.create({
+  // The lab's switches over its readout.
+  lab: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space["2"],
+  },
   // Concept E's controls over its canvas: how phases show, and the filter.
   controls: { display: "flex", alignItems: "center", gap: space["3"] },
   // Concept B: Grasp's chat on the left, the canvas taking the rest.
@@ -330,6 +346,179 @@ const phaseAtCentre = (bands: readonly PhaseBand[], flow: FlowView): number => {
   return best;
 };
 
+/** What the layout lab's address asks for. */
+interface LabSearch {
+  l?: string;
+  s?: string;
+  w?: number;
+  k?: number;
+}
+
+const layoutNames = [
+  "spine",
+  "rows",
+  "wrap",
+  "down",
+  "columns",
+  "auto",
+] as const;
+
+/** A layout the address names, or none: concept E as round 2 left it. */
+const layoutOf = (value: string | undefined): LayoutName | "auto" | undefined =>
+  layoutNames.find((name) => name === value);
+
+/** The lab's switches: the layout, the sample, serpentine rows, and what Auto chose. */
+const LabControls = ({
+  lab,
+  chosen,
+  collisions,
+}: {
+  lab: LabSearch;
+  chosen: Chosen | undefined;
+  /** What the drawn canvas's check found; null with no layout chosen. */
+  collisions: number | null;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const go = (change: LabSearch): void => {
+    void navigate({
+      to: "/workflows/concept",
+      search: (held) => ({ ...held, c: "e", ...change }),
+    });
+  };
+  const names: Record<(typeof layoutNames)[number] | "none", string> = {
+    none: t`Line`,
+    spine: t`Spine`,
+    rows: t`Phase rows`,
+    wrap: t`Fit wrap`,
+    down: t`Structure down`,
+    columns: t`Phase columns`,
+    auto: t`Auto`,
+  };
+  const score = chosen?.score;
+  return (
+    <span {...stylex.props(styles.lab)}>
+      <span {...stylex.props(styles.controls)}>
+        <ToggleGroup
+          aria-label={t`Layout`}
+          onValueChange={(next) => {
+            const [value] = next;
+            if (value !== undefined) {
+              go({ l: value === "none" ? undefined : value });
+            }
+          }}
+          size="sm"
+          value={[lab.l ?? "none"]}
+        >
+          {(["none", ...layoutNames] as const).map((name) => (
+            <ToggleGroupItem key={name} value={name}>
+              {names[name]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <ToggleGroup
+          aria-label={t`Sample`}
+          onValueChange={(next) => {
+            const [value] = next;
+            if (value !== undefined) {
+              go({ s: value });
+            }
+          }}
+          size="sm"
+          value={[lab.s ?? "onboarding"]}
+        >
+          {labSamples.map((each) => (
+            <ToggleGroupItem key={each.id} value={each.id}>
+              {each.name}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <Toggle
+          onPressedChange={(pressed) => {
+            go({ w: pressed ? 1 : undefined });
+          }}
+          pressed={lab.w === 1}
+          size="sm"
+        >
+          {t`Serpentine`}
+        </Toggle>
+        <ToggleGroup
+          aria-label={t`Card`}
+          onValueChange={(next) => {
+            const [value] = next;
+            if (value !== undefined) {
+              go({ k: Number(value) });
+            }
+          }}
+          size="sm"
+          value={[String(lab.k ?? 1)]}
+        >
+          <ToggleGroupItem value="1">{t`Plain card`}</ToggleGroupItem>
+          <ToggleGroupItem value="2">{t`Rich card`}</ToggleGroupItem>
+        </ToggleGroup>
+      </span>
+      {collisions === null ? null : (
+        <Badge variant={collisions === 0 ? "success" : "destructive"}>
+          {t`${plural(collisions, { one: "# collision", other: "# collisions" })}`}
+        </Badge>
+      )}
+      {chosen === undefined || score === undefined ? null : (
+        <Text color="muted" size="sm">
+          {t`${names[chosen.name]} · fits at ${formatPercent(score.zoom)} · ${score.crossings} crossings · ${score.turns} turns · ${formatNumber(score.length)} px of line`}
+        </Text>
+      )}
+    </span>
+  );
+};
+
+/** The lab's layout for the room, placed, and the whole workflow fitted as it changes. */
+const useLab = (
+  lab: LabSearch,
+  tasks: readonly DiagramTask[],
+  phases: readonly FlowPhase[],
+  flow: FlowView,
+  /** A step is open beside the canvas: the layout keeps the room it had. */
+  inspecting: boolean
+) => {
+  const edgesOf = useEdgesOf();
+  const layout = layoutOf(lab.l);
+  // The room less the controls over its top, held while a step is open,
+  // so opening one never lays the workflow out again under the pointer.
+  const now = {
+    width: flow.size.width,
+    height: flow.size.height - flow.inset,
+  };
+  const [room, setRoom] = useState(now);
+  if (!inspecting && (room.width !== now.width || room.height !== now.height)) {
+    setRoom(now);
+  }
+  const edges = edgesOf(tasks);
+  const chosen =
+    layout === undefined
+      ? undefined
+      : chooseLayout(layout, tasks, phases, edges, room, lab.w === 1);
+  // A new layout, sample or room: the whole workflow in view.
+  const fitKey = `${lab.l ?? ""}|${lab.s ?? ""}|${String(lab.w)}|${chosen?.name ?? ""}|${String(chosen?.placement.width ?? 0)}`;
+  // The latest `fit`, so only a new layout fits again: never a pan, a
+  // zoom, or the controls wrapping beside an opened step.
+  const fitNow = useRef(flow.fit);
+  useEffect(() => {
+    fitNow.current = flow.fit;
+  });
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (fitKey.startsWith("|")) {
+        return;
+      }
+      fitNow.current();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [fitKey]);
+  return { layout, edges, chosen };
+};
+
 /**
  * Concept E: concept A's line, drawn with Damsko's parts, its lines
  * joined card to card, on a ground that pans and zooms freely; its
@@ -341,22 +530,45 @@ const ConceptE = ({
   switcher,
   tab,
   look,
+  lab,
 }: {
   switcher: ReactNode;
   tab: string;
   look: string;
+  lab: LabSearch;
 }) => {
   const { t, i18n } = useLingui();
   const flow = useFlowView();
-  const [tasks, setTasks] = useState<DiagramTask[]>(sampleTasksInOrder);
-  const [phases, setPhases] = useState(samplePhases);
+  const sample = labSampleOf(lab.s);
+  const [tasks, setTasks] = useState<DiagramTask[]>(sample.tasks);
+  const [phases, setPhases] = useState<FlowPhase[]>(sample.phases);
   const [settings, setSettings] =
     useState<Record<string, Record<string, string>>>(sampleSettings);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [bands, setBands] = useState<readonly PhaseBand[]>([]);
   const [made, setMade] = useState(0);
+  const [collisions, setCollisions] = useState<readonly Collision[]>([]);
   const open = allOf(tasks).find((task) => task.id === selected);
+  const { layout, edges, chosen } = useLab(
+    lab,
+    tasks,
+    phases,
+    flow,
+    selected !== null
+  );
+  const onSelectStep = (task: DiagramTask): void => {
+    const next = task.id === selected ? null : task.id;
+    setSelected(next);
+    if (next !== null) {
+      // Once the panel has taken its room, the step stands in view.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          flow.reveal(`[data-node="${CSS.escape(next)}"]`);
+        });
+      });
+    }
+  };
   // In bands' order, which is the phases' own.
   const ordered = phases.flatMap(
     (phase) => bands.find((band) => band.id === phase.id) ?? []
@@ -407,9 +619,9 @@ const ConceptE = ({
         aria-label={t`Phase`}
         onValueChange={(next) => {
           const [value] = next;
-          const chosen = value === undefined || value === "all" ? null : value;
-          setFocus(chosen);
-          showPhase(chosen);
+          const picked = value === undefined || value === "all" ? null : value;
+          setFocus(picked);
+          showPhase(picked);
         }}
         size="sm"
         value={[focus ?? "all"]}
@@ -449,36 +661,47 @@ const ConceptE = ({
         <FlowViewport
           flow={flow}
           foot={rail}
-          label={t`Client onboarding`}
+          label={sample.name}
           top={
             <span {...stylex.props(styles.controls)}>
-              <PhaseLookSwitch look={look} />
-              {filter}
+              <LabControls
+                chosen={chosen}
+                collisions={layout === undefined ? null : collisions.length}
+                lab={lab}
+              />
+              {layout === undefined ? <PhaseLookSwitch look={look} /> : null}
+              {layout === undefined ? filter : null}
             </span>
           }
         >
-          <FlowGraph
-            focus={look === "3" ? focus : null}
-            look={drawnLooks.get(look) ?? "none"}
-            onAdd={onAdd}
-            onBands={setBands}
-            onSelect={(task) => {
-              const next = task.id === selected ? null : task.id;
-              setSelected(next);
-              if (next !== null) {
-                // Once the panel has taken its room, the step stands in view.
-                requestAnimationFrame(() => {
-                  requestAnimationFrame(() => {
-                    flow.reveal(`[data-node="${CSS.escape(next)}"]`);
-                  });
-                });
-              }
-            }}
-            phases={phases}
-            selected={selected}
-            starts={starts}
-            tasks={tasks}
-          />
+          {chosen === undefined ? null : (
+            <FlowLab
+              card={lab.k ?? 1}
+              details={sample.details}
+              edges={edges}
+              onCheck={setCollisions}
+              onAdd={onAdd}
+              onSelect={onSelectStep}
+              phases={phases}
+              placement={chosen.placement}
+              selected={selected}
+              starts={sample.starts}
+              tasks={tasks}
+            />
+          )}
+          {chosen === undefined ? (
+            <FlowGraph
+              focus={look === "3" ? focus : null}
+              look={drawnLooks.get(look) ?? "none"}
+              onAdd={onAdd}
+              onBands={setBands}
+              onSelect={onSelectStep}
+              phases={phases}
+              selected={selected}
+              starts={sample.starts}
+              tasks={tasks}
+            />
+          ) : null}
         </FlowViewport>
       )}
       {tab === "overview" || open === undefined ? null : (
@@ -517,7 +740,7 @@ const ConceptE = ({
 };
 
 const ConceptPage = () => {
-  const { c, tab, p } = Route.useSearch();
+  const { c, tab, p, l, s, w, k } = Route.useSearch();
   const { t, i18n } = useLingui();
   const onAdd = (kind: keyof typeof stepKinds): void => {
     toast(i18n._(stepKinds[kind].add));
@@ -526,6 +749,8 @@ const ConceptPage = () => {
   if (c === "e") {
     return (
       <ConceptE
+        key={s ?? "onboarding"}
+        lab={{ l, s, w, k }}
         look={String(p ?? 1)}
         switcher={switcher}
         tab={tab ?? "canvas"}
@@ -601,6 +826,11 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.tab === "string" ? { tab: search.tab } : {}),
     // A number, as the router reads `?p=3`.
     ...(typeof search.p === "number" ? { p: search.p } : {}),
+    // The layout lab: which layout, which sample, serpentine rows, which card.
+    ...(typeof search.l === "string" ? { l: search.l } : {}),
+    ...(typeof search.s === "string" ? { s: search.s } : {}),
+    ...(typeof search.w === "number" ? { w: search.w } : {}),
+    ...(typeof search.k === "number" ? { k: search.k } : {}),
   }),
   component: ConceptPage,
 });

@@ -1,0 +1,759 @@
+import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import { Badge } from "@grasp-os/ui/components/badge";
+import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { CheckIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
+
+import {
+  GoogleLogo,
+  HubSpotLogo,
+  MicrosoftLogo,
+} from "../../connections/brand-logos.ts";
+import { collisionsOf, placeMarks } from "./flow-check.ts";
+import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
+import {
+  AddOn,
+  EndCard,
+  PhaseName,
+  StepCard,
+  boxesIn,
+  rounded,
+} from "./flow-graph.tsx";
+import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
+import {
+  SLOT_H,
+  SLOT_W,
+  better,
+  loopRoute,
+  place,
+  route,
+  scoreOf,
+  sidesOf,
+} from "./flow-layouts.ts";
+import type {
+  LabPhase,
+  LayoutName,
+  Placement,
+  Point,
+  RouteBox,
+  Score,
+} from "./flow-layouts.ts";
+import type { StepDetail } from "./sample-lab.ts";
+import { kindOf } from "./step-kinds.ts";
+import type { StepKindName } from "./step-kinds.ts";
+
+// The layout lab's drawing (concept/workflow-canvas only): concept E's
+// cards placed by one of the layouts in flow-layouts.ts. Each card
+// stands centred in its slot; once drawn the cards are measured and
+// every line is routed between them as they really are, out of and into
+// the sides the layout reads them by.
+//
+// A line belongs to both cards: it leaves one by a small port on the
+// card's edge and enters the next by another, so no arrowhead is needed
+// to read the order: the layout reads it (left to right, or down), and
+// a line that turns back (a wrap, a column's end, a repeat's way back)
+// carries one small arrowhead where it arrives. The line is glass: a
+// soft wide glow, a translucent body and a thin bright core, in the
+// accent's tokens, as thick on screen at 10% as at 200%.
+//
+// Light runs along it once, within the 300ms every answer of the
+// interface keeps to: along every line as the canvas opens, and along
+// the lines into and out of a step when it is opened. It never repeats
+// on its own: a beam that ran all the time would be the one motion
+// Damsko forbids. The exception to put to Ruben: a live run's light
+// moving through its steps for as long as it runs, the one thing worth
+// motion that lasts. Under reduced motion nothing moves; the glow stays.
+//
+// Labels and +'s stand in the free middle of their own line's stretch
+// (flow-check.ts), and the lab counts any collision it finds.
+
+/** The room kept round the drawing, in its own pixels. */
+const EDGE = 48;
+
+const at2 = stylex.create({
+  at: (x: number, y: number) => ({ left: x, top: y }),
+  box: (x: number, y: number, width: number, height: number) => ({
+    left: x,
+    top: y,
+    width,
+    height,
+  }),
+});
+
+// The dash starts just before the line (offset 0.15) and ends just past
+// it (-1), so at rest, before and after, nothing of it shows.
+const travel = stylex.keyframes({
+  from: { strokeDashoffset: 0.15 },
+  to: { strokeDashoffset: -1 },
+});
+
+const styles = stylex.create({
+  wrap: { position: "relative" },
+  slot: {
+    position: "absolute",
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    // SLOT_W and SLOT_H (flow-layouts.ts), which StyleX cannot import.
+    width: "16rem",
+    height: "6.5rem",
+  },
+  card: { display: "flex", width: "16rem" },
+  // A rich card's fact line: the app's mark or a warning, then the fact.
+  fact: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["2"],
+    rowGap: space["1"],
+    minWidth: 0,
+  },
+  group: {
+    position: "absolute",
+    boxSizing: "border-box",
+    borderWidth: size.hairline,
+    borderStyle: "dashed",
+    borderColor: colors.borderStrongColor,
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+  },
+  name: { position: "absolute", zIndex: 1 },
+  nameMiddle: { transform: "translateY(-50%)" },
+  lines: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    overflow: "visible",
+    pointerEvents: "none",
+  },
+  // The glass: glow, body, core. Each keeps its width on screen at any zoom.
+  glow: {
+    fill: "none",
+    stroke: colors.mint,
+    strokeOpacity: 0.14,
+    strokeWidth: 8,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    vectorEffect: "non-scaling-stroke",
+  },
+  body: {
+    fill: "none",
+    stroke: colors.mintDeep,
+    strokeOpacity: 0.28,
+    strokeWidth: 3.5,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    vectorEffect: "non-scaling-stroke",
+  },
+  core: {
+    fill: "none",
+    stroke: colors.pine,
+    strokeWidth: 1.25,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    vectorEffect: "non-scaling-stroke",
+  },
+  // The light: a short bright stretch that runs the line once.
+  light: {
+    fill: "none",
+    stroke: colors.mint,
+    strokeWidth: 3,
+    strokeLinecap: "round",
+    strokeDasharray: "0.15 1.3",
+    strokeDashoffset: -1,
+    vectorEffect: "non-scaling-stroke",
+    animationName: { default: travel, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: duration.easeInOut,
+    animationFillMode: "both",
+  },
+  // A port: the socket on a card's edge a line leaves or enters by.
+  port: {
+    fill: colors.card,
+    stroke: colors.pine,
+    strokeWidth: 1.5,
+    vectorEffect: "non-scaling-stroke",
+  },
+  end: { fill: colors.pine },
+  mark: {
+    position: "absolute",
+    zIndex: 2,
+    transform: "translate(-50%, -50%)",
+  },
+});
+
+/** A line as drawn: its stretches, the edge it draws, and whether it turns back. */
+interface LabLine extends MarkedLine {
+  from: string;
+  to: string;
+  where?: GraphInsertAt;
+  back: boolean;
+}
+
+/** The way each card is read, a repeat's bracket by its first step. */
+const flowOf = (placement: Placement, key: string) =>
+  placement.slots.get(key.replace(/^group:/u, ""))?.flow ?? "right";
+
+/** Every line routed between the boxes `boxOf` gives, as the placement reads them. */
+export const linesOf = (
+  placement: Placement,
+  edges: readonly EdgeSpec[],
+  boxOf: (key: string) => RouteBox | undefined
+): LabLine[] =>
+  edges.flatMap((edge, at): LabLine[] => {
+    const a = boxOf(edge.from);
+    const b = boxOf(edge.to);
+    if (a === undefined || b === undefined) {
+      return [];
+    }
+    const key = `${edge.from}>${edge.to}#${String(at)}`;
+    const base = {
+      key,
+      from: edge.from,
+      to: edge.to,
+      label: edge.label,
+      where: edge.add,
+      add: edge.add !== undefined,
+    };
+    if (edge.kind === "loop") {
+      const group = placement.groups.get(`group:${edge.to}`);
+      return [
+        {
+          ...base,
+          points: loopRoute(a, b, group?.body ?? "across"),
+          back: true,
+        },
+      ];
+    }
+    const branches =
+      edge.kind === "fork" ? placement.branchOut.get(edge.from) : undefined;
+    const { out, into } = sidesOf(
+      flowOf(placement, edge.from),
+      flowOf(placement, edge.to),
+      branches
+    );
+    const hint = placement.hints.get(`${edge.from}>${edge.to}`);
+    return [
+      {
+        ...base,
+        points: route(a, b, out, into, hint),
+        back: hint !== undefined && edge.kind !== "merge",
+      },
+    ];
+  });
+
+/** A slot's box, for scoring before anything is drawn. */
+const slotBox = (placement: Placement, key: string): RouteBox | undefined => {
+  const group = placement.groups.get(key);
+  if (group !== undefined) {
+    return {
+      left: group.left,
+      top: group.top,
+      right: group.left + group.width,
+      bottom: group.top + group.height,
+    };
+  }
+  const slot = placement.slots.get(key);
+  return slot === undefined
+    ? undefined
+    : {
+        left: slot.x,
+        top: slot.y,
+        right: slot.x + SLOT_W,
+        bottom: slot.y + SLOT_H,
+      };
+};
+
+/** The cards' boxes, by key: what nothing may cross. */
+const cardBoxes = (
+  keys: Iterable<string>,
+  boxOf: (key: string) => RouteBox | undefined
+): Map<string, Box> =>
+  new Map(
+    [...keys].flatMap((key) => {
+      const box = boxOf(key);
+      return box === undefined ? [] : [[key, box] as const];
+    })
+  );
+
+/** The lines, their marks and what collides, between the boxes `boxOf` gives. */
+export const drawnWith = (
+  placement: Placement,
+  edges: readonly EdgeSpec[],
+  boxOf: (key: string) => RouteBox | undefined
+): { lines: LabLine[]; marks: Mark[]; collisions: Collision[] } => {
+  const lines = linesOf(placement, edges, boxOf);
+  const cards = cardBoxes(placement.slots.keys(), boxOf);
+  const marks = placeMarks(lines, [...cards.values()]);
+  return { lines, marks, collisions: collisionsOf(cards, lines, marks) };
+};
+
+/** The layouts Auto weighs. */
+const candidates: readonly LayoutName[] = [
+  "spine",
+  "rows",
+  "wrap",
+  "down",
+  "columns",
+];
+
+/** A layout placed for the room, with its score. */
+export interface Chosen {
+  name: LayoutName;
+  placement: Placement;
+  score: Score;
+}
+
+/** Places it as `name` asks, or every way and keeps the best (Auto), each with its score. */
+export const chooseLayout = (
+  name: LayoutName | "auto",
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[],
+  edges: readonly EdgeSpec[],
+  room: { width: number; height: number },
+  serpentine: boolean
+): Chosen => {
+  const scored = (each: LayoutName): Chosen => {
+    const placement = place(each, tasks, phases, room, serpentine);
+    const { lines, collisions } = drawnWith(placement, edges, (key) =>
+      slotBox(placement, key)
+    );
+    return {
+      name: each,
+      placement,
+      score: scoreOf(
+        placement,
+        lines.map((line) => line.points),
+        lines.filter((line) => line.back).length,
+        collisions.length,
+        room
+      ),
+    };
+  };
+  if (name !== "auto") {
+    return scored(name);
+  }
+  let best = scored("spine");
+  for (const each of candidates.slice(1)) {
+    const next = scored(each);
+    if (better(next.score, best.score)) {
+      best = next;
+    }
+  }
+  return best;
+};
+
+/** The lines, their marks and the collisions, measured from the cards as drawn. */
+const useDrawn = (
+  drawing: HTMLElement | null,
+  placement: Placement,
+  edges: readonly EdgeSpec[],
+  onCheck: (collisions: readonly Collision[]) => void
+) => {
+  const shape = JSON.stringify([
+    edges,
+    [...placement.slots],
+    [...placement.groups],
+    [...placement.hints],
+  ]);
+  const [held, setHeld] = useState({ shape, placement, edges });
+  if (held.shape !== shape) {
+    setHeld({ shape, placement, edges });
+  }
+  const [drawn, setDrawn] = useState<{ lines: LabLine[]; marks: Mark[] }>({
+    lines: [],
+    marks: [],
+  });
+  useLayoutEffect(() => {
+    if (drawing === null) {
+      return () => {
+        // Nothing drawn yet.
+      };
+    }
+    const measure = (): void => {
+      const boxes = boxesIn(drawing, "data-node");
+      // The placement's own pixels are the drawing's less its edge room.
+      const boxOf = (key: string): RouteBox | undefined => {
+        const box = boxes.get(key)?.[0];
+        return box === undefined
+          ? undefined
+          : {
+              left: box.left - EDGE,
+              right: box.right - EDGE,
+              top: box.top - EDGE,
+              bottom: box.bottom - EDGE,
+            };
+      };
+      const next = drawnWith(held.placement, held.edges, boxOf);
+      setDrawn({ lines: next.lines, marks: next.marks });
+      onCheck(next.collisions);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(drawing);
+    for (const node of drawing.querySelectorAll("[data-node]")) {
+      observer.observe(node);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [drawing, held, onCheck]);
+  return drawn;
+};
+
+/** Every step, its branches' steps too, by id. */
+const byId = (tasks: readonly DiagramTask[]): Map<string, DiagramTask> =>
+  new Map(
+    tasks.flatMap((task) => [
+      [task.id, task] as const,
+      ...byId(task.scopes.flatMap((scope) => scope.tasks)),
+    ])
+  );
+
+const logos = {
+  microsoft: MicrosoftLogo,
+  hubspot: HubSpotLogo,
+  google: GoogleLogo,
+} as const;
+
+/** The one fact a card says after its kind: the app, who decides, how long, over what, how many ways. */
+const useCardLine = () => {
+  const { t, i18n } = useLingui();
+  return (task: DiagramTask, detail: StepDetail | undefined): string => {
+    const word = i18n._(kindOf(task).word);
+    if (detail?.app !== undefined) {
+      return t`${word} in ${detail.app.name}`;
+    }
+    if (detail?.who !== undefined) {
+      return t`${word} by ${detail.who}`;
+    }
+    if (detail?.waits !== undefined) {
+      return t`${word}, up to ${detail.waits}`;
+    }
+    if (detail?.over !== undefined) {
+      return t`${word} for ${detail.over}`;
+    }
+    if (task.scopes.length > 1) {
+      return t`${word}, ${task.scopes.length} ways`;
+    }
+    return word;
+  };
+};
+
+/**
+ * The second card: what a reader needs at a glance. The kind as its tile
+ * (tinted for a step that branches or repeats, so the shape of the
+ * workflow shows), the title in plain words, then the one fact that says
+ * how it acts: the app it works in (its mark at the end), who approves,
+ * how long it waits, what it repeats over, how many ways it goes. A step
+ * whose app has no account says so in a warning. Settings, instructions
+ * and the last run stay in the panel.
+ */
+const RichCard = ({
+  task,
+  detail,
+  selected,
+  onSelect,
+}: {
+  task: DiagramTask;
+  detail: StepDetail | undefined;
+  selected: boolean;
+  onSelect: (task: DiagramTask) => void;
+}) => {
+  const { t } = useLingui();
+  const lineOf = useCardLine();
+  const kind = kindOf(task);
+  const shapes = task.kind === "if" || task.kind === "forEach";
+  // The app's own mark leads the fact line; a missing account replaces it.
+  let lead: ReactNode = null;
+  if (detail?.missing === true) {
+    lead = (
+      <Badge size="sm" variant="warning">
+        {t`Not connected`}
+      </Badge>
+    );
+  } else if (detail?.app !== undefined) {
+    lead = (
+      <BrandIcon
+        decorative
+        logo={detail.app.brand === null ? undefined : logos[detail.app.brand]}
+        name={detail.app.name}
+        size="xs"
+        tile={false}
+      />
+    );
+  }
+  return (
+    <span data-node={task.id} {...stylex.props(styles.card)}>
+      <Item
+        active={selected}
+        onClick={() => {
+          onSelect(task);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        <ItemMedia align="center">
+          <IconTile
+            icon={kind.icon}
+            size="sm"
+            variant={shapes ? "tinted" : "default"}
+          />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>{task.label ?? task.id}</ItemTitle>
+          <span {...stylex.props(styles.fact)}>
+            {lead}
+            <ItemDescription>{lineOf(task, detail)}</ItemDescription>
+          </span>
+        </ItemContent>
+      </Item>
+    </span>
+  );
+};
+
+/** Its first and last point: where a line meets its cards. */
+const portsOf = (line: LabLine): Point[] => {
+  const [first] = line.points;
+  const last = line.points.at(-1);
+  // A repeat's bracket is not a card: its line has no socket there.
+  return [
+    line.from.startsWith("group:") ? undefined : first,
+    line.to.startsWith("group:") ? undefined : last,
+  ].filter((point): point is Point => point !== undefined);
+};
+
+/** The workflow placed by a layout of the lab. */
+export const FlowLab = ({
+  placement,
+  edges,
+  tasks,
+  phases,
+  details,
+  card,
+  starts,
+  selected,
+  onSelect,
+  onAdd,
+  onCheck,
+}: {
+  placement: Placement;
+  edges: readonly EdgeSpec[];
+  tasks: readonly DiagramTask[];
+  phases: readonly LabPhase[];
+  details: Readonly<Record<string, StepDetail>>;
+  /** Which card: 1 the plain one, 2 the one that says more. */
+  card: number;
+  starts: ReactNode;
+  selected: string | null;
+  onSelect: (task: DiagramTask) => void;
+  onAdd?: (kind: StepKindName, at: GraphInsertAt) => void;
+  /** What collides, each time the drawing is measured. */
+  onCheck: (collisions: readonly Collision[]) => void;
+}) => {
+  const { t } = useLingui();
+  const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
+  const { lines, marks } = useDrawn(drawing, placement, edges, onCheck);
+  const steps = byId(tasks);
+  const shift = (point: Point): Point => ({
+    x: point.x + EDGE,
+    y: point.y + EDGE,
+  });
+  const lit = lines.filter(
+    (line) =>
+      selected !== null && (line.from === selected || line.to === selected)
+  );
+  return (
+    <div
+      ref={setDrawing}
+      {...stylex.props(
+        styles.wrap,
+        at2.box(0, 0, placement.width + EDGE * 2, placement.height + EDGE * 2)
+      )}
+    >
+      {[...placement.groups].map(([key, group]) => (
+        <div
+          data-node={key}
+          key={key}
+          {...stylex.props(
+            styles.group,
+            at2.box(
+              group.left + EDGE,
+              group.top + EDGE,
+              group.width,
+              group.height
+            )
+          )}
+        />
+      ))}
+      {placement.names.map((name) => {
+        const phase = phases.find(({ id }) => id === name.id);
+        return phase === undefined ? null : (
+          <div
+            key={name.id}
+            {...stylex.props(
+              styles.name,
+              name.middle && styles.nameMiddle,
+              at2.at(name.x + EDGE, name.y + EDGE)
+            )}
+          >
+            <PhaseName number={phases.indexOf(phase) + 1} phase={phase} />
+          </div>
+        );
+      })}
+      <svg aria-hidden="true" {...stylex.props(styles.lines)}>
+        <defs>
+          <marker
+            id="flow-lab-end"
+            markerHeight="7"
+            markerUnits="userSpaceOnUse"
+            markerWidth="7"
+            orient="auto-start-reverse"
+            refX="6"
+            refY="3.5"
+            viewBox="0 0 7 7"
+          >
+            <path
+              d="M 0 0.5 L 6.5 3.5 L 0 6.5 Z"
+              {...stylex.props(styles.end)}
+            />
+          </marker>
+        </defs>
+        {lines.map((line) => {
+          const d = rounded(line.points.map(shift));
+          return (
+            <g key={line.key}>
+              <path d={d} {...stylex.props(styles.glow)} />
+              <path d={d} {...stylex.props(styles.body)} />
+              <path
+                d={d}
+                markerEnd={line.back ? "url(#flow-lab-end)" : undefined}
+                {...stylex.props(styles.core)}
+              />
+              <path d={d} pathLength={1} {...stylex.props(styles.light)} />
+            </g>
+          );
+        })}
+        {lit.map((line) => (
+          <path
+            d={rounded(line.points.map(shift))}
+            key={`${selected ?? ""}:${line.key}`}
+            pathLength={1}
+            {...stylex.props(styles.light)}
+          />
+        ))}
+        {lines.flatMap((line) =>
+          portsOf(line).map((point, at) => {
+            const p = shift(point);
+            return (
+              <circle
+                cx={p.x}
+                cy={p.y}
+                key={`${line.key}:port${String(at)}`}
+                r={3.5}
+                {...stylex.props(styles.port)}
+              />
+            );
+          })
+        )}
+      </svg>
+      {[...placement.slots].map(([key, slot]) => {
+        const task = steps.get(key);
+        let body: ReactNode = null;
+        if (key === "start") {
+          body = (
+            <EndCard
+              icon={ZapIcon}
+              kind={t({
+                message: "Starts it",
+                context: "a workflow's trigger",
+              })}
+              node="start"
+              title={starts}
+            />
+          );
+        } else if (key === "end") {
+          body = (
+            <EndCard
+              icon={CheckIcon}
+              kind={t({ message: "Ends it", context: "where a workflow ends" })}
+              node="end"
+              title={t({ message: "Done", context: "where a workflow ends" })}
+            />
+          );
+        } else if (task !== undefined && card === 2) {
+          body = (
+            <RichCard
+              detail={details[key]}
+              onSelect={onSelect}
+              selected={selected === key}
+              task={task}
+            />
+          );
+        } else if (task !== undefined) {
+          body = (
+            <StepCard
+              onSelect={onSelect}
+              quiet={false}
+              selected={selected === key}
+              task={task}
+            />
+          );
+        }
+        return (
+          <div
+            key={key}
+            {...stylex.props(styles.slot, at2.at(slot.x + EDGE, slot.y + EDGE))}
+          >
+            {body}
+          </div>
+        );
+      })}
+      {marks.map((mark) => {
+        const line = lines.find((each) => each.key === mark.line);
+        const x = (mark.box.left + mark.box.right) / 2 + EDGE;
+        const y = (mark.box.top + mark.box.bottom) / 2 + EDGE;
+        if (mark.kind === "label") {
+          return (
+            <span
+              key={`${mark.line}:label`}
+              {...stylex.props(styles.mark, at2.at(x, y))}
+            >
+              <Badge size="sm" variant="secondary">
+                {line?.label}
+              </Badge>
+            </span>
+          );
+        }
+        return onAdd === undefined || line?.where === undefined ? null : (
+          <AddOn
+            at={{ x, y }}
+            key={`${mark.line}:add`}
+            onAdd={onAdd}
+            where={line.where}
+          />
+        );
+      })}
+    </div>
+  );
+};

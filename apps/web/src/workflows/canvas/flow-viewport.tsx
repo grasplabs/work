@@ -133,6 +133,24 @@ export const useFlowView = () => {
   const [room, setRoom] = useState<HTMLDivElement | null>(null);
   const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
   const [placed, setPlaced] = useState(false);
+  /** The height of the controls over the ground's top: what Fit keeps clear. */
+  const [inset, setInset] = useState(0);
+  /** The room's size, kept as it changes: what a layout fits itself to. */
+  const [size, setSize] = useState({ width: 1200, height: 800 });
+  useEffect(() => {
+    if (room === null) {
+      return () => {
+        // No room yet.
+      };
+    }
+    const observer = new ResizeObserver(() => {
+      setSize({ width: room.clientWidth, height: room.clientHeight });
+    });
+    observer.observe(room);
+    return () => {
+      observer.disconnect();
+    };
+  }, [room]);
   /** Shows `box` whole, centred, at no more than `most`. */
   const fitBox = (box: DrawnBox, most = 1): void => {
     if (room === null) {
@@ -143,14 +161,14 @@ export const useFlowView = () => {
     const scale = clamp(
       Math.min(
         (width - MARGIN * 2) / Math.max(box.width, 1),
-        (height - MARGIN * 2) / Math.max(box.height, 1),
+        (height - inset - MARGIN * 2) / Math.max(box.height, 1),
         most
       )
     );
     setView({
       scale,
       x: (width - box.width * scale) / 2 - box.left * scale,
-      y: (height - box.height * scale) / 2 - box.top * scale,
+      y: inset + (height - inset - box.height * scale) / 2 - box.top * scale,
     });
   };
   /** The whole drawing, at no more than 100%. */
@@ -213,6 +231,9 @@ export const useFlowView = () => {
     });
   };
   return {
+    inset,
+    setInset,
+    size,
     view,
     setView,
     room,
@@ -388,7 +409,12 @@ export const FlowViewport = ({
         </div>
       </div>
       {top === undefined ? null : (
-        <div {...stylex.props(styles.top)}>
+        <div
+          ref={(element) => {
+            flow.setInset(element === null ? 0 : element.offsetHeight + 16);
+          }}
+          {...stylex.props(styles.top)}
+        >
           <span {...stylex.props(styles.part)}>{top}</span>
         </div>
       )}

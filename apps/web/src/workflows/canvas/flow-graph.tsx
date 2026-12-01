@@ -1,4 +1,7 @@
-import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import type {
+  DiagramScope,
+  DiagramTask,
+} from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -200,10 +203,10 @@ const styles = stylex.create({
   },
 });
 
-type EdgeKind = "spine" | "fork" | "merge" | "loop";
+export type EdgeKind = "spine" | "fork" | "merge" | "loop";
 
 /** A line to draw, by the keys of the boxes it joins. */
-interface EdgeSpec {
+export interface EdgeSpec {
   from: string;
   to: string;
   kind: EdgeKind;
@@ -218,7 +221,7 @@ interface Outlet {
   add?: GraphInsertAt;
 }
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -252,7 +255,7 @@ export interface PhaseBand {
 const num = (value: number): string => String(Math.round(value * 10) / 10);
 
 /** A polyline as a path, its corners rounded. */
-const rounded = (points: readonly Point[]): string => {
+export const rounded = (points: readonly Point[]): string => {
   const [first] = points;
   if (first === undefined) {
     return "";
@@ -359,7 +362,7 @@ const drawnOf = (edge: EdgeSpec, a: Box, b: Box, key: string): Drawn => {
 };
 
 /** Each keyed box in the drawing, in its own pixels, whatever the canvas's zoom. */
-const boxesIn = (
+export const boxesIn = (
   drawing: HTMLElement,
   attribute: string
 ): Map<string, Box[]> => {
@@ -449,7 +452,7 @@ const useLayout = (
 };
 
 /** The + on a line: a short menu of every kind of step, in plain words. */
-const AddOn = ({
+export const AddOn = ({
   at,
   where,
   onAdd,
@@ -491,114 +494,133 @@ const AddOn = ({
 };
 
 /** The lines to draw, from the steps alone. */
-const useEdgesOf = () => {
-  const { i18n, t } = useLingui();
-  return (tasks: readonly DiagramTask[]): EdgeSpec[] => {
-    const edges: EdgeSpec[] = [];
-    let outlets: Outlet[] = [
-      {
-        key: "start",
-        kind: "spine",
-        add: { parent: null, scope: 0, index: 0 },
-      },
-    ];
-    const into = (key: string, index: number): void => {
-      for (const outlet of outlets) {
+/** The lines to draw, from the steps alone: the spine, each fork and its way back, each repeat. */
+export const edgesFrom = (
+  tasks: readonly DiagramTask[],
+  words: EdgeWords
+): EdgeSpec[] => {
+  const edges: EdgeSpec[] = [];
+  let outlets: Outlet[] = [
+    {
+      key: "start",
+      kind: "spine",
+      add: { parent: null, scope: 0, index: 0 },
+    },
+  ];
+  const into = (key: string, index: number): void => {
+    for (const outlet of outlets) {
+      edges.push({
+        from: outlet.key,
+        to: key,
+        kind: outlet.kind,
+        add:
+          outlet.kind === "spine"
+            ? { parent: null, scope: 0, index }
+            : outlet.add,
+      });
+    }
+  };
+  /** The lines between a branch's steps, one to the next. */
+  const chain = (
+    parent: DiagramTask,
+    scope: number,
+    inner: readonly DiagramTask[]
+  ): void => {
+    for (const [at, task] of inner.entries()) {
+      const before = inner[at - 1];
+      if (before !== undefined) {
         edges.push({
-          from: outlet.key,
-          to: key,
-          kind: outlet.kind,
-          add:
-            outlet.kind === "spine"
-              ? { parent: null, scope: 0, index }
-              : outlet.add,
+          from: before.id,
+          to: task.id,
+          kind: "spine",
+          add: { parent: parent.id, scope, index: at },
         });
       }
-    };
-    /** The lines between a branch's steps, one to the next. */
-    const chain = (
-      parent: DiagramTask,
-      scope: number,
-      inner: readonly DiagramTask[]
-    ): void => {
-      for (const [at, task] of inner.entries()) {
-        const before = inner[at - 1];
-        if (before !== undefined) {
-          edges.push({
-            from: before.id,
-            to: task.id,
-            kind: "spine",
-            add: { parent: parent.id, scope, index: at },
-          });
-        }
-      }
-    };
-    for (const [index, task] of tasks.entries()) {
-      into(task.id, index);
-      if (task.kind === "forEach") {
-        const inner = task.scopes[0]?.tasks ?? [];
-        const [first] = inner;
-        const last = inner.at(-1);
-        if (first !== undefined && last !== undefined) {
-          edges.push({
-            from: task.id,
-            to: first.id,
-            kind: "fork",
-            label: i18n._(scopeWordOf("each")),
-            add: { parent: task.id, scope: 0, index: 0 },
-          });
-          chain(task, 0, inner);
-          edges.push({
-            from: last.id,
-            to: task.id,
-            kind: "loop",
-            label: t({ message: "Next one", context: "a loop's way back" }),
-          });
-        }
-        outlets = [{ key: `group:${task.id}`, kind: "spine" }];
-      } else if (task.scopes.length > 0) {
-        const next: Outlet[] = [];
-        for (const [scope, branch] of task.scopes.entries()) {
-          const [first] = branch.tasks;
-          const last = branch.tasks.at(-1);
-          if (first === undefined || last === undefined) {
-            continue;
-          }
-          edges.push({
-            from: task.id,
-            to: first.id,
-            kind: "fork",
-            label:
-              branch.kind === "else"
-                ? t({ message: "Otherwise", context: "a workflow branch" })
-                : i18n._(scopeWordOf(branch.kind)),
-            add: { parent: task.id, scope, index: 0 },
-          });
-          chain(task, scope, branch.tasks);
-          // A branch that stops never rejoins.
-          if (last.kind !== "raise") {
-            next.push({
-              key: last.id,
-              kind: "merge",
-              add: { parent: task.id, scope, index: branch.tasks.length },
-            });
-          }
-        }
-        // A step whose branches hold nothing yet goes on from itself.
-        outlets = task.scopes.every((scope) => scope.tasks.length === 0)
-          ? [{ key: task.id, kind: "spine" }]
-          : next;
-      } else {
-        outlets = [{ key: task.id, kind: "spine" }];
-      }
     }
-    into("end", tasks.length);
-    return edges;
   };
+  for (const [index, task] of tasks.entries()) {
+    into(task.id, index);
+    if (task.kind === "forEach") {
+      const inner = task.scopes[0]?.tasks ?? [];
+      const [first] = inner;
+      const last = inner.at(-1);
+      if (first !== undefined && last !== undefined) {
+        edges.push({
+          from: task.id,
+          to: first.id,
+          kind: "fork",
+          label: words.branch("each"),
+          add: { parent: task.id, scope: 0, index: 0 },
+        });
+        chain(task, 0, inner);
+        edges.push({
+          from: last.id,
+          to: task.id,
+          kind: "loop",
+          label: words.next,
+        });
+      }
+      outlets = [{ key: `group:${task.id}`, kind: "spine" }];
+    } else if (task.scopes.length > 0) {
+      const next: Outlet[] = [];
+      for (const [scope, branch] of task.scopes.entries()) {
+        const [first] = branch.tasks;
+        const last = branch.tasks.at(-1);
+        if (first === undefined || last === undefined) {
+          continue;
+        }
+        edges.push({
+          from: task.id,
+          to: first.id,
+          kind: "fork",
+          label:
+            branch.kind === "else"
+              ? words.otherwise
+              : words.branch(branch.kind),
+          add: { parent: task.id, scope, index: 0 },
+        });
+        chain(task, scope, branch.tasks);
+        // A branch that stops never rejoins.
+        if (last.kind !== "raise") {
+          next.push({
+            key: last.id,
+            kind: "merge",
+            add: { parent: task.id, scope, index: branch.tasks.length },
+          });
+        }
+      }
+      // A step whose branches hold nothing yet goes on from itself.
+      outlets = task.scopes.every((scope) => scope.tasks.length === 0)
+        ? [{ key: task.id, kind: "spine" }]
+        : next;
+    } else {
+      outlets = [{ key: task.id, kind: "spine" }];
+    }
+  }
+  into("end", tasks.length);
+  return edges;
+};
+
+/** The words on the lines: a branch's, the way back of a repeat. */
+export interface EdgeWords {
+  branch: (kind: DiagramScope["kind"]) => string;
+  otherwise: string;
+  next: string;
+}
+
+/** The lines to draw, from the steps alone, in the page's words. */
+export const useEdgesOf = () => {
+  const { i18n, t } = useLingui();
+  const words: EdgeWords = {
+    branch: (kind) => i18n._(scopeWordOf(kind)),
+    otherwise: t({ message: "Otherwise", context: "a workflow branch" }),
+    next: t({ message: "Next one", context: "a loop's way back" }),
+  };
+  return (tasks: readonly DiagramTask[]): EdgeSpec[] => edgesFrom(tasks, words);
 };
 
 /** A step's card: what it does in a sentence, its kind under it. */
-const StepCard = ({
+export const StepCard = ({
   task,
   selected,
   quiet,
@@ -637,7 +659,7 @@ const StepCard = ({
 };
 
 /** Where it starts or ends: a card of its own, not pressed. */
-const EndCard = ({
+export const EndCard = ({
   node,
   icon,
   title,
@@ -662,7 +684,13 @@ const EndCard = ({
 );
 
 /** A phase's name, its number before it and its count after: in the strip and on a lane. */
-const PhaseName = ({ phase, number }: { phase: FlowPhase; number: number }) => {
+export const PhaseName = ({
+  phase,
+  number,
+}: {
+  phase: FlowPhase;
+  number: number;
+}) => {
   const { t } = useLingui();
   const count = phase.steps.length;
   return (

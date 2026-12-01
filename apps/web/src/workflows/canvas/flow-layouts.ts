@@ -1,0 +1,989 @@
+import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+
+// The layout lab's placement (concept/workflow-canvas only): five ways to
+// place one workflow's steps on the canvas, all from the same model (the
+// steps in order; a condition's branches; a repeat's body; phases if it
+// has them) and drawn by the same cards, lines and router, so only the
+// placement differs. Pure: it places slots of one size (a card's width
+// and the tallest card's height); the cards are centred in their slots
+// and the lines are drawn from the cards as measured (flow-lab.tsx).
+//
+// - Spine: everything on one row, left to right, as concept E draws it
+//   today. The reference the others are judged against.
+// - Phase rows: each phase is a row read left to right; the next phase
+//   starts on the row below, its name at the row's start, and the line
+//   drops from a row's end, back under it, to the next row's start.
+//   Without phases it is one row.
+// - Fit wrap: rows that read left to right and wrap like lines of text.
+//   The row's width is chosen so the drawing's shape matches the room
+//   it is shown in (the largest zoom at which it fits), again whenever
+//   the room changes. A step with branches or a repeat is never split.
+//   `serpentine` runs every other row right to left instead, so a wrap
+//   is a short turn rather than a return across the whole width.
+// - Structure down: the main path runs left to right; what is nested
+//   hangs below its step as a column, read top to bottom: a condition's
+//   branches side by side under it, a repeat's body under its step. A
+//   branch rejoins the main path just before the next step.
+// - Phase columns: each phase is a column read top to bottom, the
+//   columns left to right; a condition's branches side by side under it.
+//   Without phases the steps are split into columns of even height, as
+//   many as fit the room's shape best.
+// - Auto: places it every way and keeps the one that reads best in the
+//   room: the largest zoom at which it fits (to a 5% step), then the
+//   fewest crossing lines, the shortest lines, the fewest turns away from
+//   reading left to right or top to bottom.
+
+/** A side of a card a line leaves or enters by. */
+export type Side = "left" | "right" | "top" | "bottom";
+
+/** The way a card is read: the line comes in and goes out along it. */
+export type Flow = "right" | "left" | "down";
+
+export type LayoutName = "spine" | "rows" | "wrap" | "down" | "columns";
+
+/** A phase: its id, its title and its steps' ids (top-level). */
+export interface LabPhase {
+  id: string;
+  title: string;
+  steps: readonly string[];
+}
+
+/** A card's slot: where it stands and the way it is read. */
+export interface Slot {
+  x: number;
+  y: number;
+  flow: Flow;
+}
+
+export interface LabBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** What a placement gives the drawing. */
+export interface Placement {
+  /** Each card's slot, by its key: a step's id, `start` or `end`. */
+  slots: Map<string, Slot>;
+  /** A repeat's bracket, by `group:<id>`, and how its body reads. */
+  groups: Map<string, LabBox & { body: "across" | "down" }>;
+  /** Where a step with branches sends them. */
+  branchOut: Map<string, Side>;
+  /** A phase's name: where it stands, at a row's start (`middle`, on the row's middle) or a column's top. */
+  names: { id: string; x: number; y: number; middle: boolean }[];
+  /** Ways for lines between rows or columns, by `from>to`. */
+  hints: Map<string, Hint>;
+  width: number;
+  height: number;
+}
+
+/** Where a line that turns back must run: along a gap, not through cards. */
+export interface Hint {
+  viaX?: number;
+  viaY?: number;
+}
+
+/** A slot: a card's width and the tallest card's height. */
+export const SLOT_W = 256;
+export const SLOT_H = 104;
+/** Between two steps along a line; more where a label and a + share it. */
+const GAP = 64;
+const GAP_WIDE = 176;
+/** Under a step whose branches hang below it, and under its branches where they rejoin. */
+const DROP = 160;
+const REJOIN = 112;
+/** How soon after its card a fork's line splits into its branches. */
+const SPLIT = 28;
+/** Between rows, and between branches stacked one above the other. */
+const ROW_GAP = 96;
+const STACK_GAP = 32;
+/** Round a repeat's steps, and under them for the arc back. */
+const PAD = 24;
+const ARC_ROOM = 40;
+/** Room for a phase's name at a row's start, or over a column. */
+const NAME_W = 200;
+const NAME_H = 56;
+
+/** One thing along the main path: a step, a step with branches, or a repeat. */
+type Part =
+  | { kind: "step"; key: string }
+  | { kind: "fork"; key: string; branches: string[][] }
+  | { kind: "loop"; key: string; body: string[] };
+
+/** The main path as parts, from where it starts to where it ends. */
+export const partsOf = (tasks: readonly DiagramTask[]): Part[] => [
+  { kind: "step", key: "start" },
+  ...tasks.map((task): Part => {
+    if (task.kind === "forEach") {
+      return {
+        kind: "loop",
+        key: task.id,
+        body: (task.scopes[0]?.tasks ?? []).map(({ id }) => id),
+      };
+    }
+    if (task.scopes.length > 0) {
+      return {
+        kind: "fork",
+        key: task.id,
+        branches: task.scopes.map((scope) => scope.tasks.map(({ id }) => id)),
+      };
+    }
+    return { kind: "step", key: task.id };
+  }),
+  { kind: "step", key: "end" },
+];
+
+/** A run of cards along a line: its length. */
+const runLength = (count: number): number =>
+  count === 0 ? 0 : count * SLOT_W + (count - 1) * GAP;
+
+/** A part's size laid across: its width and height. */
+const sizeAcross = (part: Part): { w: number; h: number } => {
+  if (part.kind === "fork") {
+    const widest = Math.max(
+      0,
+      ...part.branches.map((b) => runLength(b.length))
+    );
+    const count = part.branches.length;
+    return {
+      w: SLOT_W + GAP_WIDE + widest,
+      h: Math.max(SLOT_H, count * SLOT_H + (count - 1) * STACK_GAP),
+    };
+  }
+  if (part.kind === "loop") {
+    return {
+      w: PAD * 2 + SLOT_W + GAP_WIDE + runLength(part.body.length),
+      h: PAD * 2 + SLOT_H + ARC_ROOM,
+    };
+  }
+  return { w: SLOT_W, h: SLOT_H };
+};
+
+/** The room before a part along a row: wider after a fork, for its rejoining lines. */
+const gapBefore = (parts: readonly Part[], at: number): number => {
+  const before = parts[at - 1];
+  if (before === undefined) {
+    return 0;
+  }
+  return before.kind === "fork" ? GAP_WIDE : GAP;
+};
+
+interface Placed {
+  slots: Map<string, Slot>;
+  groups: Placement["groups"];
+  branchOut: Map<string, Side>;
+}
+
+const emptyPlaced = (): Placed => ({
+  slots: new Map(),
+  groups: new Map(),
+  branchOut: new Map(),
+});
+
+/** A row of parts read left to right from (x, y), each centred on the row: its width and height. */
+const rowSize = (parts: readonly Part[]): { w: number; h: number } => {
+  let w = 0;
+  let h = 0;
+  for (const [at, part] of parts.entries()) {
+    const size = sizeAcross(part);
+    w += gapBefore(parts, at) + size.w;
+    h = Math.max(h, size.h);
+  }
+  return { w, h };
+};
+
+/** Places a row of parts read left to right, its top left at (x, y). */
+const placeRow = (
+  parts: readonly Part[],
+  x: number,
+  y: number,
+  into: Placed,
+  hints: Map<string, Hint>
+): { w: number; h: number } => {
+  const { w, h } = rowSize(parts);
+  let at = x;
+  for (const [index, part] of parts.entries()) {
+    at += gapBefore(parts, index);
+    const size = sizeAcross(part);
+    const top = y + (h - size.h) / 2;
+    if (part.kind === "fork") {
+      into.slots.set(part.key, {
+        x: at,
+        y: top + (size.h - SLOT_H) / 2,
+        flow: "right",
+      });
+      into.branchOut.set(part.key, "right");
+      for (const [b, branch] of part.branches.entries()) {
+        const [first] = branch;
+        if (first !== undefined) {
+          // Each branch splits off just after the card: its own long way in.
+          hints.set(`${part.key}>${first}`, { viaX: at + SLOT_W + SPLIT });
+        }
+        for (const [i, key] of branch.entries()) {
+          into.slots.set(key, {
+            x: at + SLOT_W + GAP_WIDE + i * (SLOT_W + GAP),
+            y: top + b * (SLOT_H + STACK_GAP),
+            flow: "right",
+          });
+        }
+      }
+    } else if (part.kind === "loop") {
+      into.groups.set(`group:${part.key}`, {
+        left: at,
+        top,
+        width: size.w,
+        height: size.h,
+        body: "across",
+      });
+      into.slots.set(part.key, { x: at + PAD, y: top + PAD, flow: "right" });
+      into.branchOut.set(part.key, "right");
+      for (const [i, key] of part.body.entries()) {
+        into.slots.set(key, {
+          x: at + PAD + SLOT_W + GAP_WIDE + i * (SLOT_W + GAP),
+          y: top + PAD,
+          flow: "right",
+        });
+      }
+    } else {
+      into.slots.set(part.key, { x: at, y: top, flow: "right" });
+    }
+    at += size.w;
+  }
+  return { w, h };
+};
+
+/** Turns a placed row round within [x, x + w]: read right to left. */
+const mirrorRow = (
+  keys: readonly string[],
+  groupKeys: readonly string[],
+  x: number,
+  w: number,
+  into: Placed
+): void => {
+  for (const key of keys) {
+    const slot = into.slots.get(key);
+    if (slot !== undefined) {
+      into.slots.set(key, {
+        x: x + w - (slot.x - x) - SLOT_W,
+        y: slot.y,
+        flow: "left",
+      });
+    }
+    if (into.branchOut.has(key)) {
+      into.branchOut.set(key, "left");
+    }
+  }
+  for (const key of groupKeys) {
+    const group = into.groups.get(key);
+    if (group !== undefined) {
+      into.groups.set(key, {
+        ...group,
+        left: x + w - (group.left - x) - group.width,
+      });
+    }
+  }
+};
+
+/** Every card key of a part. */
+const keysOf = (part: Part): string[] => {
+  if (part.kind === "fork") {
+    return [part.key, ...part.branches.flat()];
+  }
+  if (part.kind === "loop") {
+    return [part.key, ...part.body];
+  }
+  return [part.key];
+};
+
+/** The first and last card a line comes into and leaves a part by. */
+const ends = (part: Part): { first: string; last: string } => ({
+  first: part.key,
+  last: part.kind === "loop" ? `group:${part.key}` : part.key,
+});
+
+/** The parts grouped by phase, the start in the first and the end in the last. */
+const byPhase = (
+  parts: readonly Part[],
+  phases: readonly LabPhase[]
+): { phase: LabPhase | null; parts: Part[] }[] => {
+  if (phases.length === 0) {
+    return [{ phase: null, parts: [...parts] }];
+  }
+  const groups: { phase: LabPhase | null; parts: Part[] }[] = phases.map(
+    (phase) => ({
+      phase,
+      parts: parts.filter((part) => phase.steps.includes(part.key)),
+    })
+  );
+  const [first] = groups;
+  const last = groups.at(-1);
+  const [start] = parts;
+  const end = parts.at(-1);
+  if (first !== undefined && start !== undefined) {
+    first.parts.unshift(start);
+  }
+  if (last !== undefined && end !== undefined) {
+    last.parts.push(end);
+  }
+  // Steps no phase holds go with the phase before them.
+  return groups.filter((group) => group.parts.length > 0);
+};
+
+/** The line from a row's last card to the next row's first: along the gap between them. */
+const wrapHint = (
+  from: Part | undefined,
+  to: Part | undefined,
+  hint: Hint,
+  hints: Map<string, Hint>
+): void => {
+  if (from === undefined || to === undefined) {
+    return;
+  }
+  // A step with branches is left by each branch's last step.
+  const lasts =
+    from.kind === "fork"
+      ? from.branches.flatMap((branch) => branch.slice(-1))
+      : [ends(from).last];
+  for (const last of lasts) {
+    hints.set(`${last}>${ends(to).first}`, hint);
+  }
+};
+
+/** Where the branches of a step with branches meet, beside their stack, read the way the row runs; none for any other step. */
+const joinOf = (part: Part | undefined, placed: Placed): number | undefined => {
+  if (part?.kind !== "fork") {
+    return undefined;
+  }
+  const lasts = part.branches.flatMap((branch) => {
+    const slot = placed.slots.get(branch.at(-1) ?? "");
+    return slot === undefined ? [] : [slot];
+  });
+  if (lasts.some((slot) => slot.flow === "left")) {
+    return Math.min(...lasts.map((slot) => slot.x)) - GAP_WIDE;
+  }
+  return Math.max(...lasts.map((slot) => slot.x + SLOT_W)) + GAP_WIDE;
+};
+
+/** Rows of parts, each read left to right (or, `serpentine`, every other right to left). */
+const placeRows = (
+  rows: readonly { phase: LabPhase | null; parts: Part[] }[],
+  serpentine: boolean
+): Placement => {
+  const placed = emptyPlaced();
+  const hints = new Map<string, Hint>();
+  const names: Placement["names"] = [];
+  const named = rows.some((row) => row.phase !== null);
+  const x0 = named ? NAME_W : 0;
+  let y = 0;
+  let width = 0;
+  // Where a row's last step's branches meet before the line turns down.
+  let joinX: number | undefined;
+  for (const [index, row] of rows.entries()) {
+    const { w, h } = placeRow(row.parts, x0, y, placed, hints);
+    if (serpentine && index % 2 === 1) {
+      for (const part of row.parts) {
+        if (part.kind === "fork") {
+          for (const branch of part.branches) {
+            const key = `${part.key}>${branch[0] ?? ""}`;
+            const hint = hints.get(key);
+            if (hint?.viaX !== undefined) {
+              hints.set(key, { viaX: x0 + w - (hint.viaX - x0) });
+            }
+          }
+        }
+      }
+      mirrorRow(
+        row.parts.flatMap(keysOf),
+        row.parts.flatMap((part) =>
+          part.kind === "loop" ? [`group:${part.key}`] : []
+        ),
+        x0,
+        w,
+        placed
+      );
+    }
+    if (row.phase !== null) {
+      names.push({ id: row.phase.id, x: 0, y: y + h / 2, middle: true });
+    }
+    wrapHint(
+      rows[index - 1]?.parts.at(-1),
+      row.parts[0],
+      { viaY: y - ROW_GAP / 2, viaX: joinX },
+      hints
+    );
+    joinX = joinOf(row.parts.at(-1), placed);
+    width = Math.max(width, x0 + w, (joinX ?? 0) + GAP);
+    y += h + ROW_GAP;
+  }
+  return {
+    ...placed,
+    names,
+    hints,
+    width,
+    height: Math.max(0, y - ROW_GAP),
+  };
+};
+
+/** Splits parts into rows no wider than `limit`, never splitting a part. */
+const wrapInto = (parts: readonly Part[], limit: number): Part[][] => {
+  const rows: Part[][] = [[]];
+  for (const part of parts) {
+    const row = rows.at(-1) ?? [];
+    const next = [...row, part];
+    if (row.length > 0 && rowSize(next).w > limit) {
+      // A row never ends on a step with branches: its branches would
+      // rejoin on the next row along one shared way, with no room of
+      // their own. It goes down with the step after it.
+      const last = row.at(-1);
+      if (last?.kind === "fork" && row.length > 1) {
+        row.pop();
+        rows.push([last, part]);
+      } else {
+        rows.push([part]);
+      }
+    } else {
+      row.splice(0, row.length, ...next);
+    }
+  }
+  return rows;
+};
+
+/** The zoom at which a drawing of `w` by `h` fits a room, at most 100%. */
+export const fitZoom = (
+  w: number,
+  h: number,
+  room: { width: number; height: number }
+): number =>
+  Math.min(
+    1,
+    (room.width - 96) / Math.max(w, 1),
+    (room.height - 96) / Math.max(h, 1)
+  );
+
+/** Every width a row could wrap at: each part's end along one long row. */
+const wrapWidths = (parts: readonly Part[]): number[] => {
+  const widths: number[] = [];
+  for (let count = 1; count <= parts.length; count += 1) {
+    widths.push(rowSize(parts.slice(0, count)).w);
+  }
+  return widths;
+};
+
+/** Rows wrapped to the width at which the whole fits the room at the largest zoom. */
+const placeWrap = (
+  parts: readonly Part[],
+  room: { width: number; height: number },
+  serpentine: boolean
+): Placement => {
+  let best: Placement | undefined;
+  let bestZoom = -1;
+  for (const limit of wrapWidths(parts)) {
+    const rows = wrapInto(parts, limit).map((each) => ({
+      phase: null,
+      parts: each,
+    }));
+    const placement = placeRows(rows, serpentine);
+    const zoom = fitZoom(placement.width, placement.height, room);
+    if (zoom > bestZoom + 0.001) {
+      best = placement;
+      bestZoom = zoom;
+    }
+  }
+  return best ?? placeRows([{ phase: null, parts: [...parts] }], serpentine);
+};
+
+/** A part's size laid down a column: its width and height. */
+const sizeDown = (part: Part): { w: number; h: number } => {
+  const columnLength = (count: number): number =>
+    count === 0 ? 0 : count * SLOT_H + (count - 1) * STACK_GAP;
+  if (part.kind === "fork") {
+    const count = part.branches.length;
+    const tallest = Math.max(
+      0,
+      ...part.branches.map((b) => columnLength(b.length))
+    );
+    return {
+      w: Math.max(SLOT_W, count * SLOT_W + (count - 1) * GAP),
+      h: SLOT_H + DROP + tallest,
+    };
+  }
+  if (part.kind === "loop") {
+    return {
+      w: PAD * 2 + SLOT_W + ARC_ROOM,
+      h: PAD * 2 + SLOT_H + DROP + columnLength(part.body.length),
+    };
+  }
+  return { w: SLOT_W, h: SLOT_H };
+};
+
+/** Places a part's nested steps down from its card at (x, y): branches side by side, a body under it. */
+const placeHanging = (
+  part: Part,
+  x: number,
+  y: number,
+  placed: Placed,
+  spineFlow: Flow,
+  hints: Map<string, Hint>
+): void => {
+  if (part.kind === "fork") {
+    placed.slots.set(part.key, { x, y, flow: spineFlow });
+    placed.branchOut.set(part.key, "bottom");
+    for (const [b, branch] of part.branches.entries()) {
+      const [first] = branch;
+      if (first !== undefined) {
+        // Each branch splits off just under the card: its own long way down.
+        hints.set(`${part.key}>${first}`, { viaY: y + SLOT_H + SPLIT });
+      }
+      for (const [i, key] of branch.entries()) {
+        placed.slots.set(key, {
+          x: x + b * (SLOT_W + GAP),
+          y: y + SLOT_H + DROP + i * (SLOT_H + STACK_GAP),
+          flow: "down",
+        });
+      }
+    }
+  } else if (part.kind === "loop") {
+    const size = sizeDown(part);
+    placed.groups.set(`group:${part.key}`, {
+      left: x,
+      top: y,
+      width: size.w,
+      height: size.h,
+      body: "down",
+    });
+    placed.slots.set(part.key, { x: x + PAD, y: y + PAD, flow: spineFlow });
+    placed.branchOut.set(part.key, "bottom");
+    for (const [i, key] of part.body.entries()) {
+      placed.slots.set(key, {
+        x: x + PAD,
+        y: y + PAD + SLOT_H + DROP + i * (SLOT_H + STACK_GAP),
+        flow: "down",
+      });
+    }
+  } else {
+    placed.slots.set(part.key, { x, y, flow: spineFlow });
+  }
+};
+
+/** The main path across, what is nested hanging down under its step. */
+const placeDown = (parts: readonly Part[]): Placement => {
+  const placed = emptyPlaced();
+  const hints = new Map<string, Hint>();
+  let x = 0;
+  let height = 0;
+  for (const [index, part] of parts.entries()) {
+    x += gapBefore(parts, index);
+    const size = sizeDown(part);
+    placeHanging(part, x, 0, placed, "right", hints);
+    if (part.kind === "fork") {
+      // Its branches rejoin under them all, then up the gap to the next step.
+      const next = parts[index + 1];
+      for (const branch of part.branches) {
+        const last = branch.at(-1);
+        if (last !== undefined && next !== undefined) {
+          hints.set(`${last}>${ends(next).first}`, {
+            viaY: size.h + REJOIN,
+            viaX: x + size.w + GAP_WIDE / 2,
+          });
+        }
+      }
+    }
+    x += size.w;
+    height = Math.max(height, size.h);
+  }
+  return {
+    ...placed,
+    names: [],
+    hints,
+    width: x,
+    height: height + REJOIN + GAP,
+  };
+};
+
+/** Columns of parts read top to bottom, the columns left to right, each under its phase's name. */
+const placeColumnsOf = (
+  columns: readonly { phase: LabPhase | null; parts: Part[] }[]
+): Placement => {
+  const placed = emptyPlaced();
+  const hints = new Map<string, Hint>();
+  const names: Placement["names"] = [];
+  const named = columns.some((column) => column.phase !== null);
+  const y0 = named ? NAME_H : 0;
+  let x = 0;
+  let height = 0;
+  for (const [index, column] of columns.entries()) {
+    const width = Math.max(...column.parts.map((part) => sizeDown(part).w));
+    let y = y0;
+    for (const [at, part] of column.parts.entries()) {
+      const size = sizeDown(part);
+      placeHanging(part, x, y, placed, "down", hints);
+      const next = column.parts[at + 1];
+      if (part.kind === "fork" && next !== undefined) {
+        for (const branch of part.branches) {
+          const last = branch.at(-1);
+          if (last !== undefined) {
+            hints.set(`${last}>${ends(next).first}`, {
+              viaY: y + size.h + REJOIN,
+            });
+          }
+        }
+      }
+      y += size.h + (part.kind === "fork" ? DROP : GAP);
+    }
+    if (column.phase !== null) {
+      names.push({ id: column.phase.id, x, y: 0, middle: false });
+    }
+    wrapHint(
+      columns[index - 1]?.parts.at(-1),
+      column.parts[0],
+      { viaX: x - GAP_WIDE / 2 },
+      hints
+    );
+    height = Math.max(height, y - GAP);
+    x += width + GAP_WIDE;
+  }
+  return { ...placed, names, hints, width: x - GAP_WIDE, height };
+};
+
+/** Splits parts into `count` columns of about even height, in order. */
+const balance = (parts: readonly Part[], count: number): Part[][] => {
+  const heights = parts.map((part) => sizeDown(part).h + GAP);
+  const total = heights.reduce((sum, h) => sum + h, 0);
+  const target = total / count;
+  const columns: Part[][] = [[]];
+  let run = 0;
+  for (const [at, part] of parts.entries()) {
+    const h = heights[at] ?? 0;
+    const column = columns.at(-1) ?? [];
+    if (column.length > 0 && run + h / 2 > target && columns.length < count) {
+      columns.push([part]);
+      run = h;
+    } else {
+      column.push(part);
+      run += h;
+    }
+  }
+  return columns;
+};
+
+/** Phase columns, or columns of even height that fit the room best. */
+const placeColumns = (
+  parts: readonly Part[],
+  phases: readonly LabPhase[],
+  room: { width: number; height: number }
+): Placement => {
+  if (phases.length > 0) {
+    return placeColumnsOf(byPhase(parts, phases));
+  }
+  let best: Placement | undefined;
+  let bestZoom = -1;
+  for (let count = 1; count <= Math.max(1, parts.length); count += 1) {
+    const placement = placeColumnsOf(
+      balance(parts, count).map((each) => ({ phase: null, parts: each }))
+    );
+    const zoom = fitZoom(placement.width, placement.height, room);
+    if (zoom > bestZoom + 0.001) {
+      best = placement;
+      bestZoom = zoom;
+    }
+  }
+  return best ?? placeColumnsOf([{ phase: null, parts: [...parts] }]);
+};
+
+/** Places the workflow one way, for a room of the given size. */
+export const place = (
+  name: LayoutName,
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[],
+  room: { width: number; height: number },
+  serpentine: boolean
+): Placement => {
+  const parts = partsOf(tasks);
+  if (name === "rows") {
+    return placeRows(byPhase(parts, phases), serpentine);
+  }
+  if (name === "wrap") {
+    return placeWrap(parts, room, serpentine);
+  }
+  if (name === "down") {
+    return placeDown(parts);
+  }
+  if (name === "columns") {
+    return placeColumns(parts, phases, room);
+  }
+  return placeRows([{ phase: null, parts }], false);
+};
+
+// ---- Lines -----------------------------------------------------------------
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A card's box as the router reads it. */
+export interface RouteBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+const OUT = 20;
+
+const pointOn = (box: RouteBox, side: Side): Point => {
+  const midX = (box.left + box.right) / 2;
+  const midY = (box.top + box.bottom) / 2;
+  if (side === "left") {
+    return { x: box.left, y: midY };
+  }
+  if (side === "right") {
+    return { x: box.right, y: midY };
+  }
+  if (side === "top") {
+    return { x: midX, y: box.top };
+  }
+  return { x: midX, y: box.bottom };
+};
+
+/** Which way a line travels as it leaves by `side`. */
+const away: Record<Side, Point> = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  top: { x: 0, y: -1 },
+  bottom: { x: 0, y: 1 },
+};
+
+const across = (side: Side): boolean => side === "left" || side === "right";
+
+/** Between a line out of one side and into another, both across: on, or back along a gap. */
+const betweenAcross = (
+  a: RouteBox,
+  b: RouteBox,
+  p1: Point,
+  p2: Point,
+  way: number,
+  hint: Hint | undefined
+): Point[] => {
+  if ((p2.x - p1.x) * way > 0 && hint?.viaY === undefined) {
+    const mx = hint?.viaX ?? (p1.x + p2.x) / 2;
+    return [
+      { x: mx, y: p1.y },
+      { x: mx, y: p2.y },
+    ];
+  }
+  const my =
+    hint?.viaY ??
+    (b.top >= a.bottom
+      ? (a.bottom + b.top) / 2
+      : Math.max(a.bottom, b.bottom) + OUT);
+  if (hint?.viaX !== undefined) {
+    // Branches that rejoin on the next row meet beside their stack first.
+    return [
+      { x: hint.viaX, y: p1.y },
+      { x: hint.viaX, y: my },
+      { x: p2.x, y: my },
+    ];
+  }
+  return [
+    { x: p1.x, y: my },
+    { x: p2.x, y: my },
+  ];
+};
+
+/** Between a line out of a card's foot and into another's top: on down, or across a gap. */
+const betweenDown = (
+  a: RouteBox,
+  b: RouteBox,
+  p1: Point,
+  p2: Point,
+  way: number,
+  hint: Hint | undefined
+): Point[] => {
+  if ((p2.y - p1.y) * way > 0 && hint?.viaX === undefined) {
+    const my = hint?.viaY ?? (p1.y + p2.y) / 2;
+    return [
+      { x: p1.x, y: my },
+      { x: p2.x, y: my },
+    ];
+  }
+  const mx =
+    hint?.viaX ??
+    (b.left >= a.right
+      ? (a.right + b.left) / 2
+      : Math.max(a.right, b.right) + OUT);
+  return [
+    { x: mx, y: p1.y },
+    { x: mx, y: p2.y },
+  ];
+};
+
+/**
+ * The line from `a` to `b` as right-angled stretches: out of `a` by `out`,
+ * into `b` by `into` (the side it enters by), along the gap `hint` names
+ * where it must turn back.
+ */
+export const route = (
+  a: RouteBox,
+  b: RouteBox,
+  out: Side,
+  into: Side,
+  hint: Hint | undefined
+): Point[] => {
+  const p0 = pointOn(a, out);
+  const p3 = pointOn(b, into);
+  const p1 = { x: p0.x + away[out].x * OUT, y: p0.y + away[out].y * OUT };
+  const p2 = { x: p3.x + away[into].x * OUT, y: p3.y + away[into].y * OUT };
+  let middle: Point[];
+  if (across(out) && across(into)) {
+    middle = betweenAcross(a, b, p1, p2, away[out].x, hint);
+  } else if (!(across(out) || across(into))) {
+    middle = betweenDown(a, b, p1, p2, away[out].y, hint);
+  } else if (across(out)) {
+    middle = [{ x: p2.x, y: p1.y }];
+  } else if (hint?.viaY !== undefined && hint.viaX !== undefined) {
+    middle = [
+      { x: p1.x, y: hint.viaY },
+      { x: hint.viaX, y: hint.viaY },
+      { x: hint.viaX, y: p2.y },
+    ];
+  } else {
+    middle = [{ x: p1.x, y: p2.y }];
+  }
+  return [p0, p1, ...middle, p2, p3];
+};
+
+/** A repeat's way back, from its last step to its first, round the outside of its body. */
+export const loopRoute = (
+  last: RouteBox,
+  head: RouteBox,
+  body: "across" | "down"
+): Point[] => {
+  if (body === "across") {
+    const y = Math.max(last.bottom, head.bottom) + 28;
+    const lx = (last.left + last.right) / 2;
+    const hx = (head.left + head.right) / 2;
+    return [
+      { x: lx, y: last.bottom },
+      { x: lx, y },
+      { x: hx, y },
+      { x: hx, y: head.bottom },
+    ];
+  }
+  const x = Math.max(last.right, head.right) + 20;
+  const ly = (last.top + last.bottom) / 2;
+  const hy = (head.top + head.bottom) / 2;
+  return [
+    { x: last.right, y: ly },
+    { x, y: ly },
+    { x, y: hy },
+    { x: head.right, y: hy },
+  ];
+};
+
+/** The sides a line leaves and enters by: along the way each card is read, or a step's branches. */
+export const sidesOf = (
+  from: Flow,
+  to: Flow,
+  fromBranches: Side | undefined
+): { out: Side; into: Side } => {
+  const outOf: Record<Flow, Side> = {
+    right: "right",
+    left: "left",
+    down: "bottom",
+  };
+  const intoOf: Record<Flow, Side> = {
+    right: "left",
+    left: "right",
+    down: "top",
+  };
+  return { out: fromBranches ?? outOf[from], into: intoOf[to] };
+};
+
+// ---- Scoring -----------------------------------------------------------------
+
+/** How a placement reads in a room: the figures Auto weighs, in order. */
+export interface Score {
+  /** Labels, +'s or lines that collide (flow-check.ts): none is the first thing asked. */
+  collisions: number;
+  zoom: number;
+  crossings: number;
+  length: number;
+  turns: number;
+}
+
+/** Whether a horizontal and a vertical stretch cross inside both. */
+const crosses = (h: [Point, Point], v: [Point, Point]): boolean => {
+  const [h0, h1] = h;
+  const [v0, v1] = v;
+  const { x } = v0;
+  const { y } = h0;
+  return (
+    x > Math.min(h0.x, h1.x) + 1 &&
+    x < Math.max(h0.x, h1.x) - 1 &&
+    y > Math.min(v0.y, v1.y) + 1 &&
+    y < Math.max(v0.y, v1.y) - 1
+  );
+};
+
+/** Scores a placement's lines, drawn between its slots, for a room. */
+export const scoreOf = (
+  placement: Placement,
+  lines: readonly (readonly Point[])[],
+  turns: number,
+  collisions: number,
+  room: { width: number; height: number }
+): Score => {
+  const stretches = lines.map((points) =>
+    points
+      .slice(1)
+      .map((point, at): [Point, Point] => [points[at] ?? point, point])
+  );
+  let crossings = 0;
+  let length = 0;
+  for (const [i, line] of stretches.entries()) {
+    for (const [p, q] of line) {
+      length += Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+    }
+    for (const other of stretches.slice(i + 1)) {
+      for (const s of line) {
+        for (const o of other) {
+          const sh = Math.abs(s[0].y - s[1].y) < 0.5;
+          const oh = Math.abs(o[0].y - o[1].y) < 0.5;
+          if (sh && !oh && crosses(s, o)) {
+            crossings += 1;
+          } else if (!sh && oh && crosses(o, s)) {
+            crossings += 1;
+          }
+        }
+      }
+    }
+  }
+  return {
+    collisions,
+    zoom: fitZoom(placement.width, placement.height, room),
+    crossings,
+    length: Math.round(length),
+    turns,
+  };
+};
+
+/** Whether `a` reads better than `b`: no collisions, then zoom to a 5% step, crossings, length, turns. */
+export const better = (a: Score, b: Score): boolean => {
+  if ((a.collisions === 0) !== (b.collisions === 0)) {
+    return a.collisions === 0;
+  }
+  const za = Math.floor(a.zoom * 20);
+  const zb = Math.floor(b.zoom * 20);
+  if (za !== zb) {
+    return za > zb;
+  }
+  if (a.crossings !== b.crossings) {
+    return a.crossings < b.crossings;
+  }
+  if (Math.abs(a.length - b.length) > 200) {
+    return a.length < b.length;
+  }
+  return a.turns < b.turns;
+};
