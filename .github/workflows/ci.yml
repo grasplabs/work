@@ -176,6 +176,10 @@ jobs:
       # packages/app-kit against the registry's files it pins by hash, but
       # for its listed changes; no network (scripts/app-kit-sync.ts).
       - run: vp run check:app-kit
+      # The kit's changelog names the surface report committed beside it
+      # (scripts/check-kit-changelog.ts); release, below, checks that the
+      # report is the one the build writes.
+      - run: vp run check:kit-changelog
       # drizzle-kit exits 0 when it can't load a schema, saying why on
       # stderr alone; it writes nothing there when it works. So a
       # generator that says anything there fails the job, or the snapshot
@@ -994,6 +998,14 @@ jobs:
       # without building; admin-build, below, checks the admin's).
       - if: github.event_name != 'push'
         run: git diff --exit-code -- '*routeTree.gen.ts'
+      # And the App kit's surface report, which needs an entry in the kit's
+      # changelog when it changes (generated, above, checks that).
+      - if: github.event_name != 'push'
+        run: |
+          git diff --exit-code -- packages/app-kit/kit.api.md || {
+            echo "::error::What App pages can import from the kit changed: commit packages/app-kit/kit.api.md as the build wrote it (node packages/compiler/build.ts), and add an entry to packages/app-kit/CHANGELOG.md (vp run check:kit-changelog names its hash)."
+            exit 1
+          }
       # Every file but the build's `.grasp-release` marker, which only
       # release:build reads. The download checks the artifact's digest, and
       # each job that uses it checks every file against the manifest again.

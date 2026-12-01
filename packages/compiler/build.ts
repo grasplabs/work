@@ -22,6 +22,7 @@ import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import {
   EXIT_CRASHED,
   NotFoundError,
@@ -93,6 +94,8 @@ const sdk = realpathSync(path.join(modules, "@grasp-os/sdk"));
  * module of the kit is built from, App code's SDK entries included.
  */
 const runtime = realpathSync(path.join(sdk, "node_modules/@grasp-os/runtime"));
+/** The SDK's connector catalog: the release's connectors, as types. */
+const catalogFile = path.join(runtime, "src/app/connector-catalog.gen.ts");
 /**
  * The runtime's own dependency: its types name `@grasp-os/shared`'s (a
  * workflow's `Json`, a run's errors), so the kit's type chunks
@@ -1604,11 +1607,13 @@ const ownDeclarations = (declarations: Map<string, string>): RolldownPlugin => {
  * the kit's types (`/node_modules/@grasp-os/runtime/src/app/react.d.ts`), with a
  * package.json for each own package that exports its modules' chunks
  * and nothing else. Other packages stay imports, resolved among the
- * kit's types.
+ * kit's types. What a shared chunk exports goes by short names (`t`,
+ * `n`) unless `named`, which keeps each by its own.
  */
 const rollUpTypes = async (
   specifiers: readonly string[],
-  replaced: Readonly<Record<string, string>>
+  replaced: Readonly<Record<string, string>>,
+  named: boolean
 ): Promise<Record<string, string>> => {
   const own = specifiers.filter((specifier) => ownModuleOf(specifier));
   const entries = new Map(
@@ -1639,6 +1644,7 @@ const rollUpTypes = async (
     const { output } = await bundle.generate({
       format: "es",
       entryFileNames: "[name].d.ts",
+      minifyInternalExports: !named,
       // A shared chunk goes beside its main module (rolldown names it by
       // that module's file), as `.shared.d.ts`: never an entry's name,
       // which the module may have (`index`, `workflow`). A chunk with no
@@ -1881,12 +1887,13 @@ interface TypeChunks {
  * and of everything else only what a check of the chunks reads: the
  * libraries that only the sources' insides imported go with them. Fails
  * the build should the chunks not type-check, or leave any of
- * `specifiers` unresolved.
+ * `specifiers` unresolved. `named` as `rollUpTypes` takes it.
  */
 const typeChunks = async (
   sources: Readonly<Record<string, string>>,
   specifiers: readonly string[],
-  replaced: Readonly<Record<string, string>>
+  replaced: Readonly<Record<string, string>>,
+  named = false
 ): Promise<TypeChunks> => {
   const libraries = Object.fromEntries(
     Object.entries(sources).filter(
@@ -1896,7 +1903,10 @@ const typeChunks = async (
         )
     )
   );
-  const files = { ...libraries, ...(await rollUpTypes(specifiers, replaced)) };
+  const files = {
+    ...libraries,
+    ...(await rollUpTypes(specifiers, replaced, named)),
+  };
   const { read, error } = readByKit(files, specifiers);
   if (error !== undefined) {
     throw new Error(
@@ -2289,11 +2299,20 @@ const kitChunkFiles = (
 /** The module core imports the compiler's version from, as `#version`. */
 const releaseVersionModule = path.join(dist, "version.js");
 
-/** The version a version module names, if it is there. */
-const versionIn = (file: string): string | undefined =>
-  existsSync(file)
-    ? /version = "(?<version>[0-9a-f]+)"/u.exec(readText(file))?.groups?.version
-    : undefined;
+/**
+ * Writes `text` to `file` in one step, so a reader never finds it half
+ * written, and only if it says something else: a build that changes
+ * nothing touches nothing, and reloads nothing that watches it.
+ */
+const writeIfChanged = (file: string, text: string): void => {
+  if (existsSync(file) && readText(file) === text) {
+    return;
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  const written = `${file}.${process.pid}.tmp`;
+  writeFileSync(written, text);
+  renameSync(written, file);
+};
 
 /**
  * Puts a release's `files` in `assets`, whole or not at all: written next
@@ -2365,6 +2384,82 @@ const pruneReleases = (assets: string): void => {
   }
 };
 
+/** Where the kit's surface report goes, beside the kit's changelog. */
+const surfaceReportFile = path.join(appKit, "kit.api.md");
+
+/** What the report reads of a library's package.json. */
+const libraryManifest = z.object({
+  name: z.string().optional(),
+  version: z.string().optional(),
+});
+
+/** A file of the kit's types by its package: `/node_modules/x/y` is `x/y`. */
+const packagePathOf = (file: string): string =>
+  file.slice("/node_modules/".length);
+
+/**
+ * The kit's surface report (`surfaceReportFile`): what an App page can
+ * import from the kit, from `surface`, the type chunks of a page's
+ * imports alone. Each own module a page may import as one declaration,
+ * then the chunks they share, and the version of each library their
+ * types read. A change to it needs a new entry in the kit's changelog
+ * beside it (scripts/check-kit-changelog.ts).
+ */
+const surfaceReport = (surface: TypeChunks): string => {
+  const specifiers = new Map(
+    Object.entries(surface.resolved).map(([specifier, file]) => [
+      file,
+      specifier,
+    ])
+  );
+  const libraries = new Set<string>();
+  const entries: [string, string][] = [];
+  const sharedChunks: [string, string][] = [];
+  for (const [file, text] of Object.entries(surface.files)) {
+    const at = packagePathOf(file);
+    const own = ownModuleOf(at) !== undefined;
+    if (path.posix.basename(file) === "package.json") {
+      const { name, version } = libraryManifest.parse(JSON.parse(text));
+      // A folder's own package.json (`{ "type": "module" }`) names none.
+      if (!own && name !== undefined && version !== undefined) {
+        libraries.add(`- \`${name}\` ${version}`);
+      }
+    } else if (own) {
+      const specifier = specifiers.get(file);
+      const block = `\`\`\`ts\n${text.replaceAll(/[ \t]+$/gmu, "").trim()}\n\`\`\``;
+      if (specifier === undefined) {
+        sharedChunks.push([at, `## Shared: \`${at}\`\n\n${block}`]);
+      } else {
+        entries.push([
+          specifier,
+          `## \`${specifier}\` (\`${at}\`)\n\n${block}`,
+        ]);
+      }
+    }
+  }
+  const sections = [entries, sharedChunks].flatMap((group) =>
+    group.toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([, section]) => section)
+  );
+  return `# The App kit's surface
+
+<!-- Generated by packages/compiler/build.ts: don't edit it. -->
+
+What an App page can import from the kit, as its type check gets it:
+each module of \`@grasp-os/app-kit\`, \`@grasp-os/sdk\` and
+\`@grasp-os/sdk/react\` rolled up into one declaration, without doc comments,
+then the chunks they share, and the version of each library they read.
+The connector catalog is the release's, not the kit's, so its
+\`ConnectorCatalog\` is empty here. When this changes, add an entry to
+CHANGELOG.md beside it.
+
+## Libraries
+
+${[...libraries].toSorted().join("\n")}
+
+${sections.join("\n\n")}
+`;
+};
+
 /**
  * Builds the kit, then the compiler: its files into `assets`, and the
  * version that names them into `versionModule`.
@@ -2429,11 +2524,12 @@ const buildAppCompiler = async (
     sdkRoot,
   ];
   const stylesheets = collectStylesheets();
-  // Generated workflow code is type-checked against its SDK entries too,
-  // and an App's server code against the SDK's server side.
+  // A page is type-checked against its imports and lucide-react's icons;
+  // generated workflow code against its SDK entries too, and an App's
+  // server code against the SDK's server side.
+  const pageTyped = [...imports, "lucide-react"];
   const typed = [
-    ...imports,
-    "lucide-react",
+    ...pageTyped,
     ...generatedWorkflowSdkImports,
     // An App's server code is type-checked against what it and its
     // generated modules import (app-code.ts).
@@ -2456,6 +2552,22 @@ const buildAppCompiler = async (
   };
   const kitJson = JSON.stringify(kit);
   const chunks = await typeChunks(typeSources, typed, replaced);
+  // The kit's surface report: a page's imports rolled up on their own, so
+  // a change to the server's types alone leaves it as it is, their shared
+  // chunks' types by name, so it reads as their sources do, and with no
+  // connector in the catalog, which is the release's (and core's tests'
+  // own), never the kit's.
+  writeIfChanged(
+    surfaceReportFile,
+    surfaceReport(
+      await typeChunks(
+        typeSources,
+        pageTyped,
+        { [catalogFile]: connectorCatalogSource(new Map()) },
+        true
+      )
+    )
+  );
   const encoder = new TextEncoder();
   const { blob: typesBlob, ...types } = kitTypesOf(
     Object.fromEntries(
@@ -2531,12 +2643,7 @@ const buildAppCompiler = async (
   // dev server that reloads on it finds the whole release. A module that
   // names this version already is left alone, so a build that changes
   // nothing (a test among the kit's sources was edited) reloads nothing.
-  if (versionIn(versionModule) !== version) {
-    mkdirSync(path.dirname(versionModule), { recursive: true });
-    const written = `${versionModule}.${process.pid}.tmp`;
-    writeFileSync(written, `export const version = "${version}";\n`);
-    renameSync(written, versionModule);
-  }
+  writeIfChanged(versionModule, `export const version = "${version}";\n`);
   pruneReleases(assets);
   const kitSize = Object.values(kitBuild.code).join("").length;
   console.info(
@@ -2561,8 +2668,7 @@ await withBuildLock(assets, async () => {
     testCatalog === undefined
       ? {}
       : {
-          [path.join(runtime, "src/app/connector-catalog.gen.ts")]:
-            readText(testCatalog),
+          [catalogFile]: readText(testCatalog),
         };
   await buildAppCompiler(assets, versionModule, replaced);
 });
