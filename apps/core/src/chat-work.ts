@@ -87,23 +87,28 @@ export class ChatWorkRecord {
   }
 
   /**
-   * Keeps `subject`, in `in`, unless the chat lists it already: what a
-   * write is about to land on is listed before it does, and moves only
-   * once it landed (`keep`). Whether it was new.
+   * `subject` is about to be written in `in`: the turn's from now, so its
+   * check checks it whether or not the chat is told the write landed;
+   * kept, when the chat doesn't list it yet. One it lists already keeps
+   * its place, time and step, which its pages see: it moves once the
+   * write lands (`keep`). Whether it is new to the list.
    */
-  listed(subject: Subject, worked: WorkedIn): boolean {
+  settingOut(subject: Subject, worked: WorkedIn): boolean {
+    const ofSubject = and(
+      eq(work.subjectKind, subject.kind),
+      eq(work.subjectId, subject.id)
+    );
     const kept = this.#db
       .select({ id: work.id })
       .from(work)
-      .where(
-        and(eq(work.subjectKind, subject.kind), eq(work.subjectId, subject.id))
-      )
+      .where(ofSubject)
       .get();
-    if (kept !== undefined) {
-      return false;
+    if (kept === undefined) {
+      this.keep(subject, worked);
+      return true;
     }
-    this.keep(subject, worked);
-    return true;
+    this.#db.update(work).set({ turnId: worked.turnId }).where(ofSubject).run();
+    return false;
   }
 
   /** What the chat worked on, the latest first. */

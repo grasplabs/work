@@ -96,6 +96,42 @@ describe("what a chat worked on, in its own object", () => {
   );
 
   it(
+    "counts a subject as the turn's from the moment its write sets out, before it lands and if the chat is never told it did, its place in the list moving only once it is",
+    slow,
+    async () => {
+      const chat = await chatFor();
+      await chat.writes(await chat.runIn("turn-1", "call-1"), app("desk"));
+      await chat.writes(await chat.runIn("turn-1", "call-2"), app("ledger"));
+      const before = await chat.worked();
+      // The next turn sets out to write the desk, and the chat is never
+      // told the write landed.
+      await chat
+        .object()
+        .codeRunOf(
+          chat.person.userId,
+          await chat.runIn("turn-2", "call-3"),
+          app("desk")
+        );
+
+      expect({
+        turnTwo: await chat.ofTurn("turn-2"),
+        turnOne: await chat.ofTurn("turn-1"),
+        // What its pages are sent: as it was.
+        listed: await chat.worked(),
+        before,
+      }).toStrictEqual({
+        turnTwo: [app("desk")],
+        turnOne: [app("ledger")],
+        listed: before,
+        before: [
+          { kind: "app", id: "ledger", callId: "call-2" },
+          { kind: "app", id: "desk", callId: "call-1" },
+        ],
+      });
+    }
+  );
+
+  it(
     "keeps what a turn wrote through a restart of the chat's object, and what it writes after",
     slow,
     async () => {

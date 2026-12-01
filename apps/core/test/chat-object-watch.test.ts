@@ -6,7 +6,9 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
+import { ChatCodeRuns } from "../src/chat-code-runs.ts";
 import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
+import { ChatWorkRecord } from "../src/chat-work.ts";
 import { maxQueuedChat } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
@@ -405,6 +407,53 @@ describe("a chat followed on its own object", () => {
         provenanceAgain: false,
         stranger: "agent.chat_not_found",
       });
+    }
+  );
+
+  it(
+    "reads what the chat worked on and its provenance once for its followers, never again for updates that change neither",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      const page = await followedChat(object, userId);
+      await vi.waitFor(() => {
+        expect(page.frames.length).toBeGreaterThan(0);
+      }, carried);
+      // Every read of either from here on, counted. Told by a count: the
+      // object runs in its own context.
+      const reads = { worked: 0, sources: 0 };
+      // oxlint-disable-next-line typescript/unbound-method -- called with its record below
+      const { list } = ChatWorkRecord.prototype;
+      // oxlint-disable-next-line typescript/unbound-method -- called with its runs below
+      const { sources } = ChatCodeRuns.prototype;
+      const listed = vi
+        .spyOn(ChatWorkRecord.prototype, "list")
+        .mockImplementation(function read(this: ChatWorkRecord) {
+          reads.worked += 1;
+          return list.call(this);
+        });
+      const sourced = vi
+        .spyOn(ChatCodeRuns.prototype, "sources")
+        .mockImplementation(function read(this: ChatCodeRuns) {
+          reads.sources += 1;
+          return sources.call(this);
+        });
+      onTestFinished(() => {
+        listed.mockRestore();
+        sourced.mockRestore();
+      });
+      // Five updates in a row that change neither, each one waited for.
+      for (const checking of [true, false, true, false, true]) {
+        const from = page.frames.length;
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await object.turnChecking(userId, checking);
+        // oxlint-disable-next-line no-await-in-loop -- one update after the other
+        await vi.waitFor(() => {
+          expect(page.frames.slice(from).at(-1)).toMatchObject({ checking });
+        }, carried);
+      }
+
+      expect(reads).toStrictEqual({ worked: 0, sources: 0 });
     }
   );
 

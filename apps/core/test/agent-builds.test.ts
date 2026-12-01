@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { ChatSession } from "../src/chat-session.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import {
   appName,
@@ -206,6 +207,49 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         ],
       ],
       answer: "Two things fail.",
+    });
+  });
+
+  it("checks an App a turn wrote that an earlier turn wrote too, though the chat couldn't be told the write landed", async () => {
+    const mistyped = fixed.replace(
+      "const Desk = () => (",
+      'const count: number = "seven";\n\nconst Desk = () => ('
+    );
+    const { chat } = await setUp((app) => [
+      // The first turn writes the App, and its check passes.
+      toolStep("writeFile", { app, files: { "src/routes/index.tsx": fixed } }),
+      says("The desk is written."),
+      // The next writes it again, wrongly.
+      toolStep("writeFile", {
+        app,
+        files: { "src/routes/index.tsx": mistyped },
+      }),
+      says("The count is in."),
+      says("Two things fail."),
+    ]);
+    await chat.ask("Add a desk page to the Ledger");
+    // The chat can't be told the second write landed: the write stands.
+    const told = vi
+      .spyOn(ChatSession.prototype, "draftWritten")
+      .mockRejectedValue(new Error("The chat's object is out of reach"));
+    let answered: Awaited<ReturnType<typeof chat.ask>>;
+    let tellings: number;
+    try {
+      answered = await chat.ask("Count the desks too");
+    } finally {
+      tellings = told.mock.calls.length;
+      told.mockRestore();
+    }
+
+    expect({
+      tellings,
+      answer: answered.answer,
+      // Its check ran for the App this turn wrote.
+      checks: turnChecks(chat.provider),
+    }).toMatchObject({
+      tellings: 1,
+      answer: "Two things fail.",
+      checks: [[{ errors: 2 }]],
     });
   });
 
