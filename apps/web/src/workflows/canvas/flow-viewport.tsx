@@ -86,6 +86,7 @@ const styles = stylex.create({
     position: "relative",
     flexGrow: 1,
     minHeight: 0,
+    minWidth: 0,
     overflow: "hidden",
     cursor: "grab",
     touchAction: "none",
@@ -133,6 +134,10 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   part: { pointerEvents: "auto", justifySelf: "start" },
+  // The canvas's tools and its zoom, side by side.
+  tools: { display: "flex", alignItems: "center", gap: space["2"] },
+  // The steps to add beside the ground, the ground taking the rest.
+  middle: { display: "flex", flexGrow: 1, minHeight: 0, minWidth: 0 },
   // Under the chat's bar: no part in the middle, where the bar stands.
   // The controls level with the bar's box, under the warning it may carry.
   under: {
@@ -371,6 +376,9 @@ export const FlowViewport = ({
   top,
   foot,
   over,
+  side,
+  drawer,
+  tools,
 }: {
   flow: FlowView;
   /** What the drawing is, for a screen reader. */
@@ -382,6 +390,12 @@ export const FlowViewport = ({
   foot?: ReactNode;
   /** Over the ground, where it places itself: a sheet beside a step. */
   over?: ReactNode;
+  /** Beside the ground at its start, the ground narrowing for it: the steps to add. */
+  side?: ReactNode;
+  /** Under the ground, over its foot, the ground shortening for it: a run's drawer. */
+  drawer?: ReactNode;
+  /** Before the zoom in the foot: the canvas's own tools. */
+  tools?: ReactNode;
 }) => {
   const { t } = useLingui();
   const { view, setView, room, setRoom, attach, fit, zoomAt } = flow;
@@ -473,6 +487,10 @@ export const FlowViewport = ({
     if (control !== null && step === null && !spaceHeld) {
       return;
     }
+    // A card that can be dragged moves itself; the ground stays (Space held, it pans).
+    if (event.target.closest("[data-drag]") !== null && !spaceHeld) {
+      return;
+    }
     press.current = { x: event.clientX, y: event.clientY, moved: false };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -514,28 +532,32 @@ export const FlowViewport = ({
           <span {...stylex.props(styles.part)}>{top}</span>
         </div>
       )}
-      <div
-        onPointerCancel={onPointerUp}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        ref={setRoom}
-        {...stylex.props(
-          styles.room,
-          (dragging || spaceHeld) && styles.dragging,
-          place.dots(view.x, view.y, PITCH)
-        )}
-      >
+      <div {...stylex.props(styles.middle)}>
+        {side}
         <div
-          ref={attach}
+          onPointerCancel={onPointerUp}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          ref={setRoom}
           {...stylex.props(
-            styles.drawing,
-            place.view(view.x, view.y, view.scale)
+            styles.room,
+            (dragging || spaceHeld) && styles.dragging,
+            place.dots(view.x, view.y, PITCH)
           )}
         >
-          {children}
+          <div
+            ref={attach}
+            {...stylex.props(
+              styles.drawing,
+              place.view(view.x, view.y, view.scale)
+            )}
+          >
+            {children}
+          </div>
         </div>
       </div>
+      {drawer}
       {over}
       <div
         {...stylex.props(
@@ -545,7 +567,8 @@ export const FlowViewport = ({
           above && bar !== null && place.over(bar)
         )}
       >
-        <span {...stylex.props(styles.part)}>
+        <span {...stylex.props(styles.part, styles.tools)}>
+          {tools}
           <ButtonGroup aria-label={t`Zoom`}>
             <Button
               aria-label={t`Zoom out`}

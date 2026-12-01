@@ -29,8 +29,13 @@ export type Side = "left" | "right" | "top" | "bottom";
 /** The way a card is read: the line comes in and goes out along it. */
 export type Flow = "right" | "left" | "down";
 
-/** The layouts the lab places by: one, now. */
-export type LayoutName = "right";
+/**
+ * The layouts the lab places by: phases as columns down, side by side to
+ * the right (the default); one column down, its phases stacked down it
+ * as sections; and phases as
+ * columns of rows across (round 13's first take).
+ */
+export type LayoutName = "columns" | "down" | "rows";
 
 /** A phase: its id, its title and its steps' ids (top-level). */
 export interface LabPhase {
@@ -74,8 +79,9 @@ export interface Placement {
   lanes: Lane[];
   width: number;
   height: number;
-  /** The width its cards were placed at. */
+  /** The size its cards were placed at. */
   slotW: number;
+  slotH: number;
 }
 
 /** Where a line must run: along a gap, not through cards. */
@@ -84,38 +90,86 @@ export interface Hint {
   viaY?: number;
 }
 
-/** A slot: a card's width and the tallest card's height. */
-export const SLOT_W = 224;
-export const SLOT_H = 104;
-/** Between two steps along a row. */
-const GAP = 48;
-/** After a step with branches: room for its ways to meet, a + and a label. */
-const GAP_WIDE = 176;
-/** After branches hung below their step: room for their lines to meet. */
-const GAP_HUNG = 128;
-/** How soon after its card a step's line splits into its branches. */
-const SPLIT = 28;
-/** Between a step and its branches hung below it. */
-const DROP = 48;
 /**
- * How far in from their step its hung branches start: past the step's
- * middle, where their line comes down, with room for a label and a + on
- * the way into each.
+ * The geometry the placing in hand uses, along the flow and across it:
+ * a card's length along the flow (`along`) and breadth across it
+ * (`across`), and the room between parts. Placing works along one axis;
+ * a column is placed as a row and turned (`turned`). Held here while
+ * `place` runs, synchronously: a concept's shortcut, which a real canvas
+ * would pass as an argument.
  */
-const INDENT = SLOT_W / 2 + 148;
-/** Between rows, and between branches stacked one above the other. */
-const ROW_GAP = 128;
-const STACK_GAP = 32;
-/** Round a repeat's steps, and under them for its way back. */
-const PAD = 24;
-const ARC_ROOM = 40;
-/** After branches that end their row: room for their ways to meet and turn down. */
-const FORK_END = 112;
+interface Geometry {
+  along: number;
+  across: number;
+  /** Between two steps along the flow. */
+  gap: number;
+  /** After a step with branches: room for its ways to meet, a + and a label. */
+  gapWide: number;
+  /** After branches hung below their step: room for their lines to meet. */
+  gapHung: number;
+  /** How soon after its card a step's line splits into its branches. */
+  split: number;
+  /** Between a step and its branches hung below it. */
+  drop: number;
+  /** Between rows, and between branches side by side. */
+  rowGap: number;
+  stackGap: number;
+  /** Round a repeat's steps, and beside them for its way back. */
+  pad: number;
+  arcRoom: number;
+  /** After branches that end their row: room for their ways to meet and turn. */
+  forkEnd: number;
+}
+
+/** Rows across: a card 224 wide along the row, 104 high across it. */
+const ROWS: Geometry = {
+  along: 224,
+  across: 104,
+  gap: 48,
+  gapWide: 176,
+  gapHung: 128,
+  split: 28,
+  drop: 48,
+  rowGap: 128,
+  stackGap: 32,
+  pad: 24,
+  arcRoom: 40,
+  forkEnd: 112,
+};
+
+/**
+ * Columns down: a card 280 wide (17.5rem) and 144 high with its kind's
+ * tag over it, along the column; the room between steps holds a + .
+ */
+const COLUMNS: Geometry = {
+  along: 152,
+  across: 280,
+  gap: 48,
+  gapWide: 104,
+  gapHung: 104,
+  split: 24,
+  drop: 48,
+  rowGap: 128,
+  stackGap: 48,
+  pad: 24,
+  arcRoom: 40,
+  forkEnd: 96,
+};
+
+const g: Geometry = { ...ROWS };
+
+/** A card's width and height as the rows place them (the column's are COLUMNS'). */
+export const SLOT_W = ROWS.along;
+export const SLOT_H = ROWS.across;
+/** How far in from their step its hung branches start: past its middle, with room for a label and a +. */
+const indent = (): number => g.along / 2 + 148;
 /** Between two phases' columns: their lanes, and the line between them in the middle. */
 const PHASE_GAP = 128;
 /** A column's lane round its steps, and over them for its name. */
 const LANE_PAD = 24;
 export const LANE_HEAD = 44;
+/** Over a column's first step, room for its name above the line coming in from the phase before. */
+const NAME_ROOM = 32;
 /** The room the drawing keeps round its lanes (flow-lab.tsx's edge). */
 export const EDGE_ROOM = 48;
 /** The fewest and the most cards a phase's rows hold across. */
@@ -203,14 +257,14 @@ interface Placing {
   hints: Map<string, Hint>;
 }
 
-const heightOf = (seat: Seat): number => seat.above + SLOT_H + seat.below;
+const heightOf = (seat: Seat): number => seat.above + g.across + seat.below;
 
 /** The room after a part in its row: wider after a step's branches, for their ways to meet. */
 const gapAfter = (part: Part, seat: Seat): number => {
   if (part.kind !== "fork") {
-    return GAP;
+    return g.gap;
   }
-  return seat.hung ? GAP_HUNG : GAP_WIDE;
+  return seat.hung ? g.gapHung : g.gapWide;
 };
 
 /** A row of parts as they stand, none made to fit: its width and reach. */
@@ -272,20 +326,20 @@ const branchSeats = (
 
 const stackHeight = (seats: readonly Seat[]): number =>
   seats.reduce((sum, seat) => sum + heightOf(seat), 0) +
-  Math.max(0, seats.length - 1) * STACK_GAP;
+  Math.max(0, seats.length - 1) * g.stackGap;
 
 const forkAcross = (
   part: Extract<Part, { kind: "fork" }>,
   limit: number,
   placing: Placing
 ): Seat => {
-  const seats = branchSeats(part, limit - SLOT_W - GAP_WIDE, placing);
-  const h = Math.max(SLOT_H, stackHeight(seats));
-  const above = (h - SLOT_H) / 2;
+  const seats = branchSeats(part, limit - g.along - g.gapWide, placing);
+  const h = Math.max(g.across, stackHeight(seats));
+  const above = (h - g.across) / 2;
   return {
-    w: SLOT_W + GAP_WIDE + Math.max(0, ...seats.map((seat) => seat.w)),
+    w: g.along + g.gapWide + Math.max(0, ...seats.map((seat) => seat.w)),
     above,
-    below: h - SLOT_H - above,
+    below: h - g.across - above,
     hung: false,
   };
 };
@@ -295,11 +349,14 @@ const forkHung = (
   limit: number,
   placing: Placing
 ): Seat => {
-  const seats = branchSeats(part, limit - INDENT, placing);
+  const seats = branchSeats(part, limit - indent(), placing);
   return {
-    w: Math.max(SLOT_W, INDENT + Math.max(0, ...seats.map((seat) => seat.w))),
+    w: Math.max(
+      g.along,
+      indent() + Math.max(0, ...seats.map((seat) => seat.w))
+    ),
     above: 0,
-    below: DROP + stackHeight(seats),
+    below: g.drop + stackHeight(seats),
     hung: true,
   };
 };
@@ -311,13 +368,13 @@ const loopAcross = (
 ): Seat => {
   const body = innerSeat(
     part.body,
-    limit - PAD * 2 - SLOT_W - GAP_WIDE,
+    limit - g.pad * 2 - g.along - g.gapWide,
     placing
   );
   return {
-    w: PAD * 2 + SLOT_W + GAP_WIDE + body.w,
-    above: PAD + body.above,
-    below: body.below + ARC_ROOM + PAD,
+    w: g.pad * 2 + g.along + g.gapWide + body.w,
+    above: g.pad + body.above,
+    below: body.below + g.arcRoom + g.pad,
     hung: false,
   };
 };
@@ -327,11 +384,11 @@ const loopHung = (
   limit: number,
   placing: Placing
 ): Seat => {
-  const body = innerSeat(part.body, limit - PAD * 2 - INDENT, placing);
+  const body = innerSeat(part.body, limit - g.pad * 2 - indent(), placing);
   return {
-    w: PAD * 2 + Math.max(SLOT_W, INDENT + body.w),
-    above: PAD,
-    below: DROP + heightOf(body) + ARC_ROOM + PAD,
+    w: g.pad * 2 + Math.max(g.along, indent() + body.w),
+    above: g.pad,
+    below: g.drop + heightOf(body) + g.arcRoom + g.pad,
     hung: true,
   };
 };
@@ -350,7 +407,7 @@ const seatOf = (part: Part, limit: number, placing: Placing): Seat => {
       ? across
       : loopHung(part, limit, placing);
   }
-  return { w: SLOT_W, above: 0, below: 0, hung: false };
+  return { w: g.along, above: 0, below: 0, hung: false };
 };
 
 // ---- Placing -------------------------------------------------------------------
@@ -367,9 +424,9 @@ const placePart = (
   placing.slots.set(part.key, { x, y: spine, flow: "right" });
   if (part.kind === "fork") {
     placing.branchOut.set(part.key, seat.hung ? "bottom" : "right");
-    const inner = seat.hung ? limit - INDENT : limit - SLOT_W - GAP_WIDE;
-    const left = seat.hung ? x + INDENT : x + SLOT_W + GAP_WIDE;
-    let top = seat.hung ? spine + SLOT_H + DROP : spine - seat.above;
+    const inner = seat.hung ? limit - indent() : limit - g.along - g.gapWide;
+    const left = seat.hung ? x + indent() : x + g.along + g.gapWide;
+    let top = seat.hung ? spine + g.across + g.drop : spine - seat.above;
     for (const [b, branch] of part.branches.entries()) {
       const branchSeat = branchSeats(part, inner, placing)[b];
       const [first] = branch;
@@ -380,17 +437,17 @@ const placePart = (
         if (!seat.hung) {
           // Each branch splits off just after the card: its own long way in.
           placing.hints.set(`${part.key}>${first.key}`, {
-            viaX: x + SLOT_W + SPLIT,
+            viaX: x + g.along + g.split,
           });
         }
         placing.row(branch, left, top + branchSeat.above, inner);
       }
-      top += heightOf(branchSeat) + STACK_GAP;
+      top += heightOf(branchSeat) + g.stackGap;
     }
     return;
   }
   if (part.kind === "loop") {
-    placing.slots.set(part.key, { x: x + PAD, y: spine, flow: "right" });
+    placing.slots.set(part.key, { x: x + g.pad, y: spine, flow: "right" });
     placing.branchOut.set(part.key, seat.hung ? "bottom" : "right");
     placing.groups.set(`group:${part.key}`, {
       left: x,
@@ -400,20 +457,20 @@ const placePart = (
       body: seat.hung ? "down" : "across",
     });
     if (seat.hung) {
-      const inner = limit - PAD * 2 - INDENT;
+      const inner = limit - g.pad * 2 - indent();
       const body = innerSeat(part.body, inner, placing);
       placing.row(
         part.body,
-        x + PAD + INDENT,
-        spine + SLOT_H + DROP + body.above,
+        x + g.pad + indent(),
+        spine + g.across + g.drop + body.above,
         inner
       );
     } else {
       placing.row(
         part.body,
-        x + PAD + SLOT_W + GAP_WIDE,
+        x + g.pad + g.along + g.gapWide,
         spine,
-        limit - PAD * 2 - SLOT_W - GAP_WIDE
+        limit - g.pad * 2 - g.along - g.gapWide
       );
     }
   }
@@ -506,7 +563,7 @@ const placeNext = (
   if (!acrossFork(last, limit, placing)) {
     return [[...row], [part]];
   }
-  if (rowSeat(row, limit, placing).w + FORK_END <= limit) {
+  if (rowSeat(row, limit, placing).w + g.forkEnd <= limit) {
     return [[...row], [part]];
   }
   if (row.length > 1 && fits([last, part], limit, placing)) {
@@ -568,19 +625,19 @@ const rowsWithin = (
   const seats = rows.map((row) => rowSeat(row, limit, placing));
   const height =
     seats.reduce((sum, seat) => sum + heightOf(seat), 0) +
-    Math.max(0, seats.length - 1) * ROW_GAP;
+    Math.max(0, seats.length - 1) * g.rowGap;
   const width = Math.max(
     ...rows.map((row, at) => {
       const w = seats[at]?.w ?? 0;
       // A row that ends on branches keeps room for their ways to meet.
-      return row.at(-1)?.kind === "fork" ? w + FORK_END : w;
+      return row.at(-1)?.kind === "fork" ? w + g.forkEnd : w;
     })
   );
   return { rows, width, height, hung: placing.hung, limit };
 };
 
 /** The widest a row of `count` cards is. */
-const rowOf = (count: number): number => count * SLOT_W + (count - 1) * GAP;
+const rowOf = (count: number): number => count * g.along + (count - 1) * g.gap;
 
 /**
  * The phase's rows: the fewest cards across for which they stand within
@@ -599,8 +656,8 @@ const phaseRows = (parts: readonly Part[], height: number) => {
   return chosen;
 };
 
-/** Places the workflow: its phases as columns from the left, each as tall as the canvas. */
-export const place = (
+/** Phases as columns of rows across, each as tall as the canvas, from the left. */
+const placeInRows = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   room: { width: number; height: number }
@@ -608,7 +665,7 @@ export const place = (
   const parts = partsOf(tasks);
   // The height a column's rows may take: the canvas less its edges and the lane round them.
   const height = Math.max(
-    SLOT_H,
+    g.across,
     room.height - EDGE_ROOM * 2 - LANE_HEAD - LANE_PAD * 2
   );
   const placing = emptyPlacing(new Set());
@@ -630,7 +687,7 @@ export const place = (
       placing.hung.add(key);
     }
     // The column hugs its rows: a phase of two steps is two steps wide.
-    const columnWidth = Math.max(width, SLOT_W);
+    const columnWidth = Math.max(width, g.along);
     let y = 0;
     for (const [index, row] of rows.entries()) {
       const seat = rowSeat(row, limit, placing);
@@ -641,10 +698,10 @@ export const place = (
         if (previous !== undefined) {
           // Down from the row before, round the left of this row's start.
           const last = previous.at(-1);
-          const gap = y - ROW_GAP / 2;
+          const gap = y - g.rowGap / 2;
           const join =
             last?.kind === "fork"
-              ? x + rowSeat(previous, limit, placing).w + FORK_END - 16
+              ? x + rowSeat(previous, limit, placing).w + g.forkEnd - 16
               : undefined;
           for (const out of outsOfRow(previous)) {
             placing.hints.set(`${out}>${first.key}`, { viaY: gap, viaX: join });
@@ -660,7 +717,7 @@ export const place = (
         }
       }
       placeRow(row, x, spine, limit, placing);
-      y += heightOf(seat) + ROW_GAP;
+      y += heightOf(seat) + g.rowGap;
     }
     const columnHeight = Math.max(height, own);
     tallest = Math.max(tallest, columnHeight);
@@ -682,7 +739,7 @@ export const place = (
       right: x + columnWidth,
       join:
         lastRow.at(-1)?.kind === "fork"
-          ? x + rowSeat(lastRow, limit, placing).w + FORK_END - 16
+          ? x + rowSeat(lastRow, limit, placing).w + g.forkEnd - 16
           : undefined,
     };
     x += columnWidth + PHASE_GAP;
@@ -695,8 +752,213 @@ export const place = (
     lanes,
     width: x - PHASE_GAP,
     height: tallest,
-    slotW: SLOT_W,
+    slotW: g.along,
+    slotH: g.across,
   };
+};
+
+/** A placing placed along rows, turned to read down: across becomes down, along becomes across. */
+const turned = (
+  placing: Placing
+): Pick<Placement, "slots" | "groups" | "branchOut" | "hints"> => ({
+  slots: new Map(
+    [...placing.slots].map(([key, slot]) => [
+      key,
+      { x: slot.y, y: slot.x, flow: "down" as const },
+    ])
+  ),
+  groups: new Map(
+    [...placing.groups].map(([key, box]) => [
+      key,
+      {
+        left: box.top,
+        top: box.left,
+        width: box.height,
+        height: box.width,
+        body: box.body === "across" ? ("down" as const) : ("across" as const),
+      },
+    ])
+  ),
+  branchOut: new Map(
+    [...placing.branchOut].map(([key, side]) => [
+      key,
+      side === "right" ? ("bottom" as const) : ("right" as const),
+    ])
+  ),
+  hints: new Map(
+    [...placing.hints].map(([key, hint]) => [
+      key,
+      {
+        ...(hint.viaY === undefined ? {} : { viaX: hint.viaY }),
+        ...(hint.viaX === undefined ? {} : { viaY: hint.viaX }),
+      },
+    ])
+  ),
+});
+
+/**
+ * Phases as columns read down, side by side to the right, or the whole
+ * workflow as one column. Each column is placed as one row along the
+ * flow, with no width to break at, and turned; its steps' branches stand
+ * side by side under them, at any depth. A phase's last steps reach the
+ * next by going down past their column, across the gap, and in at the
+ * next column's top.
+ */
+const placeColumns = (
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[]
+): Placement => {
+  const parts = partsOf(tasks);
+  const placing = emptyPlacing(new Set());
+  const spans: {
+    phase: LabPhase | null;
+    from: number;
+    to: number;
+    along: number;
+  }[] = [];
+  // Along the flow is x here, across it y; turned at the end.
+  let v = 0;
+  let longest = 0;
+  let before: { parts: Part[]; along: number; to: number } | undefined;
+  for (const group of byPhase(parts, phases)) {
+    const seat = rowSeat(group.parts, Number.POSITIVE_INFINITY, placing);
+    const [first] = group.parts;
+    if (before !== undefined && first !== undefined) {
+      for (const out of outsOfRow(before.parts)) {
+        // Down past the column's end, with room for each line's own +.
+        placing.hints.set(`${out}>${first.key}`, {
+          viaX: before.along + g.gapWide,
+          viaY: before.to + PHASE_GAP / 2,
+        });
+      }
+    }
+    const end = placeRow(
+      group.parts,
+      0,
+      v + seat.above,
+      Number.POSITIVE_INFINITY,
+      placing
+    );
+    const across = heightOf(seat);
+    spans.push({ phase: group.phase, from: v, to: v + across, along: end });
+    longest = Math.max(longest, end);
+    before = { parts: group.parts, along: end, to: v + across };
+    v += across + PHASE_GAP;
+  }
+  const lanes: Lane[] = spans.flatMap((span) =>
+    span.phase === null
+      ? []
+      : [
+          {
+            phase: span.phase.id,
+            first: true,
+            // Every column as long as the longest, so the lanes end as one.
+            // Its name stands over the line that comes in from the phase before.
+            box: {
+              left: span.from - LANE_PAD,
+              top: -LANE_HEAD - NAME_ROOM,
+              width: span.to - span.from + LANE_PAD * 2,
+              height: longest + LANE_HEAD + NAME_ROOM + g.gapWide + LANE_PAD,
+            },
+          },
+        ]
+  );
+  return {
+    ...turned(placing),
+    lanes,
+    width: Math.max(0, v - PHASE_GAP),
+    height: longest,
+    slotW: g.across,
+    slotH: g.along,
+  };
+};
+
+/**
+ * The whole workflow as one column read down, its phases stacked down it
+ * as sections: every phase on one spine, so the line runs straight from
+ * one into the next, its name over it in the room between them.
+ */
+const placeDown = (
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[]
+): Placement => {
+  const parts = partsOf(tasks);
+  const placing = emptyPlacing(new Set());
+  const groups = byPhase(parts, phases);
+  const seats = groups.map((group) =>
+    rowSeat(group.parts, Number.POSITIVE_INFINITY, placing)
+  );
+  // One spine for every phase: the widest reach either side of it.
+  const above = Math.max(0, ...seats.map((seat) => seat.above));
+  const below = Math.max(0, ...seats.map((seat) => seat.below));
+  const across = above + g.across + below;
+  // Between two phases: the lane's foot, its name's room and the next lane's top.
+  const between = LANE_PAD * 2 + LANE_HEAD + g.gapWide;
+  const spans: { phase: LabPhase | null; from: number; to: number }[] = [];
+  let u = 0;
+  let previous: Part[] | undefined;
+  for (const group of groups) {
+    const [first] = group.parts;
+    if (previous !== undefined && first !== undefined) {
+      for (const out of outsOfRow(previous)) {
+        placing.hints.set(`${out}>${first.key}`, { viaX: u - between / 2 });
+      }
+    }
+    const end = placeRow(
+      group.parts,
+      u,
+      above,
+      Number.POSITIVE_INFINITY,
+      placing
+    );
+    spans.push({ phase: group.phase, from: u, to: end });
+    previous = group.parts;
+    u = end + between;
+  }
+  const lanes: Lane[] = spans.flatMap((span) =>
+    span.phase === null
+      ? []
+      : [
+          {
+            phase: span.phase.id,
+            first: true,
+            box: {
+              left: -LANE_PAD,
+              top: span.from - LANE_HEAD,
+              width: across + LANE_PAD * 2,
+              height: span.to - span.from + LANE_HEAD + LANE_PAD,
+            },
+          },
+        ]
+  );
+  return {
+    ...turned(placing),
+    lanes,
+    width: across,
+    height: Math.max(0, u - between),
+    slotW: g.across,
+    slotH: g.along,
+  };
+};
+
+/** Places the workflow one way, with that way's geometry held while it does. */
+export const place = (
+  tasks: readonly DiagramTask[],
+  phases: readonly LabPhase[],
+  room: { width: number; height: number },
+  layout: LayoutName = "columns"
+): Placement => {
+  Object.assign(g, layout === "rows" ? ROWS : COLUMNS);
+  try {
+    if (layout === "rows") {
+      return placeInRows(tasks, phases, room);
+    }
+    return layout === "down"
+      ? placeDown(tasks, phases)
+      : placeColumns(tasks, phases);
+  } finally {
+    Object.assign(g, ROWS);
+  }
 };
 
 // ---- Lines -----------------------------------------------------------------
@@ -797,6 +1059,14 @@ const betweenDown = (
     (b.left >= a.right
       ? (a.right + b.left) / 2
       : Math.max(a.right, b.right) + OUT);
+  if (hint?.viaY !== undefined) {
+    // Down past what stands under it first, then across, then back up.
+    return [
+      { x: p1.x, y: hint.viaY },
+      { x: mx, y: hint.viaY },
+      { x: mx, y: p2.y },
+    ];
+  }
   return [
     { x: mx, y: p1.y },
     { x: mx, y: p2.y },
@@ -850,23 +1120,29 @@ export const loopRoute = (
   group: { left: number; top: number; width: number; height: number },
   body: "across" | "down"
 ): Point[] => {
-  const ly = (last.top + last.bottom) / 2;
-  const gx = Math.max(last.right + 12, group.left + group.width - 12);
+  const gx = group.left + group.width - 12;
+  const gy = group.top + group.height - 12;
   if (body === "across") {
-    const gy = group.top + group.height - 16;
+    // Out of its end, down the bracket's end and along its foot, up into the step's.
+    const ly = (last.top + last.bottom) / 2;
     const hx = (head.left + head.right) / 2;
+    const ex = Math.max(last.right + 12, gx);
     return [
       { x: last.right, y: ly },
-      { x: gx, y: ly },
-      { x: gx, y: gy },
+      { x: ex, y: ly },
+      { x: ex, y: gy },
       { x: hx, y: gy },
       { x: hx, y: head.bottom },
     ];
   }
+  // Read down: out of its foot, along the bracket's foot and up its end,
+  // into the step's side, so it passes nothing of the body, however deep.
+  const lx = (last.left + last.right) / 2;
   const hy = (head.top + head.bottom) / 2;
   return [
-    { x: last.right, y: ly },
-    { x: gx, y: ly },
+    { x: lx, y: last.bottom },
+    { x: lx, y: gy },
+    { x: gx, y: gy },
     { x: gx, y: hy },
     { x: head.right, y: hy },
   ];

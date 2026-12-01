@@ -3,11 +3,11 @@ import { describe, expect, test } from "vite-plus/test";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import { edgesFrom } from "./flow-graph.tsx";
 import { linesOf } from "./flow-lab.tsx";
-import { SLOT_H, crossingsOf, place } from "./flow-layouts.ts";
-import type { Placement, RouteBox } from "./flow-layouts.ts";
+import { crossingsOf, place } from "./flow-layouts.ts";
+import type { LayoutName, Placement, RouteBox } from "./flow-layouts.ts";
 import { labSamples } from "./sample-lab.ts";
 
-// Phases to the right, on every sample, the nested one too, in rooms the
+// Every layout, on every sample, the nested one too, in rooms the
 // size of a 1440 and a 1280 window's canvas and a narrow one: no line runs
 // through a card, no label or + sits on a card, a turn's line or another
 // mark, no two lines cross, and every step at every depth has its card.
@@ -24,6 +24,9 @@ const rooms = [
   { width: 1026, height: 700 },
   { width: 700, height: 900 },
 ];
+
+/** Every layout the lab offers: down, phases to the right in columns, and in rows. */
+const layouts: readonly LayoutName[] = ["down", "columns", "rows"];
 
 /** A slot's box, as the cards stand before they are measured. */
 const boxOf =
@@ -45,7 +48,7 @@ const boxOf =
           left: slot.x,
           top: slot.y,
           right: slot.x + placement.slotW,
-          bottom: slot.y + SLOT_H,
+          bottom: slot.y + placement.slotH,
         };
   };
 
@@ -54,8 +57,10 @@ describe("the canvas's layout", () => {
     const found: string[] = [];
     for (const sample of labSamples) {
       const edges = edgesFrom(sample.tasks, words);
-      for (const room of rooms) {
-        const placement = place(sample.tasks, sample.phases, room);
+      for (const [layout, room] of layouts.flatMap((each) =>
+        rooms.map((size) => [each, size] as const)
+      )) {
+        const placement = place(sample.tasks, sample.phases, room, layout);
         const box = boxOf(placement);
         const lines = linesOf(placement, edges, box);
         const cards = new Map(
@@ -65,7 +70,7 @@ describe("the canvas's layout", () => {
           })
         );
         const marks = placeMarks(lines, [...cards.values()]);
-        const at = `${sample.id} ${String(room.width)}`;
+        const at = `${sample.id} ${layout} ${String(room.width)}`;
         for (const edge of edges) {
           for (const key of [edge.from, edge.to]) {
             if (box(key) === undefined) {

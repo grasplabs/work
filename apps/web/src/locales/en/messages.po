@@ -131,6 +131,10 @@ msgstr "{app}'s model can't be read, so its calls get no answer."
 msgid "{app}'s tools"
 msgstr "{app}'s tools"
 
+#: src/workflows/canvas/flow-card.tsx
+msgid "{apps, plural, one {# app} other {# apps}}"
+msgstr "{apps, plural, one {# app} other {# apps}}"
+
 #: src/projects/project-counts.tsx
 msgid "{apps, plural, one {# App} other {# Apps}}"
 msgstr "{apps, plural, one {# App} other {# Apps}}"
@@ -569,6 +573,10 @@ msgstr "{count} of {total} chosen"
 msgid "{count} read"
 msgstr "{count} read"
 
+#: src/workflows/canvas/run-drawer.tsx
+msgid "{count} steps · {duration}"
+msgstr "{count} steps · {duration}"
+
 #: src/chat/approval-card.tsx
 msgid "{count} things wait for your OK"
 msgstr "{count} things wait for your OK"
@@ -623,6 +631,7 @@ msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} done · {failed} failed · 30 days"
 
 #: src/settings/erasures.tsx
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "{done} of {total}"
@@ -954,6 +963,7 @@ msgid "{more} more"
 msgstr "{more} more"
 
 #: src/projects/project-view.tsx
+#: src/workflows/canvas/step-palette.tsx
 msgid "{name} · {count}"
 msgstr "{name} · {count}"
 
@@ -1224,6 +1234,7 @@ msgstr "{names} use it"
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# needs you} other {# need you}}"
 
+#: src/workflows/canvas/run-drawer.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "{notConnected} is not connected, so this step could not run. Connect it, then retry: the run goes on from this step."
 msgstr "{notConnected} is not connected, so this step could not run. Connect it, then retry: the run goes on from this step."
@@ -1787,7 +1798,7 @@ msgstr "{waiting} waiting"
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 msgstr "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 
-#: src/workflows/canvas/step-shapes.tsx
+#: src/workflows/canvas/flow-card.tsx
 msgid "{ways} ways"
 msgstr "{ways} ways"
 
@@ -1912,6 +1923,10 @@ msgstr "**You:**"
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/workflows/canvas/flow-card.tsx
+msgid "✓ {time}"
+msgstr "✓ {time}"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "€10,000"
@@ -2794,10 +2809,6 @@ msgstr "Agent for {person}"
 #: src/routes/_shell.agents.$agent.tsx
 msgid "Agent not found"
 msgstr "Agent not found"
-
-#: src/workflows/canvas/step-shapes.tsx
-msgid "Agent, can use {apps}"
-msgstr "Agent, can use {apps}"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
@@ -4370,10 +4381,6 @@ msgstr "Can this reply go out?"
 msgid "Can use"
 msgstr "Can use"
 
-#: src/workflows/canvas/step-shapes.tsx
-msgid "Can use {apps}"
-msgstr "Can use {apps}"
-
 #: src/onboarding/place-picker.tsx
 msgid "Can’t be read"
 msgstr "Can’t be read"
@@ -5134,6 +5141,10 @@ msgstr "Close find"
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Close it"
+
+#: src/workflows/canvas/step-palette.tsx
+msgid "Close steps"
+msgstr "Close steps"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Close the ticket"
@@ -6116,10 +6127,6 @@ msgstr "Decide"
 msgid "Decided"
 msgstr "Decided"
 
-#: src/workflows/canvas/step-shapes.tsx
-msgid "Decided by {who}"
-msgstr "Decided by {who}"
-
 #: src/activity/audit-words.ts
 msgid "Decided on a held action"
 msgstr "Decided on a held action"
@@ -6862,6 +6869,10 @@ msgstr "Dots"
 msgid "Double-click or press F2 to rename"
 msgstr "Double-click or press F2 to rename"
 
+#: src/routes/_shell.workflows.concept.tsx
+msgid "Down"
+msgstr "Down"
+
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
 #: src/workflows/version-source.tsx
@@ -7425,6 +7436,10 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Error"
 
+#: src/workflows/canvas/run-drawer.tsx
+msgid "Errors ({errors})"
+msgstr "Errors ({errors})"
+
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -7849,6 +7864,7 @@ msgstr "failed"
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
@@ -9214,10 +9230,6 @@ msgstr "How sure"
 msgid "How that light is drawn"
 msgstr "How that light is drawn"
 
-#: src/routes/_shell.workflows.concept.tsx
-msgid "How the steps look"
-msgstr "How the steps look"
-
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
 msgstr "How the team does it today:"
@@ -9675,6 +9687,10 @@ msgstr "Info"
 #: src/settings/backdrop-settings.tsx
 msgid "Ink"
 msgstr "Ink"
+
+#: src/workflows/canvas/run-drawer.tsx
+msgid "Input"
+msgstr "Input"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -10586,6 +10602,10 @@ msgstr "Last run"
 msgctxt "a workflow's"
 msgid "Last run"
 msgstr "Last run"
+
+#: src/workflows/canvas/flow-card.tsx
+msgid "Last run {lastTime}"
+msgstr "Last run {lastTime}"
 
 #: src/projects/project-view.tsx
 msgid "Last run {since}"
@@ -12712,6 +12732,7 @@ msgstr "Not confirmed by the board yet"
 
 #: src/connections/app/words.ts
 #: src/settings/ai-providers.tsx
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
@@ -13037,6 +13058,10 @@ msgstr "Nothing changed: both are the same."
 #: src/frame/ui-words.tsx
 msgid "Nothing changed."
 msgstr "Nothing changed."
+
+#: src/workflows/canvas/run-drawer.tsx
+msgid "Nothing failed in this run."
+msgstr "Nothing failed in this run."
 
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
@@ -15714,6 +15739,10 @@ msgstr "Reset data"
 msgid "Reset for good"
 msgstr "Reset for good"
 
+#: src/routes/_shell.workflows.concept.tsx
+msgid "Reset layout"
+msgstr "Reset layout"
+
 #: src/apps/reset-test-data.tsx
 msgid "Reset test data"
 msgstr "Reset test data"
@@ -16067,6 +16096,10 @@ msgctxt "a table's rows, many"
 msgid "rows"
 msgstr "rows"
 
+#: src/routes/_shell.workflows.concept.tsx
+msgid "Rows"
+msgstr "Rows"
+
 #: src/brain/brain.ts
 #: src/interview/words.ts
 #: src/workflows/canvas/condition-panel.tsx
@@ -16173,6 +16206,7 @@ msgstr "runs"
 #: src/routes/_shell.workflows.index.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/canvas/flow-overview.tsx
+#: src/workflows/canvas/run-drawer.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Runs"
@@ -16990,10 +17024,6 @@ msgstr "Shall we add this supplier to Exact?"
 msgid "Shape"
 msgstr "Shape"
 
-#: src/routes/_shell.workflows.concept.tsx
-msgid "Shapes"
-msgstr "Shapes"
-
 #: src/brain/memories-page.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Share"
@@ -17542,6 +17572,7 @@ msgstr "Skip for now"
 msgid "Skip leads marked lost or not interested."
 msgstr "Skip leads marked lost or not interested."
 
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Skipped"
 msgstr "Skipped"
@@ -17563,10 +17594,6 @@ msgstr "slide"
 msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Smooth"
-
-#: src/routes/_shell.workflows.concept.tsx
-msgid "Soft"
-msgstr "Soft"
 
 #: src/onboarding/document-drop.tsx
 msgid "Some files weren’t added. I can read PDF, Word, Excel, PowerPoint and text."
@@ -17825,6 +17852,11 @@ msgstr "Stakeholder named: the {role}"
 msgid "Starry night"
 msgstr "Starry night"
 
+#: src/workflows/canvas/flow-card.tsx
+msgctxt "a workflow's trigger"
+msgid "Start"
+msgstr "Start"
+
 #: src/interview/sound-check.tsx
 msgctxt "begin the interview"
 msgid "Start"
@@ -18034,8 +18066,10 @@ msgstr "Stephen outside Grasp"
 
 #: src/agents/agent-brief.ts
 #: src/connections/connect-dialog.tsx
+#: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-spine.tsx
+#: src/workflows/canvas/step-palette.tsx
 msgid "Steps"
 msgstr "Steps"
 
@@ -19965,6 +19999,7 @@ msgstr "This page's stored code no longer matches the code that was published, s
 msgid "This payload is no longer kept."
 msgstr "This payload is no longer kept."
 
+#: src/workflows/canvas/run-drawer.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "This run"
 msgstr "This run"
@@ -20098,6 +20133,7 @@ msgstr "Time zone"
 
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
+#: src/workflows/canvas/run-drawer.tsx
 msgid "Timeline"
 msgstr "Timeline"
 
@@ -20130,6 +20166,10 @@ msgstr "To everyone at {company}"
 #: src/settings/add-connection/words.ts
 msgid "To tell this key from others."
 msgstr "To tell this key from others."
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "To the right"
+msgstr "To the right"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "To the team leads. Everyone else follows once their lead has talked."
@@ -20609,6 +20649,10 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
+#: src/workflows/canvas/flow-card.tsx
+msgid "up to {waits}"
+msgstr "up to {waits}"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Update the cash forecast"
 msgstr "Update the cash forecast"
@@ -21019,6 +21063,7 @@ msgstr "Wait up to 5 days for the signed contract"
 
 #: src/inbox/items.ts
 #: src/interview/words.ts
+#: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Waiting"
@@ -22067,6 +22112,10 @@ msgstr "Which language do you want to do this interview in?"
 #: src/onboarding/setup-steps.tsx
 msgid "Which tools do people actually use?"
 msgstr "Which tools do people actually use?"
+
+#: src/routes/_shell.workflows.concept.tsx
+msgid "Which way the flow reads"
+msgstr "Which way the flow reads"
 
 #: src/activity/audit-event.tsx
 msgid "Who"

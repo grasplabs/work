@@ -24,8 +24,8 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
 import {
   GoogleLogo,
@@ -33,6 +33,8 @@ import {
   MicrosoftLogo,
 } from "../../connections/brand-logos.ts";
 import { formatList } from "../../format.ts";
+import { EndPill, FlowCard, StartCard } from "./flow-card.tsx";
+import type { FlowCardProps } from "./flow-card.tsx";
 import { collisionsOf, placeMarks } from "./flow-check.ts";
 import type { Box, Collision, Mark, MarkedLine } from "./flow-check.ts";
 import { AddOn, boxesIn, rounded } from "./flow-graph.tsx";
@@ -40,7 +42,6 @@ import type { EdgeSpec, GraphInsertAt } from "./flow-graph.tsx";
 import {
   EDGE_ROOM,
   LANE_HEAD,
-  SLOT_H,
   loopRoute,
   place,
   route,
@@ -49,6 +50,7 @@ import {
 } from "./flow-layouts.ts";
 import type {
   LabPhase,
+  LayoutName,
   Placement,
   Point,
   RouteBox,
@@ -60,8 +62,6 @@ import type { SampleRun, StepRunState } from "./sample-runs.ts";
 import { kindOf } from "./step-kinds.ts";
 import type { StepKindName } from "./step-kinds.ts";
 import { useStepRunWord } from "./step-panel.tsx";
-import { EndShape, StepShape } from "./step-shapes.tsx";
-import type { KindsLook } from "./step-shapes.tsx";
 
 // The layout lab's drawing (concept/workflow-canvas only): concept E's
 // cards placed by one of the layouts in flow-layouts.ts. Each card
@@ -95,7 +95,7 @@ const TOP = EDGE + LANE_HEAD;
 const at2 = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
   // A card's width, as its layout chose it for the room (flow-layouts.ts `cardFor`).
-  wide: (width: number) => ({ width }),
+  wide: (width: number, height: number) => ({ width, height }),
   box: (x: number, y: number, width: number, height: number) => ({
     left: x,
     top: y,
@@ -118,8 +118,6 @@ const styles = stylex.create({
     zIndex: 1,
     display: "flex",
     alignItems: "center",
-    // SLOT_H (flow-layouts.ts), which StyleX cannot import; the width is the layout's.
-    height: "6.5rem",
   },
   card: { display: "flex", width: "100%" },
   // A rich card's fact line: the app's mark or a warning, then the fact.
@@ -340,7 +338,7 @@ const slotBox = (placement: Placement, key: string): RouteBox | undefined => {
         left: slot.x,
         top: slot.y,
         right: slot.x + placement.slotW,
-        bottom: slot.y + SLOT_H,
+        bottom: slot.y + placement.slotH,
       };
 };
 
@@ -379,9 +377,10 @@ export const chooseLayout = (
   tasks: readonly DiagramTask[],
   phases: readonly LabPhase[],
   edges: readonly EdgeSpec[],
-  room: { width: number; height: number }
+  room: { width: number; height: number },
+  layout: LayoutName
 ): Chosen => {
-  const placement = place(tasks, phases, room);
+  const placement = place(tasks, phases, room, layout);
   const { lines, collisions } = drawnWith(placement, edges, (key) =>
     slotBox(placement, key)
   );
@@ -757,14 +756,96 @@ const portsOf = (line: LabLine): Point[] => {
 
 export type LaneLook = "box" | "tint" | "rule";
 
+/** The placement with each card moved as far as it was dragged; its lines follow, measured. */
+const withMoves = (
+  placement: Placement,
+  moved: Readonly<Record<string, { dx: number; dy: number }>>
+): Placement => ({
+  ...placement,
+  slots: new Map(
+    [...placement.slots].map(([key, slot]) => {
+      const by = moved[key];
+      return [
+        key,
+        by === undefined
+          ? slot
+          : { ...slot, x: slot.x + by.dx, y: slot.y + by.dy },
+      ];
+    })
+  ),
+});
+
+/** How far a press moves before it is a drag rather than a press on the card. */
+const SLOP = 4;
+
+/** Takes the click that ends a drag, so it opens nothing. */
+const swallow = (click: MouseEvent): void => {
+  click.stopPropagation();
+  click.preventDefault();
+};
+
+/**
+ * Dragging a card: a press that moves past a few pixels moves the card by
+ * as much, in the drawing's own pixels at any zoom, and the click it ends
+ * on opens nothing; a press that does not move is a press on the card.
+ */
+const useCardDrag = (
+  scale: number,
+  onMove: (key: string, dx: number, dy: number) => void
+) => {
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  return {
+    handlers: (key: string) => ({
+      onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+        if (event.button === 0) {
+          press.current = { x: event.clientX, y: event.clientY, moved: false };
+        }
+      },
+      onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+        const at = press.current;
+        if (at === null) {
+          return;
+        }
+        const dx = event.clientX - at.x;
+        const dy = event.clientY - at.y;
+        if (!at.moved && Math.hypot(dx, dy) < SLOP) {
+          return;
+        }
+        if (!at.moved) {
+          at.moved = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        at.x = event.clientX;
+        at.y = event.clientY;
+        onMove(key, dx / scale, dy / scale);
+      },
+      onPointerUp: () => {
+        const moved = press.current?.moved ?? false;
+        press.current = null;
+        if (moved) {
+          window.addEventListener("click", swallow, {
+            capture: true,
+            once: true,
+          });
+          setTimeout(() => {
+            window.removeEventListener("click", swallow, { capture: true });
+          }, 0);
+        }
+      },
+    }),
+  };
+};
+
 /** The workflow placed by a layout of the lab. */
 export const FlowLab = ({
-  placement,
+  placement: laid,
   edges,
   tasks,
   phases,
   details,
-  kinds,
+  factsOf,
+  moved,
+  onMove,
   starts,
   selected,
   onSelect,
@@ -785,8 +866,14 @@ export const FlowLab = ({
   tasks: readonly DiagramTask[];
   phases: readonly LabPhase[];
   details: Readonly<Record<string, StepDetail>>;
-  /** How the step kinds look (step-shapes.tsx). */
-  kinds: KindsLook;
+  /** What a step's card says beyond its own: its settings, an agent's model, a rule, its ways, its last run. */
+  factsOf: (
+    task: DiagramTask
+  ) => Pick<FlowCardProps, "settings" | "agent" | "rule" | "ways" | "lastMs">;
+  /** How far each card was dragged from where the layout put it. */
+  moved: Readonly<Record<string, { dx: number; dy: number }>>;
+  /** A card dragged by (dx, dy) more, in the drawing's own pixels. */
+  onMove: (key: string, dx: number, dy: number) => void;
   starts: ReactNode;
   selected: string | null;
   onSelect: (task: DiagramTask) => void;
@@ -796,6 +883,9 @@ export const FlowLab = ({
 }) => {
   const { t } = useLingui();
   const [drawing, setDrawing] = useState<HTMLDivElement | null>(null);
+  // Where each card stands: where the layout put it, and as far as it was dragged.
+  const placement = withMoves(laid, moved);
+  const drag = useCardDrag(scale, onMove);
   const { lines, marks } = useDrawn(drawing, placement, edges, onCheck);
   const steps = byId(tasks);
   const shift = (point: Point): Point => ({
@@ -957,65 +1047,75 @@ export const FlowLab = ({
       </svg>
       {[...placement.slots].map(([key, slot]) => {
         const task = steps.get(key);
-        // Near, each kind in its own look; far out, every step the card
-        // that says less in larger words (semantic zoom).
-        const look: KindsLook = farOf(scale) === 0 ? kinds : 3;
+        // Near, each step's card in full; far out, the card that says
+        // less in larger words (semantic zoom).
+        const far = farOf(scale);
         let body: ReactNode = null;
-        if (key === "start" || key === "end") {
-          const start = key === "start";
-          const kind = start
-            ? t({ message: "Starts it", context: "a workflow's trigger" })
-            : t({ message: "Ends it", context: "where a workflow ends" });
-          const title = start
-            ? starts
-            : t({ message: "Done", context: "where a workflow ends" });
-          body = (
-            <EndShape
-              card={
-                <LabEndCard
-                  far={farOf(scale)}
-                  icon={start ? ZapIcon : CheckIcon}
-                  kind={kind}
-                  node={key}
-                  title={title}
-                />
-              }
-              kind={kind}
-              look={look}
-              node={key}
-              title={title}
-            />
-          );
+        if (key === "start") {
+          const kind = t({
+            message: "Starts it",
+            context: "a workflow's trigger",
+          });
+          body =
+            far === 0 ? (
+              <StartCard kind={kind} title={starts} />
+            ) : (
+              <LabEndCard
+                far={far}
+                icon={ZapIcon}
+                kind={kind}
+                node={key}
+                title={starts}
+              />
+            );
+        } else if (key === "end") {
+          const done = t({ message: "Done", context: "where a workflow ends" });
+          body =
+            far === 0 ? (
+              <EndPill title={done} />
+            ) : (
+              <LabEndCard
+                far={far}
+                icon={CheckIcon}
+                kind={t({
+                  message: "Ends it",
+                  context: "where a workflow ends",
+                })}
+                node={key}
+                title={done}
+              />
+            );
         } else if (task !== undefined) {
-          const ran = ranOf(key);
-          body = (
-            <StepShape
-              card={
-                <RichCard
-                  detail={details[key]}
-                  far={farOf(scale)}
-                  onSelect={onSelect}
-                  ran={ran}
-                  selected={selected === key}
-                  task={task}
-                />
-              }
-              detail={details[key]}
-              look={look}
-              onSelect={onSelect}
-              ran={ran}
-              selected={selected === key}
-              task={task}
-            />
-          );
+          body =
+            far === 0 ? (
+              <FlowCard
+                detail={details[key]}
+                onSelect={onSelect}
+                run={run?.steps[key]}
+                selected={selected === key}
+                task={task}
+                {...factsOf(task)}
+              />
+            ) : (
+              <RichCard
+                detail={details[key]}
+                far={far}
+                onSelect={onSelect}
+                ran={ranOf(key)}
+                selected={selected === key}
+                task={task}
+              />
+            );
         }
         return (
           <div
+            data-drag
             key={key}
+            {...drag.handlers(key)}
             {...stylex.props(
               styles.slot,
               at2.at(slot.x + EDGE, slot.y + TOP),
-              at2.wide(placement.slotW),
+              at2.wide(placement.slotW, placement.slotH),
               !reached(key) && styles.quiet
             )}
           >

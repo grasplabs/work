@@ -200,18 +200,31 @@ export const placeMarks = (
       .find((marks) =>
         marks.every((mark) => !collides(mark, cards, placed, lines))
       );
+    // Where no spot keeps its room: the middle of its longest stretch,
+    // the label on whichever side is free, read the way that stretch runs.
+    const [longest] = stretchesOf(straightened(line.points)).toSorted(
+      ([p, q], [r, w]) =>
+        Math.abs(w.x - r.x) +
+        Math.abs(w.y - r.y) -
+        (Math.abs(q.x - p.x) + Math.abs(q.y - p.y))
+    );
+    const middle =
+      longest === undefined
+        ? { at: line.points[0] ?? { x: 0, y: 0 }, across: true }
+        : {
+            at: {
+              x: (longest[0].x + longest[1].x) / 2,
+              y: (longest[0].y + longest[1].y) / 2,
+            },
+            across: Math.abs(longest[0].y - longest[1].y) < 0.5,
+          };
     const [first] = spots;
     const chosen =
       free ??
-      (first === undefined
-        ? marksAt(line, {
-            at: line.points[Math.floor(line.points.length / 2)] ?? {
-              x: 0,
-              y: 0,
-            },
-            across: true,
-          })
-        : marksAt(line, first));
+      [marksAt(line, middle, 1), marksAt(line, middle, -1)].find((marks) =>
+        marks.every((mark) => !collides(mark, cards, placed, lines))
+      ) ??
+      marksAt(line, first ?? middle);
     placed.push(...chosen);
   }
   return placed;

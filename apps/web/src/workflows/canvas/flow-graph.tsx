@@ -468,7 +468,7 @@ const useLayout = (
 };
 
 /** The + on a line's menu: every kind of step, in the groups a person thinks in. */
-const addGroups: readonly {
+export const addGroups: readonly {
   label: MessageDescriptor;
   kinds: readonly StepKindName[];
 }[] = [

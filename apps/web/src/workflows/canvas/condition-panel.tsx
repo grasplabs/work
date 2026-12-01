@@ -96,7 +96,7 @@ const inSentence = (field: string): string =>
     : field;
 
 /** The rule as one sentence, whole for each comparison. */
-const useRuleSentence = () => {
+export const useRuleSentence = () => {
   const { t } = useLingui();
   return (rule: SampleRule): string => {
     const field = inSentence(rule.field);
