@@ -25,17 +25,14 @@ import type {
   NpmMetadata,
   NpmVersion,
 } from "@grasp-os/shared/packages";
-import lte from "semver/functions/lte";
-import major from "semver/functions/major";
-import prerelease from "semver/functions/prerelease";
 import rcompare from "semver/functions/rcompare";
-import satisfies from "semver/functions/satisfies";
 import validRange from "semver/ranges/valid";
 
 import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
 import { scanPackages, whenFree } from "./malware.ts";
+import { meets, pickVersion } from "./pick.ts";
 import { propose } from "./requests.ts";
 import { builtSubject } from "./subjects.ts";
 
@@ -121,49 +118,10 @@ const edgesOf = (version: NpmVersion, from: LockedPackage): Edge[] => {
   );
 };
 
-/** A range that takes whatever `latest` names, as npm reads `*` and an empty range. */
-const anyVersion = (range: string): boolean => range === "*" || range === "";
-
 /** `edges` by name, in a fixed order: the same set gives the same graph, however it was asked. */
 const byName = (edges: Edge[]): Edge[] =>
   // By code unit, never a locale's collation: the same order everywhere.
   edges.toSorted((a, b) => Number(a.name > b.name) - Number(a.name < b.name));
-
-/**
- * The version `latest` names among `usable` (mature, with an integrity),
- * moved, when it names one too new, as pnpm moves a tag past its minimum
- * release age (`filter_pkg_metadata_by_publish_date`): to the highest
- * usable version no newer than it, not deprecated before deprecated, of
- * its own major and stable or not as it is, else a prerelease of its
- * major below it, else a lower major. Null when none is left.
- */
-const latestOf = (
-  usable: readonly NpmVersion[],
-  latest: string | null
-): string | null => {
-  if (latest === null || usable.some(({ version }) => version === latest)) {
-    return latest;
-  }
-  const stable = prerelease(latest) === null;
-  const tier = (version: string): number => {
-    if (!lte(version, latest)) {
-      return -1;
-    }
-    if ((prerelease(version) === null) === stable) {
-      return major(version) === major(latest) ? 2 : 0;
-    }
-    return stable && major(version) === major(latest) ? 1 : -1;
-  };
-  const [moved] = usable
-    .filter(({ version }) => tier(version) >= 0)
-    .toSorted(
-      (a, b) =>
-        Number(a.deprecated) - Number(b.deprecated) ||
-        tier(b.version) - tier(a.version) ||
-        rcompare(a.version, b.version)
-    );
-  return moved?.version ?? null;
-};
 
 /**
  * The exact graph `requested` resolves to: level by level, each
@@ -218,21 +176,7 @@ const resolveGraph = async (
         candidate.publishedAt !== null &&
         Date.parse(candidate.publishedAt) <= mature
     );
-    const tagged = usable.find(
-      (candidate) => candidate.version === latestOf(usable, latest)
-    );
-    const [chosen] =
-      tagged !== undefined &&
-      !tagged.deprecated &&
-      (anyVersion(range) || satisfies(tagged.version, range))
-        ? [tagged]
-        : usable
-            .filter((candidate) => satisfies(candidate.version, range))
-            .toSorted(
-              (a, b) =>
-                Number(a.deprecated) - Number(b.deprecated) ||
-                rcompare(a.version, b.version)
-            );
+    const chosen = pickVersion(usable, latest, range);
     if (
       chosen === undefined ||
       chosen.integrity === null ||
@@ -264,7 +208,7 @@ const resolveGraph = async (
     const named = Object.values(packages)
       .filter((entry) => entry.name === edge.name)
       .toSorted((a, b) => rcompare(a.version, b.version));
-    const meeting = named.find((entry) => satisfies(entry.version, edge.range));
+    const meeting = named.find((entry) => meets(entry.version, edge.range));
     if (meeting !== undefined || !edge.peer) {
       return meeting;
     }
@@ -324,22 +268,28 @@ const resolveGraph = async (
           edge.name,
           edge.range
         );
-        packages[packageKey(entry)] = entry;
-        if (Object.keys(packages).length > dependencyMaxPackages) {
-          throw packageErrors.create("package.quota", {
-            limit: dependencyMaxPackages,
-          });
-        }
-        for (const out of edgesOf(edges, entry)) {
-          if (out.optional) {
-            optional.push(out);
-          } else if (out.peer) {
-            peers.push(out);
-          } else {
-            next.push(out);
+        // Each `name@version` is added, and its edges followed, once: the
+        // graph only grows, up to `dependencyMaxPackages`, so resolving
+        // always ends, whatever the packages' edges say.
+        resolved = packages[packageKey(entry)];
+        if (resolved === undefined) {
+          packages[packageKey(entry)] = entry;
+          if (Object.keys(packages).length > dependencyMaxPackages) {
+            throw packageErrors.create("package.quota", {
+              limit: dependencyMaxPackages,
+            });
           }
+          for (const out of edgesOf(edges, entry)) {
+            if (out.optional) {
+              optional.push(out);
+            } else if (out.peer) {
+              peers.push(out);
+            } else {
+              next.push(out);
+            }
+          }
+          resolved = entry;
         }
-        resolved = entry;
       }
       link(edge, resolved.version);
     }

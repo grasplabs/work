@@ -391,6 +391,51 @@ describe("asking for packages", () => {
     });
   });
 
+  it("ends on packages whose edges lead back to them, a prerelease `latest` reused wherever `*` asks for it: two packages, one alone, and three through peers", async () => {
+    const [one, two, self, peerA, peerB, peerC] = [
+      named("one"),
+      named("two"),
+      named("self"),
+      named("peer-a"),
+      named("peer-b"),
+      named("peer-c"),
+    ];
+    const rc = "1.0.0-rc.1";
+    await publish(plain(one, rc, { dependencies: { [two]: "*" } }));
+    await publish(plain(two, rc, { dependencies: { [one]: "*" } }));
+    await publish(plain(self, rc, { dependencies: { [self]: "*" } }));
+    await publish(plain(peerA, rc, { peerDependencies: { [peerB]: "*" } }));
+    await publish(plain(peerB, rc, { peerDependencies: { [peerC]: "*" } }));
+    await publish(plain(peerC, rc, { peerDependencies: { [peerA]: "*" } }));
+    const { builder, app } = await appOfBuilder();
+    const edgesOf = async (dependencies: Record<string, string>) => {
+      const { lock } = await asked(builder, app, dependencies);
+      return Object.fromEntries(
+        Object.entries(lock.packages).map(([key, entry]) => [
+          key,
+          entry.dependencies,
+        ])
+      );
+    };
+
+    expect({
+      pair: await edgesOf({ [one]: "*" }),
+      alone: await edgesOf({ [self]: "*" }),
+      peers: await edgesOf({ [peerA]: "*" }),
+    }).toStrictEqual({
+      pair: {
+        [`${one}@${rc}`]: { [two]: rc },
+        [`${two}@${rc}`]: { [one]: rc },
+      },
+      alone: { [`${self}@${rc}`]: { [self]: rc } },
+      peers: {
+        [`${peerA}@${rc}`]: { [peerB]: rc },
+        [`${peerB}@${rc}`]: { [peerC]: rc },
+        [`${peerC}@${rc}`]: { [peerA]: rc },
+      },
+    });
+  });
+
   it("refuses sources other than the registry, and someone else's package in the platform's scope", async () => {
     const { builder, app } = await appOfBuilder();
     const sources: Record<string, string>[] = [
