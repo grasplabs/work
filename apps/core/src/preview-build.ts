@@ -99,16 +99,30 @@ export const previewBuild = async (
  * was staged now, as none before had. Only the draft as it is now takes
  * updates (`updates`), and only its frame's policy allows them: one
  * opened read-only stays as it was, staged apart from the draft's writes.
+ * One that takes them is told to `staging` first, with its App modules'
+ * addresses, so the App's object names whatever of it gets staged.
  */
 export const stagedPreview = async (
   env: Env,
   id: AppId,
   built: BuiltPage,
-  { updates }: { updates: boolean }
+  {
+    updates,
+    staging,
+  }: {
+    updates: boolean;
+    staging?: (artifact: string, modules: readonly string[]) => void;
+  }
 ): Promise<{ artifact: string; staged: boolean }> => {
   const { scope, artifact } = await previewFrame(id, built.artifact, {
     updates,
   });
+  staging?.(
+    artifact,
+    Object.keys(built.code.modules).map(
+      (name) => built.code.addresses[name] ?? ""
+    )
+  );
   const staged = await stageFrame(env, artifact, built.code, {
     preview: true,
     scope,

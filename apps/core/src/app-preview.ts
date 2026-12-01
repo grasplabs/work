@@ -99,8 +99,11 @@ const seedKey = "seed";
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
 
-/** The pause before a delete of builds let go of that failed is tried again. */
-const retryMs = 5 * 60 * 1000;
+/**
+ * How long the App's removal waits for a build under way before it leaves
+ * the rest to the clock's next try (draft-erasures.ts).
+ */
+const discardWaitMs = 5000;
 
 /**
  * A build that was waited for and isn't there, nor why: the App was
@@ -176,15 +179,9 @@ export class AppPreview extends DurableObject<Env> {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /**
-   * Sets the object's one alarm for the soonest of its duties: its draft's
-   * audit, and deleting the builds it let go of (`#deleteLetGo`).
-   */
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
   #wake(): void {
-    wakeFor(this.ctx, [
-      () => this.#draft?.nextWake() ?? null,
-      () => this.#results.nextDue(),
-    ]);
+    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
 
   /**
@@ -360,18 +357,9 @@ export class AppPreview extends DurableObject<Env> {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /**
-   * Hands what the draft audited to the log, while any is left, and
-   * deletes the builds let go of that may go, after a pass (`prepare`).
-   */
+  /** Hands what the draft audited to the log, while any is left. */
   override async alarm(): Promise<void> {
     await this.#store().drainAudit(loneNotesPerDrain);
-    const due = this.#results.nextDue();
-    if (due !== null && due <= Date.now()) {
-      await this.prepare();
-      await this.#results.settled();
-    }
-    this.#wake();
   }
 
   /**
@@ -517,8 +505,8 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * Discards everything the preview holds, its test data first, the App's
    * sealed drafts, its builds and its draft: its App was removed. A build
-   * under way keeps nothing, and is waited for, so what it staged is
-   * deleted too.
+   * under way keeps nothing, and is waited for a while, so what it staged
+   * is deleted too.
    */
   async discard(): Promise<void> {
     // Its draft erased first and for good, marked so in the same
@@ -528,14 +516,17 @@ export class AppPreview extends DurableObject<Env> {
     await this.#store().erase();
     this.#followers.end("The App is gone.");
     // Once the build under way ended, so nothing is staged after: every
-    // module of its preview's scope, and every frame it names. Its records
-    // go only after (below), so a delete that fails is done again.
-    await this.#results.discard();
-    await deletePreviewModules(this.env, this.#app);
+    // frame it names, then every module of its preview's scope. Its
+    // records go only after (below), so the clock's next try deletes what
+    // a failure left, or what a build still running stages.
+    if (!(await this.#results.discard(discardWaitMs))) {
+      throw new Error("The App's preview is still building.");
+    }
     await deletePreviewBuilds(this.env, this.#app, {
       artifacts: this.#results.named(),
       modules: [],
     });
+    await deletePreviewModules(this.env, this.#app);
     this.#gate.erase();
     await this.#emptyStores();
     await this.#seals.forget(this.env, this.#app);
@@ -611,32 +602,32 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Deletes what of the builds let go of no other build names, once they
-   * may go (preview-results.ts `due`), and sets the alarm for the next.
-   * Their notes go only once deleted: a delete that fails is tried again
-   * `retryMs` later. Run after each pass's answers, before the next pass
-   * (preview-results.ts `prepare`), so it delays no answer and deletes
-   * nothing a pass stages.
+   * may go (preview-results.ts `due`). Their notes go only once deleted,
+   * so the next pass tries again what failed. Run after each pass's
+   * answers, before the next pass (preview-results.ts `prepare`), so it
+   * delays no answer and deletes nothing a pass stages. Never throws.
    */
   async #deleteLetGo(): Promise<void> {
-    const due = this.#results.discarded
-      ? undefined
-      : this.#results.due(Date.now());
-    if (due !== undefined) {
-      try {
+    try {
+      const due = this.#results.discarded
+        ? undefined
+        : this.#results.due(Date.now());
+      if (due !== undefined) {
         await deletePreviewBuilds(this.env, this.#app, due);
         this.#results.deleted(due.gone);
-      } catch (error) {
-        log.warn("preview.let_go_undeleted", {
-          appId: this.#app,
-          ...errorFields(error),
-        });
-        this.#results.deleted(due.gone, Date.now() + retryMs);
       }
-    }
-    if (due !== undefined || this.#results.nextDue() !== null) {
-      this.#wake();
+    } catch (error) {
+      log.warn("preview.let_go_undeleted", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
     }
   }
+
+  /** Notes the build of `artifact` before it is staged, to delete once the pass ended unless kept (`#deleteLetGo`). */
+  readonly #staging = (artifact: string, modules: readonly string[]): void => {
+    this.#results.letGo(artifact, modules, Date.now());
+  };
 
   /**
    * The gate of the draft as it is now, unless it is built (`prepare`):
@@ -763,7 +754,14 @@ export class AppPreview extends DurableObject<Env> {
     const shown = await this.#shownOf(draft, false);
     const run: GateRun =
       refused === undefined
-        ? await gate(this.env, this.#app, shown, this.#gate, this.#sealer)
+        ? await gate(
+            this.env,
+            this.#app,
+            shown,
+            this.#gate,
+            this.#sealer,
+            this.#staging
+          )
         : { outcome: "refused", builds: refused, lasting: true };
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
@@ -778,12 +776,7 @@ export class AppPreview extends DurableObject<Env> {
     const showsVersion = !changesAnything(draft);
     if (frame !== undefined && (outcome === "passed" || showsVersion)) {
       this.#keepFrame(frame, shown, revision, generation, line);
-      return { revision, outcome, builds };
-    }
-    if (frame !== undefined) {
-      this.#letGo(frame);
-    }
-    if (outcome === "unchecked") {
+    } else if (outcome === "unchecked") {
       this.#results.fail(
         revision,
         pageErrors.create("page.build_slow"),
@@ -846,7 +839,7 @@ export class AppPreview extends DurableObject<Env> {
           this.env,
           this.#app,
           page,
-          { updates: true }
+          { updates: true, staging: this.#staging }
         );
         this.#keepFrame(
           { page, artifact, staged },
@@ -885,22 +878,10 @@ export class AppPreview extends DurableObject<Env> {
   readonly #sealer = async (env: Env, seal: DraftSeal): Promise<string> =>
     await this.#seals.seal(env, seal);
 
-  /** Notes `frame`, staged and never kept, to delete at once (`#deleteLetGo`). */
-  #letGo({ artifact, page }: GateFrame): void {
-    this.#results.letGo(
-      artifact,
-      Object.keys(page.code.modules).map(
-        (name) => page.code.addresses[name] ?? ""
-      ),
-      Date.now()
-    );
-  }
-
   /**
    * Keeps `frame`, the pages of `shown` that stand for the draft at
    * `revision`, as the build its frames open on, unless what decides it
-   * changed since generation `generation` began (preview-results.ts):
-   * then it is let go of (`#letGo`).
+   * changed since generation `generation` began (preview-results.ts).
    */
   #keepFrame(
     frame: GateFrame,
@@ -912,7 +893,7 @@ export class AppPreview extends DurableObject<Env> {
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
-    const kept = this.#results.keep(
+    this.#results.keep(
       {
         revision,
         artifact: frame.artifact,
@@ -922,9 +903,6 @@ export class AppPreview extends DurableObject<Env> {
       },
       generation
     );
-    if (!kept) {
-      this.#letGo(frame);
-    }
     Object.assign(line, {
       shows: fallback ? "fallback" : "draft",
       staging: frame.staged ? "staged" : "kept",

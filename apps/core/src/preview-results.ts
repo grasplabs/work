@@ -1,4 +1,5 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
+import { errorFields, log } from "@grasp-os/shared/log";
 
 import { sealedBy } from "./draft-seals.ts";
 import { previewAccessMs } from "./page-frame.ts";
@@ -142,14 +143,14 @@ export class PreviewResults<Said> {
    * Keeps `result` as the last build that built, the one before let go of
    * (`letGo`), unless the App was removed, or what decides it changed
    * since its build began at `generation` (`drop`): then it is of what no
-   * longer holds. Whether it kept it.
+   * longer holds.
    */
   keep(
     result: Omit<PreviewResult, "format" | "toolchain">,
     generation: number
-  ): boolean {
+  ): void {
     if (!this.holds(generation)) {
-      return false;
+      return;
     }
     this.#replace({
       ...result,
@@ -157,12 +158,16 @@ export class PreviewResults<Said> {
       toolchain: sealedBy,
     });
     this.#failed = undefined;
-    return true;
   }
 
   /** `kept` as the last build that built, or none; the one before let go of, which frames may still load. */
   #replace(kept?: PreviewResult): void {
     const before = this.kept();
+    if (kept === undefined) {
+      this.#storage.delete(resultKey);
+    } else {
+      this.#storage.put(resultKey, kept);
+    }
     if (before !== undefined && before.artifact !== kept?.artifact) {
       this.letGo(
         before.artifact,
@@ -170,29 +175,34 @@ export class PreviewResults<Said> {
         Date.now() + previewAccessMs
       );
     }
-    if (kept === undefined) {
-      this.#storage.delete(resultKey);
-    } else {
-      this.#storage.put(resultKey, kept);
-    }
   }
 
-  /** Notes the build of `artifact`, its App modules `modules`, to delete from `until` on. */
+  /**
+   * Notes the build of `artifact` to delete from `until` on, with those of
+   * its App modules `modules` the build kept doesn't use: the kept one's
+   * are noted once it is let go of in turn, so a note holds the few a
+   * change changed. A note that can't be stored is logged, never thrown:
+   * the build it came with is kept all the same.
+   */
   letGo(artifact: string, modules: readonly string[], until: number): void {
-    this.#storage.put(letGoKey, [
-      ...this.#letGone(),
-      { artifact, modules, until },
-    ]);
+    const kept = this.kept();
+    const used = new Set(kept === undefined ? [] : modulesOf(kept));
+    try {
+      this.#storage.put(letGoKey, [
+        ...this.#letGone(),
+        {
+          artifact,
+          modules: modules.filter((address) => !used.has(address)),
+          until,
+        },
+      ]);
+    } catch (error) {
+      log.warn("preview.let_go_unnoted", { artifact, ...errorFields(error) });
+    }
   }
 
   #letGone(): LetGo[] {
     return this.#storage.get<LetGo[]>(letGoKey) ?? [];
-  }
-
-  /** When the first build let go of may go, if one is noted. */
-  nextDue(): number | null {
-    const untils = this.#letGone().map(({ until }) => until);
-    return untils.length === 0 ? null : Math.min(...untils);
   }
 
   /**
@@ -227,22 +237,16 @@ export class PreviewResults<Said> {
     };
   }
 
-  /**
-   * Forgets `gone`, deleted; or, with `retryAt`, notes them to delete
-   * again from then on: a delete that failed.
-   */
-  deleted(gone: readonly LetGo[], retryAt?: number): void {
+  /** Forgets the notes `gone`, deleted. */
+  deleted(gone: readonly LetGo[]): void {
     const keys = new Set(
       gone.map(({ artifact, until }) => `${artifact} ${until}`)
     );
     this.#storage.put(
       letGoKey,
-      this.#letGone().flatMap((build) => {
-        if (!keys.has(`${build.artifact} ${build.until}`)) {
-          return [build];
-        }
-        return retryAt === undefined ? [] : [{ ...build, until: retryAt }];
-      })
+      this.#letGone().filter(
+        ({ artifact, until }) => !keys.has(`${artifact} ${until}`)
+      )
     );
   }
 
@@ -307,7 +311,8 @@ export class PreviewResults<Said> {
    * runs once more for. Answers each ask with what the first pass begun
    * after it that no `drop` overtook said of itself (its stages, `once`'s
    * answer; undefined for none, the draft built already or the App
-   * removed), then what runs after a pass; neither throws.
+   * removed), then what runs after a pass (`after`); `once` never throws,
+   * nor does `after`.
    */
   async prepare(
     once: () => Promise<Said | undefined>
@@ -357,18 +362,20 @@ export class PreviewResults<Said> {
     return await promise;
   }
 
-  /** Answers once the passes running, and what runs after them, ended. */
-  async settled(): Promise<void> {
-    await this.#running;
-  }
-
   /**
    * Builds nothing more, and keeps nothing from now on: the App went.
-   * Answers once the build under way, if one is, ended: what it staged is
-   * named then (`named`).
+   * Whether the build under way, if one is, ended within `waitMs`: what
+   * it staged is named once it did (`named`).
    */
-  async discard(): Promise<void> {
+  async discard(waitMs: number): Promise<boolean> {
     this.#discarded = true;
-    await this.settled();
+    const running = this.#running;
+    return (
+      running === undefined ||
+      (await Promise.race([
+        running.then(() => true),
+        scheduler.wait(waitMs).then(() => false),
+      ]))
+    );
   }
 }

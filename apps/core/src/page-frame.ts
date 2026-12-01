@@ -790,13 +790,15 @@ export const deletePreviewBuilds = async (
   { artifacts, modules }: { artifacts: string[]; modules: string[] }
 ): Promise<void> => {
   const { scope } = await previewFrame(app, "", { updates: true });
-  const keys = [
-    ...artifacts.map((artifact) => frameKey(artifact)),
-    ...modules.map((address) => moduleKey(scope, address)),
-  ];
-  for (let at = 0; at < keys.length; at += 1000) {
-    // oxlint-disable-next-line no-await-in-loop -- one bulk delete after another
-    await env.FILES.delete(keys.slice(at, at + 1000));
+  // The frames first: one left never names a module gone.
+  for (const keys of [
+    artifacts.map((artifact) => frameKey(artifact)),
+    modules.map((address) => moduleKey(scope, address)),
+  ]) {
+    for (let at = 0; at < keys.length; at += 1000) {
+      // oxlint-disable-next-line no-await-in-loop -- one bulk delete after another, in order
+      await env.FILES.delete(keys.slice(at, at + 1000));
+    }
   }
 };
 
@@ -804,8 +806,7 @@ export const deletePreviewBuilds = async (
 export const stageModules = async (
   env: Env,
   modules: readonly StagedModule[],
-  now = new Date(),
-  held = false
+  { now = new Date(), held = false }: { now?: Date; held?: boolean } = {}
 ): Promise<void> => {
   if (modules.some(({ bytes }) => bytes.byteLength > frameObjectMaxBytes)) {
     throw oversizedBuild();
@@ -1217,7 +1218,7 @@ const stageAll = async (
 ): Promise<void> => {
   const held = scope !== artifact;
   const app = appModules(code, scope);
-  await stageModules(env, app, now, held);
+  await stageModules(env, app, { now, held });
   const manifest: FrameManifest = {
     entry: code.entry,
     runtime: code.runtime,

@@ -562,7 +562,8 @@ const gatePages = async (
   env: Env,
   store: GateStore,
   source: { app: AppId; version: number; files: Record<string, string> },
-  release: () => Promise<Release>
+  release: () => Promise<Release>,
+  staging: Staging
 ): Promise<{ pages: SavedBuild; frame?: GateFrame }> => {
   const { app } = source;
   let frame: GateFrame | undefined;
@@ -601,20 +602,21 @@ const gatePages = async (
       return { ...built, stopped: true as const };
     }
     // Both settled before the pass goes on, whatever either does, so
-    // nothing is staged after it: what it staged is noted (app-preview.ts).
-    const staging =
+    // nothing is staged after it.
+    const framing =
       built.ok && !standIn
         ? timedStage("stageMs", async () => {
             const page = await framedPages(env, built, "preview");
             const { artifact, staged } = await stagedPreview(env, app, page, {
               updates: true,
+              staging,
             });
             frame = { page, artifact, staged };
           })
         : undefined;
     const checking = compiled.check();
-    await Promise.allSettled([checking, staging]);
-    await staging;
+    await Promise.allSettled([checking, framing]);
+    await framing;
     const checked = await checking;
     // A type check that couldn't finish (`rule: "check"`) is unfinished
     // too (`savedBuild`), its compile's findings answered beside it.
@@ -664,19 +666,27 @@ const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   );
 
 /**
+ * What the App's object is told of a build of its pages before it is
+ * staged: its frame's artifact and its App modules' addresses
+ * (preview-build.ts `stagedPreview`).
+ */
+export type Staging = (artifact: string, modules: readonly string[]) => void;
+
+/**
  * The gate of `draft`, App `app`'s draft at one revision (or the version
  * it shows while it changes nothing): its pages, its server code and its
  * lint at once, each stage timed on the line of the build under way
- * (build-stages.ts). Its seals are `sealer`'s. Throws only what isn't a
- * build's own (the draft unread); a build that couldn't run is in its
- * verdict.
+ * (build-stages.ts). Its seals are `sealer`'s; its frame is told to
+ * `staging` before it is staged. Throws only what isn't a build's own (the
+ * draft unread); a build that couldn't run is in its verdict.
  */
 export const gate = async (
   env: Env,
   app: AppId,
   draft: DraftState,
   store: GateStore,
-  sealer: Sealer
+  sealer: Sealer,
+  staging: Staging
 ): Promise<GateRun> => {
   const files = Object.fromEntries(
     await timedStage(
@@ -736,7 +746,7 @@ export const gate = async (
     }
   };
   const [{ pages, frame }, server, lint] = await Promise.all([
-    gatePages(env, store, source, release),
+    gatePages(env, store, source, release, staging),
     timedStage(
       "serverMs",
       async () => await draftServerBuild(env, source, inspection)
