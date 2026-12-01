@@ -1,11 +1,8 @@
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
-import {
-  declaredPermission,
-  generateModules,
-  manifestText,
-} from "@grasp-os/runtime/host";
+import { declaredPermission, generateModules } from "@grasp-os/runtime/host";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -13,7 +10,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { draftSealFailures, functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
+import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -38,7 +35,7 @@ import {
 } from "./app-people.ts";
 import type { Release } from "./app-releases.ts";
 import { editableApp } from "./apps.ts";
-import { holdThrowawayStore, throwawayStore } from "./data-stores.ts";
+import { throwawayStore } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { pageModulesOf } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
@@ -80,8 +77,8 @@ import {
 //   draft's release binds none (`loadDraftRelease` refuses one that
 //   does), and every invocation is handed the preview's throwaway store
 //   (`draftStore`): a store object no inventory lists and no release
-//   binds, named by the App, its preview's seed and the draft's schema,
-//   which refuses to be a listed store (`DataStore.holdThrowaway`).
+//   binds, named by the App and its preview's seed, which refuses to be a
+//   listed store (`DataStore.keepThrowaway`).
 // - The draft reaches outside systems, or starts real work: its
 //   invocations bind no resource (no connection, Brain, model, template or
 //   other App), start no workflow, send no run an event and tell no
@@ -100,15 +97,19 @@ import {
 //   the hash of everything that decides the seal, signed in R2 and loaded
 //   back through `loadRelease`'s own checks wherever it is read
 //   (draft-seals.ts, which has the threat model of what it keeps).
-// - What someone typed into a preview stays: its store empties itself a
-//   day after its last use (`throwawayStoreMs`), and at once, for good,
-//   when a builder resets the test data or the App is removed
-//   (`DataStore.emptyThrowaway`, app-preview.ts), which refuses every call
-//   after, one under way included; the preview then names a new store
-//   (`DraftRun.seed`). A new schema gets a new, empty store too.
-// - One App's test data reaches another's: a store per App, preview seed
-//   and schema, shared with nothing outside the App's builders, who build
-//   its code and read its live data already.
+// - What someone typed into a preview stays: it is the App's test data,
+//   kept however long nobody uses it, carried across the draft's data
+//   model changes as a publish carries the App's records, and emptied for
+//   good when a builder resets the test data, a change of the data model
+//   can't carry it, or the App is removed (`DataStore.emptyThrowaway`,
+//   app-preview.ts `testStore`), which refuses every call after, one under
+//   way included; the preview then names a new store. A call that read the
+//   seed before a reset never writes after it, and one of an earlier
+//   revision never takes the store back to an older schema
+//   (`app.preview_outdated`).
+// - One App's test data reaches another's: a store per App and preview
+//   seed, shared with nothing outside the App's builders, who build its
+//   code and read its live data already.
 
 /** What one call of a draft's preview runs on. */
 export interface DraftRun {
@@ -121,20 +122,15 @@ export interface DraftRun {
    */
   readonly own: boolean;
   /**
-   * What its throwaway store is named by besides the App and its schema:
-   * new once the preview's test data is reset (`AppPreview.run`).
+   * The seed the App's preview names its throwaway store by
+   * (`AppPreview.testStore`): new once the test data is reset, or a
+   * change of the draft's data model couldn't carry it.
    */
   readonly seed: string;
   readonly release: Release;
   /** The stable IDs its definition gives its schema (app-definition.ts). */
   readonly ids: SchemaIds;
 }
-
-/** How long a throwaway store keeps what it holds once nothing uses it. */
-const throwawayStoreMs = 24 * 60 * 60 * 1000;
-
-/** How often an isolate holds a throwaway store again while it is used. */
-const holdAgainMs = 60 * 60 * 1000;
 
 /**
  * The most sealed drafts one isolate keeps: each holds its App's modules
@@ -375,58 +371,137 @@ const builderGate =
     return roles;
   };
 
-/** When each throwaway store was last held by this isolate, and made. */
-const heldStores = new Map<string, number>();
+/**
+ * The test store each preview call of this isolate ran on, by the App, the
+ * seed and the draft's revision it was made for (`AppPreview.testStore`):
+ * the most recently used last, at most `madeMax`.
+ */
+const madeStores = new Map<string, StoreId>();
+
+/** The most test stores one isolate remembers. */
+const madeMax = 256;
 
 /** Whether `release`'s App has a store: tables. */
 const needsStore = (release: Release): boolean =>
   Object.keys(release.app.schema.tables).length > 0;
 
 /**
- * The preview's throwaway store for a call of `run`, its tables those of
- * the draft's schema, made by the App's server as a fixture's are
- * (app-tests.ts), shared by every builder of the App: none for a draft
- * without tables.
- * Held again (and its tables made, which changes nothing the second time)
- * at most every `holdAgainMs` per isolate, well within the day it keeps
- * what it holds, so a store in use never empties under its preview.
+ * What names the schema a test store holds: the schema's hash, and its
+ * tables' and fields' IDs, which the hash leaves out.
+ */
+export const testSchemaOf = async (
+  release: Release,
+  ids: SchemaIds
+): Promise<string> =>
+  await sha256Hex(
+    canonicalJson([release.manifest.schemaHash, canonicalText(ids)])
+  );
+
+/**
+ * The release `draft`, a draft of `app`, seals to and its schema's stable
+ * IDs, sealed by `sealer`: what the App's preview brings its test store to
+ * (`AppPreview.testStore`). Null for a draft that holds nothing; throws as
+ * the seal does.
+ */
+export const draftSchemaOf = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState,
+  sealer: Sealer
+): Promise<{ release: Release; ids: SchemaIds } | null> => {
+  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
+  return drafted === null
+    ? null
+    : {
+        release: drafted.release,
+        ids: schemaIdsOf(drafted.source.definition, drafted.release.app.schema),
+      };
+};
+
+/**
+ * The preview's test store for a call of `run`, shared by every builder of
+ * the App: the App's preview names it, by the seed the call read, and
+ * brings it to the call's schema (`AppPreview.testStore`), refusing a call
+ * that read a seed since reset or would take it back to an older schema
+ * (`app.preview_outdated`). Asked once per isolate for each seed and
+ * revision; a call of an older schema than the store holds is refused by
+ * the store itself (`migration.not_current`). None for a draft without
+ * tables, whose schema the store is brought to all the same.
  */
 const draftStore = async (env: Env, run: DraftRun): Promise<OpenStore> => {
-  const { release } = run;
-  if (!needsStore(release)) {
-    return noStore();
-  }
-  const id = storeIdSchema.parse(
-    `throwaway-${await sha256Hex(
-      canonicalJson([
-        run.app,
-        run.seed,
-        release.manifest.schemaHash,
-        // Its tables' and fields' IDs too, which the schema's hash leaves
-        // out: other ones are a new store, never one it can't read.
-        canonicalText(run.ids),
-      ])
-    )}`
+  const made = `${run.app}/${run.seed}/${run.revision}`;
+  let id = madeStores.get(made);
+  id ??= storeIdSchema.parse(
+    await appPreview(env, run.app).testStore({
+      seed: run.seed,
+      revision: run.revision,
+      schema: await testSchemaOf(run.release, run.ids),
+    })
   );
-  const store = throwawayStore(env, id);
-  const now = Date.now();
-  if (now - (heldStores.get(id) ?? 0) < holdAgainMs) {
-    return store;
+  madeStores.delete(made);
+  madeStores.set(made, id);
+  if (madeStores.size > madeMax) {
+    const [oldest] = madeStores.keys();
+    if (oldest !== undefined) {
+      madeStores.delete(oldest);
+    }
   }
-  // Kept with the App's preview before it is first touched, so a reset of
-  // its test data or the App's removal empties it at once; one emptied so
-  // refuses this hold, and every call after.
-  await appPreview(env, run.app).keepStore({ storeId: id, seed: run.seed });
-  await holdThrowawayStore(env, id, now + throwawayStoreMs);
-  // A store made for this schema alone: applied again, it changes nothing.
-  await store.applySchema({
-    manifest: manifestText(release.app.schema),
-    ids: run.ids,
-    answers: release.app.answers ?? [],
-    actor: { type: "app", appId: run.app, part: "server" },
+  return needsStore(run.release) ? throwawayStore(env, id) : noStore();
+};
+
+/**
+ * How the test store refuses what the draft moved on from, whose words
+ * are a publish's: one of an older schema than it holds now
+ * (`migration.not_current`), or a write as it moved to a new one
+ * (`migration.busy`). In the preview, it is the draft it no longer shows
+ * (`app.preview_outdated`), which a page asks again.
+ */
+const movedOn: ReadonlySet<string> = new Set([
+  "migration.not_current",
+  "migration.busy",
+]);
+
+/** `result`, but a refusal the store moving on made (`movedOn`) as the preview's. */
+const outdatedAs = (
+  result: FunctionResult,
+  requestId: string
+): FunctionResult =>
+  !result.ok && movedOn.has(result.error.code)
+    ? {
+        ok: false,
+        error: refusalOf(appErrors.create("app.preview_outdated"), requestId),
+      }
+    : result;
+
+/** What `read` answers, a refusal the store moving on made (`movedOn`) as the preview's. */
+const unlessMovedOn = async <T>(read: () => Promise<T>): Promise<T> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (isExpectedError(error) && movedOn.has(error.code)) {
+      throw appErrors.create("app.preview_outdated");
+    }
+    throw error;
+  }
+};
+
+/**
+ * Whether App `app`'s test data was emptied as its draft's data model
+ * changed, and of which tables (`AppPreview.testDataEmptied`), for `by`
+ * while they build the App: its test store brought to the draft as it is
+ * now first, so the answer is the draft's.
+ */
+export const draftTestDataEmptied = async (
+  env: Env,
+  by: Pick<Identity, "userId" | "role" | "teams">,
+  app: AppId
+): Promise<TestDataEmptied | null> => {
+  const run = await draftRunOf(env, by, app);
+  await builderGate(env, by.userId, app)();
+  return await unlessMovedOn(async () => {
+    await draftStore(env, run);
+    return await appPreview(env, app).testDataEmptied();
   });
-  heldStores.set(id, now);
-  return store;
 };
 
 /**
@@ -660,13 +735,16 @@ export const callDraft = async (
       return answerOf({ ok: true, value }, run);
     }
     const store = await draftStore(env, run);
-    result = await draftFunctionCall(env, by, run, store, call, {
-      ...options,
-      requestId,
-      draftFailure: (message) => {
-        thrown = message;
-      },
-    });
+    result = outdatedAs(
+      await draftFunctionCall(env, by, run, store, call, {
+        ...options,
+        requestId,
+        draftFailure: (message) => {
+          thrown = message;
+        },
+      }),
+      requestId
+    );
   } catch (error) {
     result = { ok: false, error: refusalOf(error, requestId) };
   }
@@ -769,6 +847,7 @@ export const invokeDraftAction = async (
         },
       }
     );
+    result = outdatedAs(result, requestId);
   } catch (error) {
     result = { ok: false, error: refusalOf(error, requestId) };
   }
@@ -791,21 +870,23 @@ export const draftTestData = async (
 ): Promise<AppDataTable[] | AppDataPage> => {
   const run = await draftRunOf(env, by, app);
   const roles = await builderGate(env, by.userId, app)();
-  const store = await draftStore(env, run);
-  return await testDataOf(
-    store,
-    {
-      schemaHash: run.release.manifest.schemaHash,
-      principal: by.userId,
-      appMember: roles.appMember,
-      appBuilder: roles.appBuilder,
-      teams: roles.teams,
-      consumer: {
-        resourceId: run.app,
-        resourceVersion: run.release.manifest.resourceVersion,
-      },
-    },
-    run.release.app.schema.tables,
-    read
+  return await unlessMovedOn(
+    async () =>
+      await testDataOf(
+        await draftStore(env, run),
+        {
+          schemaHash: run.release.manifest.schemaHash,
+          principal: by.userId,
+          appMember: roles.appMember,
+          appBuilder: roles.appBuilder,
+          teams: roles.teams,
+          consumer: {
+            resourceId: run.app,
+            resourceVersion: run.release.manifest.resourceVersion,
+          },
+        },
+        run.release.app.schema.tables,
+        read
+      )
   );
 };

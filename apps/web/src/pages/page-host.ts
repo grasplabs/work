@@ -809,12 +809,6 @@ const refusedInPreview = async (): Promise<never> => {
  */
 export interface PreviewFollow {
   problem: () => void;
-  /**
-   * A call or query was refused as the preview's test data doesn't fit
-   * the draft's data model (`testDataRefusals`): resetting it lets the
-   * change apply.
-   */
-  testDataStale?: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
   /** The build of the page code the frame runs now (preview-updates.ts). */
   runningAt: () => PreviewAt;
@@ -828,22 +822,6 @@ const failedByDraft = (answer: unknown): boolean => {
       ? Reflect.get(error, "code")
       : undefined;
   return typeof code === "string" && isDraftFault(code);
-};
-
-/**
- * How the preview's store refuses a change of the draft's data model its
- * test data doesn't fit: until a builder resets the test data.
- */
-const testDataRefusals: ReadonlySet<string> = new Set(["migration.required"]);
-
-/** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */
-const refusedForTestData = (answer: unknown): boolean => {
-  const error = refusalOf(answer);
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && testDataRefusals.has(code);
 };
 
 /** A live query the frame follows in a preview, followed again at each revision. */
@@ -963,9 +941,6 @@ export const previewTarget = (
         if (!current()) {
           return null;
         }
-        if (refusedForTestData(push)) {
-          follow?.testDataStale?.();
-        }
         const numbered = renumbered(push, after);
         const at: unknown =
           typeof numbered === "object" && numbered !== null
@@ -1027,9 +1002,6 @@ export const previewTarget = (
       );
       if (failedByDraft(answer)) {
         follow?.problem();
-      }
-      if (refusedForTestData(answer)) {
-        follow?.testDataStale?.();
       }
       return answer;
     },
@@ -1572,8 +1544,6 @@ export const runPage = (
 export interface DraftRevisions {
   latest: number | undefined;
   listener: ((revision: number) => void) | undefined;
-  /** Told the preview's test data doesn't fit the draft's data model (`PreviewFollow`). */
-  onTestDataStale?: (() => void) | undefined;
 }
 
 /**
@@ -1671,9 +1641,6 @@ export const previewPage = (
         const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
-          },
-          testDataStale: () => {
-            revisions?.onTestDataStale?.();
           },
           followUpdates: (toFrame) => {
             updates.follow(toFrame);

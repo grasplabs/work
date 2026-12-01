@@ -50,7 +50,6 @@ export const DraftPreview = ({
   onEnded,
   onRunning,
   onReload,
-  onTestDataStale,
   onFix,
   onStatus,
 }: {
@@ -69,8 +68,6 @@ export const DraftPreview = ({
   onRunning?: () => void;
   /** Told each time its frame starts again (`PreviewFrame`). */
   onReload?: () => void;
-  /** Told its test data doesn't fit the draft's data model (`PreviewFrame`). */
-  onTestDataStale?: () => void;
   /** Fix with Grasp, where the draft broke the preview (`PreviewFrame`). */
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
@@ -93,7 +90,6 @@ export const DraftPreview = ({
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}
-        {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
         {...(onFix === undefined ? {} : { onFix })}
         {...(onStatus === undefined ? {} : { onStatus })}
       />

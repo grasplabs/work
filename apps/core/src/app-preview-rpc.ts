@@ -1,6 +1,9 @@
 import { appDataErrors } from "@grasp-os/shared/app-data";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
-import type { AppPreviewApi } from "@grasp-os/shared/app-review";
+import type {
+  AppPreviewApi,
+  TestDataEmptied,
+} from "@grasp-os/shared/app-review";
 import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
 import type {
   PreviewAt,
@@ -31,7 +34,11 @@ import {
   findVersion,
 } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
-import { draftReferences, draftTestData } from "./draft-runs.ts";
+import {
+  draftReferences,
+  draftTestData,
+  draftTestDataEmptied,
+} from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
@@ -120,6 +127,19 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         outboxed(db, changeEntry(by, "app.preview.reset", id, {})),
       ]);
       await this.#previewOf(id).resetData();
+    });
+  }
+
+  /**
+   * Whether the preview's test data was emptied as the draft's data model
+   * changed, and of which tables, for one who builds the App: its test
+   * store brought to the draft as it is now first (draft-runs.ts,
+   * `draftTestDataEmptied`).
+   */
+  async testDataEmptied(app: string): Promise<TestDataEmptied | null> {
+    return await withPerson(this.#check, async (by) => {
+      const { id } = await editableApp(this.#env, by, app);
+      return await draftTestDataEmptied(this.#env, by, id);
     });
   }
 

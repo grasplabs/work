@@ -2550,6 +2550,10 @@ msgstr "Ajoutez des personnes par adresse e-mail, ou partagez une liste du perso
 msgid "Add people, teams or projects"
 msgstr "Ajouter des personnes, équipes ou projets"
 
+#: src/apps/test-data.tsx
+msgid "Add realistic test data to the App, a few records for each table, so I can try it."
+msgstr "Ajoute des données de test réalistes à l’App, quelques enregistrements par table, pour que je puisse l’essayer."
+
 #: src/apps/indexes-view.tsx
 msgid "Add search"
 msgstr "Ajouter la recherche"
@@ -2557,6 +2561,10 @@ msgstr "Ajouter la recherche"
 #: src/chat/draft-card.tsx
 msgid "Add task"
 msgstr "Ajouter la tâche"
+
+#: src/apps/test-data.tsx
+msgid "Add test data"
+msgstr "Ajouter des données de test"
 
 #: src/settings/interview-links.tsx
 msgid "Add the address of {name}"
@@ -5203,6 +5211,7 @@ msgstr "Reconnecter"
 msgid "Connect an AI provider"
 msgstr "Connectez un fournisseur d'IA"
 
+#: src/apps/test-data.tsx
 #: src/chat/composer.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Connectez un fournisseur d'IA pour commencer à poser des questions"
@@ -8441,6 +8450,10 @@ msgstr "Grasp demande"
 #: src/agents/new-agent-start.tsx
 msgid "Grasp asks what it should do, one question at a time."
 msgstr "Grasp vous demande ce qu’il doit faire, une question à la fois."
+
+#: src/apps/app-data.tsx
+msgid "Grasp can add a few records so you can try the App."
+msgstr "Grasp peut ajouter quelques enregistrements pour que vous puissiez essayer l’App."
 
 #: src/frame/page-states.tsx
 msgid "Grasp can be reached"
@@ -11906,10 +11919,6 @@ msgstr "Aucun événement ne correspond dans la partie la plus récente du journ
 msgid "No events match."
 msgstr "Aucun événement ne correspond."
 
-#: src/apps/app-data.tsx
-msgid "No example records"
-msgstr "Aucun enregistrement d’exemple"
-
 #: src/frame/ui-words.tsx
 msgid "No favourites yet"
 msgstr "Pas encore de favoris"
@@ -12107,6 +12116,10 @@ msgstr "Aucune équipe"
 #: src/settings/teams.tsx
 msgid "No teams yet."
 msgstr "Pas encore d’équipes."
+
+#: src/apps/app-data.tsx
+msgid "No test data yet"
+msgstr "Pas encore de données de test"
 
 #: src/settings/time-zone-field.tsx
 msgid "No time zone by that name"
@@ -13392,10 +13405,6 @@ msgstr "Ouvrir en page"
 #: src/workflows/workflow-rows.tsx
 msgid "Open Chat"
 msgstr "Ouvrir la conversation"
-
-#: src/apps/app-workspace.tsx
-msgid "Open Data"
-msgstr "Ouvrir Données"
 
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
@@ -15237,14 +15246,6 @@ msgstr "Réinitialiser les données de test"
 #: src/apps/reset-test-data.tsx
 msgid "Reset test data?"
 msgstr "Réinitialiser les données de test ?"
-
-#: src/apps/app-workspace.tsx
-msgid "Reset the example data in Data to try the change. Your team's records aren't touched."
-msgstr "Réinitialisez les données d’exemple dans Données pour essayer la modification. Les enregistrements de votre équipe restent intacts."
-
-#: src/apps/app-data.tsx
-msgid "Reset the example data to fill it."
-msgstr "Réinitialisez les données d’exemple pour la remplir."
 
 #: src/workflows/kept-state.tsx
 msgid "Reset what it keeps"
@@ -17970,6 +17971,10 @@ msgstr "Conditions"
 msgid "Test"
 msgstr "Tester"
 
+#: src/apps/test-data.tsx
+msgid "Test data emptied"
+msgstr "Données de test vidées"
+
 #: src/settings/ai-providers.tsx
 msgid "Test failed: {testFailure}"
 msgstr "Le test a échoué : {testFailure}"
@@ -18423,6 +18428,10 @@ msgstr "Le catalogue des connecteurs n’a pas pu être lu : cette page ne montr
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "La modification va dans le brouillon de l’application, qui déclare ce que contient la version en ligne du workflow. Une fois le brouillon publié, l’application lance la version en ligne de ce workflow sous ce nom. Pour le lancer, l’application a toujours besoin de sa propre autorisation sur le workflow, qu’un administrateur accorde."
 
+#: src/apps/test-data.tsx
+msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
+msgstr "La modification de {tables} n’a pas pu conserver les données de test : elles sont de nouveau vides. Les données réelles ne sont pas touchées."
+
 #: src/error-words.ts
 msgid "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish."
 msgstr "Les modifications ne passent pas encore leurs vérifications. Demandez à Grasp dans le chat de les corriger, puis publiez."
@@ -18605,10 +18614,6 @@ msgstr "Le brouillon contient des erreurs. Demandez à Grasp dans le chat de les
 #: src/workflows/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "Les événements que son contrat admet"
-
-#: src/apps/app-workspace.tsx
-msgid "The example data doesn't fit the change"
-msgstr "Les données d’exemple ne correspondent pas à la modification"
 
 #: src/onboarding/setup-steps.tsx
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
@@ -19717,8 +19722,8 @@ msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "Il s'agit généralement d'une panne de leur côté ; Grasp continue de réessayer."
 
 #: src/apps/app-workspace.tsx
-msgid "This is your new App, with example data."
-msgstr "Voici ta nouvelle App, avec des données d'exemple."
+msgid "This is your new App."
+msgstr "Voici votre nouvelle App."
 
 #: src/error-words.ts
 msgid "This isn't one of the places chosen for this connection."

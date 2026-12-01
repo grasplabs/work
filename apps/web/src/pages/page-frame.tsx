@@ -335,8 +335,6 @@ interface FrameProps extends FrameSource {
    * again (page-host.ts `runPreview`).
    */
   revision?: number;
-  /** With `preview`: told its test data doesn't fit the draft's data model. */
-  onTestDataStale?: () => void;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -360,7 +358,6 @@ const Frame = ({
   point,
   version,
   revision,
-  onTestDataStale,
   title,
   onState,
   onOpened,
@@ -376,7 +373,6 @@ const Frame = ({
   const revisions = useRef<DraftRevisions>({
     latest: revision,
     listener: undefined,
-    onTestDataStale,
   });
   useEffect(() => {
     if (revision !== undefined) {
@@ -384,9 +380,6 @@ const Frame = ({
       revisions.current.listener?.(revision);
     }
   }, [revision]);
-  useEffect(() => {
-    revisions.current.onTestDataStale = onTestDataStale;
-  }, [onTestDataStale]);
   useEffect(
     () =>
       frame
@@ -558,7 +551,6 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
 const FramedPage = ({
   source,
   revision,
-  onTestDataStale,
   title,
   bar,
   embedded,
@@ -575,8 +567,6 @@ const FramedPage = ({
   source: FrameSource;
   /** The App's preview's: the draft's newest revision (`FrameProps`). */
   revision?: number;
-  /** The App's preview's: told its test data doesn't fit (`FrameProps`). */
-  onTestDataStale?: () => void;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -828,7 +818,6 @@ const FramedPage = ({
           {...(source.point === undefined ? {} : { point: source.point })}
           {...(source.version === undefined ? {} : { version: source.version })}
           {...(revision === undefined ? {} : { revision })}
-          {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
         />
       </FrameCover>
     </div>
@@ -934,7 +923,6 @@ export const PreviewFrame = ({
   onEnded,
   onRunning,
   onReload,
-  onTestDataStale,
   onFix,
   onStatus,
 }: {
@@ -950,7 +938,6 @@ export const PreviewFrame = ({
   /** Told each time the frame starts again (`FramedPage`). */
   onReload?: () => void;
   onRunning?: () => void;
-  onTestDataStale?: () => void;
   onFix?: FrameFix;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
@@ -982,7 +969,6 @@ export const PreviewFrame = ({
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onRunning === undefined ? {} : { onRunning })}
       {...(onReload === undefined ? {} : { onReload })}
-      {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
       {...(latest && onFix !== undefined ? { onFix } : {})}
       {...(onStatus === undefined ? {} : { onStatus })}
     />
