@@ -119,7 +119,7 @@ test("a lead has their interview about their team, agrees to its summary, and th
   expect({
     failed: played.failed,
     lead: told.interview?.context.includes(
-      "This is an interview with a team lead about the work of their whole team. You are talking with Lea, who leads Sales"
+      'This is an interview with a team lead about the work of their whole team.\nTheir name: "Lea"\nThe team they lead: "Sales"'
     ),
     answer: told.interview?.answer,
     noted: told.interview?.noted,

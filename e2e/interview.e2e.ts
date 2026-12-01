@@ -193,7 +193,8 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     failed: played.failed,
     opened: played.opened,
     start: {
-      who: told.start?.includes("You are talking with Noor, from Finance"),
+      // Names others set, quoted as data (apps/core/src/onboarding/voice.ts).
+      who: told.start?.includes('Their name: "Noor"\nTheir team: "Finance"'),
       language: told.start?.includes("They chose to talk in English."),
     },
     answer: told.answer,
@@ -202,7 +203,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
       left: told.back?.includes("They are back to an interview they left."),
       written: told.back?.includes("- [f2] handoff: You send it to Sam."),
       said: told.back?.includes(
-        "Noor: I check it in Exact, then I send it to Sam."
+        "Them: I check it in Exact, then I send it to Sam."
       ),
     },
     changed: told.changed,
