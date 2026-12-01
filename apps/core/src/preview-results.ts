@@ -108,8 +108,13 @@ export class PreviewResults<Said> {
 
   /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
-    const kept = this.#storage.get<PreviewResult>(resultKey);
+    const kept = this.#stored();
     return kept?.format === previewResultFormat ? kept : undefined;
+  }
+
+  /** The build kept, in whichever format: what is let go of (`#replace`, `named`). */
+  #stored(): PreviewResult | undefined {
+    return this.#storage.get<PreviewResult>(resultKey);
   }
 
   /**
@@ -146,7 +151,7 @@ export class PreviewResults<Said> {
 
   /** `kept` as the last build that built, or none; the one before let go of, which frames may still load. */
   #replace(kept?: PreviewResult): void {
-    const before = this.kept();
+    const before = this.#stored();
     if (kept === undefined) {
       this.#storage.delete(resultKey);
     } else {
@@ -240,7 +245,7 @@ export class PreviewResults<Said> {
 
   /** Every frame the object names, kept or let go of: what the App's removal deletes. */
   named(): string[] {
-    return [this.kept(), ...this.#letGone()].flatMap((build) =>
+    return [this.#stored(), ...this.#letGone()].flatMap((build) =>
       build === undefined ? [] : [build.artifact]
     );
   }

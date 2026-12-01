@@ -1130,9 +1130,10 @@ export class AppPreview extends DurableObject<Env> {
    * With no build kept, keeps the App's version that `draft` is over
    * (`base`, none for an App with no version), built as a draft that
    * changes nothing is (`#gateNow`), whatever its gate finds: what stands
-   * for a refused change. Never the draft's own code, and no verdict of
-   * it: the gate's answer stays the draft's. Its time is on `line`
-   * (`versionMs`), its stages on a line of their own.
+   * for a refused change. The version as it is, files and definition,
+   * never the draft's, and no verdict of it: the gate's answer stays the
+   * draft's, whatever building the version throws (logged). Its time is
+   * on `line` (`versionMs`), its stages on a line of their own.
    */
   async #keepVersion(
     draft: DraftState,
@@ -1148,15 +1149,27 @@ export class AppPreview extends DurableObject<Env> {
       return;
     }
     const started = Date.now();
-    const version = await this.#shownOf({ ...draft, changes: {} });
-    const { frame } = await withStages(
-      { appId: this.#app, revision: draft.revision },
-      async () => await this.#gateOf(version)
-    );
-    line.versionMs = Date.now() - started;
-    if (frame !== undefined) {
-      this.#keepFrame(frame, version, draft.revision, generation, line);
+    try {
+      const version = await this.#shownOf({
+        ...draft,
+        changes: {},
+        definition: null,
+      });
+      const { frame } = await withStages(
+        { appId: this.#app, revision: draft.revision },
+        async () => await this.#gateOf(version)
+      );
+      if (frame !== undefined) {
+        this.#keepFrame(frame, version, draft.revision, generation, line);
+      }
+    } catch (error) {
+      // Never the draft's outcome: that stands, said to its frames.
+      log.warn("preview.version_unbuilt", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
     }
+    line.versionMs = Date.now() - started;
   }
 
   /** The gate of `shown`, what the preview shows (app-gate.ts). */
@@ -1300,6 +1313,23 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
+   * Notes again a refusal of this release's of the draft as it is that a
+   * restart forgot (a build a release before kept of it otherwise counts
+   * as built, `#builtFor`), by a pass that builds nothing for it
+   * (`#prepareNow`), before an open or an update reads the draft's state.
+   */
+  async #refusalRestored(): Promise<void> {
+    const draft = this.#stored();
+    if (
+      changesAnything(draft) &&
+      this.#results.failure(draft.revision) === undefined &&
+      this.#gate.refused(draft.revision)
+    ) {
+      await this.prepare();
+    }
+  }
+
+  /**
    * The build kept for the frames, while it may be handed out: its frame
    * still staged (`frameStaged`, at any age), and every package graph it
    * bundles still approved, as its frame's document checks
@@ -1338,18 +1368,8 @@ export class AppPreview extends DurableObject<Env> {
    */
   async opened(): Promise<PreviewOpened> {
     this.#reports.opened();
-    const draft = this.#stored();
-    const { revision } = draft;
-    // A refusal of this release's a restart forgot, of a draft whose build
-    // a release before kept: noted again by a pass, which builds nothing
-    // for it (`#prepareNow`).
-    if (
-      changesAnything(draft) &&
-      this.#results.failure(revision) === undefined &&
-      this.#gate.refused(revision)
-    ) {
-      await this.prepare();
-    }
+    const { revision } = this.#stored();
+    await this.#refusalRestored();
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
       const kept = await this.#kept();
@@ -1390,6 +1410,7 @@ export class AppPreview extends DurableObject<Env> {
   async prepared(revision: number): Promise<PreviewResult> {
     // A frame asking for its update: someone has the preview open.
     this.#reports.opened();
+    await this.#refusalRestored();
     for (let waited = false; ; waited = true) {
       const draft = this.#stored();
       if (draft.revision !== revision) {
