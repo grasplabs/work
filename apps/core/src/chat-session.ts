@@ -72,7 +72,7 @@ import type {
 } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { workspace } from "./durable-objects.ts";
+import { withOwnChat, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 import { retireUnseen } from "./unseen-memories.ts";
 
@@ -173,6 +173,13 @@ const handedOf = (
 export class ChatSession extends DurableObject<Env> {
   readonly #db = drizzle(this.ctx.storage);
 
+  /**
+   * The object's env for everything it does, its turns above all: its own
+   * chat answered by the object itself, never through a stub back into it
+   * (`withOwnChat`).
+   */
+  readonly #env = withOwnChat(this.env, this.ctx.id.name ?? "", this);
+
   /** The records of the chat's files (chat-file-records.ts). */
   readonly #files = new ChatFileRecords(this.#db);
 
@@ -250,13 +257,13 @@ export class ChatSession extends DurableObject<Env> {
       const { facts } = this.#conversation.transcript;
       if (facts !== undefined) {
         await retireUnseen(
-          this.env,
+          this.#env,
           facts.personId,
           "no_asker",
           this.#replies.remembered().map(({ memory }) => memory)
         );
       }
-      await eraseChatFiles(this.env, this.#conversation.ref());
+      await eraseChatFiles(this.#env, this.#conversation.ref());
     },
     ended: () => {
       endChatWatches(this.ctx);
@@ -266,7 +273,7 @@ export class ChatSession extends DurableObject<Env> {
   /** The chat's agent and what it keeps (agent-conversation.ts). */
   readonly #conversation = new AgentConversation(
     this.ctx,
-    this.env,
+    this.#env,
     this.#surface
   );
 
@@ -324,7 +331,7 @@ export class ChatSession extends DurableObject<Env> {
     const stale = this.#files.sweepable(now);
     for (const id of stale) {
       // oxlint-disable-next-line no-await-in-loop -- few, and rare
-      await deleteChatFile(this.env, this.#conversation.ref(), id);
+      await deleteChatFile(this.#env, this.#conversation.ref(), id);
     }
     this.#conversation.stillHere();
     this.#files.drop(stale);
@@ -424,7 +431,7 @@ export class ChatSession extends DurableObject<Env> {
     // Checked again for one ready already: its bytes are answered only as
     // its record names them.
     if (
-      !(await storedAs(this.env, this.#conversation.ref(), fileId, {
+      !(await storedAs(this.#env, this.#conversation.ref(), fileId, {
         bytes: kept.storedBytes,
         sha256: kept.sha256,
       }))
@@ -493,7 +500,7 @@ export class ChatSession extends DurableObject<Env> {
     if (removed) {
       this.#conversation.deliverAudit();
     }
-    await deleteChatFile(this.env, this.#conversation.ref(), fileId);
+    await deleteChatFile(this.#env, this.#conversation.ref(), fileId);
     this.#files.drop([fileId]);
   }
 
@@ -613,7 +620,7 @@ export class ChatSession extends DurableObject<Env> {
       return card === undefined ? undefined : { ...card, text: "" };
     }
     const bytes = await readChatFile(
-      this.env,
+      this.#env,
       this.#conversation.ref(),
       fileId
     );
@@ -640,7 +647,7 @@ export class ChatSession extends DurableObject<Env> {
       return undefined;
     }
     const bytes = await readChatFile(
-      this.env,
+      this.#env,
       this.#conversation.ref(),
       fileId
     );
@@ -714,7 +721,7 @@ export class ChatSession extends DurableObject<Env> {
       const told = (async () => {
         let taken = false;
         try {
-          taken = await workspace(this.env, workspaceId).memorySaved(
+          taken = await workspace(this.#env, workspaceId).memorySaved(
             live.id,
             saved
           );
@@ -725,7 +732,7 @@ export class ChatSession extends DurableObject<Env> {
           });
         }
         if (!taken) {
-          await retireUnseen(this.env, facts.personId, "no_asker", [
+          await retireUnseen(this.#env, facts.personId, "no_asker", [
             saved.memory,
           ]);
         }
@@ -736,7 +743,7 @@ export class ChatSession extends DurableObject<Env> {
       // Its notice follows what the turn that waited ends in (`#postReply`).
     } else if (facts.via !== "web") {
       this.ctx.waitUntil(
-        retireUnseen(this.env, facts.personId, "no_asker", [saved.memory])
+        retireUnseen(this.#env, facts.personId, "no_asker", [saved.memory])
       );
     }
   }
@@ -786,7 +793,7 @@ export class ChatSession extends DurableObject<Env> {
       titled === undefined ? turn : { ...turn, title: titled };
     try {
       const ref = this.#conversation.ref();
-      const person = workspace(this.env, ref.workspaceId);
+      const person = workspace(this.#env, ref.workspaceId);
       for (;;) {
         const page = newer
           ? transcript.saidAfter(through)
@@ -1270,7 +1277,7 @@ export class ChatSession extends DurableObject<Env> {
       }
       const ended = this.#replies.take(turnId);
       if (ended !== undefined) {
-        await postReply(this.env, {
+        await postReply(this.#env, {
           ...ended,
           ...posting,
           text: this.#conversation.transcript.saidSince(
@@ -1288,7 +1295,7 @@ export class ChatSession extends DurableObject<Env> {
         return;
       }
       const through = this.#conversation.transcript.lastId;
-      const posted = await postParked(this.env, {
+      const posted = await postParked(this.#env, {
         ...parked,
         ...posting,
         text: this.#conversation.transcript.saidSince(parked.after),
@@ -1413,7 +1420,7 @@ export class ChatSession extends DurableObject<Env> {
     this.ctx.waitUntil(
       (async () => {
         try {
-          const proposed = await proposedTitle(this.env, scope, question);
+          const proposed = await proposedTitle(this.#env, scope, question);
           if (proposed === undefined) {
             return;
           }
@@ -1525,7 +1532,7 @@ export class ChatSession extends DurableObject<Env> {
     }
     // Its person still a member, checked as a turn's is; the chat with
     // room as it admits the question (`#admitQuestion`).
-    await mayTakeTurn(this.env, chat.personId);
+    await mayTakeTurn(this.#env, chat.personId);
     const carried = await this.#admitQuestion(chat.personId, files);
     const queued: QueuedQuestion = {
       id,

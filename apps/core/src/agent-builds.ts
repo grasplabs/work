@@ -35,12 +35,16 @@ import { pageErrors } from "@grasp-os/shared/pages";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
-import { admitEffect, chatAuthority, chatContext } from "./agent-scope.ts";
+import {
+  admitEffect,
+  chatAuthority,
+  chatContext,
+  RunApi,
+} from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { listBlueprints } from "./app-blueprints.ts";
 import {
@@ -1213,7 +1217,7 @@ const failedList = (
 };
 
 /** Building Apps, as a chat's code does it. */
-export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
+export class BuildApi extends RunApi {
   /**
    * Admits a write of this run's, handed to what writes it so it runs
    * right before the write commits, after any slow preparation (fetching
@@ -1222,7 +1226,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * before it starts is the cheap early refusal.
    */
   readonly #admit = async (): Promise<void> => {
-    await admitEffect(this.env, this.ctx.props);
+    await admitEffect(this.env, this.scope);
   };
 
   /**
@@ -1239,7 +1243,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     ended?: PersonRead<T>["ended"]
   ): Promise<T> {
     const { env } = this;
-    const scope = this.ctx.props;
+    const { scope } = this;
     // The App, by the ID the code gave, as the chat's step names it
     // (`ChatToolEvent.target`): what shows that its examples were added.
     const target = appIdSchema.safeParse(app);
@@ -1424,7 +1428,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const { workspaceId, chatId, personId, runId } = this.scope;
     const chat = chatSession(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
     // never what the run's code says. The chat keeps the App as its work
@@ -1499,7 +1503,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       async (by) => {
         const id = await this.#buildable(by, app);
         const subject = { type: "app", appId: id };
-        await admitEffect(this.env, this.ctx.props);
+        await admitEffect(this.env, this.scope);
         return await requestPermission(
           this.env,
           by,
@@ -1540,7 +1544,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       "build.resolveDependencies",
       async (by) => {
         const id = await this.#buildable(by, app);
-        await admitEffect(this.env, this.ctx.props);
+        await admitEffect(this.env, this.scope);
         return await resolveDependencies(
           this.env,
           by,
@@ -2160,5 +2164,5 @@ export const buildApi: AgentApi = {
     "Building Apps in their shared draft: write their files (each write answers with what its check found: what doesn't compile, types and lint; the preview is checked as you answer), and ask for the permissions they need. Nothing goes live until a builder publishes the draft, and no permission holds until an admin grants it.",
   types: buildTypes,
   declaration: buildDeclaration,
-  stub: (scope) => exports.BuildApi({ props: scope }),
+  serve: (env, scope) => new BuildApi(env, scope),
 };

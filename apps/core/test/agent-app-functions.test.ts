@@ -9,6 +9,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
+  callsInto,
   chatOf,
   codeResults,
   codeStep,
@@ -187,9 +188,13 @@ const runIn = async (
         await requestGranted(idp, builder, { subject: chat.agent, ...request })
     )
   );
+  let entered: string[] = [];
   const asked = async (): Promise<void> => {
     try {
-      await chat.ask("Use the Notes App.");
+      // Each call into the chat's own object through a stub as it runs.
+      entered = await callsInto(chat.stub, chat.chat.id, async () => {
+        await chat.ask("Use the Notes App.");
+      });
     } catch (error) {
       if (!mayStop || agentErrors.codeOf(error) !== "agent.history_revoked") {
         throw error;
@@ -197,7 +202,7 @@ const runIn = async (
     }
   };
   await Promise.all([asked(), during?.(chat, grants)]);
-  return { chat, returned: async () => await returned(chat) };
+  return { chat, entered, returned: async () => await returned(chat) };
 };
 
 const run = async (
@@ -317,11 +322,17 @@ describe(
           .parse(reading.disguised).error.code
       ).toBe("function.kind_mismatch");
 
-      const writing = await run(notes, tryEach(calls), ["read", "write"]);
+      const wrote = await runIn(notes, tryEach(calls), ["read", "write"]);
+      const writing = await wrote.returned();
       expect(writing.create).toMatchObject({ ok: true });
-      expect(writing.titles).toStrictEqual({
-        ok: true,
-        value: ["From the agent"],
+      expect({
+        titles: writing.titles,
+        // Its calls of the App, its audit and what it read, all kept in
+        // the chat's own object in process: none entered it through a stub.
+        entered: wrote.entered,
+      }).toStrictEqual({
+        titles: { ok: true, value: ["From the agent"] },
+        entered: ["ask"],
       });
     });
 

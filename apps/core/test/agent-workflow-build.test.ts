@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import {
   buildingApisIn,
+  callsInto,
   chatOf,
   codeResults,
   codeStep,
@@ -234,6 +235,49 @@ describe("the agent building an independent workflow", () => {
     expect(
       new Set(events.map(({ actor }) => JSON.stringify(actor)))
     ).toStrictEqual(new Set([JSON.stringify(agentActor)]));
+  });
+
+  it("writes its workflow's draft step after step in one turn, and nothing it does enters the chat's own object", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`steps-${unique()}`);
+    const writes = 12;
+    // Each step reads the draft and writes it over the revision it read:
+    // a code run, or the tool that saves a workflow's draft alone.
+    const steps = Array.from({ length: writes }, (_, at) =>
+      codeStep(`export default async (self, env) => {
+        const read = await env.workflowBuild.draft(${JSON.stringify(made.id)});
+        const saved = await env.workflowBuild.write(
+          ${JSON.stringify(made.id)},
+          ${JSON.stringify(definitionOf(`step ${String(at)}`))},
+          { revision: read.revision },
+        );
+        return saved.problems.length;
+      };`)
+    );
+    await fakeProvider(...steps, says("Written."));
+
+    // Each call into the chat's own object through a stub while its turn
+    // runs: on Cloudflare, each makes the turn's later calls go deeper.
+    const entered = await callsInto(chat.stub, chat.chat.id, async () => {
+      await chat.ask("Write the workflow step by step.");
+    });
+
+    const results = await codeResults(chat.stub, chat.chat.id);
+    const draft = await person.api.drafts.get({
+      kind: "workflow",
+      id: made.id,
+    });
+    expect({
+      problems: results.map(({ text }) => returned(text)),
+      revision: draft.revision,
+      // The one call that asked, from the chat's Workspace: none from the
+      // turn's own code runs or model requests.
+      entered,
+    }).toStrictEqual({
+      problems: Array.from({ length: writes }, () => 0),
+      revision: writes,
+      entered: ["ask"],
+    });
   });
 
   it("drafts a model step from the catalog it reads, one step at a time as the canvas does, which publishes as a catalog binding, not code", async () => {
