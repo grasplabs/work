@@ -1046,7 +1046,12 @@ jobs:
           for stage in staging production; do
             vp build --mode "$stage"
             # No local dev bypass in a deployed admin (src/access.ts): it
-            # sits behind `import.meta.env.DEV`, which a build drops.
+            # sits behind `import.meta.env.DEV`, which a build drops. The
+            # output must be there, or the grep finds nothing in nothing.
+            if ! test -d .cloudflare/output; then
+              echo "::error title=admin-build::the $stage build wrote no .cloudflare/output."
+              exit 1
+            fi
             if grep -rq --include='*.js' DEV_ACCESS_EMAIL .cloudflare/output; then
               echo "::error title=admin-build::the $stage build holds the local dev bypass (DEV_ACCESS_EMAIL, src/access.ts)."
               exit 1
