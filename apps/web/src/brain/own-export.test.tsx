@@ -389,7 +389,9 @@ describe("the person's own export", () => {
       "the refusal"
     );
     expect({ alerts: alerts(), calls: faked.calls }).toStrictEqual({
-      alerts: ["Something went wrong. Reference: req-1"],
+      alerts: [
+        "Something went wrong. Try again, and contact Grasp support if it keeps happening. Reference: req-1",
+      ],
       calls: ["read", "start", "read"],
     });
   });

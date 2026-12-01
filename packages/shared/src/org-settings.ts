@@ -112,7 +112,7 @@ export const ownAgentsDefault: OwnAgentsSettings = { on: true };
 export const orgSettingsErrors = defineErrorFamily({
   "org_settings.own_agents_invalid": "That isn't a yes or no.",
   "org_settings.billing_invalid":
-    "Those aren't billing details: a valid email, one-line company, an address of up to 500 characters and an EU VAT number.",
+    "Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.",
 });
 
 /** The organization's settings, over `/rpc`, for its admins. */

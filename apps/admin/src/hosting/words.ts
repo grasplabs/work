@@ -121,11 +121,50 @@ const startWords: Readonly<Record<string, string>> = {
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
 
-/** Why a deploy stopped, for the deploy's codes the generic words don't explain. */
+/** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
 const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  release_blob_mismatch:
+    "A file of the release in R2 is missing, or isn't what its manifest says: build and import the release again.",
+  migration_lists_differ:
+    "Two of the release's Workers give one database different migrations: release a fix.",
+  database_outside_eu:
+    "A D1 database the release uses is outside the EU: make it again in the EU, then retry.",
+  bucket_outside_eu:
+    "An R2 bucket the release uses is outside the EU: make it again in the EU, then retry.",
+  d1_migration_failed: "A database migration failed to apply: release a fix.",
+  model_files_unbound:
+    "The release names model files but binds no bucket for them: release a fix.",
+  model_files_unreadable:
+    "The organization's models bucket didn't answer as expected. This usually passes on a retry.",
+  unknown_migration_tag:
+    "The account's Worker has a Durable Object migration this release doesn't know, so it may run a later release: look at the account before deploying again.",
+  sign_in_incomplete:
+    "The organization's sign-in can't be set up: its settings don't parse, or name an IdP the admin has no app ID for. Fix its sign-in, then retry.",
+  binding_name_taken:
+    "A setting, shared secret or variable has a name something else in the Worker already has: rename one, then retry.",
+  reserved_secret_name:
+    "A shared secret has a name kept for a derived secret: rename it, then retry.",
+  missing_secret:
+    "A Worker's required secret has no value: set it, then retry.",
+  sealed_secret_unreadable:
+    "A secret set for this organization doesn't open with CLIENT_KEY: set it again, then retry.",
+  service_binding_cycle:
+    "The release's Workers bind each other in a cycle: release a fix.",
+  smoke_check_failed:
+    "Core didn't answer its health check as the release just made live. This usually passes on a retry.",
+  hostname_taken:
+    "The router gives this organization's hostname to another organization: look at the router's map before retrying.",
+  generation_behind:
+    "The router's map is at a later secrets generation than this deploy. This usually passes on a retry.",
+  router_entry_invalid:
+    "The router's map has an entry for this hostname that the router can't read: fix or remove it, then retry.",
   assets_upload_timed_out:
     "Its web pages' files took more than 8 minutes to upload to Cloudflare, so the upload was stopped. The next try sends only the files Cloudflare doesn't have yet.",
 };
+
+/** What an error the deploy didn't expect (`unexpected`) is said as. */
+const unexpectedWords =
+  "The deploy stopped on an error it didn't expect: the admin Worker's logs in Cloudflare from then say what it was.";
 
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
@@ -174,7 +213,9 @@ export const operationErrorWords = (code: string): string => {
   if (status !== undefined) {
     return cloudflareWords(Number(status));
   }
-  return "A step of the deploy stopped it: the code says why.";
+  return code === "unexpected"
+    ? unexpectedWords
+    : "The deploy stopped with a code the admin has no words for yet: the admin Worker's logs in Cloudflare from then say more.";
 };
 
 /**

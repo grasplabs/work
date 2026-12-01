@@ -21,6 +21,7 @@ import { useState } from "react";
 import type { AlertChannelState, TestOutcome } from "../alerts/channels.ts";
 import { sendTestAlertFn, switchAlertChannelFn } from "../alerts/functions.ts";
 import type { AlertChannel } from "../db/schema.ts";
+import { notThroughWords } from "../use-action.ts";
 import { PagePart } from "./page-part.tsx";
 import { addSecretStep } from "./words.ts";
 
@@ -67,7 +68,7 @@ const testWords = (outcome: TestOutcome): string => {
     return "Not set up, so nothing was sent.";
   }
   if (outcome === "failed") {
-    return "That didn’t work. Try again.";
+    return notThroughWords;
   }
   return `The channel refused it (${outcome}).`;
 };
@@ -96,7 +97,7 @@ const ChannelRow = ({ state }: { state: AlertChannelState }) => {
         </FieldContent>
         <Switch
           defaultChecked={state.on}
-          errorText="That didn’t work. Try again."
+          errorText="Not switched. Try again."
           onSave={async (on) => {
             await switchAlertChannelFn({
               data: { channel: state.channel, on },

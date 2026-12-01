@@ -278,7 +278,7 @@ try {
       relabelled: {
         ended: {
           code: "internal.unexpected",
-          message: "Something went wrong.",
+          message: expectedMessageOf("internal.unexpected"),
         },
         tampered: [],
       },

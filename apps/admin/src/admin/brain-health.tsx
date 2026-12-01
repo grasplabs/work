@@ -61,7 +61,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { brainActionFn } from "../clients/brain-functions.ts";
-import { thenRefresh } from "../use-action.ts";
+import { notThroughWords, thenRefresh } from "../use-action.ts";
 import { agoWords } from "./ai-status-words.ts";
 import { BrainErasureLookupSection } from "./brain-erasure-lookup.tsx";
 import type { BrainRead } from "./brain-loads.ts";
@@ -128,7 +128,7 @@ const notDoneWords: Readonly<
 };
 
 /** What staff read when the action failed otherwise. */
-const failedWords = "That didn't work: try again.";
+const failedWords = notThroughWords;
 
 /** The line an action leaves, and whether it says something went wrong. */
 interface Said {

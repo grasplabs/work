@@ -68,7 +68,7 @@ export const useOrganizationChange = () => {
 /** The words a row says of its save, translated. */
 export const useSaveWords = () => {
   const { t } = useLingui();
-  return { failed: t`Could not save. Your change is kept.` };
+  return { failed: t`Couldn't save. Your change is kept.` };
 };
 
 /** The logo's limits, in words, for the well's tooltip. */
@@ -181,9 +181,9 @@ export const useOrganizationLogo = (logo: string | null) => {
       setLogo,
       {
         done: t`Logo removed`,
-        failed: t`The logo could not be removed`,
+        failed: t`The logo couldn't be removed`,
         undo: t`Undo`,
-        undoFailed: t`The logo could not be put back`,
+        undoFailed: t`The logo couldn't be put back`,
       }
     );
   };

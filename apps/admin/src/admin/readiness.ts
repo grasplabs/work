@@ -252,10 +252,16 @@ const deployerCheck = async (
       words: `The deployer's token reaches ${namespace} in Grasp's account.`,
     };
   } catch (error) {
+    const code = errorCode(error);
+    // Only Cloudflare's refusal says anything of the token: a timeout, a
+    // 429 or a 5xx says Cloudflare didn't answer.
+    const refused = /^cloudflare_4(?!29)/u.test(code);
     return {
       ...check,
       status: "blocked",
-      words: `The deployer's token can't reach ${namespace} in Grasp's account (${errorCode(error)}). Give the token Workers for Platforms edit on that account, or put the right one in the stage's 1Password Environment as DEPLOYER_API_TOKEN, then run Deploy platform.`,
+      words: refused
+        ? `The deployer's token can't reach ${namespace} in Grasp's account (${code}). Give the token Workers for Platforms edit on that account, or put the right one in the stage's 1Password Environment as DEPLOYER_API_TOKEN, then run Deploy platform.`
+        : `Cloudflare didn't answer the check of ${namespace} (${code}). Reload the page to check again.`,
     };
   }
 };

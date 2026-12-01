@@ -164,17 +164,17 @@ const DeliveryRow = ({
       )}
       {delivery.payloadHeld ? (
         <Button
-          aria-label={t`Show the payload of ${type}`}
+          aria-label={t`Show the contents of ${type}`}
           disabled={busy}
           onClick={onPayload}
           size="xs"
           variant="ghost"
         >
-          {t`Show payload`}
+          {t`Show contents`}
         </Button>
       ) : (
         <Text as="span" size="xs" color="muted">
-          {t`Payload no longer kept`}
+          {t`Contents no longer kept`}
         </Text>
       )}
     </li>
@@ -531,7 +531,7 @@ export const SourceActivity = ({ source }: { source: EventSource }) => {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t`Payload`}</DialogTitle>
+            <DialogTitle>{t`Contents`}</DialogTitle>
             <DialogDescription>
               {t`Kept for 24 hours after the event came. Opening it is recorded in the audit trail.`}
             </DialogDescription>
@@ -539,7 +539,7 @@ export const SourceActivity = ({ source }: { source: EventSource }) => {
           <DialogBody>
             {payload === null || payload === undefined ? (
               <Text size="sm" color="muted">
-                {t`This payload is no longer kept.`}
+                {t`The contents of this delivery are no longer kept.`}
               </Text>
             ) : (
               <CodeBlock language="json">

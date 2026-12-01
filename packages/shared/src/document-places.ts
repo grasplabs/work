@@ -182,18 +182,19 @@ export interface OnboardingPlacesApi {
 
 /** Why a place couldn't be read. */
 export const placeErrors = defineErrorFamily({
-  "place.not_found":
-    "There's no documents connection with that ID: a connection of another kind is read by nobody here.",
-  "place.not_connected": "No place where documents live is connected yet.",
+  "place.not_found": "This connection no longer exists. Reload the page.",
+  "place.not_connected": "Nothing to pick documents from is connected yet.",
   "place.inactive":
-    "This documents connection needs reconnecting by an admin before it can be read.",
-  "place.no_item": "That place has no such folder or file.",
-  "place.not_a_file": "That isn't a file with content to read.",
-  "place.too_large": "That file is larger than 10 MB.",
+    "This connection stopped working and needs to be connected again.",
+  "place.no_item": "This folder or file is no longer there.",
+  "place.not_a_file": "This isn't a file Grasp can read.",
+  "place.too_large": "This file is larger than 10 MB. Choose a smaller file.",
   "place.cursor_invalid": "That cursor isn't one connect handed back.",
-  "place.throttled": "The provider is throttling reads: try again later.",
-  "place.provider_failed": "The provider didn't answer the read.",
+  "place.throttled":
+    "The service is limiting how often Grasp can read it. Try again in a few minutes.",
+  "place.provider_failed":
+    "The service didn't respond. Try again in a few minutes.",
   "place.other_tenant":
-    "These places are another organization's, not the one Grasp signs in with.",
+    "These files aren't in the account your company signs in to Grasp with.",
   "place.invalid": "That isn't a valid request for a place.",
 });

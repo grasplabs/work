@@ -82,7 +82,7 @@ export const voiceless = async (page: Page): Promise<{ lines: number }> => {
       contentType: "application/json",
       body: JSON.stringify({
         code: "speech.unavailable",
-        message: "The voice isn't set up for this deployment yet.",
+        message: "Spoken answers aren't set up for your company yet.",
       }),
     });
   });

@@ -154,9 +154,9 @@ test("what a page reads when the tab's connection to core drops is read again on
       "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
     )
   ).toHaveCount(1);
-  await expect(
-    page.getByText("Could not save. Your name is kept.")
-  ).toHaveCount(0);
+  await expect(page.getByText("Couldn't save. Your name is kept.")).toHaveCount(
+    0
+  );
   expect(nameSaved.made()).toBe(1);
   await page.reload();
   await expect(name).toHaveValue(renamed);

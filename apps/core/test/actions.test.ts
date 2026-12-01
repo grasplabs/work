@@ -15,6 +15,7 @@ import {
 import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import { connectErrors } from "@grasp-os/shared/connect";
+import { expectedMessageOf } from "@grasp-os/shared/errors";
 import { streamMaxEmits } from "@grasp-os/shared/function-limits";
 import { effectErrors, functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
@@ -1321,7 +1322,7 @@ describe("resources", () => {
     }).toStrictEqual({
       leaked: {
         code: "internal.unexpected",
-        message: "Something went wrong.",
+        message: expectedMessageOf("internal.unexpected"),
         category: "operational",
         retryable: false,
       },

@@ -1,4 +1,3 @@
-import { expectedMessageOf } from "@grasp-os/shared/errors";
 import {
   Alert,
   AlertDescription,
@@ -13,6 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 
+import { isUnplannedText } from "../error-words.ts";
 import { splitReference } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -59,7 +59,7 @@ export const PartNotLoaded = ({
   const words = split.sentence.trim();
   const bare =
     words === "" ||
-    words === expectedMessageOf("internal.unexpected") ||
+    isUnplannedText(words) ||
     words === t`Something went wrong.`;
   const sentence = bare ? undefined : words;
   const title =

@@ -1,4 +1,3 @@
-import { expectedMessageOf } from "@grasp-os/shared/errors";
 import {
   AppShellPage,
   AppShellPageSkeleton,
@@ -31,6 +30,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { Backdrop } from "../chat/backdrop/backdrop.tsx";
 import type { CoreReach } from "../core-connection.ts";
+import { isUnplannedText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
@@ -384,9 +384,7 @@ export const PageFailed = ({
   // title says already.
   const said = split.sentence?.trim() ?? "";
   const sentence =
-    said === "" ||
-    said === expectedMessageOf("internal.unexpected") ||
-    said === t`Something went wrong.`
+    said === "" || isUnplannedText(said) || said === t`Something went wrong.`
       ? undefined
       : said;
   return (

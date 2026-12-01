@@ -13,13 +13,13 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 
-import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { ownChatFailureText } from "./failure.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
@@ -136,7 +136,7 @@ const continuesNow = (
 
 /** Why the chat's last question stopped short, in the page's words for its code, with its reference. */
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
-  stopped === null ? null : failureText(stopped);
+  stopped === null ? null : ownChatFailureText(stopped);
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>

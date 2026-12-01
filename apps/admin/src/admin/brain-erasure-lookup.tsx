@@ -27,6 +27,7 @@ import { useState } from "react";
 
 import { brainErasureFn } from "../clients/brain-functions.ts";
 import type { BrainErasureResult } from "../clients/brain.ts";
+import { notThroughWords } from "../use-action.ts";
 import { answerKept, answerShown } from "./erasure-answer.ts";
 import type { LookupAnswer } from "./erasure-answer.ts";
 import { PagePart } from "./page-part.tsx";
@@ -122,7 +123,7 @@ export const BrainErasureLookupSection = ({
     setAnswer(null);
     setBusy(true);
     void (async () => {
-      let next = { text: "That didn't work: try again.", wrong: true };
+      let next = { text: notThroughWords, wrong: true };
       try {
         next = saidOf(
           lookedUp,

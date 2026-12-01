@@ -4,6 +4,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Snippet } from "@grasp-os/ui/components/snippet";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -11,12 +12,14 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 
+import { isUnplannedText } from "../error-words.ts";
+import { splitReference } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // How a part of a Brain page says it didn't load, from the reference's
 // frame (#2503's `frame/part-failed.tsx`): Damsko's Alert in the danger
-// colour with core's sentence, and Try again. A whole page that didn't
+// colour with core's sentence, its reference to copy, and Try again. A whole page that didn't
 // load is the failed page (frame/page-states.tsx, PageNotLoaded); this is
 // for a list inside a page that did.
 
@@ -26,10 +29,12 @@ const styles = stylex.create({
     justifyItems: "start",
     gap: space["3"],
   },
+  reference: { width: "min(100%, 18rem)" },
 });
 
 /**
- * Why a part of a page did not load: core's reason, and Try again, which
+ * Why a part of a page did not load: core's reason, its reference to
+ * copy, and Try again, which
  * reads the page again, or what the part reads itself (`onRetry`). Nothing
  * once it has its data.
  */
@@ -52,12 +57,32 @@ export const PartNotLoaded = ({
     return null;
   }
   const canRetry = onRetry !== undefined || router !== null;
+  const split = splitReference(reason);
+  const { reference } = split;
+  // Only words that tell the reader something: never a bare "it failed".
+  const words = split.sentence.trim();
+  const sentence =
+    words === "" || isUnplannedText(words) || words === t`Something went wrong.`
+      ? undefined
+      : words;
+  const title =
+    what ?? (sentence === undefined ? t`This didn't load` : undefined);
   return (
     <div data-slot="part-failed" {...stylex.props(styles.part)}>
       <Alert variant="destructive">
-        {what === undefined ? null : <AlertTitle>{what}</AlertTitle>}
-        <AlertDescription>{reason}</AlertDescription>
+        {title === undefined ? null : <AlertTitle>{title}</AlertTitle>}
+        {sentence === undefined ? null : (
+          <AlertDescription>{sentence}</AlertDescription>
+        )}
       </Alert>
+      {reference === undefined ? null : (
+        <Snippet
+          aria-label={t`Reference for support`}
+          size="sm"
+          style={styles.reference}
+          value={reference}
+        />
+      )}
       {canRetry ? (
         <Button
           errorText={t`Not loaded`}

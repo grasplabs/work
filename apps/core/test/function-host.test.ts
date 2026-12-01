@@ -16,6 +16,7 @@ import {
 } from "@grasp-os/runtime/host";
 import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
+import { expectedMessageOf } from "@grasp-os/shared/errors";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
@@ -1383,7 +1384,7 @@ describe("App code misusing its channel", () => {
     expect([forged, sql, disguised].map(failureOf)).toStrictEqual(
       Array.from({ length: 3 }, () => ({
         code: "internal.unexpected",
-        message: "Something went wrong.",
+        message: expectedMessageOf("internal.unexpected"),
         category: "operational",
         retryable: false,
       }))
@@ -1439,7 +1440,7 @@ describe("App code misusing its channel", () => {
       );
     const unexpected = {
       code: "internal.unexpected",
-      message: "Something went wrong.",
+      message: expectedMessageOf("internal.unexpected"),
       category: "operational",
       retryable: false,
     };
@@ -1544,7 +1545,7 @@ describe("App code misusing its channel", () => {
       rewritten: genuine,
       deferred: {
         code: "internal.unexpected",
-        message: "Something went wrong.",
+        message: expectedMessageOf("internal.unexpected"),
         category: "operational",
         retryable: false,
       },

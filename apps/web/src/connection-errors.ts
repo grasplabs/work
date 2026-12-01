@@ -21,6 +21,13 @@ const messageIn = <Code extends string>(
   return known === undefined ? undefined : family.create(known).message;
 };
 
+/** Core's message for `code`, if it is a code a flow comes back with that the page knows. */
+const knownMessage = (code: string): string | undefined =>
+  messageIn(connectionErrors, code) ??
+  messageIn(connectErrors, code) ??
+  messageIn(roleErrors, code) ??
+  messageIn(authErrors, code);
+
 // Any other code: core's callback sends `internal.unexpected` when finishing
 // failed on Grasp's side (connections.ts `errorCodeOf`).
 const fallback = msg`The connection didn't finish because of a problem on Grasp's side. Try connecting again.`;
@@ -31,12 +38,11 @@ const fallback = msg`The connection didn't finish because of a problem on Grasp'
  * or core's message for a known code the page has none for. Anyone can put
  * anything in a link, so the page never shows the value itself.
  */
-export const connectionErrorMessage = (code: string): string =>
-  codeText(
-    code,
-    messageIn(connectionErrors, code) ??
-      messageIn(connectErrors, code) ??
-      messageIn(roleErrors, code) ??
-      messageIn(authErrors, code) ??
-      i18n._(fallback)
-  );
+export const connectionErrorMessage = (code: string): string => {
+  const known = knownMessage(code);
+  return known === undefined ? i18n._(fallback) : codeText(code, known);
+};
+
+/** Whether `code` is one the page knows, not one said as a problem on Grasp's side. */
+export const isKnownConnectionCode = (code: string): boolean =>
+  knownMessage(code) !== undefined;

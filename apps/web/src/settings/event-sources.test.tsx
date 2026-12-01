@@ -498,7 +498,7 @@ describe("the Incoming events settings", () => {
     await press("Show events");
     const opened = document.body.textContent;
     const askedOpened = [...asked];
-    await press("Show payload");
+    await press("Show contents");
     const withPayload = document.body.textContent;
     await typeName("payment.paid");
     await submit();

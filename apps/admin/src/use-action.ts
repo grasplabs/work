@@ -13,8 +13,17 @@ export interface Refusable<Code extends string> {
   refused: Code | null;
 }
 
-/** What staff read when a change fails for any other reason, such as a field the form let through. */
-const failed = "That didn't work. Check the fields and try again.";
+/**
+ * What staff read when a call to the admin's server fails without a
+ * refusal of its own: it threw (a field the form let through, a database
+ * or workflow error), or never answered (the network, an Access sign-in
+ * that ran out).
+ */
+export const notThroughWords =
+  "The admin's server failed or didn't answer. Try again, and reload the page if it keeps failing.";
+
+/** What staff read when a change fails without a refusal: as above, and the fields to look at. */
+const failed = `${notThroughWords} If it still fails, check the fields.`;
 
 /** Runs `action`: null when it worked, else what went wrong, worded. Never throws. */
 const failureOf = async <Code extends string>(

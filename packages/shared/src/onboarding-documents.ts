@@ -86,17 +86,19 @@ export interface OnboardingDocumentsApi {
 /** Why a shared document was refused. */
 export const documentErrors = defineErrorFamily({
   "document.old_format":
-    "That is an old Office file. Save it as .docx, .xlsx or PDF, and share it again.",
+    "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.",
   "document.slides":
-    "Slides can't be read yet. Save them as a PDF, and share that.",
+    "Grasp can't read slides yet. Save them as a PDF and add that instead.",
   "document.unsupported":
-    "That kind of file can't be read. Share a PDF, a Word, Excel or PowerPoint file, a web page or a text file.",
-  "document.too_large": "That file is larger than 10 MB.",
-  "document.empty": "There is no text in that file to read.",
+    "Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.",
+  "document.too_large":
+    "This file is larger than 10 MB. Choose a smaller file.",
+  "document.empty":
+    "This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.",
   "document.too_complex":
-    "That file is too large or complex to read. Share a smaller or simpler one.",
+    "Grasp can't read this file: it's too large or complex. Try a smaller or simpler file.",
   "document.not_read":
     "The document couldn't be read just now. Try again in a moment.",
-  "document.not_found": "There's no such document.",
+  "document.not_found": "This document is no longer there. Reload the page.",
   "document.invalid": "That isn't something a document takes.",
 });

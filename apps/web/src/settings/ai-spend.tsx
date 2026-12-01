@@ -247,7 +247,7 @@ export const SpendCard = ({
         )}
         {appsMissing === undefined ? null : (
           <RowAlert variant="warning">
-            {t`What the Apps spent couldn't be read, so it is left out here. ${appsMissing}`}
+            {t`What Apps spent couldn't be loaded, so it's left out here. ${appsMissing}`}
           </RowAlert>
         )}
         {unreadable.map((binding) => {
@@ -257,7 +257,7 @@ export const SpendCard = ({
               key={`${binding.appId}/${binding.alias}`}
               variant="warning"
             >
-              {t`${app}'s model can't be read, so its calls get no answer.`}
+              {t`Grasp can't read which AI model ${app} uses, so its AI requests get no answer. Choose its model again in the App's settings.`}
             </RowAlert>
           );
         })}

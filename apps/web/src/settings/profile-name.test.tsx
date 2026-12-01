@@ -127,7 +127,7 @@ describe("Settings › Profile › Name", () => {
       asked,
       shown: field().value,
       said: document.body.textContent.includes(
-        "Could not save. Your name is kept."
+        "Couldn't save. Your name is kept."
       ),
     }).toStrictEqual({
       asked: ["Ann de Vries"],

@@ -72,6 +72,7 @@ import { changeThenRefresh } from "../change-then-refresh.ts";
 import { failureMessage } from "../chat/failure.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { formatDollars } from "../format.ts";
 import {
   BrandChatGpt,
@@ -333,9 +334,15 @@ const useTest = (
   const router = useRouter();
   return useAction(
     async () => {
-      const outcome = await core.withSession(
-        async (session) => await session.aiProviders.test(provider, model)
-      );
+      // Core's refusal of the test itself, or no answer, said with its
+      // reference as any other failure is: never core's English as is.
+      const outcome = await core
+        .withSession(
+          async (session) => await session.aiProviders.test(provider, model)
+        )
+        .catch((error: unknown) => {
+          throw new Error(failureText(error), { cause: error });
+        });
       // How its calls go is read again: the test was one.
       void router.invalidate();
       if (!outcome.ok) {

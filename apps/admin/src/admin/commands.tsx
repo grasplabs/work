@@ -6,6 +6,7 @@
  */
 
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { gateThresholds } from "@grasp-os/shared/onboarding-gate";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
@@ -63,21 +64,28 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
     "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
   refused: "The company’s Grasp turned the request away.",
   pending: "That is being done right now. Try again in a moment.",
-  "onboarding.no_link": "They have no link out yet.",
-  "onboarding.no_team": "That team isn’t on the company’s list any more.",
-  "onboarding.no_work": "That workflow isn’t on its team’s map any more.",
-  "onboarding.no_failed_mail": "No mail to them failed.",
-  "onboarding.no_address":
-    "They have no email address now: the company’s admin adds one first.",
-  "onboarding.reminder_not_owed":
-    "Their reminder failed, but they are owed none now: they finished, withdrew or deleted their interview.",
-  "onboarding.nothing_to_draw":
-    "Nobody who does that work has agreed to anything yet.",
-  "onboarding.invalid": "That isn’t something the onboarding takes.",
-  "onboarding.agreements_kept":
-    "The team is told: what was agreed stays as it was agreed.",
-  "onboarding.interviews_kept":
-    "The team is told: the interviews stay part of the onboarding.",
+  // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
+  "onboarding.no_link": onboardingErrors.create("onboarding.no_link").message,
+  "onboarding.no_team": onboardingErrors.create("onboarding.no_team").message,
+  "onboarding.no_work": onboardingErrors.create("onboarding.no_work").message,
+  "onboarding.no_failed_mail": onboardingErrors.create(
+    "onboarding.no_failed_mail"
+  ).message,
+  "onboarding.no_address": onboardingErrors.create("onboarding.no_address")
+    .message,
+  "onboarding.reminder_not_owed": onboardingErrors.create(
+    "onboarding.reminder_not_owed"
+  ).message,
+  "onboarding.nothing_to_draw": onboardingErrors.create(
+    "onboarding.nothing_to_draw"
+  ).message,
+  "onboarding.invalid": onboardingErrors.create("onboarding.invalid").message,
+  "onboarding.agreements_kept": onboardingErrors.create(
+    "onboarding.agreements_kept"
+  ).message,
+  "onboarding.interviews_kept": onboardingErrors.create(
+    "onboarding.interviews_kept"
+  ).message,
   not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
 };
 

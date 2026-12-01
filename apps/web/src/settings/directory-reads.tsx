@@ -51,20 +51,20 @@ const FailureAdvice = ({ advice }: { advice: ReadAdvice }) => {
   const said: Record<ReadAdvice, ReactElement> = {
     connect: (
       <Trans>
-        Grasp can’t read the directory with the connection it has. Connect it
-        again, signing in with an account that administers your directory.
+        Grasp can’t read your company directory with its current connection.
+        Connect it again with an admin account of your directory.
       </Trans>
     ),
     tooLarge: (
       <Trans>
-        The directory holds more people than Grasp can read at once. Ask Grasp’s
-        support to help.
+        Your company directory has more people than Grasp can read at once.
+        Contact Grasp support.
       </Trans>
     ),
     wait: (
       <Trans>
-        Grasp tries again every quarter of an hour. If it keeps failing, ask
-        Grasp’s support to help.
+        Grasp tries again every 15 minutes. If it keeps failing, contact Grasp
+        support.
       </Trans>
     ),
   };
@@ -76,17 +76,16 @@ const DeletedReason = ({ reason }: { reason: DirectoryDeletedFailure }) => {
   const said: Record<DirectoryDeletedFailure, ReactElement> = {
     "directory.deleted_refused": (
       <Trans>
-        The directory refused to list them, so nobody was suspended for an
-        account deleted there; everything else was read. The account that
-        connected the directory may lack the right to list them: ask Grasp’s
-        support.
+        Your directory didn’t let Grasp list them, so nobody was suspended for
+        an account deleted there. Connect the directory again with an admin
+        account.
       </Trans>
     ),
     "directory.deleted_unsupported": (
       <Trans>
-        The directory’s list of them didn’t answer as a list, so nobody was
-        suspended for an account deleted there; everything else was read. Grasp
-        tries again at its next daily read. If this stays, ask Grasp’s support.
+        Grasp couldn’t read your directory’s list of them, so nobody was
+        suspended for an account deleted there. It tries again at the next daily
+        read; if this keeps happening, contact Grasp support.
       </Trans>
     ),
   };

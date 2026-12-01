@@ -125,7 +125,7 @@ export const fallbackOf = (error: unknown, tryAgain: () => void): ReactNode =>
       { className: "text-sm" },
       error instanceof GraspError
         ? error.message
-        : "Something went wrong showing this page."
+        : "This page ran into a problem. Try again, and if it keeps happening, tell the person who built the App."
     ),
     // A plain button, not @grasp-os/app-kit's Button: the UI kit depends on
     // the SDK, so the SDK can't depend on it back. Styled with theme

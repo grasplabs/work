@@ -730,5 +730,5 @@ export const auditErrors = defineErrorFamily({
   "audit.export_interrupted":
     "Older events were archived while exporting. Export again.",
   "audit.archive_unreadable":
-    "Part of the audit log's archive can't be read. Verify the chain to see where.",
+    "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where.",
 });

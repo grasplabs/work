@@ -504,7 +504,14 @@ const devAccounts = (): OnboardingDirectoryAccount[] | null => {
 
 /** A directory sign-in that didn't connect, and why: one that came back refused (`useConnectionReturn`), or one the step couldn't start. */
 const useNotConnected = (suites: readonly DirectorySuite[]) => {
-  const returnedWhy = useConnectionReturn();
+  const { t } = useLingui();
+  const returned = useConnectionReturn();
+  // The staff list is always on this step: offered where the same sign-in again may not help.
+  const staffList = t`Or use a staff list.`;
+  let returnedWhy: string | null = returned?.said ?? null;
+  if (returned?.otherWay === true) {
+    returnedWhy = `${returned.said} ${staffList}`;
+  }
   const [notConnected, setNotConnected] = useState<{
     suite: DirectorySuite;
     why: string;

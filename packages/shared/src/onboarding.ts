@@ -588,32 +588,31 @@ export interface OnboardingApi
 export const onboardingErrors = defineErrorFamily({
   "onboarding.invalid": "That isn't something the onboarding takes.",
   "onboarding.staff_only": "Only Grasp's staff do that.",
-  "onboarding.no_roster": "Add who works where first.",
+  "onboarding.no_roster": "Add your teams and people first.",
   "onboarding.kickoff_unfinished":
     "The kickoff is deleted. What was drawn from it is still being erased, and that finishes by itself.",
   "onboarding.teams_unfinished":
     "The teams are being erased from the Brain. That isn't finished yet, and it finishes by itself.",
-  "onboarding.past": "The interviews can't start in the past.",
-  "onboarding.no_link": "That person has no link out yet.",
-  "onboarding.not_found": "Nobody on the list by that id.",
-  "onboarding.no_team": "No team on the list by that id.",
+  "onboarding.past": "Choose a start date in the future.",
+  "onboarding.no_link": "This person hasn't been sent an interview link yet.",
+  "onboarding.not_found": "This person is no longer on the list.",
+  "onboarding.no_team": "This team is no longer on the list.",
   "onboarding.team_taken": "There is a team with this name already.",
-  "onboarding.no_work": "That piece of work isn't on their team's map.",
+  "onboarding.no_work": "This task is no longer part of their team's work.",
   "onboarding.not_now":
-    "No link goes out while the interviews are paused, before the agreements are in, or to someone who doesn't take part.",
+    "Interview links can't be sent now: the interviews are paused, the agreements aren't in yet, or this person doesn't take part.",
   "onboarding.no_map":
-    "The team's lead hasn't agreed to anything to draw its map from yet.",
-  "onboarding.no_failed_mail": "That person has no mail that failed.",
+    "The team lead hasn't confirmed anything yet, so there's nothing to show for this team.",
+  "onboarding.no_failed_mail": "No email to this person failed.",
   "onboarding.nudged_today":
-    "That team got your reminder today already. You can remind it again tomorrow.",
+    "This team got your reminder today already. You can remind it again tomorrow.",
   "onboarding.nobody_to_nudge":
-    "Nobody in that team is waiting for a reminder: nobody was asked yet, or everyone has finished.",
+    "Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.",
   "onboarding.no_address":
-    "That person has no email address now to send it to.",
+    "This person has no email address now. An admin of the company needs to add one first.",
   "onboarding.reminder_not_owed":
-    "That person's reminder failed, but they are owed none now: they finished, withdrew or deleted their interview.",
-  "onboarding.no_difference":
-    "Nothing about that piece of work needs settling.",
+    "This person's reminder failed, but they need none now: they finished, withdrew or deleted their interview.",
+  "onboarding.no_difference": "Nothing about this task needs settling.",
   "onboarding.nothing_to_draw":
     "Nobody who does that work has agreed to anything yet.",
   "onboarding.agreements_kept":
