@@ -47,24 +47,6 @@ export const releases = sqliteTable("releases", {
 });
 
 /**
- * Which blobs each published release named, for the bundle deletion the
- * admin no longer does. Neither read nor written: kept only for the admin
- * before, which writes it in the minutes it still runs after a deploy,
- * and dropped in the release after (expand, then contract).
- */
-export const releaseBlobs = sqliteTable(
-  "release_blobs",
-  {
-    releaseId: text("release_id").notNull(),
-    blobKey: text("blob_key").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.releaseId, table.blobKey] }),
-    index("release_blobs_blob_idx").on(table.blobKey),
-  ]
-);
-
-/**
  * A published release the import has tried and not imported yet, and when
  * it tries it again (src/releases/import.ts): each attempt is counted as
  * it starts, so one a run died in counts too. Gone once it's imported.
