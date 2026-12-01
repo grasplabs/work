@@ -15,7 +15,6 @@ import type {
   NpmVersion,
 } from "@grasp-os/shared/packages";
 import Range from "semver/classes/range";
-import rcompare from "semver/functions/rcompare";
 import satisfies from "semver/functions/satisfies";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -153,8 +152,6 @@ const reversedFetchRegistryOf = (catalog: ReadonlyMap<string, NpmMetadata>) => {
 const meetsRange = (version: string, range: string): boolean =>
   range === "*" || range === "" || satisfies(version, range);
 
-const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
-
 const withFixedNow = async <T>(
   nowIso: string,
   run: () => Promise<T>
@@ -224,18 +221,70 @@ const prng = (seed: number) => {
   };
 };
 
+const checkPeerEdge = (
+  locked: LockedPackage,
+  peer: string,
+  range: string,
+  optional: boolean,
+  direct: Record<string, string>,
+  parentsOf: ReadonlyMap<string, readonly LockedPackage[]>
+): string[] => {
+  const fromKey = `${locked.name}@${locked.version}`;
+  const chosen = locked.dependencies[peer];
+  if (optional) {
+    return chosen !== undefined &&
+      !kitPeerPackages.has(peer) &&
+      !meetsRange(chosen, range)
+      ? [`opt-peer:${fromKey}->${peer}:${range}`]
+      : [];
+  }
+  if (chosen === undefined) {
+    return [`peer-missing:${fromKey}->${peer}`];
+  }
+  if (kitPeerPackages.has(peer)) {
+    return [];
+  }
+  const violations: string[] = [];
+  if (!meetsRange(chosen, range)) {
+    violations.push(`peer-range:${fromKey}->${peer}:${range}`);
+  }
+  // Parent-scoped peer rule: a required non-kit peer may link a copy other
+  // than the App's direct one only if the peering package is not itself
+  // directly requested and every package linking it links that same copy.
+  if (Object.hasOwn(direct, peer) && chosen !== direct[peer]) {
+    const directSelf = Object.hasOwn(direct, locked.name)
+      ? direct[locked.name]
+      : undefined;
+    const parents = parentsOf.get(fromKey);
+    const parentScoped =
+      directSelf !== locked.version &&
+      parents !== undefined &&
+      parents.length > 0 &&
+      parents.every((parent) => parent.dependencies[peer] === chosen);
+    if (!parentScoped) {
+      violations.push(
+        `peer-direct:${fromKey}->${peer}@${chosen}!=${direct[peer]}`
+      );
+    }
+  }
+  return violations;
+};
+
 const checkPackageEdges = (
   locked: LockedPackage,
-  rel: NpmVersion
+  rel: NpmVersion,
+  direct: Record<string, string>,
+  parentsOf: ReadonlyMap<string, readonly LockedPackage[]>
 ): string[] => {
   const violations: string[] = [];
+  const fromKey = `${locked.name}@${locked.version}`;
   for (const [dep, range] of Object.entries(rel.dependencies)) {
     if (Object.hasOwn(rel.optionalDependencies, dep)) {
       continue;
     }
     const chosen = locked.dependencies[dep];
     if (chosen === undefined || !meetsRange(chosen, range)) {
-      violations.push(`dep:${locked.name}@${locked.version}->${dep}:${range}`);
+      violations.push(`dep:${fromKey}->${dep}:${range}`);
     }
   }
   for (const [peer, range] of Object.entries(rel.peerDependencies)) {
@@ -245,33 +294,21 @@ const checkPackageEdges = (
     ) {
       continue;
     }
-    const chosen = locked.dependencies[peer];
-    if (rel.optionalPeers.includes(peer)) {
-      if (
-        chosen !== undefined &&
-        !kitPeerPackages.has(peer) &&
-        !meetsRange(chosen, range)
-      ) {
-        violations.push(
-          `opt-peer:${locked.name}@${locked.version}->${peer}:${range}`
-        );
-      }
-      continue;
-    }
-    if (chosen === undefined) {
-      violations.push(`peer-missing:${locked.name}@${locked.version}->${peer}`);
-    } else if (!kitPeerPackages.has(peer) && !meetsRange(chosen, range)) {
-      violations.push(
-        `peer-range:${locked.name}@${locked.version}->${peer}:${range}`
-      );
-    }
+    violations.push(
+      ...checkPeerEdge(
+        locked,
+        peer,
+        range,
+        rel.optionalPeers.includes(peer),
+        direct,
+        parentsOf
+      )
+    );
   }
   for (const [opt, range] of Object.entries(rel.optionalDependencies)) {
     const chosen = locked.dependencies[opt];
     if (chosen !== undefined && !meetsRange(chosen, range)) {
-      violations.push(
-        `opt-dep:${locked.name}@${locked.version}->${opt}:${range}`
-      );
+      violations.push(`opt-dep:${fromKey}->${opt}:${range}`);
     }
   }
   return violations;
@@ -295,6 +332,19 @@ const invariantsOf = (
     }
   }
 
+  const parentsOf = new Map<string, LockedPackage[]>();
+  for (const parent of Object.values(lock.packages)) {
+    for (const [dep, ver] of Object.entries(parent.dependencies)) {
+      const target = `${dep}@${ver}`;
+      const list = parentsOf.get(target);
+      if (list === undefined) {
+        parentsOf.set(target, [parent]);
+      } else {
+        list.push(parent);
+      }
+    }
+  }
+
   for (const locked of Object.values(lock.packages)) {
     if (Date.parse(locked.publishedAt) > matureBefore) {
       violations.push(`immature:${locked.name}@${locked.version}`);
@@ -309,202 +359,9 @@ const invariantsOf = (
       violations.push(`missing-rel:${locked.name}@${locked.version}`);
       continue;
     }
-    violations.push(...checkPackageEdges(locked, rel));
+    violations.push(...checkPackageEdges(locked, rel, lock.direct, parentsOf));
   }
   return violations;
-};
-
-const mainEdgeList = (
-  rel: NpmVersion,
-  from: LockedPackage
-): {
-  name: string;
-  range: string;
-  from: LockedPackage | undefined;
-  peer: boolean;
-  optional: boolean;
-}[] => {
-  const map = new Map<
-    string,
-    {
-      name: string;
-      range: string;
-      from: LockedPackage | undefined;
-      peer: boolean;
-      optional: boolean;
-    }
-  >();
-  for (const [name, range] of Object.entries(rel.peerDependencies)) {
-    map.set(name, {
-      name,
-      range,
-      from,
-      peer: true,
-      optional: rel.optionalPeers.includes(name),
-    });
-  }
-  for (const [name, range] of Object.entries(rel.dependencies)) {
-    map.set(name, { name, range, from, peer: false, optional: false });
-  }
-  for (const [name, range] of Object.entries(rel.optionalDependencies)) {
-    map.set(name, { name, range, from, peer: false, optional: true });
-  }
-  return [...map.values()];
-};
-
-/**
- * Faithful in-memory reference of `origin/main`'s BFS resolver: used by
- * property tests to guarantee we never refuse a request when `main` would
- * have produced a valid lock.
- */
-const resolveMainReference = (
-  catalog: ReadonlyMap<string, NpmMetadata>,
-  requested: Record<string, string>,
-  matureBefore: number
-): { valid: boolean } => {
-  const matcher = createRangeMatcher();
-  const direct: Record<string, string> = {};
-  const packages: Record<string, LockedPackage> = {};
-  const copies = new Map<string, LockedPackage[]>();
-  const metaCache = new Map<
-    string,
-    { usable: NpmVersion[]; tagged: NpmVersion | undefined }
-  >();
-  let added = 0;
-
-  const usableOf = (name: string) => {
-    const cached = metaCache.get(name);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const raw = catalog.get(name);
-    if (raw === undefined) {
-      return null;
-    }
-    const usable = raw.versions.filter(
-      (v) =>
-        v.integrity !== null &&
-        v.publishedAt !== null &&
-        Date.parse(v.publishedAt) <= matureBefore
-    );
-    const meta = { usable, tagged: latestOf(usable, raw.latest) };
-    metaCache.set(name, meta);
-    return meta;
-  };
-
-  const inGraph = (edge: {
-    name: string;
-    range: string;
-    peer: boolean;
-  }): LockedPackage | undefined => {
-    const named = copies.get(edge.name) ?? [];
-    const own = named.find((e) => e.version === direct[edge.name]);
-    const meeting =
-      own !== undefined && meetsRange(own.version, edge.range)
-        ? own
-        : named.find((e) => meetsRange(e.version, edge.range));
-    if (meeting !== undefined || !edge.peer) {
-      return meeting;
-    }
-    return own;
-  };
-
-  let level: {
-    name: string;
-    range: string;
-    from: LockedPackage | undefined;
-    peer: boolean;
-    optional: boolean;
-  }[] = Object.entries(requested)
-    .map(([name, range]) => ({
-      name,
-      range,
-      from: undefined,
-      peer: false,
-      optional: false,
-    }))
-    .toSorted((a, b) => byCode(a.name, b.name));
-  const peers: typeof level = [];
-  const optional: typeof level = [];
-
-  for (;;) {
-    if (level.length === 0) {
-      level = peers.splice(0).toSorted((a, b) => byCode(a.name, b.name));
-    }
-    if (level.length === 0) {
-      break;
-    }
-    const next: typeof level = [];
-    for (const edge of level) {
-      let resolved = inGraph(edge);
-      if (resolved === undefined) {
-        const meta = usableOf(edge.name);
-        const chosen =
-          meta === null ? undefined : pickVersion(meta, [edge.range], matcher);
-        if (
-          chosen === undefined ||
-          chosen.integrity === null ||
-          chosen.publishedAt === null
-        ) {
-          return { valid: false };
-        }
-        const key = `${edge.name}@${chosen.version}`;
-        resolved = packages[key];
-        if (resolved === undefined) {
-          const entry: LockedPackage = {
-            name: edge.name,
-            version: chosen.version,
-            integrity: chosen.integrity,
-            license: chosen.license,
-            publishedAt: chosen.publishedAt,
-            dependencies: {},
-          };
-          packages[key] = entry;
-          copies.set(
-            edge.name,
-            [...(copies.get(edge.name) ?? []), entry].toSorted((a, b) =>
-              rcompare(a.version, b.version)
-            )
-          );
-          added += 1;
-          if (added > dependencyMaxPackages) {
-            return { valid: false };
-          }
-          for (const out of mainEdgeList(chosen, entry)) {
-            if (out.optional) {
-              optional.push(out);
-            } else if (out.peer) {
-              peers.push(out);
-            } else {
-              next.push(out);
-            }
-          }
-          resolved = entry;
-        }
-      }
-      if (edge.from === undefined) {
-        direct[edge.name] = resolved.version;
-      } else {
-        edge.from.dependencies[edge.name] = resolved.version;
-      }
-    }
-    level = next.toSorted((a, b) => byCode(a.name, b.name));
-  }
-  for (const edge of optional) {
-    const present = inGraph(edge);
-    if (present !== undefined && edge.from !== undefined) {
-      edge.from.dependencies[edge.name] = present.version;
-    }
-  }
-  const lock: GraspLock = {
-    lockfileVersion: 2,
-    registry: "https://registry.npmjs.org",
-    requested,
-    direct,
-    entries: Object.keys(requested),
-    packages,
-  };
-  return { valid: invariantsOf(lock, catalog, matureBefore).length === 0 };
 };
 
 /**
@@ -687,16 +544,58 @@ const backtrackHasValidLock = (
   };
 
   const memo = new Map<string, boolean>();
-  for (const [name, range] of Object.entries(requested)) {
-    const ok = usableOf(name).some(
+  const directEntries = Object.entries(requested);
+  const directCandidates = directEntries.map(([name, range]) => ({
+    name,
+    cands: usableOf(name).filter(
       (cand) =>
         meetsRange(cand.version, range) && canNode(name, cand, new Set(), memo)
-    );
-    if (!ok) {
+    ),
+  }));
+  if (directCandidates.some(({ cands }) => cands.length === 0)) {
+    return false;
+  }
+
+  // Search direct version assignments: any directly requested package whose
+  // required non-kit peer is also directly requested must accept that copy.
+  const chosenDirect = new Map<string, NpmVersion>();
+  const searchDirect = (idx: number): boolean => {
+    if (idx === directCandidates.length) {
+      for (const rel of chosenDirect.values()) {
+        for (const [peer, range] of Object.entries(rel.peerDependencies)) {
+          if (
+            Object.hasOwn(rel.dependencies, peer) ||
+            Object.hasOwn(rel.optionalDependencies, peer) ||
+            rel.optionalPeers.includes(peer) ||
+            kitPeerPackages.has(peer)
+          ) {
+            continue;
+          }
+          const directPeer = chosenDirect.get(peer);
+          if (
+            directPeer !== undefined &&
+            !meetsRange(directPeer.version, range)
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    const item = directCandidates[idx];
+    if (item === undefined) {
       return false;
     }
-  }
-  return true;
+    for (const cand of item.cands) {
+      chosenDirect.set(item.name, cand);
+      if (searchDirect(idx + 1)) {
+        return true;
+      }
+    }
+    chosenDirect.delete(item.name);
+    return false;
+  };
+  return searchDirect(0);
 };
 
 describe("real-world saved requests and full version lists", () => {
@@ -1168,7 +1067,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
         )
     );
 
-    // Charging comparator-set count (23 per range) stops well under 70k calls.
+    // Charging comparator count (23 per range) stops well under cap/23 calls.
     expect({
       code: err.code,
       boundedCalls: rangeTests <= Math.ceil(resolveMaxRangeTests / 23) + 1000,
@@ -1176,6 +1075,64 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       code: "package.quota",
       boundedCalls: true,
     });
+  });
+
+  it("(W6) stops many distinct long ranges at the compile-charge cap with package.quota", async () => {
+    const catalog = new Map<string, NpmMetadata>();
+    const targets = Array.from({ length: 120 }, (_, t) => `t${t}`);
+    for (const tName of targets) {
+      catalog.set(tName, metaOf(tName, [release("1.0.0")]));
+    }
+    const hubDeps: Record<string, string> = {};
+    // 100 packages x 120 targets = 12,000 distinct 250-char caret-alt ranges
+    // (19 sets / 38 comparators each): compile charges stop it well under 2,500 ranges.
+    for (let i = 0; i < 100; i += 1) {
+      const pName = `w${String(i).padStart(3, "0")}`;
+      hubDeps[pName] = "^1.0.0";
+      const dependencies: Record<string, string> = {};
+      for (let t = 0; t < targets.length; t += 1) {
+        const id = i * targets.length + t + 1000;
+        const tName = targets[t] ?? `t${t}`;
+        dependencies[tName] = Array.from(
+          { length: 19 },
+          (_, k) => `^0.${k}.${id}`
+        ).join(" || ");
+      }
+      catalog.set(pName, metaOf(pName, [release("1.0.0", { dependencies })]));
+    }
+    catalog.set(
+      "hub",
+      metaOf("hub", [release("1.0.0", { dependencies: hubDeps })])
+    );
+
+    let parsedSets = 0;
+    // oxlint-disable-next-line typescript/unbound-method -- bound via .call(this) in spy below
+    const originalParse = Range.prototype.parseRange;
+    const spy = vi
+      .spyOn(Range.prototype, "parseRange")
+      .mockImplementation(function spyParse(this: Range, range) {
+        parsedSets += 1;
+        return originalParse.call(this, range);
+      });
+    try {
+      const { connect } = registryOf(catalog);
+      const err = await withFixedNow(
+        "2026-06-01T00:00:00.000Z",
+        async () =>
+          await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+      );
+      // 19 sets x 2 comparators x 32 compile weight = 1,216 units/range -> ~2,056 ranges (~39k sets),
+      // far below the 12,000 x 19 = 228,000 sets an uncharged compiler would parse.
+      expect({
+        code: err.code,
+        boundedCompiles: parsedSets < 60_000,
+      }).toStrictEqual({
+        code: "package.quota",
+        boundedCompiles: true,
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("resolves a chain of 10 packages linked by optional peers without refusing", async () => {
@@ -1276,11 +1233,11 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
   });
 });
 
-describe("property-based invariants, backtracking oracle, and parity with main", () => {
+describe("property-based invariants and backtracking oracle", () => {
   const fixedNow = "2026-06-01T00:00:00.000Z";
   const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
 
-  it("matches the backtracking oracle and never refuses a request where main produces a valid lock across 120 small non-uniform graphs", async () => {
+  it("satisfies every invariant (including the parent-scoped peer rule) and never resolves oracle-unsatisfiable graphs across 120 small non-uniform graphs", async () => {
     const results = await withFixedNow(
       fixedNow,
       async () =>
@@ -1288,11 +1245,6 @@ describe("property-based invariants, backtracking oracle, and parity with main",
           Array.from({ length: 120 }, async (_, i) => {
             const { catalog, requested } = generateGraph(3000 + i, 5, 4);
             const oracleSolvable = backtrackHasValidLock(
-              catalog,
-              requested,
-              matureBefore
-            );
-            const mainRef = resolveMainReference(
               catalog,
               requested,
               matureBefore
@@ -1308,57 +1260,49 @@ describe("property-based invariants, backtracking oracle, and parity with main",
               return {
                 seed: 3000 + i,
                 resolved: true,
-                mainValid: mainRef.valid,
+                oracleSolvable,
                 violations,
                 // Must never resolve an unsatisfiable graph.
                 unsound: !oracleSolvable,
-                regressionAgainstMain: false,
               };
             } catch (error) {
               const code = packageErrors.codeOf(error);
               return {
                 seed: 3000 + i,
                 resolved: false,
-                mainValid: mainRef.valid,
+                oracleSolvable,
                 violations:
                   code === "package.conflict" || code === "package.unresolvable"
                     ? []
                     : [`unexpected:${String(code)}`],
                 unsound: false,
-                // Must never refuse a satisfiable request when main produced a valid lock.
-                regressionAgainstMain: oracleSolvable && mainRef.valid,
               };
             }
           })
         )
     );
 
-    const bad = results.filter(
-      (r) => r.unsound || r.regressionAgainstMain || r.violations.length > 0
-    );
+    const bad = results.filter((r) => r.unsound || r.violations.length > 0);
     expect({
       bad,
       resolvedCount: results.filter((r) => r.resolved).length > 30,
       refusedCount: results.filter((r) => !r.resolved).length > 5,
+      oracleUnsolvableSeen: results.some((r) => !r.oracleSolvable),
     }).toStrictEqual({
       bad: [],
       resolvedCount: true,
       refusedCount: true,
+      oracleUnsolvableSeen: true,
     });
   });
 
-  it("satisfies range soundness, order/fetch independence, and zero regressions vs main across 60 large non-uniform graphs (32 names x 12 versions)", async () => {
+  it("satisfies range soundness, parent-scoped peer invariants, and order/fetch independence across 60 large non-uniform graphs (32 names x 12 versions)", async () => {
     const outcomes = await withFixedNow(
       fixedNow,
       async () =>
         await Promise.all(
           Array.from({ length: 60 }, async (_, i) => {
             const { catalog, requested } = generateGraph(5000 + i, 32, 12);
-            const mainRef = resolveMainReference(
-              catalog,
-              requested,
-              matureBefore
-            );
             const reversed = Object.fromEntries(
               Object.entries(requested).toReversed()
             );
@@ -1382,7 +1326,6 @@ describe("property-based invariants, backtracking oracle, and parity with main",
                 deterministic:
                   JSON.stringify(rev.lock) === JSON.stringify(lock),
                 violations: invariantsOf(lock, catalog, matureBefore),
-                regressionAgainstMain: false,
               };
             } catch (error) {
               const code = packageErrors.codeOf(error);
@@ -1398,7 +1341,6 @@ describe("property-based invariants, backtracking oracle, and parity with main",
                   code === "package.conflict" || code === "package.unresolvable"
                     ? []
                     : [`unexpected:${String(code)}`],
-                regressionAgainstMain: mainRef.valid,
               };
             }
           })
@@ -1406,11 +1348,7 @@ describe("property-based invariants, backtracking oracle, and parity with main",
     );
 
     const bad = outcomes.filter(
-      (o) =>
-        !o.readsBounded ||
-        !o.deterministic ||
-        o.violations.length > 0 ||
-        o.regressionAgainstMain
+      (o) => !o.readsBounded || !o.deterministic || o.violations.length > 0
     );
     expect({
       bad,
@@ -1451,10 +1389,10 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
   });
 
   it("refuses over the metadata byte budget deterministically regardless of fetch completion order", async () => {
-    // Each package has 5,000 releases with 20 deps (~11.45 MB estimated), so 5 exceed 48 MiB.
+    // Each package has 5,000 releases with 50 deps (~9.7 MiB calibrated), so 4 fit and 5 exceed 48 MiB.
     const bigVersions = (tag: number): NpmVersion[] => {
       const deps: Record<string, string> = {};
-      for (let d = 0; d < 20; d += 1) {
+      for (let d = 0; d < 50; d += 1) {
         deps[`shared-dep-${d}`] = "^1.0.0";
       }
       return Array.from({ length: 5000 }, (_, i) =>
@@ -1657,6 +1595,80 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       },
       plugADeps: { "core-lib": "1.0.0" },
       plugBDeps: { "core-lib": "2.0.0" },
+    });
+  });
+
+  it("enforces the parent-scoped peer rule on S1, S2, S3 (refused) and allows the nested parent-scoped case", async () => {
+    const fixedNow = "2026-06-01T00:00:00.000Z";
+    const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
+    const baseCatalog = new Map<string, NpmMetadata>([
+      ["n", metaOf("n", [release("1.0.0"), release("2.0.0")])],
+      ["p", metaOf("p", [release("1.0.0", { peerDependencies: { n: "^1" } })])],
+      ["d", metaOf("d", [release("1.0.0", { dependencies: { n: "^1" } })])],
+      [
+        "d-nested",
+        metaOf("d-nested", [
+          release("1.0.0", { dependencies: { n: "^1", p: "^1" } }),
+        ]),
+      ],
+    ]);
+    // S3: n@1.0.0 -> h@1.0.0 -> n ^1 creates a regular-dep edge to n@1.0.0,
+    // which must NOT exempt direct p@1.0.0 peering n ^1 beside direct n ^2.
+    const s3Catalog = new Map<string, NpmMetadata>([
+      [
+        "n",
+        metaOf("n", [
+          release("1.0.0", { dependencies: { h: "^1" } }),
+          release("2.0.0"),
+        ]),
+      ],
+      ["h", metaOf("h", [release("1.0.0", { dependencies: { n: "^1" } })])],
+      ["p", metaOf("p", [release("1.0.0", { peerDependencies: { n: "^1" } })])],
+    ]);
+
+    const [s1, s2, s3, nested] = await withFixedNow(fixedNow, async () => [
+      await failure(
+        resolveGraph(registryOf(baseCatalog).connect, { n: "^2", p: "^1" }, [
+          "n",
+          "p",
+        ])
+      ),
+      await failure(
+        resolveGraph(
+          registryOf(baseCatalog).connect,
+          { n: "^2", p: "^1", d: "^1" },
+          ["n", "p", "d"]
+        )
+      ),
+      await failure(
+        resolveGraph(registryOf(s3Catalog).connect, { n: "^2", p: "^1" }, [
+          "n",
+          "p",
+        ])
+      ),
+      await resolveGraph(
+        registryOf(baseCatalog).connect,
+        { n: "^2", "d-nested": "^1" },
+        ["n", "d-nested"]
+      ),
+    ]);
+
+    expect({
+      s1: s1.code,
+      s2: s2.code,
+      s3: s3.code,
+      nestedDirect: nested.lock.direct,
+      nestedDDeps: nested.lock.packages["d-nested@1.0.0"]?.dependencies,
+      nestedPDeps: nested.lock.packages["p@1.0.0"]?.dependencies,
+      nestedInvariants: invariantsOf(nested.lock, baseCatalog, matureBefore),
+    }).toStrictEqual({
+      s1: "package.conflict",
+      s2: "package.conflict",
+      s3: "package.conflict",
+      nestedDirect: { "d-nested": "1.0.0", n: "2.0.0" },
+      nestedDDeps: { n: "1.0.0", p: "1.0.0" },
+      nestedPDeps: { n: "1.0.0" },
+      nestedInvariants: [],
     });
   });
 });

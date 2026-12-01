@@ -6,7 +6,7 @@ import parse from "semver/functions/parse";
 // Pure semver matching and version picking: npm-pick-manifest's rule, with a
 // too-new `latest` moved back as pnpm moves it. Release order is computed
 // lazily at most once per resolution without mutating cached arrays, and
-// comparator-set checks are capped at `resolveMaxRangeTests`.
+// comparator work (testing plus compiling) is capped at `resolveMaxRangeTests`.
 
 interface ReleaseLike {
   readonly version: string;
@@ -14,9 +14,14 @@ interface ReleaseLike {
 }
 
 export interface RangeMatcher {
+  valid: (range: string) => boolean;
   meets: (version: string, range: string) => boolean;
   order: (usable: readonly ReleaseLike[]) => readonly number[];
 }
+
+// `new Range` runs ~30-40x slower per comparator than `Range.prototype.test`,
+// so compiling a range charges `rangeCompileWeight` units per comparator.
+const rangeCompileWeight = 32;
 
 const isWild = (range: string): boolean => range === "*" || range === "";
 
@@ -30,36 +35,59 @@ const isPrerelease = (version: string): boolean => {
 export const createRangeMatcher = (
   limit: number = resolveMaxRangeTests
 ): RangeMatcher => {
-  const cache = new Map<string, Range>();
+  const cache = new Map<string, { range: Range; comparators: number } | null>();
   const sorted = new Map<readonly ReleaseLike[], readonly number[]>();
-  let tests = 0;
+  let work = 0;
 
   const charge = (cost: number): void => {
-    tests += cost;
-    if (tests > limit) {
+    work += cost;
+    if (work > limit) {
       throw packageErrors.create("package.quota", { limit });
     }
   };
 
+  const compile = (raw: string) => {
+    const existing = cache.get(raw);
+    if (existing !== undefined) {
+      return existing;
+    }
+    try {
+      const range = new Range(raw);
+      const comparators = Math.max(
+        1,
+        range.set.reduce((sum, set) => sum + set.length, 0)
+      );
+      charge(comparators * rangeCompileWeight);
+      const entry = { range, comparators };
+      cache.set(raw, entry);
+      return entry;
+    } catch {
+      charge(rangeCompileWeight);
+      cache.set(raw, null);
+      return null;
+    }
+  };
+
   return {
+    valid: (range) => isWild(range) || compile(range) !== null,
     meets: (version, range) => {
       if (isWild(range)) {
         charge(1);
         return true;
       }
-      let compiled = cache.get(range);
-      if (compiled === undefined) {
-        compiled = new Range(range);
-        cache.set(range, compiled);
+      const compiled = compile(range);
+      if (compiled === null) {
+        return false;
       }
-      charge(compiled.set.length);
-      return compiled.test(version);
+      charge(compiled.comparators);
+      return compiled.range.test(version);
     },
     order: (usable) => {
       const existing = sorted.get(usable);
       if (existing !== undefined) {
         return existing;
       }
+      // Decorate once so `parse` is O(N) instead of O(N log N) during sort.
       const indices = usable
         .map((release, index) => ({
           index,

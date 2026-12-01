@@ -12,18 +12,22 @@ import {
 } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import rcompare from "semver/functions/rcompare";
-import validRange from "semver/ranges/valid";
 
-import { createMetadataReader, metadataConcurrency } from "./metadata.ts";
-import type { MetadataSource, ParedRelease } from "./metadata.ts";
+import { createMetadataReader } from "./metadata.ts";
+import type {
+  MetadataReader,
+  MetadataSource,
+  ParedRelease,
+} from "./metadata.ts";
 import { createRangeMatcher, pickVersion, pickable } from "./pick.ts";
 import type { RangeMatcher } from "./pick.ts";
 
 // Bounded single-pass breadth-first dependency resolver: the graph only grows,
 // capped at `dependencyMaxPackages` reads and nodes, `resolveMetadataMaxBytes`
-// retained metadata bytes, and `resolveMaxRangeTests` semver checks, followed
-// by one bounded unify pass and post-unify verification.
+// retained metadata bytes, and `resolveMaxRangeTests` semver comparator work,
+// followed by one bounded unify pass and post-unify peer verification.
 
+/** The platform's own scope, never an npm package's. */
 const platformScope = "@grasp-os/";
 
 interface Edge {
@@ -34,12 +38,47 @@ interface Edge {
   optional: boolean;
 }
 
+interface GraphState {
+  direct: Record<string, string>;
+  packages: Map<string, LockedPackage>;
+  /** Each name's copies in the graph, highest version first. */
+  copies: Map<string, LockedPackage[]>;
+  releases: Map<string, ParedRelease>;
+  linked: Map<string, Edge[]>;
+  added: number;
+}
+
+interface WalkContext {
+  state: GraphState;
+  reader: MetadataReader;
+  matcher: RangeMatcher;
+  next: Edge[];
+  peers: Edge[];
+  optional: Edge[];
+}
+
 interface ResolvedGraph {
   lock: GraspLock;
   peerNotes: PeerNote[];
 }
 
+// By code unit, never a locale's collation: the same order everywhere.
 const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
+
+const ownOf = (
+  record: Record<string, string>,
+  name: string
+): string | undefined =>
+  Object.hasOwn(record, name) ? record[name] : undefined;
+
+const pushTo = <V>(map: Map<string, V[]>, key: string, value: V): void => {
+  const list = map.get(key);
+  if (list === undefined) {
+    map.set(key, [value]);
+  } else {
+    list.push(value);
+  }
+};
 
 const edgeFrom = (edge: Edge): string =>
   edge.from === undefined ? "the source" : packageKey(edge.from);
@@ -49,8 +88,9 @@ const isAlive = (
   packages: ReadonlyMap<string, LockedPackage>
 ): boolean => edge.from === undefined || packages.has(packageKey(edge.from));
 
-const registryRange = (edge: Edge): Edge => {
-  if (validRange(edge.range) === null || edge.name.startsWith(platformScope)) {
+/** The range an edge asks for, or refused if it isn't a registry semver range. */
+const registryRange = (edge: Edge, matcher: RangeMatcher): Edge => {
+  if (!matcher.valid(edge.range) || edge.name.startsWith(platformScope)) {
     throw packageErrors.create("package.unsupported_source", {
       package: edgeFrom(edge),
       dependency: edge.name,
@@ -60,27 +100,38 @@ const registryRange = (edge: Edge): Edge => {
   return edge;
 };
 
-const edgesOf = (version: ParedRelease, from: LockedPackage): Edge[] => {
+/**
+ * The edges `version` brings, one per name, as npm 7+ reads them: peers, then
+ * dependencies, then optional dependencies, each list taking a name from those
+ * before it. Optional edges never fetch, so only required edges are validated.
+ */
+const edgesOf = (
+  version: ParedRelease,
+  from: LockedPackage,
+  matcher: RangeMatcher
+): Edge[] => {
   const edges = new Map<string, Edge>();
-  const add = (
-    ranges: Record<string, string>,
-    peer: boolean,
-    optional: (name: string) => boolean
-  ) => {
-    for (const [name, range] of Object.entries(ranges)) {
-      edges.set(name, { name, range, from, peer, optional: optional(name) });
-    }
-  };
-  add(version.peerDependencies, true, (name) =>
-    version.optionalPeers.includes(name)
-  );
-  add(version.dependencies, false, () => false);
-  add(version.optionalDependencies, false, () => true);
-  return [...edges.values()].map((edge) =>
-    edge.optional ? edge : registryRange(edge)
+  for (const [name, range] of Object.entries(version.peerDependencies)) {
+    edges.set(name, {
+      name,
+      range,
+      from,
+      peer: true,
+      optional: version.optionalPeers.includes(name),
+    });
+  }
+  for (const [name, range] of Object.entries(version.dependencies)) {
+    edges.set(name, { name, range, from, peer: false, optional: false });
+  }
+  for (const [name, range] of Object.entries(version.optionalDependencies)) {
+    edges.set(name, { name, range, from, peer: false, optional: true });
+  }
+  return [...edges.values()].map((e) =>
+    e.optional ? e : registryRange(e, matcher)
   );
 };
 
+/** Canonical order so the same set of edges always produces the same graph. */
 const byName = (edges: Edge[]): Edge[] =>
   edges.toSorted(
     (a, b) =>
@@ -88,6 +139,230 @@ const byName = (edges: Edge[]): Edge[] =>
       byCode(edgeFrom(a), edgeFrom(b)) ||
       byCode(a.range, b.range)
   );
+
+const link = (state: GraphState, edge: Edge, version: string): void => {
+  if (edge.from === undefined) {
+    state.direct[edge.name] = version;
+  } else {
+    edge.from.dependencies[edge.name] = version;
+  }
+  pushTo(state.linked, edge.name, edge);
+};
+
+/**
+ * Picks a copy already in the graph: the App's own direct copy first (forced
+ * when `alwaysDirect` is true for kit-provided peers), else the highest match.
+ */
+const pickInGraph = (
+  state: GraphState,
+  name: string,
+  fits: (version: string) => boolean,
+  alwaysDirect = false
+): LockedPackage | undefined => {
+  const named = state.copies.get(name) ?? [];
+  const directVer = ownOf(state.direct, name);
+  const own =
+    directVer === undefined
+      ? undefined
+      : named.find((e) => e.version === directVer);
+  if (own !== undefined && (alwaysDirect || fits(own.version))) {
+    return own;
+  }
+  return named.find((e) => fits(e.version));
+};
+
+/**
+ * Adds `name@chosen.version` once and queues its outgoing edges: the graph
+ * only grows up to `dependencyMaxPackages`, so walking always ends.
+ */
+const addPackage = (
+  ctx: WalkContext,
+  name: string,
+  chosen: ParedRelease
+): LockedPackage => {
+  const { state, matcher } = ctx;
+  const key = `${name}@${chosen.version}`;
+  const existing = state.packages.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const entry: LockedPackage = {
+    name,
+    version: chosen.version,
+    integrity: chosen.integrity,
+    license: chosen.license,
+    publishedAt: chosen.publishedAt,
+    dependencies: {},
+  };
+  state.packages.set(key, entry);
+  state.releases.set(key, chosen);
+  state.copies.set(
+    name,
+    [...(state.copies.get(name) ?? []), entry].toSorted((a, b) =>
+      rcompare(a.version, b.version)
+    )
+  );
+  state.added += 1;
+  if (state.added > dependencyMaxPackages) {
+    throw packageErrors.create("package.quota", {
+      limit: dependencyMaxPackages,
+    });
+  }
+  for (const out of edgesOf(chosen, entry, matcher)) {
+    if (out.optional) {
+      ctx.optional.push(out);
+    } else if (out.peer) {
+      ctx.peers.push(out);
+    } else {
+      ctx.next.push(out);
+    }
+  }
+  return entry;
+};
+
+const inGraph = (
+  state: GraphState,
+  edge: Edge,
+  matcher: RangeMatcher
+): LockedPackage | undefined =>
+  pickInGraph(
+    state,
+    edge.name,
+    (v) => matcher.meets(v, edge.range),
+    edge.peer && kitPeerPackages.has(edge.name)
+  );
+
+const resolveEdge = async (
+  ctx: WalkContext,
+  edge: Edge,
+  wave: readonly string[]
+): Promise<LockedPackage> => {
+  const found = inGraph(ctx.state, edge, ctx.matcher);
+  if (found !== undefined) {
+    return found;
+  }
+  const chosen = pickVersion(
+    await ctx.reader.read(edge.name, wave),
+    [edge.range],
+    ctx.matcher
+  );
+  if (chosen === undefined) {
+    throw packageErrors.create("package.unresolvable", {
+      package: edge.name,
+      range: edge.range.slice(0, 128),
+    });
+  }
+  return addPackage(ctx, edge.name, chosen);
+};
+
+/**
+ * Resolves a wave's peers for one name together when multiple non-kit ranges
+ * meet, falling back to per-edge resolution if no single release fits them all.
+ */
+const resolvePeerGroup = async (
+  ctx: WalkContext,
+  name: string,
+  group: readonly Edge[],
+  wave: readonly string[]
+): Promise<void> => {
+  if (!kitPeerPackages.has(name)) {
+    const ranges = [...new Set(group.map((e) => e.range))];
+    if (ranges.length > 1) {
+      let resolved = pickInGraph(ctx.state, name, (v) =>
+        ranges.every((range) => ctx.matcher.meets(v, range))
+      );
+      if (resolved === undefined) {
+        const chosen = pickVersion(
+          await ctx.reader.read(name, wave),
+          ranges,
+          ctx.matcher
+        );
+        if (chosen !== undefined) {
+          resolved = addPackage(ctx, name, chosen);
+        }
+      }
+      if (resolved !== undefined) {
+        for (const edge of group) {
+          link(ctx.state, edge, resolved.version);
+        }
+        return;
+      }
+    }
+  }
+  for (const edge of group) {
+    // oxlint-disable-next-line no-await-in-loop -- read ahead in `read()`
+    const resolved = await resolveEdge(ctx, edge, wave);
+    link(ctx.state, edge, resolved.version);
+  }
+};
+
+/** Step 1: level-by-level BFS over regular deps, then peer waves, then optionals. */
+const walkGraph = async (
+  requested: Record<string, string>,
+  reader: MetadataReader,
+  matcher: RangeMatcher
+): Promise<GraphState> => {
+  const state: GraphState = {
+    direct: {},
+    packages: new Map(),
+    copies: new Map(),
+    releases: new Map(),
+    linked: new Map(),
+    added: 0,
+  };
+  const ctx: WalkContext = {
+    state,
+    reader,
+    matcher,
+    next: [],
+    peers: [],
+    optional: [],
+  };
+  let level = byName(
+    Object.entries(requested).map(([name, range]) =>
+      registryRange(
+        { name, range, from: undefined, peer: false, optional: false },
+        matcher
+      )
+    )
+  );
+
+  for (;;) {
+    if (level.length > 0) {
+      const wave = [...new Set(level.map((e) => e.name))];
+      ctx.next = [];
+      for (const edge of level) {
+        // oxlint-disable-next-line no-await-in-loop -- canonical BFS with read-ahead
+        const resolved = await resolveEdge(ctx, edge, wave);
+        link(state, edge, resolved.version);
+      }
+      level = byName(ctx.next);
+      continue;
+    }
+    if (ctx.peers.length === 0) {
+      break;
+    }
+    const groups = new Map<string, Edge[]>();
+    for (const edge of byName(ctx.peers.splice(0))) {
+      pushTo(groups, edge.name, edge);
+    }
+    const wave = [...groups.keys()];
+    ctx.next = [];
+    for (const [name, group] of groups) {
+      // oxlint-disable-next-line no-await-in-loop -- canonical peer wave with read-ahead
+      await resolvePeerGroup(ctx, name, group, wave);
+    }
+    level = byName(ctx.next);
+  }
+
+  for (const edge of ctx.optional) {
+    const present = inGraph(state, edge, matcher);
+    if (present !== undefined) {
+      link(state, edge, present.version);
+    }
+  }
+  return state;
+};
 
 const pruneUnreachable = (
   direct: Record<string, string>,
@@ -114,22 +389,32 @@ const pruneUnreachable = (
   }
 };
 
-/** One bounded post-pass step: collapse any non-kit multi-copy package if one copy fits every linked range. */
+/**
+ * Step 2: collapses any non-kit multi-copy package when one existing copy fits
+ * every linked range, prunes unreachable copies, and emits `lowered` notes
+ * with `requiredBy` computed directly where winner and loser are known.
+ */
 const unifyCopies = (
-  direct: Record<string, string>,
-  packages: Map<string, LockedPackage>,
-  copies: ReadonlyMap<string, LockedPackage[]>,
-  linked: ReadonlyMap<string, readonly Edge[]>,
+  state: GraphState,
+  requested: Record<string, string>,
   taggedOf: (name: string) => string | undefined,
   matcher: RangeMatcher
-): void => {
+): PeerNote[] => {
   let unified = false;
-  for (const name of [...copies.keys()].toSorted(byCode)) {
-    const named = copies.get(name);
+  const lowered: {
+    name: string;
+    previous: string;
+    resolved: string;
+    edges: Edge[];
+  }[] = [];
+
+  for (const name of [...state.copies.keys()].toSorted(byCode)) {
+    const named = state.copies.get(name);
     if (named === undefined || named.length < 2 || kitPeerPackages.has(name)) {
       continue;
     }
-    const ranges = [...new Set((linked.get(name) ?? []).map((e) => e.range))];
+    const edges = state.linked.get(name) ?? [];
+    const ranges = [...new Set(edges.map((e) => e.range))];
     const tag = taggedOf(name);
     const winner = named.find((c) =>
       ranges.every((range) => pickable(c.version, range, tag, matcher))
@@ -137,10 +422,22 @@ const unifyCopies = (
     if (winner === undefined) {
       continue;
     }
-    if (Object.hasOwn(direct, name)) {
-      direct[name] = winner.version;
+    const previous = ownOf(state.direct, name);
+    if (previous !== undefined) {
+      state.direct[name] = winner.version;
+      if (rcompare(winner.version, previous) > 0) {
+        lowered.push({
+          name,
+          previous,
+          resolved: winner.version,
+          edges: edges.filter(
+            (e) =>
+              e.from !== undefined && !pickable(previous, e.range, tag, matcher)
+          ),
+        });
+      }
     }
-    for (const entry of packages.values()) {
+    for (const entry of state.packages.values()) {
       if (Object.hasOwn(entry.dependencies, name)) {
         entry.dependencies[name] = winner.version;
       }
@@ -148,77 +445,91 @@ const unifyCopies = (
     unified = true;
   }
   if (unified) {
-    pruneUnreachable(direct, packages);
+    pruneUnreachable(state.direct, state.packages);
   }
-};
 
-const regularDepTargets = (
-  linked: ReadonlyMap<string, readonly Edge[]>,
-  packages: ReadonlyMap<string, LockedPackage>
-): Set<string> => {
-  const targets = new Set<string>();
-  for (const [name, edges] of linked) {
-    for (const edge of edges) {
-      if (
-        !edge.peer &&
-        !edge.optional &&
-        edge.from !== undefined &&
-        packages.has(packageKey(edge.from))
-      ) {
-        const ver = edge.from.dependencies[name];
-        if (ver !== undefined) {
-          targets.add(`${name}@${ver}`);
-        }
-      }
-    }
-  }
-  return targets;
+  // Each `(from, name)` pair is linked at most once, so blockers need no deduping.
+  return lowered.map(({ name, previous, resolved, edges }) => ({
+    kind: "lowered",
+    package: name,
+    requested: (ownOf(requested, name) ?? "").slice(0, 128),
+    newest: previous,
+    resolved,
+    requiredBy: edges
+      .flatMap((edge) =>
+        edge.from !== undefined && isAlive(edge, state.packages)
+          ? [
+              {
+                package: packageKey(edge.from),
+                range: edge.range.slice(0, 128),
+              },
+            ]
+          : []
+      )
+      .toSorted(
+        (a, b) => byCode(a.package, b.package) || byCode(a.range, b.range)
+      )
+      .slice(0, 8),
+  }));
 };
 
 /**
- * Post-unify check: refuses with `package.conflict` only when a surviving
- * required non-kit edge is linked outside its range or a required peer cannot
- * share the App's direct package (and no regular dependency brings its copy).
+ * Step 3: refuses with `package.conflict` whenever a surviving required non-kit
+ * peer links a copy other than the App's direct one, unless the peering package
+ * is not itself directly requested and every package linking it links that copy.
  */
 const verifyGraph = (
-  requested: Record<string, string>,
-  direct: Record<string, string>,
-  packages: ReadonlyMap<string, LockedPackage>,
-  linked: ReadonlyMap<string, readonly Edge[]>,
-  matcher: RangeMatcher
+  state: GraphState,
+  requested: Record<string, string>
 ): void => {
-  const regularTargets = regularDepTargets(linked, packages);
-  for (const name of [...linked.keys()].toSorted(byCode)) {
-    const directVer = Object.hasOwn(direct, name) ? direct[name] : undefined;
-    for (const edge of linked.get(name) ?? []) {
+  // Reverse index built once: `name@version` -> surviving packages that link it.
+  const parentsOf = new Map<string, LockedPackage[]>();
+  for (const parent of state.packages.values()) {
+    for (const [dep, ver] of Object.entries(parent.dependencies)) {
+      pushTo(parentsOf, `${dep}@${ver}`, parent);
+    }
+  }
+
+  for (const name of Object.keys(state.direct).toSorted(byCode)) {
+    const directVer = ownOf(state.direct, name);
+    if (directVer === undefined || kitPeerPackages.has(name)) {
+      continue;
+    }
+    for (const edge of state.linked.get(name) ?? []) {
       if (
+        !edge.peer ||
         edge.optional ||
-        (edge.peer && kitPeerPackages.has(name)) ||
-        !isAlive(edge, packages)
+        edge.from === undefined ||
+        !isAlive(edge, state.packages)
       ) {
         continue;
       }
-      const chosen =
-        edge.from === undefined ? direct[name] : edge.from.dependencies[name];
-      if (chosen === undefined || !matcher.meets(chosen, edge.range)) {
-        throw packageErrors.create("package.conflict", {
-          package: name,
-          ...(chosen === undefined ? {} : { version: chosen }),
-          needs: [{ by: edgeFrom(edge), range: edge.range.slice(0, 128) }],
-        });
+      const chosen = ownOf(edge.from.dependencies, name);
+      if (chosen === undefined) {
+        throw new Error(
+          `Unlinked required peer ${packageKey(edge.from)} -> ${name}`
+        );
       }
-      if (
-        edge.peer &&
-        directVer !== undefined &&
-        chosen !== directVer &&
-        !regularTargets.has(`${name}@${chosen}`)
-      ) {
+      if (chosen === directVer) {
+        continue;
+      }
+      const fromKey = packageKey(edge.from);
+      const parents = parentsOf.get(fromKey);
+      const parentScoped =
+        ownOf(state.direct, edge.from.name) !== edge.from.version &&
+        parents !== undefined &&
+        parents.length > 0 &&
+        parents.every((parent) => ownOf(parent.dependencies, name) === chosen);
+      if (!parentScoped) {
         throw packageErrors.create("package.conflict", {
           package: name,
           version: directVer,
           needs: [
-            { by: "the source", range: (requested[name] ?? "").slice(0, 128) },
-            { by: edgeFrom(edge), range: edge.range.slice(0, 128) },
+            {
+              by: "the source",
+              range: (ownOf(requested, name) ?? "").slice(0, 128),
+            },
+            { by: fromKey, range: edge.range.slice(0, 128) },
           ],
         });
       }
@@ -226,15 +537,12 @@ const verifyGraph = (
   }
 };
 
-const kitPeerNotes = (
-  packages: ReadonlyMap<string, LockedPackage>,
-  releases: ReadonlyMap<string, ParedRelease>,
-  matcher: RangeMatcher
-): PeerNote[] => {
+/** Step 4: reports non-kit packages whose peer range excludes the kit's version. */
+const kitPeerNotes = (state: GraphState, matcher: RangeMatcher): PeerNote[] => {
   const notes: PeerNote[] = [];
-  for (const key of [...packages.keys()].toSorted(byCode)) {
-    const locked = packages.get(key);
-    const rel = releases.get(key);
+  for (const key of [...state.packages.keys()].toSorted(byCode)) {
+    const locked = state.packages.get(key);
+    const rel = state.releases.get(key);
     if (!locked || !rel || kitPeerPackages.has(locked.name)) {
       continue;
     }
@@ -246,71 +554,18 @@ const kitPeerNotes = (
         continue;
       }
       const provided = kitPeerVersions[peer];
-      const range = rel.peerDependencies[peer];
+      const range = ownOf(rel.peerDependencies, peer);
       if (
         provided !== undefined &&
         range !== undefined &&
         (!rel.optionalPeers.includes(peer) ||
           Object.hasOwn(locked.dependencies, peer)) &&
-        validRange(range) !== null &&
+        matcher.valid(range) &&
         !matcher.meets(provided, range)
       ) {
         notes.push({ kind: "kit", package: key, peer, range, provided });
       }
     }
-  }
-  return notes;
-};
-
-const loweredDirectNotes = (
-  requested: Record<string, string>,
-  direct: Record<string, string>,
-  initialDirect: ReadonlyMap<string, string>,
-  packages: ReadonlyMap<string, LockedPackage>,
-  linked: ReadonlyMap<string, readonly Edge[]>,
-  taggedOf: (name: string) => string | undefined,
-  matcher: RangeMatcher
-): PeerNote[] => {
-  const notes: PeerNote[] = [];
-  for (const name of Object.keys(direct).toSorted(byCode)) {
-    const initial = initialDirect.get(name);
-    const resolved = direct[name];
-    if (
-      initial === undefined ||
-      resolved === undefined ||
-      rcompare(resolved, initial) <= 0
-    ) {
-      continue;
-    }
-    const tag = taggedOf(name);
-    const seen = new Set<string>();
-    const requiredBy: { package: string; range: string }[] = [];
-    for (const edge of linked.get(name) ?? []) {
-      if (
-        edge.from === undefined ||
-        !packages.has(packageKey(edge.from)) ||
-        pickable(initial, edge.range, tag, matcher)
-      ) {
-        continue;
-      }
-      const pkg = packageKey(edge.from);
-      const dedupe = `${pkg}\0${edge.range}`;
-      if (!seen.has(dedupe)) {
-        seen.add(dedupe);
-        requiredBy.push({ package: pkg, range: edge.range.slice(0, 128) });
-      }
-    }
-    requiredBy.sort(
-      (a, b) => byCode(a.package, b.package) || byCode(a.range, b.range)
-    );
-    notes.push({
-      kind: "lowered",
-      package: name,
-      requested: (requested[name] ?? "").slice(0, 128),
-      newest: initial,
-      resolved,
-      requiredBy: requiredBy.slice(0, 8),
-    });
   }
   return notes;
 };
@@ -323,254 +578,14 @@ export const resolveGraph = async (
 ): Promise<ResolvedGraph> => {
   const matcher = createRangeMatcher();
   const reader = createMetadataReader(connect, Date.now() - packageMaturityMs);
-  const direct: Record<string, string> = {};
-  const initialDirect = new Map<string, string>();
-  const packages = new Map<string, LockedPackage>();
-  const copies = new Map<string, LockedPackage[]>();
-  const releases = new Map<string, ParedRelease>();
-  const linked = new Map<string, Edge[]>();
-  let added = 0;
-
-  const link = (edge: Edge, version: string): void => {
-    if (edge.from === undefined) {
-      direct[edge.name] = version;
-      initialDirect.set(edge.name, version);
-    } else {
-      edge.from.dependencies[edge.name] = version;
-    }
-    const list = linked.get(edge.name) ?? [];
-    list.push(edge);
-    linked.set(edge.name, list);
-  };
-
-  const addPackage = (
-    name: string,
-    chosen: ParedRelease,
-    next: Edge[],
-    peers: Edge[],
-    optional: Edge[]
-  ): LockedPackage => {
-    const key = `${name}@${chosen.version}`;
-    const existing = packages.get(key);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const entry: LockedPackage = {
-      name,
-      version: chosen.version,
-      integrity: chosen.integrity,
-      license: chosen.license,
-      publishedAt: chosen.publishedAt,
-      dependencies: {},
-    };
-    packages.set(key, entry);
-    releases.set(key, chosen);
-    copies.set(
-      name,
-      [...(copies.get(name) ?? []), entry].toSorted((a, b) =>
-        rcompare(a.version, b.version)
-      )
-    );
-    added += 1;
-    if (added > dependencyMaxPackages) {
-      throw packageErrors.create("package.quota", {
-        limit: dependencyMaxPackages,
-      });
-    }
-    for (const out of edgesOf(chosen, entry)) {
-      if (out.optional) {
-        optional.push(out);
-      } else if (out.peer) {
-        peers.push(out);
-      } else {
-        next.push(out);
-      }
-    }
-    return entry;
-  };
-
-  const inGraph = (edge: Edge): LockedPackage | undefined => {
-    const named = copies.get(edge.name) ?? [];
-    const own = Object.hasOwn(direct, edge.name)
-      ? named.find((e) => e.version === direct[edge.name])
-      : undefined;
-    if (
-      own !== undefined &&
-      (matcher.meets(own.version, edge.range) ||
-        (edge.peer && kitPeerPackages.has(edge.name)))
-    ) {
-      return own;
-    }
-    return named.find((e) => matcher.meets(e.version, edge.range));
-  };
-
-  const resolveEdge = async (
-    edge: Edge,
-    next: Edge[],
-    peers: Edge[],
-    optional: Edge[]
-  ): Promise<LockedPackage> => {
-    const found = inGraph(edge);
-    if (found !== undefined) {
-      return found;
-    }
-    const chosen = pickVersion(
-      await reader.read(edge.name),
-      [edge.range],
-      matcher
-    );
-    if (chosen === undefined) {
-      throw packageErrors.create("package.unresolvable", {
-        package: edge.name,
-        range: edge.range.slice(0, 128),
-      });
-    }
-    return addPackage(edge.name, chosen, next, peers, optional);
-  };
-
-  const resolvePeerGroup = async (
-    name: string,
-    group: readonly Edge[],
-    next: Edge[],
-    peersQueue: Edge[],
-    optionalQueue: Edge[]
-  ): Promise<void> => {
-    if (!kitPeerPackages.has(name)) {
-      const ranges = [...new Set(group.map((e) => e.range))];
-      if (ranges.length > 1) {
-        const named = copies.get(name) ?? [];
-        const own = Object.hasOwn(direct, name)
-          ? named.find((e) => e.version === direct[name])
-          : undefined;
-        const fitsAll = (entry: LockedPackage) =>
-          ranges.every((range) => matcher.meets(entry.version, range));
-        let resolved =
-          own !== undefined && fitsAll(own) ? own : named.find(fitsAll);
-        if (resolved === undefined) {
-          const chosen = pickVersion(await reader.read(name), ranges, matcher);
-          if (chosen !== undefined) {
-            resolved = addPackage(
-              name,
-              chosen,
-              next,
-              peersQueue,
-              optionalQueue
-            );
-          }
-        }
-        if (resolved !== undefined) {
-          for (const edge of group) {
-            link(edge, resolved.version);
-          }
-          return;
-        }
-      }
-    }
-    for (const edge of group) {
-      // oxlint-disable-next-line no-await-in-loop -- prefetched in batch
-      const resolved = await resolveEdge(edge, next, peersQueue, optionalQueue);
-      link(edge, resolved.version);
-    }
-  };
-
-  /** Runs `visit` in canonical order, prefetching at most `metadataConcurrency` uncached names per batch. */
-  const visitBatched = async <T>(
-    items: readonly T[],
-    nameOf: (item: T) => string,
-    visit: (item: T) => Promise<void>
-  ): Promise<void> => {
-    for (let at = 0; at < items.length;) {
-      const batch: T[] = [];
-      const toPrefetch = new Set<string>();
-      while (at < items.length) {
-        const item = items[at];
-        if (item === undefined) {
-          break;
-        }
-        const name = nameOf(item);
-        if (
-          !reader.has(name) &&
-          !toPrefetch.has(name) &&
-          toPrefetch.size >= metadataConcurrency
-        ) {
-          break;
-        }
-        if (!reader.has(name)) {
-          toPrefetch.add(name);
-        }
-        batch.push(item);
-        at += 1;
-      }
-      if (toPrefetch.size > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- bounded batch prefetch
-        await reader.prefetch([...toPrefetch]);
-      }
-      for (const item of batch) {
-        // oxlint-disable-next-line no-await-in-loop -- prefetched above in fixed order
-        await visit(item);
-      }
-    }
-  };
-
-  let level = byName(
-    Object.entries(requested).map(([name, range]) =>
-      registryRange({
-        name,
-        range,
-        from: undefined,
-        peer: false,
-        optional: false,
-      })
-    )
-  );
-  const peers: Edge[] = [];
-  const optional: Edge[] = [];
-
-  for (;;) {
-    if (level.length > 0) {
-      const next: Edge[] = [];
-      // oxlint-disable-next-line no-await-in-loop -- level-by-level BFS
-      await visitBatched(
-        level,
-        ({ name }) => name,
-        async (edge) => {
-          const resolved = await resolveEdge(edge, next, peers, optional);
-          link(edge, resolved.version);
-        }
-      );
-      level = byName(next);
-      continue;
-    }
-    if (peers.length === 0) {
-      break;
-    }
-    const groups = new Map<string, Edge[]>();
-    for (const edge of byName(peers.splice(0))) {
-      const list = groups.get(edge.name) ?? [];
-      list.push(edge);
-      groups.set(edge.name, list);
-    }
-    const next: Edge[] = [];
-    // oxlint-disable-next-line no-await-in-loop -- peer wave BFS
-    await visitBatched(
-      [...groups.entries()],
-      ([name]) => name,
-      async ([name, group]) => {
-        await resolvePeerGroup(name, group, next, peers, optional);
-      }
-    );
-    level = byName(next);
+  let state: GraphState;
+  try {
+    state = await walkGraph(requested, reader, matcher);
+  } finally {
+    await reader.drain();
   }
-
-  for (const edge of optional) {
-    const present = inGraph(edge);
-    if (present !== undefined) {
-      link(edge, present.version);
-    }
-  }
-
-  unifyCopies(direct, packages, copies, linked, reader.tagged, matcher);
-  verifyGraph(requested, direct, packages, linked, matcher);
+  const lowered = unifyCopies(state, requested, reader.tagged, matcher);
+  verifyGraph(state, requested);
 
   return {
     lock: {
@@ -579,21 +594,10 @@ export const resolveGraph = async (
       requested: Object.fromEntries(
         Object.entries(requested).toSorted(([a], [b]) => byCode(a, b))
       ),
-      direct,
+      direct: state.direct,
       entries,
-      packages: Object.fromEntries(packages),
+      packages: Object.fromEntries(state.packages),
     },
-    peerNotes: [
-      ...kitPeerNotes(packages, releases, matcher),
-      ...loweredDirectNotes(
-        requested,
-        direct,
-        initialDirect,
-        packages,
-        linked,
-        reader.tagged,
-        matcher
-      ),
-    ],
+    peerNotes: [...kitPeerNotes(state, matcher), ...lowered],
   };
 };

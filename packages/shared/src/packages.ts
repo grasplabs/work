@@ -256,12 +256,12 @@ export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
 export const resolveMetadataMaxBytes = 48 * 1024 * 1024;
 
 /**
- * Most semver comparator-set checks performed across one resolution
- * (each `||` alternative in a range counts as one): keeps worst-case CPU
- * well under 1 s on any input shape while real requests use well under 1%.
+ * Most semver comparator work performed across one resolution (each comparator
+ * in a range counts as 1 per test and 32 when first compiled): keeps worst-case
+ * CPU well under 3 s on any input shape while real requests use under 1%.
  * Past this, resolving refuses with `package.quota`.
  */
-export const resolveMaxRangeTests = 1_500_000;
+export const resolveMaxRangeTests = 2_500_000;
 
 /**
  * What one package version may store, and what one build loads, in the

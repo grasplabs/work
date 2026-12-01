@@ -39,6 +39,15 @@ const picked = (
     createRangeMatcher()
   )?.version;
 
+const quotaCode = (fn: () => unknown): string | undefined => {
+  try {
+    fn();
+    return undefined;
+  } catch (error) {
+    return packageErrors.codeOf(error);
+  }
+};
+
 describe("picking a version", () => {
   it("looks at the releases linearly when `latest` names one too new to resolve to, however many there are", () => {
     const count = 500;
@@ -102,15 +111,29 @@ describe("picking a version", () => {
     });
   });
 
-  it("refuses with package.quota once range checks exceed the matcher limit", () => {
-    const matcher = createRangeMatcher(5);
-    expect(matcher.meets("1.0.0", "^1.0.0 || ^2.0.0 || ^3.0.0")).toBeTruthy();
-    let code: string | undefined;
-    try {
-      matcher.meets("1.0.0", "^1.0.0 || ^2.0.0 || ^3.0.0");
-    } catch (error) {
-      code = packageErrors.codeOf(error);
-    }
-    expect(code).toBe("package.quota");
+  it("refuses with package.quota when comparator tests or distinct range compiles exceed the matcher limit", () => {
+    // Single set with 4 comparators: 1 compile (4 * 32 = 128) + 2 tests (8) = 136 <= 138;
+    // a 3rd test pushes work to 140 > 138.
+    const testMatcher = createRangeMatcher(138);
+    const fourComp = ">=1.0.0 <=2.0.0 >=1.1.0 <=1.9.0";
+    // Distinct 2-comparator ranges each charge compile cost (2 * 32 = 64):
+    // 2 compiles = 128 <= 150, 3rd compile = 192 > 150.
+    const compileMatcher = createRangeMatcher(150);
+
+    expect({
+      test1: testMatcher.meets("1.5.0", fourComp),
+      test2: testMatcher.meets("1.5.0", fourComp),
+      test3Quota: quotaCode(() => testMatcher.meets("1.5.0", fourComp)),
+      compile1: compileMatcher.valid("^1.0.0"),
+      compile2: compileMatcher.valid("^2.0.0"),
+      compile3Quota: quotaCode(() => compileMatcher.valid("^3.0.0")),
+    }).toStrictEqual({
+      test1: true,
+      test2: true,
+      test3Quota: "package.quota",
+      compile1: true,
+      compile2: true,
+      compile3Quota: "package.quota",
+    });
   });
 });

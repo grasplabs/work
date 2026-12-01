@@ -10,21 +10,21 @@ import { latestOf } from "./pick.ts";
 
 // Bounded registry metadata reading and paring for one resolution: enforces
 // the 3-day maturity rule, SHA-512 integrity, read cap (checked before fetch),
-// and deterministic retained-byte budget (checked once in `read()` before an
-// entry is cached).
+// and deterministic retained-byte budget (counted strictly in `read()` order).
 
-export const metadataConcurrency = 2;
+/** Most metadata reads in flight at once: a packument can be tens of MiB in connect. */
+const metadataConcurrency = 2;
 const emptyMap: Record<string, string> = {};
 const emptyArr: readonly string[] = [];
 
-// Worst-case V8 retained heap for a no-dep ParedRelease (unique strings + array
-// slack) measured ~351 B ASCII / ~561 B UTF-16; 256 B fixed plus 2 B per UTF-16
-// code unit stays safely above actual retained heap across all shapes.
-const releaseFixedBytes = 256;
-const bytesPerChar = 2;
-const mapBaseBytes = 64;
-const mapEntryBytes = 48;
-const optionalPeerBytes = 24;
+// Calibrated against measured V8 retained heap across the 545 real packuments
+// and synthetic stress shapes: stays at or above actual heap on every shape
+// while keeping real requests within ~1.09-1.30x of measured heap.
+const releaseFixedBytes = 184;
+const mapBaseBytes = 32;
+const mapEntryBytes = 28;
+const optionalPeerArrayBytes = 48;
+const optionalPeerBytes = 32;
 
 export interface ParedRelease {
   readonly version: string;
@@ -47,11 +47,10 @@ export interface MetadataSource {
   npmMetadata: (name: string) => PromiseLike<NpmMetadata>;
 }
 
-interface MetadataReader {
-  has: (name: string) => boolean;
+export interface MetadataReader {
   tagged: (name: string) => string | undefined;
-  read: (name: string) => Promise<PackageMeta>;
-  prefetch: (names: readonly string[]) => Promise<void>;
+  read: (name: string, wave?: readonly string[]) => Promise<PackageMeta>;
+  drain: () => Promise<void>;
 }
 
 interface ParedEntry {
@@ -59,12 +58,27 @@ interface ParedEntry {
   bytes: number;
 }
 
+type FetchResult =
+  | { ok: true; entry: ParedEntry }
+  | { ok: false; error: unknown };
+
+// V8 stores Latin-1 strings at 1 byte/char and non-Latin-1 strings at 2 bytes/char.
+const stringBytes = (text: string): number => {
+  for (let i = 0; i < text.length; i += 1) {
+    if ((text.codePointAt(i) ?? 0) > 0xff) {
+      return text.length * 2;
+    }
+  }
+  return text.length;
+};
+
+// Property keys are internalized by V8 across versions of a packument, so each
+// entry pays its fixed slot/header cost plus its value string bytes.
 const mapBytes = (map: Record<string, string>): number => {
   let bytes = 0;
   for (const key in map) {
     if (Object.hasOwn(map, key)) {
-      bytes +=
-        mapEntryBytes + bytesPerChar * (key.length + (map[key]?.length ?? 0));
+      bytes += mapEntryBytes + stringBytes(map[key] ?? "");
     }
   }
   return bytes > 0 ? mapBaseBytes + bytes : 0;
@@ -72,7 +86,7 @@ const mapBytes = (map: Record<string, string>): number => {
 
 const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
   const usable: ParedRelease[] = [];
-  let bytes = bytesPerChar * raw.name.length;
+  let bytes = stringBytes(raw.name);
   for (const v of raw.versions) {
     if (
       v.integrity === null ||
@@ -86,16 +100,18 @@ const pareMeta = (raw: NpmMetadata, matureBefore: number): ParedEntry => {
     const peer = mapBytes(v.peerDependencies);
     bytes +=
       releaseFixedBytes +
-      bytesPerChar *
-        (v.version.length +
-          v.integrity.length +
-          v.publishedAt.length +
-          (v.license?.length ?? 0)) +
+      v.version.length +
+      v.integrity.length +
+      v.publishedAt.length +
+      (v.license === null ? 0 : stringBytes(v.license)) +
       deps +
       opt +
       peer;
-    for (const op of v.optionalPeers) {
-      bytes += optionalPeerBytes + bytesPerChar * op.length;
+    if (v.optionalPeers.length > 0) {
+      bytes += optionalPeerArrayBytes;
+      for (const op of v.optionalPeers) {
+        bytes += optionalPeerBytes + stringBytes(op);
+      }
     }
     usable.push({
       version: v.version,
@@ -118,14 +134,13 @@ export const createMetadataReader = (
   matureBefore: number
 ): MetadataReader => {
   const cached = new Map<string, PackageMeta>();
-  const pending = new Map<string, Promise<ParedEntry>>();
+  const pending = new Map<string, Promise<FetchResult>>();
   let reads = 0;
   let retainedBytes = 0;
 
-  const fetchOne = async (name: string): Promise<ParedEntry> => {
-    const existing = pending.get(name);
-    if (existing !== undefined) {
-      return await existing;
+  const startFetch = (name: string): void => {
+    if (cached.has(name) || pending.has(name)) {
+      return;
     }
     if (reads >= dependencyMaxPackages) {
       throw packageErrors.create("package.quota", {
@@ -133,50 +148,74 @@ export const createMetadataReader = (
       });
     }
     reads += 1;
-    const task = (async (): Promise<ParedEntry> =>
-      pareMeta(
-        await whenFree(async () => await connect.npmMetadata(name)),
-        matureBefore
-      ))();
-    pending.set(name, task);
-    return await task;
+    // Wrap rejections into a result value so read-ahead never fires unhandled
+    // if an earlier canonical read throws first.
+    pending.set(
+      name,
+      (async (): Promise<FetchResult> => {
+        try {
+          const raw = await whenFree(
+            async () => await connect.npmMetadata(name)
+          );
+          return { ok: true, entry: pareMeta(raw, matureBefore) };
+        } catch (error) {
+          return { ok: false, error };
+        }
+      })()
+    );
   };
 
-  const read = async (name: string): Promise<PackageMeta> => {
+  const read = async (
+    name: string,
+    wave: readonly string[] = []
+  ): Promise<PackageMeta> => {
     const existing = cached.get(name);
     if (existing !== undefined) {
       return existing;
     }
-    let entry: ParedEntry;
+    startFetch(name);
+    const task = pending.get(name);
+    if (task === undefined) {
+      throw new Error(`Missing pending metadata fetch for ${name}`);
+    }
+    // Keep up to `metadataConcurrency` fetches in flight without charging bytes
+    // until each name is consumed in canonical `read()` order.
+    const start = wave.indexOf(name);
+    if (start !== -1) {
+      for (const next of wave.slice(start + 1)) {
+        if (
+          pending.size >= metadataConcurrency ||
+          reads >= dependencyMaxPackages
+        ) {
+          break;
+        }
+        startFetch(next);
+      }
+    }
+    let result: FetchResult;
     try {
-      entry = await fetchOne(name);
+      result = await task;
     } finally {
       pending.delete(name);
     }
-    if (retainedBytes + entry.bytes > resolveMetadataMaxBytes) {
+    if (!result.ok) {
+      throw result.error;
+    }
+    if (retainedBytes + result.entry.bytes > resolveMetadataMaxBytes) {
       throw packageErrors.create("package.quota", {
         limit: resolveMetadataMaxBytes,
       });
     }
-    retainedBytes += entry.bytes;
-    cached.set(name, entry.meta);
-    return entry.meta;
-  };
-
-  const prefetch = async (names: readonly string[]): Promise<void> => {
-    const remaining = Math.max(0, dependencyMaxPackages - reads);
-    const toFetch = [...new Set(names)]
-      .filter((name) => !cached.has(name) && !pending.has(name))
-      .slice(0, Math.min(metadataConcurrency, remaining));
-    if (toFetch.length > 0) {
-      await Promise.allSettled(toFetch.map(fetchOne));
-    }
+    retainedBytes += result.entry.bytes;
+    cached.set(name, result.entry.meta);
+    return result.entry.meta;
   };
 
   return {
-    has: (name) => cached.has(name),
     tagged: (name) => cached.get(name)?.tagged?.version,
     read,
-    prefetch,
+    drain: async () => {
+      await Promise.allSettled(pending.values());
+    },
   };
 };
