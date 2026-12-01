@@ -19,10 +19,14 @@
  * route, or cover one no tool has.
  *
  * With --check it derives the file again from the URLs it keeps and
- * changes nothing, exiting non-zero where the result differs (a document
- * served differently, or a route named otherwise). CI doesn't run it, as
- * the documents are large and the vendor's to serve; a person does before
- * a release, or a nightly job:
+ * changes nothing, saying what differs (a document whose hash changed, a
+ * route named otherwise) and exiting non-zero where anything does. A
+ * Google document can't be pinned, so a new revision of one fails the
+ * check even where no name changed: derive the file again, and review
+ * that no name did. CI doesn't run it, as the documents are large and the
+ * vendor's to serve; a person does before a release, or a nightly job.
+ * Behind a proxy that HTTPS_PROXY names, run it with NODE_USE_ENV_PROXY=1,
+ * as Node's fetch ignores the variable otherwise:
  *
  *   node scripts/connector-operations.ts <connector entry> [<spec URL>...]
  *   node scripts/connector-operations.ts --check <connector entry>
@@ -62,13 +66,11 @@ const file = path.join(path.dirname(entry), operationNamesFile);
 if (given.length === 0 && !existsSync(file)) {
   throw new Error(`${file} doesn't exist: name the vendor's spec URLs.`);
 }
-const kept = given.length === 0 ? readFileSync(file, "utf-8") : undefined;
-const urls =
-  kept === undefined
-    ? given
-    : operationNamesSchema
-        .parse(JSON.parse(kept))
-        .sources.map(({ url }) => url);
+const kept =
+  given.length === 0
+    ? operationNamesSchema.parse(JSON.parse(readFileSync(file, "utf-8")))
+    : undefined;
+const urls = kept === undefined ? given : kept.sources.map(({ url }) => url);
 
 const connectorSchema = z.object({
   default: z.object({
@@ -273,16 +275,33 @@ for (const [tool, { routes }] of Object.entries(declaration.tools)) {
 const sorted = Object.fromEntries(
   Object.entries(operations).toSorted(([a], [b]) => a.localeCompare(b, "en"))
 );
-const derived = `${JSON.stringify(operationNamesSchema.parse({ sources, operations: sorted }), null, 2)}\n`;
-if (values.check) {
-  if (derived !== kept) {
+const derived = operationNamesSchema.parse({ sources, operations: sorted });
+if (values.check && kept !== undefined) {
+  const hashes = new Map(kept.sources.map(({ url, sha256 }) => [url, sha256]));
+  const changed = [
+    ...sources
+      .filter(({ url, sha256 }) => hashes.get(url) !== sha256)
+      .map(({ url }) => `${url}: the document's hash changed`),
+    ...[
+      ...new Set([
+        ...Object.keys(kept.operations),
+        ...Object.keys(derived.operations),
+      ]),
+    ]
+      .filter((route) => kept.operations[route] !== derived.operations[route])
+      .map(
+        (route) =>
+          `${route}: ${String(kept.operations[route])} -> ${String(derived.operations[route])}`
+      ),
+  ];
+  if (changed.length > 0) {
     process.stderr.write(
-      `${file} isn't what the vendor's documents give now: derive it again, and review the difference.\n`
+      `${file} isn't what the vendor's documents give now: derive it again, and review the difference.\n${changed.join("\n")}\n`
     );
     process.exitCode = 1;
   }
 } else {
-  writeFileSync(file, derived);
+  writeFileSync(file, `${JSON.stringify(derived, null, 2)}\n`);
   process.stdout.write(
     `${Object.values(sorted).filter((name) => name !== null).length} of ${Object.keys(sorted).length} routes named by the vendor's specs.\n`
   );
