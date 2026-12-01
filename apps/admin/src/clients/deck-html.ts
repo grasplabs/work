@@ -61,17 +61,21 @@ const systemOf = (tool: string): string | null => {
 };
 
 /**
- * The most processes one map slide lists: a row is 41 px of the slide's
- * 900, under its title and legend (opportunity-deck.html's `.li`).
+ * The most rows one list slide holds in its 900 px, under its title
+ * (opportunity-deck.html): the map's of 41 px (`.li`), the systems' of 35
+ * (`.mx-c`), and where the time goes, 47 (`.row`), with a note under them.
  */
-const mapRowsMost = 12;
+export const listRowsMost = { map: 12, systems: 12, time: 10 } as const;
 
 /**
- * The processes each map slide lists, by their place in the deck: as few
- * slides as `mapRowsMost` allows, the rows spread evenly over them.
+ * The rows each slide of a list of `count` holds, by their place in it: as
+ * few slides as `most` a slide allows, the rows spread evenly over them.
  */
-export const mapPagesOf = (count: number): number[][] => {
-  const pages = Math.max(1, Math.ceil(count / mapRowsMost));
+export const listPagesOf = (
+  count: number,
+  most: number = listRowsMost.map
+): number[][] => {
+  const pages = Math.max(1, Math.ceil(count / most));
   const each = Math.ceil(count / pages);
   return Array.from({ length: pages }, (_, page) =>
     Array.from(
@@ -124,7 +128,12 @@ const pageData = (deck: OpportunityDeck) => {
     data: {
       ...deck,
       processes,
-      mapPages: mapPagesOf(processes.length),
+      mapPages: listPagesOf(processes.length, listRowsMost.map),
+      systemPages: listPagesOf(processes.length, listRowsMost.systems),
+      timePages: listPagesOf(
+        processes.filter(({ hours }) => hours !== null).length,
+        listRowsMost.time
+      ),
       systems: [...used]
         .toSorted((a, b) => b[1] - a[1])
         .slice(0, 8)

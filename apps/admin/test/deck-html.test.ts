@@ -5,7 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deckHtml,
   deckLogoDomains,
-  mapPagesOf,
+  listPagesOf,
+  listRowsMost,
 } from "../src/clients/deck-html.ts";
 import fixture from "./opportunity-deck.fixture.json";
 
@@ -16,9 +17,9 @@ import fixture from "./opportunity-deck.fixture.json";
 
 const deck: OpportunityDeck = opportunityDeckSchema.parse(fixture);
 
-/** How many processes each map slide lists, for a deck of `count`. */
-const pageSizes = (count: number): number[] =>
-  mapPagesOf(count).map((page) => page.length);
+/** How many rows each slide of a list of `count` holds, `most` a slide. */
+const pageSizes = (count: number, most: number): number[] =>
+  listPagesOf(count, most).map((page) => page.length);
 
 /** The code of every script in `html` that isn't data. */
 const pageScripts = (html: string): string[] =>
@@ -125,12 +126,15 @@ describe("the opportunity deck as one HTML file", () => {
     }).toStrictEqual({ first: true, second: true });
   });
 
-  it("lists the processes over as many map slides as fit, none cut off: 1, 10 and 20", () => {
+  it("lists the processes over as many slides of each list as fit, none cut off: 1, 12, 13 and 20", () => {
+    const counts = [1, 12, 13, 20];
+    const sizes = (most: number) =>
+      counts.map((count) => pageSizes(count, most));
     expect({
-      one: pageSizes(1),
-      ten: pageSizes(10),
-      twenty: pageSizes(20),
-      everyOne: mapPagesOf(20).flat(),
+      map: sizes(listRowsMost.map),
+      systems: sizes(listRowsMost.systems),
+      time: sizes(listRowsMost.time),
+      everyOne: listPagesOf(20, listRowsMost.time).flat(),
       // The page's own script still reads as script.
       script: pageScripts(deckHtml(deck, {})).every((code) => {
         try {
@@ -142,9 +146,9 @@ describe("the opportunity deck as one HTML file", () => {
         }
       }),
     }).toStrictEqual({
-      one: [1],
-      ten: [10],
-      twenty: [10, 10],
+      map: [[1], [12], [7, 6], [10, 10]],
+      systems: [[1], [12], [7, 6], [10, 10]],
+      time: [[1], [6, 6], [7, 6], [10, 10]],
       everyOne: Array.from({ length: 20 }, (_, at) => at),
       script: true,
     });

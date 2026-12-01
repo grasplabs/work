@@ -2084,9 +2084,10 @@
       .slice()
       .sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
     const sized = P.filter((p) => p.hours !== null);
-    const total = sized.reduce((s, p) => s + p.hours, 0);
-    const totalH = Math.round(total);
-    const totalE = Math.round((total * RATE * WEEKS) / 100) * 100;
+    // The whole of it as the map says it, from the hours as they are (core's `total`).
+    const total = D.total.hours;
+    const totalH = D.total.hours;
+    const totalE = D.total.euros;
     const count = (ps, f) =>
       ps.reduce((s, p) => s + p.steps.filter((x) => x.future === f).length, 0);
     const allSteps = P.reduce((s, p) => s + p.steps.length, 0);
@@ -2095,7 +2096,6 @@
     const sizedAuto = count(sized, "auto");
     const onePerson = sized.filter((p) => p.basedOn === 1).length;
     const unsized = P.length - sized.length;
-    const top = P[0];
     const KIND_ICON = {
       retype: "retype",
       lookup: "lookup",
@@ -2162,7 +2162,7 @@
       html: `${glass([0, -46, 28, -70, 12, -30])}
 <div class="brand" data-in style="--d:0">${MARK}Grasp</div>
 <div class="cv-body"><p class="kicker" data-in style="--d:0">Opportunity map · ${esc(D.company)} · ${esc(D.date)}</p>
-<h1 class="statement" data-in style="--d:1">${esc(company)} spends at least ${num(totalH)} hours a week on ${P.length} processes. <span class="q">${allAuto} of their ${allSteps} steps can run by themselves.</span></h1></div>
+<h1 class="statement" data-in style="--d:1">${totalH > 0 ? `${esc(company)} spends at least ${num(totalH)} hours a week on ${P.length} processes.` : `${esc(company)} has ${P.length} processes drawn.`} <span class="q">${allAuto} of their ${allSteps} steps can run by themselves.</span></h1></div>
 <div class="stats" data-in style="--d:2">
 <div class="stat"><b>${D.talked} / ${D.asked}</b><span>people interviewed</span></div>
 <div class="stat"><b>${sized.length} of ${P.length}</b><span>processes sized so far</span></div>
@@ -2187,30 +2187,41 @@ ${eye("How the audit went")}
 </div>${foot()}`,
     });
 
+    // The slides of the lists, each over as many slides as its rows need,
+    // so none is cut off (deck-html.ts `listPagesOf`), and none of where the
+    // time goes while nothing is sized.
+    const timePages = sized.length > 0 ? D.timePages : [];
+    const firstProc =
+      2 + timePages.length + D.mapPages.length + D.systemPages.length;
+    const pageLabel = (label, k, pages) =>
+      pages.length > 1 ? `${label} (${k + 1} of ${pages.length})` : label;
+
     // 3. Where the time goes: each figure sits at the end of its bar
-    const maxH = top.hours;
+    const maxH = sized[0]?.hours ?? 0;
     const top2 = (sized[0]?.hours ?? 0) + (sized[1]?.hours ?? 0);
     const openOnes = P.filter((p) => p.hours === null).map((p) => p.title);
-    slides.push({
-      label: "Where the time goes",
-      html: `<div class="pad">
+    timePages.forEach((page, k) => {
+      slides.push({
+        label: pageLabel("Where the time goes", k, timePages),
+        html: `<div class="pad">
 ${eye("Where the time goes")}
-<h2 class="title" data-in style="--d:0">${sized.length < 2 ? `${esc(top.title)} takes ${num(Math.round(top.hours ?? 0))} hours a week.` : `${esc(sized[0].title)} and ${esc(lc(sized[1].title))} take ${inTen(top2, total)} in 10 of the ${num(totalH)} hours a week.`}</h2>
-<div class="rows" data-in style="--d:1">${sized.map((p, i) => `<div class="row"><div class="row-n">${esc(p.title)}</div><div class="bar" data-w="${p.hours / maxH}" data-lo="" data-hi="" data-top="${i < 2 ? 1 : 0}"><canvas></canvas><span class="bv"><b>${hrs(p.hours)} h</b>${p.basedOn === 1 ? '<span class="tag">1 person</span>' : ""}</span></div></div>`).join("")}</div>
-<p class="note" data-in style="--d:2"><span class="tag">1 person</span> sized from one person's count so far. Not sized yet: ${esc(list(openOnes))}.</p>
+<h2 class="title" data-in style="--d:0">${sized.length < 2 ? `${esc(sized[0].title)} takes ${hrs(sized[0].hours)} hours a week.` : `${esc(sized[0].title)} and ${esc(lc(sized[1].title))} take ${inTen(top2, total)} in 10 of the ${num(totalH)} hours a week.`}</h2>
+<div class="rows" data-in style="--d:1">${page
+          .map((i) => {
+            const p = sized[i];
+            return `<div class="row"><div class="row-n">${esc(p.title)}</div><div class="bar" data-w="${p.hours / maxH}" data-lo="" data-hi="" data-top="${i < 2 ? 1 : 0}"><canvas></canvas><span class="bv"><b>${hrs(p.hours)} h</b>${p.basedOn === 1 ? '<span class="tag">1 person</span>' : ""}</span></div></div>`;
+          })
+          .join("")}</div>
+${k === timePages.length - 1 ? `<p class="note" data-in style="--d:2"><span class="tag">1 person</span> sized from one person's count so far.${openOnes.length > 0 ? ` Not sized yet: ${esc(list(openOnes))}.` : ""}</p>` : ""}
 </div>${foot()}`,
+      });
     });
 
-    // 4. The map: every process as a strip of its steps, as many slides as
-    // its rows need, so none is cut off (deck-html.ts `mapPages`)
-    const firstProc = 4 + D.mapPages.length;
+    // 4. The map: every process as a strip of its steps
     const allPerson = count(P, "person");
     D.mapPages.forEach((page, k) => {
       slides.push({
-        label:
-          D.mapPages.length > 1
-            ? `The map (${k + 1} of ${D.mapPages.length})`
-            : "The map",
+        label: pageLabel("The map", k, D.mapPages),
         html: `<div class="pad">
 ${eye("The processes")}
 <div class="head" data-in style="--d:0"><h2 class="title">Only ${allPerson} of the ${allSteps} steps have to stay with a person.</h2>
@@ -2235,17 +2246,24 @@ ${eye("The processes")}
     const reach = P.filter((p) =>
       top3.some((s) => p.systems[s] || (s === "Excel" && p.ownExcel))
     ).length;
-    slides.push({
-      label: "Systems",
-      html: `<div class="pad">
+    D.systemPages.forEach((page, k) => {
+      slides.push({
+        label: pageLabel("Systems", k, D.systemPages),
+        html: `<div class="pad">
 ${eye("Systems")}
 <h2 class="title" data-in style="--d:0">${reach === P.length ? `All ${P.length}` : `${reach} of ${P.length}`} processes run through ${esc(orList(top3))}.</h2>
 <div class="mxw" data-in style="--d:1"><div class="mx" style="grid-template-columns:300px repeat(${SYS.length},minmax(0,1fr))">
 <span></span>${SYS.map((s, k) => `<span class="mx-h${k < 3 ? " hi" : ""}">${logoOf(s)}${esc(s)}</span>`).join("")}
-${P.map((p) => `<span class="mx-r">${esc(p.title)}</span>${SYS.map((s) => `<span class="mx-c${p.systems[s] || (s === "Excel" && p.ownExcel) ? " on" : ""}" title="${esc(p.title)}: ${esc(s)}"></span>`).join("")}`).join("")}
+${page
+  .map((i) => {
+    const p = P[i];
+    return `<span class="mx-r">${esc(p.title)}</span>${SYS.map((s) => `<span class="mx-c${p.systems[s] || (s === "Excel" && p.ownExcel) ? " on" : ""}" title="${esc(p.title)}: ${esc(s)}"></span>`).join("")}`;
+  })
+  .join("")}
 </div></div>
 </div>${foot()}`,
-      hiCols: 3,
+        hiCols: 3,
+      });
     });
 
     // 6+. One slide per process: title, figure, the drawing, one line

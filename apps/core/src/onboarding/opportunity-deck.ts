@@ -217,10 +217,20 @@ export const runsOf = (
  */
 const rangeOf = (each: Opportunity): [number, number] | null => {
   const range = hoursRangeOf(each);
-  return range === null
-    ? null
-    : [Math.round(range.low), Math.round(range.high)];
+  if (range === null) {
+    return null;
+  }
+  const low = mapHours(range.low);
+  const high = mapHours(range.high);
+  // None that spans nothing ("4–4"), or starts at nothing ("0–3").
+  return low === high || low === 0 ? null : [low, high];
 };
+
+/** The hours a week as the deck shows them (`mapHours`): none for none, or for what rounds to nothing. */
+const hoursOf = (each: Opportunity): number | null =>
+  each.hoursPerWeek === null || mapHours(each.hoursPerWeek) === 0
+    ? null
+    : each.hoursPerWeek;
 
 /** The model's words where it gave any, else `own`. */
 const said = (text: string | null | undefined, own: string): string =>
@@ -292,10 +302,8 @@ const processOf = (
     labels?.steps.length === drawing.steps.length ? labels : undefined;
   const steps = stepsOf(each, fit);
   const phases = phasesOf(fit?.phases ?? [], steps.length);
-  const hours =
-    opportunity.hoursPerWeek === null
-      ? null
-      : mapHours(opportunity.hoursPerWeek);
+  const sized = hoursOf(opportunity);
+  const hours = sized === null ? null : mapHours(sized);
   const countFrom = opportunity.countFrom ?? null;
   return {
     title: cut(each.title, 120),
@@ -305,10 +313,7 @@ const processOf = (
     basis: basisOf(hours, countFrom),
     basedOn: countFrom,
     // From the hours as they are, as the map says them, never the rounded ones.
-    euros:
-      opportunity.hoursPerWeek === null
-        ? null
-        : eurosPerYear(opportunity.hoursPerWeek),
+    euros: sized === null ? null : eurosPerYear(sized),
     timesOnly: false,
     dropped: false,
     trigger:
@@ -407,6 +412,15 @@ const cardsOf = (
           },
         ];
   });
+};
+
+/** Every process drawn that is sized, in hours and euros, as the map says them. */
+const totalOf = (drawn: readonly Drawn[]): OpportunityDeck["total"] => {
+  const hours = drawn.reduce(
+    (sum, { opportunity }) => sum + (hoursOf(opportunity) ?? 0),
+    0
+  );
+  return { hours: mapHours(hours), euros: eurosPerYear(hours) };
 };
 
 /** The day as the cover says it. */
@@ -577,6 +591,7 @@ export const makeOpportunityDeck = async (
     date: dayOf(new Date(map.at), input.locale),
     talked: map.coverage.talked,
     asked: map.coverage.asked,
+    total: totalOf(drawn),
     summary: cardsOf(map, drawn.length, listed.length),
     processes: drawn.map((each) =>
       processOf(each, labelsOf.get(each.id), runLabels)

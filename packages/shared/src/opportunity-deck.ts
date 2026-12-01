@@ -117,6 +117,12 @@ export const opportunityDeckSchema = z.strictObject({
   date: text(40),
   talked: z.int(),
   asked: z.int(),
+  /**
+   * The hours a week and the staff cost a year of every process sized, as
+   * the map says them: from the hours as they are, never added up from
+   * the rounded ones.
+   */
+  total: z.strictObject({ hours: z.number(), euros: z.number() }),
   summary: z.array(deckCardSchema).max(4),
   /** At least one: a deck with no work drawn is held back (core's `nothing_drawn`), never kept. */
   processes: z.array(deckProcessSchema).min(1).max(40),

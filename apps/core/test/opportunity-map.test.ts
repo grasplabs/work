@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { eurosPerYear } from "@grasp-os/shared/opportunity-map";
+import { eurosPerYear, mapHours } from "@grasp-os/shared/opportunity-map";
 import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -622,11 +622,23 @@ describe(
       const hours = opportunity?.hoursPerWeek ?? 0;
       const range = opportunity?.casesRange;
       const cases = opportunity?.casesPerWeek ?? 1;
+      const deck = made !== undefined && "deck" in made ? made.deck : null;
+      const between =
+        range?.between === "people"
+          ? {
+              low: (hours * range.low) / cases,
+              high: (hours * range.high) / cases,
+            }
+          : null;
+      const sized = all
+        .filter(({ dismissed }) => !dismissed)
+        .reduce((sum, each) => sum + (each.hoursPerWeek ?? 0), 0);
       expect({
-        euros:
-          made === undefined || !("deck" in made)
-            ? made
-            : made.deck.processes[0]?.euros,
+        euros: deck?.processes[0]?.euros,
+        // The whole of it as the map says it: from the hours as they are.
+        total: deck?.total,
+        // The deck's range as the map writes hours.
+        deckRange: deck?.processes[0]?.range,
         range:
           typeof input === "string"
             ? input
@@ -635,13 +647,12 @@ describe(
               )?.hoursRange,
       }).toStrictEqual({
         euros: eurosPerYear(hours),
-        range:
-          range === null || range === undefined || range.between !== "people"
+        total: { hours: mapHours(sized), euros: eurosPerYear(sized) },
+        deckRange:
+          between === null
             ? null
-            : {
-                low: (hours * range.low) / cases,
-                high: (hours * range.high) / cases,
-              },
+            : [mapHours(between.low), mapHours(between.high)],
+        range: between,
       });
     });
 
