@@ -552,6 +552,39 @@ describe("Google Workspace connector events", () => {
     }).toStrictEqual({ from: "1804007", failures: 0 });
   });
 
+  it("start over from now when a mailbox's cursor can't be read on from, reporting nothing of the gap and saying how long it was", async () => {
+    const gmail = await connected();
+    await sync([listener(gmail)]);
+    // Where it stands inside a history record is no position at all.
+    await env.DB.prepare(
+      "UPDATE event_sources SET cursor = cursor || '#skip=x'"
+    ).run();
+    google.receive(gmail.address, gmailInvoice(1, Date.now()));
+    later();
+    await sync([listener(gmail)]);
+    const lost = await sources();
+    later();
+    await sync([listener(gmail)]);
+    google.receive(gmail.address, gmailInvoice(2, Date.now()));
+    later();
+    await sync([listener(gmail)]);
+    const events = await outboxed();
+    const recorded = await audit.events();
+
+    expect({
+      lost: lost.map(({ cursor, failures }) => [cursor, failures]),
+      events: events.map(({ id }) => id),
+      primedLate: recorded
+        .filter(({ action }) => action === "connection.events.primed_late")
+        .map(({ detail }) => [detail.failures, detail.delayMs]),
+    }).toStrictEqual({
+      lost: [[null, 1]],
+      events: [gmailId(2)],
+      // Taken again a minute after it was lost.
+      primedLate: [[1, pollIntervalMs]],
+    });
+  });
+
   it("report files created in a shared drive a permission names, not folders, the trash or other drives", async () => {
     const gmail = await connected();
     const files = listener(gmail, { type: "google.file.created" });
