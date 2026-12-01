@@ -245,6 +245,9 @@ describe("a release's package builder", { timeout: 120_000 }, () => {
         stdio: ["ignore", "pipe", "pipe"],
         // Go prints every goroutine's stack as it stops.
         maxBuffer: 16 * 1024 * 1024,
+        // A build that hangs is stopped here: the test's own limit can't
+        // fire while this call blocks its worker.
+        timeout: 100_000,
       }
     );
     expect({
