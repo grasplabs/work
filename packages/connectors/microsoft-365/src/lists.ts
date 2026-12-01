@@ -35,7 +35,7 @@ const list = v.string().min(1).max(256).segment();
 /**
  * A column's internal name (`Status`, `Renewal_x0020_date`), as Graph names
  * it under an item's `fields`: letters, digits and underscores only, so it
- * can't carry anything into the filter it stands in. `checkColumns` holds
+ * can't carry anything into the filter it stands in. `checkNames` holds
  * it to that.
  */
 const column = v.string().min(1).max(128);
@@ -51,11 +51,8 @@ const checkSite = (value: string): void => {
   }
 };
 
-/**
- * Refuses, before anything is sent, a column that isn't an internal name,
- * and a column named twice.
- */
-const checkColumns = (name: string, columns: readonly string[]): void => {
+/** Refuses, before anything is sent, a column that isn't an internal name. */
+const checkNames = (name: string, columns: readonly string[]): void => {
   const wrong = columns.find((each) => !columnPattern.test(each));
   if (wrong !== undefined) {
     throw new ToolError(
@@ -63,6 +60,14 @@ const checkColumns = (name: string, columns: readonly string[]): void => {
       { code: "invalid" }
     );
   }
+};
+
+/**
+ * Refuses, before anything is sent, a column that isn't an internal name,
+ * and a column named twice.
+ */
+const checkColumns = (name: string, columns: readonly string[]): void => {
+  checkNames(name, columns);
   if (new Set(columns).size !== columns.length) {
     throw new ToolError(`Invalid input: ${name} names a column twice`, {
       code: "invalid",
@@ -239,7 +244,8 @@ export const listTools = {
     handler: async (args, api) => {
       const { filter, select } = args;
       checkSite(args.site);
-      checkColumns(
+      // A column may carry more than one condition: a range is two.
+      checkNames(
         "filter",
         (filter ?? []).map(({ column: name }) => name)
       );

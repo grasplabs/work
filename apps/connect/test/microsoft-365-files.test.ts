@@ -461,6 +461,24 @@ describe("the Microsoft 365 connector's list tools", () => {
     });
   });
 
+  it("read the items of a list within a range: two conditions on one column", async () => {
+    const connection = await connected();
+    const result = await resultOf(
+      call(connection, "sites.lists.items.list", {
+        ...contracts,
+        filter: [
+          { column: "Amount", is: "ge", value: 1000 },
+          { column: "Amount", is: "le", value: 1500 },
+        ],
+      })
+    );
+    // Contract n is worth n × 250.
+    expect(result.provenance).toStrictEqual(["4", "5", "6"]);
+    expect(requests()[0]?.query).toMatchObject({
+      $filter: "fields/Amount ge 1000 and fields/Amount le 1500",
+    });
+  });
+
   it("read only the columns asked for, one of SharePoint's own too", async () => {
     const connection = await connected();
     const output = await outputOf(
@@ -507,6 +525,29 @@ describe("the Microsoft 365 connector's list tools", () => {
     expect(refusals).toMatchObject([
       { error: { code: "invalid" } },
       "Invalid input: value.invalid_enum at filter.0.is",
+    ]);
+    expect(graph.sent).toStrictEqual([]);
+  });
+
+  it("refuse reading a column that isn't one, or one named twice", async () => {
+    const connection = await connected();
+    const refusals = await Promise.all(
+      [
+        ["Title", "Status,Amount"],
+        ["Title", "Status", "Title"],
+      ].map(
+        async (select) =>
+          await toolError(
+            call(connection, "sites.lists.items.list", {
+              ...contracts,
+              select,
+            })
+          )
+      )
+    );
+    expect(refusals).toMatchObject([
+      { error: { code: "invalid" } },
+      { error: { code: "invalid" } },
     ]);
     expect(graph.sent).toStrictEqual([]);
   });
