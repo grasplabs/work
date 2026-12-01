@@ -13,8 +13,7 @@ import type {
   MapDraft,
 } from "@grasp-os/shared/opportunity-map";
 
-import { marksPattern, nameMarks } from "./names.ts";
-import type { NameMark } from "./names.ts";
+import { namesOn, wordsPattern } from "./names.ts";
 
 // The opportunity map's checks in code (opportunity-map.ts): what no model
 // gets the last word on, run on every draft before it is kept. Pure, so
@@ -137,27 +136,9 @@ const teamShortMax = 3;
 /** Where a sentence or a line begins: nothing before, or a full stop, a colon or a break and space. */
 const sentenceStart = /(?:^|[.!?:;\n])[\s"'‘’“”(]*$/u;
 
-/**
- * Where `text` holds `mark` as a whole word, as it is looked for: the
- * words as written there, or none. In a drawn step (`step`) a first name
- * alone at a sentence's start is its verb.
- */
-const markIn = (
-  text: string,
-  mark: NameMark,
-  step = false
-): string | undefined =>
-  [...text.matchAll(marksPattern([mark], mark.caseless))].find(
-    ({ index }) =>
-      !(mark.midSentence && step) || !sentenceStart.test(text.slice(0, index))
-  )?.[0];
-
 /** How a small team's name is looked for: a short one as written, a longer one any way of case. */
-const teamMark = (team: string): NameMark => ({
-  word: team,
-  caseless: team.length > teamShortMax,
-  midSentence: false,
-});
+const teamPattern = (team: string): RegExp =>
+  wordsPattern([team], team.length > teamShortMax);
 
 /**
  * A number written in a line: digits with their separators and a decimal,
@@ -518,20 +499,29 @@ const nameProblems = (
   lines: readonly Line[]
 ): MapProblem[] => {
   const problems: MapProblem[] = [];
+  // Each looked for as one pattern, made once for every line.
+  const people = namesOn(input.names);
+  const teams = input.smallTeams.map((team) => teamPattern(team));
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
     const text = withoutIds(line.text);
+    // In a drawn step a first name alone at a sentence's start is its verb.
+    const named = people.namedIn(
+      text,
+      ({ midSentence, index, read }) =>
+        line.step === true &&
+        midSentence &&
+        sentenceStart.test(read.slice(0, index))
+    );
     for (const name of input.names) {
-      const found = nameMarks(name)
-        .map((mark) => markIn(text, mark, line.step))
-        .find((one) => one !== undefined);
+      const found = named.get(name);
       if (found !== undefined) {
         problems.push(
           problem(`${line.where} names someone on the staff list.`, found)
         );
       }
     }
-    for (const team of input.smallTeams) {
-      const found = markIn(text, teamMark(team));
+    for (const team of teams) {
+      const found = text.match(team)?.[0];
       if (found !== undefined) {
         problems.push(
           problem(

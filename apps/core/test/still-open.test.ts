@@ -6,6 +6,7 @@ import { namedIn } from "../src/onboarding/names.ts";
 import { stillOpen } from "../src/onboarding/still-open.ts";
 import { tellsHowItGoes, toldAbout } from "../src/onboarding/told-work.ts";
 import type { ToldParts } from "../src/onboarding/told-work.ts";
+import { compilations } from "./regexp-compilations.ts";
 
 // What an interview still misses (src/onboarding/still-open.ts) and what
 // the team already told about a piece of work (src/onboarding/told-work.ts),
@@ -372,6 +373,38 @@ describe("a statement the Brain keeps, in the company's languages", () => {
         (words) => cleaned(`Ask ${words} today.`) !== "Ask someone today."
       )
     ).toStrictEqual([]);
+  });
+
+  it("takes out a part with a capital after a hyphen or apostrophe, a long one in capitals any way of case, and a name split by an unseen character", () => {
+    expect([
+      withoutNames(["MARIE-CLAIRE DUBOIS"])("Ask Marie-Claire."),
+      withoutNames(["anne-marie smit"])("Ask Anne-Marie."),
+      withoutNames(["SEAN O'BRIEN"])("Ask O'Brien."),
+      withoutNames(["ROSS MCDONALD"])("Ask McDonald."),
+      withoutNames(["IT Smith"])("Ask it, or IT, or It."),
+      withoutNames(["Jan van Dijk"])("Ask Di\u00ADjk, or Dij\u200Bk.\u00AD"),
+    ]).toStrictEqual([
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask it, or someone, or someone.",
+      "Ask someone, or someone.\u00AD",
+    ]);
+  });
+
+  it("makes its pattern once for a staff list, however many texts it cleans", () => {
+    const made = compilations(() => {
+      const cleaning = withoutNames([
+        "Jan van Dijk",
+        "Anne ter Horst",
+        "Bo Li",
+      ]);
+      for (let line = 0; line < 50; line += 1) {
+        cleaning(`Line ${line}: Jan asked Horst.`);
+      }
+    });
+    expect(made).toBeLessThanOrEqual(1);
   });
 
   it("leaves a text alone for an erased entry's empty name", () => {

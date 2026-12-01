@@ -17,8 +17,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 
 import type { Support } from "./drawing-support.ts";
-import { marksPattern, nameMarks } from "./names.ts";
-import type { NameMark } from "./names.ts";
+import { namesOn } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
 import { inUnitOf } from "./work-drawing.ts";
@@ -167,24 +166,10 @@ export interface Intake {
 export const withoutNames = (
   names: readonly string[]
 ): ((text: string) => string) => {
-  const marks = names.flatMap(nameMarks);
-  if (marks.length === 0) {
-    return (text) => text;
-  }
-  // The longest first, so a whole name goes before any part of it.
-  const ofCase = (caseless: boolean): NameMark[] =>
-    marks
-      .filter((mark) => mark.caseless === caseless)
-      .toSorted((one, other) => other.word.length - one.word.length);
-  const patterns = [
-    marksPattern(ofCase(true), true),
-    marksPattern(ofCase(false), false),
-  ];
+  // Prepared once, for every text.
+  const on = namesOn(names);
   return (text) => {
-    let said = text;
-    for (const pattern of patterns) {
-      said = said.replaceAll(pattern, "someone");
-    }
+    const said = on.without(text, "someone");
     // A sentence that started with a name starts with a capital still.
     return said.startsWith("someone") && !text.startsWith("someone")
       ? `S${said.slice(1)}`

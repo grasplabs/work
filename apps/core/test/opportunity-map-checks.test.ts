@@ -14,6 +14,7 @@ import {
   themeProblems,
 } from "../src/onboarding/opportunity-map-checks.ts";
 import type { MapInput } from "../src/onboarding/opportunity-map-checks.ts";
+import { compilations } from "./regexp-compilations.ts";
 
 // The opportunity map's checks in code (src/onboarding/opportunity-map-checks.ts),
 // run on every draft before it is kept: pure logic, so tested on its own.
@@ -455,6 +456,40 @@ describe("whose names the checks catch", () => {
           ]).length
       )
     ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it("catches a part with a capital after a hyphen or apostrophe, a long one in capitals any way of case, and a name split by an unseen character", () => {
+    expect(
+      [
+        ["MARIE-CLAIRE DUBOIS", "Ask Marie-Claire."],
+        ["anne-marie smit", "Ask Anne-Marie."],
+        ["SEAN O'BRIEN", "Ask O'Brien."],
+        ["ROSS MCDONALD", "Ask McDonald."],
+        ["IT Smith", "Ask it."],
+        ["Jan van Dijk", "Ask Di\u00ADjk."],
+        ["Jan van Dijk", "Ask Dij\u200Bk."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 0, 1, 1]);
+  });
+
+  it("makes its patterns once for a check, however many lines it reads", () => {
+    const lines = Array.from({ length: 60 }, (_, line) => ({
+      where: `line ${line}`,
+      text: `Line ${line}: the team checks the invoices.`,
+    }));
+    const roster = {
+      names: ["Jan van Dijk", "Anne ter Horst", "Bo Li"],
+      smallTeams: ["IT", "Legal"],
+    };
+    expect({
+      one: compilations(() => privateProblems(roster, lines.slice(0, 1))),
+      many: compilations(() => privateProblems(roster, lines)),
+    }).toStrictEqual({ one: 3, many: 3 });
   });
 
   it("catches a one-word name only as the list writes it", () => {

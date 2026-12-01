@@ -51,9 +51,9 @@ export const namedIn = (
 const namePartMin = 2;
 
 /**
- * The small words names are made with, in the company's languages: never
- * a name alone, whatever their capitals ("De Smet", "Van den Broeck"),
- * for each is an ordinary word too, at a sentence's start as well.
+ * The small words names are made with, in the company's languages: in
+ * the middle of a name never a name alone, whatever their capitals ("De
+ * Smet", "Van den Broeck"), for each is an ordinary word too.
  */
 const particles = new Set([
   "van",
@@ -75,8 +75,11 @@ const particles = new Set([
   "zu",
 ]);
 
+/** A part in capitals this long or longer is a name in any case ("MCDONALD"); a shorter one ("IT") is a word too. */
+const capitalsAnyCaseFrom = 4;
+
 /** What of a name is looked for, and how. */
-export interface NameMark {
+interface NameMark {
   word: string;
   /** Any way of case (the whole name), or only as written. */
   caseless: boolean;
@@ -87,30 +90,47 @@ export interface NameMark {
 }
 
 /**
- * What of someone's name gives them away. A name of two parts or more:
- * whole, any way of case; its surname with the small words before it
- * ("De Smet", "van den Broeck"), those words any way of case and the
- * surname as the list writes it or with its capital, so "de boer" stays a
- * farmer; and each other part as the list writes it or with its capital
- * ("jan" and "Jan", "KEES" and "Kees"), so "Bo" and not "bonus" or "bo".
- * A part in lower case, or one of the small words names are made with
- * (`particles`), in the middle of a name is part of it only inside it,
- * never alone; as a first or last name ("Linh Le", "Van Nguyen") it is a
- * name like any other: better a word lost than a name kept. A name of
- * one part counts only as the list writes it or with its capital ("Bo",
- * "Will"). A first name alone is marked (`midSentence`) for a check that
- * reads steps, which start with a verb that may be a name ("Mark the
- * invoice"). Between parts any spacing counts (`sourceOf`).
+ * A part as the list writes it, and with its capitals: the first letter,
+ * and each after a hyphen or an apostrophe ("jan" and "Jan", "KEES" and
+ * "Kees", "anne-marie" and "Anne-Marie", "O'BRIEN" and "O'Brien").
  */
-/** A part as the list writes it, and with its capital ("jan" and "Jan", "KEES" and "Kees"). */
 const formsOf = (part: string): string[] => [
   ...new Set([
     part,
-    part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    part
+      .toLowerCase()
+      .replaceAll(
+        /(?<before>^|[-'’])(?<letter>\p{L})/gu,
+        (_whole, before: string, letter: string) =>
+          `${before}${letter.toUpperCase()}`
+      ),
   ]),
 ];
 
-export const nameMarks = (name: string): NameMark[] => {
+/** Whether the list writes `part` in capitals long enough to be a name in any case ("MCDONALD"). */
+const inCapitals = (part: string): boolean =>
+  part.length >= capitalsAnyCaseFrom &&
+  part === part.toUpperCase() &&
+  part !== part.toLowerCase();
+
+/**
+ * What of someone's name gives them away. A name of two parts or more:
+ * whole, any way of case; its surname with the small words before it
+ * ("De Smet", "van den Broeck"), those words any way of case and the
+ * surname as the list writes it or with its capitals, so "de boer" stays
+ * a farmer; and each other part as the list writes it or with its
+ * capitals (`formsOf`), so "Bo" and not "bonus" or "bo", or in any case
+ * when the list writes it in capitals of four letters or more
+ * (`inCapitals`). A part in lower case, or one of the small words names
+ * are made with (`particles`), in the middle of a name is part of it only
+ * inside it, never alone; as a first or last name ("Linh Le", "Van
+ * Nguyen") it is a name like any other: better a word lost than a name
+ * kept. A name of one part counts as its parts do. A first name alone is
+ * marked (`midSentence`) for a check that reads steps, which start with a
+ * verb that may be a name ("Mark the invoice"). Between parts any spacing
+ * counts (`sourceOf`).
+ */
+const nameMarks = (name: string): NameMark[] => {
   // The list's own spacing, as one space between parts.
   const parts = name.trim().split(/\s+/u);
   const whole = parts.join(" ");
@@ -118,12 +138,12 @@ export const nameMarks = (name: string): NameMark[] => {
   if (whole.length < namePartMin) {
     return [];
   }
+  const alone = (part: string, midSentence: boolean): NameMark[] =>
+    inCapitals(part)
+      ? [{ word: part, caseless: true, midSentence }]
+      : formsOf(part).map((word) => ({ word, caseless: false, midSentence }));
   if (parts.length === 1) {
-    return formsOf(whole).map((word) => ({
-      word,
-      caseless: false,
-      midSentence: false,
-    }));
+    return alone(whole, false);
   }
   const last = parts.length - 1;
   const small = (part: string, at: number): boolean =>
@@ -147,13 +167,7 @@ export const nameMarks = (name: string): NameMark[] => {
       }));
     }),
     ...parts.flatMap((part, at) =>
-      part.length < namePartMin || small(part, at)
-        ? []
-        : formsOf(part).map((word) => ({
-            word,
-            caseless: false,
-            midSentence: at === 0,
-          }))
+      part.length < namePartMin || small(part, at) ? [] : alone(part, at === 0)
     ),
   ];
 };
@@ -161,12 +175,8 @@ export const nameMarks = (name: string): NameMark[] => {
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
-/**
- * A mark as a pattern: any run of space between its parts (a no-break
- * space and a line break too), either apostrophe ("O'Brien", "O’Brien"),
- * and its first `freeCase` letters any way of case.
- */
-const sourceOf = ({ word, freeCase = 0 }: NameMark): string => {
+/** `word` as a pattern as written, but for its spacing, its apostrophes and its first `free` letters (`sourceOf`). */
+const sourceAsWritten = (word: string, free: number): string => {
   let at = 0;
   return Array.from(word, (letter) => {
     const from = at;
@@ -178,23 +188,137 @@ const sourceOf = ({ word, freeCase = 0 }: NameMark): string => {
       return "['’]";
     }
     const [lower, upper] = [letter.toLowerCase(), letter.toUpperCase()];
-    return from >= freeCase || lower === upper || upper.length > 1
+    return from >= free || lower === upper || upper.length > 1
       ? escaped(letter)
       : `[${lower}${upper}]`;
   }).join("");
 };
 
-/** Where `looked` are in a text, each as it is looked for (`NameMark`), all of them `caseless` or none. */
-export const marksPattern = (
-  looked: readonly NameMark[],
-  caseless: boolean
-): RegExp =>
-  looked.length === 0
-    ? /(?!)/gu
-    : new RegExp(
-        `(?<![\\p{L}\\p{N}])(?:${looked.map(sourceOf).join("|")})(?![\\p{L}\\p{N}])`,
-        caseless ? "giu" : "gu"
-      );
+/**
+ * A mark as a pattern of its own case: any run of space between its parts
+ * (a no-break space and a line break too), either apostrophe ("O'Brien",
+ * "O’Brien"), and any way of case for a caseless mark (a group of its
+ * own, `(?i:…)`), or for its first `freeCase` letters.
+ */
+const sourceOf = ({ word, caseless, freeCase = 0 }: NameMark): string =>
+  caseless
+    ? `(?i:${sourceAsWritten(word, 0)})`
+    : sourceAsWritten(word, freeCase);
+
+/** Soft hyphens and zero-width characters, which split a name without showing. */
+const unseen = /[\u00AD\u200B-\u200D\u2060\uFEFF]/u;
+
+/**
+ * `text` as names are looked for in it, without its unseen characters
+ * (`unseen`, each one code unit), with where each code unit of it stands
+ * in `text`; none of that when it has none.
+ */
+const readOf = (text: string): { read: string; at: number[] | null } => {
+  if (!unseen.test(text)) {
+    return { read: text, at: null };
+  }
+  let read = "";
+  const at: number[] = [];
+  for (let unit = 0; unit < text.length; unit += 1) {
+    const letter = text.charAt(unit);
+    if (!unseen.test(letter)) {
+      read += letter;
+      at.push(unit);
+    }
+  }
+  at.push(text.length);
+  return { read, at };
+};
+
+/** A name found in a text read without its unseen characters (`readOf`): whose, the words as written there, and where. */
+export interface FoundName {
+  name: string;
+  words: string;
+  /** Found by a mark for a first name alone (`NameMark.midSentence`). */
+  midSentence: boolean;
+  index: number;
+  read: string;
+}
+
+/** A match's words as a mark's are kept, to find whose they are: one space, one apostrophe, small letters. */
+const keyOf = (words: string): string =>
+  words.replaceAll(/\s+/gu, " ").replaceAll("’", "'").toLowerCase();
+
+/**
+ * The staff list's names, prepared once to be looked for in any number of
+ * texts: every mark of every name (`nameMarks`) in one pattern, compiled
+ * once, the longest first, so a whole name is found before a part of it.
+ * A text is read without its soft hyphens and zero-width characters
+ * ("Di­jk"), and keeps them where no name is.
+ */
+export const namesOn = (names: readonly string[]) => {
+  const owners = new Map<string, { name: string; midSentence: boolean }[]>();
+  const looked: NameMark[] = [];
+  for (const name of names) {
+    for (const mark of nameMarks(name)) {
+      looked.push(mark);
+      const key = keyOf(mark.word);
+      owners.set(key, [
+        ...(owners.get(key) ?? []),
+        { name, midSentence: mark.midSentence },
+      ]);
+    }
+  }
+  const pattern =
+    looked.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\p{N}])(?:${looked
+            .toSorted((one, other) => other.word.length - one.word.length)
+            .map(sourceOf)
+            .join("|")})(?![\\p{L}\\p{N}])`,
+          "gu"
+        );
+  return {
+    /**
+     * Each name `text` holds, once, with the words as written there; a
+     * find `skip` says isn't a name where it stands is left out.
+     */
+    namedIn: (
+      text: string,
+      skip: (found: FoundName) => boolean = () => false
+    ): Map<string, string> => {
+      const named = new Map<string, string>();
+      if (pattern === null) {
+        return named;
+      }
+      const { read } = readOf(text);
+      for (const { 0: words, index } of read.matchAll(pattern)) {
+        for (const owner of owners.get(keyOf(words)) ?? []) {
+          if (
+            !named.has(owner.name) &&
+            !skip({ ...owner, words, index, read })
+          ) {
+            named.set(owner.name, words);
+          }
+        }
+      }
+      return named;
+    },
+    /** `text` with each name in it put as `by`, the rest of it as it was. */
+    without: (text: string, by: string): string => {
+      if (pattern === null) {
+        return text;
+      }
+      const { read, at } = readOf(text);
+      if (at === null) {
+        return text.replaceAll(pattern, by);
+      }
+      let said = "";
+      let from = 0;
+      for (const { 0: words, index } of read.matchAll(pattern)) {
+        said += text.slice(from, at[index]) + by;
+        from = (at[index + words.length - 1] ?? text.length) + 1;
+      }
+      return said + text.slice(from);
+    },
+  };
+};
 
 /** Any of `words` as a whole word, as `caseless` says, every one of them; with none, nothing. */
 export const wordsPattern = (
