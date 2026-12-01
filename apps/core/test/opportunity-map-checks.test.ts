@@ -446,7 +446,7 @@ describe("whose names the checks catch", () => {
         ["jan van dijk", "Ask jan\u00A0van\ndijk."],
         [" Jan  van   Dijk ", "Ask Jan van Dijk."],
         ["jan de vries", "Vries asked."],
-        ["KEES VAN DAM", "Ask Dam."],
+        ["KEES VAN DAMME", "Ask Damme."],
         ["Liam O'Brien", "Ask O’Brien."],
         ["Liam O’Brien", "Ask O'Brien."],
       ].map(
@@ -458,23 +458,41 @@ describe("whose names the checks catch", () => {
     ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
-  it("catches a part with a capital after a hyphen or apostrophe, a long one in capitals any way of case, and a name split by an unseen character", () => {
+  it("catches a part in capitals as written and with a capital after a hyphen or apostrophe, a short one only as written", () => {
     expect(
       [
         ["MARIE-CLAIRE DUBOIS", "Ask Marie-Claire."],
         ["anne-marie smit", "Ask Anne-Marie."],
         ["SEAN O'BRIEN", "Ask O'Brien."],
-        ["ROSS MCDONALD", "Ask McDonald."],
+        ["PIET DE BOER", "Ask Boer."],
+        ["PIET DE BOER", "A boer asked."],
         ["IT Smith", "Ask it."],
-        ["Jan van Dijk", "Ask Di\u00ADjk."],
-        ["Jan van Dijk", "Ask Dij\u200Bk."],
+        ["IT Smith", "Ask It."],
       ].map(
         ([name = "", text = ""]) =>
           privateProblems({ names: [name], smallTeams: [] }, [
             { where: "a point", text },
           ]).length
       )
-    ).toStrictEqual([1, 1, 1, 1, 0, 1, 1]);
+    ).toStrictEqual([1, 1, 1, 1, 0, 0, 0]);
+  });
+
+  it("reads an unseen character between words as a space and inside a word as nothing, and never misses a name it found", () => {
+    expect(
+      [
+        ["Jan van Dijk", "Ask Jan\u200Bvan\u200BDijk."],
+        ["Jan van Dijk", "Ask Jan\u2060van Dijk."],
+        ["Jan van Dijk", "Ask Jan\uFEFFvan Dijk."],
+        ["Jan van Dijk", "Ask Di\u00ADjk."],
+        ["Jan van Dijk", "Ask Dij\u200Ck."],
+        ["Sofie van den Broeck", "Ask \u017Fofie van den broeck."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1]);
   });
 
   it("makes its patterns once for a check, however many lines it reads", () => {

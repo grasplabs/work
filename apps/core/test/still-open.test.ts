@@ -328,7 +328,7 @@ describe("a statement the Brain keeps, in the company's languages", () => {
   it("takes out a part as the list writes it and with its capital, and an apostrophe either way", () => {
     expect([
       withoutNames(["jan de vries"])("Jan asked Vries, and jan asked vries."),
-      withoutNames(["KEES VAN DAM"])("Ask Dam and Kees, or DAM."),
+      withoutNames(["KEES VAN DAMME"])("Ask Damme and Kees, or DAMME."),
       withoutNames(["Liam O'Brien"])("Ask O’Brien."),
       withoutNames(["Liam O’Brien"])("Ask O'Brien."),
     ]).toStrictEqual([
@@ -375,21 +375,34 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ).toStrictEqual([]);
   });
 
-  it("takes out a part with a capital after a hyphen or apostrophe, a long one in capitals any way of case, and a name split by an unseen character", () => {
+  it("takes out a part in capitals as written and with a capital after a hyphen or apostrophe, a short one only as written", () => {
     expect([
       withoutNames(["MARIE-CLAIRE DUBOIS"])("Ask Marie-Claire."),
       withoutNames(["anne-marie smit"])("Ask Anne-Marie."),
       withoutNames(["SEAN O'BRIEN"])("Ask O'Brien."),
-      withoutNames(["ROSS MCDONALD"])("Ask McDonald."),
+      withoutNames(["PIET DE BOER"])("A boer asked BOER and Boer."),
       withoutNames(["IT Smith"])("Ask it, or IT, or It."),
-      withoutNames(["Jan van Dijk"])("Ask Di\u00ADjk, or Dij\u200Bk.\u00AD"),
     ]).toStrictEqual([
       "Ask someone.",
       "Ask someone.",
       "Ask someone.",
+      "A boer asked someone and someone.",
+      "Ask it, or someone, or It.",
+    ]);
+  });
+
+  it("reads an unseen character between words as a space and inside a word as nothing", () => {
+    const unseenIn = withoutNames(["Jan van Dijk"]);
+    expect([
+      unseenIn("Ask Jan\u200Bvan\u200BDijk."),
+      unseenIn("Ask Jan\u2060van Dijk."),
+      unseenIn("Ask Jan\uFEFFvan Dijk."),
+      unseenIn("Ask Di\u00ADjk, or Dij\u200Ck, or Di\u200Djk.\u00AD"),
+    ]).toStrictEqual([
       "Ask someone.",
-      "Ask it, or someone, or someone.",
-      "Ask someone, or someone.\u00AD",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone, or someone, or someone.\u00AD",
     ]);
   });
 

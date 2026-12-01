@@ -505,20 +505,20 @@ const nameProblems = (
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
     const text = withoutIds(line.text);
     // In a drawn step a first name alone at a sentence's start is its verb.
-    const named = people.namedIn(
+    const { named, unowned } = people.namedIn(
       text,
       ({ midSentence, index, read }) =>
         line.step === true &&
         midSentence &&
         sentenceStart.test(read.slice(0, index))
     );
-    for (const name of input.names) {
-      const found = named.get(name);
-      if (found !== undefined) {
-        problems.push(
-          problem(`${line.where} names someone on the staff list.`, found)
-        );
-      }
+    for (const found of [
+      ...input.names.flatMap((name) => named.get(name) ?? []),
+      ...unowned,
+    ]) {
+      problems.push(
+        problem(`${line.where} names someone on the staff list.`, found)
+      );
     }
     for (const team of teams) {
       const found = text.match(team)?.[0];
