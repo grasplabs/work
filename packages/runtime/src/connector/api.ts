@@ -330,6 +330,17 @@ const answerOf = <Returns extends AnySchema | undefined>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return checked.value as ApiAnswer<Returns>;
   }
+  // More than a check reads (`valueLimits.steps`): a read asked for too
+  // much, which the caller fixes by asking for less. A write's answer
+  // still leaves what it did unknown.
+  if (
+    !write &&
+    checked?.issues.some(({ code }) => code === "value.too_complex") === true
+  ) {
+    throw new ToolError(`${name}'s answer is too large to read: ask for less`, {
+      code: "too_large",
+    });
+  }
   // A write the vendor took went through, and what it made can't be told.
   throw new ToolError(`${name}'s answer isn't what the connector expects`, {
     code: "failed",

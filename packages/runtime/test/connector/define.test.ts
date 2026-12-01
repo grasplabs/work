@@ -1469,6 +1469,26 @@ describe("a call of a tool", () => {
     });
   });
 
+  it("refuses a read whose answer is more than a check reads as too large, so the caller asks for less", async () => {
+    // Three steps an item: past the check's million.
+    vendorAnswers(
+      Response.json({
+        data: Array.from({ length: 340_000 }, () => ({ sku: "a", onHand: 1 })),
+        next_cursor: null,
+      })
+    );
+    const read = await call("stock.list", {});
+    expect([read.isError, read.structuredContent]).toStrictEqual([
+      true,
+      {
+        error: {
+          code: "too_large",
+          message: "Stock's answer is too large to read: ask for less",
+        },
+      },
+    ]);
+  });
+
   it("refuses a route its tool doesn't declare, before it is sent", async () => {
     vendorAnswers(Response.json({ sku: "a", onHand: 1 }));
     const result = await call("stock.stray", { sku: "a" });
