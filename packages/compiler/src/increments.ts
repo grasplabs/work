@@ -206,6 +206,45 @@ const generatedModules: ReadonlyMap<string, string> = new Map([
   [pageDataModel.specifier, pageDataModel.path],
 ]);
 
+/** A name's package answers when it names no approved package: its module, its type module, its digest, CommonJS. */
+const noPackage: readonly (string | boolean | null)[] = [
+  null,
+  null,
+  null,
+  false,
+];
+
+/** A specifier's `.js` or `.jsx`, which a type import names its file's `.ts` by (imports.ts `resolveTypeFile`). */
+const scriptExtension = /\.(?:js|jsx)$/u;
+
+/**
+ * The path a relative `specifier` names from `importer`'s folder, as
+ * imports.ts resolves one before it tries each suffix; undefined when it
+ * climbs past the App's root.
+ */
+const joined = (importer: string, specifier: string): string | undefined => {
+  const parts = importer.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (part === "..") {
+      if (parts.pop() === undefined) {
+        return undefined;
+      }
+    } else if (part !== ".") {
+      parts.push(part);
+    }
+  }
+  return parts.join("/");
+};
+
+/** `resolved` (`base` and a suffix) as that suffix; null for none. */
+const suffixOf = (
+  resolved: string | undefined,
+  base: string | undefined
+): string | null =>
+  resolved === undefined || base === undefined || !resolved.startsWith(base)
+    ? (resolved ?? null)
+    : resolved.slice(base.length);
+
 /** What `lookup`, looked up by the compile of `path`, resolves to (`resolutionsOf`). */
 const resolutionOf = (
   path: string,
@@ -224,26 +263,36 @@ const resolutionOf = (
     return [kind, name, typeFiles.has(name)];
   }
   if (isRelative(name)) {
-    return [
-      kind,
-      name,
-      resolveRelative(path, name, known) ?? null,
-      resolveTypeFile(path, name, typeFiles) ?? null,
-      resolveTypeFile(path, name, values) ?? null,
-    ];
+    // Each the suffix after the path the name joins to from `path`'s
+    // folder (`joined`), which the two answer among: `.ts` for
+    // `./card` as `card.ts`, `/index.tsx` for a folder's index.
+    const module = suffixOf(
+      resolveRelative(path, name, known),
+      joined(path, name)
+    );
+    const asType = joined(path, name.replace(scriptExtension, ""));
+    const type = suffixOf(resolveTypeFile(path, name, typeFiles), asType);
+    const value = suffixOf(resolveTypeFile(path, name, values), asType);
+    // One suffix for all three, as it mostly is, said once.
+    return module === type && type === value
+      ? [kind, name, module]
+      : [kind, name, module, type, value];
   }
   const generated = generatedModules.get(name);
-  return [
-    kind,
-    name,
+  const found = [
     packageModuleIn(packages, name) ?? null,
     packageModuleIn(typedPackages, name) ?? null,
     entries.get(name) ?? null,
     bundled?.commonJs.has(name) ?? false,
-    ...(generated === undefined
-      ? []
-      : [known.has(generated), typeFiles.has(generated)]),
   ];
+  // What isn't an approved package's (the kit's modules, mostly) said
+  // with what it is: the answers past the last that isn't its default.
+  while (found.length > 0 && found.at(-1) === noPackage[found.length - 1]) {
+    found.pop();
+  }
+  return generated === undefined
+    ? [kind, name, ...found]
+    : [kind, name, known.has(generated), typeFiles.has(generated), ...found];
 };
 
 /**
@@ -255,8 +304,8 @@ const resolutionOf = (
  *
  * | Name | Answers |
  * | --- | --- |
- * | a relative import (`./x`, `../x`) | the module it resolves to (`resolveRelative`); the file its types resolve to among what types may name, and among the modules and declarations (`resolveTypeFile`) |
- * | any other import | the approved package's module it names, among the modules and among what types may name (`packageModuleIn`), that entry's module by its digest, and whether it stands in for CommonJS; for the references and the data model, whether the build has them |
+ * | a relative import (`./x`, `../x`) | the module it resolves to (`resolveRelative`); the file its types resolve to among what types may name, and among the modules and declarations (`resolveTypeFile`); once, when the three are one file |
+ * | any other import | for the references and the data model, whether the build has them; the approved package's module it names, among the modules and among what types may name (`packageModuleIn`), that entry's module by its digest, and whether it stands in for CommonJS, but for what answers as no package does |
  * | a `/// <reference path>` | whether what types may name holds it |
  *
  * The rest of what a transform makes is its own path and source, whether

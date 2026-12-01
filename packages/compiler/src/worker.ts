@@ -94,6 +94,7 @@ import {
   generatedWorkflowErrors,
   isDesignLinted,
   isTypeOnlyFile,
+  pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
 import {
@@ -637,18 +638,40 @@ const recordOf = (handed: unknown): unknown => {
 
 /**
  * The record of `path`'s transform `reuse` hands under `key`, if this
- * build may reuse it: one handed over under another key, shaped
- * otherwise, or made in a build that answered a name it looked up
- * otherwise (its imports resolve otherwise now), is not.
+ * build may reuse it: one of a page in a build that compiles it as
+ * written (`kept`), one handed over under another key, shaped otherwise,
+ * or made in a build that answered a name it looked up otherwise (its
+ * imports resolve otherwise now), is not.
  */
 const reusable = (
   reuse: Handed,
   key: string,
   path: string,
-  lookups: Lookups
+  lookups: Lookups,
+  /** Whether this build reuses and keeps `path`'s transform at all. */
+  kept: (path: string) => boolean
 ): ModuleRecord | undefined => {
-  const kept = moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path);
-  return kept !== undefined && resolvedAlike(kept, lookups) ? kept : undefined;
+  const record = kept(path)
+    ? moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path)
+    : undefined;
+  return record !== undefined && resolvedAlike(record, lookups)
+    ? record
+    : undefined;
+};
+
+/**
+ * Hands `record`, made now under `key`, back for core to keep, when this
+ * build keeps its file's transform at all (`kept`).
+ */
+const keepFresh = (
+  fresh: FreshRecords,
+  key: string,
+  record: ModuleRecord,
+  kept: (path: string) => boolean
+): void => {
+  if (kept(record.path)) {
+    fresh.modules[key] = { path: record.path, text: recordText(record) };
+  }
 };
 
 /**
@@ -831,11 +854,19 @@ export const buildPagesIncrementally = async (
   }
   // The pages as the generator left them (`RouteTree.routes`): what the
   // tree routes is what compiles. Each is kept under the key of the file
-  // as written (`moduleKeys`): the generator's correction is a function of
-  // the file's path and source, so the file pins down what compiles, as
-  // core works the keys out (`pageIncrementKeys`).
+  // as written (`moduleKeys`): once the generator builds the tree, what it
+  // makes of a page (its route id, `createLazyFileRoute` for a lazy one,
+  // the router's import it adds) is a function of the page's path and
+  // source alone, so the file pins down what compiles, as core works the
+  // keys out (`pageIncrementKeys`). When it refuses the tree, over any
+  // page, it rewrites none (`routes` is empty), and each page compiles as
+  // written: so in such a build no page is reused or kept (`asWritten`),
+  // and what a page compiles to never depends on another file.
   const tree = withFunctions(await routeTree(app), app);
   const routed = { ...app, ...tree.routes };
+  const asWritten = (path: string): boolean =>
+    tree.source === undefined && path.startsWith(pagesFolder);
+  const kept = (path: string): boolean => !asWritten(path);
   // Only pages, components and the references they import are
   // compiled, whatever else is passed: what isn't is refused above, and
   // kept out should that ever miss it. Declarations are only types.
@@ -874,10 +905,10 @@ export const buildPagesIncrementally = async (
   };
   for (const [path, source, key] of keyed) {
     // A transform is reused only under the key this build works out for
-    // it (`reusable`).
-    const kept = reusable(reuse, key, path, lookups);
-    if (kept !== undefined) {
-      take(kept);
+    // it (`reusable`), and a page's only from the generator's rewrite.
+    const reused = reusable(reuse, key, path, lookups, kept);
+    if (reused !== undefined) {
+      take(reused);
       metrics.reused += 1;
       continue;
     }
@@ -890,10 +921,7 @@ export const buildPagesIncrementally = async (
     );
     if ("record" in result) {
       take(result.record);
-      fresh.modules[key] = {
-        path: result.record.path,
-        text: recordText(result.record),
-      };
+      keepFresh(fresh, key, result.record, kept);
       metrics.compiled += 1;
     } else {
       errors.push(...result.errors);

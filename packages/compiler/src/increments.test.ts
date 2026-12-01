@@ -255,36 +255,16 @@ describe("what a module's lookups resolve to", () => {
       ),
     }).toStrictEqual({
       unrelated: before,
-      shadowed: JSON.stringify([
-        [
-          "import",
-          "../lib/util",
-          "src/lib/util.ts",
-          "src/lib/util.ts",
-          "src/lib/util.ts",
-        ],
-      ]),
-      removed: JSON.stringify([["import", "../lib/util", null, null, null]]),
+      // Each answer as its suffix after the path the name joins to, and
+      // one for all three, said once.
+      shadowed: JSON.stringify([["import", "../lib/util", ".ts"]]),
+      removed: JSON.stringify([["import", "../lib/util", null]]),
       declared: JSON.stringify([
-        [
-          "import",
-          "../lib/util",
-          null,
-          "src/lib/util.d.ts",
-          "src/lib/util.d.ts",
-        ],
+        ["import", "../lib/util", null, ".d.ts", ".d.ts"],
       ]),
     });
     expect(before).toBe(
-      JSON.stringify([
-        [
-          "import",
-          "../lib/util",
-          "src/lib/util/index.ts",
-          "src/lib/util/index.ts",
-          "src/lib/util/index.ts",
-        ],
-      ])
+      JSON.stringify([["import", "../lib/util", "/index.ts"]])
     );
   });
 

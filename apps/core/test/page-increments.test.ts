@@ -1,13 +1,19 @@
-import { buildFiles, pageIncrementKeys } from "@grasp-os/compiler";
+import {
+  buildFiles,
+  packageModulesFile,
+  pageIncrementKeys,
+} from "@grasp-os/compiler";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { GateStore } from "../src/app-gate.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { compiledPreview } from "../src/pages.ts";
+import { platformRunner } from "../src/platform-sandbox.ts";
 
 // What a draft's pages build reuses of earlier ones (GRA-958, app-gate.ts
 // and the compiler's increments.ts): each module's transform, kept in the
@@ -120,6 +126,90 @@ const recordsOf = async (
   await runInDurableObject(appPreview(env, app), (_object, state) =>
     new GateStore(state).records("module", keys)
   );
+
+/**
+ * Each of `steps`, in order, built by `build` reusing what the build
+ * before it kept, and from nothing: whether the two are the same build,
+ * and whether each passed.
+ */
+const againstNothing = async <Built>(
+  steps: Readonly<Record<string, Record<string, string>>>,
+  build: (
+    app: AppId,
+    files: Record<string, string>
+  ) => Promise<Built & { ok: boolean }>
+) => {
+  const app = newApp();
+  const found: Record<string, unknown> = {};
+  for (const [step, files] of Object.entries(steps)) {
+    // oxlint-disable-next-line no-await-in-loop -- each build reuses what the one before kept
+    const incremental = await build(app, files);
+    // oxlint-disable-next-line no-await-in-loop -- one build at a time
+    const scratch = await build(newApp(), files);
+    found[step] = {
+      ok: incremental.ok,
+      same: JSON.stringify(incremental) === JSON.stringify(scratch),
+    };
+  }
+  return found;
+};
+
+/**
+ * The records the compiler's builds of each App keep, as core keeps them
+ * (pages.ts `compiledPreview`): by key, only a build's own files' records
+ * under the keys it gives them, the set the latest build used.
+ */
+const keptRecords = new Map<AppId, Record<string, string>>();
+
+/**
+ * `files`, with an approved package set (`packageModulesFile`) of their
+ * own, compiled for App `app`'s preview by the compiler as the gate calls
+ * it, reusing and keeping records as the gate does (`keptRecords`).
+ */
+const compiledWithPackages = async (
+  app: AppId,
+  files: Record<string, string>
+): Promise<{ ok: boolean }> => {
+  const { [packageModulesFile]: bundled = "", ...given } = files;
+  const handed = { ...buildFiles(given), [packageModulesFile]: bundled };
+  const { modules: keyed } = await pageIncrementKeys(handed, true);
+  const kept = keptRecords.get(app) ?? {};
+  const answer: unknown = await platformRunner(env, app).run(
+    "compiler",
+    "buildIncrementally",
+    ["preview-pages", handed, { modules: kept }]
+  );
+  const { built, fresh } = z
+    .object({
+      built: z.object({ built: z.object({ ok: z.boolean() }).loose() }),
+      fresh: z.object({
+        modules: z.record(
+          z.string(),
+          z.object({ path: z.string(), text: z.string() })
+        ),
+      }),
+    })
+    .parse(answer);
+  const used = new Set(Object.values(keyed));
+  keptRecords.set(app, {
+    ...Object.fromEntries(
+      Object.entries(kept).filter(([key]) => used.has(key))
+    ),
+    ...Object.fromEntries(
+      Object.entries(fresh.modules).flatMap(([key, { path, text }]) =>
+        keyed[path] === key ? [[key, text]] : []
+      )
+    ),
+  });
+  return built.built;
+};
+
+/** An approved package set of `graphHash`, its entries' modules `modules`, as core hands it to a build. */
+const approved = (
+  graphHash: string,
+  modules: Record<string, string>,
+  refused: Record<string, string[]> = {}
+): string => JSON.stringify({ graphHash, modules, refused, commonJs: [] });
 
 describe("a pages build reusing earlier ones", () => {
   afterEach(() => {
@@ -336,6 +426,163 @@ export const label = (text: string): string => text.toUpperCase();
         ],
       },
       same: scratch,
+    });
+  });
+
+  it("builds the same as from nothing whatever the generator refused, and whatever a page's imports name", async () => {
+    const tag = crypto.randomUUID();
+    const index = `import { createFileRoute } from "@tanstack/react-router";
+import { label } from "../lib/util";
+import type { Row } from "../lib/types";
+
+const row: Row = { title: "${tag}" };
+function Desk() {
+  return <main className="flex">{label(row.title)}</main>;
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+    // createFileRoute without its import, which the generator adds.
+    const about = `// ${tag}
+function About() {
+  return <p>About</p>;
+}
+export const Route = createFileRoute("/about")({ component: About });
+`;
+    // A route ID that isn't a literal: the generator refuses the tree.
+    const broken = `import { createFileRoute } from "@tanstack/react-router";
+const at = "/broken";
+function Broken() {
+  return <p>Broken</p>;
+}
+export const Route = createFileRoute(at)({ component: Broken });
+`;
+    const files: Record<string, string> = {
+      "src/routes/index.tsx": index,
+      "src/lib/util/index.ts": `export const label = (text: string): string => text.trim(); // ${tag}\n`,
+      "src/lib/types.ts": "export interface Row { title: string }\n",
+    };
+    const model = `import type { Doc } from "@server/_generated/dataModel";
+export type Note = Doc<"notes">;
+`;
+    const steps: Record<string, Record<string, string>> = {
+      first: files,
+      refused: {
+        ...files,
+        "src/routes/about.tsx": about,
+        "src/routes/broken.tsx": broken,
+      },
+      fixed: { ...files, "src/routes/about.tsx": about },
+      refusedAgain: {
+        ...files,
+        "src/routes/about.tsx": about.replace("About</p>", "About!</p>"),
+        "src/routes/broken.tsx": broken,
+      },
+      editedFix: {
+        ...files,
+        "src/routes/about.tsx": about.replace("About</p>", "About!</p>"),
+        "src/routes/broken.tsx": broken.replace("(at)", '("/broken")'),
+      },
+      // A declaration before the folder's index: the page's value import
+      // names it, and is refused, until it goes.
+      declarationShadows: {
+        ...files,
+        "src/lib/util.d.ts":
+          "export declare const label: (text: string) => string;\n",
+      },
+      declarationGone: files,
+      // The type import, as a declaration in place of the module.
+      typeDeclared: {
+        ...files,
+        "src/lib/types.ts": "",
+        "src/lib/types.d.ts": "export interface Row { title: string }\n",
+      },
+      typeGone: Object.fromEntries(
+        Object.entries(files).filter(([path]) => path !== "src/lib/types.ts")
+      ),
+      typeBack: files,
+      // The data model named before the build has it, then had.
+      modelNamed: { ...files, "src/lib/model.ts": model },
+      modelHad: {
+        ...files,
+        "src/lib/model.ts": model,
+        ".grasp/dataModel.ts":
+          'export type Doc<T extends "notes"> = { _id: string; table: T };\n',
+      },
+    };
+    delete steps.typeDeclared?.["src/lib/types.ts"];
+
+    await expect(againstNothing(steps, compiled)).resolves.toStrictEqual({
+      first: { ok: true, same: true },
+      refused: { ok: false, same: true },
+      fixed: { ok: true, same: true },
+      refusedAgain: { ok: false, same: true },
+      editedFix: { ok: true, same: true },
+      declarationShadows: { ok: false, same: true },
+      declarationGone: { ok: true, same: true },
+      typeDeclared: { ok: true, same: true },
+      typeGone: { ok: false, same: true },
+      typeBack: { ok: true, same: true },
+      modelNamed: { ok: false, same: true },
+      modelHad: { ok: true, same: true },
+    });
+  });
+
+  it("builds the same as from nothing as another module changes what an approved package's entry is built down to", async () => {
+    const tag = crypto.randomUUID();
+    const graph = "a".repeat(64);
+    const files: Record<string, string> = {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { a } from "dayjs";
+
+function Desk() {
+  return <main>{a} ${tag}</main>;
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      [packageModulesFile]: approved(graph, { dayjs: "export const a = 1;" }),
+    };
+    const other = `import { b } from "dayjs";\nexport const Other = () => <p>{b}</p>;\n`;
+    const steps: Record<string, Record<string, string>> = {
+      first: files,
+      // Another module takes more of it: the entry is built wider.
+      wider: {
+        ...files,
+        "src/components/other.tsx": other,
+        [packageModulesFile]: approved(graph, {
+          dayjs: "export const a = 1;\nexport const b = 2;",
+        }),
+      },
+      narrower: files,
+      // Built down past what the page takes: the page is refused.
+      withoutTheName: {
+        ...files,
+        [packageModulesFile]: approved(graph, { dayjs: "export const b = 2;" }),
+      },
+      back: files,
+      // The entry can't run in a page any more.
+      refused: {
+        ...files,
+        [packageModulesFile]: approved(graph, {}, { dayjs: ["needs node:fs"] }),
+      },
+      // Another approval of it: another module name.
+      anotherGraph: {
+        ...files,
+        [packageModulesFile]: approved("b".repeat(64), {
+          dayjs: "export const a = 1;",
+        }),
+      },
+    };
+
+    await expect(
+      againstNothing(steps, compiledWithPackages)
+    ).resolves.toStrictEqual({
+      first: { ok: true, same: true },
+      wider: { ok: true, same: true },
+      narrower: { ok: true, same: true },
+      withoutTheName: { ok: false, same: true },
+      back: { ok: true, same: true },
+      refused: { ok: false, same: true },
+      anotherGraph: { ok: true, same: true },
     });
   });
 
