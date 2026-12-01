@@ -694,12 +694,15 @@ const streamArguments: Readonly<Record<string, number>> = {
  * code passed (as the harness read it, no further than an App call's
  * request may be), a stream again: what the API takes. Only bytes become
  * one, and only where the API takes a stream (`streamArguments`); the
- * bridge itself takes no stream.
+ * bridge itself takes no stream. A stream that didn't arrive in time
+ * (`unfinished`) is one that fails as the API's own wait for it would
+ * (`function.deadline_exceeded`), so the API refuses and records it.
  */
 const asStreams = (
   call: string,
   args: unknown[],
-  streamed: unknown
+  streamed: unknown,
+  unfinished: boolean
 ): unknown[] => {
   const allowed = Object.hasOwn(streamArguments, call)
     ? streamArguments[call]
@@ -715,11 +718,20 @@ const asStreams = (
   ) {
     throw new TypeError("That isn't a call of one of this chat's APIs.");
   }
-  return args.map((arg, at) =>
-    streamed.includes(at) && arg instanceof Uint8Array
-      ? new Blob([arg]).stream()
-      : arg
-  );
+  return args.map((arg, at) => {
+    if (!streamed.includes(at) || !(arg instanceof Uint8Array)) {
+      return arg;
+    }
+    return unfinished
+      ? new ReadableStream({
+          start: (controller) => {
+            controller.error(
+              functionErrors.create("function.deadline_exceeded")
+            );
+          },
+        })
+      : new Blob([arg]).stream();
+  });
 };
 
 /** A run's APIs by name (agent-scope.ts `RunApi`), as core serves them for it. */
@@ -792,11 +804,12 @@ class ApiBridge extends BridgeTarget {
     if (!ownMethod(target, method)) {
       throw new TypeError(`env.${String(api)} has no method ${method}.`);
     }
-    const request = asStreams(`${String(api)}.${method}`, args, streamed);
-    // A stream that didn't arrive in time, as the API itself refuses one.
-    if (unfinished === true && Array.isArray(streamed) && streamed.length > 0) {
-      throw functionErrors.create("function.deadline_exceeded");
-    }
+    const request = asStreams(
+      `${String(api)}.${method}`,
+      args,
+      streamed,
+      unfinished === true
+    );
     const fn: unknown = Reflect.get(target, method);
     if (typeof fn !== "function") {
       throw new TypeError(`env.${String(api)} has no method ${method}.`);
