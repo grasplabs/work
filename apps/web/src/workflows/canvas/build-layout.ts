@@ -1,0 +1,348 @@
+import { MAIN } from "./build-model.ts";
+import type { BuildNode, Drawing, Spot } from "./build-model.ts";
+
+// Where everything on the build canvas stands, worked out from the drawing
+// alone: each list a column on its own axis, a step's lanes side by side
+// under it, their lines meeting again at a join under the longest lane.
+// Lines only run between a card's foot and the next card's top, down a
+// lane's own column, or across the band between two rows, so no line ever
+// crosses a card.
+
+export const CARD_W = 300;
+export const CARD_H = 72;
+const GAP = 56;
+// Between two lanes side by side.
+const LANE_GAP = 48;
+// From a branching step's foot to its lanes: room for the lane's name on its line.
+const DROP = 88;
+// A lane's port on the branching step's foot, from its centre.
+const LANE_PORT = 72;
+// The world's axis and where the trigger stands.
+export const AXIS_X = 1200;
+export const TOP_Y = 48;
+
+/** A card where it stands: its centre on x, its top. */
+export interface Placed {
+  id: string;
+  offer: string;
+  x: number;
+  y: number;
+  /** The first card of a chain no line leads to. */
+  chain?: string;
+}
+
+/** A line: its path, and where a step let go on it goes. */
+export interface Line {
+  id: string;
+  d: string;
+  /** The step it leads into, when it leads into one: deleting the line lifts that step out. */
+  to?: string;
+  drop?: Spot;
+  /** Where a carried step is over it. */
+  mid: [number, number];
+}
+
+/** A lane's name, on its line. */
+export interface LaneLabel {
+  id: string;
+  offer: string;
+  lane: number;
+  x: number;
+  y: number;
+}
+
+/** A port: where a line may start (out) or end (in). */
+export interface Port {
+  id: string;
+  x: number;
+  y: number;
+  side: "top" | "bottom";
+  step: string;
+  /** An out port's spot: where a step joined from it goes. */
+  spot?: Spot;
+  joined: boolean;
+}
+
+/** An empty lane, a place to put its first step. */
+export interface Slot {
+  id: string;
+  x: number;
+  y: number;
+  spot: Spot;
+}
+
+/** A place a carried step can go at a list's end, under its last card. */
+export interface Tail {
+  x: number;
+  y: number;
+  spot: Spot;
+}
+
+export interface Layout {
+  cards: Placed[];
+  lines: Line[];
+  labels: LaneLabel[];
+  ports: Port[];
+  slots: Slot[];
+  tails: Tail[];
+  joins: [number, number][];
+  height: number;
+}
+
+/** A path from one point down to another: straight, or an S between them. */
+const s = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string => {
+  if (x1 === x2) {
+    return `M ${String(x1)} ${String(y1)} L ${String(x2)} ${String(y2)}`;
+  }
+  const mid = (y1 + y2) / 2;
+  return `M ${String(x1)} ${String(y1)} C ${String(x1)} ${String(mid)}, ${String(x2)} ${String(mid)}, ${String(x2)} ${String(y2)}`;
+};
+
+/** Down a lane's own column, then an S into the join. */
+const into = (
+  [x1, y1]: [number, number],
+  [x2, y2]: [number, number]
+): string => {
+  const bend = y2 - GAP / 2;
+  if (x1 === x2) {
+    return s([x1, y1], [x2, y2]);
+  }
+  return `M ${String(x1)} ${String(y1)} L ${String(x1)} ${String(bend)} ${s([x1, bend], [x2, y2]).replace(/^M \S+ \S+ /u, "")}`;
+};
+
+/** The widths together. */
+const sum = (widths: number[]): number => {
+  let all = 0;
+  for (const width of widths) {
+    all += width;
+  }
+  return all;
+};
+
+/** How wide a step stands: its card, or its lanes side by side, each as wide as its widest step. */
+const nodeWidth = (node: BuildNode): number => {
+  if (node.lanes === undefined) {
+    return CARD_W;
+  }
+  const lanes = node.lanes.map((lane) =>
+    Math.max(CARD_W, ...lane.map(nodeWidth))
+  );
+  return Math.max(CARD_W, sum(lanes) + LANE_GAP * (lanes.length - 1));
+};
+
+/** How wide a list stands: its widest step. */
+const listWidth = (steps: BuildNode[]): number =>
+  Math.max(CARD_W, ...steps.map(nodeWidth));
+
+/** Where a branching step's lane ports stand on its foot. */
+const portX = (x: number, lane: number, count: number) =>
+  count === 1 ? x : x + (lane === 0 ? -LANE_PORT : LANE_PORT);
+
+/** The drawing laid out. */
+export const layoutOf = (drawing: Drawing): Layout => {
+  const out: Layout = {
+    cards: [],
+    lines: [],
+    labels: [],
+    ports: [],
+    slots: [],
+    tails: [],
+    joins: [],
+    height: 0,
+  };
+
+  /** A list from `y`, its axis at `x`, the line into it from `from`; where its last line leaves. */
+  const list = (
+    steps: BuildNode[],
+    key: string,
+    x: number,
+    y: number,
+    from: [number, number] | null,
+    chain?: string
+  ): { exit: [number, number]; bottom: number } => {
+    let top = y;
+    let exit = from;
+    for (const [index, node] of steps.entries()) {
+      out.cards.push({
+        id: node.id,
+        offer: node.offer,
+        x,
+        y: top,
+        ...(index === 0 && chain !== undefined ? { chain } : {}),
+      });
+      if (exit !== null) {
+        out.lines.push({
+          id: `${node.id}:in`,
+          d: s(exit, [x, top]),
+          to: node.id,
+          drop: { list: key, index },
+          mid: [x, (exit[1] + top) / 2],
+        });
+      }
+      out.ports.push({
+        id: `${node.id}:in`,
+        x,
+        y: top,
+        side: "top",
+        step: node.id,
+        joined: exit !== null,
+      });
+      const foot = top + CARD_H;
+      if (node.lanes === undefined) {
+        const last = index === steps.length - 1;
+        out.ports.push({
+          id: `${node.id}:out`,
+          x,
+          y: foot,
+          side: "bottom",
+          step: node.id,
+          spot: { list: key, index: index + 1 },
+          joined: !last,
+        });
+        exit = [x, foot];
+        top = foot + GAP;
+        continue;
+      }
+      const widths = node.lanes.map(listWidth);
+      const total = sum(widths) + LANE_GAP * (widths.length - 1);
+      let left = x - total / 2;
+      const laneTop = foot + DROP;
+      const ends: [number, number][] = [];
+      let bottom = laneTop;
+      for (const [lane, inner] of node.lanes.entries()) {
+        const laneX = left + (widths[lane] ?? CARD_W) / 2;
+        left += (widths[lane] ?? CARD_W) + LANE_GAP;
+        const laneKey = `${node.id}/${String(lane)}`;
+        const port: [number, number] = [
+          portX(x, lane, node.lanes.length),
+          foot,
+        ];
+        out.ports.push({
+          id: `${node.id}:lane:${String(lane)}`,
+          x: port[0],
+          y: foot,
+          side: "bottom",
+          step: node.id,
+          spot: { list: laneKey, index: 0 },
+          joined: true,
+        });
+        out.labels.push({
+          id: laneKey,
+          offer: node.offer,
+          lane,
+          x: laneX,
+          y: laneTop - DROP / 2,
+        });
+        if (inner.length === 0) {
+          out.slots.push({
+            id: laneKey,
+            x: laneX,
+            y: laneTop,
+            spot: { list: laneKey, index: 0 },
+          });
+          out.lines.push({
+            id: `${laneKey}:empty`,
+            d: s(port, [laneX, laneTop]),
+            mid: [laneX, laneTop - DROP / 2],
+          });
+          ends.push([laneX, laneTop + CARD_H]);
+          bottom = Math.max(bottom, laneTop + CARD_H);
+          continue;
+        }
+        const laid = list(inner, laneKey, laneX, laneTop, port);
+        ends.push(laid.exit);
+        bottom = Math.max(bottom, laid.bottom);
+        out.lines.push({
+          id: `${laneKey}:end`,
+          d: "",
+          drop: { list: laneKey, index: inner.length },
+          mid: [laneX, laid.exit[1] + GAP / 2],
+        });
+      }
+      const join: [number, number] = [x, bottom + GAP];
+      out.joins.push(join);
+      for (const [lane, end] of ends.entries()) {
+        const line = out.lines.find(
+          (each) => each.id === `${node.id}/${String(lane)}:end`
+        );
+        if (line === undefined) {
+          out.lines.push({
+            id: `${node.id}/${String(lane)}:join`,
+            d: into(end, join),
+            mid: [end[0], (end[1] + join[1]) / 2],
+          });
+        } else {
+          line.d = into(end, join);
+        }
+      }
+      exit = join;
+      top = join[1] + GAP;
+    }
+    if (exit !== null && !key.startsWith("loose:")) {
+      out.tails.push({
+        x,
+        y: exit[1] + GAP / 2,
+        spot: { list: key, index: steps.length },
+      });
+    }
+    return {
+      exit: exit ?? [x, y],
+      bottom: Math.max(top - GAP, exit?.[1] ?? y),
+    };
+  };
+
+  // The trigger, on the axis at the top, its line out to the first step.
+  out.cards.push({
+    id: "trigger",
+    offer: drawing.trigger,
+    x: AXIS_X,
+    y: TOP_Y,
+  });
+  out.ports.push({
+    id: "trigger:out",
+    x: AXIS_X,
+    y: TOP_Y + CARD_H,
+    side: "bottom",
+    step: "trigger",
+    spot: { list: MAIN, index: 0 },
+    joined: drawing.steps.length > 0,
+  });
+  const main = list(drawing.steps, MAIN, AXIS_X, TOP_Y + CARD_H + GAP, [
+    AXIS_X,
+    TOP_Y + CARD_H,
+  ]);
+  if (drawing.steps.length === 0) {
+    // No steps yet: a slot for the first, under the trigger.
+    const first = TOP_Y + CARD_H + GAP;
+    out.slots.push({
+      id: MAIN,
+      x: AXIS_X,
+      y: first,
+      spot: { list: MAIN, index: 0 },
+    });
+    out.lines.push({
+      id: "main:empty",
+      d: s([AXIS_X, TOP_Y + CARD_H], [AXIS_X, first]),
+      mid: [AXIS_X, first - GAP / 2],
+    });
+  }
+  let height = Math.max(main.bottom, TOP_Y + CARD_H * 2 + GAP);
+  for (const chain of drawing.loose) {
+    const laid = list(
+      chain.steps,
+      `loose:${chain.id}`,
+      chain.x,
+      chain.y,
+      null,
+      chain.id
+    );
+    height = Math.max(height, laid.bottom);
+  }
+  out.height = height + GAP * 4;
+  return out;
+};
+
+/** Every axis a list stands on: where a card let go loose snaps to. */
+export const axesOf = (layout: Layout): number[] => [
+  ...new Set(layout.cards.map((card) => card.x)),
+];

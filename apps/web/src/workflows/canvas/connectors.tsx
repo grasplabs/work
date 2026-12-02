@@ -16,6 +16,7 @@ import { useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { GmailLogo, ShopifyLogo } from "../../connections/brand-logos.ts";
+import { motion } from "../../frame/motion.stylex.ts";
 import { AppMark, apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
 import { flowVars } from "./canvas.stylex.ts";
@@ -101,7 +102,7 @@ const styles = stylex.create({
     translate: "-50% -50%",
     transitionProperty: "width, height, box-shadow, background-color, scale",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.switchSpring,
+    transitionTimingFunction: motion.easeOut,
   },
   // Seated port: the card's surface, the card's border, centred on the edge.
   port: {
@@ -228,7 +229,7 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     transitionProperty: "top, left, box-shadow, opacity",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.switchSpring,
+    transitionTimingFunction: motion.easeOut,
   },
   // Carried: it follows the pointer at once, raised.
   carry: {
@@ -284,7 +285,7 @@ const styles = stylex.create({
     strokeLinecap: "round",
     transitionProperty: "d, stroke-width",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.switchSpring,
+    transitionTimingFunction: motion.easeOut,
   },
 
   handle: {

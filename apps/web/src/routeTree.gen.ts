@@ -63,6 +63,7 @@ import { Route as AppsAppDraftRouteImport } from './routes/apps.$app.draft'
 import { Route as AppsAppFullRouteImport } from './routes/apps.$app.full'
 import { Route as ShellAppsAppSettingsRouteImport } from './routes/_shell.apps.$app_.settings'
 import { Route as ShellBrainSectionsSectionIdRouteImport } from './routes/_shell.brain.sections.$sectionId'
+import { Route as ShellWorkflowsPlaygroundCanvasRouteImport } from './routes/_shell.workflows.playground_.canvas'
 import { Route as AppsAppDraftSplatRouteImport } from './routes/apps.$app.draft.$'
 import { Route as AppsAppFullSplatRouteImport } from './routes/apps.$app.full.$'
 import { Route as ShellAppsAppPagesSplatRouteImport } from './routes/_shell.apps.$app.pages.$'
@@ -342,6 +343,12 @@ const ShellBrainSectionsSectionIdRoute =
     path: '/sections/$sectionId',
     getParentRoute: () => ShellBrainRoute,
   } as any)
+const ShellWorkflowsPlaygroundCanvasRoute =
+  ShellWorkflowsPlaygroundCanvasRouteImport.update({
+    id: '/workflows/playground_/canvas',
+    path: '/workflows/playground/canvas',
+    getParentRoute: () => ShellRoute,
+  } as any)
 const AppsAppDraftSplatRoute = AppsAppDraftSplatRouteImport.update({
   id: '/$',
   path: '/$',
@@ -418,6 +425,7 @@ export interface FileRoutesByFullPath {
   '/workflows/': typeof ShellWorkflowsIndexRoute
   '/apps/$app/settings': typeof ShellAppsAppSettingsRoute
   '/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/workflows/playground/canvas': typeof ShellWorkflowsPlaygroundCanvasRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -475,6 +483,7 @@ export interface FileRoutesByTo {
   '/workflows': typeof ShellWorkflowsIndexRoute
   '/apps/$app/settings': typeof ShellAppsAppSettingsRoute
   '/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/workflows/playground/canvas': typeof ShellWorkflowsPlaygroundCanvasRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -536,6 +545,7 @@ export interface FileRoutesById {
   '/_shell/workflows/': typeof ShellWorkflowsIndexRoute
   '/_shell/apps/$app_/settings': typeof ShellAppsAppSettingsRoute
   '/_shell/brain/sections/$sectionId': typeof ShellBrainSectionsSectionIdRoute
+  '/_shell/workflows/playground_/canvas': typeof ShellWorkflowsPlaygroundCanvasRoute
   '/apps/$app/draft/$': typeof AppsAppDraftSplatRoute
   '/apps/$app/full/$': typeof AppsAppFullSplatRoute
   '/_shell/apps/$app/pages/$': typeof ShellAppsAppPagesSplatRoute
@@ -597,6 +607,7 @@ export interface FileRouteTypes {
     | '/workflows/'
     | '/apps/$app/settings'
     | '/brain/sections/$sectionId'
+    | '/workflows/playground/canvas'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/apps/$app/pages/$'
@@ -654,6 +665,7 @@ export interface FileRouteTypes {
     | '/workflows'
     | '/apps/$app/settings'
     | '/brain/sections/$sectionId'
+    | '/workflows/playground/canvas'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/apps/$app/pages/$'
@@ -714,6 +726,7 @@ export interface FileRouteTypes {
     | '/_shell/workflows/'
     | '/_shell/apps/$app_/settings'
     | '/_shell/brain/sections/$sectionId'
+    | '/_shell/workflows/playground_/canvas'
     | '/apps/$app/draft/$'
     | '/apps/$app/full/$'
     | '/_shell/apps/$app/pages/$'
@@ -1114,6 +1127,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellBrainSectionsSectionIdRouteImport
       parentRoute: typeof ShellBrainRoute
     }
+    '/_shell/workflows/playground_/canvas': {
+      id: '/_shell/workflows/playground_/canvas'
+      path: '/workflows/playground/canvas'
+      fullPath: '/workflows/playground/canvas'
+      preLoaderRoute: typeof ShellWorkflowsPlaygroundCanvasRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/apps/$app/draft/$': {
       id: '/apps/$app/draft/$'
       path: '/$'
@@ -1242,6 +1262,7 @@ interface ShellRouteChildren {
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellWorkflowsIndexRoute: typeof ShellWorkflowsIndexRoute
   ShellAppsAppSettingsRoute: typeof ShellAppsAppSettingsRoute
+  ShellWorkflowsPlaygroundCanvasRoute: typeof ShellWorkflowsPlaygroundCanvasRoute
   ShellWorkflowsWorkflowRunsRunRoute: typeof ShellWorkflowsWorkflowRunsRunRoute
 }
 
@@ -1268,6 +1289,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellWorkflowsIndexRoute: ShellWorkflowsIndexRoute,
   ShellAppsAppSettingsRoute: ShellAppsAppSettingsRoute,
+  ShellWorkflowsPlaygroundCanvasRoute: ShellWorkflowsPlaygroundCanvasRoute,
   ShellWorkflowsWorkflowRunsRunRoute: ShellWorkflowsWorkflowRunsRunRoute,
 }
 

@@ -1,6 +1,8 @@
-import { duration, shadow } from "@grasp-os/ui/lib/tokens.stylex";
+import { shadow } from "@grasp-os/ui/lib/tokens.stylex";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+
+import { motion } from "./motion.stylex.ts";
 
 // The sidebar's motion (concept/workflow-canvas only), two to compare:
 // `push`, Damsko's own (the sidebar slides away and the page widens), and
@@ -14,10 +16,10 @@ import { flushSync } from "react-dom";
 // lands; the sidebar's content fades and drifts as the card covers it.
 // Under reduced motion it is at once.
 
-// How far the sidebar's content drifts as it fades, and how much of the
-// card's time its fade takes. Damsko has no token for either.
+// How far the sidebar's content drifts as it fades, and how far into the
+// card's move it starts to come back. Damsko has no token for either.
 const DRIFT = "8px";
-const AHEAD = 0.7;
+const LAG = 0.15;
 
 /** How the sidebar folds. */
 export type SidebarMotion = "glide" | "push";
@@ -40,12 +42,6 @@ const write = (key: string, value: string) => {
     // Not kept: the choice holds for this page only.
   }
 };
-
-/** A Damsko token's value now, read from the document (`var(--name)` → its value). */
-const tokenValue = (token: string): string =>
-  getComputedStyle(document.documentElement)
-    .getPropertyValue(token.slice("var(".length, -")".length))
-    .trim();
 
 /** The motion this browser compares: from the address, else as kept, else glide. */
 const chosenMotion = (): SidebarMotion => {
@@ -108,9 +104,10 @@ export const useGlide = (on: boolean) => {
       setFolded(next);
       return;
     }
-    // One time and one curve both ways: Damsko's open, eased in and out, so it starts and lands softly.
-    const time = Number(tokenValue(duration.open).replace(/ms$/u, ""));
-    const easing = tokenValue(duration.easeInOut);
+    // One time and one curve both ways: the drawer's (motion.stylex.ts).
+    const time = Number(motion.drawer.replace(/ms$/u, ""));
+    const fade = Number(motion.fade.replace(/ms$/u, ""));
+    const easing = motion.easeDrawer;
     // Where the card's start stands now, and where it stands once moved:
     // the margin goes from one to the other, a frame at a time, so the
     // page's width follows the card and what is centred on it glides with
@@ -133,8 +130,8 @@ export const useGlide = (on: boolean) => {
       duration: time,
     });
     // The sidebar's own content fades and drifts a little to the start as the
-    // card covers it, a touch ahead of it; it comes back a touch after the
-    // card starts to leave. Its ground stays still.
+    // card covers it, done well before the card lands; it comes back a touch
+    // after the card starts to leave. Its ground stays still.
     const content = [
       ...sidebar.querySelectorAll<HTMLElement>(
         '[data-slot="sidebar-header"], [data-slot="sidebar-levels"], [data-slot="sidebar-footer"]'
@@ -155,11 +152,11 @@ export const useGlide = (on: boolean) => {
               { opacity: 1, transform: "translateX(0)" },
             ],
         next
-          ? { duration: time * AHEAD, easing, fill: "forwards" }
+          ? { duration: fade, easing: motion.easeOut, fill: "forwards" }
           : {
-              duration: time * AHEAD,
-              delay: time * (1 - AHEAD),
-              easing,
+              duration: fade,
+              delay: time * LAG,
+              easing: motion.easeOut,
               fill: "backwards",
             }
       )

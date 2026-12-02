@@ -51,6 +51,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 import { GmailLogo } from "../../connections/brand-logos.ts";
+import { motion } from "../../frame/motion.stylex.ts";
 import { AppMark, apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
 import {
@@ -132,12 +133,6 @@ const CHAT_W = "22rem";
 // A carried card's ghost, a touch see-through. Damsko's one opacity token is the disabled 0.5.
 const GHOST_OPACITY = 0.96;
 
-/** A Damsko token's value now, read from the document (`var(--name)` → its value). */
-const tokenValue = (token: string): string =>
-  getComputedStyle(document.documentElement)
-    .getPropertyValue(token.slice("var(".length, -")".length))
-    .trim();
-
 const styles = stylex.create({
   stage: {
     position: "relative",
@@ -200,7 +195,7 @@ const styles = stylex.create({
     boxShadow: shadow.md,
     transitionProperty: "top, left, box-shadow",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.switchSpring,
+    transitionTimingFunction: motion.easeOut,
   },
   cardLive: {
     boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.mint} 55%, transparent)`,
@@ -217,7 +212,7 @@ const styles = stylex.create({
   ghostLocked: {
     transitionProperty: "left",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.switchSpring,
+    transitionTimingFunction: motion.easeOut,
   },
   slot: {
     position: "absolute",
@@ -1135,9 +1130,9 @@ export const useFlip = (element: HTMLElement | null) => {
         { transformOrigin: "top left", transform: "none" },
       ],
       {
-        // Damsko writes its durations in milliseconds ("300ms").
-        duration: Number(tokenValue(duration.open).replace(/ms$/u, "")),
-        easing: tokenValue(duration.switchSpring),
+        // An ease-out, as everything that moves between places (motion.stylex.ts).
+        duration: Number(motion.snap.replace(/ms$/u, "")),
+        easing: motion.easeOut,
       }
     );
   }, [element]);
