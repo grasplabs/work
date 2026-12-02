@@ -29,7 +29,6 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { copiesEvidence } from "./workflows/resource-reads.ts";
 import type { EvidenceState } from "./workflows/resource-reads.ts";
@@ -51,9 +50,9 @@ import {
 //   workflow live. A step's key names its run (`stepIdempotencyKey`), so a
 //   key of another run is refused. A run's snapshot is read by its own
 //   workflow's ID, which its start already holds. People read and reset it
-//   only as its builders or the organization's admins (never Grasp staff
-//   resetting it): what one person's run kept is no other user's, as its
-//   results aren't (workflows/resource-runs.ts, workflow-own.ts).
+//   only as its builders or the organization's admins: what one person's
+//   run kept is no other user's, as its results aren't
+//   (workflows/resource-runs.ts, workflow-own.ts).
 // - Oversized values: keys are names (`workflowStateKeySchema`) and values
 //   JSON; one workflow's state takes at most `workflowStateMaxBytes` in
 //   all, counted in the batch that writes it, after its own writes and
@@ -404,7 +403,7 @@ export const readWorkflowState = async (
 
 /**
  * Empties what workflow `id` keeps between its runs, for its builders and
- * admins, never Grasp staff, audited. A step that wrote before writes
+ * admins, audited. A step that wrote before writes
  * nothing again.
  */
 export const resetWorkflowState = async (
@@ -412,7 +411,6 @@ export const resetWorkflowState = async (
   by: Acting,
   id: unknown
 ): Promise<WorkflowState> => {
-  requireNotStaff(by);
   const workflow = await requireStateReader(env, by, id);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

@@ -392,7 +392,7 @@ describe("weekly active people", () => {
   });
 });
 
-describe("the admin summary once the company ended Grasp's staff access", () => {
+describe("the admin summary while the company keeps Grasp's staff out", () => {
   it("sends only what running the service needs: how the company uses Grasp is left out", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
     const read = async () => {
@@ -400,11 +400,9 @@ describe("the admin summary once the company ended Grasp's staff access", () => 
       return adminSummarySchema.parse(await response.json());
     };
     const shared = await read();
-    await admin.onboardingGate.endStaffAccess();
+    await admin.orgSettings.updateStaffAccess({ on: false });
     const ended = await read();
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
+    await admin.orgSettings.updateStaffAccess({ on: true });
 
     expect({
       shared: [shared.activity === null, shared.asked],

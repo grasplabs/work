@@ -4,7 +4,7 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { roleSchema } from "@grasp-os/shared/roles";
+import { requireAdmin, roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   workflowBindingApprovalSchema,
@@ -29,7 +29,7 @@ import {
   workflowBindingApprovals,
 } from "./db/core/schema.ts";
 import { modelSettings } from "./models.ts";
-import { requireMemberAdmin, stillAdminSql } from "./permissions.ts";
+import { stillAdminSql } from "./permissions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import {
   bindingsOf,
@@ -48,8 +48,8 @@ import { sourcedTypesOf } from "./workflows/event-waits.ts";
 // Threat model, and how each is closed:
 //
 // - A declaration self-grants: an alias is served only by an active row
-//   here, written by an admin of the organization (never Grasp staff or a
-//   builder), re-checked in the writing statement, and audited.
+//   here, written by an admin of the organization (never a builder),
+//   re-checked in the writing statement, and audited.
 // - A binding to a resource the workflow can't use: a connector target
 //   must be a permission the workflow itself holds (subject the workflow,
 //   active, on that connection, allowing every operation), never its owner's, an App's or one of another
@@ -430,7 +430,7 @@ export const approveWorkflowBinding = async (
   id: unknown,
   input: unknown
 ): Promise<WorkflowBindingApproval> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const { alias, target, reviewed } = workflowResourceErrors.parse(
     "workflow.binding_invalid",
@@ -537,7 +537,7 @@ export const revokeWorkflowBinding = async (
   id: unknown,
   approval: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const parsed = identifierSchema.safeParse(approval);
   if (!parsed.success) {

@@ -55,7 +55,7 @@ export const useAppSection = (
   const navigate = useNavigate({ from: "/apps/$app" });
   const page = match?.loaderData;
   const app = page?.state === "ready" ? page.data.app : undefined;
-  const builds = app !== undefined && buildsApp(app, identity);
+  const builds = app !== undefined && buildsApp(app);
   if (match === undefined || app === undefined || !builds) {
     return undefined;
   }

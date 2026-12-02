@@ -9,7 +9,7 @@ import {
 } from "@grasp-os/shared/hr";
 import type { HrConnection, HrPeople, OnboardingHr } from "@grasp-os/shared/hr";
 import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
@@ -93,10 +93,6 @@ export const readOnboardingHr = async (
   identity: Identity
 ): Promise<HrPeople> => {
   requireAdmin(identity);
-  // The client's people are the client's: not Grasp staff's to read.
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const connection = await connectionOf(env);
   if (connection === undefined) {
     throw hrErrors.create("hr.not_connected");

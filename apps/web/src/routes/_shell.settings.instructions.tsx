@@ -88,7 +88,7 @@ export const Route = createFileRoute("/_shell/settings/instructions")({
             personId: identity.userId,
           })
       ),
-      isAdmin(identity.role) && !identity.staff
+      isAdmin(identity.role)
         ? loadFromCore(core, async (session) => {
             const [instructions, facts] = await Promise.all([
               session.instructions.read(companyInstructions),

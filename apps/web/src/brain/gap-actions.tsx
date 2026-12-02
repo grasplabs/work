@@ -1,5 +1,5 @@
 import type { Gap } from "@grasp-os/shared/brain";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +24,7 @@ import { useBrainData } from "./brain-data.ts";
 // open one that needs no answer (`brain.closeGap`), or take an answer away,
 // and who gave it, keeping the question closed (`brain.redactGapAnswer`).
 // Each is asked first, as neither can be undone. Core decides who may;
-// the page offers them only to the company's own admins, as core does.
+// the page offers them only to the company's admins, as core does.
 
 /** A change that can't be undone, asked first. */
 const Confirmed = ({
@@ -147,7 +147,7 @@ export const GapActions = ({ noteId }: { noteId: string }) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { workspace } = useBrainData();
   const gap = workspace.gaps.find(({ id }) => id === noteId);
-  if (gap === undefined || !isMemberAdmin(identity)) {
+  if (gap === undefined || !isAdmin(identity.role)) {
     return null;
   }
   return <Actions gap={gap} />;

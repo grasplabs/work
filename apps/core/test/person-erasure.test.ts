@@ -54,9 +54,7 @@ import {
   outcome,
   routed,
   signIn,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
   uniqueLetters,
 } from "./sign-in.ts";
@@ -74,7 +72,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // - erasing the wrong person: a stale ID, a mix-up of two people, or
 //   someone still a member;
 // - someone other than one of the client's admins asking: the person
-//   themselves, a builder, Grasp staff, an agent;
+//   themselves, a builder, an agent;
 // - an erasure that stops halfway, and is never finished;
 // - the erased person coming back: signing in again, or being invited,
 //   under the email that was theirs, or signing in as who they were under
@@ -863,27 +861,17 @@ describe("erasing a person", () => {
     ).toStrictEqual([admin.userId, person.userId]);
   });
 
-  it("is for the client's admins only: not the person, a builder or Grasp staff, and a refusal changes and records nothing", async () => {
+  it("is for the client's admins only: not the person or a builder, and a refusal changes and records nothing", async () => {
     const { person } = await removedPerson();
     const name = String(person.person.name);
     const builder = await signedInApi(idp, "builder");
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    const staffApi = core.authenticate();
     const audited = await auditedDuring(async () => {
       await expect(
         Promise.all([
           outcome(builder.api.members.erasure(person.userId)),
           outcome(builder.api.members.erase(person.userId, name)),
-          outcome(staffApi.members.erasure(person.userId)),
-          outcome(staffApi.members.erase(person.userId, name)),
         ])
-      ).resolves.toStrictEqual([
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-      ]);
+      ).resolves.toStrictEqual(["role.forbidden", "role.forbidden"]);
     });
     expect(byPeople(audited)).toStrictEqual([]);
     await expect(emailOf(person.userId)).resolves.toBe(

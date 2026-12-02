@@ -106,15 +106,14 @@ export const allowedOf = (connection: ListedConnection): AllowedTool[] =>
 
 /**
  * The connection whose tools `identity` may change on `integration`'s page:
- * its active shared Composio connection, for an admin who isn't Grasp
- * staff (connect leaves the choice to the client's admins). A native
- * connector's tools are fixed.
+ * its active shared Composio connection, for an admin (connect leaves the
+ * choice to the client's admins). A native connector's tools are fixed.
  */
 export const changeableConnectionOf = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
-  isAdmin(identity.role) && !identity.staff && integration.source === "composio"
+  isAdmin(identity.role) && integration.source === "composio"
     ? integration.connections.find(
         ({ scope, status, tools }) =>
           scope === "shared" && status === "active" && tools !== undefined

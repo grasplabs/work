@@ -722,27 +722,6 @@ describe("whose account", () => {
     expect(providers.revocations()).toStrictEqual([]);
     expect(providers.grantHolds(account)).toBeTruthy();
   });
-
-  it("is never Grasp staff's to connect", async () => {
-    const staff: ConnectionPerson = { ...someone("admin"), staff: true };
-    const started = await Promise.all(
-      (["personal", "shared"] as const).map(
-        async (scope) => await outcome(startAs(staff, { scope }))
-      )
-    );
-    expect(started).toStrictEqual([
-      "connection.staff_not_allowed",
-      "connection.staff_not_allowed",
-    ]);
-    // Nor finish a flow a person started, in a session that became staff's.
-    const anna = someone();
-    const url = await startAs(anna);
-    const code = providers.authorize(url.href, ownAccount(anna));
-    await expect(
-      finish({ ...anna, staff: true }, stateOf(url), code)
-    ).resolves.toBe("connection.staff_not_allowed");
-    expect(providers.tokenRequests("authorization_code")).toStrictEqual([]);
-  });
 });
 
 /** The connection's status and whether it has tokens, as stored. */

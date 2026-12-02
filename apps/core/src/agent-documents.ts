@@ -23,8 +23,8 @@ import type { LocalExtractorEnv } from "./files/extract.ts";
 // `chatAgentId`), so nothing hands a document to a model: it is kept for
 // when agents work again, and the pages list, add and remove it.
 //
-// The company's own admins add and remove a company agent's documents,
-// never Grasp staff, who read their names only. A person's own agent's
+// The company's own admins add and remove a company agent's documents.
+// A person's own agent's
 // documents are that person's alone, to read, add and remove
 // (agents.ts). Each change is audited with the document's
 // ID, type and size, never its name or text.
@@ -66,7 +66,7 @@ const documentOf = (row: {
 
 /**
  * The documents of the agent `agentId`, the oldest first, without their
- * text: for the company's admins, and Grasp staff, who read only. Throws
+ * text: for the company's admins. Throws
  * `agent.unknown`.
  */
 export const listAgentDocuments = async (

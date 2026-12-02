@@ -42,8 +42,8 @@ import {
 // - A command caught on its way and delivered later for the first time:
 //   it carries when it was issued, and core takes it only within a few
 //   minutes of that.
-// - Grasp steering where the company ended its access, or after the window
-//   it gave: core checks the company's staff window before it applies one.
+// - Grasp steering where the company keeps its staff out: core checks the
+//   company's Grasp staff access before it applies one.
 // - A malformed or oversized command: the envelope is bounded in bytes and
 //   every payload is checked against its type's schema before anything is
 //   applied.

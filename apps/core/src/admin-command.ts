@@ -16,7 +16,6 @@ import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { staffLetIn } from "./admin-kickoff.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
@@ -31,6 +30,7 @@ import {
 } from "./onboarding/gate.ts";
 import { eraseOwedOfPersonQuietly } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store.ts";
+import { staffAccessOn } from "./staff-access.ts";
 
 // Commands from Grasp's admin (`@grasp-os/shared/admin-command`, which
 // lists what can go wrong): every change staff make to this company's
@@ -41,9 +41,8 @@ import { onboardingStore } from "./onboarding/store.ts";
 // - Only the admin's envelope, signed for this purpose with this
 //   company's key, reaches a command (console-signed.ts); anything else
 //   is 401 or 403, and nothing applies.
-// - Grasp's staff steer only while the company lets them in: its staff
-//   window is open and its admin hasn't ended staff access, as for the
-//   kickoff (admin-kickoff.ts).
+// - Grasp's staff steer only while the company lets them in
+//   (staff-access.ts), as for the kickoff (admin-kickoff.ts).
 // - A command applies once by its id, however often it is delivered: it
 //   is claimed before it applies (`adminCommands`) and marked once it
 //   did. One that fails is let go, so delivering it again tries again;
@@ -239,7 +238,7 @@ export const applyCommand = async (
     userId: command.staff.email,
     via: "console",
   };
-  if (!(await staffLetIn(env))) {
+  if (!(await staffAccessOn(env))) {
     await given(env, command, by, "shut_out");
     return { status: 403, code: "onboarding.staff_only" };
   }

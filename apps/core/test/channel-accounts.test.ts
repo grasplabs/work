@@ -13,22 +13,14 @@ import {
 import { stephenReachFor } from "../src/channels/where.ts";
 import { slackApp, teamsBot } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Linking a person's chat account to them (Settings › Security). The ways
 // it can fail, first: a link that links by being opened (chat apps
 // prefetch links), one that links twice, after its time, after a newer
 // one, or to a second person; someone linking an account they weren't
-// sent, or unlinking another's; staff linking anything; a removed person
-// still known on a platform; and the platform's id or the secret kept
+// sent, or unlinking another's; a removed person still known on a
+// platform; and the platform's id or the secret kept
 // where it shouldn't be.
 
 const idp = mockIdp();
@@ -203,27 +195,6 @@ describe("linking a chat account", { timeout: 60_000 }, () => {
 
     expect(audited).toStrictEqual([]);
     await expect(owner.api.channelAccounts.list()).resolves.toHaveLength(1);
-  });
-
-  it("refuse Grasp staff everything, linking nothing", async () => {
-    const staff = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const api = staff.core.authenticate();
-    const { platformUserId, secret } = await sentLink();
-
-    await expect(
-      Promise.all([
-        outcome(api.channelAccounts.list()),
-        outcome(api.channelAccounts.preview(secret)),
-        outcome(api.channelAccounts.link(secret)),
-        outcome(api.channelAccounts.unlink(crypto.randomUUID())),
-        outcome(api.channelAccounts.reach()),
-      ])
-    ).resolves.toStrictEqual(Array.from({ length: 5 }, () => "role.forbidden"));
-    await expect(
-      personOnChannel(env, "slack", platformUserId)
-    ).resolves.toBeNull();
   });
 
   it("forget a removed person's accounts, and link none back on a connection checked before the removal", async () => {

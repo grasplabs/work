@@ -25,7 +25,7 @@ import type {
   ResourceBinding,
   ResourceBindingsReview,
 } from "@grasp-os/shared/resource-bindings";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -42,11 +42,7 @@ import { inList } from "./db/d1.ts";
 import type { BoundResource, ResourceBindings } from "./function-host.ts";
 import { bindingKey, bindingSpendOf } from "./model-spend.ts";
 import { modelSettings, usableAnswerTokens } from "./models.ts";
-import {
-  requireMemberAdmin,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import type {
   BindingCaller,
@@ -75,8 +71,8 @@ import type { PlatformAction } from "./resource-platform.ts";
 //
 // - A declaration self-grants: a declaration is App code's requirement and
 //   nothing more. An alias resolves only through an active row here, which
-//   only an admin of the organization writes (never Grasp staff or a
-//   builder), re-checked in the writing statement (`stillAdminSql`), and
+//   only an admin of the organization writes (never a builder),
+//   re-checked in the writing statement (`stillAdminSql`), and
 //   audited. No request, manifest or App code names a provider.
 // - A binding serves more than was reviewed: a row pins the exact
 //   declaration the admin approved, by its SHA-256 as the reviewed version
@@ -309,7 +305,7 @@ export const approveResourceBinding = async (
   by: Admin,
   input: unknown
 ): Promise<ResourceBinding> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const { app, alias, target, reviewed } = resourceBindingErrors.parse(
     "permission.binding_invalid",
     bindingApprovalSchema,
@@ -430,7 +426,7 @@ export const revokeResourceBinding = async (
   by: Admin,
   id: unknown
 ): Promise<ResourceBinding> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const found =
     typeof id === "string" && id.length <= 64
       ? await drizzle(env.DB)
@@ -487,7 +483,7 @@ export const listResourceBindings = async (
   by: Identity,
   app: unknown
 ): Promise<ResourceBinding[]> => {
-  const found = isMemberAdmin(by)
+  const found = isAdmin(by.role)
     ? await findApp(env, app)
     : await appFor(env, by, app, "builder");
   const rows = await drizzle(env.DB)
@@ -814,7 +810,7 @@ export const reviewResourceBindings = async (
   /** How many times it may ask connect; only a test sets it lower. */
   contractAsksMax = reviewContractAsksMax
 ): Promise<ResourceBindingsReview> => {
-  const decides = isMemberAdmin(by);
+  const decides = isAdmin(by.role);
   const found = decides
     ? await findApp(env, app)
     : await appFor(env, by, app, "builder");

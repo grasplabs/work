@@ -217,8 +217,9 @@ export const organizations = sqliteTable("organizations", {
 
 /**
  * The organization's settings an admin keeps beside its name and time zone
- * (org-settings.ts): one row per kind (`billing`, `own_agents`), its value as
- * JSON, checked again as it is read. None until an admin saves one.
+ * (org-settings.ts): one row per kind (`billing`, `own_agents`,
+ * `staff_access`), its value as JSON, checked again as it is read. None
+ * until an admin saves one.
  */
 export const orgSettings = sqliteTable("org_settings", {
   kind: text().primaryKey(),
@@ -2513,13 +2514,8 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   id: text().primaryKey(),
   closedAt: timestamp("closed_at"),
   threshold: integer().notNull(),
-  /** When Grasp's go last opened it: staff with the onboarding scope keep 7 days after. */
+  /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
-  /**
-   * When the company's admin last ended Grasp's staff access: a staff
-   * window the admin opened before then lets nobody in.
-   */
-  staffEndedAt: timestamp("staff_ended_at"),
 });
 
 /**

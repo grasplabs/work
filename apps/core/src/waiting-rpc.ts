@@ -10,7 +10,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   waitingErrors,
@@ -49,10 +49,10 @@ import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 // call, which checks again and audits as it always does. What the feed
 // decides itself is only whom a kind waits on, where its namespace
 // lists more than that: permission requests (listed for builders too)
-// and apps to approve wait on the organization's own admins, never Grasp
-// staff; a connection on whoever may sign in to it again; a version up
-// for review on the member who answers for its App; a share of a skill on
-// the organization's admins. Not audited: reading it shows a person what
+// and apps to approve wait on the organization's admins; a connection on
+// whoever may sign in to it again; a version up for review on the member
+// who answers for its App; a share of a skill on the organization's
+// admins. Not audited: reading it shows a person what
 // they may already see, as the parts do.
 
 /** The namespaces the feed is read from and acts through: the session's own. */
@@ -78,7 +78,7 @@ interface Reader {
   person: Identity;
   /** The item waits on the reader themself. */
   forMe: { type: "person"; userId: string };
-  /** One of the organization's own admins, never Grasp staff. */
+  /** One of the organization's admins. */
   admin: boolean;
 }
 
@@ -449,7 +449,7 @@ const feedOf = async (
   const reader: Reader = {
     person,
     forMe: { type: "person", userId: person.userId },
-    admin: isMemberAdmin(person),
+    admin: isAdmin(person.role),
   };
   const read = await Promise.all(
     waitingParts.map(

@@ -72,9 +72,8 @@ import type { SharedRole } from "./sharing.ts";
 // their connection's latest reading (auth/identity.ts, rpc.ts), at most a
 // few seconds old, so a team change or a new role in the organization
 // applies within those seconds.
-// Grasp staff, who are admins while their window is open, manage Apps as
-// admins do, but never share one (app-members.ts): whom a client's data
-// reaches is the client's decision.
+// Grasp staff, who are admins while the organization lets them sign in
+// (staff-access.ts), have Apps as admins do.
 
 /**
  * Who asks, as far as their role in an App goes. A guest (`guest`,

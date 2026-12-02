@@ -131,7 +131,7 @@ export const inviteGuest = async (
   by: Identity,
   email: unknown
 ): Promise<{ userId: string }> => {
-  if (by.staff || !canBuild(by.role)) {
+  if (!canBuild(by.role)) {
     throw refusal(by, roleErrors.create("role.forbidden"));
   }
   // A guest signs in with a mailed code alone: none can sign in where the

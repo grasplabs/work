@@ -4,8 +4,10 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { memberRemovals, members } from "../db/core/schema.ts";
+import { accounts, memberRemovals, members } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { staffAccessOnSql } from "../staff-access.ts";
+import { providerIds } from "./config.ts";
 
 // Who is a member of the organization now, as SQL: apart from auth.ts,
 // which reaches the access revocations, so the access checks those read
@@ -75,13 +77,40 @@ const memberWhile = (
 )`;
 
 /**
- * That `userId` is a member who may act now (`mayAct`), with one of
- * `roles` if given, as a SQL condition.
+ * The staff provider as a literal, not a bound value: a statement that
+ * checks many people stays within D1's 100 bound values.
+ */
+const staffProvider = sql.raw(`'${providerIds.staff}'`);
+
+/**
+ * That `userId` is one of Grasp's staff while the organization lets them
+ * in (staff-access.ts), as a SQL condition: someone who signed in through
+ * Grasp's Workspace (the staff provider's account; such a user has no
+ * other), and is then an admin here (`activeMember`). Never a member of
+ * the organization: no `members` row, so no list, team or count of its
+ * people holds them.
+ */
+export const staffNow = (userId: string | SQLiteColumn | SQL): SQL =>
+  sql`(EXISTS (
+    SELECT 1 FROM ${accounts}
+    WHERE ${accounts.userId} = ${userId}
+      AND ${accounts.providerId} = ${staffProvider}
+  ) AND ${staffAccessOnSql})`;
+
+/**
+ * That `userId` may act now with one of `roles` if given, as a SQL
+ * condition: a member who may (`mayAct`), or one of Grasp's staff while
+ * the organization lets them in (`staffNow`), who act as an admin.
  */
 export const activeMember = (
   userId: string | SQLiteColumn | SQL,
   withRoles?: readonly string[]
-): SQL => memberWhile(userId, withRoles, mayAct);
+): SQL => {
+  const member = memberWhile(userId, withRoles, mayAct);
+  return withRoles === undefined || withRoles.includes("admin")
+    ? sql`(${member} OR ${staffNow(userId)})`
+    : member;
+};
 
 /**
  * That `userId` is a member an admin hasn't removed, whether or not they

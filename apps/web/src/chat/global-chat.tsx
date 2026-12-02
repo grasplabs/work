@@ -1,7 +1,6 @@
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import { useRouteContext } from "@tanstack/react-router";
 import {
   createContext,
   use,
@@ -83,10 +82,10 @@ const useMatches = (query: string): boolean =>
 //
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
-// ask, and the dock doesn't follow the person off them; none for Grasp staff who reach the onboarding alone: core refuses
-// them chats. What it is about is each page's to say too
-// (chat-subject.ts): an App's workspace has the chat that builds the App,
-// a workflow's page the one that draws it, docked beside them.
+// ask, and the dock doesn't follow the person off them. What it is about
+// is each page's to say too (chat-subject.ts): an App's workspace has the
+// chat that builds the App, a workflow's page the one that draws it,
+// docked beside them.
 
 /** The models a question may name, and the efforts each takes. */
 interface Offered {
@@ -143,19 +142,14 @@ interface ChatWords {
 }
 
 /**
- * Where the chat may show on this page (chat-presence.ts): nowhere for
- * Grasp staff who reach the onboarding alone, whom core refuses chats;
- * docked beside a page about a subject (chat-subject.ts), as part of it,
- * whatever its route says for anyone who isn't building there; on a
- * `phone`, its bar there too, to open it by.
+ * Where the chat may show on this page (chat-presence.ts): docked beside
+ * a page about a subject (chat-subject.ts), as part of it, whatever its
+ * route says for anyone who isn't building there; on a `phone`, its bar
+ * there too, to open it by.
  */
 const usePresenceHere = (phone: boolean): ChatPresence => {
-  const { identity } = useRouteContext({ from: "/_shell" });
   const presence = useChatPresence();
   const about = subjectOf(useShownSlot());
-  if (identity.onboardingOnly === true) {
-    return chatPresence.hidden;
-  }
   if (about === undefined) {
     return presence;
   }
@@ -197,15 +191,12 @@ const useQuestionSubject = (
 };
 
 const useGlobalChatValue = () => {
-  const { identity } = useRouteContext({ from: "/_shell" });
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
-  // and on a chat's own page too, where the dock has no place: anywhere
-  // the person may chat at all (not Grasp staff in the onboarding alone).
-  const chats = identity.onboardingOnly !== true;
-  const { value: models, readAgain } = useFrameRead(readModels, chats);
+  // and on a chat's own page too, where the dock has no place.
+  const { value: models, readAgain } = useFrameRead(readModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -263,7 +254,7 @@ const useGlobalChatValue = () => {
     roomBeside,
     barHere: presence.bar,
   });
-  const { value: names } = useFrameRead(readChatNames, chats);
+  const { value: names } = useFrameRead(readChatNames);
   return {
     chatId,
     view,

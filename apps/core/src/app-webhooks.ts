@@ -16,6 +16,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { toBase64Url, toHex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -39,15 +40,10 @@ import {
   defaultBudgetMs,
   defaultMaxAttempts,
 } from "./outbox-delivery.ts";
-import {
-  requireMemberAdmin,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { requireNotStaff } from "./sharing.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
@@ -104,15 +100,14 @@ import { requireNotStaff } from "./sharing.ts";
 //   come.
 // - The App's data leaving before anyone said it may (exfiltration): a
 //   delivery carries IDs and the event only, until an admin approves the
-//   webhook's URL (`approveWebhook`, never Grasp staff, and only while
-//   still an admin as it is written). Only then does a form's delivery
-//   carry its values, and only one queued after the approval: values are
-//   kept with a delivery only when the webhook was approved as it was
-//   queued. A URL is never changed, only removed and added again, so an
+//   webhook's URL (`approveWebhook`, and only while still an admin as it
+//   is written). Only then does a form's delivery carry its values, and
+//   only one queued after the approval: values are kept with a delivery
+//   only when the webhook was approved as it was queued. A URL is never changed, only removed and added again, so an
 //   approval is always of the URL it was given for. A delivery's values
 //   are cleared once it settles.
 // - Someone who doesn't build the App sending its events elsewhere: only
-//   its builders add a webhook (`editableApp`, never Grasp staff); its
+//   its builders add a webhook (`editableApp`); its
 //   builders and the workspace's admins remove one, with every delivery
 //   still waiting. At most `appWebhookLimits.perApp` per App, and
 //   `appWebhookLimits.waiting` deliveries waiting per webhook.
@@ -214,9 +209,8 @@ export const listWebhooks = async (
 };
 
 /**
- * Adds a webhook to App `app`, for one of its builders, never Grasp staff:
- * the webhook, unapproved, and its secret, this once. Audited as
- * `app.webhook.added`.
+ * Adds a webhook to App `app`, for one of its builders: the webhook,
+ * unapproved, and its secret, this once. Audited as `app.webhook.added`.
  */
 export const addWebhook = async (
   env: Env,
@@ -224,7 +218,6 @@ export const addWebhook = async (
   app: unknown,
   input: unknown
 ): Promise<{ webhook: AppWebhook; secret: string }> => {
-  requireNotStaff(by);
   const found = await editableApp(env, by, app);
   const { url, events }: AppWebhookInput = webhookErrors.parse(
     "webhook.invalid",
@@ -263,8 +256,7 @@ export const addWebhook = async (
 
 /**
  * Lets App `app`'s data go to its webhook `id`'s URL, for an admin of the
- * workspace, never Grasp staff, and only while still one as it is
- * written. Approving one approved changes nothing. Audited as
+ * workspace, and only while still one as it is written. Approving one approved changes nothing. Audited as
  * `app.webhook.approved`.
  */
 export const approveWebhook = async (
@@ -273,7 +265,7 @@ export const approveWebhook = async (
   app: unknown,
   id: unknown
 ): Promise<AppWebhook> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const found = await appFor(env, by, app, "builder");
   const row = await webhookOf(env, found.id, id);
   if (row === undefined) {
@@ -317,7 +309,7 @@ export const approveWebhook = async (
 
 /**
  * Removes App `app`'s webhook `id`, with every delivery still waiting, for
- * the App's builders and the workspace's admins, never Grasp staff.
+ * the App's builders and the workspace's admins.
  * Audited as `app.webhook.removed`.
  */
 export const removeWebhook = async (
@@ -326,7 +318,6 @@ export const removeWebhook = async (
   app: unknown,
   id: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const found = await appFor(env, by, app, "builder");
   const row = await webhookOf(env, found.id, id);
   if (row === undefined) {

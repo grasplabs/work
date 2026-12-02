@@ -4,10 +4,12 @@ import { defineErrorFamily } from "./errors.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
 // org-settings.ts), beside its name and time zone (organization.ts): how
-// it is billed; and, read only, how its people sign in, which Grasp sets
-// up for the deployment. Only the organization's admins read them, and
-// only its own admins (never Grasp staff) change them; every change is
-// audited, naming what changed, never the values.
+// it is billed, whether people may have agents of their own and whether
+// Grasp's staff may sign in; and, read only, how its people sign in, which
+// Grasp sets up for the deployment. Only the organization's admins read
+// them, Grasp's staff among them, and change them, but for Grasp's staff
+// access, which only its own admins change; every change is audited,
+// naming what changed, never the values.
 
 /** One line of text, as an invoice prints it. */
 const lineSchema = (max: number) =>
@@ -89,8 +91,6 @@ export interface SignInSettings {
   /** The email domains people may sign in with. */
   domains: string[];
   providers: SignInProvider[];
-  /** Grasp staff's access window: open, and until when (ISO 8601); null without one. */
-  staffWindow: { open: boolean; until: string } | null;
 }
 
 /**
@@ -108,9 +108,34 @@ export const ownAgentsSettingsSchema = z.strictObject({ on: z.boolean() });
 /** Agents of people's own, until an admin says otherwise. */
 export const ownAgentsDefault: OwnAgentsSettings = { on: true };
 
+/**
+ * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
+ * admin turns it off. While on, they sign in as admins, each thing they
+ * do in the audit log; off, they are signed out and refused.
+ */
+export interface StaffAccessSettings {
+  on: boolean;
+}
+
+export const staffAccessSettingsSchema = z.strictObject({ on: z.boolean() });
+
+/** Grasp's staff may sign in, until an admin says otherwise. */
+export const staffAccessDefault: StaffAccessSettings = { on: true };
+
+/**
+ * Grasp's staff access as its admins see it: the switch, and whether
+ * Grasp's staff can get in at all (staff sign-in is set up, or Grasp's
+ * admin can call the deployment); without either, there is nothing to
+ * switch.
+ */
+export interface StaffAccessView extends StaffAccessSettings {
+  offered: boolean;
+}
+
 /** Why a change to the organization's settings was refused. */
 export const orgSettingsErrors = defineErrorFamily({
   "org_settings.own_agents_invalid": "That isn't a yes or no.",
+  "org_settings.staff_access_invalid": "That isn't a yes or no.",
   "org_settings.billing_invalid":
     "Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.",
 });
@@ -120,8 +145,8 @@ export interface OrgSettingsApi {
   /** Billing as Grasp keeps it. Admins, Grasp staff included. */
   billing: () => Promise<BillingSettings>;
   /**
-   * Replaces the billing details and emails. The organization's own
-   * admins only, never Grasp staff; audited when something changed.
+   * Replaces the billing details and emails. Admins, Grasp staff
+   * included; audited when something changed.
    */
   updateBilling: (billing: BillingSettingsInput) => Promise<BillingSettings>;
   /**
@@ -135,8 +160,18 @@ export interface OrgSettingsApi {
    */
   ownAgents: () => Promise<OwnAgentsSettings>;
   /**
-   * Turns agents of people's own on or off. The organization's own admins
-   * only; audited when it changed.
+   * Turns agents of people's own on or off. Admins, Grasp staff included;
+   * audited when it changed.
    */
   updateOwnAgents: (settings: OwnAgentsSettings) => Promise<OwnAgentsSettings>;
+  /** Whether Grasp's staff may sign in. Admins, Grasp staff included. */
+  staffAccess: () => Promise<StaffAccessView>;
+  /**
+   * Lets Grasp's staff sign in, or keeps them out: off signs every staff
+   * member out at once. The organization's own admins only, never Grasp
+   * staff; audited when it changed.
+   */
+  updateStaffAccess: (
+    settings: StaffAccessSettings
+  ) => Promise<StaffAccessView>;
 }

@@ -96,8 +96,8 @@ import { triggersOnSource } from "../trigger-resources.ts";
 //   on the clock (`sweepSourceDeliveries`). The payload is company data
 //   from an outside system, never one person's own content, so it lives in
 //   core's database, not a person's.
-// - Who reads a payload. Only an admin who isn't Grasp staff
-//   (`requireSourceAdmin`), as for every change to a source: a builder
+// - Who reads a payload. Only an admin (`requireSourceAdmin`), as for
+//   every change to a source: a builder
 //   picks a source by name and reads nothing of its deliveries. A list
 //   never holds a payload; reading one is its own call, audited once
 //   (`event_source.delivery.read`: who, which source, which delivery,

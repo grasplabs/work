@@ -57,14 +57,12 @@ export interface Identity {
   role: Role;
   /** The teams they belong to. */
   teams: { id: string; name: string }[];
-  /** Grasp staff, signed in for a limited time; not a member of the organization. */
-  staff: boolean;
   /**
-   * Grasp staff, who reach the onboarding alone, whatever `SIGN_IN`'s
-   * staff scope: every other namespace and route refuses them. Set on
-   * every staff session.
+   * Grasp staff: an admin while the organization lets them in, signed in
+   * for a working day at most, each thing they do in the audit log as
+   * staff; never a member of the organization.
    */
-  onboardingOnly?: true;
+  staff: boolean;
   /**
    * A guest (roles.ts `guestRole`): someone outside the company, who
    * reaches only the Apps shared with them, as their user, and nothing

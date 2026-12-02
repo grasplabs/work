@@ -2,6 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { agentWakeInputSchema } from "@grasp-os/shared/agents";
 import type { AgentWake } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -12,7 +13,6 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import { agentWakes } from "./db/core/schema.ts";
 import { readOrganization } from "./organization.ts";
-import { requireCompanyAdmin } from "./stephen-reach.ts";
 
 // An agent's wake-ups, as settings its page keeps: a schedule, a person it
 // works for, and what to ask it each time. Agents don't work yet, so
@@ -124,7 +124,7 @@ export const listAgentWakes = async (
   identity: Identity,
   agentId: unknown
 ): Promise<AgentWake[]> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   if (typeof agentId !== "string") {
     throw agentErrors.create("agent.unknown");
   }
@@ -150,7 +150,7 @@ export const makeAgentWake = async (
   input: unknown,
   now = new Date()
 ): Promise<AgentWake> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   // Never a person's own agent: it works only when its owner asks.
   const agent = await companyAgent(env, agentId);
   const parsed = agentWakeInputSchema.safeParse(input);
@@ -244,7 +244,7 @@ export const setAgentWakePaused = async (
   paused: unknown,
   now = new Date()
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   if (typeof paused !== "boolean") {
     throw agentErrors.create("agent.wake_invalid");
   }
@@ -282,7 +282,7 @@ export const deleteAgentWake = async (
   identity: Identity,
   wakeId: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const row = await requireWake(env, wakeId);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

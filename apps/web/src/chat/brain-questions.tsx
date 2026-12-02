@@ -1,6 +1,6 @@
 import type { Gap } from "@grasp-os/shared/brain";
 import { brainGapTextMaxLength } from "@grasp-os/shared/brain-records";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
@@ -23,10 +23,10 @@ import { FailureLine } from "./failure-line.tsx";
 // question to the members holding that role on the staff list, in their
 // inbox, and refuses when nobody can receive it, so "asked" only shows
 // once someone was. Both go through core's brain (`brain.answerGap`,
-// `brain.askAboutGap`), which decides who may: any member answers, never
-// Grasp's staff; only the company's own admins ask, or close one that
-// needs no answer (`brain.closeGap`). The buttons follow what core allows, but
-// core is what refuses. An answer is the person's own act here: the
+// `brain.askAboutGap`), which decides who may: anyone answers; only the
+// company's admins ask, or close one that needs no answer
+// (`brain.closeGap`). The buttons follow what core allows, but core is
+// what refuses. An answer is the person's own act here: the
 // chat's agent only reads the questions, never answers them.
 
 const styles = stylex.create({
@@ -57,7 +57,6 @@ export const openGaps = (gaps: Gap[]): Gap[] =>
 /** A question, and what can be done about it. */
 const Question = ({
   gap,
-  canAnswer,
   canAsk,
   busy,
   pausedBy,
@@ -66,7 +65,6 @@ const Question = ({
   onClose,
 }: {
   gap: Gap;
-  canAnswer: boolean;
   /** Asking its owner, and closing it without an answer: the company's admins. */
   canAsk: boolean;
   busy: boolean;
@@ -137,18 +135,16 @@ const Question = ({
         </div>
       ) : (
         <div {...stylex.props(styles.presses)}>
-          {canAnswer ? (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setWriting(true);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              <Trans>Answer</Trans>
-            </Button>
-          ) : null}
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setWriting(true);
+            }}
+            size="xs"
+            variant="outline"
+          >
+            <Trans>Answer</Trans>
+          </Button>
           {canAsk && !asked ? (
             <Button
               aria-describedby={pausedBy}
@@ -194,7 +190,7 @@ export const BrainQuestions = ({
   onChanged,
 }: {
   gaps: Gap[];
-  identity: Pick<Identity, "role" | "staff">;
+  identity: Pick<Identity, "role">;
   onChanged: () => void;
 }) => {
   const core = useCore();
@@ -237,8 +233,7 @@ export const BrainQuestions = ({
         {open.map((gap) => (
           <Question
             busy={busy}
-            canAnswer={!identity.staff}
-            canAsk={isMemberAdmin(identity)}
+            canAsk={isAdmin(identity.role)}
             gap={gap}
             key={gap.id}
             pausedBy={pausedBy}

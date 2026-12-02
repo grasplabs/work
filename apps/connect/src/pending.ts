@@ -753,8 +753,7 @@ export const auditRefusedDecision = async (
 };
 
 /**
- * The held action `id`, waiting for `person`: only their own, never for
- * Grasp staff, who decide nothing for a client's people. Refused (and
+ * The held action `id`, waiting for `person`: only their own. Refused (and
  * recorded) as not found otherwise, so nobody learns of another's.
  */
 export const heldFor = async (
@@ -769,8 +768,7 @@ export const heldFor = async (
     .from(pendingActions)
     .where(eq(pendingActions.id, id))
     .get();
-  const theirs =
-    row !== undefined && !person.staff && row.onBehalfOf === person.userId;
+  const theirs = row !== undefined && row.onBehalfOf === person.userId;
   if (!theirs) {
     // The log names what was tried on; the caller learns nothing of it.
     await auditRefusedDecision(
@@ -901,10 +899,6 @@ export const listPendingActions = async (
   if (!parsed.success || !where.success) {
     throw connectErrors.create("connect.invalid");
   }
-  // Staff act for nobody here: nothing waits for them.
-  if (parsed.data.staff) {
-    return [];
-  }
   const rows = await drizzle(env.DB)
     .select(withConnection)
     .from(pendingActions)
@@ -926,8 +920,7 @@ export const listPendingActions = async (
 };
 
 /**
- * The held action `id` waiting for `person`, or `null`: never another's,
- * and never one for Grasp staff.
+ * The held action `id` waiting for `person`, or `null`: never another's.
  */
 export const pendingActionFor = async (
   env: Env,
@@ -938,9 +931,6 @@ export const pendingActionFor = async (
     throw connectErrors.create("connect.invalid");
   }
   const { person, id } = parsed.data;
-  if (person.staff) {
-    return null;
-  }
   const held = await drizzle(env.DB)
     .select(withConnection)
     .from(pendingActions)
@@ -1061,7 +1051,7 @@ const declineChunk = 100;
  * person declines one (`take`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
  * read is unbounded. One decided meanwhile is gone already, which is what
- * this wants. How many it declined; none for Grasp staff.
+ * this wants. How many it declined.
  */
 export const declineChatActions = async (
   env: Env,
@@ -1072,9 +1062,6 @@ export const declineChatActions = async (
     throw connectErrors.create("connect.invalid");
   }
   const { person, workspaceId, chatId } = parsed.data;
-  if (person.staff) {
-    return 0;
-  }
   let declined = 0;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- a chunk at a time

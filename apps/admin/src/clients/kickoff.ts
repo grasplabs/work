@@ -51,8 +51,8 @@ export const kickoffInputSchema = z.object({
 /**
  * Why the kickoff wasn't brought in or read, as the page words it:
  * - `not_deployed`: the company has no core to ask yet;
- * - `shut_out`: the company keeps Grasp's staff out now (no staff window,
- *   or it ended staff access);
+ * - `shut_out`: the company keeps Grasp's staff out now (its Grasp staff
+ *   access is off);
  * - `refused`: its core turned the request away;
  * - one of core's own kickoff codes, for a transcript it can't take;
  * - `not_answered`: the request failed or took too long.

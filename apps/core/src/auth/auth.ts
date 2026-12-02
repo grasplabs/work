@@ -1,7 +1,6 @@
 import type { sso } from "@better-auth/sso";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -65,9 +64,10 @@ import {
   subjectsOf,
 } from "../erased-people.ts";
 import { identityChanged } from "../identity-changes.ts";
-import { mayComeIn, memberMayBeIn, staffMayStay } from "../onboarding/gate.ts";
+import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store.ts";
 import { keepSignInAddress } from "../source-readers.ts";
+import { staffAccessOn } from "../staff-access.ts";
 import { namedOnListUnmade } from "../staff-list-teams.ts";
 import { checkClaims } from "./claims.ts";
 import {
@@ -115,10 +115,7 @@ const hour = 60 * 60 * 1000;
  * for at most this long without a revocation).
  */
 const sessionMs = 12 * hour;
-/**
- * Staff sessions end sooner, after a working day, and never after the
- * staff window closes.
- */
+/** Staff sessions end sooner, after a working day. */
 const staffSessionMs = 8 * hour;
 
 /**
@@ -876,6 +873,32 @@ const tieAtSignIn = async (env: Env, userId: string): Promise<void> => {
 };
 
 /**
+ * Why someone whose ID token passed its checks may not come in now:
+ * Grasp's staff while the organization keeps them out (staff-access.ts);
+ * anyone else while the company is onboarding, but for its admins (and
+ * whoever an admin invited as one) and those an interview link went to,
+ * for their interview alone (onboarding/gate.ts). Before any user or
+ * membership is made.
+ */
+const comingInRefusal = async (
+  env: Env,
+  config: SignInConfig,
+  provider: string,
+  email: string | undefined,
+  oid: string | undefined
+): Promise<SignInRefusal | undefined> => {
+  if (provider === providerIds.staff) {
+    return (await staffAccessOn(env)) ? undefined : "staff_access_off";
+  }
+  const mayCome =
+    (await mayComeIn(env, config, email)) ||
+    (await invitedAsAdmin(env, email)) ||
+    (provider === providerIds.entra && (await directoryAdmin(env, oid))) ||
+    (await interviewInvites(env, email));
+  return mayCome ? undefined : "not_open_yet";
+};
+
+/**
  * The session a sign-in through `providerId` gets, or `false` for none.
  * Staff sessions are marked and cut short; everyone else's opens in the
  * deployment's organization, as a member.
@@ -887,7 +910,6 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
   providerId: string | undefined,
   path: string | undefined
 ) => {
-  const now = Date.now();
   if (path === guestSignInPath) {
     // A guest, by a code mailed to them (guest-codes.ts): only someone who
     // is a guest now, and only while the gate lets the company's own
@@ -899,23 +921,17 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
       : false;
   }
   if (providerId === providerIds.staff && config.staff) {
-    // A window the company's admin ended, or onboarding access past its
-    // week after Grasp's go, lets nobody sign in (onboarding/gate.ts).
-    if (
-      !(
-        staffWindowOpen(config, now) &&
-        (await staffMayStay(env, config.staff.opened, config.staff.scope, now))
-      )
-    ) {
-      return false;
-    }
-    const expiresAt = Math.min(
-      now + staffSessionMs,
-      Date.parse(config.staff.until)
-    );
-    return {
-      data: { ...session, staff: true, expiresAt: new Date(expiresAt) },
-    };
+    // Only while the organization lets Grasp's staff in (staff-access.ts),
+    // checked again here after the claims were.
+    return (await staffAccessOn(env))
+      ? {
+          data: {
+            ...session,
+            staff: true,
+            expiresAt: new Date(Date.now() + staffSessionMs),
+          },
+        }
+      : false;
   }
   const fromClient =
     providerId === providerIds.entra || providerId === providerIds.google;
@@ -1259,35 +1275,17 @@ const createAuth = (
       // is created or linked, and again on every sign-in.
       validateUserInfo: async ({ user, source }) => {
         const provider = source.sso?.providerId;
-        let refusal: SignInRefusal | undefined =
+        const refusal: SignInRefusal | undefined =
           source.method === "sso-oidc" && provider !== undefined
-            ? checkClaims(
+            ? (checkClaims(config, provider, source.sso?.profile ?? {}) ??
+              (await comingInRefusal(
+                env,
                 config,
                 provider,
-                source.sso?.profile ?? {},
-                Date.now()
-              )
+                user.email,
+                z.string().safeParse(source.sso?.profile?.oid).data
+              )))
             : "method_not_allowed";
-        // While the company is onboarding, only its admins come in through
-        // its IdP (and whoever an admin invited as one), and those an
-        // interview link went to, for their interview
-        // alone, before any user or membership is made (onboarding/gate.ts).
-        if (
-          refusal === undefined &&
-          provider !== providerIds.staff &&
-          !(await mayComeIn(env, config, user.email)) &&
-          !(await invitedAsAdmin(env, user.email)) &&
-          !(
-            provider === providerIds.entra &&
-            (await directoryAdmin(
-              env,
-              z.string().safeParse(source.sso?.profile?.oid).data
-            ))
-          ) &&
-          !(await interviewInvites(env, user.email))
-        ) {
-          refusal = "not_open_yet";
-        }
         if (refusal !== undefined) {
           log.warn("auth.refused", { provider, refusal });
           return { error: refusal };
@@ -1611,7 +1609,7 @@ export const authFor = async (
   if (!(config && env.BETTER_AUTH_SECRET)) {
     return undefined;
   }
-  const providers = oidcProviders(env, config, Date.now());
+  const providers = oidcProviders(env, config);
   const key = providers.map(({ providerId }) => providerId).join(" ");
   const byProviders = auths.get(env) ?? new Map<string, Auth>();
   auths.set(env, byProviders);

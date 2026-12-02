@@ -1,6 +1,6 @@
 import type { ChatMention, MentionablePerson } from "@grasp-os/shared/chat";
 import { memberErrors } from "@grasp-os/shared/members";
-import { isMemberAdmin, roleSchema } from "@grasp-os/shared/roles";
+import { isAdmin, roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -48,7 +48,7 @@ const mentionedMember = async (
     throw memberErrors.create("member.not_found");
   }
   const mention = { kind: "person" as const, id: userId, name: member.name };
-  if (!isMemberAdmin(by)) {
+  if (!isAdmin(by.role)) {
     return mention;
   }
   const teams = await teamsOf(env.DB, userId);
@@ -101,7 +101,7 @@ export const mentionablePeople = async (
       and(eq(members.organizationId, organizationId), mayAct(members.userId))
     )
     .orderBy(asc(users.name), asc(users.id));
-  const admin = isMemberAdmin(by);
+  const admin = isAdmin(by.role);
   return people.flatMap(({ id, name, role }) => {
     const known = roleSchema.safeParse(role);
     if (!known.success) {

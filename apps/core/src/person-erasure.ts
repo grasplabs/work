@@ -107,11 +107,11 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 
 // Erasing a person (GRA-903), from its threat model (person-erasure.test.ts):
 //
-// - Only one of the client's own admins erases, never Grasp staff, the
-//   person or anyone else (Nick's D4), and never themselves. Only someone
-//   they removed already (members.ts): removing ends every session, keeps
-//   them out of every sign-in, revokes what acts for them and disconnects
-//   their personal connections, so erasing is a second, deliberate step on
+// - Only one of the client's admins erases, never the person or anyone
+//   else (Nick's D4), and never themselves. Only someone they removed
+//   already (members.ts): removing ends every session, keeps them out of
+//   every sign-in, revokes what acts for them and disconnects their
+//   personal connections, so erasing is a second, deliberate step on
 //   someone already out.
 // - Never the wrong person: the admin sees who it is first (`erasurePreview`)
 //   and confirms with their name exactly as it stands now, so a stale ID or
@@ -853,7 +853,7 @@ const steps: readonly ErasureStep[] = [
 
 /** Refuses anyone but one of the client's admins, as members.ts does. */
 const requireMemberAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role)) {
     log.warn("member.refused", { actor: by.userId, reason: "role.forbidden" });
     throw roleErrors.create("role.forbidden");
   }

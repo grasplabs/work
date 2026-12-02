@@ -27,7 +27,7 @@ export const IntegrationTile = ({
 }: {
   integration: Integration;
   /** Who looks: what a tile that needs someone says depends on what they may do. */
-  identity: Pick<Identity, "role" | "staff" | "userId">;
+  identity: Pick<Identity, "role" | "userId">;
   /** Which workflows use each connection, once read. */
   uses?: readonly ConnectionWorkflows[] | undefined;
   /** It is the one open over the page. */

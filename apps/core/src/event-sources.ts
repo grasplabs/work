@@ -24,7 +24,6 @@ import {
   eventSources,
 } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
-import { requireNotStaff } from "./sharing.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
 // deployment, one per sender ("Stripe", "Shop system"), each an admin's
@@ -35,9 +34,8 @@ import { requireNotStaff } from "./sharing.ts";
 // the code:
 //
 // - Someone but an admin deciding what may send events in. Only an admin
-//   creates, rotates, revokes or deletes a source, never Grasp staff, who
-//   only manage (`requireAdmin`, `requireNotStaff`); each change is
-//   audited. A source grants nothing by itself: a trigger on it starts a
+//   creates, rotates, revokes or deletes a source (`requireAdmin`); each
+//   change is audited. A source grants nothing by itself: a trigger on it starts a
 //   workflow only once an admin grants that trigger `start`, naming the
 //   source and the event type it starts on (permissions-open.ts).
 // - The URL leaking. It ends in 128 random bits of the source's own,
@@ -207,10 +205,9 @@ export const liveSource = async (
     .get();
 };
 
-/** Refuses anyone but an admin who isn't Grasp staff. */
+/** Refuses anyone but an admin. */
 export const requireSourceAdmin = (by: Acting): void => {
   requireAdmin(by);
-  requireNotStaff(by);
 };
 
 /** The live sources, oldest first, for an admin or a builder (`EventSourcesApi.list`). */
@@ -219,7 +216,6 @@ export const listEventSources = async (
   by: Acting
 ): Promise<EventSource[]> => {
   requireBuilder(by);
-  requireNotStaff(by);
   const rows = await drizzle(env.DB)
     .select()
     .from(eventSources)

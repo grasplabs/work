@@ -84,17 +84,13 @@ const points: DraftCheckpoint[] = [
   point(1, { base: 1, touched: ["src/routes/old.tsx"] }),
 ];
 
-const person = (
-  userId: string,
-  role: Identity["role"],
-  staff = false
-): Identity => ({
+const person = (userId: string, role: Identity["role"]): Identity => ({
   userId,
   email: `${userId}@acme.test`,
   name: userId,
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-11-01T09:00:00.000Z",
 });
 
@@ -281,7 +277,7 @@ const shown = async (
         <>
           <RemoveApp app={app} identity={viewer} />
           <DraftHistory
-            builds={buildsApp(app, viewer) && !app.archived}
+            builds={buildsApp(app) && !app.archived}
             identity={viewer}
             live={app.currentVersion}
             subject={{ kind: "app", id: app.id }}
@@ -999,12 +995,10 @@ describe("Deleting an archived App", () => {
     expect({
       admin: await shownFor(person("user-admin", "admin"), true),
       otherBuilder: await shownFor(person("user-bo", "builder"), true),
-      staff: await shownFor(person("user-owner", "admin", true), true),
       unarchived: await shownFor(person("user-owner", "builder"), false),
     }).toStrictEqual({
       admin: true,
       otherBuilder: false,
-      staff: false,
       unarchived: false,
     });
   });

@@ -39,7 +39,7 @@ import { currentVersionOf } from "./apps.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
-import { identifyAppUser, identifyAppUserFull } from "./guest-access.ts";
+import { identifyAppUser } from "./guest-access.ts";
 import {
   delivering,
   personRefusal,
@@ -291,8 +291,7 @@ const admitMember = async (
       id,
       request.headers.get(pageLeaseHeader)
     ),
-    current: async () =>
-      await identifyAppUserFull(env, request.headers, operation),
+    current: async () => await identifyAppUser(env, request.headers, operation),
   };
 };
 

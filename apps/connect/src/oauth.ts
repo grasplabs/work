@@ -56,11 +56,7 @@ import {
   takeToolkitFlow,
   toolkitFlowReturnOf,
 } from "./composio-connections.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import {
   allowedToolNames,
   offeredToolNames,
@@ -311,7 +307,6 @@ export const startConnection = async (
     startConnectionSchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -1369,10 +1364,6 @@ const finishFlow = async (
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }
-  await refuseStaff(env, person, {
-    provider: flow.provider,
-    scope: flow.scope,
-  });
   // The role is read again: it may have changed since the flow started.
   if (!mayManage(person, flow.scope)) {
     await refuse("role.forbidden");
@@ -1697,7 +1688,6 @@ export const connectWithKey = async (
     connectWithKeySchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -1962,12 +1952,6 @@ export const disconnect = async (
     await refused("role.forbidden");
     throw roleErrors.create("role.forbidden");
   }
-  // Staff never approve an HTTP connection (`createHttpConnection`), so
-  // they never take one away either.
-  if (connection.serverKind === "http" && person.staff) {
-    await refused("connection.staff_not_allowed");
-    throw connectionErrors.create("connection.staff_not_allowed");
-  }
   if (connection.status === "disconnected") {
     // Already stopped, maybe by a call that failed before it dropped the
     // held actions: dropped now.
@@ -1989,9 +1973,9 @@ export const disconnect = async (
  * none of them finishes into a new connection, and drops every action held
  * for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
- * completes; core calls it only for people it removed. Staff are
- * refused, as they are for connecting. A flow already past its spending
- * when this runs can still finish; core's retry catches that connection.
+ * completes; core calls it only for people it removed. A flow already
+ * past its spending when this runs can still finish; core's retry catches
+ * that connection.
  * Returns how many connections this call stopped.
  */
 export const disconnectPersonal = async (
@@ -2003,7 +1987,7 @@ export const disconnectPersonal = async (
     disconnectPersonalSchema,
     request
   );
-  if (person !== null && (person.staff || !isAdmin(person.role))) {
+  if (person !== null && !isAdmin(person.role)) {
     await auditRefusal(env, person, "connection.disconnect", {
       outcome: "refused",
       reason: "role.forbidden",

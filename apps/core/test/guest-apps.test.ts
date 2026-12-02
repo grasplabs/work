@@ -23,10 +23,8 @@ import {
   openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
@@ -528,9 +526,6 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const member = await signedInApi(idp, "user");
     const guest = await signedInGuest();
     await share(builder, app, member);
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core: staffCore } = await openRpc(staffSession);
-    const staff = { api: staffCore.authenticate() };
 
     const offered = await builder.api.apps.members.candidates(app);
     const asBuilder = await outcome(
@@ -554,15 +549,12 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       toBuilder: await guestIn(builder),
       // Someone who only uses it isn't told the guest's address.
       toMember: await guestIn(member),
-      // Nor is Grasp staff, who reach none of it.
-      toStaff: await outcome(staff.api.apps.members.candidates(app)),
     }).toStrictEqual({
       offered: { id: guest.userId, name: guest.person.email, guest: true },
       asBuilder: "app.member_invalid",
       asUser: "ok",
       toBuilder: { name: guest.person.email, role: "user", guest: true },
       toMember: { name: "", role: "user", guest: true },
-      toStaff: "role.forbidden",
     });
   });
 

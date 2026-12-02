@@ -18,7 +18,6 @@ import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
-import { staffLetIn } from "./admin-kickoff.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
@@ -27,11 +26,12 @@ import { stephenSignalsOf } from "./channels/signals.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { membersOf } from "./members.ts";
-import { gateView, staffAccessEnded } from "./onboarding/gate.ts";
+import { gateView } from "./onboarding/gate.ts";
 import { closesOn, talkingMs } from "./onboarding/rules.ts";
 import { onboardingStore } from "./onboarding/store.ts";
 import type { AdminInterviewFacts } from "./onboarding/store.ts";
 import { readOrganization } from "./organization.ts";
+import { staffAccessOn } from "./staff-access.ts";
 
 // Grasp's admin's read of this client (GRA-638): everything its pages are
 // worked out from, as `@grasp-os/shared/admin-snapshot` says, for Grasp's
@@ -50,11 +50,10 @@ import { readOrganization } from "./organization.ts";
 //   numbers (`Onboarding.adminFacts`), and the answer is only what the
 //   schema names. Nobody at Grasp reads what anyone said (GRA-329).
 //
-// - Grasp reading on after the company said stop: once the company's
-//   admin ends Grasp's staff access (onboarding/gate.ts), this read is
-//   refused too, until the admin opens a new staff window. It names
-//   people and their emails, and ending staff access is the company's
-//   one way to say no.
+// - Grasp reading on after the company said stop: while the company's
+//   admins keep Grasp's staff out (staff-access.ts), this read is refused
+//   too. It names people and their emails, and the switch is the
+//   company's one way to say no.
 // - A credential of the company's leaving through it: what it connected
 //   comes from connect without tokens, server URLs or anything Composio
 //   knows an account by (admin-integrations.ts), and of personal
@@ -164,18 +163,15 @@ const usageOf = (
 };
 
 /**
- * The drawn work as the snapshot sends it, and only while the company
- * lets Grasp's staff in, as the staff area shows it (a staff session
- * needs the window open): outside it, every piece of work goes without
- * its drawing, and the admin can't say how far it is known. Within it,
- * what each person told of it as counts and yes or no, never the example
- * they shared or a fact of theirs (`out`), which are in their own words.
+ * The drawn work as the snapshot sends it: what each person told of it as
+ * counts and yes or no, never the example they shared or a fact of theirs
+ * (`out`), which are in their own words.
  */
-const worksFor = (works: StaffWorks, letIn: boolean): StaffWorks => ({
+const worksFor = (works: StaffWorks): StaffWorks => ({
   ...works,
   works: works.works.map((work) => {
-    if (work.drawn === null || !letIn) {
-      return { ...work, drawn: null };
+    if (work.drawn === null) {
+      return work;
     }
     return {
       ...work,
@@ -253,7 +249,6 @@ export const snapshotOf = async (
     flow,
     place,
     failedMails,
-    letIn,
     roster,
   ] = await Promise.all([
     store.adminFacts(),
@@ -271,7 +266,6 @@ export const snapshotOf = async (
     store.flow(),
     store.place(),
     store.failedMails(),
-    staffLetIn(env),
     // With what each team does as its lead's map drew it: staff's to read
     // (GRA-1748), never a member's.
     store.rosterAsMapped(),
@@ -313,7 +307,7 @@ export const snapshotOf = async (
     mapped: facts.mapped,
     links,
     interviews: facts.interviews.map(interviewOf),
-    works: worksFor(staffWorksSchema.parse(works), letIn),
+    works: worksFor(staffWorksSchema.parse(works)),
     // What the kickoff said it rests on stays out: the admin never gets
     // the kickoff's words (`adminKickoffViewOf`).
     setup: {
@@ -346,7 +340,7 @@ export const snapshotOf = async (
  * The admin's request for the snapshot: 200 with it, once the request
  * is signed, fresh and well formed and its read is in the audit log. An
  * unsigned request, or one signed otherwise, is 401; one too large, stale
- * or malformed, or made after the company ended staff access, 403;
+ * or malformed, or made while the company keeps Grasp's staff out, 403;
  * anything but a `POST` a path core doesn't serve.
  */
 export const adminSnapshotResponse = async (
@@ -377,8 +371,8 @@ export const adminSnapshotResponse = async (
           requestId
         );
   }
-  if (await staffAccessEnded(env, signInConfig(env)?.staff?.opened)) {
-    log.info("admin.snapshot.refused", { reason: "staff_access_ended" });
+  if (!(await staffAccessOn(env))) {
+    log.info("admin.snapshot.refused", { reason: "staff_access_off" });
     return errorResponse(
       403,
       requestErrors.create("request.forbidden"),

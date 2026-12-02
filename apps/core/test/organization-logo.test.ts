@@ -8,7 +8,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { mockIdp } from "./idp.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
   routed,
   signedIn,
@@ -17,9 +16,9 @@ import {
 } from "./sign-in.ts";
 
 // The organization's logo (Settings › Workspace). The ways it can fail,
-// first: a builder, a user, Grasp staff or an admin demoted since their
-// session was checked setting or removing the logo (only the
-// organization's own admins may), a file that isn't an image or one a
+// first: a builder, a user or an admin demoted since their session was
+// checked setting or removing the logo (only the organization's admins
+// may), a file that isn't an image or one a
 // browser could run (an SVG, HTML behind an image's header), a file too
 // large or an image declaring too many pixels, someone who isn't a
 // signed-in member reading it, and a replaced or removed logo still
@@ -252,20 +251,15 @@ const setRole = async (userId: string, role: string): Promise<void> => {
 };
 
 describe("the organization's logo", { timeout: 60_000 }, () => {
-  it("is set and taken away by the organization's own admins alone, each once in the audit log", async () => {
+  it("is set and taken away by the organization's admins alone, each once in the audit log", async () => {
     const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
     const user = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
 
     const refused = await Promise.all([
       outcome(builder.api.organization.setLogo(png())),
       outcome(user.api.organization.setLogo(png())),
-      outcome(staff.organization.setLogo(png())),
       outcome(builder.api.organization.removeLogo()),
-      outcome(staff.organization.removeLogo()),
     ]);
     const unset = await admin.api.organization.get();
     const audited = await auditedDuring(async () => {
@@ -299,7 +293,7 @@ describe("the organization's logo", { timeout: 60_000 }, () => {
       after: after.logo,
       configChanges: configChanges.records.map(({ event }) => event?.action),
     }).toStrictEqual({
-      refused: Array.from({ length: 5 }, () => "role.forbidden"),
+      refused: Array.from({ length: 3 }, () => "role.forbidden"),
       unset: null,
       audited: [
         {
@@ -540,7 +534,11 @@ describe("the organization's logo", { timeout: 60_000 }, () => {
         cache: "private, max-age=31536000, immutable",
       },
       signedOut: guardedAnswer(401),
-      staff: guardedAnswer(401),
+      staff: {
+        ...guardedAnswer(200),
+        type: "image/png",
+        cache: "private, max-age=31536000, immutable",
+      },
       replaced: guardedAnswer(404),
       kept: 1,
       staffAudited: [["staff.accessed", "organization.logo"]],

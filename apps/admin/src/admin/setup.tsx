@@ -62,7 +62,6 @@ import {
   RotateSecrets,
   SealedSecretChange,
   SignInChange,
-  StaffWindowChange,
   TeamsBotChange,
   TeamsPackageDownload,
   useRefreshSetup,
@@ -504,19 +503,6 @@ const Settings = ({
         {client === null ? null : (
           <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
         )}
-      </Group>
-      <Group
-        description="While it is open, Grasp's staff can bring in the kickoff and steer the onboarding from here. It reaches the organization once its settings are applied, and its own admin can end it."
-        id="staff-window"
-        title="Grasp's staff window"
-      >
-        <StaffWindowChange
-          canChange={client !== null && signIn !== null}
-          clientId={clientId}
-          configPending={setup.configPending}
-          refresh={refresh}
-          setup={setup.staffWindow}
-        />
       </Group>
       {client === null ? null : (
         <Group id="apply" title="Applying its settings">

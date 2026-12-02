@@ -26,11 +26,7 @@ import type {
   UnknownOutcomeListing,
 } from "@grasp-os/shared/connect";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import {
-  isMemberAdmin,
-  requireAdmin,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import {
@@ -59,7 +55,7 @@ import { runRetentionDays } from "./workflows/engine.ts";
 // or archive anything (that's deployment config and the log's own alarm).
 // A JSON export ends with every person's calls of unknown outcome as it
 // ends (`openObligations`), as the admin listing shows them and recorded
-// as that read is; staff, whom connect refuses them, get none.
+// as that read is.
 
 /** Most records one page of a search holds. */
 const searchPageSize = 100;
@@ -93,15 +89,14 @@ interface OpenObligations {
  * `complete` true, which speaks of the calls there were when it began; one
  * resolved meanwhile may still be listed. The audit log's own events of
  * each call are exact, and the next export lists what this one missed.
- * `null` for Grasp staff, whom connect refuses them, as the admin listing
- * does. The read is recorded, as the listing's is, before the
- * export holds it.
+ * `null` for anyone but an admin, as the admin listing does. The read is
+ * recorded, as the listing's is, before the export holds it.
  */
 const openObligations = async (
   env: Env,
   person: Identity
 ): Promise<OpenObligations | null> => {
-  if (!isMemberAdmin(person)) {
+  if (!isAdmin(person.role)) {
     return null;
   }
   const listedAt = new Date().toISOString();

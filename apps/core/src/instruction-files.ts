@@ -211,7 +211,6 @@ const identitySchema = z.strictObject({
   role: roleSchema,
   teams: z.array(z.strictObject({ id: z.string(), name: z.string() })),
   staff: z.boolean(),
-  onboardingOnly: z.literal(true).optional(),
   expiresAt: z.string(),
 }) satisfies z.ZodType<Identity>;
 

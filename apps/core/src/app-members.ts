@@ -65,7 +65,6 @@ import type { SessionCheck } from "./session-check.ts";
 import {
   memberEntry,
   organizationGuests,
-  requireNotStaff,
   requireSharable,
   shareCandidates,
 } from "./sharing.ts";
@@ -75,8 +74,7 @@ import type { SharingRules } from "./sharing.ts";
 // and in which role (app-access.ts). Its builders share it with people and
 // teams of the organization, change their role and unshare it; everyone
 // with a role in it sees whom it is shared with. Every change is audited,
-// in the same batch as the change, with who made it. Grasp staff never
-// share an App: whom a client's data reaches is the client's decision.
+// in the same batch as the change, with who made it.
 
 type Row = typeof appMembers.$inferSelect;
 
@@ -392,9 +390,9 @@ export const listMembers = async (
   // Whom it is shared with is none of its data: its owner and admins see
   // it outside a team its Brain grants name (GRA-1842).
   const { id } = await appFor(env, by, app, "user", { managing: true });
-  // Whoever may share it: its builders and the admins, never Grasp staff.
+  // Whoever may share it: its builders and the admins.
   const builds = await appsBuiltBy(env, by, [id]);
-  const sharer = !by.staff && builds.has(id);
+  const sharer = builds.has(id);
   return await namedMembers(env, by, eq(appMembers.appId, id), sharer);
 };
 
@@ -410,7 +408,6 @@ export const addMember = async (
   input: unknown
 ): Promise<SubjectMember> => {
   const found = await editableApp(env, by, app);
-  requireNotStaff(by);
   const member = appErrors.parse("app.invalid", newSubjectMemberSchema, input);
   await requireSharable(env, member, sharingRules(found, member), by);
   const guest = member.type === "person" && (await isGuestNow(env, member.id));
@@ -511,7 +508,6 @@ export const removeMember = async (
   // nor by a team its Brain grants name that its owner or an admin isn't
   // in: it reads none of its data (GRA-1842).
   const found = await appFor(env, by, app, "builder", { managing: true });
-  requireNotStaff(by);
   const member = appErrors.parse("app.invalid", subjectMemberRefSchema, input);
   const db = drizzle(env.DB);
   const before = await db

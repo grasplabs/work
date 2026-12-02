@@ -20,7 +20,7 @@ import type { Took } from "./store.ts";
 // lines its people chose to share as how their team works, from
 // the first person who told one: never one person's fact as it was said,
 // never their name, never what anyone thinks of the work. Members and
-// admins read only these; staff read none (brain-rpc.ts).
+// admins read only these (brain-rpc.ts).
 //
 // The careful model puts the facts together, because nobody waits for it.
 // It sees each fact under a neutral label (`F3`) grouped by a neutral

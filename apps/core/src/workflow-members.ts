@@ -23,7 +23,6 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
   memberEntry,
-  requireNotStaff,
   requireSharable,
   shareCandidates,
   stillMembers,
@@ -40,8 +39,7 @@ import {
 // change their role and unshare it; everyone with a role in it sees whom
 // it is shared with. Every change is audited, in the same batch as the
 // change, with who made it, and moves the workflow's generation on, so a
-// start decided before it is decided again. Grasp staff never share a
-// workflow: whom a client's data reaches is the client's decision.
+// start decided before it is decided again.
 
 /**
  * Whom workflow `id` is shared with, for anyone with a role in it, each
@@ -110,8 +108,8 @@ export const workflowMembers = async (
 
 /**
  * Shares workflow `id` with a person or team in a role, for `by`, who must
- * build it and isn't Grasp staff: never with its owner; as a builder, only
- * with someone whose organization role builds. Sharing again changes the
+ * build it: never with its owner; as a builder, only with someone whose
+ * organization role builds. Sharing again changes the
  * role, and records only a change.
  */
 export const shareWorkflowResource = async (
@@ -120,7 +118,6 @@ export const shareWorkflowResource = async (
   id: unknown,
   input: unknown
 ): Promise<SubjectMember> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const { role, ...member } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -218,7 +215,7 @@ export const shareWorkflowResource = async (
 
 /**
  * Stops sharing workflow `id` with a person or team, for `by`, who must
- * build it and isn't Grasp staff. Unsharing someone it isn't shared with
+ * build it. Unsharing someone it isn't shared with
  * changes and records nothing.
  */
 export const unshareWorkflowResource = async (
@@ -227,7 +224,6 @@ export const unshareWorkflowResource = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const member: SubjectMemberRef = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -299,10 +295,9 @@ export class WorkflowMembersRpc
     });
   }
 
-  /** For whoever may share it: a builder, never Grasp staff. */
+  /** For whoever may share it: a builder. */
   async candidates(id: string): Promise<ShareCandidates> {
     return await withPerson(this.#check, async (person) => {
-      requireNotStaff(person);
       await requireWorkflowRole(this.#env, person, id, "builder");
       return await shareCandidates(this.#env, person);
     });

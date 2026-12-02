@@ -4,6 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -24,11 +25,7 @@ import {
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { unusedRetiredWithdrawn } from "./packages/approvals.ts";
-import {
-  requireMemberAdmin,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 
 // How long a sealed release stays (spec 16.3), and how it is revoked.
@@ -246,7 +243,7 @@ export const placeHold = async (
   hold: string,
   reason: string
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const hash = await sealedHash(env, key);
   const db = drizzle(env.DB);
   const [held] = await auditedBatch(env, db, [
@@ -289,7 +286,7 @@ export const releaseHold = async (
   key: ReleaseKey,
   hold: string
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const db = drizzle(env.DB);
   const [released] = await auditedBatch(env, db, [
     db
@@ -332,7 +329,7 @@ export const revokeRelease = async (
   key: ReleaseKey,
   reason: string
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   await sealedHash(env, key);
   const db = drizzle(env.DB);
   const at = new Date();

@@ -475,8 +475,9 @@ export const apiOf = (person: Pick<Person, "cookie">) => {
 
 /**
  * Grasp's staff member of the stack, signed in now with Google through
- * Grasp's Workspace (the stack's staff window, apps/core/test/sign-in-config.ts):
- * not a member of the company, and never signed out by the gate.
+ * Grasp's Workspace (apps/core/test/sign-in-config.ts), as the company
+ * lets staff in until its admins turn that off: an admin, not a member of
+ * the company, and never signed out by the gate.
  */
 export const signInStaff = async (): Promise<Person> => {
   const cookie = await signInAs(localStaff, "grasp-staff");

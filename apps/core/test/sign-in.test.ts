@@ -31,6 +31,7 @@ import {
   sessionCookieName,
   signIn,
   signedIn,
+  signedInApi,
   staffPerson,
   startSignIn,
   whoami,
@@ -460,21 +461,6 @@ describe("the client's IP", () => {
   });
 });
 
-const day = 24 * 60 * 60 * 1000;
-
-const staffWindow = (opened: number, until: number) =>
-  withSignIn({
-    staff: {
-      ...signInConfig.staff,
-      opened: new Date(opened).toISOString(),
-      until: new Date(until).toISOString(),
-    },
-  });
-const closedWindow = staffWindow(
-  Date.parse("2000-01-01T00:00:00Z"),
-  Date.parse("2000-01-02T00:00:00Z")
-);
-
 describe("Grasp staff access", () => {
   it("lets Grasp's Workspace in with Google, and logs it", async () => {
     let session = "";
@@ -490,6 +476,18 @@ describe("Grasp staff access", () => {
         actor: { type: "staff", userId: identity.userId },
       })
     );
+  });
+
+  it("ends a staff session eight hours after it starts", async () => {
+    const start = Date.parse("2026-06-01T09:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      const session = await signedIn(idp, "grasp-staff", staffPerson());
+      const { expiresAt } = await whoami(session);
+      expect(Date.parse(expiresAt)).toBe(start + 8 * 60 * 60 * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lets in no one but Grasp's Workspace, by Google's word, whatever the address", async () => {
@@ -508,128 +506,36 @@ describe("Grasp staff access", () => {
     ]);
   });
 
-  it("ends a staff session once the window names another Workspace", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const moved = withSignIn({
-      staff: {
-        ...signInConfig.staff,
-        google: {
-          ...signInConfig.staff.google,
-          hostedDomain: "elsewhere.test",
-        },
-      },
-    });
-    const refusal = await whoami(session, moved).catch(
-      (error: unknown) => error
-    );
-    expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-  });
-
-  it("ends a staff session eight hours after it starts, or when the window ends if that is sooner", async () => {
-    const start = Date.parse("2026-06-01T09:00:00.000Z");
-    const hours = (count: number) => start + count * 60 * 60 * 1000;
-    const longWindow = staffWindow(start - day, start + 3 * day);
-    const shortWindow = staffWindow(start - day, hours(2));
-    vi.useFakeTimers({ toFake: ["Date"], now: start });
-    try {
-      const endOf = async (coreEnv: Env) => {
-        const session = await signedIn(idp, "grasp-staff", staffPerson(), {
-          coreEnv,
-        });
-        const { expiresAt } = await whoami(session, coreEnv);
-        return Date.parse(expiresAt);
-      };
-      expect({
-        long: await endOf(longWindow),
-        short: await endOf(shortWindow),
-      }).toStrictEqual({ long: hours(8), short: hours(2) });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("ends staff sessions when the window closes", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const refusal = await whoami(session, closedWindow).catch(
-      (error: unknown) => error
-    );
-    expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-  });
-
-  it("offers and allows no staff sign-in while no window is open", async () => {
-    const noStaff = {
-      providerId: "grasp-staff",
-      label: "Grasp staff",
-      staff: true,
+  it("keeps Grasp's staff out while the organization says so: signed out at once, refused with its reason, and let in again once it lets them", async () => {
+    const before = await signedIn(idp, "grasp-staff", staffPerson());
+    const { api: admin } = await signedInApi(idp, "admin");
+    await admin.orgSettings.updateStaffAccess({ on: false });
+    const out = {
+      session: await whoami(before).catch(
+        (error: unknown) => authErrors.codeOf(error) ?? error
+      ),
+      signIn: await outcome("grasp-staff", staffPerson()),
     };
-    const now = Date.now();
-    const shut = [
-      closedWindow,
-      withSignIn({ staff: undefined }),
-      // Not open yet.
-      staffWindow(now + day, now + 2 * day),
-      // Longer than the seven days allowed, even this close to its end.
-      staffWindow(now - 6 * day, now + 2 * day),
-    ];
-    const offered = await Promise.all(
-      shut.map(async (coreEnv) => {
-        const { core } = await openRpc(undefined, { coreEnv });
-        try {
-          return await core.signInOptions();
-        } finally {
-          core[Symbol.dispose]();
-        }
-      })
+    await admin.orgSettings.updateStaffAccess({ on: true });
+    const back = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
     );
-    for (const options of offered) {
-      expect(options).not.toContainEqual(noStaff);
-    }
-    const started = await Promise.all(
-      shut.map(
-        async (coreEnv) =>
-          await startSignIn("grasp-staff", { coreEnv }).catch(
-            (error: unknown) => error
-          )
-      )
-    );
-    for (const attempt of started) {
-      expect(attempt).toBeInstanceOf(Error);
-    }
-  });
-
-  it("offers and allows no staff sign-in through an open window that names no staff", async () => {
-    const now = Date.now();
-    const adminOnly = withSignIn({
-      staff: {
-        role: "admin",
-        scope: "onboarding",
-        opened: new Date(now - day).toISOString(),
-        until: new Date(now + day).toISOString(),
+    expect({ out, back: back.staff }).toStrictEqual({
+      out: {
+        session: "auth.unauthenticated",
+        signIn: refused("staff_access_off"),
       },
+      back: true,
     });
-    const { core } = await openRpc(undefined, { coreEnv: adminOnly });
-    try {
-      await expect(core.signInOptions()).resolves.not.toContainEqual({
-        providerId: "grasp-staff",
-        label: "Grasp staff",
-        staff: true,
-      });
-    } finally {
-      core[Symbol.dispose]();
-    }
-    const started = await startSignIn("grasp-staff", {
-      coreEnv: adminOnly,
-    }).catch((error: unknown) => error);
-    expect(started).toBeInstanceOf(Error);
   });
 
-  it("won't finish a staff sign-in once the window has closed", async () => {
+  it("won't finish a staff sign-in begun before the organization kept staff out", async () => {
     const started = await startSignIn("grasp-staff");
     const callback = idp.authorize(started.authorizationUrl, staffPerson());
-    const finished = await finishSignIn(callback, {
-      cookie: started.cookie,
-      coreEnv: closedWindow,
-    });
+    const { api: admin } = await signedInApi(idp, "admin");
+    await admin.orgSettings.updateStaffAccess({ on: false });
+    const finished = await finishSignIn(callback, { cookie: started.cookie });
+    await admin.orgSettings.updateStaffAccess({ on: true });
     expect(finished.headers.getSetCookie().join(",")).not.toContain(
       `${sessionCookieName}=`
     );

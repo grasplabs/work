@@ -212,7 +212,7 @@ export const isWorkflowMutationPath = (contractId: string): boolean =>
 
 /** Who asks, and through which App's current release. */
 interface Asking {
-  readonly by: { readonly userId: string; readonly staff?: boolean };
+  readonly by: { readonly userId: string };
   readonly app: AppId;
   readonly version: number;
   readonly release: Release;
@@ -234,8 +234,7 @@ export interface Resolved {
  */
 const askingOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown
 ): Promise<Asking> => {
   const found = await usableApp(env, by, app);
@@ -381,14 +380,11 @@ interface SeenRun {
 
 /**
  * That a decision of the run in the statement asks `asking`'s person now,
- * as SQL: one still pending they may answer (`answerableByNow`), never for
- * staff, as answering it requires (page-decisions.ts, `appDecision`). What
- * lets a reviewer watch the run they decide on.
+ * as SQL: one still pending they may answer (`answerableByNow`), as
+ * answering it requires (page-decisions.ts, `appDecision`). What lets a
+ * reviewer watch the run they decide on.
  */
 const askedNowSql = (env: Env, asking: Asking): SQL => {
-  if (asking.by.staff === true) {
-    return sql`0`;
-  }
   const db = drizzle(env.DB);
   return exists(
     db
@@ -778,10 +774,7 @@ const snapshotWaits = async (
     env,
     row.id,
     await waitsOf(env, row, resolved, canSend),
-    {
-      userId: asking.by.userId,
-      ...(asking.by.staff === true ? { staff: true } : {}),
-    }
+    { userId: asking.by.userId }
   );
   // A reviewer watching a run they decide on (`seenRun`'s `watching`)
   // sees only the decisions asking them: nothing else it waits on.
@@ -1610,8 +1603,7 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
  */
 export const answerWorkflowMutation = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   call: MutationCall
 ): Promise<{ value: Json; manifestHash: string }> => {
@@ -1712,16 +1704,11 @@ export const startCallIn = async (
 export interface WorkflowCaller {
   readonly app: string;
   readonly userId: string;
-  /** Grasp staff: asked no client's decision. */
-  readonly staff?: boolean;
 }
 
 /** `caller` asking through `release`, the App's current one. */
 const askingFor = (caller: WorkflowCaller, release: Release): Asking => ({
-  by: {
-    userId: caller.userId,
-    ...(caller.staff === true ? { staff: true } : {}),
-  },
+  by: { userId: caller.userId },
   app: appIdSchema.parse(caller.app),
   version: release.manifest.resourceVersion,
   release,

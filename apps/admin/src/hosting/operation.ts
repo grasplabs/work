@@ -1051,7 +1051,6 @@ interface Loaded {
     generation: number;
     rotationLiveAt: Date | null;
     signIn: string | null;
-    staffWindow: string | null;
     /** The onboarding its company starts with, by name; null for all of it. */
     startingFlow: string | null;
     /** When it was added, where it starts closed; null where it starts open. */
@@ -1574,7 +1573,6 @@ const coreVarsOf = (
   const derived = derivedCoreConfig({
     clientId: loaded.held.clientId,
     signIn: loaded.client.signIn,
-    staffWindow: loaded.client.staffWindow,
     startingFlow: loaded.client.startingFlow,
     closedFrom: loaded.client.closedFrom,
     domain: context.router.domain,
@@ -1656,7 +1654,6 @@ const load = async (
       generation: clients.generation,
       rotationLiveAt: clients.rotationLiveAt,
       signIn: clients.signIn,
-      staffWindow: clients.staffWindow,
       startingFlow: clients.startingFlow,
       closedFrom: clients.closedFrom,
       teamsBot: clients.teamsBot,

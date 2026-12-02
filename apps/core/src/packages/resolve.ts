@@ -30,8 +30,7 @@ import { builtSubject } from "./subjects.ts";
 /**
  * Resolves what an App's source asks for (`input`) into
  * an exact lock, scans it, and proposes it for a builder's approval, for
- * one of its builders or the chat's agent acting for one; never Grasp
- * staff.
+ * one of its builders or the chat's agent acting for one.
  */
 export const resolveDependencies = async (
   env: Env,

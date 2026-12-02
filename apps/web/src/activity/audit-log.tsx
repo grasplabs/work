@@ -106,6 +106,7 @@ export const auditFilterOf = ({
   type,
   action,
   actor,
+  staff,
   target,
   from,
   to,
@@ -113,6 +114,7 @@ export const auditFilterOf = ({
   type,
   action,
   actorId: actor,
+  actorType: staff === undefined ? undefined : "staff",
   targetId: target,
   from: from === undefined ? undefined : midnight(from),
   to: to === undefined ? undefined : midnight(to, 1),
@@ -243,6 +245,7 @@ interface Shown {
   target: string;
   from: string | undefined;
   to: string | undefined;
+  staff: boolean;
   archive: boolean;
 }
 
@@ -253,6 +256,7 @@ const shownOf = (search: LogSearch): Shown => ({
   target: search.target ?? "",
   from: search.from,
   to: search.to,
+  staff: search.staff === true,
   archive: search.archive === true,
 });
 
@@ -263,6 +267,7 @@ const filtersSet = (search: LogSearch): number =>
     search.from ?? search.to,
     search.action,
     search.target,
+    search.staff,
     search.archive,
   ].filter((value) => value !== undefined).length;
 
@@ -346,10 +351,10 @@ const LogSearchField = ({
 };
 
 /**
- * Filters: the type, the dates and the archive in place of the log, set
- * together and shown at once; its trigger counts those set. The action
- * and what an event was about are set from an event's details, and show
- * here while they are set, to change or clear.
+ * Filters: the type, the dates, Grasp staff alone and the archive in
+ * place of the log, set together and shown at once; its trigger counts
+ * those set. The action and what an event was about are set from an
+ * event's details, and show here while they are set, to change or clear.
  */
 const LogFiltersControl = ({ search }: { search: LogSearch }) => {
   const { t } = useLingui();
@@ -373,6 +378,7 @@ const LogFiltersControl = ({ search }: { search: LogSearch }) => {
               target: next.target,
               from: next.from,
               to: next.to,
+              staff: next.staff ? true : undefined,
               archive: next.archive ? true : undefined,
             }
       ),
@@ -453,6 +459,15 @@ const LogFiltersControl = ({ search }: { search: LogSearch }) => {
               />
             </Field>
           )}
+          <Field orientation="horizontal">
+            <FieldLabel>{t`Only Grasp staff`}</FieldLabel>
+            <Switch
+              checked={shown.staff}
+              onCheckedChange={(staff: boolean) => {
+                setShown({ ...shown, staff });
+              }}
+            />
+          </Field>
           <Field orientation="horizontal">
             <FieldLabel>{t`Search the archive`}</FieldLabel>
             <Switch

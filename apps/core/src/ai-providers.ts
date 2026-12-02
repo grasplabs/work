@@ -77,9 +77,8 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 // ai-providers, `AiProvidersApi`): its keys, which live only in connect,
 // sealed (connect's ai-providers.ts), and the models its calls use, which
 // core's model gateway routes by (models.ts, ai-model-choice.ts). Its
-// admins read them, Grasp staff included (whose every view is audited,
-// staff-audit.ts); only its own admins change them: whose key pays for
-// the organization's calls is the client's to say. Threat model, and how
+// admins read and change them (a Grasp staff member's every view is
+// audited, staff-audit.ts). Threat model, and how
 // each is closed:
 //
 // - A key kept, logged or answered by core: `add` hands it straight to
@@ -92,7 +91,7 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 //   on every request, and is sealed with the key, which is only ever sent
 //   there.
 // - Someone other than the organization's own admins changing whose key
-//   pays: every change requires one, never Grasp staff, checked again
+//   pays: every change requires one, checked again
 //   against the members table as it is made (a session's role may be a
 //   few minutes old), and is audited in their name with the provider and
 //   never the key: by connect, in the same write as the key's change, so
@@ -110,9 +109,9 @@ const testLine = "Reply with the single word OK.";
 /** How long a test may take. */
 const testTimeoutMs = 30_000;
 
-/** Only the organization's own admins change its providers, never Grasp staff. */
+/** Only the organization's admins change its providers. */
 const requireOwnAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role)) {
     log.warn("ai_provider.refused", { actor: by.userId });
     throw roleErrors.create("role.forbidden");
   }
@@ -589,8 +588,7 @@ const removeProvider = async (
 
 /**
  * Sets whose key the organization's AI runs on, while `by` is one of its
- * own admins: never Grasp's staff, who would be choosing what Grasp is
- * paid for. Grasp's AI only where this deployment has Grasp's key for it.
+ * admins. Grasp's AI only where this deployment has Grasp's key for it.
  * The write and its audit event in one batch, recorded only when it
  * changed. Every workflow run held for a working key tries again at once:
  * on the key now chosen.

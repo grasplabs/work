@@ -5,7 +5,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { ReadRequest } from "@grasp-os/shared/store-reads";
 import { committedSchema, dataErrors } from "@grasp-os/shared/stores";
@@ -30,7 +30,6 @@ import type { Acting } from "./auth/identity.ts";
 import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import type {
@@ -72,12 +71,10 @@ import type {
 //   organization's admins among them, never its creator as such. A store
 //   is never shared on its own: whom it serves follows the App's
 //   membership. Anyone else gets `data.store_unavailable`, as for a store
-//   that doesn't exist. Grasp staff never delete a store: whether a
-//   client's data is destroyed is the client's decision.
+//   that doesn't exist.
 // - A removed App's store stuck: a removed App has no builders, so the
-//   organization's own admins (never Grasp staff) read, change and delete
-//   it (`managedBy`), so its records are never
-//   stuck (erasure, GRA-335).
+//   organization's admins read, change and delete it (`managedBy`), so
+//   its records are never stuck (erasure, GRA-335).
 // - A store is deleted while something still relies on it: the store's
 //   own object refuses (`data.store_in_use`) while any receipt not yet
 //   expired refers to it, which an attempt in flight, a retry to come, a
@@ -418,7 +415,7 @@ const managedBy = async (
     // Its admins', and only those in every team whose Brain content it
     // may hold (GRA-1842), as for a live App.
     if (
-      !isMemberAdmin(by) ||
+      !isAdmin(by.role) ||
       !(await mayReadBrainTeamsOf(
         env,
         app.id,
@@ -509,10 +506,9 @@ const boundToRelease = async (env: Env, id: StoreId): Promise<boolean> => {
 };
 
 /**
- * Deletes store `id` for `by`, who must manage it and isn't Grasp staff:
- * marked closing first, by this deletion alone (`markClosing`), and
- * refused, and audited, while another deletion holds the mark
- * (`data.store_closing`), while any sealed release its App keeps is bound
+ * Deletes store `id` for `by`, who must manage it: marked closing first,
+ * by this deletion alone (`markClosing`), and refused, and audited, while
+ * another deletion holds the mark (`data.store_closing`), while any sealed release its App keeps is bound
  * to it (`data.store_bound`: its calls would fail with
  * `data.store_unavailable`), or while a receipt not yet expired refers to
  * it (`data.store_in_use`: the store's object decides, store-host.ts).
@@ -525,7 +521,6 @@ export const deleteStore = async (
   by: Acting,
   id: string
 ): Promise<void> => {
-  requireNotStaff(by);
   const store = await managedBy(env, by, id);
   const actor = by.actor ?? actorOf(by);
   // Marked closing first, by this deletion alone, before its object is

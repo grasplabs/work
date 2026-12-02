@@ -4,7 +4,7 @@ import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { isMemberAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
 import type {
@@ -71,8 +71,7 @@ import { shippedSkills } from "./shipped-skills.ts";
 // - Instructions planted company-wide or in a team (a shared skill steers
 //   its audience's agents): a shared skill is written only as an admin's
 //   decision says, and a decision is written only by one of the
-//   organization's own admins (never Grasp staff), checked in the very
-//   statement that writes it. A share with a team is asked only by one of
+//   organization's admins, checked in the very statement that writes it. A share with a team is asked only by one of
 //   its members and decided only while its asker is still one, each
 //   checked in the statement that writes it (`inAudience`): a team they
 //   aren't in, one that doesn't exist and another organization's are
@@ -124,13 +123,6 @@ const noShipped: ReadonlySet<string> = new Set();
 
 /** How many times a reconcile tries again over a version that moved, before it leaves the name to the clock. */
 const reconcileAttempts = 3;
-
-/** `by`, refused unless one of the organization's own admins. */
-const requireAdmin = (by: Identity): void => {
-  if (!isMemberAdmin(by)) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /**
  * That `personId` is a member now and no erasure of them has begun, as the
@@ -512,7 +504,7 @@ export const skillsOverview = async (
         ]
       : []
   );
-  const requests = isMemberAdmin(by)
+  const requests = isAdmin(by.role)
     ? await sharesQuery(db)
         .where(decidable())
         .orderBy(asc(skillShares.requestedAt), asc(skillShares.id))
@@ -1111,7 +1103,7 @@ export const waitingShares = async (
   env: Env,
   by: Identity
 ): Promise<SkillShare[]> => {
-  if (!isMemberAdmin(by)) {
+  if (!isAdmin(by.role)) {
     return [];
   }
   const rows = await sharesQuery(drizzle(env.DB))

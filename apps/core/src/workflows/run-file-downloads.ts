@@ -27,7 +27,7 @@ import {
   uuidFromHash,
 } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
-import { identifyFull } from "../auth/identity.ts";
+import { identify } from "../auth/identity.ts";
 import {
   workflowResourceRuns,
   workflowRunFileChunks,
@@ -35,6 +35,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { errorResponse } from "../errors.ts";
+import { routeMember } from "../staff-audit.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { runEvidenceHolds } from "./resource-reads.ts";
 import { detailsRemoved } from "./retention.ts";
@@ -45,9 +46,8 @@ import { detailsRemoved } from "./retention.ts";
 //
 // - Someone else reading them: the run's person, or one of the
 //   organization's admins with a role in the workflow, as for what the run
-//   returned (`resourceRunFor`). Grasp staff never: a staff session isn't
-//   signed in to the workspace at all
-//   (`identifyFull`). Anyone else, and any file not found by its own ID,
+//   returned (`resourceRunFor`), Grasp staff as an admin, on record.
+//   Anyone else, and any file not found by its own ID,
 //   its run's and its workflow's together, is told the file isn't there
 //   (`file.not_found`), as a missing one is.
 // - A file half written, deleted, or kept past its run's details: only a
@@ -145,7 +145,7 @@ const mayDownload = async (
   if (!own && !builder) {
     return undefined;
   }
-  const allowed = !by.staff && (own || isAdmin(by.role));
+  const allowed = own || isAdmin(by.role);
   return {
     workflow,
     run: runId,
@@ -361,7 +361,11 @@ export const runFileResponse = async (
       requestId
     );
   }
-  const person = await identifyFull(env, request.headers);
+  const person = await routeMember(
+    env,
+    await identify(env, request.headers),
+    "workflows.run_file"
+  );
   if (person === undefined) {
     return errorResponse(
       401,
@@ -401,7 +405,7 @@ export const runFileResponse = async (
           // Decided again before each chunk: the session as it is now, its
           // person's role, the run's details and the file's state.
           const stillAllowed = async (): Promise<void> => {
-            const now = await identifyFull(env, request.headers);
+            const now = await identify(env, request.headers);
             const still =
               now?.userId === person.userId
                 ? await downloadable(

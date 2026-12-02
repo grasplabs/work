@@ -65,7 +65,7 @@ import {
 //   only on a person's own `/rpc` session, with the session's identity.
 // - Someone who doesn't build the App deciding: the decider
 //   must build the request's own subject (`builtSubject`), never one they
-//   name; Grasp staff never decide.
+//   name.
 // - An approval replayed for another graph: the decision names the graph
 //   hash its person reviewed, and the one update that takes it lands only
 //   while that request is pending with exactly that graph. A request
@@ -449,7 +449,7 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 /**
  * Approves or denies a pending request for `by`, once, as a builder of
  * its App, from their own session: never an agent acting for
- * them, nor Grasp staff. One conditional update is the decision: it lands
+ * them. One conditional update is the decision: it lands
  * only while the request is pending with the graph `by` reviewed. The
  * person who asked may decide (the chat's card asks them): the audit
  * event says so (`selfDecided`).
@@ -460,7 +460,7 @@ export const decideDependency = async (
   input: unknown,
   decision: unknown
 ): Promise<DependencyRequest> => {
-  if (by.staff || by.actor !== undefined || by.via !== undefined) {
+  if (by.actor !== undefined || by.via !== undefined) {
     throw dependencyErrors.create("dependency.forbidden");
   }
   const { approved, graphHash, reason } = dependencyErrors.parse(

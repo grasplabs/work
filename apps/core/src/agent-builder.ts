@@ -45,7 +45,6 @@ import {
 import { modelSettings } from "./models.ts";
 import { ownAgentsOn, ownAgentsOnSql } from "./own-agents-switch.ts";
 import {
-  requireCompanyAdmin,
   requireKnownTeams,
   storedNarrowing,
   teamsDetail,
@@ -63,7 +62,7 @@ import { audienceOf, off, storedOf } from "./tool-classes.ts";
 // them before an admin said so. What the company has off stays off
 // whatever an agent's row says: the class gate asks the company first.
 //
-// The company's own admins change agents, never Grasp staff, and every
+// The company's own admins change agents, and every
 // change is audited; one that changes nothing records nothing. What an
 // agent is told is its instruction file in the Brain, saved and audited
 // as instruction files are (instruction-files.ts), never here.
@@ -225,7 +224,7 @@ export const makeAgent = async (
   identity: Identity,
   input: unknown
 ): Promise<Agent> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const made = inputOf(input);
   const id = `agent-${crypto.randomUUID()}`;
   await Promise.all([
@@ -319,7 +318,7 @@ const requireOwnNameFree = async (
  * reach, place or class: who reaches it is its owner, in Grasp's own chat
  * (agent-reach.ts), and each class is for it as the company has the class
  * for that person, so it does at most what the company's first agent may
- * do for them. Anyone of the company makes one, never Grasp's staff.
+ * do for them. Anyone of the company makes one.
  * Throws `agent.record_invalid`, `agent.name_taken` for a name another of
  * their own has, `agent.model_unknown`, `agent.too_many_own` past
  * {@link ownAgentsMax}, and `role.forbidden` for someone no longer one of
@@ -330,9 +329,6 @@ export const makeOwnAgent = async (
   identity: Identity,
   input: unknown
 ): Promise<Agent> => {
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const made = inputOf(input);
   if (!(await ownAgentsOn(env))) {
     throw agentErrors.create("agent.own_off");
@@ -663,7 +659,7 @@ export const setAgentReach = async (
   on: unknown,
   audience: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const parsed = agentAudienceSchema.safeParse(audience);
   if (!(typeof on === "boolean" && parsed.success)) {
     throw agentErrors.create("agent.record_invalid");
@@ -724,7 +720,7 @@ export const setAgentToolClass = async (
   toolClass: unknown,
   audience: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
   const parsedAudience = appClassAudienceSchema.safeParse(audience);
   if (!(parsedClass.success && parsedAudience.success)) {
@@ -839,7 +835,7 @@ export const offerOwnAgent = async (
 
 /**
  * The agents people offered the company, the oldest offer first: for its
- * admins, Grasp's staff among them, who read and change nothing.
+ * admins.
  */
 export const listOfferedAgents = async (
   env: Env,
@@ -876,7 +872,7 @@ const requireOffered = async (env: Env, agentId: unknown): Promise<Agent> => {
  * left them. What its owner told it (their instruction file, in their own
  * store) doesn't go with it: it starts told nothing until an admin writes
  * its file (GRA-1833). Throws `agent.not_offered` for one that isn't
- * offered now. The company's own admins only, never Grasp's staff.
+ * offered now. The company's own admins only.
  *
  * The batch holds what was read: the agent is taken on only while it is
  * still offered by the same owner, and its reach and classes are written
@@ -888,7 +884,7 @@ export const adoptAgent = async (
   identity: Identity,
   agentId: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const agent = await requireOffered(env, agentId);
   await requireNameFree(env, agent.name, agent.id);
   const now = new Date();
@@ -965,7 +961,7 @@ export const declineAgent = async (
   identity: Identity,
   agentId: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const agent = await requireOffered(env, agentId);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

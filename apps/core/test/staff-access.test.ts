@@ -1,0 +1,138 @@
+import { auditExportPath } from "@grasp-os/shared/audit-log";
+import { describe, expect, it } from "vite-plus/test";
+
+import { mockIdp } from "./idp.ts";
+import {
+  endedRun,
+  greetingTasks,
+  jsonWorkflowAppsOf,
+  publishedWorkflow,
+} from "./json-workflow-apps.ts";
+import {
+  auditedDuring,
+  openRpc,
+  outcome,
+  routed,
+  signedIn,
+  signedInApi,
+  staffPerson,
+  unique,
+} from "./sign-in.ts";
+
+// Grasp's staff on a client's deployment (Nick, 2 December 2026: "staff
+// access is staff access"): while the organization lets them in, a staff
+// member signed in through Grasp's Workspace is an admin there, each
+// thing they do on record as staff; the organization's own admins, and
+// they alone, keep them out with one switch (core's staff-access.ts). The
+// ways it can fail, tried here:
+//
+// - Staff reaching less than an admin, over `/rpc`, a route of core's own
+//   or a write that checks who acts as it lands.
+// - Staff acting without a trace, or as someone else.
+// - A deployment that never set the switch keeping staff out.
+// - Staff flipping the switch themselves.
+// - Staff staying in once it is off.
+
+const idp = mockIdp();
+
+/** Staff, on a connection of their own. */
+const staffOn = async () => {
+  const session = await signedIn(idp, "grasp-staff", staffPerson());
+  const { core } = await openRpc(session);
+  return { session, api: core.authenticate() };
+};
+
+const { signedIn: signedInPerson } = jsonWorkflowAppsOf(idp);
+
+/** A builder's workflow that finishes, shared with `userId` as its user. */
+const sharedWorkflow = async (userId: string) => {
+  const builder = await signedInPerson("builder");
+  await builder.api.apps.create({ name: "Reports" });
+  const { id } = await publishedWorkflow(builder, greetingTasks());
+  await builder.api.workflowResources.members.add(id, {
+    type: "person",
+    id: userId,
+    role: "user",
+  });
+  return { builder, workflow: id };
+};
+
+/** A start of version 1, under a key of its own, as a session starts one. */
+const startOf = () => ({ expected: 1, args: { who: "Ada" }, key: unique() });
+
+describe("a Grasp staff session", () => {
+  it("is an admin's, over /rpc, core's routes and the writes that check who acts, each on record as staff", async () => {
+    const { session, api } = await staffOn();
+    const who = await api.whoami();
+    const { builder, workflow } = await sharedWorkflow(who.userId);
+    const audit = await routed(`${auditExportPath}?format=csv`, {
+      headers: { cookie: session },
+    });
+    await audit.body?.cancel();
+    let runId = "";
+    const events = await auditedDuring(async () => {
+      await api.apps.create({ name: "Staff's" });
+      ({ runId } = await api.workflowResources.start(workflow, startOf()));
+    });
+    const { status } = await endedRun(builder, workflow, runId);
+
+    expect({
+      who: { staff: who.staff, role: who.role },
+      reads: {
+        members: await outcome(api.members.list()),
+        chats: await outcome(api.chats.list()),
+        brain: await outcome(api.brain.read()),
+        auditLog: await outcome(api.audit.search()),
+        waiting: await outcome(api.waiting.list()),
+        onboarding: await outcome(api.onboarding.view()),
+      },
+      audit: audit.status,
+      run: status,
+      created: events
+        .filter(({ action }) => action === "app.created")
+        .map(({ actor }) => actor),
+    }).toStrictEqual({
+      who: { staff: true, role: "admin" },
+      reads: {
+        members: "ok",
+        chats: "ok",
+        brain: "ok",
+        auditLog: "ok",
+        waiting: "ok",
+        onboarding: "ok",
+      },
+      audit: 200,
+      run: "completed",
+      created: [{ type: "staff", userId: who.userId }],
+    });
+  });
+});
+
+describe("the organization's switch", () => {
+  it("lets staff in on a deployment that never set it, only its own admins turn it off, on record, and off signs staff out at once", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const { session, api: staff } = await staffOn();
+    const before = await admin.orgSettings.staffAccess();
+    const byStaff = await outcome(
+      staff.orgSettings.updateStaffAccess({ on: false })
+    );
+    const events = await auditedDuring(async () => {
+      await admin.orgSettings.updateStaffAccess({ on: false });
+    });
+    const { core } = await openRpc(session);
+    const after = await outcome(core.authenticate().whoami());
+    await admin.orgSettings.updateStaffAccess({ on: true });
+
+    expect({
+      before,
+      byStaff,
+      changed: events.map(({ action, actor }) => [action, actor.type]),
+      after,
+    }).toStrictEqual({
+      before: { offered: true, on: true },
+      byStaff: "role.forbidden",
+      changed: [["org_settings.staff_access.updated", "person"]],
+      after: "auth.unauthenticated",
+    });
+  });
+});

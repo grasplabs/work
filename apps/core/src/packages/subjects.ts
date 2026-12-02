@@ -7,7 +7,6 @@ import type {
   DependencySubject,
   NamedDependencySubject,
 } from "@grasp-os/shared/dependencies";
-import { roleErrors } from "@grasp-os/shared/roles";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -34,8 +33,8 @@ export const subjectOfInput = (input: unknown): DependencySubject =>
 
 /**
  * `subject`, for one of its builders, with its name: `app.not_found` for
- * anyone with no role in it, and `role.forbidden` for one who only uses it
- * or is Grasp staff. With `change`, for asking for its packages, an
+ * anyone with no role in it, and `role.forbidden` for one who only uses
+ * it. With `change`, for asking for its packages, an
  * archived App refuses (`app.archived`).
  */
 export const builtSubject = async (
@@ -44,11 +43,6 @@ export const builtSubject = async (
   subject: DependencySubject,
   change = false
 ): Promise<NamedDependencySubject> => {
-  // Grasp staff neither ask for nor decide what a client's Apps may use,
-  // whatever role their session carries.
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const { id, name } = change
     ? await editableApp(env, by, subject.id)
     : await appFor(env, by, subject.id, "builder");

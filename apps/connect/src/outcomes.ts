@@ -29,7 +29,7 @@ import {
   codeSubjectOf,
   codeSubjectSchema,
 } from "@grasp-os/shared/permissions";
-import { isMemberAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -184,8 +184,8 @@ const anyUnder = async (env: Env, key: UnknownOutcomeKey): Promise<boolean> => {
 /**
  * The calls of unknown outcome that acted for `person`, newest first, at
  * most {@link listLimit} a page, the next page `before` the last one's
- * cursor: none for Grasp staff, who act for nobody here. One connect may
- * still recover on its own is listed too: the person may know better.
+ * cursor. One connect may still recover on its own is listed too: the
+ * person may know better.
  */
 export const listUnknownOutcomes = async (
   env: Env,
@@ -197,9 +197,6 @@ export const listUnknownOutcomes = async (
     throw connectErrors.create("connect.invalid");
   }
   const page = after(before);
-  if (parsed.data.staff) {
-    return [];
-  }
   const rows = await drizzle(env.DB)
     .select({ row: idempotentCalls, connection: shownConnection })
     .from(idempotentCalls)
@@ -288,7 +285,7 @@ const listingOf = async ({
  * Every person's calls of unknown outcome, newest first, paged as
  * `listUnknownOutcomes` is, as an admin sees them (`listingOf`): only for
  * one of the organization's own admins, as core read them now; refused to
- * anyone else, Grasp staff included, who act for nobody here.
+ * anyone else.
  */
 export const listAllUnknownOutcomes = async (
   env: Env,
@@ -299,7 +296,7 @@ export const listAllUnknownOutcomes = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  if (!isMemberAdmin(parsed.data)) {
+  if (!isAdmin(parsed.data.role)) {
     throw roleErrors.create("role.forbidden");
   }
   const rows = await drizzle(env.DB)
@@ -321,9 +318,6 @@ const unknownRowOf = async (
   person: ConnectionPerson,
   key: UnknownOutcomeKey
 ): Promise<Row | undefined> => {
-  if (person.staff) {
-    return undefined;
-  }
   const row = await drizzle(env.DB)
     .select()
     .from(idempotentCalls)

@@ -6,21 +6,18 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { DraftFollowers } from "../src/draft-followers.ts";
 import { appPreview, workspace } from "../src/durable-objects.ts";
-import { staffAfterGoMs } from "../src/onboarding/gate.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { notesApp } from "./preview-drafts.ts";
-import { signInConfig } from "./sign-in-config.ts";
 import {
   callAuth,
   countingSessionReads,
   openRpc,
   signedIn,
   staffPerson,
-  withSignIn,
   outcome,
   signedInApi,
   signedInWithRole,
@@ -187,25 +184,23 @@ describe("an open connection, as an admin changes who its person is", () => {
     });
   });
 
-  it("closes Grasp staff's at once when the company's admin ends their access", async () => {
+  it("closes Grasp staff's at once when the company's admin turns their access off", async () => {
     const admin = await signedInApi(idp, "admin");
     const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
     const staff = await openRpc(staffSession);
     const { userId } = await staff.core.authenticate().whoami();
     await untilConnected(userId, 1);
     onTestFinished(async () => {
-      await env.DB.prepare(
-        "UPDATE onboarding_gate SET staff_ended_at = NULL"
-      ).run();
+      await admin.api.orgSettings.updateStaffAccess({ on: true });
     });
     using _clock = heldClock();
 
-    await admin.api.onboardingGate.endStaffAccess();
+    await admin.api.orgSettings.updateStaffAccess({ on: false });
 
     await expect(staff.closed).resolves.toBe(sessionEndedCloseCode);
   });
 
-  it("closes Grasp staff's as their window closes, with nothing told", async () => {
+  it("closes Grasp staff's as their working day's session ends, with nothing told", async () => {
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
@@ -214,46 +209,10 @@ describe("an open connection, as an admin changes who its person is", () => {
       vi.useRealTimers();
     });
     const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staff = await openRpc(staffSession, {
-      coreEnv: withSignIn({
-        staff: {
-          ...signInConfig.staff,
-          until: new Date(Date.now() + hour).toISOString(),
-        },
-      }),
-    });
+    const staff = await openRpc(staffSession);
     await staff.core.authenticate().whoami();
 
-    await vi.advanceTimersByTimeAsync(hour);
-
-    await expect(staff.closed).resolves.toBe(sessionEndedCloseCode);
-  });
-
-  it("closes Grasp staff's of the onboarding scope seven days after the go, before their window would", async () => {
-    vi.useFakeTimers({
-      toFake: ["Date", "setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    onTestFinished(async () => {
-      vi.useRealTimers();
-      await env.DB.prepare("UPDATE onboarding_gate SET opened_at = NULL").run();
-    });
-    const scoped = withSignIn({
-      staff: { ...signInConfig.staff, scope: "onboarding" },
-    });
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson(), {
-      coreEnv: scoped,
-    });
-    // Grasp's go was given seven days ago, all but an hour.
-    await env.DB.prepare(
-      "INSERT INTO onboarding_gate (id, threshold, opened_at) VALUES ('gate', 80, ?) ON CONFLICT (id) DO UPDATE SET opened_at = excluded.opened_at"
-    )
-      .bind(Date.now() - staffAfterGoMs + hour)
-      .run();
-    const staff = await openRpc(staffSession, { coreEnv: scoped });
-    await staff.core.authenticate().whoami();
-
-    await vi.advanceTimersByTimeAsync(hour);
+    await vi.advanceTimersByTimeAsync(8 * hour);
 
     await expect(staff.closed).resolves.toBe(sessionEndedCloseCode);
   });

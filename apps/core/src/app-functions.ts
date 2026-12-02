@@ -660,8 +660,7 @@ const observedInvocation = (
  */
 const currentResolution = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   call: FunctionRequest
 ) => {
@@ -801,8 +800,7 @@ const isPageOnlyQuery = (name: WorkflowQueryName): boolean =>
 
 const callFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   request: unknown,
   options: FunctionCallOptions
@@ -847,9 +845,7 @@ const callFunction = async (
     }
     return await answeredWorkflowQuery(env, {
       by,
-      // Staff are asked no client's decision (decisions.ts), whatever
-      // membership they hold.
-      caller: { app: appId, userId: by.userId, staff: by.staff === true },
+      caller: { app: appId, userId: by.userId },
       query: workflowQuery,
       call,
       release,
@@ -996,8 +992,7 @@ export const callAppFunctionById = async (
  */
 export const callAppFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   request: unknown,
   deadline = Date.now() + platformLimits.serverInvocationWallMs,
@@ -1034,8 +1029,7 @@ const workflowMutationOf = (request: unknown): FunctionRequest | undefined => {
  */
 const workflowMutationAnswer = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   call: FunctionRequest
 ): Promise<FunctionAnswer> => {
@@ -1068,8 +1062,7 @@ const workflowMutationAnswer = async (
  */
 export const callPageFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   request: unknown,
   deadline: number,
@@ -1135,8 +1128,7 @@ export interface EvaluatedQuery {
  */
 export const evaluateAppQuery = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: unknown,
   request: string,
   deadline: number,
@@ -1170,8 +1162,7 @@ export const evaluateAppQuery = async (
  */
 export const invokeAppAction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
+  by: Pick<Identity, "userId" | "role" | "teams">,
   app: string,
   call: FunctionRequest,
   {

@@ -98,7 +98,7 @@ export const RecommendedApps = ({
   onOpen,
 }: {
   recommended: readonly Recommendation[];
-  identity: Pick<Identity, "role" | "staff" | "userId">;
+  identity: Pick<Identity, "role" | "userId">;
   open: string | undefined;
   onOpen: OpenApp;
 }) => {

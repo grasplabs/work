@@ -30,9 +30,9 @@ import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 //   the name the provider gave it, as admins see it on Integrations; a
 //   personal one by its owner only, never the account's address or name,
 //   and never a token or anything a connection read.
-// - Someone else reading it: the company's admins, and Grasp's staff
-//   read-only, each staff read on record before it is answered; anyone
-//   else is refused, on record.
+// - Someone else reading it: the company's admins only, each read by
+//   Grasp's staff on record before it is answered; anyone else is
+//   refused, on record.
 // - Cutting live access: a revoke whose grant a connection holds again
 //   (the account connected again, in any scope, where the grant is the
 //   account's whole (`accountWideGrant`), or handed the same refresh
@@ -122,7 +122,7 @@ const who = (connection: typeof connections.$inferSelect) => {
       : {}),
   };
 };
-/** The revokes to make by hand, oldest first: for admins and staff only. */
+/** The revokes to make by hand, oldest first: for admins only. */
 export const revocationsByHand = async (
   env: Env,
   request: unknown
@@ -132,7 +132,7 @@ export const revocationsByHand = async (
     revocationsByHandSchema,
     request
   );
-  if (!person.staff && !isAdmin(person.role)) {
+  if (!isAdmin(person.role)) {
     try {
       await recordEvents(env, [
         {

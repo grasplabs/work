@@ -662,7 +662,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refused to Grasp staff, whatever role their access gives", async () => {
+  it("read by Grasp staff, as an admin", async () => {
     await choose(mistral);
     const coreEnv = envWith();
     const session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -672,8 +672,6 @@ describe("model settings", { timeout: 60_000 }, () => {
       staff: true,
       role: "admin",
     });
-    await expect(outcome(staff.models.settings())).resolves.toBe(
-      "role.forbidden"
-    );
+    await expect(outcome(staff.models.settings())).resolves.toBe("ok");
   });
 });

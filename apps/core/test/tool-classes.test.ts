@@ -20,23 +20,15 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode, graphSentUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // The classes a company turned on, as core keeps them and checks the chat's
 // agent's calls against before it signs anything for connect. These start
 // from the ways it can fail: a call of a class that is off reaches connect
 // (and so Microsoft) anyway; a class on for one team lets everyone in; a
-// change leaves no trace, or is made by someone who isn't the company's own
-// admin, Grasp staff included; a change to nothing is recorded as one.
+// change leaves no trace, or is made by someone who isn't the company's
+// admin; a change to nothing is recorded as one.
 
 const idp = mockIdp();
 
@@ -482,11 +474,8 @@ describe("the classes a company turned on", setUpTime, () => {
     );
   });
 
-  it("are changed by the company's admins only, never by Grasp staff, and only to teams it has", async () => {
+  it("are changed by the company's admins only, and only to teams it has", async () => {
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const admin = await signedInApi(idp, "admin");
 
     expect({
@@ -494,9 +483,6 @@ describe("the classes a company turned on", setUpTime, () => {
         member.api.connections.setToolClass("reach-others", { who: "everyone" })
       ),
       memberReads: await outcome(member.api.connections.toolClasses()),
-      staff: await outcome(
-        staff.connections.setToolClass("reach-others", { who: "everyone" })
-      ),
       unknownTeam: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
@@ -519,7 +505,6 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       member: "role.forbidden",
       memberReads: "role.forbidden",
-      staff: "role.forbidden",
       unknownTeam: "connection.invalid",
       never: "connection.invalid",
       noTeams: "connection.invalid",

@@ -85,7 +85,7 @@ import { projectBuiltBySql, projectStillBuiltSql } from "./project-sql.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { memberEntry, requireNotStaff, requireSharable } from "./sharing.ts";
+import { memberEntry, requireSharable } from "./sharing.ts";
 import { shareWorkflowResource } from "./workflow-members.ts";
 import {
   listWorkflowResources,
@@ -124,8 +124,6 @@ import {
 // - A project's name leaking: a project isn't there for anyone not in it
 //   (`project.not_found`), and an item's sharing list names its project row
 //   only to people in the project.
-// - Grasp staff deciding whom a client's data reaches: they change no
-//   project, as they share nothing.
 //
 // Every change is audited in the batch that makes it, naming the project
 // by ID, never its name or description: the log holds no content.
@@ -610,7 +608,6 @@ export const createProject = async (
   by: Identity,
   input: unknown
 ): Promise<ProjectSummary> => {
-  requireNotStaff(by);
   // Only someone whose role builds makes a project, as an App: its builders
   // decide whom what is shared with it reaches (project-access.ts).
   requireBuilder(by);
@@ -688,7 +685,6 @@ export const updateProject = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const changes = projectErrors.parse(
     "project.invalid",
@@ -736,7 +732,6 @@ export const removeProject = async (
   by: Identity,
   id: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   // Counted just before the deletion: an item or member added in between
@@ -810,7 +805,6 @@ export const addProjectMember = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const member = projectErrors.parse(
     "project.invalid",
@@ -875,7 +869,6 @@ export const removeProjectMember = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const member = projectErrors.parse(
     "project.invalid",
@@ -930,7 +923,6 @@ export const projectShareCandidates = async (
   by: Identity,
   id: unknown
 ): Promise<ProjectShareCandidates> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   // Who is in it already, its owner included, isn't offered: adding them
@@ -1060,7 +1052,6 @@ export const fileItem = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const { item, share } = projectErrors.parse(
     "project.invalid",
@@ -1143,7 +1134,6 @@ export const makeInProject = async <Made>(
   if (project === undefined) {
     return await make();
   }
-  requireNotStaff(by);
   await requireProjectRole(env, by, project, "builder");
   const made = await make();
   await fileItem(env, by, project, {
@@ -1165,7 +1155,6 @@ export const unfileItem = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const item = projectErrors.parse(
     "project.invalid",

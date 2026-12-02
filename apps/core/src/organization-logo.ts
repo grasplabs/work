@@ -9,7 +9,7 @@ import {
   organizationLogoPrefix,
 } from "@grasp-os/shared/organization";
 import type { OrganizationLogoType } from "@grasp-os/shared/organization";
-import { roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -21,18 +21,16 @@ import { organizations } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { imageHeaderOf } from "./files/image-header.ts";
 import type { ImageHeader } from "./files/image-header.ts";
-import { requireOwnAdmin, stillAdmin } from "./organization-admin.ts";
+import { stillAdmin } from "./organization-admin.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // The organization's logo (Settings › Workspace), shown in its sidebar.
 //
 // How it can go wrong, and what stops it:
-// - Someone other than the organization's own admins sets or removes it:
-//   a builder, a user, a guest, Grasp staff (whose session never reaches
-//   the workspace: session-check.ts), or an admin demoted while their
-//   session is open. The call refuses anyone but an admin who isn't staff,
-//   and the write itself holds only while they still are one
-//   (`activeMember`).
+// - Someone other than the organization's admins sets or removes it: a
+//   builder, a user, a guest, or an admin demoted while their session is
+//   open. The call refuses anyone but an admin, and the write itself
+//   holds only while they still are one (`activeMember`).
 // - A file a browser would run: an SVG with script, HTML named .png. Only
 //   PNG, JPEG and WebP are taken, told by their headers; the call takes
 //   bytes alone, so there is no name or declared type to trust. SVG
@@ -43,10 +41,11 @@ import { routeMember } from "./staff-audit.ts";
 //   So is an image whose header declares more than 4096 pixels a side,
 //   which every member's browser would decode on every page.
 // - Someone outside the organization reading it: the route serves only
-//   signed-in members of this deployment's organization (`routeMember`;
-//   a guest is nobody to `identify`), and only the logo it has now, by its
-//   content's hash. Members only is intended: the logo is the company's
-//   branding inside Grasp, and the sign-in page shows none.
+//   signed-in members of this deployment's organization, Grasp staff's
+//   view audited (`routeMember`; a guest is nobody to `identify`), and
+//   only the logo it has now, by its content's hash. Members only is
+//   intended: the logo is the company's branding inside Grasp, and the
+//   sign-in page shows none.
 // - One change recorded as many, or not at all: one audit event per set
 //   or removal, in the same batch as the change, and none when nothing
 //   changed.
@@ -138,7 +137,7 @@ export const setOrganizationLogo = async (
   by: Identity,
   image: unknown
 ): Promise<void> => {
-  requireOwnAdmin(by);
+  requireAdmin(by);
   const { bytes, type } = checkedLogo(image);
   const hash = await sha256HexOfBytes(bytes);
   const before = await currentHash(env);
@@ -190,7 +189,7 @@ export const removeOrganizationLogo = async (
   env: Env,
   by: Identity
 ): Promise<void> => {
-  requireOwnAdmin(by);
+  requireAdmin(by);
   const before = await currentHash(env);
   const db = drizzle(env.DB);
   const [changed] = await auditedBatch(env, db, [

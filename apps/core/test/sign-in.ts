@@ -523,7 +523,7 @@ export const entraPerson = (
   };
 };
 
-/** Someone in Grasp's Google Workspace, whom an open staff window lets in. */
+/** Someone in Grasp's Google Workspace, let in while the organization lets staff in. */
 export const staffPerson = (claims: Claims = {}): Claims => {
   const id = unique();
   return {

@@ -26,7 +26,6 @@ import { fakeProvider } from "./model-provider.ts";
 import { notesApp } from "./preview-drafts.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
   routed,
   signedIn,
@@ -49,11 +48,11 @@ import { connectDb } from "./test-env.ts";
 //
 // What follows is the earlier note on the threat model of serving it:
 // (app-pictures.ts). From its threat model: someone who may not publish
-// the App sets one (a builder of another App, a user of it, Grasp staff);
+// the App sets one (a builder of another App, a user of it);
 // one is set for a version not published, or for another App's version; a
 // file a browser would run (HTML or an SVG posing as a PNG), one too
 // large, with no pixels or cut short, is kept; anyone who may not open the
-// App (a member without a role in it, a builder of another App, staff,
+// App (a member without a role in it, a builder of another App,
 // nobody signed in, someone whose share was taken away or who can't read
 // what the App read), or anyone at all once it is removed, reads it; a set
 // refused as it is written, or two at once, leave the row, the audit and
@@ -193,12 +192,9 @@ const pictureAnswer = (type: string, bytes: Uint8Array) => ({
   bytes: [...bytes],
 });
 
-/** Grasp staff, signed in, and their API. */
-const staffApi = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return { session, api: core.authenticate() };
-};
+/** Grasp staff, signed in. */
+const staffSession = async () =>
+  await signedIn(idp, "grasp-staff", staffPerson());
 
 /** A builder's App, shared with `user` to use, its first version live. */
 const liveApp = async (builder: Person, user?: Person): Promise<string> => {
@@ -470,7 +466,6 @@ describe("an App's card picture", slow, () => {
       signedInApi(idp, "builder"),
       signedInApi(idp, "user"),
     ]);
-    const staff = await staffApi();
     const app = await liveApp(owner, user);
     const set = async (by: Person["api"], version: number, image: Uint8Array) =>
       await outcome(by.apps.setPicture(app, version, image));

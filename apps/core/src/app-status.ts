@@ -15,7 +15,6 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
-import { requireNotStaff } from "./sharing.ts";
 import {
   stopRetryMs,
   stopRunsStartedBy,
@@ -142,9 +141,6 @@ export const setArchived = async (
   input: unknown,
   archived: boolean
 ): Promise<App> => {
-  // Grasp staff never archive a client's App: whom it reaches is the
-  // client's decision, as whom it is shared with is (app-members.ts).
-  requireNotStaff(by);
   // Archiving or restoring reads none of its data.
   const found = await appFor(env, by, input, "builder", { managing: true });
   if (found.archived === archived) {

@@ -10,14 +10,14 @@ import type { AdminDeckAsk } from "@grasp-os/shared/opportunity-deck";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
+import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // The opportunity deck asked for from Grasp's admin (src/admin-deck.ts).
@@ -107,12 +107,6 @@ const settle = async (left = 5): Promise<void> => {
 };
 
 describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
-  afterEach(async () => {
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
-  });
-
   it("is refused to anyone but the admin signing for this company and this purpose, a stale or malformed request, and owes nothing", async () => {
     const make = bodyOf({ kind: "make" });
     const stale = bodyOf(
@@ -156,22 +150,21 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
   });
 
   it("is refused while the company keeps Grasp out, and owes nothing", async () => {
-    const noWindow = withSignIn({ staff: undefined });
-    const outside = await asAdmin({ kind: "make" }, noWindow);
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.onboardingGate.endStaffAccess();
-    const ended = await Promise.all([
+    await admin.orgSettings.updateStaffAccess({ on: false });
+    const out = await Promise.all([
       asAdmin({ kind: "make" }),
       asAdmin({ kind: "read" }),
     ]);
+    await admin.orgSettings.updateStaffAccess({ on: true });
     const result = await Promise.all(
-      [outside, ...ended].map(async (response) => ({
+      out.map(async (response) => ({
         status: response.status,
         code: await codeOf(response),
       }))
     );
     expect({ result, owed: await owed() }).toStrictEqual({
-      result: Array.from({ length: 3 }, () => ({
+      result: Array.from({ length: 2 }, () => ({
         status: 403,
         code: "onboarding.staff_only",
       })),

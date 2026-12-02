@@ -805,13 +805,11 @@ const AppsPart = ({
   project,
   makes,
   apps: listed,
-  viewer,
 }: {
   project: Project;
   makes: boolean;
   /** The Apps the person can open, as the Apps page reads them. */
   apps: readonly AppOverview[];
-  viewer: Viewer;
 }) => {
   const { t } = useLingui();
   const byId = new Map<string, AppOverview>(
@@ -850,7 +848,7 @@ const AppsPart = ({
       {apps.length === 0 ? null : (
         <AppCardGrid empty={null}>
           {apps.slice(0, slice).map((overview) => (
-            <OneApp key={overview.app.id} overview={overview} viewer={viewer} />
+            <OneApp key={overview.app.id} overview={overview} />
           ))}
         </AppCardGrid>
       )}
@@ -962,7 +960,7 @@ const Overview = ({
         )}
       </section>
       {askOwner ? null : (
-        <AppsPart apps={apps} makes={makes} project={project} viewer={viewer} />
+        <AppsPart apps={apps} makes={makes} project={project} />
       )}
       <section
         aria-labelledby="project-people"

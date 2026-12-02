@@ -56,9 +56,7 @@ import { useHeldDialog } from "../workflows/held-dialog.ts";
 // linked to the person, as quiet rows when there are any, and deleting the
 // person's conversations with Stephen in chat apps. A link a chat app sent,
 // which lands here (routes/chat-link.tsx), stands above it while one waits
-// in this tab.
-// Never for Grasp staff, who aren't the company's people. Devices show the
-// newest ten, and all on a press.
+// in this tab. Devices show the newest ten, and all on a press.
 
 /** What a session signed in on, in the page's language: "Chrome on macOS". */
 const useDeviceName = ({ browser, system }: SessionDevice): string => {
@@ -229,9 +227,7 @@ const Security = () => {
   const { sessions, chat, waiting } = Route.useLoaderData();
   return (
     <>
-      {chat === undefined ? null : (
-        <ChatAppsSection chat={chat} waiting={waiting} />
-      )}
+      <ChatAppsSection chat={chat} waiting={waiting} />
       <Devices sessions={sessions} />
     </>
   );
@@ -266,11 +262,11 @@ export const Route = createFileRoute("/_shell/settings/security")({
   pendingComponent: SecurityPending,
   errorComponent: SettingsError,
   component: Security,
-  loader: async ({ context: { core, identity } }) => {
+  loader: async ({ context: { core } }) => {
     const secret = pendingChatLink();
     const [sessions, chat] = await Promise.all([
       loadFromCore(core, async (session) => await session.sessions.list()),
-      identity.staff ? undefined : chatAccounts(core, secret),
+      chatAccounts(core, secret),
     ]);
     return {
       sessions,

@@ -110,8 +110,6 @@ const areaCodes: [string, string][] = [
     "connection.directory_unchecked": true,
     "connection.already_connected": true,
     "connection.not_own_account": true,
-    // Grasp's staff read it, in English, as they read the admin.
-    "connection.staff_not_allowed": false,
     "connection.not_offered": true,
     "connection.scopes_refused": true,
     "connection.own_auth_required": true,
@@ -351,6 +349,7 @@ const settingsCodes: [string, string][] = [
   }),
   ...personCodes(orgSettingsErrors, {
     "org_settings.own_agents_invalid": false,
+    "org_settings.staff_access_invalid": false,
     "org_settings.billing_invalid": true,
   }),
   ...personCodes(organizationErrors, {

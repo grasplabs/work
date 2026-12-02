@@ -1,5 +1,5 @@
 import type { CatalogTool } from "@grasp-os/shared/connect";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { toast } from "@grasp-os/ui/components/toast";
@@ -40,8 +40,8 @@ import { useChange } from "./use-change.ts";
 // may do in a shared Composio connection (GRA-993): each change goes to
 // core at once with what the page showed (connect refuses it when that
 // changed meanwhile, and the page is read again), and the last tool
-// allowed can't be taken away (disconnect instead). Everyone else, Grasp
-// staff included, reads it; a native connector's tools are fixed.
+// allowed can't be taken away (disconnect instead). Everyone else reads
+// it; a native connector's tools are fixed.
 
 /** One app's page, its actions' dialogs beside it. */
 export const IntegrationAppPage = ({
@@ -158,8 +158,8 @@ export const IntegrationAppPage = ({
       }
     );
   };
-  // Whether the app is offered: the organization's own admins choose, never Grasp staff (core refuses them).
-  const offers = integration.listed && isMemberAdmin(identity);
+  // Whether the app is offered: the organization's admins choose.
+  const offers = integration.listed && isAdmin(identity.role);
   const changeOffered = (offered: boolean): void => {
     if (busy) {
       return;

@@ -70,7 +70,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatList, formatTime } from "../format.ts";
-import { useMemberAdmin } from "../use-member-admin.ts";
+import { useAdmin } from "../use-admin.ts";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
 import {
@@ -1521,7 +1521,7 @@ const AnswerRow = ({
   turn: AnswerTurn;
   context: AnswerContext;
 }) => {
-  const admin = useMemberAdmin();
+  const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];

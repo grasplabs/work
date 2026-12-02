@@ -1,6 +1,5 @@
 import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
@@ -22,8 +21,7 @@ import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
-import { signInConfig } from "../auth/config.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import { onboardingGate, sessions, users } from "../db/core/schema.ts";
 import { identityChanged } from "../identity-changes.ts";
@@ -234,92 +232,6 @@ export const knownParts = (
   ];
 };
 
-/** How long staff with the onboarding scope keep access after Grasp's go. */
-export const staffAfterGoMs = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Whether Grasp's staff may be in now, by what the company decided: not
- * when its admin ended staff access after Grasp's admin opened this window
- * (`windowOpened`), and, for the onboarding scope, not past 7 days after
- * Grasp's go. The go counts once given, whether or not the gate was closed
- * again since: closing it never gives staff back access the go ended.
- */
-export const staffMayStay = async (
-  env: Pick<Env, "DB">,
-  windowOpened: string,
-  scope: "full" | "onboarding",
-  now = Date.now()
-): Promise<boolean> => {
-  const [row] = await drizzle(env.DB)
-    .select({
-      openedAt: onboardingGate.openedAt,
-      staffEndedAt: onboardingGate.staffEndedAt,
-    })
-    .from(onboardingGate)
-    .where(eq(onboardingGate.id, gateRow));
-  const ended = row?.staffEndedAt?.getTime();
-  if (ended !== undefined && ended >= Date.parse(windowOpened)) {
-    return false;
-  }
-  const opened = row?.openedAt?.getTime();
-  return !(
-    scope === "onboarding" &&
-    opened !== undefined &&
-    now > opened + staffAfterGoMs
-  );
-};
-
-/**
- * Whether the company's admin ended Grasp's staff access and no window
- * the admin opened since has given it back, as `staffMayStay` counts a
- * window opened after the end.
- */
-export const staffAccessEnded = async (
-  env: Pick<Env, "DB">,
-  windowOpened: string | undefined
-): Promise<boolean> => {
-  const [row] = await drizzle(env.DB)
-    .select({ staffEndedAt: onboardingGate.staffEndedAt })
-    .from(onboardingGate)
-    .where(eq(onboardingGate.id, gateRow));
-  const ended = row?.staffEndedAt?.getTime();
-  if (ended === undefined) {
-    return false;
-  }
-  return windowOpened === undefined || Date.parse(windowOpened) <= ended;
-};
-
-/**
- * When staff access ends: the admin's window, or, for the onboarding
- * scope, 7 days after Grasp's go when that comes first.
- */
-const staffUntil = (
-  staff: { until: string; scope: "full" | "onboarding" },
-  openedAt: Date | null
-): string => {
-  if (staff.scope !== "onboarding" || openedAt === null) {
-    return staff.until;
-  }
-  const afterGo = openedAt.getTime() + staffAfterGoMs;
-  return afterGo < Date.parse(staff.until)
-    ? new Date(afterGo).toISOString()
-    : staff.until;
-};
-
-/**
- * When a staff session's access ends by itself, by the deployment's
- * config (`staffUntil`): the admin's window, or 7 days after Grasp's go
- * for the onboarding scope. Undefined without staff access.
- */
-export const staffEndsAt = async (env: Env): Promise<number | undefined> => {
-  const staff = signInConfig(env)?.staff;
-  if (staff === undefined) {
-    return undefined;
-  }
-  const { openedAt } = await stored(env);
-  return Date.parse(staffUntil(staff, openedAt));
-};
-
 /** The gate, with how much Grasp knows by `view` of the onboarding. */
 export const gateView = async (
   env: Env,
@@ -343,8 +255,6 @@ export const gateView = async (
   const parts = every.filter(({ source }) => asked.includes(source));
   const known = knownPercent(parts);
   const over = view.plan !== null && dayOf(now) > closesOn(view.plan);
-  const config = signInConfig(env);
-  const staff = config?.staff;
   return {
     open: closedAt === null,
     closedSince: closedAt?.toISOString() ?? null,
@@ -354,21 +264,6 @@ export const gateView = async (
     ready: known >= threshold || over,
     over,
     openedAt: openedAt?.toISOString() ?? null,
-    staff:
-      staff === undefined || config === undefined
-        ? null
-        : {
-            open:
-              staffWindowOpen(config, Date.parse(now)) &&
-              (await staffMayStay(
-                env,
-                staff.opened,
-                staff.scope,
-                Date.parse(now)
-              )),
-            scope: staff.scope,
-            until: staffUntil(staff, openedAt),
-          },
   };
 };
 
@@ -418,44 +313,6 @@ export const closeGate = async (
   identityChanged(
     env,
     results[2].map(({ userId }) => userId)
-  );
-};
-
-/**
- * Ends Grasp's staff access, as the company's admin: every staff session
- * goes now, and the window the admin opened lets nobody in again; only
- * a window the admin opens afterwards does. In one batch, audited as
- * the admin.
- */
-export const endStaffAccess = async (
-  env: Env,
-  by: AuditActor
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  const now = new Date();
-  const { threshold } = await stored(env);
-  const [, ended] = await auditedBatch(env, db, [
-    db
-      .insert(onboardingGate)
-      .values({ id: gateRow, closedAt: null, threshold, staffEndedAt: now })
-      .onConflictDoUpdate({
-        target: onboardingGate.id,
-        set: { staffEndedAt: now },
-      }),
-    db
-      .delete(sessions)
-      .where(eq(sessions.staff, true))
-      .returning({ userId: sessions.userId }),
-    outboxed(db, {
-      actor: by,
-      action: "onboarding.staff_access.ended",
-      target: { type: "deployment", id: gateRow },
-      detail: {},
-    }),
-  ]);
-  identityChanged(
-    env,
-    ended.map(({ userId }) => userId)
   );
 };
 

@@ -267,7 +267,7 @@ describe("the revokes to make by hand", () => {
     }).toStrictEqual({ before: 1, after: [] });
   });
 
-  it("is for the company's admins, and Grasp's staff read-only on record; anyone else is refused, on record", async () => {
+  it("is for the company's admins, each read by Grasp's staff on record; anyone else is refused, on record", async () => {
     const person = someone();
     const { connectionId } = await owedFor(person);
     await failed(connectionId, stuckAttempts);

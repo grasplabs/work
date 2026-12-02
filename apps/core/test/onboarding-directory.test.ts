@@ -9,14 +9,7 @@ import {
   directoryUser as user,
 } from "./directory.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // Who works where from the organization's directory (GRA-369), in core:
 // the admin connects their Microsoft sign-in from the onboarding's
@@ -29,12 +22,6 @@ import {
 // tried in connect's test/directory.test.ts, with Graph and Google faked.
 
 const idp = mockIdp();
-
-const asStaff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
-};
 
 describe("the onboarding's directory", () => {
   it("is connected by the client's admin from the company step, which the browser comes back to, and read by them alone, on the record", async () => {
@@ -67,7 +54,6 @@ describe("the onboarding's directory", () => {
     ]);
     const { admin, authorization, back } = await connectedDirectory(idp);
     const member = await signedInApi(idp, "user");
-    const staff = await asStaff();
     let read: DirectoryPeople | undefined;
     const events = await auditedDuring(async () => {
       read = await admin.api.onboarding.readDirectory();
@@ -89,10 +75,6 @@ describe("the onboarding's directory", () => {
       memberRead: await outcome(member.api.onboarding.readDirectory()),
       memberConnect: await outcome(
         member.api.onboarding.connectDirectory("microsoft", companyStep)
-      ),
-      staffRead: await outcome(staff.onboarding.readDirectory()),
-      staffConnect: await outcome(
-        staff.onboarding.connectDirectory("microsoft", companyStep)
       ),
       elsewhere: await outcome(
         admin.api.onboarding.connectDirectory("microsoft", "//evil.test/setup")
@@ -135,8 +117,6 @@ describe("the onboarding's directory", () => {
       memberDirectory: "role.forbidden",
       memberRead: "role.forbidden",
       memberConnect: "role.forbidden",
-      staffRead: "role.forbidden",
-      staffConnect: "role.forbidden",
       elsewhere: "connection.invalid",
       otherSuite: "directory.invalid",
     });
@@ -164,7 +144,6 @@ describe("the onboarding's directory", () => {
     ]);
     const { admin, back } = await connectedDirectory(idp);
     const member = await signedInApi(idp, "user");
-    const staff = await asStaff();
     const accounts = await admin.api.onboarding.directoryAccounts();
     const [own] = accounts;
     const read =
@@ -224,9 +203,6 @@ describe("the onboarding's directory", () => {
           companyStep
         )
       ),
-      staffRead: await outcome(
-        staff.onboarding.readDirectoryAccount(own?.id ?? "")
-      ),
     }).toStrictEqual({
       accounts: [
         { back: true, suite: "microsoft", own: true, status: "active" },
@@ -240,7 +216,6 @@ describe("the onboarding's directory", () => {
       memberAccounts: "role.forbidden",
       memberRead: "role.forbidden",
       memberConnect: "role.forbidden",
-      staffRead: "role.forbidden",
     });
   });
 });

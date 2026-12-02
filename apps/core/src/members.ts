@@ -98,9 +98,6 @@ import type { SessionCheck } from "./session-check.ts";
 // decision Q10) fail with `permission.person_inactive`, since each call
 // checks the person is still a member.
 //
-// Only the client's own admins offboard: Grasp staff are no members, and
-// who works for the client is the client's decision.
-//
 // The organization always keeps an admin: every change of a membership or
 // a role is one conditional statement here that also requires the admin
 // making it still to be one. Better Auth's member routes are off
@@ -112,12 +109,9 @@ const refusal = (by: Identity, error: CodedError): CodedError => {
   return error;
 };
 
-/**
- * Refuses anyone but a member who is an admin: `requireAdmin`
- * (@grasp-os/shared/roles), but also refusing Grasp staff, and logged.
- */
-const requireMemberAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
+/** Refuses anyone but an admin, logged. */
+const requireAdmin = (by: Identity): void => {
+  if (!isAdmin(by.role)) {
     throw refusal(by, roleErrors.create("role.forbidden"));
   }
 };
@@ -272,7 +266,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
 
 /** The organization's members, by name. For admins. */
 const listMembers = async (env: Env, by: Identity): Promise<Member[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await membersOf(env);
 };
 
@@ -281,7 +275,7 @@ const listTeams = async (
   env: Env,
   by: Identity
 ): ReturnType<MembersApi["teams"]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await teamsWithMembers(env);
 };
 
@@ -294,7 +288,7 @@ const listDirectoryReads = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryRead[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select()
     .from(directoryReads)
@@ -481,7 +475,7 @@ const removeMember = async (
   by: Identity,
   userId: unknown
 ): Promise<{ connectionsDisconnected: number }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (membership) {
@@ -520,7 +514,7 @@ const revokeMemberSessions = async (
   by: Identity,
   userId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (!membership) {
@@ -560,7 +554,7 @@ const releaseTeamPin = async (
   userId: unknown,
   teamId: unknown
 ): Promise<{ released: boolean }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const person = identifierSchema.safeParse(userId);
   const team = identifierSchema.safeParse(teamId);
   if (!(person.success && team.success)) {
@@ -599,7 +593,7 @@ const directoryPlacement = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryPlacement> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await directoryPlacementOf(env);
 };
 
@@ -620,7 +614,7 @@ const setMemberRole = async (
   userId: unknown,
   role: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = identifierSchema.safeParse(userId);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
@@ -833,7 +827,7 @@ const listInvitations = async (
   env: Env,
   by: Identity
 ): Promise<Invitation[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select({
       id: invitations.id,
@@ -904,7 +898,7 @@ const inviteMember = async (
   email: unknown,
   role: unknown
 ): Promise<Invitation> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
     throw refusal(by, memberErrors.create("member.role_invalid"));
@@ -974,7 +968,7 @@ const withdrawInvitation = async (
   by: Identity,
   invitationId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsed = identifierSchema.safeParse(invitationId);
   if (!parsed.success) {
     throw refusal(by, memberErrors.create("member.invitation_not_found"));
@@ -1100,7 +1094,7 @@ export class MembersRpc extends CoreRpcTarget implements MembersApi {
 
   async guests(): Promise<Guest[]> {
     return await withPerson(this.#check, async (person) => {
-      requireMemberAdmin(person);
+      requireAdmin(person);
       return await guestsOf(this.#env);
     });
   }

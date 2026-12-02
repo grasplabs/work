@@ -34,7 +34,7 @@ import { PermissionsRpc } from "./permissions-rpc.ts";
 import { ProjectsRpc } from "./projects.ts";
 import { ResourceBindingsRpc } from "./resource-bindings-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
-import { fullAccess, withPerson } from "./session-check.ts";
+import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { SignalsRpc } from "./signals-rpc.ts";
 import { SkillsRpc } from "./skills-rpc.ts";
@@ -61,8 +61,8 @@ import { WorkflowsRpc } from "./workflows/rpc.ts";
 export class SessionRpc extends CoreRpcTarget implements SessionApi {
   readonly #env: Env;
   readonly #whoami: SessionCheck;
-  /** The check for what only the client's own members do. */
-  readonly #full: SessionCheck;
+  /** The check every namespace asks: who is behind the connection. */
+  readonly #check: SessionCheck;
   readonly #apps: AppsRpc;
   readonly #drafts: DraftsRpc;
   readonly #versions: VersionsRpc;
@@ -122,48 +122,46 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     const check = membersOnly(audited);
     this.#whoami = openToGuests(audited, "whoami");
     this.#env = env;
-    // Everything but the onboarding refuses Grasp staff (session-check.ts).
-    const full = fullAccess(check);
-    this.#full = full;
-    this.#apps = new AppsRpc(env, full);
-    this.#drafts = new DraftsRpc(env, full, closed);
-    this.#versions = new VersionsRpc(env, full);
-    this.#brain = new BrainRpc(env, full);
-    this.#brainSources = new BrainSourcesRpc(env, full);
-    this.#skills = new SkillsRpc(env, full);
-    this.#brainMemories = new BrainMemoriesRpc(env, full);
-    this.#opportunities = new OpportunitiesRpc(env, full);
-    this.#instructions = new InstructionsRpc(env, full);
-    this.#permissions = new PermissionsRpc(env, full);
-    this.#resourceBindings = new ResourceBindingsRpc(env, full);
-    this.#connections = new ConnectionsRpc(env, full);
-    this.#workflows = new WorkflowsRpc(env, full);
-    this.#workflowResources = new WorkflowResourcesRpc(env, full);
-    this.#projects = new ProjectsRpc(env, full);
-    this.#decisions = new DecisionsRpc(env, full);
-    this.#heldStarts = new HeldStartsRpc(env, full);
-    this.#dependencies = new DependenciesRpc(env, full);
-    this.#pages = new PagesRpc(env, full, (method) =>
-      fullAccess(openToGuests(audited, method))
+    this.#check = check;
+    this.#apps = new AppsRpc(env, check);
+    this.#drafts = new DraftsRpc(env, check, closed);
+    this.#versions = new VersionsRpc(env, check);
+    this.#brain = new BrainRpc(env, check);
+    this.#brainSources = new BrainSourcesRpc(env, check);
+    this.#skills = new SkillsRpc(env, check);
+    this.#brainMemories = new BrainMemoriesRpc(env, check);
+    this.#opportunities = new OpportunitiesRpc(env, check);
+    this.#instructions = new InstructionsRpc(env, check);
+    this.#permissions = new PermissionsRpc(env, check);
+    this.#resourceBindings = new ResourceBindingsRpc(env, check);
+    this.#connections = new ConnectionsRpc(env, check);
+    this.#workflows = new WorkflowsRpc(env, check);
+    this.#workflowResources = new WorkflowResourcesRpc(env, check);
+    this.#projects = new ProjectsRpc(env, check);
+    this.#decisions = new DecisionsRpc(env, check);
+    this.#heldStarts = new HeldStartsRpc(env, check);
+    this.#dependencies = new DependenciesRpc(env, check);
+    this.#pages = new PagesRpc(env, check, (method) =>
+      openToGuests(audited, method)
     );
-    this.#dataPolicy = new DataPolicyRpc(env, full);
-    this.#members = new MembersRpc(env, full);
-    this.#directoryGroups = new DirectoryGroupsRpc(env, full);
-    this.#organization = new OrganizationRpc(env, full);
-    this.#orgSettings = new OrgSettingsRpc(env, full);
-    this.#stephenRequests = new StephenRequestsRpc(env, full);
-    this.#audit = new AuditRpc(env, full);
-    this.#models = new ModelsRpc(env, full);
-    this.#aiProviders = new AiProvidersRpc(env, full);
-    this.#pendingActions = new PendingActionsRpc(env, full);
-    this.#unknownOutcomes = new UnknownOutcomesRpc(env, full);
-    this.#signals = new SignalsRpc(env, full);
-    this.#chats = new ChatsRpc(env, full, closed);
-    this.#sessions = new SessionsRpc(env, full, sessionId);
-    this.#channelAccounts = new ChannelAccountsRpc(env, full);
-    this.#notifications = new NotificationsRpc(env, full);
+    this.#dataPolicy = new DataPolicyRpc(env, check);
+    this.#members = new MembersRpc(env, check);
+    this.#directoryGroups = new DirectoryGroupsRpc(env, check);
+    this.#organization = new OrganizationRpc(env, check);
+    this.#orgSettings = new OrgSettingsRpc(env, check);
+    this.#stephenRequests = new StephenRequestsRpc(env, check);
+    this.#audit = new AuditRpc(env, check);
+    this.#models = new ModelsRpc(env, check);
+    this.#aiProviders = new AiProvidersRpc(env, check);
+    this.#pendingActions = new PendingActionsRpc(env, check);
+    this.#unknownOutcomes = new UnknownOutcomesRpc(env, check);
+    this.#signals = new SignalsRpc(env, check);
+    this.#chats = new ChatsRpc(env, check, closed);
+    this.#sessions = new SessionsRpc(env, check, sessionId);
+    this.#channelAccounts = new ChannelAccountsRpc(env, check);
+    this.#notifications = new NotificationsRpc(env, check);
     // Read from and acting through the namespaces above, with their checks.
-    this.#waiting = new WaitingRpc(full, {
+    this.#waiting = new WaitingRpc(check, {
       held: async (person) => await heldInGrasp(env, person),
       pendingActions: this.#pendingActions,
       unknownOutcomes: this.#unknownOutcomes,
@@ -179,7 +177,7 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#onboarding = new OnboardingRpc(env, check);
     this.#onboardingGate = new OnboardingGateRpc(env, check);
     // The weekly report, read through the namespaces above, with their checks.
-    this.#boardReport = new BoardReportRpc(full, {
+    this.#boardReport = new BoardReportRpc(check, {
       onboarding: this.#onboarding,
       workflows: this.#workflows,
       signals: this.#signals,
@@ -348,19 +346,19 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
   }
 
   async setName(name: string): Promise<void> {
-    await withPerson(this.#full, async (person) => {
+    await withPerson(this.#check, async (person) => {
       await setOwnName(this.#env, person, name);
     });
     // The connection's reading of who they are holds their old name: the
     // next `whoami` reads them again.
-    this.#full.forget?.();
+    this.#check.forget?.();
   }
 
   async dictationSetUp(): Promise<boolean> {
     // Every member, whatever their role, as every member may dictate. Not
     // Grasp's staff or a guest: no chat is theirs to dictate into.
     return await withPerson(
-      this.#full,
+      this.#check,
       async () => await dictationSetUp(this.#env)
     );
   }

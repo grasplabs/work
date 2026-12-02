@@ -3,13 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 
 // An agent's wake-ups, as an admin's page makes them over `/rpc`. Agents
 // don't work yet, so nothing fires them: they are settings the page keeps.
@@ -49,11 +43,8 @@ describe("an agent's wake-ups", setUpTime, () => {
     ]);
   });
 
-  it("are the company's own admins' alone: never a member's, never Grasp staff's", async () => {
+  it("are the company's admins' alone, never a member's", async () => {
     const { admin, person, wakes } = await setUp();
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const made = await wakes.makeAgentWake(chatAgentId, said(person.userId));
 
     const tried = async (api: typeof wakes) => ({
@@ -69,10 +60,7 @@ describe("an agent's wake-ups", setUpTime, () => {
       pauses: refused,
       deletes: refused,
     };
-    expect({
-      member: await tried(person.api.connections),
-      staff: await tried(staff.connections),
-    }).toStrictEqual({ member: all, staff: all });
+    await expect(tried(person.api.connections)).resolves.toStrictEqual(all);
     // Still there, on, as it was made.
     await expect(wakes.agentWakes(chatAgentId)).resolves.toMatchObject([
       { id: made.id, state: "on", personId: person.userId },

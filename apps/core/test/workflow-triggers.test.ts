@@ -15,14 +15,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 import { publishOverRpc } from "./workflow-publishing.ts";
 
@@ -431,31 +424,6 @@ describe("an independent workflow's triggers over /rpc", () => {
       enable: "workflow.resource_unavailable",
       othersDelete: "workflow.trigger_unavailable",
       left: [ownersTrigger],
-    });
-  });
-
-  it("are neither listed, created nor deleted by Grasp staff", async () => {
-    const { workflow, trigger } = await ownerWithTrigger();
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(session);
-    const { triggers } = core.authenticate().workflowResources;
-
-    expect({
-      list: await outcome(triggers.list(workflow)),
-      create: await outcome(
-        triggers.create({
-          kind: "schedule",
-          workflowId: workflow,
-          config: nightly,
-        })
-      ),
-      disable: await outcome(triggers.setEnabled(trigger.id, false)),
-      delete: await outcome(triggers.delete(trigger.id)),
-    }).toStrictEqual({
-      list: "role.forbidden",
-      create: "role.forbidden",
-      disable: "role.forbidden",
-      delete: "role.forbidden",
     });
   });
 

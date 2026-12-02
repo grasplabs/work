@@ -49,7 +49,7 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
-import { identifyAppUser, identifyAppUserFull } from "./guest-access.ts";
+import { identifyAppUser } from "./guest-access.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { requireNotRevoked } from "./release-runner.ts";
@@ -882,7 +882,7 @@ export const appFileResponse = async (
     const reader = async (): Promise<FileReader> => {
       // The session, as it is now: a sign-out or a revoked session ends
       // a download between chunks.
-      const now = await identifyAppUserFull(env, request.headers, "app.files");
+      const now = await identifyAppUser(env, request.headers, "app.files");
       if (now?.userId !== person.userId) {
         throw authErrors.create("auth.unauthenticated");
       }

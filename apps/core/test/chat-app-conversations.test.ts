@@ -281,7 +281,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       staff: {
         found: await outcome(staff.chats.search(word)),
         hidden: await answersFor(staff, conversation),
-        forget: await outcome(staff.channelAccounts.forgetConversations()),
       },
     }).toStrictEqual({
       admin: {
@@ -292,7 +291,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       staff: {
         found: await outcome(staff.chats.search(`${word}-nothing`)),
         hidden: await answersFor(staff, missing),
-        forget: "role.forbidden",
       },
     });
   });

@@ -42,8 +42,8 @@ import type { SessionCheck } from "./session-check.ts";
 // what stops each:
 //
 // - Someone but the client's admin maps a group: every call is an
-//   admin's of the client, never Grasp staff's, and every write holds
-//   only while they still are one, in its own statement.
+//   admin's of the client, and every write holds only while they still
+//   are one, in its own statement.
 // - A group anyone can join, whose members can't all be read, or that
 //   Microsoft didn't describe: `map` reads the group from Microsoft itself,
 //   never from the client, and refuses one with a refusal.
@@ -55,9 +55,9 @@ import type { SessionCheck } from "./session-check.ts";
 
 const provider = "microsoft-directory";
 
-/** Refuses anyone but an admin of the client (never Grasp staff), logged. */
+/** Refuses anyone but an admin of the client, logged. */
 const requireAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role)) {
     log.warn("directory_group.refused", { actor: by.userId });
     throw roleErrors.create("role.forbidden");
   }

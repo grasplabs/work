@@ -21,8 +21,7 @@ import {
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { team } from "./onboarding-team.ts";
-import { signInConfig } from "./sign-in-config.ts";
-import { auditedDuring, outcome, signedInApi, withSignIn } from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin (src/admin-command.ts): every change staff
@@ -91,9 +90,6 @@ const actionsBy = (events: AuditEvent[]) =>
 
 describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
   afterEach(async () => {
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
     await onboardingStore(env).setPaused(false, { type: "system" });
   });
 
@@ -158,35 +154,13 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
   });
 
   it("are refused while the company keeps Grasp out, and the same command applies once it lets Grasp in again", async () => {
-    const day = 24 * 60 * 60 * 1000;
-    const noWindow = withSignIn({ staff: undefined });
-    const closed = withSignIn({
-      staff: {
-        ...signInConfig.staff,
-        opened: new Date(Date.now() - 3 * day).toISOString(),
-        until: new Date(Date.now() - day).toISOString(),
-      },
-    });
     const envelope = envelopeOf(pause);
-    const outside = await Promise.all([
-      deliver(envelope, noWindow),
-      deliver(envelope, closed),
-    ]);
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.onboardingGate.endStaffAccess();
-    const ended = await deliver(envelope);
-    const refused = await Promise.all(
-      [...outside, ended].map(async (response) => ({
-        status: response.status,
-        code: await codeOf(response),
-      }))
-    );
-    // The snapshot is refused while Grasp is out: the store says.
+    await admin.orgSettings.updateStaffAccess({ on: false });
+    const out = await deliver(envelope);
+    const refused = { status: out.status, code: await codeOf(out) };
     const { paused: pausedWhileOut } = await onboardingStore(env).view();
-    // The company's admin lets Grasp in again (the test's own reset).
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
+    await admin.orgSettings.updateStaffAccess({ on: true });
     const after = await answerOf(await deliver(envelope));
     expect({
       refused,
@@ -194,10 +168,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
       after,
       paused: await paused(),
     }).toStrictEqual({
-      refused: Array.from({ length: 3 }, () => ({
-        status: 403,
-        code: "onboarding.staff_only",
-      })),
+      refused: { status: 403, code: "onboarding.staff_only" },
       pausedWhileOut: false,
       after: { status: 200, applied: "now" },
       paused: true,
@@ -230,14 +201,14 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
   it("put every command on record as given, by its type alone, however its delivery went: applied, refused, shut out or delivered again", async () => {
     const commands = adminCommands();
     const envelope = envelopeOf(pause);
+    const { api: admin } = await signedInApi(idp, "admin");
     const events = await auditedDuring(async () => {
       await deliver(envelope);
       await deliver(envelope);
       await outcome(commands.newStart("nobody-by-this-id"));
-      await deliver(
-        envelopeOf({ type: "onboarding.resume", payload: {} }),
-        withSignIn({ staff: undefined })
-      );
+      await admin.orgSettings.updateStaffAccess({ on: false });
+      await deliver(envelopeOf({ type: "onboarding.resume", payload: {} }));
+      await admin.orgSettings.updateStaffAccess({ on: true });
     });
     await commands.resume();
     expect(
