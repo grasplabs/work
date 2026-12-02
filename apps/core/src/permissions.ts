@@ -442,26 +442,11 @@ const tellPolicyChanged = async (
   }
 };
 
-/** The object kinds the platform serves, as a permission row stores them. */
-const servedObjectTypes = permissionObjectSchema.options.map(
-  ({ shape }) => shape.type.value
-);
-
-/**
- * That a permission row is of a kind the platform serves, as SQL: not a
- * store's own grant, and on an object of a kind it serves. The rest are
- * left from a kind the platform removed (a grant on a store, from before
- * each App's store was its own): nothing serves them, so every read takes
- * them as not there, and a later release removes them with their audit
- * events.
- */
-const servedSql = sql`${permissions.subjectType} <> 'store' AND ${inArray(permissions.objectType, servedObjectTypes)}`;
-
 export const findRow = async (env: Env, id: string): Promise<Row | undefined> =>
   await drizzle(env.DB)
     .select()
     .from(permissions)
-    .where(and(eq(permissions.id, id), servedSql))
+    .where(eq(permissions.id, id))
     .get();
 
 /**
@@ -784,8 +769,8 @@ const eventIdSql = (fresh: string): SQL =>
 
 /**
  * What `auditDetail` records of a permission row, as SQL: its IDs by name
- * (connectionId and resource; workflowId; appId; for a kind the platform
- * no longer serves, `objectId`), its actions and its binding.
+ * (connectionId and resource; workflowId; appId), its actions and its
+ * binding.
  */
 const auditDetailSql = sql`json_patch(
   json_object('subjectType', ${permissions.subjectType}, 'subjectId', ${permissions.subjectId}, 'objectType', ${permissions.objectType}),
@@ -799,23 +784,20 @@ const auditDetailSql = sql`json_patch(
       CASE WHEN ${permissions.resource} IS NULL THEN '{}' ELSE json_object('function', ${permissions.resource}) END
     )
     WHEN 'workflow' THEN json_object('workflowId', ${permissions.objectId})
-    WHEN 'platform' THEN '{}'
-    -- A kind the platform no longer serves (servedSql): its object by ID.
-    ELSE json_object('objectId', ${permissions.objectId})
+    -- 'platform': no ID.
+    ELSE '{}'
   END
 )`;
 
 /**
  * The statements revoking, for `by`, every permission row `held` finds,
- * each audited as `permission.revoked` (with `reason` in its detail, when
- * given), from the rows the batch itself finds, so none is revoked
- * unaudited, whenever it landed.
+ * each audited as `permission.revoked`, from the rows the batch itself
+ * finds, so none is revoked unaudited, whenever it landed.
  */
 const revokedWhere = (
   db: DrizzleD1Database,
   by: Acting,
-  held: SQL | undefined,
-  reason?: string
+  held: SQL | undefined
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] => {
   const now = new Date();
   const eventId = eventIdSql(crypto.randomUUID());
@@ -830,9 +812,7 @@ const revokedWhere = (
     'detail', json_set(
       ${auditDetailSql},
       '$.actions', ${joined(permissions.actions)},
-      '$.binding', ${permissions.binding}${
-        reason === undefined ? sql`` : sql`, '$.reason', ${reason}`
-      }
+      '$.binding', ${permissions.binding}
     )
   )`;
   return [
@@ -862,33 +842,6 @@ export const revokedWith = (
     db,
     by,
     and(ofSubject(subject), ne(permissions.status, "revoked"))
-  );
-
-/**
- * The statements revoking, for `by`, `subject`'s grants on an object of a
- * kind the platform no longer serves that still hold binding name
- * `binding`, each audited with the reason: they serve nothing and every
- * read takes them as not there (`servedSql`), yet the name stays taken
- * among the subject's live permissions. So a request under that name
- * frees it in its own batch. A later release removes the rest.
- */
-const leftoverGrantsRevoked = (
-  db: DrizzleD1Database,
-  by: Acting,
-  subject: PermissionSubject,
-  binding: string
-): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
-  revokedWhere(
-    db,
-    by,
-    and(
-      ofSubject(subject),
-      eq(permissions.binding, binding),
-      sql`NOT ${inArray(permissions.objectType, servedObjectTypes)}`,
-      ne(permissions.status, "revoked"),
-      isNull(permissions.chatId)
-    ),
-    "binding kind removed"
   );
 
 /**
@@ -1055,7 +1008,6 @@ export const requestPermission = async (
     // Admitted last, with nothing slow left before the write.
     await admit?.();
     await auditedBatch(env, db, [
-      ...leftoverGrantsRevoked(db, by, subject, binding),
       insertWhere(
         db,
         row,
@@ -1649,15 +1601,7 @@ export const listPermissions = async (
     .from(permissions)
     // A chat's request for its person's own connection, and why its agent
     // asked, are that person's alone: never listed to admins or builders.
-    .where(
-      and(
-        ofOne,
-        ofOpenApp,
-        inStatus,
-        eq(permissions.personal, false),
-        servedSql
-      )
-    )
+    .where(and(ofOne, ofOpenApp, inStatus, eq(permissions.personal, false)))
     .orderBy(asc(permissions.requestedAt), asc(permissions.id));
   return rows.map((row) => toPermission(row));
 };
@@ -1694,8 +1638,7 @@ const permissionsIn = async (
       and(
         ofSubject(subject),
         inArray(permissions.status, statuses),
-        holdsIn(where),
-        servedSql
+        holdsIn(where)
       )
     )
     .orderBy(asc(permissions.requestedAt), asc(permissions.id));

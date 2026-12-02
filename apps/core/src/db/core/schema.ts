@@ -549,21 +549,16 @@ export const channelSignals = sqliteTable(
 export const chatAudiences = sqliteTable(
   "chat_audiences",
   {
-    /** Its key; written and found by the ref. */
-    chatId: text("chat_id").$type<ChatId>().primaryKey(),
     /** The Workspace object that holds the chat. */
     workspaceId: text("workspace_id").$type<WorkspaceId>().notNull(),
+    chatId: text("chat_id").$type<ChatId>().notNull(),
     /** The members Grasp knows, by user id. */
     members: text({ mode: "json" }).$type<string[]>().notNull(),
     outsiders: integer({ mode: "boolean" }).notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("chat_audiences_chat_ref_idx").on(
-      table.workspaceId,
-      table.chatId
-    ),
-  ]
+  // Keyed by the chat's ref (chat-ref.ts).
+  (table) => [primaryKey({ columns: [table.workspaceId, table.chatId] })]
 );
 
 /**
@@ -939,9 +934,7 @@ export const auditOutboxRejected = sqliteTable(
  * is its workflow resource's ID in `object_id`; an App is its ID in
  * `object_id`: an agent's, to call its functions, with `resource` null; a
  * workflow's, to call one of them, with that function's stable ID in
- * `resource`. `actions` is a JSON array of action names. Rows of a kind
- * the platform removed (a store's) may remain, which every read takes as
- * not there (`servedSql` in permissions.ts).
+ * `resource`. `actions` is a JSON array of action names.
  */
 export const permissions = sqliteTable(
   "permissions",
@@ -1629,9 +1622,6 @@ export const sdkResourceBindings = sqliteTable(
     resourceId: text("resource_id").notNull(),
     resourceVersion: integer("resource_version").notNull(),
     alias: text().notNull(),
-    // An older row may still say `template`: no binding is of that kind
-    // since workflows lost their template reads, and every read filters
-    // by the kinds still served.
     kind: text({
       enum: [
         "store",
@@ -1994,8 +1984,8 @@ export const runLineageAttempts = sqliteTable(
 );
 
 /**
- * The steps of workflow runs, App runs and independent ones, held because
- * the organization's AI provider refused its key, isn't answering, or is
+ * The steps of workflow runs (`workflow_resource_runs`) held because the
+ * organization's AI provider refused its key, isn't answering, or is
  * limiting requests
  * (src/workflows/ai-waits.ts): one row per step from its first failed call
  * until it runs again, so the run's summary says what it waits for, and
@@ -2005,8 +1995,6 @@ export const workflowAiWaits = sqliteTable(
   "workflow_ai_waits",
   {
     runId: text("run_id").notNull(),
-    /** An independent workflow's run (`workflow_resource_runs`): `resource`. */
-    runKind: text("run_kind", { enum: ["app", "resource"] }).notNull(),
     stepHash: text("step_hash").notNull(),
     /** The provider its call went to (`AiProviderId`). */
     provider: text().notNull(),
@@ -4504,8 +4492,6 @@ export const workflowCatalogContracts = sqliteTable(
   "workflow_catalog_contracts",
   {
     key: text().primaryKey(),
-    // An older row may still say `template`, `operation` or `knowledge`: read as not
-    // there, as every read filters by the kinds still served.
     kind: text({
       enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
@@ -4534,9 +4520,6 @@ export const workflowBindingApprovals = sqliteTable(
       .notNull()
       .references(() => workflowResources.id),
     alias: text().notNull(),
-    // Migration 0252 removed the rows of kinds there are no more
-    // (`template`, `knowledge`, `operation`); every read filters by the
-    // kinds served.
     kind: text({
       enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
@@ -4551,14 +4534,6 @@ export const workflowBindingApprovals = sqliteTable(
     revokedAt: timestamp("revoked_at"),
   },
   (table) => [
-    /**
-     * Unused since an approval serves every version declaring its binding
-     * (src/workflow-bindings.ts): kept while a release that relies on it
-     * may serve or be rolled back to, dropped in a later one.
-     */
-    uniqueIndex("workflow_binding_approvals_active_idx")
-      .on(table.workflowResourceId, table.reviewedVersion, table.alias)
-      .where(sql`${table.status} = 'active'`),
     // One active approval per binding: its alias's declaration.
     uniqueIndex("workflow_binding_approvals_binding_idx")
       .on(
