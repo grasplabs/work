@@ -25,7 +25,8 @@ import type { WorkspaceStub } from "./agent-chat.ts";
 import { release } from "./apps.ts";
 import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import type { Answer, FakeProvider } from "./model-provider.ts";
+import { fakeProviderFor } from "./model-provider.ts";
+import type { Answer } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedChat, startedThrough } from "./started-chats.ts";
@@ -48,15 +49,18 @@ const idp = mockIdp();
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
+/** `count` questions as the model asks them at once (`askQuestions`). */
+const questionsOf = (count: number) => ({
+  questions: Array.from({ length: count }, (_, index) => ({
+    kind: "choice",
+    question: `Question ${index + 1}?`,
+    options: [{ label: "Yes" }, { label: "No" }],
+  })),
+});
+
 /** The model asks the person `count` questions at once (`askQuestions`). */
 const askStep = (count: number): Answer =>
-  toolStep("askQuestions", {
-    questions: Array.from({ length: count }, (_, index) => ({
-      kind: "choice",
-      question: `Question ${index + 1}?`,
-      options: [{ label: "Yes" }, { label: "No" }],
-    })),
-  });
+  toolStep("askQuestions", questionsOf(count));
 
 /** The model proposes `plan` (`proposePlan`). */
 const planStep = (plan: Record<string, unknown>): Answer =>
@@ -87,17 +91,8 @@ const pagePlan = {
 const skillOf = (name: string): string =>
   `---\nname: ${name}\ndescription: How I build a close, ${name}.\n---\n\nThe steps of ${name}.\n`;
 
-const toolsSchema = z.object({
-  tools: z.array(z.object({ name: z.string(), description: z.string() })),
-});
-
-/** The tools a request offered, by name, with what each said. */
-const offered = (provider: FakeProvider, at: number): Map<string, string> =>
-  new Map(
-    toolsSchema
-      .parse(provider.requests[at]?.body)
-      .tools.map(({ name, description }) => [name, description])
-  );
+/** A request's tools, in its API's own shape. */
+const toolsSchema = z.looseObject({ tools: z.array(z.unknown()) });
 
 /** The chat's first updates, as a page that opens it reads them. */
 const watched = async (
@@ -123,6 +118,25 @@ const messagesOf = async (
   return updates.flatMap(({ messages }) => messages);
 };
 
+/** How many questions each reply of `messages` shows it asked, in order. */
+const askedIn = (messages: readonly ChatMessage[]): number[] =>
+  messages.flatMap((message) =>
+    message.role === "assistant" && message.asked !== undefined
+      ? [message.asked.questions.length]
+      : []
+  );
+
+/**
+ * How many questions the chat's latest reply left its person to answer,
+ * as the page shows them (web's `pendingAsk`).
+ */
+const pendingQuestions = (
+  messages: readonly ChatMessage[]
+): number | undefined => {
+  const last = messages.findLast(({ role }) => role !== "result");
+  return last?.role === "assistant" ? last.asked?.questions.length : undefined;
+};
+
 /** Waits for the agent's turn in `chatId` to end. */
 const idle = async (person: Person, chatId: string): Promise<void> => {
   await vi.waitFor(
@@ -135,8 +149,13 @@ const idle = async (person: Person, chatId: string): Promise<void> => {
 };
 
 /** Asks `text` in `chatId`, and waits for the turn. */
-const make = async (person: Person, chatId: string, text: string) => {
-  await person.api.chats.send(chatId, { text, model });
+const make = async (
+  person: Person,
+  chatId: string,
+  text: string,
+  on = model
+) => {
+  await person.api.chats.send(chatId, { text, model: on });
   await idle(person, chatId);
 };
 
@@ -291,73 +310,103 @@ describe("Make something", { timeout: 120_000 }, () => {
     });
   });
 
-  it('offers at most two questions in all in a chat "Make something" started, then none, and leaves other chats as they are', async () => {
+  it.each([[model], ["openai/gpt-5.4"], ["mistral/mistral-large-latest"]])(
+    'offers askQuestions in a chat "Make something" started as in any other, the same in every request, and refuses a question past its two as it is asked (%s)',
+    async (on) => {
+      const builder = await signedInApi(idp, "builder");
+      const { stub } = await personalChatsOf(builder.userId);
+      const provider = await fakeProviderFor(
+        [on],
+        // More than the bound at once: refused, and the agent goes on.
+        askStep(chatMakeLimits.questions + 1),
+        askStep(chatMakeLimits.questions),
+        // Past the bound: refused, and the agent goes on to its plan.
+        askStep(1),
+        planStep(pagePlan),
+        says("Hello.")
+      );
+      const making = await startedChat(builder, "Something new", {
+        make: { kind: "app" },
+      });
+      const other = await startedChat(builder, "Something else");
+
+      await make(builder, making.id, "Something for questions.", on);
+      const asked = pendingQuestions(
+        await messagesOf(stub, making.id, builder.userId)
+      );
+      await make(builder, making.id, "Yes, no.", on);
+      await make(builder, other.id, "Hi", on);
+      const messages = await messagesOf(stub, making.id, builder.userId);
+      const toolsOf = provider.requests.map(({ body }) =>
+        JSON.stringify(toolsSchema.parse(body).tools)
+      );
+
+      expect({
+        requests: provider.requests.length,
+        // One tool list, word for word, in every request of either chat:
+        // the prompt cache's prefix.
+        tools: new Set(toolsOf).size,
+        bound: toolsOf[0]?.includes(
+          `up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many)`
+        ),
+        refused: messages
+          .filter((message) => message.role === "result" && message.failed)
+          .map(({ text }) => text),
+        // What the person was left to answer after each turn: the
+        // questions the tool took, then none but the plan.
+        asked: [asked, pendingQuestions(messages)],
+        planned: messages.some(
+          (message) =>
+            message.role === "assistant" && message.planned !== undefined
+        ),
+      }).toStrictEqual({
+        requests: 5,
+        tools: 1,
+        bound: true,
+        refused: [
+          `askQuestions refused: ask at most ${chatMakeLimits.questions} questions here.`,
+          "askQuestions refused: you have asked all the questions you may here. Go on with what you know.",
+        ],
+        asked: [chatMakeLimits.questions, undefined],
+        planned: true,
+      });
+    }
+  );
+
+  it("counts the questions a step's earlier calls asked: two calls at once never ask past the bound", async () => {
     const builder = await signedInApi(idp, "builder");
-    const { stub, provider, newChat } = await personalChatsOf(
+    const { stub } = await personalChatsOf(
       builder.userId,
-      // More than the bound at once: refused, and the agent goes on.
-      askStep(chatMakeLimits.questions + 1),
-      askStep(chatMakeLimits.questions),
-      planStep(pagePlan),
-      says("Hello.")
+      {
+        text: "",
+        toolCalls: [1, chatMakeLimits.questions].map((count) => ({
+          id: `call_${crypto.randomUUID()}`,
+          name: "askQuestions",
+          arguments: questionsOf(count),
+        })),
+        inputTokens: 200,
+        outputTokens: 40,
+      },
+      // A step whose calls don't all end the turn goes on.
+      says("Going on with what I know.")
     );
     const making = await startedChat(builder, "Something new", {
       make: { kind: "app" },
     });
-    const other = await newChat();
 
     await make(builder, making.id, "Something for questions.");
-    await make(builder, making.id, "Yes, no.");
-    await other.ask("Hi");
     const messages = await messagesOf(stub, making.id, builder.userId);
-    const [first, afterRefusal, answered, elsewhere] = [0, 1, 2, 3].map((at) =>
-      offered(provider, at)
-    );
 
     expect({
-      bound: first
-        ?.get("askQuestions")
-        ?.includes(`up to ${chatMakeLimits.questions} questions`),
-      plans: first?.has("proposePlan"),
-      stillOffered: afterRefusal?.has("askQuestions"),
-      refused: messages.filter(
-        (message) => message.role === "result" && message.failed
-      ).length,
-      // What the person was left to answer: the questions the tool took,
-      // in the reply after the refused one.
-      waiting: (() => {
-        // The replies' words, never the recall before each question.
-        const reply = messages
-          .filter(
-            (message) =>
-              message.role === "assistant" &&
-              !message.tools.some(({ callId }) => callId.startsWith("recall_"))
-          )
-          .at(1);
-        return reply?.role === "assistant"
-          ? reply.asked?.questions.length
-          : undefined;
-      })(),
-      // The bound spent: only the plan is left.
-      answered: {
-        asks: answered?.has("askQuestions"),
-        plans: answered?.has("proposePlan"),
-      },
-      elsewhere: {
-        bound: elsewhere
-          ?.get("askQuestions")
-          ?.includes(`up to ${chatAskLimits.questions} questions`),
-        plans: elsewhere?.has("proposePlan"),
-      },
+      refused: messages
+        .filter((message) => message.role === "result" && message.failed)
+        .map(({ text }) => text),
+      shown: askedIn(messages),
+      waiting: pendingQuestions(messages),
     }).toStrictEqual({
-      bound: true,
-      plans: true,
-      stillOffered: true,
-      refused: 1,
-      waiting: chatMakeLimits.questions,
-      answered: { asks: false, plans: true },
-      // Anyone who builds proposes what to make, in any chat.
-      elsewhere: { bound: true, plans: true },
+      refused: ["askQuestions refused: ask at most 1 question here."],
+      shown: [1],
+      waiting: undefined,
     });
   });
 

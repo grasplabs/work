@@ -881,10 +881,8 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
-    // are counted from the transcript, so none is offered once spent.
-    ...(agent.context.channel === undefined && asksLeft > 0
-      ? [askQuestions(Math.min(asksLeft, chatAskLimits.questions))]
-      : []),
+    // are counted from the transcript, and one past them refused as asked.
+    ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
     ...(plans ? [proposePlan()] : []),
   ];
   return defineExtension({

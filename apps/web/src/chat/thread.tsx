@@ -80,6 +80,7 @@ import {
 } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
+import { askedOf } from "./asked-questions.tsx";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
@@ -813,6 +814,9 @@ const answerRow = (
   ...(again ? { again: true as const } : {}),
 });
 
+/** `reply` without its questions. */
+const withoutAsked = ({ asked: _refused, ...reply }: Answer): Answer => reply;
+
 /**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
@@ -844,16 +848,22 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
+      // Questions the tool refused asked nothing (`askedOf`); any other
+      // reply is the message itself, which the rows find again by it.
+      const reply =
+        message.asked === undefined || askedOf(message, messages) !== undefined
+          ? message
+          : withoutAsked(message);
       const last = rows.at(-1);
       if (!again && last?.kind === "answer") {
-        last.replies.push(message);
+        last.replies.push(reply);
       } else {
-        const asked = lastAsked(rows);
+        const question = lastAsked(rows);
         rows.push(
           answerRow(
-            answerRowId(asked.id, asked.answers),
+            answerRowId(question.id, question.answers),
             message.at,
-            [message],
+            [reply],
             null,
             again
           )

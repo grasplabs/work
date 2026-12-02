@@ -181,19 +181,23 @@ const askParameters = lazy(() => {
 
 /**
  * The tool that asks the person a few questions (`ChatAsk`), in place of
- * the composer, in Grasp's own chat: at most `most` at once
- * (`chatAskLimits.questions`, or what Make something has left). It ends
+ * the composer, in Grasp's own chat: at most `chatAskLimits.questions` at
+ * once, and no more than the chat has `left`, refused as asked. The same
+ * in every chat and request, so the prompt cache's prefix holds. It ends
  * the turn (`terminate`): the person's answers are their next message. An
  * option is only an answer the person may give, never a command: picking
  * one sends their message and nothing else, and a change the agent then
  * makes still waits for them to confirm it. Out of bounds is refused,
  * never trimmed.
  */
-export const askQuestions = (most: number = chatAskLimits.questions) =>
-  defineTool({
+export const askQuestions = (left: number) => {
+  // What the calls the tool took this turn asked: only calls of one step,
+  // as one it takes ends the turn.
+  let asked = 0;
+  return defineTool({
     name: "askQuestions",
     outputLimits: resultLimits,
-    description: `Asks the person up to ${most} ${most === 1 ? "question" : "questions"} when you need their choice before you go on, shown in place of their message box. Each is a \`choice\`: a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
+    description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. Each is a \`choice\`: a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
     parameters: askParameters(),
     prepareArguments: (args) => {
       const ask = chatAskSchema.safeParse(args);
@@ -202,11 +206,18 @@ export const askQuestions = (most: number = chatAskLimits.questions) =>
           `askQuestions refused: ${z.prettifyError(ask.error)}\nAsk again within its parameters.`
         );
       }
-      if (ask.data.questions.length > most) {
+      const room = left - asked;
+      if (room <= 0) {
         throw new Error(
-          `askQuestions refused: ask at most ${most} ${most === 1 ? "question" : "questions"} here.`
+          "askQuestions refused: you have asked all the questions you may here. Go on with what you know."
         );
       }
+      if (ask.data.questions.length > room) {
+        throw new Error(
+          `askQuestions refused: ask at most ${room} ${room === 1 ? "question" : "questions"} here.`
+        );
+      }
+      asked += ask.data.questions.length;
       return ask.data;
     },
     execute: async () =>
@@ -221,6 +232,16 @@ export const askQuestions = (most: number = chatAskLimits.questions) =>
         control: { terminate: true },
       }),
   });
+};
+
+/**
+ * The call a tool refused, by its ID, when `message` is its result: a
+ * call refused asked nothing, and shows as nothing asked.
+ */
+export const refusedCallOf = (message: Message): string | undefined =>
+  message.role === "toolResult" && message.isError
+    ? message.toolCallId
+    : undefined;
 
 /**
  * How many questions Make something may still ask in a chat with
@@ -229,13 +250,8 @@ export const askQuestions = (most: number = chatAskLimits.questions) =>
  * so no turn, however it is told, asks past the bound.
  */
 export const makeQuestionsLeft = (history: readonly Message[]): number => {
-  // A call the tool refused asked nothing.
   const refused = new Set(
-    history.flatMap((message) =>
-      message.role === "toolResult" && message.isError
-        ? [message.toolCallId]
-        : []
-    )
+    history.flatMap((message) => refusedCallOf(message) ?? [])
   );
   let asked = 0;
   for (const message of history) {
