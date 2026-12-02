@@ -59,7 +59,10 @@ import {
   useNewOrganizationForm,
 } from "../admin/new-organization-form.ts";
 import type { NewOrganizationForm } from "../admin/new-organization-form.ts";
+import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
+import { HostingChoice } from "../hosting/hosting-choice.tsx";
+import { GoogleLogo, MicrosoftLogo } from "../admin/sign-in-logos.ts";
 import { maxClientIdLength } from "../provision/client-id.ts";
 import { fetchCreateOptions } from "../provision/functions.ts";
 
@@ -103,7 +106,8 @@ const styles = stylex.create({
   steps: {
     margin: 0,
     listStyleType: "decimal",
-    paddingInlineStart: space["5"],
+    listStylePosition: "inside",
+    paddingInlineStart: 0,
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
@@ -167,7 +171,12 @@ const SignInValue = ({ form }: { form: Form }) => {
   if (signIn.kind === "found") {
     return (
       <div {...stylex.props(styles.row)}>
-        <Badge variant="success">{providerWords[signIn.provider]}</Badge>
+        <Badge
+          icon={signIn.provider === "google" ? GoogleLogo : MicrosoftLogo}
+          variant="outline"
+        >
+          {providerWords[signIn.provider]}
+        </Badge>
         <Button
           onClick={() => {
             form.chooseSignIn(
@@ -485,24 +494,18 @@ const DirectionCards = ({ form, domain }: { form: Form; domain: string }) => (
 );
 
 // ---------------------------------------------------------------------------
-// B: the three things only staff know, and beside them what Grasp will set up.
+// B: the four things only staff know, and beside them what Grasp adds.
 
 const Summary = ({ form, domain }: { form: Form; domain: string }) => {
-  const signIn =
-    form.signIn.kind === "found"
-      ? providerWords[form.signIn.provider]
-      : form.signIn.kind === "choose"
-        ? `${providerWords[form.signIn.provider]}, chosen by hand`
-        : "—";
+  const admin =
+    form.adminEmail === "" || form.adminEmail.startsWith("@")
+      ? "Its first admin"
+      : form.adminEmail;
+  const onboards = cloud(form) && form.onboarding !== "none";
   return (
     <Card>
       <CardHeader>
         <CardTitle level={2}>What Grasp sets up</CardTitle>
-        <CardDescription>
-          {form.name.trim() === ""
-            ? "Fills in as you type."
-            : `${form.name.trim()}, as soon as you create it.`}
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <div {...stylex.props(styles.stackWide)}>
@@ -514,28 +517,13 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
                 label: "Opens at",
                 value:
                   form.clientId === "" ? "—" : `${form.clientId}.${domain}`,
-                mono: form.clientId !== "",
-              },
-              {
-                id: "sign-in",
-                label: "Sign-in",
-                value: signIn,
-                loading: form.signIn.kind === "finding",
-              },
-              {
-                id: "admin",
-                label: "First admin",
-                value:
-                  form.adminEmail === "" || form.adminEmail.startsWith("@")
-                    ? "—"
-                    : form.adminEmail,
               },
               {
                 id: "hosting",
                 label: "Runs on",
                 value: cloud(form)
                   ? form.hosting.jurisdiction === "eu"
-                    ? "Grasp Cloud, data in the EU"
+                    ? "Grasp Cloud, EU"
                     : "Grasp Cloud"
                   : "Its own servers",
               },
@@ -549,31 +537,25 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
             ]}
             orientation="horizontal"
           />
-          <div {...stylex.props(styles.stack)}>
-            <Text size="sm" weight="medium">
-              Then
-            </Text>
-            <ol {...stylex.props(styles.steps)}>
-              <li>
-                <Text color="secondary" size="sm">
-                  Grasp creates its databases and deploys it, in a few
-                  minutes.
-                </Text>
-              </li>
-              <li>
-                <Text color="secondary" size="sm">
-                  Its first admin is invited and signs in.
-                </Text>
-              </li>
-              <li>
-                <Text color="secondary" size="sm">
-                  {cloud(form) && form.onboarding !== "none"
-                    ? "They go through the onboarding; its people get their interview links from it."
-                    : "Its people sign in straight to the platform."}
-                </Text>
-              </li>
-            </ol>
-          </div>
+          <ol {...stylex.props(styles.steps)}>
+            <li>
+              <Text as="span" color="secondary" size="sm">
+                Deployed in a few minutes
+              </Text>
+            </li>
+            <li>
+              <Text as="span" color="secondary" size="sm">
+                {`${admin} gets an invite`}
+              </Text>
+            </li>
+            <li>
+              <Text as="span" color="secondary" size="sm">
+                {onboards
+                  ? "They start the onboarding"
+                  : "Everyone signs in straight away"}
+              </Text>
+            </li>
+          </ol>
         </div>
       </CardContent>
       <CardFooter>
@@ -618,9 +600,7 @@ const DirectionSummary = ({
           <FieldLabel>Web address</FieldLabel>
           <WebAddress domain={domain} form={form} />
           {form.addressProblem === null ? (
-            <FieldDescription>
-              Made from the name. Fixed once created.
-            </FieldDescription>
+            <FieldDescription>Can’t change later.</FieldDescription>
           ) : (
             <FieldError>{form.addressProblem}</FieldError>
           )}
@@ -639,15 +619,9 @@ const DirectionSummary = ({
           />
           {form.signIn.kind === "choose" ? (
             <FieldDescription>
-              {`We couldn’t tell how ${form.firstDomain} signs in. Give its ${
-                form.signIn.provider === "google"
-                  ? "Google Workspace primary domain"
-                  : "Microsoft Entra tenant id"
-              }:`}
+              {`We couldn’t tell how ${form.firstDomain} signs in.`}
             </FieldDescription>
-          ) : (
-            <FieldDescription>Tells us how its people sign in.</FieldDescription>
-          )}
+          ) : null}
           {form.signIn.kind === "found" || form.signIn.kind === "choose" ? (
             <SignInValue form={form} />
           ) : null}
@@ -664,92 +638,48 @@ const DirectionSummary = ({
             type="email"
             value={form.adminEmail}
           />
-          <FieldDescription>
-            They become its admin when they first sign in.
-          </FieldDescription>
         </Field>
       </FieldGroup>
       <Collapsible>
         <CollapsibleTrigger>More options</CollapsibleTrigger>
         <CollapsibleContent>
-          <FieldGroup>
-            {form.domains.length > 1 ? (
-              <Field>
-                <FieldLabel>Other email domains</FieldLabel>
-                {form.domains.slice(1).map((each, at) => (
-                  <Input
-                    aria-label="Another email domain"
-                    // Added and never reordered: the place is the identity.
-                    key={at + 1}
-                    onChange={(event) => {
-                      form.setDomain(at + 1, event.currentTarget.value);
-                    }}
-                    placeholder="acme.de"
-                    spellCheck={false}
-                    value={each}
-                  />
-                ))}
-              </Field>
-            ) : null}
-            <div>
-              <Button
-                onClick={form.addDomain}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                Add another email domain
-              </Button>
-            </div>
-            <Field orientation="horizontal">
-              <Switch
-                checked={cloud(form) && form.hosting.jurisdiction === "eu"}
-                disabled={!cloud(form)}
-                onCheckedChange={(checked) => {
-                  form.setHosting({
-                    ...form.hosting,
-                    jurisdiction: checked ? "eu" : "none",
-                  });
-                }}
-              />
-              <FieldContent>
-                <FieldLabel>Keep data in the EU</FieldLabel>
-                <FieldDescription>
-                  Can’t change once it is created.
-                </FieldDescription>
-              </FieldContent>
+          <div {...stylex.props(styles.stackWide)}>
+            <Field>
+              <FieldLabel>Other email domains</FieldLabel>
+              {form.domains.slice(1).map((each, at) => (
+                <Input
+                  aria-label="Another email domain"
+                  // Added and never reordered: the place is the identity.
+                  key={at + 1}
+                  onChange={(event) => {
+                    form.setDomain(at + 1, event.currentTarget.value);
+                  }}
+                  placeholder="acme.de"
+                  spellCheck={false}
+                  value={each}
+                />
+              ))}
+              <div>
+                <Button
+                  onClick={form.addDomain}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  Add domain
+                </Button>
+              </div>
             </Field>
-            <Field orientation="horizontal">
-              <Switch
-                checked={!cloud(form)}
-                onCheckedChange={(checked) => {
-                  form.setHosting({
-                    ...form.hosting,
-                    hosting: checked ? "on_prem" : "grasp_cloud",
-                  });
-                }}
-              />
-              <FieldContent>
-                <FieldLabel>On its own servers</FieldLabel>
-                <FieldDescription>
-                  On-prem setup arrives with GRA-1291.
-                </FieldDescription>
-              </FieldContent>
-            </Field>
+            <HostingChoice onChange={form.setHosting} value={form.hosting} />
             {cloud(form) ? (
-              <Field>
-                <FieldLabel>Onboarding</FieldLabel>
-                <OnboardingRadios form={form} />
-              </Field>
+              <OnboardingChoice
+                onChange={form.setOnboarding}
+                value={form.onboarding}
+              />
             ) : null}
-          </FieldGroup>
+          </div>
         </CollapsibleContent>
       </Collapsible>
-      <div>
-        <Button asChild variant="outline">
-          <Link to="/">Cancel</Link>
-        </Button>
-      </div>
     </div>
     <aside {...stylex.props(styles.aside)}>
       <Summary domain={domain} form={form} />
@@ -981,7 +911,7 @@ const Concept = () => {
   return (
     <AdminPage
       description={
-        v === "c" ? undefined : "Grasp sets it up as soon as you create it."
+        v === "a" ? "Grasp sets it up as soon as you create it." : undefined
       }
       title={title}
     >
