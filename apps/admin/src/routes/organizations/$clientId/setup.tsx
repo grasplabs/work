@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 
 import { OrgSetup, setupTabs } from "../../../admin/setup.tsx";
 import type { SetupTab } from "../../../admin/setup.tsx";
@@ -11,18 +11,10 @@ import {
   fetchProvisioningProgress,
 } from "../../../hosting/functions.ts";
 
-/** The organization's page, whose read of its core the Setup shows how Stephen fares from. */
-const organization = getRouteApi("/organizations/$clientId");
-
 const Setup = () => {
   const { clientId } = Route.useParams();
   const { setup, hosting, progress, aiStatus } = Route.useLoaderData();
-  const opened = organization.useLoaderData();
   const { tab = "status" } = Route.useSearch();
-  if (opened.state !== "open") {
-    // An offboarded organization's page shows no section.
-    return null;
-  }
   // Shown whether or not its core answered: being set up, it has none yet.
   return (
     <OrgSetup
@@ -32,7 +24,6 @@ const Setup = () => {
       // Another company's Setup starts anew, its AI read for itself.
       key={clientId}
       progress={progress}
-      read={opened.read}
       setup={setup}
       tab={tab}
     />

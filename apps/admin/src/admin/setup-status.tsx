@@ -39,6 +39,7 @@ import {
 } from "@grasp-os/ui/components/item";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
+import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import {
   Table,
   TableBody,
@@ -57,7 +58,7 @@ import type { ReactNode } from "react";
 
 import type { HistoryEntry } from "../clients/queries.ts";
 import type { ClientSetup } from "../clients/setup.ts";
-import { overBars } from "../clients/stephen-signals.ts";
+import { overBars, signalsOf } from "../clients/stephen-signals.ts";
 import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
@@ -72,6 +73,7 @@ import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";
+import { useOrgRead } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
 import { partValue } from "./settled.tsx";
@@ -83,7 +85,7 @@ import {
   errorOf,
   shownEntries,
 } from "./setup-history.ts";
-import { Actions, ErrorCode, Failure, Group } from "./setup-parts.tsx";
+import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */
@@ -144,24 +146,35 @@ const botSecretWords = (days: number): string => {
     : "Its Teams bot's secret has expired: Stephen can't answer in Teams.";
 };
 
-/**
- * What a live company's chat apps need: a new bot secret soon, a look at
- * Stephen, as `stephen` says he fares (null until its core answered).
- */
-const chatNeedsOf = (
-  setup: ClientSetup,
-  stephen: StephenSignals | null
-): PlatformNeed[] => {
-  const needs: PlatformNeed[] = [];
+/** What a live company's chat apps need: a new bot secret soon. */
+const chatNeedsOf = (setup: ClientSetup): PlatformNeed[] => {
   const days = setup.teamsBotSecretDays;
-  if (days !== null && days <= botSecretWarnDays) {
-    needs.push({ kind: "teams_bot_secret", days });
+  return days !== null && days <= botSecretWarnDays
+    ? [{ kind: "teams_bot_secret", days }]
+    : [];
+};
+
+/**
+ * How a live company's Stephen fares, as its core answers its page now
+ * (`useOrgRead`): its signals; `unread` while its core doesn't answer or
+ * refuses the read; null for a company not live, or a core that doesn't
+ * count Stephen yet.
+ */
+const useStephen = (setup: ClientSetup): StephenSignals | "unread" | null => {
+  const { admin } = useOrgRead();
+  if (setup.provisioning.client?.status !== "active") {
+    return null;
   }
-  const over = stephen === null ? 0 : overBars(stephen).size;
-  if (over > 0) {
-    needs.push({ kind: "stephen", over });
-  }
-  return needs;
+  return admin.state === "answered" ? signalsOf(admin.snapshot) : "unread";
+};
+
+/** A look at Stephen, when one of his signals is over its bar. */
+const stephenNeedsOf = (
+  stephen: StephenSignals | "unread" | null
+): PlatformNeed[] => {
+  const over =
+    stephen === null || stephen === "unread" ? 0 : overBars(stephen).size;
+  return over > 0 ? [{ kind: "stephen", over }] : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -184,10 +197,7 @@ const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
     ? deploy.status === "failed" && deploy.releaseId === target
     : standing.state === "failed" || standing.state === "set_aside");
 
-export const needsOf = (
-  setup: ClientSetup,
-  stephen: StephenSignals | null
-): PlatformNeed[] => {
+export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   const { provisioning, deploy } = setup;
   const needs: PlatformNeed[] = [];
   if (provisioning.phase === "failed") {
@@ -214,7 +224,7 @@ export const needsOf = (
   if (active && setup.configPending) {
     needs.push({ kind: "settings" });
   }
-  return active ? [...needs, ...chatNeedsOf(setup, stephen)] : needs;
+  return active ? [...needs, ...chatNeedsOf(setup)] : needs;
 };
 
 /** A need in a sentence. */
@@ -503,6 +513,33 @@ const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
   offboarded: "default",
 };
 
+/** Its health, as a badge. */
+const HealthBadge = ({ standing }: { standing: Standing }) => (
+  <Badge dot variant={standingTones[standing]}>
+    {standingWords[standing]}
+  </Badge>
+);
+
+/**
+ * Its health once its core answered: needing a look when its Stephen
+ * does, else as the admin knows it; as the admin knows it too while his
+ * numbers can't be read, which his group says.
+ */
+const AnsweredHealth = ({
+  setup,
+  needs,
+}: {
+  setup: ClientSetup;
+  needs: PlatformNeed[];
+}) => (
+  <HealthBadge
+    standing={standingOf(setup, [
+      ...needs,
+      ...stephenNeedsOf(useStephen(setup)),
+    ])}
+  />
+);
+
 /** Its last deploy, in a few words: its release, how it ended, and when it started. */
 const lastDeployWords = (deploy: ClientSetup["deploy"]): ReactNode => {
   if (deploy === null) {
@@ -560,11 +597,16 @@ const statusFacts = (
     {
       id: "health",
       label: "Health",
-      value: (
-        <Badge dot variant={standingTones[standing]}>
-          {standingWords[standing]}
-        </Badge>
-      ),
+      // Healthy by what the admin knows waits for how its Stephen fares,
+      // which may still say it needs a look: never green, then amber.
+      value:
+        standing === "healthy" ? (
+          <Suspense fallback={<Skeleton />}>
+            <AnsweredHealth needs={needs} setup={setup} />
+          </Suspense>
+        ) : (
+          <HealthBadge standing={standing} />
+        ),
     },
     {
       id: "address",
@@ -644,38 +686,115 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
   </Group>
 );
 
-/** What needs someone at Grasp, each a row with what to do about it. */
-const NeedsPart = ({
+/** A need as a row, with what to do about it. */
+const NeedItems = ({
   clientId,
   needs,
 }: {
   clientId: string;
   needs: PlatformNeed[];
 }) =>
-  needs.length === 0 ? null : (
-    <Group id="needs" title="What needs a look">
-      <ItemGroup aria-labelledby="needs" separated>
-        {needs.map((need) => (
-          <Item key={need.kind}>
-            <ItemContent>
-              <ItemTitle>{needWords(need)}</ItemTitle>
-            </ItemContent>
-            <ItemActions>
-              <NeedAction clientId={clientId} need={need} />
-            </ItemActions>
-          </Item>
-        ))}
-      </ItemGroup>
-    </Group>
+  needs.map((need) => (
+    <Item key={need.kind}>
+      <ItemContent>
+        <ItemTitle>{needWords(need)}</ItemTitle>
+      </ItemContent>
+      <ItemActions>
+        <NeedAction clientId={clientId} need={need} />
+      </ItemActions>
+    </Item>
+  ));
+
+/** A look at its Stephen, once its core answered: rows of its own. */
+const StephenNeedItems = ({
+  clientId,
+  setup,
+}: {
+  clientId: string;
+  setup: ClientSetup;
+}) => (
+  <NeedItems clientId={clientId} needs={stephenNeedsOf(useStephen(setup))} />
+);
+
+/** What needs a look, headed. */
+const NeedsGroup = ({ children }: { children: ReactNode }) => (
+  <Group id="needs" title="What needs a look">
+    <ItemGroup aria-labelledby="needs" separated>
+      {children}
+    </ItemGroup>
+  </Group>
+);
+
+/** Its Stephen alone needing a look, once its core answered. */
+const StephenNeedsGroup = ({
+  clientId,
+  setup,
+}: {
+  clientId: string;
+  setup: ClientSetup;
+}) => {
+  const needs = stephenNeedsOf(useStephen(setup));
+  return needs.length === 0 ? null : (
+    <NeedsGroup>
+      <NeedItems clientId={clientId} needs={needs} />
+    </NeedsGroup>
   );
+};
 
 /**
- * How its Stephen fares in the chat apps, as its core answers now: a fact
- * a signal, the ones over their bar marked.
+ * What needs someone at Grasp, each a row with what to do about it: what
+ * the admin knows at once, and a look at its Stephen once its core
+ * answered, under its own Suspense, so the rows shown never change.
  */
-const StephenPart = ({ signals }: { signals: StephenSignals | null }) => {
+const NeedsPart = ({
+  clientId,
+  needs,
+  setup,
+}: {
+  clientId: string;
+  needs: PlatformNeed[];
+  setup: ClientSetup;
+}) =>
+  needs.length === 0 ? (
+    <Suspense fallback={null}>
+      <StephenNeedsGroup clientId={clientId} setup={setup} />
+    </Suspense>
+  ) : (
+    <NeedsGroup>
+      <NeedItems clientId={clientId} needs={needs} />
+      <Suspense fallback={null}>
+        <StephenNeedItems clientId={clientId} setup={setup} />
+      </Suspense>
+    </NeedsGroup>
+  );
+
+/** How its Stephen fares, while its core is asked. */
+const StephenLoading = () => (
+  <Group id="stephen" title="Stephen">
+    <KeyValueList
+      divided
+      items={[{ id: "answered", label: "Answered", value: "", loading: true }]}
+      orientation="horizontal"
+    />
+  </Group>
+);
+
+/**
+ * How its Stephen fares in the chat apps, as its core answers its page
+ * now: a fact a signal, the ones over their bar marked; that they can't be
+ * read while its core doesn't answer or refuses.
+ */
+const StephenPart = ({ setup }: { setup: ClientSetup }) => {
+  const signals = useStephen(setup);
   if (signals === null) {
     return null;
+  }
+  if (signals === "unread") {
+    return (
+      <Group id="stephen" title="Stephen">
+        <Quiet>Stephen’s numbers can’t be read right now.</Quiet>
+      </Group>
+    );
   }
   const over = overBars(signals);
   const marked = (value: string, signal: Parameters<typeof over.has>[0]) =>
@@ -985,15 +1104,12 @@ export const Status = ({
   clientId,
   setup,
   needs,
-  stephen,
   aiStatus,
   progress,
 }: {
   clientId: string;
   setup: ClientSetup;
   needs: PlatformNeed[];
-  /** How its Stephen fares, as its core answers now; null until it has. */
-  stephen: StephenSignals | null;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
   /** Its setting up, line by line; null when there's no such client. */
@@ -1036,7 +1152,7 @@ export const Status = ({
         </Group>
         {active ? <AiPart status={aiStatus} /> : null}
       </div>
-      <NeedsPart clientId={clientId} needs={needs} />
+      <NeedsPart clientId={clientId} needs={needs} setup={setup} />
       {going ? (
         <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />
@@ -1049,7 +1165,11 @@ export const Status = ({
         // Read again once what it runs changed: a deploy that ended.
         <LiveNumbers clientId={clientId} key={liveKeyOf(setup)} />
       ) : null}
-      <StephenPart signals={stephen} />
+      {active ? (
+        <Suspense fallback={<StephenLoading />}>
+          <StephenPart setup={setup} />
+        </Suspense>
+      ) : null}
       <WorkersPart clientId={clientId} setup={setup} />
     </div>
   );

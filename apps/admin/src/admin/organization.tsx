@@ -60,7 +60,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { createContext, Fragment, Suspense, use, useState } from "react";
-import type { ReactNode } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
 import type { GridRow } from "../clients/grid.ts";
@@ -119,6 +119,14 @@ const OrganizationContext = createContext<AnsweredOrganization | null>(null);
 
 /** What the page read of its organization's core, or will. */
 const OrgReadContext = createContext<Deferred<OrgRead> | null>(null);
+
+/** Its page's read of its organization's core, for the parts under it that wait on it (`useOrgRead`). */
+export const OrgReadScope = ({
+  read,
+  children,
+}: PropsWithChildren<{ read: Deferred<OrgRead> }>) => (
+  <OrgReadContext value={read}>{children}</OrgReadContext>
+);
 
 /**
  * What the page read of its organization's core, once it is in: the
@@ -389,7 +397,6 @@ const StatusLine = ({
     standing = "not_deployed";
     facts = ["Its first release isn’t live yet", release];
   } else {
-    // Its badge says it can’t be reached now: nothing is kept of when it last answered.
     facts = [release];
   }
   const shown = facts.filter((fact) => fact !== null);
@@ -458,7 +465,7 @@ export const OrganizationPage = ({
   const { section, withoutCore } = useShownSection();
   const { title, about } = sectionWords[section];
   return (
-    <OrgReadContext value={read}>
+    <OrgReadScope read={read}>
       <AppShellHeader
         breadcrumb={
           section === "overview"
@@ -504,7 +511,7 @@ export const OrganizationPage = ({
           </Suspense>
         )}
       </AppShellPage>
-    </OrgReadContext>
+    </OrgReadScope>
   );
 };
 

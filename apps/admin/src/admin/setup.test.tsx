@@ -508,6 +508,126 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({ far: false, soon: true, expired: true });
   });
 
+  it("keeps what staff did while its core was still asked, and reads its live numbers once, as the answer comes", async () => {
+    const answer = Promise.withResolvers<null>();
+    const answered = answeredAdmin({ client: acme });
+    const page = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return {
+            ...answered,
+            snapshot: {
+              ...answered.snapshot,
+              stephen: { ...quiet, failed: 10 },
+            },
+          };
+        },
+        fetchClientSetup: setupOf({
+          workers: [
+            {
+              worker: "core",
+              scriptName: "grasp-acme-core",
+              releaseId: "26.11.38",
+              versionId: null,
+              deployedAt: null,
+            },
+          ],
+        }),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+        fetchClientLive: null,
+        fetchDrift: {
+          clientId: acme.id,
+          intendedRelease: null,
+          state: "in_sync",
+          workers: [],
+          sharedSecretsCurrent: true,
+        },
+      },
+      { rest: false }
+    );
+    await until(() => page.main().includes("Read what runs"));
+    const healthWhileAsked = partOf("stands");
+
+    // Staff read what runs before its core answered the page.
+    await act(() => {
+      [...page.container.querySelectorAll("button")]
+        .find((button) => button.textContent?.trim() === "Read what runs")
+        ?.click();
+    });
+    await until(() => page.main().includes("In sync"));
+    answer.resolve(null);
+    await settle();
+
+    expect({
+      kept: page.main().includes("In sync: it runs what the admin made live"),
+      liveReads: page.calls.filter(({ fn }) => fn === "fetchClientLive").length,
+      stephen: page.main().includes("One of Stephen's signals is over its bar"),
+      // Never Healthy while its core is asked, then Needs a look.
+      healthWhileAsked: ["Healthy", "Needs a look"].map((words) =>
+        healthWhileAsked?.includes(words)
+      ),
+      health: partOf("stands")?.includes("Needs a look"),
+    }).toStrictEqual({
+      kept: true,
+      liveReads: 1,
+      stephen: true,
+      healthWhileAsked: [false, false],
+      health: true,
+    });
+  });
+
+  it("says Stephen's numbers can't be read while its core doesn't answer or refuses the read, and waits for them while it's asked", async () => {
+    const answer = Promise.withResolvers<null>();
+    const opened = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return answeredAdmin({ client: acme });
+        },
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    await until(() => opened.main().includes("How it stands"));
+    const whileAsked = partOf("stephen");
+    answer.resolve(null);
+    await settle();
+    const unreachable = async (error: "timeout" | "refused") => {
+      await openSetup(setupOf(), undefined, {
+        fetchClientAdmin: { client: acme, state: "unreachable", error },
+      });
+      return { stephen: partOf("stephen"), stands: partOf("stands") };
+    };
+    const timedOut = await unreachable("timeout");
+    const refused = await unreachable("refused");
+
+    const unread = "Stephen’s numbers can’t be read right now.";
+    expect({
+      whileAsked: whileAsked?.includes(unread),
+      timedOut: timedOut.stephen?.includes(unread),
+      refused: refused.stephen?.includes(unread),
+      // Health says what the admin itself knows: its Stephen group says what can't be read.
+      health: [timedOut, refused].map(({ stands }) =>
+        stands?.includes("Healthy")
+      ),
+    }).toStrictEqual({
+      whileAsked: false,
+      timedOut: true,
+      refused: true,
+      health: [true, true],
+    });
+  });
+
   it("says a signal of Stephen's is over its bar while its core counts it so, and nothing on a quiet day", async () => {
     const over = await openWithStephen({ ...quiet, failed: 10 });
     const whileOver = over.main();

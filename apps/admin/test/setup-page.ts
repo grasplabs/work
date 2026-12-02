@@ -1,5 +1,6 @@
 import { createElement } from "react";
 
+import { OrgReadScope } from "../src/admin/organization.tsx";
 import { OrgSetup } from "../src/admin/setup.tsx";
 import type { SetupTab } from "../src/admin/setup.tsx";
 import {
@@ -16,8 +17,8 @@ import { callServerFn, readPart, rendered } from "./pages.ts";
 /**
  * Client `clientId`'s Setup on `tab`, as `email` (a staff member) sees it:
  * what its route reads, through the Worker's entry as the page calls it,
- * rendered (src/routes/organizations/$clientId/setup.tsx), beside what
- * its core answers its page. Null for a client the admin doesn't have, or
+ * rendered (src/routes/organizations/$clientId/setup.tsx) under its
+ * page's read of its core. Null for a client the admin doesn't have, or
  * one offboarded, whose page shows no Setup.
  */
 export const setupPage = async (
@@ -45,14 +46,17 @@ export const setupPage = async (
     caller
   ).catch(() => null);
   return await rendered(
-    createElement(OrgSetup, {
-      clientId,
-      setup: readPart(setup),
-      tab,
-      read: { admin, stale: null },
-      aiStatus: Promise.resolve(aiStatus),
-      hosting: readPart(hosting),
-      progress: readPart(progress),
-    })
+    createElement(
+      OrgReadScope,
+      { read: { admin, stale: null } },
+      createElement(OrgSetup, {
+        clientId,
+        setup: readPart(setup),
+        tab,
+        aiStatus: Promise.resolve(aiStatus),
+        hosting: readPart(hosting),
+        progress: readPart(progress),
+      })
+    )
   );
 };

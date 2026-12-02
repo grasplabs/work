@@ -445,7 +445,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .from(clients)
         .where(eq(clients.id, clientId))
         .get(),
-      reads: await db
+      sealedSecrets: await db
         .select({ clientId: clientSealedSecrets.clientId })
         .from(clientSealedSecrets)
         .where(eq(clientSealedSecrets.clientId, clientId)),
@@ -453,7 +453,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     }).toStrictEqual({
       refusal: "not_provisioning",
       client: { status: "active" },
-      reads: [{ clientId }],
+      sealedSecrets: [{ clientId }],
       audited: [],
     });
   });
@@ -491,7 +491,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .select({ id: clients.id })
         .from(clients)
         .where(eq(clients.id, mistaken)),
-      reads: await db
+      sealedSecrets: await db
         .select({ clientId: clientSealedSecrets.clientId })
         .from(clientSealedSecrets)
         .where(eq(clientSealedSecrets.clientId, mistaken)),
@@ -507,7 +507,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       kept: await placementOf(placed),
     }).toStrictEqual({
       discarded: { refused: null },
-      left: { client: [], reads: [] },
+      left: { client: [], sealedSecrets: [] },
       discardedBy: [caller],
       placed: { refused: "placed" },
       unknown: { refused: "client_unknown" },

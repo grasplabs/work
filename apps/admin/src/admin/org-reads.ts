@@ -25,9 +25,9 @@
  * members: each answer is what core answered the one staff member whose
  * page this is, which its audit log recorded as theirs. That is why it
  * is kept here and not in the admin's D1, which holds no client data,
- * nor when one was read; nor in a cache in front of core, which would show one staff member's read to
- * another without core recording it. An offboarded client's answers are
- * forgotten.
+ * nor when one was read; nor in a cache in front of core, which would
+ * show one staff member's read to another without core recording it. An
+ * offboarded client's answers are forgotten.
  */
 import type { AdminReadError, ClientAdmin } from "../clients/admin.ts";
 

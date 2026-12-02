@@ -282,14 +282,13 @@ export const clientAdmins = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env, only);
   const known = grid.filter(({ status }) => status !== "offboarded");
-  const [key, links, attio, companyLinks, coreOf] =
-    await Promise.all([
-      stripeKey(env),
-      stripeLinks(db),
-      attioKey(env),
-      attioLinks(db),
-      adminCaller(env, only),
-    ]);
+  const [key, links, attio, companyLinks, coreOf] = await Promise.all([
+    stripeKey(env),
+    stripeLinks(db),
+    attioKey(env),
+    attioLinks(db),
+    adminCaller(env, only),
+  ]);
   const sources: ReadSources = {
     coreOf,
     staff,
@@ -341,4 +340,3 @@ export const clientAdmins = async (
     };
   });
 };
-
