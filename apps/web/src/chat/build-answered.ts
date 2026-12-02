@@ -9,7 +9,8 @@ import type { ChatView } from "./follow-chat.ts";
 // lands where a turn seen ending would. The messages the tab has say it;
 // one whose Build it lies before them reads the chat back to it, at most
 // `builtPagesMost` pages, only for what is new and has no version yet,
-// which is all this decides.
+// which is all this decides. Until it is decided it reads as answered: a
+// new App shows "isn't ready yet", never a broken preview first.
 
 /** How many pages before the tab's own a Build it is looked for (`ChatsApi.history`). */
 export const builtPagesMost = 20;
@@ -35,9 +36,12 @@ export const answeredAfterBuild = (
 /**
  * Whether the agent answered after the last Build it of chat `chatId` that
  * made `made`: from the tab's `view`, else, when `fresh` (`made` has no
- * version yet), from the chat read back to that Build it. False while none
- * made it, none answered yet, it is being read, or it lies further back
- * than `builtPagesMost` pages.
+ * version yet), from the chat read back to that Build it. Answered, as
+ * the page takes it, while that is being decided, and when the read back
+ * fails or stops at `builtPagesMost` pages: a new App shows "isn't ready
+ * yet" rather than a preview that may be broken. Not answered when none
+ * made it, none answered yet, or the read back reached the chat's start
+ * without its Build it.
  */
 export const useAnsweredAfterBuild = (
   chatId: string | undefined,
@@ -68,22 +72,41 @@ export const useAnsweredAfterBuild = (
       };
     }
     const target = { kind, id };
-    let current = true;
+    // Leaving the page, or another subject, stops the pages still to read.
+    const reading = new AbortController();
     void (async () => {
       const back = await readBack(
         chatId,
         (messages) => answeredAfterBuild(messages, target) !== undefined,
-        builtPagesMost
+        builtPagesMost,
+        reading.signal
       );
-      const answered =
-        back === undefined ? false : answeredAfterBuild(back.messages, target);
-      if (current) {
-        setRead({ key: needed, answered: answered === true });
+      if (reading.signal.aborted) {
+        return;
       }
+      const found =
+        back === undefined
+          ? undefined
+          : answeredAfterBuild(back.messages, target);
+      // Failed or stopped at the cap: taken as answered, as while deciding.
+      setRead({
+        key: needed,
+        answered: found ?? (back === undefined || back.older),
+      });
     })();
     return () => {
-      current = false;
+      reading.abort();
     };
   }, [needed, chatId, kind, id]);
-  return shown ?? (read !== undefined && read.key === key && read.answered);
+  if (shown !== undefined) {
+    return shown;
+  }
+  if (!fresh || key === undefined) {
+    return false;
+  }
+  // The whole chat is in the view, without its Build it: not made here.
+  if (view.loaded && !view.older) {
+    return false;
+  }
+  return read?.key === key ? read.answered : true;
 };

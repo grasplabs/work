@@ -182,14 +182,15 @@ export const readOlder = async (chatId: string): Promise<void> => {
 /**
  * Chat `chatId` read back from the tab's view, its earlier pages read
  * before it (`ChatsApi.history`) until `enough` holds of what was read, or
- * `pagesMost` pages, or its start (`older` false then), never put into the
- * view the thread draws, which keeps only what the person read back to.
- * None when a read failed or the chat isn't shown.
+ * `pagesMost` pages, or its start (`older` false then), or `signal` aborts,
+ * never put into the view the thread draws, which keeps only what the
+ * person read back to. None when a read failed or the chat isn't shown.
  */
 export const readBack = async (
   chatId: string,
   enough: (messages: readonly ChatMessage[]) => boolean,
-  pagesMost: number
+  pagesMost: number,
+  signal?: AbortSignal
 ): Promise<ChatView | undefined> => {
   const watch = watches.get(chatId);
   if (watch === undefined) {
@@ -207,11 +208,13 @@ export const readBack = async (
       pages.length <= pagesMost &&
       !enough(pages.toReversed().flat());
     ) {
+      // Stopped: no page more, and none of what was read.
+      signal?.throwIfAborted();
       const upTo = before;
       // oxlint-disable-next-line no-await-in-loop -- a page at a time, each before the last
       const page = await watch.core.withSession(
         async (session) => await session.chats.history(chatId, upTo),
-        undefined,
+        signal,
         { repeatable: true }
       );
       const earlier = page.messages.filter(({ id }) => id < upTo);

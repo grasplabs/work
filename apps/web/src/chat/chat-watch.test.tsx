@@ -495,7 +495,7 @@ describe("a chat shown twice from one watch", () => {
     });
   });
 
-  it("reads a chat back until what it looks for, at most so many pages, never drawing what it read", async () => {
+  it("reads a chat back until what it looks for, at most so many pages, or until it is left, never drawing what it read", async () => {
     shownChat = crypto.randomUUID();
     const kept: ChatView[] = [];
     const Reader = () => {
@@ -557,6 +557,18 @@ describe("a chat shown twice from one watch", () => {
     );
     const foundAsked = asked.splice(0);
     const capped = await readBack(shownChat, () => false, 2);
+    const cappedAsked = asked.splice(0);
+    // Left meanwhile: no page read after it.
+    const leaving = new AbortController();
+    const left = await readBack(
+      shownChat,
+      () => {
+        leaving.abort();
+        return false;
+      },
+      10,
+      leaving.signal
+    );
 
     expect({
       found: found?.messages.map(({ id }) => id),
@@ -565,13 +577,17 @@ describe("a chat shown twice from one watch", () => {
         ids: capped?.messages.map(({ id }) => id),
         older: capped?.older,
       },
-      cappedAsked: asked,
+      cappedAsked,
+      left,
+      leftAsked: asked,
       drawn: kept.at(-1)?.messages.map(({ id }) => id),
     }).toStrictEqual({
       found: [97, 98, 99, 100, 101],
       foundAsked: [100, 99, 98],
       capped: { ids: [98, 99, 100, 101], older: true },
       cappedAsked: [100, 99],
+      left: undefined,
+      leftAsked: [],
       drawn: [100, 101],
     });
   });

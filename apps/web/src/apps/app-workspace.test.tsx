@@ -322,6 +322,60 @@ type Watch = (
   received: (update: ChatUpdate) => void
 ) => Promise<unknown>;
 
+/** The chat's earlier pages each state reads back through. */
+const earlierFor =
+  (state: string) =>
+  async (before: number): Promise<ChatHistoryPage> => {
+    if (state === "failsDeciding") {
+      return await Promise.withResolvers<never>().promise;
+    }
+    if (state === "failsUnread") {
+      throw new Error("The page couldn't be read.");
+    }
+    if (state === "failsPastCap") {
+      // Back without end, its Build it never among them.
+      return {
+        messages: [
+          {
+            id: before - 1,
+            role: "user",
+            text: "And then?",
+            at: "2026-10-20T08:00:00.000Z",
+          },
+        ],
+        older: true,
+      };
+    }
+    return await Promise.resolve({
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: state === "failsEarlier" ? "Build it" : "Make me one.",
+          ...(state === "failsEarlier"
+            ? {
+                built: {
+                  app: { id: "invoice-desk", name: "Invoices" },
+                  plan: "plan-1",
+                },
+              }
+            : {}),
+          at: "2026-10-20T08:00:00.000Z",
+        },
+        {
+          id: 2,
+          role: "assistant",
+          text: "Invoices is set up.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-20T08:01:00.000Z",
+        },
+      ],
+      older: false,
+    });
+  };
+
 /** A watch that is answered: release it, and it is gone. */
 const watching = () => ({
   release: async () => {
@@ -357,8 +411,9 @@ const opened = async (
   shown?: ReadOnlyShown,
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
   width?: PreviewWidth,
-  /** The chat's page before the one its watch sends (`ChatsApi.history`); by default not yet. */
-  earlier?: ChatHistoryPage
+  /** The chat's pages before the one its watch sends (`ChatsApi.history`); by default not yet. */
+  earlier: (before: number) => Promise<ChatHistoryPage> = async () =>
+    await Promise.withResolvers<never>().promise
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -377,10 +432,7 @@ const opened = async (
     },
     efforts: async () => await Promise.resolve({}),
     summary: async () => await Promise.withResolvers<never>().promise,
-    history: async () =>
-      earlier === undefined
-        ? await Promise.withResolvers<never>().promise
-        : await Promise.resolve(earlier),
+    history: async (_chatId: string, before: number) => await earlier(before),
   };
   const pendingActions = { list: async () => await Promise.resolve([]) };
   const { drafts: kept, versions, ...rest } = apps;
@@ -3002,6 +3054,9 @@ describe(AppWorkspace, () => {
       ["fails", "page.build_failed"],
       ["failsEarlier", "page.build_failed"],
       ["failsNotBuiltHere", "page.build_failed"],
+      ["failsDeciding", "page.build_failed"],
+      ["failsPastCap", "page.build_failed"],
+      ["failsUnread", "page.build_failed"],
     ] as const) {
       const core = new PreviewingCore(refusal);
       socketsTo(core);
@@ -3013,7 +3068,7 @@ describe(AppWorkspace, () => {
         // Grasp's turn after the Build it that made the App, over.
         async (_chat, _after, received) => {
           received(
-            state === "failsEarlier" || state === "failsNotBuiltHere"
+            state.startsWith("fails") && state !== "fails"
               ? {
                   // A page of later turns: the Build it lies on an earlier
                   // one, which the page reads back to.
@@ -3079,34 +3134,7 @@ describe(AppWorkspace, () => {
         undefined,
         undefined,
         undefined,
-        {
-          messages: [
-            {
-              id: 1,
-              role: "user",
-              text: state === "failsEarlier" ? "Build it" : "Make me one.",
-              ...(state === "failsEarlier"
-                ? {
-                    built: {
-                      app: { id: "invoice-desk", name: "Invoices" },
-                      plan: "plan-1",
-                    },
-                  }
-                : {}),
-              at: "2026-10-20T08:00:00.000Z",
-            },
-            {
-              id: 2,
-              role: "assistant",
-              text: "Invoices is set up.",
-              code: [],
-              tools: [],
-              end: "done",
-              at: "2026-10-20T08:01:00.000Z",
-            },
-          ],
-          older: false,
-        }
+        earlierFor(state)
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await act(async () => {
@@ -3154,6 +3182,26 @@ describe(AppWorkspace, () => {
         notReady: false,
         controls: true,
         asked: [],
+      },
+      // Not decided yet, its Build it past the most read back, or the read
+      // back failed: "isn't ready yet", never a broken preview.
+      failsDeciding: {
+        settingUp: false,
+        notReady: true,
+        controls: false,
+        asked: ["Try again to set up Invoices."],
+      },
+      failsPastCap: {
+        settingUp: false,
+        notReady: true,
+        controls: false,
+        asked: ["Try again to set up Invoices."],
+      },
+      failsUnread: {
+        settingUp: false,
+        notReady: true,
+        controls: false,
+        asked: ["Try again to set up Invoices."],
       },
     });
   });
