@@ -35,6 +35,7 @@ import { AgentCard } from "./agent-card.tsx";
 import { FamilyBoard, useFamily } from "./agent-family.tsx";
 import { AppMark, apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
+import { CommentStates, CommentsListStates } from "./canvas-comments.tsx";
 import { CanvasStage } from "./canvas-stage.tsx";
 import type { Dock } from "./canvas-stage.tsx";
 import { flowVars } from "./canvas.stylex.ts";
@@ -1260,7 +1261,14 @@ export const Playground = ({
       {part("bouwer", <AgentBuilder />)}
       {part("stappen", <CanvasStage openPalette palette />)}
       {part("werkbalk", <Toolbar chat={chat} />)}
-      {part("opmerkingen", <CanvasStage comments palette />)}
+      {part(
+        "opmerkingen",
+        <>
+          <CanvasStage comments palette />
+          <CommentsListStates />
+          <CommentStates />
+        </>
+      )}
       {part(
         "lijnen",
         <>

@@ -26,8 +26,10 @@ export const Route = createFileRoute("/_shell/workflows/playground")({
   staticData: { chat: chatPresence.hidden },
   validateSearch: (
     search: Record<string, unknown>
-  ): { ed?: string; chat?: "open" } => ({
+  ): { ed?: string; chat?: "open"; lijst?: string } => ({
     ...(typeof search.ed === "string" ? { ed: search.ed } : {}),
+    // The comments list's design (a, b or c), read by the list itself.
+    ...(typeof search.lijst === "string" ? { lijst: search.lijst } : {}),
     ...(search.chat === "open" ? { chat: "open" as const } : {}),
   }),
   component: PlaygroundPage,
