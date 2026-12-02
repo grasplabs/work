@@ -408,7 +408,6 @@ export const rpcParamNames: ParamNames = {
   "PendingActionsRpc": {
     "confirm": ["id","inputHash"],
     "decline": ["id"],
-    "list": [],
   },
   "PermissionsRpc": {
     "decline": ["id"],
