@@ -890,8 +890,9 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
  * Brain kept of it (`connectionOfSource`), a version recalled or a memory
  * handed over drawn from one. What a run's result names as read from
  * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
- * record, never from anything it read. A memory a read rests on but
- * didn't hand over (`brainRestingMemoryRead`) hands over nothing.
+ * record, never from anything it read: with no connection for a source
+ * kept from one under a key that names none. A memory a read rests on
+ * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
  */
 export const outsideReadOf = (source: string): OutsideRead | undefined => {
   const granted = connectionReadOf(source);

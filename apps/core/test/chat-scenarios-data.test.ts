@@ -18,7 +18,9 @@ import {
   readResult,
   says,
   toolResults,
+  toolStep,
 } from "./agent-chat.ts";
+import { withFiles } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -39,8 +41,9 @@ import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { callOf, liveNotes } from "./notes-app.ts";
+import { callOf, liveNotes, notesFiles } from "./notes-app.ts";
 import { outcome, routed, signedInApi } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import {
   member as teamsMember,
   messageFrom,
@@ -432,13 +435,61 @@ const recalledSchema = z.object({
   memories: z.array(z.object({ statement: z.string() })),
 });
 
-/** A code step returning what `notes` answers for its titles. */
-const titlesOf = (notes: Awaited<ReturnType<typeof liveNotes>>) =>
+/** A code step returning what `notes` answers for `path` (its titles). */
+const titlesOf = (
+  notes: Awaited<ReturnType<typeof liveNotes>>,
+  path = "notes.titles"
+) =>
   codeStep(
     `export default async (self, env) => await env.apps.call(${JSON.stringify(notes.app)}, new Blob([${JSON.stringify(
-      callOf(notes.release, "notes.titles", {})
+      callOf(notes.release, path, {})
     )}]).stream());`
   );
+
+/** Grants the chat's agent `agent` reading each of `apps`, one at a time, as an admin reviews them. */
+const readsApps = async (
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  agent: Parameters<typeof requestGranted>[2]["subject"],
+  apps: readonly string[]
+): Promise<void> => {
+  for (const appId of apps) {
+    // oxlint-disable-next-line no-await-in-loop -- one grant at a time, as an admin reviews them
+    await requestGranted(idp, builder, {
+      subject: agent,
+      object: { type: "app", appId },
+      actions: ["read"],
+      binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    });
+  }
+};
+
+/** The `readFrom` of each code step of the chat, and what it returned. */
+const codeReads = async (
+  stub: Parameters<typeof codeResults>[0],
+  chatId: string
+) => {
+  const results = await codeResults(stub, chatId);
+  return results.map(({ text }) => {
+    const { readFrom = [], returned } = readResult(text);
+    return { readFrom, returned };
+  });
+};
+
+/** A grant to App `appId` of searching the mail of `connectionId`. */
+const mailGrantOf = (appId: string, connectionId: string) => ({
+  subject: { type: "app" as const, appId },
+  object: { type: "connection" as const, connectionId },
+  actions: ["mail.search"],
+  binding: "MAIL",
+});
+
+/** A workflow's ID no other test's grants name. */
+const workflowId = (): string =>
+  `workflow_${crypto.randomUUID().replaceAll("-", "")}`;
+
+/** What an App's answer is named as when the App may hold data from `from`. */
+const fromApp = (from: string): string =>
+  `what an App returned, which may hold data from ${from}`;
 
 describe(
   "what reaches the model from a connection the chat didn't read itself",
@@ -466,15 +517,7 @@ describe(
         titlesOf(plain),
         says("Neither has notes yet.")
       );
-      for (const notes of [inbox, plain]) {
-        // oxlint-disable-next-line no-await-in-loop -- one grant at a time, as an admin reviews them
-        await requestGranted(idp, builder, {
-          subject: chats.agent,
-          object: { type: "app", appId: notes.app },
-          actions: ["read"],
-          binding: `NOTES_${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        });
-      }
+      await readsApps(builder, chats.agent, [inbox.app, plain.app]);
       const { chat, ask: question } = await chats.newChat();
 
       await question("Which notes are there?");
@@ -482,24 +525,142 @@ describe(
       const titles: unknown = expect.objectContaining({
         result: { ok: true, value: [] },
       });
-      const results = await codeResults(chats.stub, chat.id);
-      expect(
-        results.map(({ text }) => {
-          const { readFrom = [], returned } = readResult(text);
-          return { readFrom, returned };
-        })
-      ).toStrictEqual([
+      await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
         {
-          readFrom: [
-            `what an App returned, which may hold data from connection ${mailbox.id}`,
-          ],
+          readFrom: [fromApp(`connection ${mailbox.id}`)],
           returned: titles,
         },
         { readFrom: [], returned: titles },
       ]);
     });
 
-    it("names the connection a recalled passage or memory was kept from as outside data in the recall, and nothing for an upload it recalled beside it", async () => {
+    it("names a connection an App reached through another App's workflow, by a grant since revoked, or that connect no longer knows, and marks one it can't place without naming a connection", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const [linked, revoked, gone, unplaced] = await Promise.all([
+        liveNotes(builder),
+        liveNotes(builder),
+        liveNotes(builder),
+        liveNotes(builder),
+      ]);
+      // The App that read the mailbox, which `linked` shares a workflow
+      // with: what one starts the other's runs with, each may hold.
+      const { id: holder } = await builder.api.apps.create({ name: "Mail" });
+      const ownMail = { provider: "mail_own", owner: builder.userId } as const;
+      const [mailbox, earlier] = await Promise.all([
+        mailConnection([], mailWithSearch, ownMail),
+        mailConnection([], mailWithSearch, ownMail),
+      ]);
+      await requestGranted(idp, builder, mailGrantOf(holder, mailbox.id));
+      const [shared, haunted] = [workflowId(), workflowId()];
+      // An App that doesn't exist: the walk can't place what it holds.
+      const ghost = `app_${crypto.randomUUID().replaceAll("-", "")}`;
+      for (const [appId, workflow] of [
+        [linked.app, shared],
+        [holder, shared],
+        [unplaced.app, haunted],
+        [ghost, haunted],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one grant at a time
+        await storedGrant(
+          { type: "app", id: appId },
+          { type: "workflow", id: workflow },
+          ["start"],
+          `FLOW_${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+        );
+      }
+      // Read once, then taken away: what it read then, it may still hold.
+      const grant = await requestGranted(
+        idp,
+        builder,
+        mailGrantOf(revoked.app, earlier.id)
+      );
+      const admin = await signedInApi(idp, "admin");
+      try {
+        await admin.api.permissions.revoke(grant);
+      } finally {
+        admin.core[Symbol.dispose]();
+      }
+      const forgotten = `connection-gone-${crypto.randomUUID()}`;
+      await storedGrant(
+        { type: "app", id: gone.app },
+        { type: "connection", id: forgotten },
+        ["mail.search"],
+        "MAIL"
+      );
+      const chats = await personalChatsOf(
+        builder.userId,
+        titlesOf(linked),
+        titlesOf(revoked),
+        titlesOf(gone),
+        titlesOf(unplaced),
+        says("None has notes yet.")
+      );
+      await readsApps(
+        builder,
+        chats.agent,
+        [linked, revoked, gone, unplaced].map(({ app }) => app)
+      );
+      const { chat, ask: question } = await chats.newChat();
+
+      await question("Which notes are there?");
+
+      const titles: unknown = expect.objectContaining({
+        result: { ok: true, value: [] },
+      });
+      await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
+        { readFrom: [fromApp(`connection ${mailbox.id}`)], returned: titles },
+        { readFrom: [fromApp(`connection ${earlier.id}`)], returned: titles },
+        { readFrom: [fromApp(`connection ${forgotten}`)], returned: titles },
+        { readFrom: [fromApp("a source Grasp can't place")], returned: titles },
+      ]);
+    });
+
+    it("names the connection an App may hold data from in a failure the App's release answered", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const source = notesFiles.files["server/notes.ts"] ?? "";
+      const closing = await liveNotes(
+        builder,
+        withFiles(notesFiles, {
+          "server/notes.ts": `${source.replace("import { v }", "import { AppError, v }")}
+/** Fails, with words of the App's own: what it read may be among them. */
+export const closed = query({
+  args: {},
+  returns: v.null(),
+  handler: () => {
+    throw new AppError("notes.closed", "Notes are closed today.");
+  },
+});
+`,
+        })
+      );
+      const mailbox = await mailConnection([], mailWithSearch, {
+        provider: "mail_own",
+        owner: builder.userId,
+      });
+      await requestGranted(idp, builder, {
+        subject: { type: "app", appId: closing.app },
+        object: { type: "connection", connectionId: mailbox.id },
+        actions: ["mail.search"],
+        binding: "MAIL",
+      });
+      const chats = await personalChatsOf(
+        builder.userId,
+        titlesOf(closing, "notes.closed"),
+        says("Notes are closed today.")
+      );
+      await readsApps(builder, chats.agent, [closing.app]);
+      const { chat, ask: question } = await chats.newChat();
+
+      await question("Which notes are there?");
+
+      const refused: unknown = expect.objectContaining({ ok: false });
+      const failed: unknown = expect.objectContaining({ result: refused });
+      await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
+        { readFrom: [fromApp(`connection ${mailbox.id}`)], returned: failed },
+      ]);
+    });
+
+    it("names the connection a recalled or searched passage or memory was kept from as outside data, and nothing for an upload found beside it", async () => {
       const person = await signedInApi(idp, "user");
       const mailbox = await mailConnection([], mailWithSearch, {
         provider: "mail_own",
@@ -561,30 +722,49 @@ describe(
           },
         ],
       });
-      const chats = await personalChatsOf(person.userId, says("It is filed."));
+      const chats = await personalChatsOf(
+        person.userId,
+        toolStep("searchBrain", { question: `Where is invoice ${topic}?` }),
+        says("It is filed.")
+      );
       const { chat, ask: question } = await chats.newChat();
 
       await question(`Where is invoice ${topic}?`);
 
+      const named = (text: string | undefined) => {
+        const { readFrom, returned } = readResult(text);
+        const { evidence, memories } = recalledSchema.parse(returned);
+        return {
+          readFrom: readFrom?.toSorted(),
+          // The record itself isn't recalled: only the memory names it.
+          evidence: evidence
+            .map(({ source, text: said }) => `${source.split(":")[0]}: ${said}`)
+            .toSorted(),
+          memories: memories.map(({ statement: said }) => said),
+        };
+      };
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,
       });
-      const { readFrom, returned } = readResult(recall?.text);
-      const { evidence, memories } = recalledSchema.parse(returned);
-      expect({
-        readFrom: readFrom?.toSorted(),
-        // The record itself isn't recalled: only the memory names it.
-        evidence: evidence
-          .map(({ source, text }) => `${source.split(":")[0]}: ${text}`)
-          .toSorted(),
-        memories: memories.map(({ statement: said }) => said),
-      }).toStrictEqual({
+      const searched = await toolResults(chats.stub, chat.id);
+      const found = {
         readFrom: [
           `what the Brain kept from connection ${company.id}`,
           `what the Brain kept from connection ${mailbox.id}`,
         ].toSorted(),
         evidence: [`capture: ${mail}`, `upload: ${note}`],
         memories: [owed],
+      };
+      // Recalled before the question, and searched by the model.
+      expect({
+        recall: named(recall?.text),
+        searched: searched.map(({ tool, text }) => ({
+          tool,
+          ...named(text),
+        })),
+      }).toStrictEqual({
+        recall: found,
+        searched: [{ tool: "searchBrain", ...found }],
       });
     });
   }

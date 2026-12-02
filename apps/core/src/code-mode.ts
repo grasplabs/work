@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { requestReadMs } from "./app-requests.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import type { OutsideText, OutsideTextNote } from "./outside-text.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
 import { browserMessageSize } from "./rpc-target.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
@@ -1185,36 +1185,39 @@ export const cutToBytes = (text: string, bytes: number): string => {
 export const cutMarker = `\n… (cut: over ${codeLimits.outputBytes} bytes of output)`;
 
 /** How a connection's own words a run handed over read to the model, beside what it read of it. */
-const outsideTextNames: Record<Exclude<OutsideText, Carried>, string> = {
+const outsideTextNames: Record<"tools" | "account", string> = {
   tools: "its tools' names, descriptions and schemas",
   account: "its account's name",
 };
 
-/** What reached a run from a connection through something else it read. */
-type Carried = "app" | "brain";
-
 /**
- * How what reached a run from a connection through something else reads
- * to the model: named by what carried it, never `connection <id>` first,
- * which names a connection the run read itself, as the person's "Read
- * from" lists them (apps/web's step-result.ts).
+ * How what reached a run from a connection through something else it
+ * read (an App's answer, the Brain's copy) reads to the model: named by
+ * what carried it, never `connection <id>` first, which names a
+ * connection the run read itself, as the person's "Read from" lists them
+ * (apps/web's step-result.ts). Where the platform can't name the
+ * connection, it still says it came from outside.
  */
-const carriedNames: Record<Carried, (connection: string) => string> = {
-  app: (connection) =>
-    `what an App returned, which may hold data from ${connection}`,
-  brain: (connection) => `what the Brain kept from ${connection}`,
+const carriedNames: Record<"app" | "brain", (from: string) => string> = {
+  app: (from) => `what an App returned, which may hold data from ${from}`,
+  brain: (from) => `what the Brain kept from ${from}`,
 };
 
-const isCarried = (told: OutsideText): told is Carried => told in carriedNames;
+/** Where carried data came from, when the platform can't name it. */
+const unplaced = "a source Grasp can't place";
 
 /**
  * An outside system a run read from: a connection, and the action of the
- * grant it read under (`null` for a read with no grant), or what the
- * connection gave that the run handed over without calling it (`told`).
+ * grant it read under (`null` for a read with no grant); or what a
+ * connection gave that the run handed over without calling it, as an API
+ * call noted it (`OutsideTextNote`), or what the Brain kept of it
+ * (`brain`, from the run's pins: history-access.ts `outsideReadOf`), each
+ * with no connection where the platform can't name one.
  */
 export type OutsideRead =
   | { connectionId: string; action: string | null }
-  | OutsideTextNote;
+  | OutsideTextNote
+  | { connectionId: string | null; told: "brain" };
 
 /**
  * The outside systems a run read from, as the model reads them: each
@@ -1226,17 +1229,22 @@ const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   const actions = new Map<string, Set<string>>();
   const carried = new Set<string>();
   for (const read of readFrom) {
+    if ("told" in read && (read.told === "app" || read.told === "brain")) {
+      carried.add(
+        carriedNames[read.told](
+          read.connectionId === null
+            ? unplaced
+            : `connection ${read.connectionId}`
+        )
+      );
+      continue;
+    }
     const connection = `connection ${read.connectionId}`;
     const of = actions.get(connection) ?? new Set();
-    if (!("told" in read)) {
-      if (read.action !== null) {
-        of.add(read.action);
-      }
-    } else if (isCarried(read.told)) {
-      carried.add(carriedNames[read.told](connection));
-      continue;
-    } else {
+    if ("told" in read) {
       of.add(outsideTextNames[read.told]);
+    } else if (read.action !== null) {
+      of.add(read.action);
     }
     actions.set(connection, of);
   }

@@ -223,13 +223,18 @@ const readThroughConnection: ReadonlySet<SourceRef["producer"]> = new Set([
  * copy): each keys it under the connection's ID, then "/", which the
  * Brain holds a shared connection's to (brain-next.ts
  * `refuseOtherConnectionReaders`). What a third party wrote, never the
- * company's own words.
+ * company's own words: `null` for such a source keyed otherwise, still
+ * outside data though it names no connection; undefined for any other
+ * producer's.
  */
-export const connectionOfSource = (source: SourceRef): string | undefined => {
+export const connectionOfSource = (
+  source: SourceRef
+): string | null | undefined => {
+  if (!readThroughConnection.has(source.producer)) {
+    return undefined;
+  }
   const slash = source.id.indexOf("/");
-  return readThroughConnection.has(source.producer) && slash > 0
-    ? source.id.slice(0, slash)
-    : undefined;
+  return slash > 0 ? source.id.slice(0, slash) : null;
 };
 
 /**

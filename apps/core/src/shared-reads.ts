@@ -113,7 +113,9 @@ const erasedPerPage = 100;
  * refuses it. The same record again is the same source, named once,
  * its read time the latest of its reads (the Sources page's last read),
  * moved on by the same statement, so only while the connection has an
- * audience and isn't being erased or closed.
+ * audience and isn't being erased or closed. Keyed `<connection>/…`,
+ * read back as the connection's by brain-next-origins.ts
+ * `connectionOfSource`.
  */
 export const claimSharedRead = async (
   env: Pick<Env, "DB">,

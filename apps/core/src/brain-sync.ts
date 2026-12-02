@@ -344,7 +344,10 @@ const syncGroupOf = (connectionId: string): SourceRef => ({
   id: connectionId,
 });
 
-/** The key of an item in its `generation`. */
+/**
+ * The key of an item in its `generation`, read back as the connection's
+ * by brain-next-origins.ts `connectionOfSource`.
+ */
 const keyOf = async (
   connectionId: string,
   feed: string,

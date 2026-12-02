@@ -15,7 +15,7 @@ import {
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
-import { sourcesOf } from "./app-provenance.ts";
+import { sourcesOf, unresolvedConnectionOf } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
 import { cancelRequest, requestText } from "./app-requests.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
@@ -193,6 +193,10 @@ export class AppsApi extends RunApi {
                   return held;
                 }
               }
+              // What the App may have read, walked before it is called: a
+              // failure of the walk (connect's or D1's) then stops the call
+              // before the App ran, never after a write it committed.
+              const sources = await sourcesOf(this.env, appId);
               const answer = await callAppFunction(
                 this.env,
                 person,
@@ -225,20 +229,16 @@ export class AppsApi extends RunApi {
               // A refusal of the platform's own (no such App, no role, no
               // release, a call not allowed: `refusalOf`) hands over nothing
               // of the App, and no release answered it: the model may
-              // explain it or try elsewhere. A failure the App's release
-              // answered may carry its data, as an answer does.
-              const refusedByPlatform =
-                !answer.result.ok && answer.manifestHash === null;
-              if (refusedByPlatform) {
+              // explain it or try elsewhere. Every answer a release gave
+              // has its manifest's hash; a failure it answered may carry
+              // its data, as an answer does.
+              if (answer.manifestHash === null) {
                 return answer;
               }
-              const sources = await sourcesOf(this.env, appId);
               // An App that may read through its person's own connection
               // (their mailbox: app-provenance.ts) hands over what only
               // they may read: the chat is marked first (private-reads.ts).
-              if (answer.manifestHash !== null) {
-                await markIfReadsPrivate(this.env, scope, sources);
-              }
+              await markIfReadsPrivate(this.env, scope, sources);
               // Recorded with the run before it is handed over: withheld
               // from the model once the agent or the person loses the App.
               await recordRunReads(this.env, scope, [
@@ -247,15 +247,18 @@ export class AppsApi extends RunApi {
               // What the App holds of each connection it may have read
               // (in its store too, from earlier calls) is a third party's
               // words: the run's result names each as outside data
-              // (code-mode.ts `describeRun`).
-              await noteOutsideText(
-                this.env,
-                scope,
-                sources.connections.map(({ id: connectionId }) => ({
+              // (code-mode.ts `describeRun`), and what it may hold from a
+              // source the platform can't place too, naming none.
+              await noteOutsideText(this.env, scope, [
+                ...sources.connections.map(({ id: connectionId }) => ({
                   connectionId,
                   told: "app" as const,
-                }))
-              );
+                })),
+                ...sources.unresolved.map((source) => ({
+                  connectionId: unresolvedConnectionOf(source),
+                  told: "app" as const,
+                })),
+              ]);
               return answer;
             }
           );
