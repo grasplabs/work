@@ -30,7 +30,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { recordEventIf, recordEvents } from "./audit.ts";
+import { recordEventIf, recordEvents, recordEventsIf } from "./audit.ts";
 import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
@@ -48,6 +48,7 @@ import {
 } from "./event-kinds.ts";
 import type {
   EventKind,
+  GapAnswer,
   PollAnswer,
   PollContext,
   PollRequest,
@@ -92,6 +93,12 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // records the possible gap. One that keeps saying more is waiting is
 // polled again at once only `maxRepolls` times in a row.
 //
+// A sync starts polls only for `syncTimeMs`, connect's own types first,
+// then declared events, at most `declaredPollsPerConnection` of one
+// connection's: a slow connector holds up neither connect's own types nor
+// other connections' events for long. A source it doesn't reach stays
+// due, and, due the longest, is read first by the next.
+//
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
 // for the next read (`hasMore`), which is due at once, so the next sync
@@ -121,18 +128,18 @@ const primedTypes = Object.entries(kinds).flatMap(([type, kind]) =>
   kind.primed ? [type] : []
 );
 
+/** A declared event's source, as SQL: its type has the separator. */
+const declaredSql = sql`instr(${eventSources.type}, ${declaredTypeSeparator}) > 0`;
+
 /**
  * An unprimed source of a type that is primed first, as SQL: one of
- * `primedTypes`, or any declared event's (a type with its separator),
- * which a poll from no cursor answers from now.
+ * `primedTypes`, or any declared event's, which a poll from no cursor
+ * answers from now.
  */
 const unprimedSql =
   and(
     isNull(eventSources.cursor),
-    or(
-      inArray(eventSources.type, primedTypes),
-      sql`instr(${eventSources.type}, ${declaredTypeSeparator}) > 0`
-    )
+    or(inArray(eventSources.type, primedTypes), declaredSql)
   ) ?? sql`0`;
 
 /** The type `type` names, if it is one of connect's own. */
@@ -154,6 +161,20 @@ export const pollIntervalMs = 60_000;
  * would otherwise keep its source due at every sync, ahead of the rest.
  */
 export const maxRepolls = 10;
+/**
+ * How long a sync goes on starting polls: it starts none after, and a
+ * source it doesn't reach is read by the next sync, first, as it is due
+ * the longest. A poll begun just before overruns it by its own bound
+ * (declared-events.ts `pollTimeoutMs`, a provider request's own), well
+ * inside the minute between core's syncs.
+ */
+export const syncTimeMs = 45_000;
+/**
+ * Polls of declared events of one connection one sync starts, at most,
+ * priming and reading together: one connector's many sources never take
+ * a whole sync from the others'.
+ */
+export const declaredPollsPerConnection = 5;
 /** How long a read holds its source, so no other reads it at once. */
 const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
@@ -248,7 +269,7 @@ const pagesWith =
   };
 
 /** What a poll found, when it could read on from its cursor or a fresh one. */
-type Polled = Extract<PollAnswer, { cursor: string }>;
+type Polled = Extract<PollAnswer, { cursor: string }> | GapAnswer;
 
 /**
  * The poll of `source` from where it stands: its cursor, or none
@@ -281,7 +302,7 @@ interface Listened {
     source: EventSource,
     connection: Connection,
     budget: RequestBudget
-  ) => Promise<PollAnswer>;
+  ) => Promise<PollAnswer | GapAnswer>;
 }
 
 /** How connect listens for `type`, if it does: one of its own, or a declared event. */
@@ -458,7 +479,7 @@ const reconcile = async (
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              NULL, NULL, ${now.getTime()}, ${now.getTime()}, 0
+              NULL, NULL, ${now.getTime()}, ${now.getTime()}, 0, 0
               WHERE NOT ${ownerErased(source.connectionId)}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
@@ -527,7 +548,9 @@ const eventIdMaxLength = 200;
  * when that is longer than an event's ID may be, its hash. Either is the
  * same for the same item read again, which is all the ID is for (the
  * outbox's key, core's trigger key, the audit log's provenance); the
- * payload carries the provider's ID in full whichever it is.
+ * payload of connect's own types carries the provider's ID in full
+ * whichever it is. A declared event's ID is never hashed: its poll is
+ * refused for one that is too long or looks hashed (declared-events.ts).
  */
 const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
@@ -543,9 +566,13 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
  * one that caught up (`newSince`), however long ago that was. An item
  * read twice meanwhile is the same event (the outbox's key, and core's).
  *
- * A read whose cursor was truncated is recorded as such, its gap, in the
- * same batch. A declared event's read that says more is waiting is due
- * at once only `maxRepolls` times in a row.
+ * A declared event's read whose cursor was truncated records its gap in
+ * the same batch, once for a run of such reads: as the first of them is
+ * kept. One that says more is waiting is due at once only `maxRepolls`
+ * times in a row.
+ *
+ * Nothing is kept, nor recorded, for a source no longer listened to: one
+ * that a sync stopped while this read was out.
  */
 const keepRead = async (
   env: Env,
@@ -579,6 +606,7 @@ const keepRead = async (
             repolls: found.hasMore
               ? Math.min(source.repolls + 1, maxRepolls)
               : 0,
+            truncated: found.truncated === true,
           }
         : {}),
       updatedAt: done,
@@ -603,12 +631,13 @@ const keepRead = async (
             ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
           })},
           0, ${done.getTime()}, ${done.getTime()}
-          WHERE NOT ${ownerErased(connection.id)}`
+          WHERE NOT ${ownerErased(connection.id)}
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${eventSources.id} = ${source.id})`
       )
       .onConflictDoNothing()
   );
   const entries: AuditEntry[] =
-    found.truncated === true
+    found.truncated === true && !source.truncated
       ? [sourceEntry("connection.events.truncated", source)]
       : [];
   for (let at = 0; at < events.length; at += auditProvenanceMaxItems) {
@@ -625,13 +654,19 @@ const keepRead = async (
       },
     });
   }
-  const [first, ...rest] = entries;
+  const [first, ...rest] = entries.map((entry, at) => ({
+    entry,
+    from: eventSources,
+    where: eq(eventSources.id, source.id),
+    // After every event's condition, which the update could change.
+    writes: at === entries.length - 1 ? [...inserts, update] : [],
+  }));
   if (first === undefined) {
     await update;
     return 0;
   }
-  await recordEvents(env, [first, ...rest], [...inserts, update]);
-  return events.length;
+  const [kept = false] = await recordEventsIf(env, [first, ...rest]);
+  return kept ? events.length : 0;
 };
 
 /**
@@ -793,6 +828,44 @@ const readSource = async (
 /** Most sources one sync primes. */
 const primesPerSync = 25;
 
+/** What one sync may still do: its requests, its time, its declared polls. */
+interface SyncRun {
+  budget: RequestBudget;
+  /** When it stops starting polls (`syncTimeMs`). */
+  endsAt: number;
+  /** Polls of declared events it started, by connection. */
+  declaredPolls: Map<string, number>;
+  /** Sources it primed. */
+  primed: number;
+  /** Sources it read. */
+  reads: number;
+}
+
+/** Whether `run` still has time to start a poll. */
+const hasTime = (run: SyncRun): boolean => Date.now() < run.endsAt;
+
+/**
+ * Whether `run` may poll `source` of `listened`, as far as its connection
+ * goes: always one of connect's own types; a declared event's only while
+ * its connection has polls left in the sync, the poll then counted.
+ */
+const takesPoll = (
+  run: SyncRun,
+  source: EventSource,
+  listened: Listened | undefined
+): boolean => {
+  if (listened?.declared !== true) {
+    return true;
+  }
+  const polled = run.declaredPolls.get(source.connectionId) ?? 0;
+  if (polled >= declaredPollsPerConnection) {
+    return false;
+  }
+  run.declaredPolls.set(source.connectionId, polled + 1);
+  return true;
+};
+
+
 /**
  * The longest a source waits to be primed again after a failure that
  * isn't a refusal: the provider can't replay what arrives before its
@@ -815,9 +888,21 @@ export const primeMaxWaitMs = 5 * 60_000;
  * that succeeds after failing records the gap, how long the source went
  * without a position, as `connection.events.primed_late`. A failing
  * source never holds up the others, and reads nothing meanwhile.
+ *
+ * Connect's own types' sources (`declared` false), or declared events'
+ * (true), while the sync has time, `primesPerSync` in all.
  */
-const primeSources = async (env: Env, budget: RequestBudget): Promise<void> => {
+const primeSources = async (
+  env: Env,
+  run: SyncRun,
+  declared: boolean
+): Promise<void> => {
+  const { budget } = run;
   const db = drizzle(env.DB);
+  const left = primesPerSync - run.primed;
+  if (left <= 0 || !hasTime(run)) {
+    return;
+  }
   const due = await db
     .select({ source: eventSources, connection: connections })
     .from(eventSources)
@@ -825,23 +910,29 @@ const primeSources = async (env: Env, budget: RequestBudget): Promise<void> => {
     .where(
       and(
         unprimedSql,
+        declared ? declaredSql : not(declaredSql),
         eq(connections.status, "active"),
         lte(eventSources.pollAt, new Date())
       )
     )
     .orderBy(eventSources.pollAt)
-    .limit(primesPerSync);
+    .limit(left);
   for (const { source, connection } of due) {
+    if (!hasTime(run)) {
+      return;
+    }
     const listened = listenedOf(source.type);
     const now = Date.now();
     if (
       listened?.primed !== true ||
       budget.left < 1 ||
+      !takesPoll(run, source, listened) ||
       // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
       !(await takeSource(env.DB, source, now))
     ) {
       continue;
     }
+    run.primed += 1;
     try {
       // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
       const { cursor } = await pollSource(
@@ -917,20 +1008,54 @@ const outboxHeld = async (db: D1Database): Promise<number> => {
 };
 
 /**
- * Reads the sources that are due, the longest due first, each only while
- * the outbox has room for all a read can find, so it never holds more
- * than `outboxMax`, and while the sync's request budget lasts.
+ * Sources looked at for one sync's reads: more than it reads, so a
+ * connection's declared events past `declaredPollsPerConnection` don't
+ * keep the others' out of it.
  */
-const readDue = async (env: Env, budget: RequestBudget): Promise<void> => {
+const dueLooked = 4 * readsPerSync;
+
+/**
+ * Reads the sources of connect's own types that are due (`declared`
+ * false), or of declared events (true), the longest due first, at most
+ * `readsPerSync` in the sync; each only while the outbox has room for all
+ * a read can find, so it never holds more than `outboxMax`, and while the
+ * sync's request budget and time last.
+ */
+const readDue = async (
+  env: Env,
+  run: SyncRun,
+  declared: boolean
+): Promise<void> => {
+  const { budget } = run;
+  if (run.reads >= readsPerSync || !hasTime(run)) {
+    return;
+  }
   let room = outboxMax - (await outboxHeld(env.DB));
   const due = await drizzle(env.DB)
     .select({ source: eventSources, connection: connections })
     .from(eventSources)
     .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-    .where(and(lte(eventSources.pollAt, new Date()), not(unprimedSql)))
+    .where(
+      and(
+        lte(eventSources.pollAt, new Date()),
+        not(unprimedSql),
+        declared ? declaredSql : not(declaredSql)
+      )
+    )
     .orderBy(eventSources.pollAt)
-    .limit(readsPerSync);
+    .limit(dueLooked);
   for (const { source, connection } of due) {
+    if (run.reads >= readsPerSync) {
+      return;
+    }
+    if (!hasTime(run)) {
+      log.info("events.time_spent", { reads: run.reads });
+      return;
+    }
+    if (!takesPoll(run, source, listenedOf(source.type))) {
+      continue;
+    }
+    run.reads += 1;
     if (room < eventsPerRead) {
       log.warn("events.outbox_full", { room });
       return;
@@ -1007,9 +1132,19 @@ export const syncEventSources = async (
   );
   await reconcile(env, listeners);
   await dropDisconnected(env);
-  const budget = requestBudget(requestsPerSync);
-  await primeSources(env, budget);
-  await readDue(env, budget);
+  const run: SyncRun = {
+    budget: requestBudget(requestsPerSync),
+    endsAt: Date.now() + syncTimeMs,
+    declaredPolls: new Map(),
+    primed: 0,
+    reads: 0,
+  };
+  // Connect's own types first, declared events after: a slow connector
+  // only takes what time is left.
+  await primeSources(env, run, false);
+  await readDue(env, run, false);
+  await primeSources(env, run, true);
+  await readDue(env, run, true);
 };
 
 /**

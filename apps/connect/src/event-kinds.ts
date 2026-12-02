@@ -85,33 +85,26 @@ export interface PollRequest {
  * already (`hasMore`: the next poll is due at once).
  *
  * Or `truncated`: the cursor can no longer be read on from, so events
- * since it may be lost. The SEP's answer then carries a fresh cursor, a
- * position the poll can serve from, and the events after the skip, if
- * any; the client keeps the cursor, and it is never an error. events.ts
- * takes it so: as a poll that succeeded (no failure counted, no wait
- * beyond the usual, at once with `hasMore`), its events passed on, with
- * the possible gap recorded in the audit log (`connection.events.truncated`).
- * Only a connector's own poll, in its isolate (declared-events.ts),
- * answers so.
- *
- * None of connect's own types has a position to give at that point, so
- * each answers with a `null` cursor and no events, and events.ts takes
- * that as a failed poll whose cursor is gone (`SourceError.resync`): the
- * source loses its cursor, waits as after a failure, and is then polled
- * without one (`PollRequest.cursor`). `reason`, connect's own and not the
- * SEP's, says why, for that failure's log.
+ * since it may be lost. None of connect's own types has a position to
+ * give at that point, so each answers with a `null` cursor and no events,
+ * and events.ts takes that as a failed poll whose cursor is gone
+ * (`SourceError.resync`): the source loses its cursor, waits as after a
+ * failure, and is then polled without one (`PollRequest.cursor`).
+ * `reason`, connect's own and not the SEP's, says why, for that failure's
+ * log. A truncated answer that carries a cursor is a connector's own
+ * (`GapAnswer`), never one of these: the type keeps connect's own from
+ * answering one.
  *
  * Connect's own types answer in typed code, so their answers aren't
  * checked. An answer from an isolate is outside input, checked before
- * events.ts reads it (declared-events.ts): its shape, its cursor held to
- * 4 KiB, as it is stored and sent back with every poll, and no `reason`.
+ * events.ts reads it (declared-events.ts).
  */
 export type PollAnswer =
   | {
       events: ReadEvent[];
       cursor: string;
       hasMore: boolean;
-      truncated?: boolean;
+      truncated?: false;
     }
   | {
       events: [];
@@ -120,6 +113,21 @@ export type PollAnswer =
       truncated: true;
       reason?: string;
     };
+
+/**
+ * A truncated answer as the SEP has it, which only a connector's own poll
+ * gives (declared-events.ts): a fresh cursor, a position the poll can
+ * serve from, and the events after the skip, if any. events.ts takes it
+ * as a poll that succeeded (no failure counted, no wait beyond the usual,
+ * at once with `hasMore`), its events passed on, and records the possible
+ * gap in the audit log as it begins (`connection.events.truncated`).
+ */
+export interface GapAnswer {
+  events: ReadEvent[];
+  cursor: string;
+  hasMore: boolean;
+  truncated: true;
+}
 
 /** What a poll that runs in connect reaches its provider with. */
 export interface PollContext {

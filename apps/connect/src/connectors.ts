@@ -135,16 +135,26 @@ export const nativeAction = (
   };
 };
 
+/** How long a call of an isolate may take, and the most of its answer read. */
+interface IsolateBounds {
+  timeoutMs: number;
+  maxBytes: number;
+}
+
 /**
  * A native connector's server in a fresh isolate, its egress held to
- * `routes`, both closing after `timeoutMs`.
+ * `routes`, both closing after `bounds.timeoutMs`, reading answers of
+ * `bounds.maxBytes` at most.
  */
 const isolateServer = async (
   env: Env,
   connection: Connection,
   { manifest, code }: NativeConnector,
   egress: Pick<EgressProps, "callId" | "routes" | "values">,
-  timeoutMs: number = callTimeoutMs
+  { timeoutMs, maxBytes }: IsolateBounds = {
+    timeoutMs: callTimeoutMs,
+    maxBytes: nativeResponseBytes,
+  }
 ): Promise<NativeMcpServer> => {
   const props: EgressProps = {
     connector: manifest.name,
@@ -164,7 +174,7 @@ const isolateServer = async (
   return mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
-    nativeResponseBytes,
+    maxBytes,
     timeoutMs
   );
 };
@@ -198,14 +208,15 @@ export const nativeServer = async (
  * `nativeServer` opens one for a call of the action: the egress lets
  * through only the action's routes, with its resource's path segment
  * bound to `resource`, and adds the connection's credential only where a
- * call's would get it. Both close after `timeoutMs`.
+ * call's would get it. Both close after `bounds.timeoutMs`, and it reads
+ * answers of `bounds.maxBytes` at most.
  */
 export const eventServer = async (
   env: Env,
   connection: Connection,
   { connector, declared }: NativeAction,
   resource: string | null,
-  timeoutMs: number
+  bounds: IsolateBounds
 ): Promise<NativeMcpServer> =>
   await isolateServer(
     env,
@@ -219,7 +230,7 @@ export const eventServer = async (
           ? {}
           : { [declared.resource]: resource },
     },
-    timeoutMs
+    bounds
   );
 
 /**

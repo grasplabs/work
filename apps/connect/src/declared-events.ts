@@ -4,6 +4,7 @@ import {
   eventNameSchema,
   eventPollResultSchema,
   eventsPollMethod,
+  isNeverTool,
   maxRetryAfterSeconds,
 } from "@grasp-os/runtime/connector";
 import type {
@@ -22,6 +23,7 @@ import type { Connection } from "./connections.ts";
 import { eventServer, nativeAction } from "./connectors.ts";
 import { SourceError } from "./event-kinds.ts";
 import type {
+  GapAnswer,
   PollAnswer,
   PollRequest,
   ReadEvent,
@@ -40,8 +42,9 @@ import { checkResourceScope } from "./policy.ts";
 //
 // - Hearing more than the permission covers: the event's read action is
 //   the manifest's, never the isolate's word; it must be one of the
-//   connector's own read-only actions (the manifest's own check, made
-//   again here). Core sends a listener only where the permission allows
+//   connector's own read-only actions, and none Grasp never runs
+//   (`isNeverTool`, as a call of it is refused): the manifest's own
+//   checks, made again here. Core sends a listener only where the permission allows
 //   an action, and says which (`EventListener.action`): connect listens
 //   only where that is the event's, on a native connection to the very
 //   connector that declares it, for its provider, with a resource exactly
@@ -57,19 +60,23 @@ import { checkResourceScope } from "./policy.ts";
 //   (`credentialHosts`).
 // - A hostile or broken answer: it is read as the shared shape strictly
 //   (`eventPollResultSchema`: at most 100 events of 16 KiB, a cursor of at
-//   most 4 KiB, no `reason`), or refused whole, as a failed poll. Every
-//   event must be of the event polled and fit its declared payload; a poll
-//   from no cursor answers no events, no more and no gap (no backfill).
-//   An event ID answered twice in one page is passed on once.
+//   most 4 KiB, no `reason`), read up to `maxAnswerBytes`, or refused
+//   whole, as a failed poll. Every event must be of the event polled and
+//   fit its declared payload, its ID one an event is delivered under as
+//   it is (`maxEventIdLength`, and never `sha256:`, which connect's own
+//   types' hashed IDs begin with); a poll from no cursor answers no
+//   events, no more and no gap (no backfill). An event ID answered twice
+//   in one page is passed on once.
 // - A source kept due for ever: a poll that says more is waiting is polled
 //   again at once only `maxRepolls` times in a row (events.ts).
 // - A poll that never ends: it has `pollTimeoutMs`, its isolate's egress
-//   closing with it.
-// - Its refusals: the vendor's rate limit waits as asked, at most an hour,
-//   no failure counted (`connect.rate_limited`, as a paused connection
-//   is); its refusal of the connection's access is a failure, read daily
-//   only after `failedLimit` in a row, as connect's own types' are; any
-//   other failure backs off.
+//   closing with it, and a sync starts no poll once its own time is spent
+//   (events.ts `syncTimeMs`), connect's own types first.
+// - Its refusals: the vendor's rate limit waits as asked, from a minute
+//   to an hour, and counts as a failure, as connect's own types' 429s do,
+//   so one that never ends is recorded as failing; its refusal of the
+//   connection's access is a failure, read daily only after `failedLimit`
+//   in a row, as connect's own types' are; any other failure backs off.
 
 /** A connector's declared event, as connect listens for it. */
 export interface DeclaredEvent {
@@ -91,7 +98,8 @@ export const declaredTypeSeparator = "/";
 
 /**
  * The declared event `type` names, if this release's connector declares
- * it, carried by one of its own read-only actions. A lookup by name is
+ * it, carried by one of its own read-only actions that Grasp runs
+ * (`isNeverTool`). A lookup by name is
  * `Object.hasOwn` or a Map's, so `constructor` names nothing.
  */
 export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
@@ -115,7 +123,7 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
   const action = Object.hasOwn(actions, declared.action)
     ? actions[declared.action]
     : undefined;
-  return action?.readOnly === true
+  return action?.readOnly === true && !isNeverTool(declared.action)
     ? { type, connector, name, declared, action }
     : undefined;
 };
@@ -142,17 +150,39 @@ export const mayListenDeclared = (
 
 /**
  * How long one poll may take, its isolate's requests and all: a sync
- * reads a source after another.
+ * reads a source after another, within its own time (events.ts
+ * `syncTimeMs`), which a poll begun just before it ends overruns by this
+ * at most.
  */
-export const pollTimeoutMs = 20_000;
+export const pollTimeoutMs = 10_000;
 
 /**
- * Requests a poll counts against the sync's budget: the connection's
- * credential, which may be refreshed, and the call of its isolate. The
- * isolate's own requests go out through the egress, at most as many as
- * it is loaded with (`connectorIsolateRequests`).
+ * Most bytes of a poll's answer connect reads: a valid one is at most 100
+ * events of 16 KiB of data each and a 4 KiB cursor, under 2 MiB as JSON
+ * however its text is escaped.
+ */
+const maxAnswerBytes = 2 * 1024 * 1024;
+
+/**
+ * Requests a poll counts against the sync's request budget: the
+ * connection's credential, which may be refreshed, and the call of its
+ * isolate, the requests the sync's own invocation sends. What the isolate
+ * sends goes out through the egress, each request its own invocation of
+ * it, at most as many as the isolate is loaded with
+ * (`connectorIsolateRequests`): not counted here. What bounds a sync's
+ * polls is its time (events.ts `syncTimeMs`) and `pollTimeoutMs`.
  */
 const requestsPerPoll = 2;
+
+/**
+ * Longest ID an event is delivered under (core's `connectorEventSchema`).
+ * Connect's own types hash a longer one (`sha256:`, events.ts); a
+ * declared event's is taken as it is, its payload being only its data.
+ */
+const maxEventIdLength = 200;
+
+/** The prefix of an ID connect hashed: no declared event's ID has it. */
+const hashedIdPrefix = "sha256:";
 
 /** The vendor's rate limit's wait, in seconds: at least a minute, at most an hour. */
 const rateLimitWait = (data: unknown): number => {
@@ -167,11 +197,12 @@ const rateLimitWait = (data: unknown): number => {
 
 /**
  * What a poll its isolate refused or failed fails with: the vendor's rate
- * limit (SEP-3415's ResourceExhausted) as a paused connection's wait, no
- * failure counted (events.ts `waitedOutPause`); its refusal of the
- * connection's access (Forbidden) as a refused read, which counts; and
- * anything else, an error the isolate made up or no answer at all, as a
- * failure that backs off. Nothing the isolate says is logged but its code.
+ * limit (SEP-3415's ResourceExhausted) as a throttled read, which waits as
+ * long as it asks, held to a minute to an hour, and counts, as a 429 of
+ * connect's own types does; its refusal of the connection's access
+ * (Forbidden) as a refused read, which counts; and anything else, an
+ * error the isolate made up or no answer at all, as a failure that backs
+ * off. Nothing the isolate says is logged but its code.
  */
 const pollFailure = (error: unknown): unknown => {
   if (!(error instanceof McpError) || error.refusal === undefined) {
@@ -179,8 +210,9 @@ const pollFailure = (error: unknown): unknown => {
   }
   const { code, data } = error.refusal;
   if (code === eventErrorCodes.resourceExhausted) {
-    return connectErrors.create("connect.rate_limited", {
-      retryAfterSeconds: rateLimitWait(data),
+    return new SourceError("The vendor is rate limiting the poll", {
+      retryAfterMs: rateLimitWait(data) * 1000,
+      status: 429,
     });
   }
   if (code === eventErrorCodes.forbidden) {
@@ -228,7 +260,7 @@ export const checkedAnswer = (
   event: DeclaredEvent,
   request: Pick<PollRequest, "cursor">,
   answer: unknown
-): PollAnswer => {
+): PollAnswer | GapAnswer => {
   const result = resultOf(answer);
   if (result === undefined) {
     throw notDeclared("isn't one connect reads");
@@ -246,6 +278,12 @@ export const checkedAnswer = (
     if (name !== event.name) {
       throw notDeclared("has an event of another name");
     }
+    if (
+      eventId.length > maxEventIdLength ||
+      eventId.startsWith(hashedIdPrefix)
+    ) {
+      throw notDeclared("has an event ID no event is delivered under");
+    }
     let fits = false;
     try {
       fits = fitsPayload(event, data);
@@ -260,7 +298,9 @@ export const checkedAnswer = (
       events.push({ id: eventId, payload: data });
     }
   }
-  return { events, cursor, hasMore, ...(truncated ? { truncated } : {}) };
+  return truncated
+    ? { events, cursor, hasMore, truncated }
+    : { events, cursor, hasMore };
 };
 
 /**
@@ -275,7 +315,7 @@ export const pollDeclared = async (
   request: PollRequest,
   connection: Connection,
   budget: RequestBudget
-): Promise<PollAnswer> => {
+): Promise<PollAnswer | GapAnswer> => {
   for (let spent = 0; spent < requestsPerPoll; spent += 1) {
     budget.spend();
   }
@@ -294,13 +334,10 @@ export const pollDeclared = async (
     { ...native.tool, inputProperties: event.declared.input },
     args
   );
-  const server = await eventServer(
-    env,
-    connection,
-    native,
-    resource,
-    pollTimeoutMs
-  );
+  const server = await eventServer(env, connection, native, resource, {
+    timeoutMs: pollTimeoutMs,
+    maxBytes: maxAnswerBytes,
+  });
   let answer: unknown;
   try {
     answer = await server.send(eventsPollMethod, {

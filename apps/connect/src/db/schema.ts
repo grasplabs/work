@@ -939,7 +939,8 @@ export const callChanges = sqliteTable(
  * types, or a connector's declared event as `<connector>/<event>`
  * (src/declared-events.ts); `repolls` counts the polls of a declared
  * event in a row that said more was waiting, polled again at once only
- * up to a limit.
+ * up to a limit; `truncated` whether its last poll said it skipped some
+ * (truncated), the gap recorded once as such a run of polls begins.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -956,6 +957,7 @@ export const eventSources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     repolls: integer().notNull().default(0),
+    truncated: integer({ mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

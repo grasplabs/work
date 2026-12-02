@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d8241a01-da85-49f9-8f84-d699d945e380",
+  "id": "8f7beb9c-dee2-44bb-88f1-13cee50e3252",
   "prevId": "e216fc03-3870-45e0-afce-6bee6af59fed",
   "tables": {
     "ai_provider_keys": {
@@ -1393,6 +1393,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "truncated": {
+          "name": "truncated",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {

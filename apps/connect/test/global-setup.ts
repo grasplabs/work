@@ -60,7 +60,7 @@ declare module "vite-plus/test" {
  * `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`), and
- * `sample-relay` (`withRelayConnector`).
+ * `sample-relay` and `sample-never` (`withRelayConnector`).
  */
 export const testConnectorsFile = path.join(
   import.meta.dirname,
@@ -164,7 +164,8 @@ export default {
 
 /**
  * Adds `sample-relay`: the `sample-deals` app's manifest, as an app of its
- * own, run by `relayCode`, which no build would make. Written in after the
+ * own, run by `relayCode`, which no build would make; and `sample-never`,
+ * which no build would make either. Written in after the
  * build, as `withUnreachedTool` writes its connector, for the tests to
  * show what connect refuses of a poll's answer whatever its isolate says.
  */
@@ -183,6 +184,26 @@ const withRelayConnector = (file: string): void => {
       name: "sample-relay",
       provider: "sample-relay",
       title: "Sample relay",
+    },
+    code: relayCode,
+  });
+  // `sample-never`: the relay again, its read action named as one Grasp
+  // never runs, whatever it says of itself: connect takes no such
+  // manifest, so none of its events is listened for.
+  const never = builtSchema.element.shape.manifest.parse(
+    JSON.parse(
+      JSON.stringify(deals.manifest).replaceAll(
+        '"deals.list"',
+        '"payments.list"'
+      )
+    )
+  );
+  built.push({
+    manifest: {
+      ...never,
+      name: "sample-never",
+      provider: "sample-never",
+      title: "Sample never",
     },
     code: relayCode,
   });

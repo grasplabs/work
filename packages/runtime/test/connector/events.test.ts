@@ -240,6 +240,52 @@ describe("an event's definition", () => {
     ).toStrictEqual(refusal);
   });
 
+  it("is never carried by a tool Grasp never runs, however read-only: the connector isn't built, nor its manifest taken", () => {
+    const { manifest } = boards({
+      "item.added": itemEvent("items.list", onBoard),
+    });
+    const listPayments = tool({
+      description: "Lists a board's payments",
+      readOnly: true,
+      reach: "company",
+      resource: "board",
+      routes: ["GET /boards/{board}/payments"],
+      args: { board: v.string() },
+      returns: v.object({ items: v.array(Item) }),
+      handler: async ({ board }, api) =>
+        await api.get("/boards/{board}/payments", {
+          path: { board },
+          returns: v.object({ items: v.array(Item) }),
+        }),
+    });
+    const listed = manifest.actions["items.list"];
+
+    expect(() =>
+      defineConnector({
+        name: "boards",
+        title: "Boards",
+        hosts: [dealsHost],
+        auth: keyAuth,
+        tools: { "payments.list": listPayments },
+        events: { "payment.made": itemEvent("payments.list", onBoard) },
+      })
+    ).toThrow("payments.list: Grasp never runs it");
+    expect(
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          actions: { "payments.list": listed },
+          events: {
+            "payment.made": {
+              ...manifest.events?.["item.added"],
+              action: "payments.list",
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text)
+    ).toStrictEqual(["payments.list: Grasp never runs it"]);
+  });
+
   it("refuses events beside a vendor's MCP server, as it refuses tools there", () => {
     const { manifest } = defineConnector({
       name: "tracker",
