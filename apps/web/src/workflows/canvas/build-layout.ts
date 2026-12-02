@@ -226,11 +226,12 @@ export const layoutOf = (drawing: Drawing): Layout => {
           spot: { list: laneKey, index: 0 },
           joined: true,
         });
+        // On its line, halfway along the bend from the port to the lane.
         out.labels.push({
           id: laneKey,
           offer: node.offer,
           lane,
-          x: laneX,
+          x: (port[0] + laneX) / 2,
           y: laneTop - DROP / 2,
         });
         if (inner.length === 0) {

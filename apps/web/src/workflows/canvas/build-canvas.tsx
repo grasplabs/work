@@ -82,8 +82,6 @@ import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 // this browser, so a reload keeps it.
 
 const STORE = "grasp.concept.canvas-build.v1";
-// The world: wide enough for many lanes, its axis in the middle. Geometry, not a size token.
-const WORLD_W = AXIS_X * 2;
 // How near a carried card or a line's end must come to snap.
 const PULL = 64;
 // How far a press must move before it carries the card.
@@ -119,8 +117,6 @@ const styles = stylex.create({
     position: "absolute",
     top: 0,
     left: "50%",
-    width: WORLD_W,
-    marginInlineStart: -AXIS_X,
     transformOrigin: "50% 0",
   },
   svg: {
@@ -154,9 +150,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     boxSizing: "border-box",
-    width: CARD_W,
-    height: CARD_H,
-    marginInlineStart: -CARD_W / 2,
     paddingInline: space["4"],
     borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
@@ -184,9 +177,6 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     boxSizing: "border-box",
-    width: CARD_W,
-    height: CARD_H,
-    marginInlineStart: -CARD_W / 2,
     borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
     borderWidth: size.lineStrong,
@@ -250,9 +240,19 @@ const styles = stylex.create({
   },
 });
 
+// The layout's geometry comes in as values: StyleX reads only its own files' constants.
 const place = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
+  // A card's or a slot's box, centred on its x.
+  box: (width: number, height: number) => ({
+    width,
+    height,
+    marginInlineStart: -width / 2,
+  }),
   world: (zoom: number, x: number, y: number, height: number) => ({
+    // Wide enough for many lanes, its axis in the stage's middle.
+    width: AXIS_X * 2,
+    marginInlineStart: -AXIS_X,
     height,
     transform: `translate(${String(x)}px, ${String(y)}px) scale(${String(zoom)})`,
   }),
@@ -626,6 +626,7 @@ const Card = ({
       type="button"
       {...stylex.props(
         styles.card,
+        place.box(CARD_W, CARD_H),
         card.chain !== undefined && styles.cardLoose,
         live && styles.cardLive,
         chosen && styles.cardChosen,
@@ -1058,7 +1059,11 @@ export const BuildCanvas = () => {
             <div
               data-build-slot={slot.id}
               key={slot.id}
-              {...stylex.props(styles.slot, place.at(slot.x, slot.y))}
+              {...stylex.props(
+                styles.slot,
+                place.box(CARD_W, CARD_H),
+                place.at(slot.x, slot.y)
+              )}
             >
               <Button
                 onClick={() => {
@@ -1080,7 +1085,11 @@ export const BuildCanvas = () => {
                   aria-hidden="true"
                   data-build-slot="carry"
                   key={card.id}
-                  {...stylex.props(styles.slot, place.at(card.x, card.y))}
+                  {...stylex.props(
+                    styles.slot,
+                    place.box(CARD_W, CARD_H),
+                    place.at(card.x, card.y)
+                  )}
                 />
               );
             }
