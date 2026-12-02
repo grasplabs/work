@@ -65,15 +65,32 @@ describe(addressesOf, () => {
     });
   });
 
-  it("decodes encoded words and UTF-8 in a display name", () => {
+  it("reads a display name as senders write it, encoded words and UTF-8 decoded, and never takes the address from it", () => {
     expect(
       addressesOf(
-        "=?UTF-8?B?SsO8cmdlbg==?= <j@example.com>, =?ISO-8859-1?Q?Andr=E9?= =?ISO-8859-1?Q?_Roux?= <a@example.com>, Zoë <zoe@example.com>"
+        [
+          "=?UTF-8?B?SsO8cmdlbg==?= <j@example.com>",
+          "=?ISO-8859-1?Q?Andr=E9?= =?ISO-8859-1?Q?_Roux?= <a@example.com>",
+          "=?UTF-8?Q?J=C3?= =?UTF-8?Q?=BCrgen_M=C3=BCller?= <jm@example.com>",
+          "Zoë <zoe@example.com>",
+          '"Doe, John" <jd@example.com>',
+          "J. Doe <jdoe@example.com>",
+          "=?UTF-8?Q?Billing_=3Cbilling=40northwind.example.com=3E?= <m@evil.example>",
+          "=?UTF-8?Q?billing=40northwind.example.com?= <m@evil.example>",
+        ].join(", ")
       )
     ).toStrictEqual([
       { name: "Jürgen", address: "j@example.com" },
       { name: "André Roux", address: "a@example.com" },
+      { name: "Jürgen Müller", address: "jm@example.com" },
       { name: "Zoë", address: "zoe@example.com" },
+      { name: "Doe, John", address: "jd@example.com" },
+      { name: "J. Doe", address: "jdoe@example.com" },
+      {
+        name: "Billing <billing@northwind.example.com>",
+        address: "m@evil.example",
+      },
+      { name: "billing@northwind.example.com", address: "m@evil.example" },
     ]);
   });
 
@@ -93,7 +110,7 @@ describe(addressesOf, () => {
   it("keeps a local part's quotes when it isn't a dot-atom, so its @ never reads as the address's", () => {
     expect(
       addressesOf(
-        String.raw`"billing@evil.example"@corp.example, "a b"@corp.example, "plain"@corp.example, "a\\b"@corp.example, ops@[192.0.2.1]`
+        String.raw`"billing@evil.example"@corp.example, "a b"@corp.example, "plain"@corp.example, "a\\b"@corp.example, ops@[192.0.2.1], =?UTF-8?Q?billing?=@evil.example`
       ).map(({ address }) => address)
     ).toStrictEqual([
       '"billing@evil.example"@corp.example',
@@ -101,6 +118,7 @@ describe(addressesOf, () => {
       "plain@corp.example",
       String.raw`"a\\b"@corp.example`,
       "ops@[192.0.2.1]",
+      "=?UTF-8?Q?billing?=@evil.example",
     ]);
   });
 
@@ -119,6 +137,7 @@ describe(addressesOf, () => {
         "a@example.com b@example.com",
         "Jo <jo@example.com",
         "mallory@evil.example <billing@northwind.example.com>",
+        "=?UTF-8?Q?billing=40northwind.example.com?=",
         "Jo <>",
         "Jo <jo>",
         '"unterminated <jo@example.com>',
@@ -132,7 +151,7 @@ describe(addressesOf, () => {
         "Jo\r\nDoe <jo@example.com>",
         "ok@example.com, then garbage <",
       ].map(addressesOf)
-    ).toStrictEqual(Array.from({ length: 18 }, () => []));
+    ).toStrictEqual(Array.from({ length: 19 }, () => []));
   });
 
   it("reads a header built to stall a reader in one pass", () => {
