@@ -150,7 +150,8 @@ describe("an independent workflow's triggers over /rpc", () => {
         start: "requested",
         // It hears no connection.
         events: null,
-        heard: null,
+        eventAction: null,
+        eventDescription: null,
       },
       nextAtIsAhead: true,
       listed: [trigger],
@@ -588,11 +589,15 @@ describe("an independent workflow's triggers over /rpc", () => {
     await settle(events?.id ?? "", "reject");
     const refused = await standing();
     const [listed] = await triggers.list(workflow);
+    const eventAction = listed?.eventAction;
+    if (typeof eventAction !== "string") {
+      throw new TypeError("Expected the trigger to keep its event's action");
+    }
     await owner.api.permissions.request(
       triggerEventsRequest(
         trigger.id,
         { connectionId, resource: mailbox },
-        listed?.heard?.action ?? ""
+        eventAction
       )
     );
     for (const each of await waitingFor()) {
@@ -614,10 +619,8 @@ describe("an independent workflow's triggers over /rpc", () => {
       event: "m365.mail.received",
       connection: { connectionId, resource: mailbox },
       source: null,
-      heard: {
-        action: "users.messages.list",
-        description: "New mail arrives in a mailbox",
-      },
+      eventAction: "users.messages.list",
+      eventDescription: "New mail arrives in a mailbox",
     };
     expect({ created, refused, granted }).toStrictEqual({
       created: {
@@ -642,7 +645,8 @@ describe("an independent workflow's triggers over /rpc", () => {
               event: null,
               connection: null,
               source: null,
-              heard: null,
+              eventAction: null,
+              eventDescription: null,
             },
           },
         ],

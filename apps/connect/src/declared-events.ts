@@ -42,9 +42,8 @@ import { McpError } from "./mcp.ts";
 //   very connector that declares it, for its provider, with a resource
 //   exactly where the action has one. Each event outboxed names the
 //   manifest's action, which core checks the permission against again as
-//   it delivers it. A
-//   connector made from a URL, kept in connect's own tables, declares
-//   nothing connect listens for: only the release's do.
+//   it delivers it. A connector made from a URL, kept in connect's own
+//   tables, declares nothing connect listens for: only the release's do.
 // - A poll reaching past the action: the egress lets through only the
 //   action's routes, with its resource's path segment bound to the
 //   permission's resource, which is also the poll's one argument: an
