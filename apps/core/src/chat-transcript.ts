@@ -3,7 +3,6 @@ import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
-  ChatMade,
   ChatMessage,
   ChatRating,
 } from "@grasp-os/shared/chat";
@@ -264,9 +263,6 @@ interface Folded {
   /** What the people wrote, a part each (`said`), and whether the last response asked. */
   said: string[];
   asked: boolean;
-  /** The last Build it of each thing made (`answeredBuilds`), and the last answer. */
-  builds: Map<string, { made: ChatMade; at: number }>;
-  answered: number;
   /** The IDs of each run's shown results (`resultsOf`). */
   results: Map<string, number[]>;
 }
@@ -275,7 +271,6 @@ interface Folded {
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
   if (message.role === "assistant") {
-    folded.answered = id;
     folded.asked = message.content.some(
       (part) => part.type === "toolCall" && part.name === "askQuestions"
     );
@@ -290,15 +285,6 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
       );
     }
     folded.asked = false;
-  }
-  for (const kind of ["app", "workflow"] as const) {
-    const made = shown.built?.[kind];
-    if (made !== undefined) {
-      folded.builds.set(`${kind}:${made.id}`, {
-        made: { kind, id: made.id },
-        at: id,
-      });
-    }
   }
   const run = resultRunId(message);
   if (run !== undefined) {
@@ -318,8 +304,6 @@ export class ChatTranscript {
     through: 0,
     said: [],
     asked: false,
-    builds: new Map(),
-    answered: 0,
     results: new Map(),
   };
 
@@ -758,17 +742,6 @@ export class ChatTranscript {
       return false;
     });
     return found;
-  }
-
-  /**
-   * What each Build it of the chat made whose turn its agent answered: the
-   * last Build it of each thing made, of the whole chat.
-   */
-  async answeredBuilds(): Promise<ChatMade[]> {
-    const { builds, answered } = await this.#folded();
-    return [...builds.values()].flatMap(({ made, at }) =>
-      answered > at ? [made] : []
-    );
   }
 
   /** Message `id` as pi shapes it; `undefined` for none. */

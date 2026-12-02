@@ -1291,13 +1291,6 @@ export interface ChatUpdate {
    */
   older?: boolean;
   /**
-   * In a window only: what each Build it of the chat made whose turn its
-   * agent answered, the last Build it of each, read from the whole chat,
-   * whichever page holds it. After that, the page reads it from the
-   * messages that come.
-   */
-  answeredBuilds?: ChatMade[];
-  /**
    * What the response being written gained (`applyPartial`); `null`
    * between responses.
    */

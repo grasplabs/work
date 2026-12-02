@@ -15,7 +15,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { starting, startTried } from "./chat-starts.ts";
-import { readOlder, useFollowedChat } from "./chat-watch.ts";
+import { readBack, readOlder, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { useNewLine } from "./unread.ts";
 
@@ -218,7 +218,6 @@ describe("a chat shown twice from one watch", () => {
           seenUpTo: 2,
           unreadBefore: true,
           older: true,
-          answeredBuilds: [],
         });
         return await Promise.withResolvers<never>().promise;
       },
@@ -443,7 +442,6 @@ describe("a chat shown twice from one watch", () => {
           seenUpTo: 2,
           unreadBefore: true,
           older: true,
-          answeredBuilds: [],
         });
         return await Promise.withResolvers<never>().promise;
       },
@@ -494,6 +492,110 @@ describe("a chat shown twice from one watch", () => {
       opened: { ids: [7, 8], seenUpTo: 2, unreadBefore: true, older: true },
       asked: [7],
       back: { ids: [3, 4, 5, 6, 7, 8], older: true },
+    });
+  });
+
+  it("reads a chat back until what it looks for, at most so many pages, or until it is left, never drawing what it read", async () => {
+    shownChat = crypto.randomUUID();
+    const kept: ChatView[] = [];
+    const Reader = () => {
+      const { view } = useFollowedChat(shownChat);
+      kept.push(view);
+      return null;
+    };
+    const asked: number[] = [];
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (next: ChatUpdate) => void
+      ) => {
+        onUpdate({
+          messages: [message(100), message(101)],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          older: true,
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      // A page of one message each, back without end.
+      history: async (_chatId: string, before: number) => {
+        asked.push(before);
+        return await Promise.resolve({
+          messages: [message(before - 1)],
+          older: true,
+        });
+      },
+    };
+    const core = {
+      withSession: async <T,>(
+        run: (session: { chats: typeof chats }) => Promise<T>
+      ): Promise<T> => await run({ chats }),
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Reader }),
+      history: createMemoryHistory(),
+      context: { core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(kept.at(-1)?.loaded).toBeTruthy();
+    });
+    // Each page looked at once, as it comes: never all read so far again.
+    let looked = 0;
+    const found = await readBack(
+      shownChat,
+      (page) => {
+        looked += page.length;
+        return page.some(({ id }) => id === 97);
+      },
+      10
+    );
+    const foundAsked = asked.splice(0);
+    const capped = await readBack(shownChat, () => false, 2);
+    const cappedAsked = asked.splice(0);
+    // Left as its first page is looked at: no page read after it.
+    const leaving = new AbortController();
+    const left = await readBack(
+      shownChat,
+      () => {
+        leaving.abort();
+        return false;
+      },
+      10,
+      leaving.signal
+    );
+
+    expect({
+      found: found?.messages.map(({ id }) => id),
+      foundAsked,
+      looked,
+      capped: {
+        ids: capped?.messages.map(({ id }) => id),
+        older: capped?.older,
+      },
+      cappedAsked,
+      left,
+      leftAsked: asked,
+      drawn: kept.at(-1)?.messages.map(({ id }) => id),
+    }).toStrictEqual({
+      found: [97, 98, 99, 100, 101],
+      foundAsked: [100, 99, 98],
+      looked: 3,
+      capped: { ids: [98, 99, 100, 101], older: true },
+      cappedAsked: [100, 99],
+      left: undefined,
+      leftAsked: [100],
+      drawn: [100, 101],
     });
   });
 
