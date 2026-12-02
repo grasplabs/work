@@ -26,6 +26,7 @@ export default defineConnector({
     authorizationEndpoint: `https://${sampleOAuthAuthHost}/oauth/authorize`,
     tokenEndpoint: `https://${sampleOAuthAuthHost}/oauth/token`,
     revocationEndpoint: `https://${sampleOAuthAuthHost}/oauth/revoke`,
+    revokeByHand: `https://${sampleOAuthAuthHost}/account/apps`,
     scopes: ["items:read", "items:write", "offline"],
     // As some apps have it: a comma, and the client in HTTP Basic.
     scopeSeparator: ",",

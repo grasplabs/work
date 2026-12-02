@@ -70,7 +70,8 @@ const tools: CatalogTool[] = [
 const entry = (
   source: "native" | "composio",
   id: string,
-  name: string
+  name: string,
+  more: Partial<OfferedCatalog["entries"][number]> = {}
 ): OfferedCatalog["entries"][number] => ({
   source,
   id,
@@ -82,6 +83,7 @@ const entry = (
   group: "Other",
   auth: "managed",
   offered: true,
+  ...more,
 });
 
 const person = (change: Partial<Identity> = {}): Identity => ({
@@ -165,7 +167,10 @@ const opened = async (
   const integration = integrationsOf(
     [
       entry("composio", "hubspot", "HubSpot"),
-      entry("native", "microsoft", "Microsoft 365"),
+      // Where its sign-in page is, as the catalog names it.
+      entry("native", "microsoft", "Microsoft 365", {
+        signInHost: "login.microsoftonline.com",
+      }),
     ],
     connections
   ).find((each) => each.id === id);

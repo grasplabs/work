@@ -189,6 +189,18 @@ describe("the catalog", () => {
     ]);
   });
 
+  it("names the host of each native provider's sign-in page, as its connector's sign-in declares it", async () => {
+    const { entries } = await exports.default.catalog();
+    expect(
+      entries
+        .filter(({ source }) => source === "native")
+        .map(({ id, signInHost }) => [id, signInHost])
+    ).toStrictEqual([
+      ["microsoft", "login.microsoftonline.com"],
+      ["google", "accounts.google.com"],
+    ]);
+  });
+
   it("reads every page of Composio's list, with connect's key, following no redirect", async () => {
     await exports.default.catalog();
     // Five toolkits and five other items, two to a page.

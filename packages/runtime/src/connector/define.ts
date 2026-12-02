@@ -30,7 +30,11 @@ import type { Api, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { ConnectorEvent } from "./event.ts";
-import type { ActionManifest, Route } from "./manifest.ts";
+import type {
+  ActionManifest,
+  ConnectorCatalogInput,
+  Route,
+} from "./manifest.ts";
 import {
   changeMetaKey,
   maxChangeBytes,
@@ -425,6 +429,12 @@ export type OAuth2Declaration = {
   tokenUrl: string;
   /** RFC 7009; without one, disconnecting deletes the tokens only. */
   revokeUrl?: string;
+  /**
+   * Where an account's owner removes Grasp's access by hand, where the
+   * vendor has one place for it (a page of their account's connected
+   * apps): shown to admins with a revoke connect couldn't make.
+   */
+  revokeByHand?: string;
   /** Each scope it may ask for, and what it allows. */
   scopes: Readonly<Record<string, string>>;
   /** Parameters the authorization request adds; values may hold `{tenant}`. */
@@ -438,6 +448,13 @@ export type OAuth2Declaration = {
   rights?: RightsDeclaration;
   /** A prefix the token answer may put on a scope (a URL ending in `/`). */
   scopePrefix?: string;
+  /**
+   * Other names the token answer may give an OpenID scope among
+   * `scopes`, which an answer may also leave out, such as a URI of the
+   * vendor's own for `email`: none of them a scope, without case or
+   * `scopePrefix` either, and each for one scope only.
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /** Scopes a renewed token must hold, or its connection is asked to reconnect. */
   renewalRequires?: readonly string[];
   /** `account`: revoking one token revokes the account's whole grant. */
@@ -512,6 +529,7 @@ export const auth = Object.freeze({
     scopes,
     params,
     renewalRequires,
+    scopeAliases,
     hosts,
     addresses,
     ...rest
@@ -528,6 +546,16 @@ export const auth = Object.freeze({
       ...(renewalRequires === undefined
         ? {}
         : { renewalRequires: [...renewalRequires] }),
+      ...(scopeAliases === undefined
+        ? {}
+        : {
+            scopeAliases: Object.fromEntries(
+              Object.entries(scopeAliases).map(([scope, aliases]) => [
+                scope,
+                [...aliases],
+              ])
+            ),
+          }),
       ...rest,
     },
   }),
@@ -597,9 +625,17 @@ interface DeclarationBase {
   syncs?: Readonly<Record<string, ConnectorReader>>;
 }
 
+/**
+ * How the catalog shows a connector of its own tools: its `group` among
+ * Grasp's kinds of app, its `categories`, and the `products` it reaches,
+ * by their own names, which a routine naming one of them is in.
+ */
+export type CatalogDeclaration = ConnectorCatalogInput;
+
 /** A connector of its own tools, each a route of the vendor's API. */
 interface ApiConnectorDeclaration extends DeclarationBase {
   mcp?: never;
+  catalog?: CatalogDeclaration;
   /**
    * Whose connections its calls get, and whose sign-in its `auth` is:
    * its `name` unless it says otherwise.
@@ -642,6 +678,7 @@ interface ApiConnectorDeclaration extends DeclarationBase {
  */
 interface McpConnectorDeclaration extends DeclarationBase {
   mcp: McpDeclaration;
+  catalog?: never;
   provider?: never;
   hosts?: never;
   base?: never;
@@ -1319,6 +1356,9 @@ const serveDeclared = (
       {
         name,
         title,
+        ...(declaration.catalog === undefined
+          ? {}
+          : { catalog: declaration.catalog }),
         provider: declaration.provider ?? name,
         ...(declaration.mcp === undefined
           ? { signIn: { ...declaration.auth.signIn, name: title } }

@@ -73,6 +73,8 @@ const googleAuth = auth.oauth2({
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
+  // Where a Google account lists the apps it gave access to.
+  revokeByHand: "https://myaccount.google.com/connections",
   // The account's own addresses: those it may send as (`gmail.modify`),
   // only those Google verified, so an owner can't claim an address that
   // isn't theirs by adding it unverified. Senders only: a send-as address
@@ -125,6 +127,11 @@ const googleAuth = auth.oauth2({
       "Know which calendar is yours",
     [googleScope("drive.readonly")]: "Read files and spreadsheets",
     [googleScope("drive.file")]: "Make drafts in your Drive",
+  },
+  // Google's token answer names OpenID's email and profile by its own URIs.
+  scopeAliases: {
+    email: [googleScope("userinfo.email")],
+    profile: [googleScope("userinfo.profile")],
   },
   rights: {
     signIn: [
@@ -190,6 +197,13 @@ export default withNativeSyncs(
     name: "google-workspace",
     provider: "google",
     title: "Google Workspace",
+    // First mail and calendar to the people connecting it, whatever its
+    // category would say.
+    catalog: {
+      group: "Email and calendar",
+      categories: ["Productivity"],
+      products: ["Gmail", "Google Calendar", "Google Drive"],
+    },
     auth: googleAuth,
     hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
     errors: googleErrors,

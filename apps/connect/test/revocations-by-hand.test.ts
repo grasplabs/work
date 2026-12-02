@@ -134,6 +134,15 @@ describe("the revokes to make by hand", () => {
     ]);
   });
 
+  it("says where the account's owner removes the access by hand, as the app's sign-in declares it", async () => {
+    const { connectionId } = await owedFor(someone());
+    await failed(connectionId, stuckAttempts);
+
+    await expect(shownFor(connectionId)).resolves.toMatchObject([
+      { revokeByHand: `https://${sampleOAuthAuthHost}/account/apps` },
+    ]);
+  });
+
   it("keeps a revoke given up listed, with nothing to revoke with, and forgets it once it has been for long enough", async () => {
     const person = someone();
     const { connectionId } = await owedFor(person);

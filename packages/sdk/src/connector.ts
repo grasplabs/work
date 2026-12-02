@@ -25,6 +25,7 @@ export type {
   Api,
   ApiRequest,
   AttachedFile,
+  CatalogDeclaration,
   Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,

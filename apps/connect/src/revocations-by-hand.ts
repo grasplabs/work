@@ -17,6 +17,7 @@ import {
   givenUpRevocations,
   tokenRevocations,
 } from "./db/schema.ts";
+import { providerFor } from "./providers.ts";
 import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 
 // The revokes at a provider connect couldn't make, for the company's
@@ -33,9 +34,10 @@ import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 //   read-only, each staff read on record before it is answered; anyone
 //   else is refused, on record.
 // - Cutting live access: a revoke whose grant a connection holds again
-//   (the account connected again, in any scope, on Google's account-wide
-//   grant, or handed the same refresh token) is left out, as `tryOwed`
-//   drops it: removing it by hand would end access in use. Left out
+//   (the account connected again, in any scope, where the grant is the
+//   account's whole (`accountWideGrant`), or handed the same refresh
+//   token) is left out, as `tryOwed` drops it: removing it by hand would
+//   end access in use. Left out
 //   while the list is read page by page, so many of them never hide a
 //   newer one still to make (`oldestStillOwed`).
 // - Alert fatigue: a revoke shows only once it is stuck (about a day of
@@ -101,14 +103,25 @@ const oldestStillOwed = async <T>(
   return kept.slice(0, revocationsListed);
 };
 
-/** A connection, as the list names it: never a personal account. */
-const who = (connection: typeof connections.$inferSelect) => ({
-  connectionId: connection.id,
-  provider: connection.provider,
-  scope: connection.scope,
-  accountName: connection.scope === "shared" ? connection.accountName : null,
-  ownerUserId: connection.scope === "personal" ? connection.ownerUserId : null,
-});
+/**
+ * A connection, as the list names it: never a personal account. With
+ * where its owner removes the access by hand, where its provider's
+ * sign-in declares a place for it.
+ */
+const who = (connection: typeof connections.$inferSelect) => {
+  const provider = providerFor(connection.provider);
+  return {
+    connectionId: connection.id,
+    provider: connection.provider,
+    scope: connection.scope,
+    accountName: connection.scope === "shared" ? connection.accountName : null,
+    ownerUserId:
+      connection.scope === "personal" ? connection.ownerUserId : null,
+    ...(provider?.kind === "oauth" && provider.revokeByHand !== undefined
+      ? { revokeByHand: provider.revokeByHand }
+      : {}),
+  };
+};
 /** The revokes to make by hand, oldest first: for admins and staff only. */
 export const revocationsByHand = async (
   env: Env,

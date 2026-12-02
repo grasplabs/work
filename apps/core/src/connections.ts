@@ -393,17 +393,12 @@ const eraseCapturesSoon = async (
  * The organization's tenant at `provider`, from the sign-in config: its
  * own of the kind the provider's connector pins its sign-in to
  * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
- * provider whose sign-in isn't pinned. Microsoft 365's connector doesn't
- * declare its sign-in yet (GRA-2324): until it does, its tenant is the
- * Entra one here.
+ * provider whose sign-in isn't pinned.
  */
 export const tenantOf = (
   config: SignInConfig,
   provider: string
 ): string | undefined => {
-  if (provider === "microsoft") {
-    return config.entra?.tenantId;
-  }
   const tenants = {
     guid: config.entra?.tenantId,
     domain: config.google?.hostedDomain,
