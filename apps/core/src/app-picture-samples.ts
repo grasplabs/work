@@ -15,6 +15,13 @@ import type { AppAnswer } from "./plain-data.ts";
 
 const samplesTimeoutMs = 30_000;
 
+/**
+ * The longest answer, its thinking's among it: ten rows for each of the
+ * handful of queries a start page reads, with room to think at low effort.
+ * Text and lists are cut after, but an answer is billed as written.
+ */
+const samplesMaxTokens = 4096;
+
 /** A card shows a glimpse: longer text and lists are cut. */
 const sampleTextMax = 120;
 const sampleItemsMax = 10;
@@ -140,7 +147,10 @@ export const generatedSamples = async (
       input: picturePrompt(app, language, queries),
       schema: samplesSchema,
       timeoutMs: samplesTimeoutMs,
+      maxTokens: samplesMaxTokens,
       providerRetries: false,
+      // One paid request a call: an answer that doesn't fit isn't asked again.
+      askAgain: false,
       purpose: appPicturePurpose,
       trigger,
       work: { platform: "app_picture", app: app.id },

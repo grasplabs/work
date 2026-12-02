@@ -9,11 +9,13 @@ import type { TakePicture } from "./card-picture.ts";
 // An App's card picture taken in the background (card-picture.ts) on a
 // fake core: one deadline covers the whole run, so a call that never
 // answers, before the picture or after it, never keeps the tab from
-// taking the next.
+// taking the next, and nothing is saved past it; one picture at a time,
+// the latest asked for meanwhile next; and none while the tab is hidden.
 
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
 const waiting = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000002");
 const next = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000003");
+const replaced = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000004");
 
 /** A call that never answers: a hanging connection. */
 const hanging = async (): Promise<never> =>
@@ -22,6 +24,15 @@ const hanging = async (): Promise<never> =>
 /** A picture taken at once. */
 const taken: TakePicture = async () =>
   await Promise.resolve(new Uint8Array([0x89]));
+
+/** A picture taken only after the deadline, whatever its signal says. */
+const tooLate: TakePicture = async () => {
+  const { promise, resolve } = Promise.withResolvers<Uint8Array>();
+  setTimeout(() => {
+    resolve(new Uint8Array([0x89]));
+  }, 70_000);
+  return await promise;
+};
 
 /**
  * A fake core whose capture of `stuck` never answers, or answers a build,
@@ -68,24 +79,37 @@ const pass = async (ms: number): Promise<void> => {
   await vi.advanceTimersByTimeAsync(3000 + ms);
 };
 
+/** Shows or hides the tab. */
+const tabShown = (shown: boolean): void => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (shown ? "visible" : "hidden"),
+  });
+};
+
 describe(takeCardPicture, () => {
   afterEach(() => {
+    tabShown(true);
     vi.useRealTimers();
   });
 
-  it("gives up a capture that never answers once the deadline passes, then takes the next", async () => {
+  it("gives up a capture that never answers once the deadline passes, then takes the latest asked for meanwhile", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("never");
 
     takeCardPicture(core, stuck, 1, taken);
     await pass(0);
-    // One at a time: none while the first is under way.
+    takeCardPicture(core, replaced, 1, taken);
     takeCardPicture(core, waiting, 1, taken);
     await pass(60_000);
     takeCardPicture(core, next, 1, taken);
     await pass(0);
 
-    expect(asked).toStrictEqual([`capture ${stuck}`, `capture ${next}`]);
+    expect(asked).toStrictEqual([
+      `capture ${stuck}`,
+      `capture ${waiting}`,
+      `capture ${next}`,
+    ]);
   });
 
   it("gives up a picture core never takes once the deadline passes, then takes the next", async () => {
@@ -93,8 +117,6 @@ describe(takeCardPicture, () => {
     const { core, asked } = coreWith("build");
 
     takeCardPicture(core, stuck, 2, taken);
-    await pass(0);
-    takeCardPicture(core, waiting, 2, taken);
     await pass(60_000);
     takeCardPicture(core, next, 2, taken);
     await pass(0);
@@ -104,5 +126,33 @@ describe(takeCardPicture, () => {
       `setPicture ${stuck}`,
       `capture ${next}`,
     ]);
+  });
+
+  it("saves nothing once the deadline has passed", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+
+    takeCardPicture(core, stuck, 3, tooLate);
+    await pass(80_000);
+
+    expect(asked).toStrictEqual([`capture ${stuck}`]);
+  });
+
+  it("takes none while the tab is hidden, even when it hides during the idle wait, and takes it when opened again", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+
+    takeCardPicture(core, next, 4, taken);
+    tabShown(false);
+    await pass(0);
+    const whileHidden = [...asked];
+    tabShown(true);
+    takeCardPicture(core, next, 4, taken);
+    await pass(0);
+
+    expect({ whileHidden, asked }).toStrictEqual({
+      whileHidden: [],
+      asked: [`capture ${next}`],
+    });
   });
 });

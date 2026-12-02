@@ -398,6 +398,31 @@ describe("an App's card picture", slow, () => {
     }).toStrictEqual({ kept: 1, refused: 1, objects: 1 });
   });
 
+  it("asks the model once for each call, within an output limit, and an answer that isn't JSON writes nothing", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await notesApp(owner);
+    const provider = await fakeProvider(
+      says("not JSON at all"),
+      says(JSON.stringify({ "notes.titles": ["Asked again"] }))
+    );
+    await owner.api.apps.preview.capture(app);
+
+    const samples = await owner.api.apps.preview.pictureSamples(
+      app,
+      1,
+      queriesRead,
+      "en"
+    );
+
+    expect({
+      samples,
+      requests: provider.requests.length,
+      limit: /"max(?:_completion)?_tokens":(?<limit>\d+)/u.exec(
+        JSON.stringify(provider.requests[0]?.body)
+      )?.groups?.limit,
+    }).toStrictEqual({ samples: null, requests: 1, limit: "4096" });
+  });
+
   it("gets three captures of its version, each with at most two model calls, then none until the next version", async () => {
     const owner = await signedInApi(idp, "builder");
     const app = await notesApp(owner);
