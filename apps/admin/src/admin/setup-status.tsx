@@ -62,16 +62,15 @@ import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
-import { placeRefusals } from "../hosting/words.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
 import { fetchDrift, retryClientFn } from "../rollout/functions.ts";
 import type { DriftCheck } from "../rollout/functions.ts";
-import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";
+import { placeRefusals } from "./hosting-refusals.ts";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
@@ -85,6 +84,7 @@ import {
   shownEntries,
 } from "./setup-history.ts";
 import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
+import { useRolloutAction } from "./use-rollout-action.ts";
 import { formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */

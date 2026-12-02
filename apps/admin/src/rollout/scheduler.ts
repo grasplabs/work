@@ -36,6 +36,7 @@ import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { withLease } from "../db/lease.ts";
@@ -50,7 +51,6 @@ import {
   clients,
   rollouts,
 } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { platformCodes, rateLimitedPrefix } from "../failure-kind.ts";
 import { notifyChange } from "../live.ts";

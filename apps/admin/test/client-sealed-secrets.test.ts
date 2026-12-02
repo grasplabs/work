@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fetchPlatform } from "../src/admin/platform-data.ts";
 import { fetchReadiness } from "../src/admin/readiness.ts";
+import { slackAppManifest } from "../src/admin/slack-app.ts";
 import { fetchOrganizationTrail } from "../src/admin/trail.ts";
 import {
   fetchClientAdmin,
@@ -23,7 +24,6 @@ import {
   setSealedSecretFn,
 } from "../src/clients/functions.ts";
 import { SettingsError, setSealedSecret } from "../src/clients/settings.ts";
-import { slackAppManifest } from "../src/clients/slack-app.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   auditEvents,

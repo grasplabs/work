@@ -35,6 +35,7 @@ import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
+import { clientDomain } from "../client-domain.ts";
 import {
   deleteD1Database,
   deleteR2Bucket,
@@ -51,7 +52,7 @@ import {
   clientResources,
   clients,
 } from "../db/schema.ts";
-import { clientDomain, deployerApi } from "../deploy/context.ts";
+import { deployerApi } from "../deploy/context.ts";
 import { DeployError } from "../deploy/errors.ts";
 import { unregisterHostname } from "../deploy/router.ts";
 import {

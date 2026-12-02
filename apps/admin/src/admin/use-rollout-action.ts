@@ -1,5 +1,5 @@
+import type { RolloutErrorCode } from "../rollout/errors.ts";
 import { useAction } from "../use-action.ts";
-import type { RolloutErrorCode } from "./errors.ts";
 
 /** What staff read when the admin refuses a channel or release action, by its code. */
 const refusals: Readonly<Record<RolloutErrorCode, string>> = {

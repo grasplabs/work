@@ -35,6 +35,8 @@ import { HostingChoice } from "../admin/hosting-choice.tsx";
 import { domainOfEmail, slugOf } from "../admin/new-organization.ts";
 import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
+import type { DetectedSignIn } from "../admin/sign-in-detect.ts";
+import { useProvisionAction } from "../admin/use-provision-action.ts";
 import type { OrganizationHosting } from "../hosting/organization.ts";
 import {
   checkClientIdFn,
@@ -42,8 +44,6 @@ import {
   fetchCreateOptions,
   startClient,
 } from "../provision/functions.ts";
-import type { DetectedSignIn } from "../provision/sign-in-detect.ts";
-import { useProvisionAction } from "../provision/use-action.ts";
 import { InvalidFieldError } from "../use-action.ts";
 
 const styles = stylex.create({

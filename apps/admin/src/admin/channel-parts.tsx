@@ -59,7 +59,6 @@ import type {
   ClientProgress,
   RolloutProgress,
 } from "../rollout/progress.ts";
-import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
 import { formatTime } from "./format.ts";
@@ -70,6 +69,7 @@ import { clientStateWords } from "./platform-parts.tsx";
 import { clientWords, rolloutWords } from "./rollout-words.ts";
 import { actorWords } from "./setup-history.ts";
 import { Failure } from "./setup-parts.tsx";
+import { useRolloutAction } from "./use-rollout-action.ts";
 import { releaseTitle } from "./version.ts";
 import { formatList, plural } from "./words.ts";
 

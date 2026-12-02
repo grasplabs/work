@@ -1,4 +1,4 @@
-import type { OrganizationHosting } from "./organization.ts";
+import type { OrganizationHosting } from "../hosting/organization.ts";
 
 /** Where an organization runs, in a few plain words. */
 export const hostingWords = ({

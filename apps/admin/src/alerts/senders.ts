@@ -35,7 +35,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type { AlertChannel } from "../db/schema.ts";
-import { ifStored, storeSecret } from "../deploy/context.ts";
+import { ifStored, storeSecret } from "../secrets-store.ts";
 import { discordPostsOf } from "./discord.ts";
 import type { AlertMessage } from "./message.ts";
 

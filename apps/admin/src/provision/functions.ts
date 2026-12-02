@@ -1,16 +1,18 @@
+import { log } from "@grasp-os/shared/log";
+import { createServerFn } from "@tanstack/react-start";
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+
+import { detectSignIn } from "../admin/sign-in-detect.ts";
+import type { DetectedSignIn } from "../admin/sign-in-detect.ts";
 /**
  * Adding a client's server functions, behind the Access check every
  * request passes (src/access.ts). Adding one acts as the verified staff
  * member the request comes from, and answers a refusal as its code
  * (`ProvisionErrorCode`), which the page words; anything else fails.
  */
-import { log } from "@grasp-os/shared/log";
-import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
-import { z } from "zod";
-
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { provisionIfReady } from "../hosting/placement.ts";
 import {
@@ -20,8 +22,6 @@ import {
 } from "./control.ts";
 import { ProvisionError } from "./errors.ts";
 import type { ProvisionErrorCode } from "./errors.ts";
-import { detectSignIn } from "./sign-in-detect.ts";
-import type { DetectedSignIn } from "./sign-in-detect.ts";
 
 /** What adding a client answers: the client, or why it was refused. */
 export type ChangeResult =

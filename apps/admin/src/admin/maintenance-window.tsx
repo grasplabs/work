@@ -48,11 +48,11 @@ import { useState } from "react";
 
 import type { ClientSetup } from "../clients/setup.ts";
 import { deployOutsideWindowFn, setWindowFn } from "../rollout/functions.ts";
-import { useRolloutAction } from "../rollout/use-action.ts";
 import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { thenRefresh } from "../use-action.ts";
 import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";
+import { useRolloutAction } from "./use-rollout-action.ts";
 
 const dayWords: Readonly<Record<Weekday, string>> = {
   mon: "Monday",

@@ -38,11 +38,12 @@ import {
   clients,
   clientWorkers,
 } from "../db/schema.ts";
-import { deploySecrets, MissingStoreSecretError } from "../deploy/context.ts";
+import { deploySecrets } from "../deploy/context.ts";
 import { sharedSecretPrints } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
+import { MissingStoreSecretError } from "../secrets-store.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
 import { driftOf } from "./drift.ts";

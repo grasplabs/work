@@ -40,7 +40,6 @@ import { useReducer } from "react";
 import type { ReactNode } from "react";
 
 import type { ClientSetup } from "../clients/setup.ts";
-import { slackAppManifest, slackRequestUrl } from "../clients/slack-app.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
@@ -77,6 +76,7 @@ import {
   secretsWaiting,
   Status,
 } from "./setup-status.tsx";
+import { slackAppManifest, slackRequestUrl } from "./slack-app.ts";
 import { formatDate } from "./words.ts";
 
 const styles = stylex.create({

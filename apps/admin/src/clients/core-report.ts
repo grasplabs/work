@@ -11,7 +11,7 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
-import { errorCode } from "../deploy/errors.ts";
+import { failureCode } from "../failure-code.ts";
 import { within } from "../live-reads.ts";
 import { adminCallOf } from "./admin-call.ts";
 import type { CoreAddress } from "./core-address.ts";
@@ -101,7 +101,7 @@ export const askClientCore = async <T>(
           signal,
         });
       } catch (error) {
-        log.warn(`${what}.unread`, { clientId, error: errorCode(error) });
+        log.warn(`${what}.unread`, { clientId, error: failureCode(error) });
         return null;
       }
     },

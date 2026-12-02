@@ -23,15 +23,15 @@ import {
   retryProvisioningFn,
 } from "../hosting/functions.ts";
 import type { OffboardResult } from "../hosting/functions.ts";
-import { hostingWords } from "../hosting/hosting-words.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
+import { thenRefresh, useAction } from "../use-action.ts";
+import { formatTime } from "./format.ts";
 import {
   discardRefusals,
   offboardRefusals,
   placeRefusals,
-} from "../hosting/words.ts";
-import { thenRefresh, useAction } from "../use-action.ts";
-import { formatTime } from "./format.ts";
+} from "./hosting-refusals.ts";
+import { hostingWords } from "./hosting-words.ts";
 import {
   Actions,
   ErrorCode,

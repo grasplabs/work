@@ -20,11 +20,7 @@ import type { Staff } from "../access.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, clientSealedSecrets } from "../db/schema.ts";
-import {
-  MissingStoreSecretError,
-  signInApps,
-  storeSecret,
-} from "../deploy/context.ts";
+import { signInApps } from "../deploy/context.ts";
 import {
   missingSignInApp,
   staffWindowMaxDays,
@@ -34,6 +30,7 @@ import type { StaffWindow } from "../deploy/core-config.ts";
 import { sealSecret } from "../deploy/sealed-secrets.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
+import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
 import { adminUnreachable, clientSignInSchema } from "./sign-in-schema.ts";
 import { teamsBotSchema } from "./teams-bot.ts";
 

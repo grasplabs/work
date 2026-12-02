@@ -9,9 +9,9 @@ import {
   operationWords,
 } from "@grasp-os/shared/deployer/stop-words";
 
-import type { DiscardErrorCode } from "./discard.ts";
-import type { OffboardingErrorCode } from "./offboarding.ts";
-import type { PlaceRefusal } from "./placement.ts";
+import type { DiscardErrorCode } from "../hosting/discard.ts";
+import type { OffboardingErrorCode } from "../hosting/offboarding.ts";
+import type { PlaceRefusal } from "../hosting/placement.ts";
 
 /** What staff read when placing and provisioning is refused, by its code. */
 export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {

@@ -1,14 +1,3 @@
-/**
- * Platform's Readiness: whether this admin can onboard an organization
- * now, one check a line, each with a plain status and what to do next.
- * Every check reads what the admin reads when it acts (its vars, Secrets
- * Store, its releases, the Cloudflare API as the
- * deployer), so a red line is the reason the action would fail, before
- * anyone tries it. Required lines that aren't ready put a banner on Home.
- *
- * Nothing secret leaves here: a secret is named, never its value, and an
- * API failure is its code.
- */
 import {
   clientDomain as stageDomain,
   clientsNamespace,
@@ -20,16 +9,24 @@ import { env } from "cloudflare:workers";
 import { count, desc } from "drizzle-orm";
 import { z } from "zod";
 
+/**
+ * Platform's Readiness: whether this admin can onboard an organization
+ * now, one check a line, each with a plain status and what to do next.
+ * Every check reads what the admin reads when it acts (its vars, Secrets
+ * Store, its releases, the Cloudflare API as the
+ * deployer), so a red line is the reason the action would fail, before
+ * anyone tries it. Required lines that aren't ready put a banner on Home.
+ *
+ * Nothing secret leaves here: a secret is named, never its value, and an
+ * API failure is its code.
+ */
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
-import {
-  clientDomain,
-  deployerApi,
-  ifStored,
-  storeSecret,
-} from "../deploy/context.ts";
+import { deployerApi } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importFailures } from "../releases/queries.ts";
+import { ifStored, storeSecret } from "../secrets-store.ts";
 
 /**
  * How a check stands:

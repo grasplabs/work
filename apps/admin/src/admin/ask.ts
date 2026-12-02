@@ -33,7 +33,7 @@ import { z } from "zod";
 
 import type { Staff } from "../access.ts";
 import { adminDatabase, audit } from "../db/act.ts";
-import { ifStored, storeSecret } from "../deploy/context.ts";
+import { ifStored, storeSecret } from "../secrets-store.ts";
 
 /** How long the model may take to answer. */
 export const askTimeoutMs = 90_000;

@@ -37,7 +37,7 @@ import type { Staff } from "../access.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
-import { errorCode } from "../deploy/errors.ts";
+import { failureCode } from "../failure-code.ts";
 import { eachLimited, within } from "../live-reads.ts";
 import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
@@ -127,7 +127,7 @@ const cached = async (clientId: string): Promise<AdminSummary | null> => {
   } catch (error) {
     log.warn("admin.summary_cache_unread", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
     return null;
   }
@@ -155,7 +155,7 @@ export const forgetSummary = async (clientId: string): Promise<void> => {
   } catch (error) {
     log.warn("admin.summary_cache_unforgotten", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
   }
 };
@@ -181,7 +181,7 @@ const keep = async (
   } catch (error) {
     log.warn("admin.summary_cache_unkept", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
   }
 };
@@ -239,7 +239,7 @@ const askedSummary = async (
       } catch (error) {
         log.warn("admin.summary_unread", {
           clientId: row.id,
-          error: errorCode(error),
+          error: failureCode(error),
         });
         return null;
       }

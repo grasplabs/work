@@ -52,7 +52,7 @@ import type { Billing } from "../billing/billing.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import { errorCode } from "../deploy/errors.ts";
+import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
@@ -229,7 +229,7 @@ const readClient = async (
     const timedOut = limit.stopped() === "timeout";
     log.warn("admin.snapshot_unread", {
       clientId: row.id,
-      error: timedOut ? "timeout" : errorCode(error),
+      error: timedOut ? "timeout" : failureCode(error),
     });
     return { error: timedOut ? "timeout" : "no_answer" };
   } finally {

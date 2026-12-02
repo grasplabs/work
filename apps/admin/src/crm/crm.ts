@@ -15,7 +15,7 @@ import { isNotNull } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
-import { ifStored, storeSecret } from "../deploy/context.ts";
+import { ifStored, storeSecret } from "../secrets-store.ts";
 import { readAttioCompany } from "./attio.ts";
 import type {
   AttioCalls,

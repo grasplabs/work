@@ -19,6 +19,7 @@ import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -29,7 +30,7 @@ import {
   releases,
   rollouts,
 } from "../db/schema.ts";
-import { clientDomain, deploySecrets, ifStored } from "../deploy/context.ts";
+import { deploySecrets } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
@@ -50,6 +51,7 @@ import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
 import type { StoreCheck } from "../rollout/shared-secrets.ts";
 import { channelReleases } from "../rollout/targets.ts";
 import { currentRun, isReplaceable } from "../runners.ts";
+import { ifStored } from "../secrets-store.ts";
 import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";

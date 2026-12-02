@@ -10,10 +10,11 @@
 import "@tanstack/react-start/server-only";
 import { eq } from "drizzle-orm";
 
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
-import { clientDomain, ifStored, storeSecret } from "../deploy/context.ts";
 import { clientAdminCallSecret, liveGeneration } from "../deploy/secrets.ts";
+import { ifStored, storeSecret } from "../secrets-store.ts";
 import { routedCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
 

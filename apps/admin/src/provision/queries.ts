@@ -3,10 +3,10 @@ import "@tanstack/react-start/server-only";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { eq } from "drizzle-orm";
 
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
 import type { NeedsAttention } from "../hosting/attention.ts";
 import { provisionOf } from "../hosting/operation.ts";

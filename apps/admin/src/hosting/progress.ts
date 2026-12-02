@@ -16,6 +16,7 @@ import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { clientDomain } from "../client-domain.ts";
 import { clientSignInSchema } from "../clients/sign-in-schema.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
@@ -25,7 +26,6 @@ import {
   clientRuns,
   clients,
 } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 import { needsAttentionOf } from "./attention.ts";
 import {
