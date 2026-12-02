@@ -23,6 +23,7 @@
  * blueprint's pages from 130 MB of WebAssembly memory to 114 MB, of an
  * App at its limits from 167 MB to 134 MB.
  */
+import { entryPackage } from "@grasp-os/shared/packages";
 import {
   EXIT_CRASHED,
   makeRequest,
@@ -228,13 +229,43 @@ export interface TypeCheckRequest {
    * every file it reports.
    */
   readonly part?: readonly string[];
+  /** The types of the App's approved packages, which core adds to a check of its pages or server code. */
+  readonly packages?: PackageTypes;
+}
+
+/**
+ * The types of an App's approved packages, as core hands a check them
+ * (the compiler's `packages/types.ts`): its approved entries, how the
+ * packages link (the App's own and their DefinitelyTyped types,
+ * `direct`; each package's, `edges`), the entries typed loosely, as
+ * modules of no declared types: their package has no types among the
+ * App's approved packages (`loose`), or its types are too large to check
+ * with the others' (`tooLarge`), and each package's declaration files
+ * and package.json, one after another in `blob`, as `files` lists them by
+ * `<name@version>/<path>` and size, the blob's SHA-256 beside it.
+ */
+export interface PackageTypes {
+  readonly entries: readonly string[];
+  readonly direct: Readonly<Record<string, string>>;
+  readonly edges: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly loose: readonly string[];
+  readonly tooLarge: readonly string[];
+  readonly files: readonly (readonly [file: string, size: number])[];
+  readonly size: number;
+  readonly sha256: string;
+  readonly blob: Uint8Array;
+  /**
+   * Whether the graph's types aren't ready yet (core's
+   * `appPackageTypes`): every entry is then typed loosely, without a
+   * warning, and no one keeps what the check finds.
+   */
+  readonly pending: boolean;
 }
 
 /**
  * Whether `path` is one of the App's own declaration files, which a check
  * reads every declaration file whole to check (`skipLibCheck` off), the
- * kit's too: not the host's under `.grasp/` (an approved package's
- * `declare module` line, worker.ts `packageDeclarations`).
+ * kit's too: not the host's under `.grasp/`.
  */
 export const isAppDeclaration = (path: string): boolean =>
   path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder);
@@ -550,6 +581,208 @@ const lineAndColumn = (
   };
 };
 
+/** Where a check declares the entries it types loosely: the host's, never the App's. */
+const looseDeclarations = `${hostGeneratedFolder}packages.d.ts`;
+
+/** A package's key and a file of it, from `<name@version>/<path>`. */
+const packageFile = /^(?<key>(?:@[^/@]+\/)?[^/@]+@[^/]+)\/(?<path>[\s\S]+)$/u;
+
+/**
+ * The files of `packages` where TypeScript finds them from App code, as
+ * npm lays packages out: the App's own under `/node_modules/<name>`, and
+ * each package's own dependencies hoisted there too where no package of
+ * that name is on the way up, else under the package's own
+ * `node_modules` where the nearer one isn't the version the lock links,
+ * so every package resolves what it imports to the version the lock
+ * gives it, and a version several packages share is one copy, parsed
+ * once. Never deeper than the lock goes: each package placed once at
+ * each depth at most.
+ */
+const placedPackages = ({
+  files,
+  blob,
+  direct,
+  edges,
+}: PackageTypes): Record<string, Uint8Array> => {
+  const byKey = new Map<string, [string, Uint8Array][]>();
+  let offset = 0;
+  for (const [named, size] of files) {
+    const bytes = blob.subarray(offset, offset + size);
+    offset += size;
+    const found = packageFile.exec(named)?.groups;
+    if (found?.key !== undefined && found.path !== undefined) {
+      byKey.set(found.key, [
+        ...(byKey.get(found.key) ?? []),
+        [found.path, bytes],
+      ]);
+    }
+  }
+  if (offset !== blob.byteLength) {
+    throw new TypeError("The package types' files aren't their blob.");
+  }
+  const placed: Record<string, Uint8Array> = {};
+  // What each `node_modules` holds, by name: the package key there.
+  const folders = new Map<string, Map<string, string>>();
+  const queue: [folder: string, key: string][] = [];
+  const place = (at: string, name: string, key: string): void => {
+    const held = folders.get(at) ?? new Map<string, string>();
+    folders.set(at, held);
+    held.set(name, key);
+    const folder = `${at}/${name}`;
+    for (const [path, bytes] of byKey.get(key) ?? []) {
+      placed[`${folder}/${path}`] = bytes;
+    }
+    queue.push([folder, key]);
+  };
+  for (const [name, version] of Object.entries(direct)) {
+    place("/node_modules", name, `${name}@${version}`);
+  }
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const [folder, key] = next;
+    const depth = folder.split("/node_modules/").length;
+    for (const [name, version] of Object.entries(edges[key] ?? {})) {
+      const wanted = `${name}@${version}`;
+      // The nearest `node_modules` up from `folder` holding `name`.
+      const nearest = folder
+        .split("/node_modules/")
+        .map(
+          (_, at, parts) =>
+            `${parts.slice(0, parts.length - at).join("/node_modules/")}/node_modules`
+        )
+        .find((at) => folders.get(at)?.has(name) === true);
+      if (nearest === undefined && byKey.has(wanted)) {
+        // Hoisted, as npm installs it: one copy, which TypeScript reads once.
+        place("/node_modules", name, wanted);
+      } else if (
+        byKey.has(wanted) &&
+        folders.get(nearest ?? "")?.get(name) !== wanted &&
+        depth <= Object.keys(edges).length
+      ) {
+        place(`${folder}/node_modules`, name, wanted);
+      }
+    }
+  }
+  return placed;
+};
+
+/** The warning that what a file uses from `name` isn't type-checked, as it has no types (`tooLarge`: as they are too large to check). */
+const untypedMessage = (name: string, tooLarge: boolean): string =>
+  tooLarge
+    ? `${name}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`
+    : `${name} has no types among the App's approved packages, so what this file uses from it isn't type-checked.`;
+
+/**
+ * A warning in each of `reported` (App files, by path) for each entry
+ * typed loosely it imports: what it uses of that package isn't
+ * type-checked, as its package has no types among the App's approved
+ * packages (`loose`), or as its types are too large to check with the
+ * others' (`tooLarge`).
+ */
+const looseWarnings = (
+  files: Readonly<Record<string, Uint8Array>>,
+  reported: readonly string[],
+  { loose, tooLarge }: Pick<PackageTypes, "loose" | "tooLarge">
+): Diagnostic[] =>
+  reported.flatMap((path) => {
+    const bytes = files[path];
+    const text = bytes === undefined ? "" : textDecoder.decode(bytes);
+    const said = new Set<string>();
+    return [...loose, ...tooLarge].flatMap((entry): Diagnostic[] => {
+      const name = entryPackage(entry);
+      const imported = new RegExp(
+        String.raw`(?:\bfrom\s*|\bimport\s*\(?\s*)["']${entry.replaceAll(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}["']`,
+        "u"
+      ).exec(text);
+      if (imported === null || said.has(name)) {
+        return [];
+      }
+      said.add(name);
+      return [
+        {
+          file: path,
+          // Where the entry's name is, quoted.
+          ...lineAndColumn(
+            bytes ?? new Uint8Array(),
+            imported.index + imported[0].length - entry.length - 2
+          ),
+          rule: "package-types",
+          severity: "warning",
+          message: untypedMessage(name, tooLarge.includes(entry)),
+        },
+      ];
+    });
+  });
+
+/** What TypeScript says of an import it found no module or types for (TS2307, TS2882 for one only for what it does as it loads): the name imported. */
+const unresolvedImport =
+  /^Cannot find module (?:or type declarations for side-effect import of )?'(?<name>[^']+)'/u;
+
+/**
+ * `diagnostics`, an import of a typed package's (`typed`) that its types
+ * don't cover (a subpath they leave out, one imported only for what it
+ * does as it loads, an entry of a DefinitelyTyped package that lacks it)
+ * said as a warning that it isn't type-checked, in place of the error:
+ * what it imports is then typed as an untyped package's is, so a correct
+ * App passes, and the import is all TypeScript failed on.
+ */
+const coveredOrWarned = (
+  diagnostics: readonly Diagnostic[],
+  typed: PackageTypes
+): Diagnostic[] => {
+  const loose = new Set(
+    [...typed.loose, ...typed.tooLarge].map((entry) => entryPackage(entry))
+  );
+  const packages = new Set(
+    typed.entries
+      .map((entry) => entryPackage(entry))
+      .filter((name) => !loose.has(name))
+  );
+  return diagnostics.map((diagnostic) => {
+    const name =
+      diagnostic.rule === "TS2307" || diagnostic.rule === "TS2882"
+        ? unresolvedImport.exec(diagnostic.message)?.groups?.name
+        : undefined;
+    return name !== undefined && packages.has(entryPackage(name))
+      ? {
+          ...diagnostic,
+          rule: "package-types",
+          severity: "warning",
+          message: `${entryPackage(name)}'s types don't cover ${name}, so what this file uses from it isn't type-checked.`,
+        }
+      : diagnostic;
+  });
+};
+
+/**
+ * Adds the App's packages to a check's `memory`: their types where the
+ * check reads them (`typed`, a check whose App files resolve names only
+ * through `paths`, as the packages sit where any lookup would find
+ * them), and the entries it types loosely declared as modules of no
+ * types. A check of the App's own declaration files, which checks every
+ * declaration file it reads, types them all loosely: theirs too would
+ * take it past the ceiling, and the App code's parts check them.
+ */
+const withPackages = (
+  memory: Record<string, Uint8Array | string>,
+  packages: PackageTypes | undefined,
+  typesRead: boolean
+): { typed: PackageTypes | undefined; loose: readonly string[] } => {
+  const typed = typesRead ? packages : undefined;
+  const loose =
+    typed === undefined
+      ? (packages?.entries ?? [])
+      : [...typed.loose, ...typed.tooLarge];
+  if (typed !== undefined) {
+    Object.assign(memory, placedPackages(typed));
+  }
+  if (loose.length > 0) {
+    memory[`/${looseDeclarations}`] = loose
+      .map((entry) => `declare module ${JSON.stringify(entry)};`)
+      .join("\n");
+  }
+  return { typed, loose };
+};
+
 /** One run of tsc as `typeCheck` reads it: its exit, its JSON reply, what it said on stderr and the memory it grew to. */
 export interface TscRun {
   readonly exitCode: number;
@@ -695,7 +928,7 @@ export interface TypeCheckRun {
 export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
-  { files, options, allowed, unreported, part }: TypeCheckRequest
+  { files, options, allowed, unreported, part, packages }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
@@ -734,6 +967,14 @@ export const typeCheck = (
   for (const [path, bytes] of Object.entries(files)) {
     memory[`/${path}`] = bytes;
   }
+  const declarationsChecked = (part ?? app).some((path) =>
+    isAppDeclaration(path)
+  );
+  const { typed, loose } = withPackages(
+    memory,
+    packages,
+    allowed !== undefined && !declarationsChecked && packages?.pending !== true
+  );
   memory["/tsconfig.json"] = JSON.stringify({
     compilerOptions: {
       ...options,
@@ -747,11 +988,12 @@ export const typeCheck = (
       // one line of `src/types.d.ts` took the 200-file App from 54 MB past
       // the ceiling (December 2026). The host's under `.grasp/` are never
       // the App's.
-      skipLibCheck: !(part ?? app).some((path) => isAppDeclaration(path)),
+      skipLibCheck: !declarationsChecked,
     },
-    files: app
-      .filter((path) => !typesOnly.has(path))
-      .map((path) => `./${path}`),
+    files: [
+      ...app.filter((path) => !typesOnly.has(path)),
+      ...(loose.length > 0 ? [looseDeclarations] : []),
+    ].map((path) => `./${path}`),
   });
   const errors: string[] = [];
   const decoder = new TextDecoder();
@@ -775,16 +1017,24 @@ export const typeCheck = (
       },
     }
   );
+  const reported = (part ?? app).filter((path) => !typesOnly.has(path));
+  const found = diagnosticsOfRun(
+    { exitCode, reply, stderr: errors.join(""), memoryBytes },
+    {
+      files,
+      root,
+      ...(unreported === undefined ? {} : { unreported }),
+      ...(part === undefined ? {} : { part }),
+    }
+  );
   return {
-    diagnostics: diagnosticsOfRun(
-      { exitCode, reply, stderr: errors.join(""), memoryBytes },
-      {
-        files,
-        root,
-        ...(unreported === undefined ? {} : { unreported }),
-        ...(part === undefined ? {} : { part }),
-      }
-    ),
+    diagnostics:
+      typed === undefined
+        ? found
+        : [
+            ...coveredOrWarned(found, typed),
+            ...looseWarnings(files, reported, typed),
+          ],
     files: read.size,
     memoryBytes,
   };

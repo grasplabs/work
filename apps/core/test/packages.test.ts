@@ -629,6 +629,34 @@ describe("asking for packages", () => {
     });
   });
 
+  it("never resolve, count or hash the types of a package the App asks for: a new @types version asks for no approval of the same code", async () => {
+    const untyped = named("untyped");
+    await publish(plain(untyped, "1.0.0"));
+    await publish(plain(`@types/${untyped}`, "1.0.0"));
+    const { builder, app } = await appOfBuilder();
+    const first = await asked(builder, app, { [untyped]: "^1.0.0" });
+    await decideDependency(env, builder, first.id, {
+      approved: true,
+      graphHash: first.graphHash,
+    });
+    // DefinitelyTyped publishes again.
+    await publish(plain(`@types/${untyped}`, "1.0.1"));
+
+    const again = await asked(builder, app, { [untyped]: "^1.0.0" });
+
+    expect({
+      packages: Object.keys(first.lock.packages),
+      same: again.graphHash === first.graphHash,
+      request: again.id === first.id,
+      status: again.status,
+    }).toStrictEqual({
+      packages: [`${untyped}@1.0.0`],
+      same: true,
+      request: true,
+      status: "approved",
+    });
+  });
+
   it("refuses sources other than the registry, and someone else's package in the platform's scope", async () => {
     const { builder, app } = await appOfBuilder();
     const sources: Record<string, string>[] = [

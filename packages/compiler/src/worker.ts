@@ -102,7 +102,6 @@ import {
   appModuleName,
   bundledPackagesOf,
   iconFactory,
-  packageEntriesOf,
   kitModuleName,
   packageFilesOf,
   packageModulesByName,
@@ -728,21 +727,6 @@ const addIconsModule = (
 };
 
 /**
- * Each approved package entry as a module of no declared types, for a
- * type check: what it exports is the package's, unchecked.
- */
-const packageDeclarations = (
-  entries: readonly string[]
-): Record<string, string> =>
-  entries.length === 0
-    ? {}
-    : {
-        ".grasp/packages.d.ts": entries
-          .map((entry) => `declare module ${JSON.stringify(entry)};`)
-          .join("\n"),
-      };
-
-/**
  * `tree`, its module also handing the page runtime the release's
  * functions (`pageFunctions`) when the build has them: the route tree is
  * what the runtime imports first, and the functions become its client's
@@ -984,12 +968,9 @@ export const buildPagesIncrementally = async (
   const typeCheck = frame
     ? undefined
     : pagesCheck(
-        {
-          ...(tree.source === undefined
-            ? routed
-            : { ...routed, [routeTreePath]: tree.source }),
-          ...packageDeclarations(packageEntriesOf(bundled)),
-        },
+        tree.source === undefined
+          ? routed
+          : { ...routed, [routeTreePath]: tree.source },
         { found: errors, unparsed, untyped }
       );
   errors.push(...addPackageModules(packages, modules, imports));
@@ -1492,16 +1473,10 @@ export const checkAppCode = (
   // it declares none, so a correct one checks and a wrong output fails here,
   // before the host refuses it at run time anyway.
   const checked = { ...appCodeFiles(files), ...tests };
-  const approved = packageEntriesOf(files[packageModulesFile]);
   return {
     built,
     typeCheck: {
-      requests: [
-        typeCheckRequest(
-          { ...checked, ...packageDeclarations(approved) },
-          appCodeTarget
-        ),
-      ],
+      requests: [typeCheckRequest(checked, appCodeTarget)],
       found: built.ok ? [] : built.diagnostics,
       unparsed: [...unparsed],
       // A draft whose server code doesn't register is checked against the

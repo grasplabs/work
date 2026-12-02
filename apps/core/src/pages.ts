@@ -31,6 +31,7 @@ import type {
   KitFiles,
   TypedExpression,
   PageBuild,
+  PackageTypes,
   TypeCheckRequest,
   Unchecked,
 } from "@grasp-os/compiler";
@@ -53,7 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
-import { appPackageModules } from "./packages/build.ts";
+import { appPackageModules, appPackageTypes } from "./packages/build.ts";
 import type { PackageBuildEnv } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
@@ -273,19 +274,24 @@ const checkAnswerSchema = z.object({
 
 /**
  * `request` as a part of its check's key: each file by its path and its
- * bytes' SHA-256, in the request's order. Hashing copies a file's bytes,
+ * bytes' SHA-256, in the request's order, and its packages' types but for
+ * their blob, which their SHA-256 names. Hashing copies a file's bytes,
  * so it goes one file at a time: at most one file's copy at once, never
  * a copy of the App's text. A file that isn't bytes is refused, never
  * hashed as another (an empty file).
  */
 export const requestKeyPart = async ({
   files,
+  packages,
   ...rest
 }: Omit<TypeCheckRequest, "files"> & {
   // Its files as the compiler's answer carried them: checked here.
   readonly files: Readonly<Record<string, unknown>>;
 }): Promise<
-  Omit<TypeCheckRequest, "files"> & { files: [string, string][] }
+  Omit<TypeCheckRequest, "files" | "packages"> & {
+    files: [string, string][];
+    packages?: Omit<PackageTypes, "blob">;
+  }
 > => {
   const digests: [string, string][] = [];
   for (const [path, bytes] of Object.entries(files)) {
@@ -295,7 +301,65 @@ export const requestKeyPart = async ({
     // oxlint-disable-next-line no-await-in-loop -- one file's copy at a time
     digests.push([path, await sha256HexOfBytes(bytes)]);
   }
-  return { ...rest, files: digests };
+  if (packages === undefined) {
+    return { ...rest, files: digests };
+  }
+  const { blob: _, ...types } = packages;
+  return { ...rest, files: digests, packages: types };
+};
+
+/** The SHA-256 of no bytes: a loose check's blob of package types (`loosely`). */
+const emptySha256 =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/** Whether a check's `diagnostics` say it needed more memory than one may use (the checker's `tooHeavy`). */
+const pastCeiling = (diagnostics: readonly Diagnostic[]): boolean =>
+  diagnostics.some(({ rule }) => rule === "limits");
+
+/**
+ * `request` with the App's packages typed loosely, as modules of no
+ * declared types: what a check that ran past the ceiling with their
+ * types checks instead (`checkedWithPackages`); none where it had none.
+ */
+const loosely = (request: TypeCheckRequest): TypeCheckRequest | undefined => {
+  const { packages } = request;
+  return packages === undefined || packages.files.length === 0
+    ? undefined
+    : {
+        ...request,
+        packages: {
+          ...packages,
+          direct: {},
+          edges: {},
+          tooLarge: packages.entries.filter(
+            (entry) => !packages.loose.includes(entry)
+          ),
+          files: [],
+          size: 0,
+          sha256: emptySha256,
+          blob: new Uint8Array(),
+        },
+      };
+};
+
+/**
+ * What `check` finds in `request`, or, where that ran past the ceiling
+ * with the App's packages' types, what it finds with them typed loosely
+ * (`loosely`), each kept by its own key: no App is refused for its
+ * packages' types, the same on a write and at publishing, and one past
+ * the ceiling without them is refused as before. Decided by the ceiling
+ * itself, which a check of the same files reaches the same way every
+ * time (the compiler's type-check.ts `tooHeavy`).
+ */
+const checkedWithPackages = async (
+  check: (request: TypeCheckRequest) => Promise<Diagnostic[]>,
+  request: TypeCheckRequest
+): Promise<Diagnostic[]> => {
+  const found = await check(request);
+  const instead = loosely(request);
+  return instead !== undefined && pastCeiling(found)
+    ? await check(instead)
+    : found;
 };
 
 /**
@@ -473,7 +537,8 @@ const withItsCheck = async (
   runner: PlatformRunner,
   whose: string,
   answer: unknown,
-  stage: string
+  stage: string,
+  types: PackageTypesOf | undefined
 ): Promise<{ built: unknown; cache: boolean }> => {
   const unchecked = uncheckedOf(answer);
   if (unchecked.typeCheck === undefined) {
@@ -482,14 +547,24 @@ const withItsCheck = async (
   const started = Date.now();
   const runs = noRuns();
   const found: Diagnostic[][] = [];
+  const packages = await types?.();
   for (const request of unchecked.typeCheck.requests) {
-    // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
-    found.push(await typeChecked(env, runner, whose, request, stage, runs));
+    found.push(
+      // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+      await checkedWithPackages(
+        async (checked) =>
+          await typeChecked(env, runner, whose, checked, stage, runs),
+        packages === undefined ? request : { ...request, packages }
+      )
+    );
   }
   noteChecks(stage, found.length, runs, Date.now() - started);
   return {
     built: withTypeCheck(unchecked, found),
-    cache: found.every((diagnostics) => stopOf(diagnostics) === undefined),
+    // Nor one checked before the App's package types were ready.
+    cache:
+      found.every((diagnostics) => stopOf(diagnostics) === undefined) &&
+      packages?.pending !== true,
   };
 };
 
@@ -515,6 +590,8 @@ const compiled = async (
   kind: BuildKind,
   files: AppFiles,
   profile: BuildProfile,
+  /** The types of the App's approved packages, for its type check (`withPackages`). */
+  types: PackageTypesOf | undefined,
   /** The compiler call, when not the kind's own: the build, and whether to keep it. */
   call: () => Promise<{ built: unknown; cache: boolean }> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
@@ -533,7 +610,7 @@ const compiled = async (
     }
     // Inspection checks no types: its build is as it came.
     return method === "build"
-      ? await withItsCheck(env, runner, whose, answer, stageOf[kind])
+      ? await withItsCheck(env, runner, whose, answer, stageOf[kind], types)
       : { built: answer, cache: true };
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
@@ -646,7 +723,7 @@ const cachedBuild = async <Build>(
   env: BuildEnv,
   kind: BuildKind,
   appFiles: AppFiles,
-  select: (files: AppFiles) => AppFiles,
+  { select, types }: Selected,
   /** Whose build it is: the App's ID, or an independent workflow's. */
   whose: string,
   { profile = "production" }: BuildOptions = {}
@@ -685,7 +762,15 @@ const cachedBuild = async <Build>(
     cacheKey,
     buildMs(runner),
     async () => {
-      const answer = await compiled(env, runner, whose, kind, files, profile);
+      const answer = await compiled(
+        env,
+        runner,
+        whose,
+        kind,
+        files,
+        profile,
+        types
+      );
       if (!isBuild(answer.built)) {
         throw new TypeError(
           "The compiler answered something else than a build."
@@ -710,6 +795,19 @@ const cachedBuild = async <Build>(
   return built;
 };
 
+/** The types of an App's approved packages, for its type check: read as a check asks for them. */
+type PackageTypesOf = () => Promise<PackageTypes>;
+
+/**
+ * What a build takes of an App's files (`select`), and the types of its
+ * approved packages (`types`): none for an App with no approved packages,
+ * or for code the host generated.
+ */
+interface Selected {
+  select: (files: AppFiles) => AppFiles;
+  types?: PackageTypesOf;
+}
+
 /**
  * `select`, handing the build of `appFiles` the App's approved packages
  * too, bundled for `target` down to what the files `scanned` picks take
@@ -724,14 +822,25 @@ const withPackages = async (
   select: (files: AppFiles) => AppFiles,
   appFiles: AppFiles,
   scanned: (files: AppFiles) => AppFiles = select
-): Promise<(files: AppFiles) => AppFiles> => {
+): Promise<Selected> => {
   // Refused where nothing bounds a build, before anything is read: as
   // the build itself would be.
   sessionHost(env);
   const bundled = await appPackageModules(env, app, target, scanned(appFiles));
-  return bundled === undefined
-    ? select
-    : (files) => ({ ...select(files), [packageModulesFile]: bundled });
+  if (bundled === undefined) {
+    return { select };
+  }
+  // Read only should a check run: a kept build needs none. Of the graph
+  // bundled, never chosen again.
+  let types: Promise<PackageTypes> | undefined;
+  return {
+    select: (files) => ({
+      ...select(files),
+      [packageModulesFile]: bundled.text,
+    }),
+    types: async () =>
+      await (types ??= appPackageTypes(env, app, bundled.graphHash)),
+  };
 };
 
 /**
@@ -860,7 +969,7 @@ export const buildGeneratedWorkflow = async (
     env,
     "generated-workflow",
     files,
-    (all) => all,
+    { select: (all) => all },
     whose
   );
 
@@ -1151,7 +1260,13 @@ export const compiledPreview = async (
   built: PageBuild | FailedBuild;
   check: () => Promise<PageBuild | FailedBuild>;
 }> => {
-  const select = await withPackages(env, app, "browser", buildFiles, appFiles);
+  const { select, types } = await withPackages(
+    env,
+    app,
+    "browser",
+    buildFiles,
+    appFiles
+  );
   const files = select(appFiles);
   const tooMuch = limitsOf("page")(files);
   if (tooMuch.length > 0) {
@@ -1250,16 +1365,21 @@ export const compiledPreview = async (
       }
       const checking = Date.now();
       const runs = noRuns();
+      const packages = await types?.();
+      const requests = plan.requests.map((request) =>
+        packages === undefined ? request : { ...request, packages }
+      );
       // Each part is kept by all its result depends on, so an edit runs
       // again only the parts whose files it changed; a check that couldn't
-      // finish is kept by none.
+      // finish is kept by none. A part past the ceiling with its packages'
+      // types is kept with what it finds without them (`checkedWithPackages`).
       const partKeys = await Promise.all(
-        plan.requests.map(async (request) => await checkKeyOf(request))
+        requests.map(async (request) => await checkKeyOf(request))
       );
       const kept = checks.reused(partKeys);
       const found: Diagnostic[][] = [];
       const made: Record<string, string> = {};
-      for (const [at, request] of plan.requests.entries()) {
+      for (const [at, request] of requests.entries()) {
         const key = partKeys[at] ?? "";
         const text = kept[key];
         if (text !== undefined) {
@@ -1269,9 +1389,15 @@ export const compiledPreview = async (
           continue;
         }
         // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
-        const diagnostics = await checkerRun(runner, request, "pages", runs);
+        const diagnostics = await checkedWithPackages(
+          async (checked) => await checkerRun(runner, checked, "pages", runs),
+          request
+        );
         found.push(diagnostics);
-        if (stopOf(diagnostics) === undefined) {
+        if (
+          stopOf(diagnostics) === undefined &&
+          request.packages?.pending !== true
+        ) {
           made[key] = JSON.stringify(diagnostics);
         }
       }

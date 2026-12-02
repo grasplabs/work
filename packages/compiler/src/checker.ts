@@ -1,3 +1,4 @@
+import { packageTypesSchema } from "@grasp-os/shared/packages";
 /**
  * The type checker, as it runs in an isolate of its own: it type-checks
  * the App files it is handed against the kit's type chunks, with tsrs
@@ -40,6 +41,9 @@ const requestSchema = z.strictObject({
   allowed: z.array(z.string()).optional(),
   unreported: z.array(z.string()).optional(),
   part: z.array(z.string()).optional(),
+  packages: packageTypesSchema
+    .extend({ blob: z.instanceof(Uint8Array), pending: z.boolean() })
+    .optional(),
 });
 
 /** What a check answers: its run, and whether it was this isolate's first. */

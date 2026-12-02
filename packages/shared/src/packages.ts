@@ -88,6 +88,12 @@ export const npmVersionSchema = z.strictObject({
   cpu: z.array(z.string().max(32)).max(32),
   /** Whether its publisher deprecated it. */
   deprecated: z.boolean(),
+  /**
+   * Whether its package.json names its types (`types`, `typings`, or a
+   * `types` condition in `exports`): else resolving adds the types
+   * DefinitelyTyped publishes for it, where there are any.
+   */
+  typed: z.boolean(),
 });
 export type NpmVersion = z.infer<typeof npmVersionSchema>;
 
@@ -305,11 +311,17 @@ export const packageLimits = {
    * The declaration files one version stores beside its code, as they
    * are (`.d.ts`, `.d.mts`, `.d.cts`), for the type check of the App code
    * that imports it: of the real requests' 552 versions, the most is
-   * 2.5 MB (@types/node). Past it, or where they would take the version
-   * past `storedBytes` or their own index past `indexBytes`, none is
-   * stored: no package is refused for its types.
+   * 2.5 MB (@types/node). Past it, or where they would take the version past
+   * `storedBytes` or its index past `indexBytes`, none is stored and the
+   * package is typed loosely: no package is refused for its types.
    */
   typesBytes: 8 * 1024 * 1024,
+  /**
+   * The declaration files one type check is handed, of the packages the
+   * App's approved packages reach: the real requests' graphs hold 0.02
+   * to 4.7 MB. Past it, the check types the App's packages loosely.
+   */
+  checkTypesBytes: 8 * 1024 * 1024,
   /**
    * One version's index as a build reads it: its package.json and every
    * file's path and place. What a build holds of a package it loads
@@ -410,6 +422,22 @@ export const kitPeers: readonly string[] = [
 export const kitPeerPackages: ReadonlySet<string> = new Set(
   kitPeers.map(entryPackage)
 );
+
+/**
+ * The package DefinitelyTyped publishes `name`'s types as: `@types/<name>`,
+ * `@types/<scope>__<name>` for a scoped one.
+ */
+export const definitelyTyped = (name: string): string =>
+  `@types/${name.startsWith("@") ? name.slice(1).replace("/", "__") : name}`;
+
+/**
+ * Whether the kit types package `name` itself, so App code and packages
+ * alike read the kit's types for it: React and React DOM, and the types
+ * DefinitelyTyped publishes for them.
+ */
+export const kitTyped = (name: string): boolean =>
+  kitPeerPackages.has(name) ||
+  [...kitPeerPackages].some((peer) => definitelyTyped(peer) === name);
 
 /** What the source asks for: its dependencies, and why. */
 export const dependencyIntentSchema = z
@@ -513,6 +541,26 @@ export const graspLockSchema = z
     }
   });
 export type GraspLock = z.infer<typeof graspLockSchema>;
+
+/**
+ * An approved graph's types-only part, which core resolves once, after
+ * the approval, and pins for the graph (`package_types`): the types
+ * DefinitelyTyped publishes for packages the App asks for that name none
+ * of their own (`direct`, by the `@types` package's name), and the
+ * packages only they reach (`packages`). They never run: no build reads
+ * them, no request, approval or graph hash has them, and the type check
+ * of the App's code alone reads their declaration files. Their edges may
+ * lead to the graph's code packages.
+ */
+export const packageTypesLockSchema = z.strictObject({
+  direct: z.record(packageNameSchema, exactVersionSchema),
+  packages: z
+    .record(z.string(), lockedPackageSchema)
+    .refine(
+      (packages) => Object.keys(packages).length <= dependencyMaxPackages
+    ),
+});
+export type PackageTypesLock = z.infer<typeof packageTypesLockSchema>;
 
 /**
  * What names a lock, and so a graph: the SHA-256 of its canonical JSON,
@@ -665,3 +713,47 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
+
+/**
+ * The blob of a lock's package types the builder writes, said before its
+ * first piece: its size and SHA-256, which storage checks it against.
+ */
+export const packageTypesBlobSchema = z.strictObject({
+  size: z.number().int().min(0).max(packageLimits.checkTypesBytes),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+});
+
+/**
+ * The types of a lock's packages, for the type check of the App code that
+ * imports them (the compiler's `packages/types.ts`): how the packages
+ * link (`direct`, `edges`, as the lock has them), the entries typed
+ * loosely, because their package has no types among the App's approved
+ * packages (`loose`), or because its types with the others' are more
+ * than a check is handed (`tooLarge`), and the blob (`packageTypesBlobSchema`) of each
+ * declaration file and package.json, in the order `files` lists them by
+ * `<name@version>/<path>` and size.
+ */
+export const packageTypesSchema = packageTypesBlobSchema.extend({
+  entries: z.array(packageEntrySchema).max(256),
+  direct: z.record(z.string(), z.string()),
+  edges: z.record(z.string(), z.record(z.string(), z.string())),
+  loose: z.array(packageEntrySchema).max(256),
+  tooLarge: z.array(packageEntrySchema).max(256),
+  files: z
+    .array(z.tuple([z.string().max(1024), z.number().int().min(0)]))
+    .max(65_536),
+});
+
+/**
+ * What the builder answers for the types of a lock's packages: them
+ * (`packageTypesSchema`), the blob written piece by piece; or the stored
+ * packages it read back other than stored.
+ */
+export const packageTypesAnswerSchema = z.discriminatedUnion("ok", [
+  packageTypesSchema.extend({ ok: z.literal(true) }),
+  z.strictObject({
+    ok: z.literal(false),
+    corrupt: z.array(z.string().max(512)).min(1),
+  }),
+]);
+export type PackageTypesAnswer = z.infer<typeof packageTypesAnswerSchema>;

@@ -406,10 +406,23 @@ const registryVersionSchema = z.looseObject({
   os: lenient(z.array(shortText(32)).max(32)),
   cpu: lenient(z.array(shortText(32)).max(32)),
   deprecated: z.unknown().optional(),
+  types: z.unknown().optional(),
+  typings: z.unknown().optional(),
+  exports: z.unknown().optional(),
   dist: z.looseObject({ integrity: z.string().optional() }),
 });
 
 const integrityPattern = /^sha512-[A-Za-z0-9+/]{86}==$/u;
+
+/** Whether `exports` names types anywhere in it: a `types` condition. */
+const exportsTypes = (value: unknown, depth = 0): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  depth < 8 &&
+  Object.entries(value).some(
+    ([condition, target]) =>
+      condition === "types" || exportsTypes(target, depth + 1)
+  );
 
 /** Whether a version bundles dependencies, in any way npm reads the field. */
 const bundles = (value: unknown): boolean =>
@@ -469,6 +482,10 @@ const toVersion = (
   cpu: entry.cpu ?? [],
   deprecated:
     typeof entry.deprecated === "string" && entry.deprecated.length > 0,
+  typed:
+    (typeof entry.types === "string" && entry.types !== "") ||
+    (typeof entry.typings === "string" && entry.typings !== "") ||
+    exportsTypes(entry.exports),
 });
 
 const packumentSchema = z.looseObject({

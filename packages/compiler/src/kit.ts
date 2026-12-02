@@ -451,10 +451,6 @@ export const bundledPackagesOf = (
   };
 };
 
-/** The entries `text` (`packageModulesFile`) hands a build, by name. */
-export const packageEntriesOf = (text: string | undefined): string[] =>
-  Object.keys(bundledPackagesOf(text)?.modules ?? {});
-
 /**
  * Each file of the build `bundled`, its entries' modules and the chunks
  * they share, as the package builder made them, by the flat name it is
