@@ -91,6 +91,7 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
+import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
   deploymentPrefix,
@@ -190,111 +191,6 @@ import {
 } from "./probe.ts";
 import type { ProbeRequest } from "./probe.ts";
 import { ensureClientResources } from "./provision.ts";
-
-export const provisionOperationErrorCodes = [
-  /** The client has no record. */
-  "client_unknown",
-  /** The operation's release isn't imported. */
-  "release_not_imported",
-  /** The operation provisions another release: it's fixed for the operation. */
-  "operation_release_changed",
-  /** The release has a Worker other than core and connect. */
-  "unknown_worker",
-  /** A binding kind Workers for Platforms doesn't document for user Workers. */
-  "wfp_binding_unqualified",
-  /** A Workers for Platforms destination in another stage's namespace than the admin's own. */
-  "destination_other_stage",
-  /**
-   * The admin's STAGE is neither staging nor production: it names no
-   * clients' namespace of its own, so it runs no operation, never taking
-   * itself for production.
-   */
-  "stage_unset",
-  /** Cron triggers, which Workers for Platforms doesn't document for user Workers. */
-  "wfp_schedule_unqualified",
-  /** A script isn't at the release's Durable Object migration after its upload. */
-  "upload_unobserved",
-  /** No qualified way to probe core in this destination (Workers for Platforms, until GRA-430). */
-  "probe_unqualified",
-  /** Core didn't answer the admin's signed probe, as a core from before it doesn't. */
-  "probe_unanswered",
-  /** Core answered the probe as another client, or with no version. */
-  "probe_identity_mismatch",
-  /** Core answered the probe at another version than its health check named, as just after a deploy. */
-  "probe_version_changed",
-  /** A private binding the release gives core didn't answer the probe. */
-  "probe_binding_unanswered",
-  /** Core's clock or connect's isn't armed with tasks after the probe. */
-  "probe_clock_unarmed",
-  /** Core answered the probe as another release than the one deployed, or none. */
-  "probe_release_mismatch",
-  /** A database core binds is behind the release's last migration for it. */
-  "probe_schema_mismatch",
-  /** Core's frontend still answers Cloudflare's stub for static files not deployed yet. */
-  "probe_assets_not_ready",
-  /** Cloudflare gave no Time Travel bookmark of a database before its migration. */
-  "snapshot_unavailable",
-  /** A phase ran before the one it follows finished in this change. */
-  "phase_out_of_order",
-  /**
-   * A company that has to start closed for its onboarding is on a release
-   * whose core starts open: its address isn't published.
-   */
-  "probe_starts_open",
-  /** Another runner holds the client: this one changes nothing more. */
-  "runner_replaced",
-  /** The operation's row is gone before it could be recorded done. */
-  "operation_gone",
-  /** A release or rollback of a client that isn't active: it's provisioned first. */
-  "client_not_active",
-  /** A release or rollback while the client's operation still runs: it's resumed, or it ends, first. */
-  "operation_running",
-  /** A rollback of a client with no release before the one it runs. */
-  "nothing_to_roll_back",
-  /**
-   * A rollback past a Durable Object migration: the release since added
-   * one, and a script never goes back past a migration it ran.
-   */
-  "rollback_past_migration",
-  /**
-   * A release to one that lacks a Durable Object migration a script of the
-   * client's ran: an older release, which only a rollback may go to.
-   */
-  "release_behind_migration",
-  /**
-   * A rollback past a release that changed how chats are stored: the
-   * release before can't read the chats the client stores since
-   * (`canMove`).
-   */
-  "rollback_past_chat_storage",
-  /**
-   * A release to one that can't read the chats the client's release
-   * stores: an older one, from before a change in how they're stored.
-   */
-  "release_behind_chat_storage",
-  /**
-   * A release that failed once it started installing, and whose restore
-   * to the release before was refused (`canMove`): past a Durable Object
-   * migration, or chats the release before can't read. The client stays
-   * on the release that failed (src/rollout/org-rollout.ts).
-   */
-  "restore_refused",
-  /**
-   * A release that failed once it started installing, and whose restore
-   * to the release before failed too, its probe or before: the client may
-   * serve nothing (src/rollout/org-rollout.ts).
-   */
-  "restore_failed",
-  /**
-   * An attempt ended at a step without recording how: its isolate was
-   * killed (past its memory or CPU limit) or it timed out. Recorded with
-   * the step (`attemptLostCode`).
-   */
-  "attempt_lost",
-] as const;
-
-export type ProvisionOperationErrorCode =
-  (typeof provisionOperationErrorCodes)[number];
 
 /** Why an operation stopped: a fixed code and identifiers only. */
 export class ProvisionOperationError extends Error {

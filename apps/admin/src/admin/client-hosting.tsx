@@ -6,6 +6,10 @@
  * Which release it runs once live is its channel's or its pin's, which the
  * reconciler deploys (src/rollout/scheduler.ts): nothing here changes it.
  */
+import {
+  notStartedWords,
+  operationErrorWords,
+} from "@grasp-os/shared/deployer/stop-words";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
@@ -23,9 +27,7 @@ import { hostingWords } from "../hosting/hosting-words.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import {
   discardRefusals,
-  notStartedWords,
   offboardRefusals,
-  operationErrorWords,
   placeRefusals,
 } from "../hosting/words.ts";
 import { thenRefresh, useAction } from "../use-action.ts";

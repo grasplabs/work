@@ -14,12 +14,12 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
-import { operationErrorWords } from "../hosting/words.ts";
 import { listDeployableReleases } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import type { PromotionEvent } from "./channels.ts";

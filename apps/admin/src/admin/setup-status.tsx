@@ -1,3 +1,5 @@
+import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * An organization's Setup, its first two tabs: how its own Grasp stands
  * (Status) and what the admin's audit log keeps of it (History), set on
@@ -10,8 +12,10 @@
  * other sections it reads the admin's own records (src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
-import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import {
+  notStartedWords,
+  operationErrorWords,
+} from "@grasp-os/shared/deployer/stop-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -57,11 +61,7 @@ import { overBars } from "../clients/watch-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
-import {
-  notStartedWords,
-  operationErrorWords,
-  placeRefusals,
-} from "../hosting/words.ts";
+import { placeRefusals } from "../hosting/words.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
 import { fetchDrift, retryClientFn } from "../rollout/functions.ts";
