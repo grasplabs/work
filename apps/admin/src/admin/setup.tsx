@@ -44,12 +44,11 @@ import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { ClientHosting } from "../hosting/client-hosting.tsx";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
-import type { ProvisioningView } from "../provision/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientProgress } from "../rollout/progress.ts";
 import { UnreadPart, UnreadSection } from "./failure.tsx";
+import { NotLive, useLive } from "./live.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
-import { usePoll } from "./poll.ts";
 import { clientWords } from "./rollout-words.ts";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
@@ -580,55 +579,6 @@ const Settings = ({
 /** What a Setup holds stays as it was first given. */
 const keep = <T,>(held: T): T => held;
 
-/** How often the Setup is read again while something moves on by itself. */
-const followMs = 5000;
-
-/**
- * How often a live company's Setup is read again while nothing is known
- * to move: a release promoted to its channel, on Platform or by someone
- * else, shows without the page being loaded again.
- */
-const watchMs = 30_000;
-
-/** Phases that move on without the page: its operation works on its own. */
-const working: ReadonlySet<ProvisioningView["phase"]> = new Set([
-  "provisioning",
-]);
-
-/**
- * Whether the rollout pass is deploying it, or will once a slot lets it
- * (src/rollout/scheduler.ts), as its row says (`standingOf`): a deploy is
- * out, or it waits in line. One waiting for its window, failed or set
- * aside moves only later, or once staff act; one the pass doesn't read
- * (no row) only while a deploy of it is out.
- */
-const deployMoves = ({ provisioning, standing, deploy }: ClientSetup) =>
-  provisioning.client?.status === "active" &&
-  (standing === null
-    ? deploy?.status === "deploying"
-    : standing.state === "deploying" || standing.state === "waiting");
-
-/**
- * How often the Setup reads itself again, in milliseconds; null when
- * nothing on it changes by itself. Every few seconds while setting the
- * company up moves on (its run, or its operation in a hosting
- * destination) or a deploy is out or due; now and then for any other live
- * company, whose next deploy starts elsewhere.
- */
-export const followPaceOf = (
-  setup: ClientSetup,
-  hosting: ClientHostingView | null
-): number | null => {
-  const settingUp =
-    hosting !== null && placedOf(hosting)
-      ? hosting.going
-      : working.has(setup.provisioning.phase);
-  if (settingUp || deployMoves(setup)) {
-    return followMs;
-  }
-  return setup.provisioning.client?.status === "active" ? watchMs : null;
-};
-
 /** One tab: a link to the Setup with its search, as each tab has its own address. */
 const TabLink = ({
   clientId,
@@ -653,9 +603,9 @@ const TabLink = ({
 /**
  * The company's own Grasp, tab by tab: how it stands, its history, its
  * releases and its settings, from what the admin recorded, so it shows
- * whether or not its core answers, and read again at its pace
- * (`followPaceOf`) while the tab is seen (`usePoll`): its own route
- * alone (`useRefreshSetup`). Each part its loader read on its own: one
+ * whether or not its core answers, and read again, its own route alone
+ * (`useRefreshSetup`), whenever the admin says something of it or of the
+ * platform changed (`useLive`). Each part its loader read on its own: one
  * that couldn't be read says so in its place.
  */
 export const OrgSetup = ({
@@ -680,16 +630,13 @@ export const OrgSetup = ({
   const [ai] = useReducer(keep, aiStatus);
   const refresh = useRefreshSetup();
   const setup = partValue(setupPart);
-  // Read again at its pace; now and then while it couldn't be read, and
-  // at once by Try again.
-  usePoll(
-    refresh,
-    setup === undefined
-      ? watchMs
-      : followPaceOf(setup, partValue(hosting) ?? null)
+  const live = useLive(
+    (topic) => topic === `org:${clientId}` || topic === "platform",
+    refresh
   );
   return (
     <div {...stylex.props(styles.page)}>
+      {live ? null : <NotLive read={refresh} />}
       <TabsNav aria-label="Its platform" variant="line">
         {setupTabs.map((each) => (
           <TabLink

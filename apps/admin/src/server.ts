@@ -27,7 +27,8 @@
  * rollouts (src/rollout/org-rollout.ts).
  *
  * `/mcp` is the admin's MCP server for Grasp's staff (src/admin/mcp.ts),
- * behind the same Access check.
+ * behind the same Access check, as `/live` is, where staff's open pages
+ * hear what changed (src/live.ts), held by `AdminLive`.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
@@ -44,11 +45,13 @@ import { adminDatabase } from "./db/act.ts";
 import { invocationLeaseMs, withLease } from "./db/lease.ts";
 import { errorCode } from "./deploy/errors.ts";
 import { reconcileProvisioning } from "./hosting/reconcile.ts";
+import { liveSocket, livePath } from "./live.ts";
 import { importReleases } from "./releases/import.ts";
 import type { ImportResult } from "./releases/import.ts";
 import { runRolloutPass } from "./rollout/scheduler.ts";
 
 export { AdminRuns } from "./run-object.ts";
+export { AdminLive } from "./live.ts";
 
 declare module "@tanstack/react-start" {
   interface Register {
@@ -56,11 +59,16 @@ declare module "@tanstack/react-start" {
   }
 }
 
-const withStaff = withAccess(async (request, staff) =>
-  new URL(request.url).pathname === adminMcpPath
-    ? await adminMcp(request, staff, workerEnv)
-    : await handler.fetch(request, { context: { staff } })
-);
+const withStaff = withAccess(async (request, staff) => {
+  const { pathname } = new URL(request.url);
+  if (pathname === adminMcpPath) {
+    return await adminMcp(request, staff, workerEnv);
+  }
+  if (pathname === livePath) {
+    return await liveSocket(request);
+  }
+  return await handler.fetch(request, { context: { staff } });
+});
 
 /** Every this many minutes, the admin's cron resumes provisioning. */
 const TICK_MINUTES = 5;

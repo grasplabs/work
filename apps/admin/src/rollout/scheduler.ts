@@ -51,6 +51,7 @@ import {
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { notifyChange } from "../live.ts";
 import { currentRun, hasEnded, instanceStatus } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
@@ -394,7 +395,11 @@ const claim = async (
       )
     );
   const results = await db.batch([takeRunner, deploy, event, undo]);
-  return results[2].length > 0;
+  if (results[2].length === 0) {
+    return false;
+  }
+  notifyChange(row.id);
+  return true;
 };
 
 /**
@@ -617,6 +622,7 @@ const recordHalt = async (
     }),
   ]);
   if (recorded.length > 0) {
+    notifyChange();
     await alertHalt(db, rollout, { done, failed });
   }
 };
@@ -628,7 +634,7 @@ const recordDone = async (
   { done, failed }: RolloutCounts,
   now: Date
 ): Promise<void> => {
-  await db.batch([
+  const [, recorded] = await db.batch([
     db
       .update(rollouts)
       .set({ status: "done", endedAt: now, done, failed })
@@ -644,6 +650,9 @@ const recordDone = async (
       },
     }),
   ]);
+  if (recorded.length > 0) {
+    notifyChange();
+  }
 };
 
 /** Records what `plan` decided of each current rollout: halted, done, or its counts as they are now. */
@@ -675,6 +684,7 @@ const recordRollouts = async (
         .update(rollouts)
         .set({ done: counts.done, failed: counts.failed })
         .where(asRead(rollout, rollout.status));
+      notifyChange();
     }
     if (rollout.status === "halted") {
       // Told again each pass, which `alert` records once: a pass cut off

@@ -20,10 +20,10 @@ export interface AdminHostEnv {
 
 /**
  * What isn't a page and is answered where it's asked: TanStack Start's
- * server functions (its default base) and the admin's MCP server
- * (src/admin/mcp.ts).
+ * server functions (its default base), the admin's MCP server
+ * (src/admin/mcp.ts) and its pages' sockets (src/live.ts).
  */
-const notPages = ["/_serverFn", "/mcp"] as const;
+const notPages = ["/_serverFn", "/mcp", "/live"] as const;
 
 const isUnder = (pathname: string, base: string): boolean =>
   pathname === base || pathname.startsWith(`${base}/`);

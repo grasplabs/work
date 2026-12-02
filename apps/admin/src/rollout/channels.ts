@@ -58,6 +58,7 @@ import {
   rollouts,
 } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
+import { notifyChange } from "../live.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
@@ -312,7 +313,11 @@ const pointChannel = async (
     }),
     ...alerted,
   ]);
-  return results[4].length > 0;
+  if (results[4].length === 0) {
+    return false;
+  }
+  notifyChange();
+  return true;
 };
 
 /**
@@ -543,6 +548,7 @@ export const resumeRollout = async (
   if (recorded.length === 0) {
     throw new RolloutError("not_halted", `${channel}'s rollout isn't halted`);
   }
+  notifyChange();
 };
 
 /** Retrying one client's failed deploy. */
