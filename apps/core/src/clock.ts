@@ -24,7 +24,7 @@ import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { inJurisdiction, objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { retryDisconnects } from "./members.ts";
@@ -358,6 +358,10 @@ export const report: ClockReport = (event, task, error) => {
 
 /** The client's one clock for core. */
 export class Clock extends ClockObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, objectEnv(env, ctx));
+  }
+
   protected readonly clockTasks = clockTasks;
   protected report = report;
 }

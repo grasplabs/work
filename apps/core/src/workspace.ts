@@ -24,7 +24,6 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -70,7 +69,7 @@ import {
   deletedChats,
   memoryUses,
 } from "./db/workspace/schema.ts";
-import { callObject, chatSession } from "./durable-objects.ts";
+import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
@@ -222,7 +221,7 @@ const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
-export class Workspace extends DurableObject<Env> {
+export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** The person's search across their chats (chat-search-index.ts). */

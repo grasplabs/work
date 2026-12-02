@@ -18,12 +18,12 @@ import {
   statisticReadLimitsOf,
 } from "@grasp-os/shared/statistics";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
-import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { CoreObject } from "./durable-objects.ts";
 
 // An App's host object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening
@@ -87,7 +87,7 @@ const invocationHoldsKey = (userId: string, streaming: boolean): string =>
  * One App's host object (see above): core reaches it through `appHost`;
  * no App code does.
  */
-export class App extends DurableObject<Env> {
+export class App extends CoreObject {
   /** Connections following the App's revocations, by ID (`followAccess`). */
   readonly #accessFollowers = new Map<
     string,

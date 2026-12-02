@@ -19,7 +19,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { submissionErrors } from "@grasp-os/shared/submissions";
-import { DurableObject } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -31,7 +30,7 @@ import type { FormSubmission } from "./app-webhook-queue.ts";
 import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
-import { appHost, inJurisdiction } from "./durable-objects.ts";
+import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { requireNotRevoked } from "./release-runner.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,
@@ -403,7 +402,7 @@ export const keepsReceipt = (outcome: Outcome): boolean =>
   (outcome.reached &&
     (outcome.effects > 0 || !nothingRanCodes.has(outcome.result.error.code)));
 
-export class ActionInvocation extends DurableObject<Env> {
+export class ActionInvocation extends CoreObject {
   #live: Live | undefined;
   /** The form the run under way sends, if it sends one. */
   #form: SentForm | undefined;

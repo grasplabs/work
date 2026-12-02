@@ -1,7 +1,5 @@
-import { DurableObject } from "cloudflare:workers";
-
 import type { AgentConversation } from "./agent-conversation.ts";
-import { withOwnChat } from "./durable-objects.ts";
+import { CoreObject, withOwnObject } from "./durable-objects.ts";
 
 /**
  * What a chat's object and a chat app conversation's (chat-session.ts,
@@ -10,17 +8,13 @@ import { withOwnChat } from "./durable-objects.ts";
  * (durable-objects.ts `conversation`). Each is the conversation's own,
  * which checks its person first (`ownedBy`) where it takes one.
  */
-export abstract class ConversationObject extends DurableObject<Env> {
+export abstract class ConversationObject extends CoreObject {
   /**
    * The object's env for everything it does for its conversation, its
    * turns above all: the conversation answered by the object itself,
-   * never through a stub back into it (durable-objects.ts `withOwnChat`).
+   * never through a stub back into it (durable-objects.ts `withOwnObject`).
    */
-  protected readonly ownEnv = withOwnChat(
-    this.env,
-    this.ctx.id.name ?? "",
-    this
-  );
+  protected readonly ownEnv = withOwnObject(this.env, this.ctx, this);
 
   /** The object's conversation, which its agent runs in. */
   protected abstract readonly conversation: AgentConversation;

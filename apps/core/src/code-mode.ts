@@ -38,7 +38,7 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // chat's own object that runs the turn (agent-scope.ts `RunApi`), as pi's
 // code mode hands its remote sandbox one function back into the session.
 // Never a raw binding, nor a stub into that object, whose every call
-// would count as a request of its own (durable-objects.ts `withOwnChat`).
+// would count as a request of its own (durable-objects.ts `withOwnObject`).
 // What the code returns, logs or throws comes
 // back as data, and core bounds it again: the code runs in the same
 // isolate as the harness, so nothing the harness does is trusted.

@@ -15,7 +15,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
-import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
@@ -56,7 +55,7 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
@@ -261,7 +260,7 @@ export interface WrittenStages {
   startedAt: number;
 }
 
-export class AppPreview extends DurableObject<Env> {
+export class AppPreview extends CoreObject {
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */

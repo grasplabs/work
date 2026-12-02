@@ -7,6 +7,7 @@ import { eraseOpportunitiesOn, proposerOf } from "../opportunities.ts";
 import { deckMakerOf } from "./opportunity-deck.ts";
 import type { FallingSource } from "./sources-fall.ts";
 import { Onboarding as OnboardingStore } from "./store.ts";
+import type { OnboardingHooks } from "./store.ts";
 
 /**
  * Takes the team claims and drawings `sources` out of use in the shared
@@ -46,28 +47,29 @@ const takeOut = async (
 };
 
 /**
- * The onboarding's object as the Worker runs it (the `Onboarding` class
- * its binding names): the store, given the one way it reaches the Brain
- * itself, taking team claims and drawings that stop standing out of use in
- * the shared store before the change that drops them commits (GRA-1946,
- * GRA-1748, the store's `#fallenFirst`), asking what Grasp proposes
- * for its routines (`proposerOf`, GRA-1750), and arranging the Brain's
- * teams into regions (`arrangeTeams`, GRA-1993), and putting the
- * opportunity deck together (`deckMakerOf`). Given here, through
- * core's modules, as the store can't import them: they read the store back
- * (a cycle).
+ * What the store is given for what it can't import, through core's
+ * modules, which import the store back (store.ts `OnboardingHooks`):
+ * taking team claims and drawings that stop standing out of use in the
+ * shared store before the change that drops them commits (GRA-1946,
+ * GRA-1748, the store's `#fallenFirst`), asking what Grasp proposes for
+ * its routines (`proposerOf`, GRA-1750), arranging the Brain's teams into
+ * regions (`arrangeTeams`, GRA-1993), and putting the opportunity deck
+ * together (`deckMakerOf`). They read the store back as well, with `own`,
+ * the env of the object's own work, in which it is the object itself: made
+ * here, apart from the object's constructor, so no other env reaches them.
  */
+const hooksOf = (own: Env): OnboardingHooks => ({
+  removeFallen: async (sources) => await takeOut(own, sources),
+  proposer: proposerOf(own),
+  arrange: async () => {
+    await arrangeTeams(own, async () => await brainTeams(own));
+  },
+  makeDeck: deckMakerOf(own),
+});
+
+/** The onboarding's object as the Worker runs it (the `Onboarding` class its binding names): the store, with its hooks (`hooksOf`). */
 export class Onboarding extends OnboardingStore {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(
-      ctx,
-      env,
-      async (sources) => await takeOut(env, sources),
-      proposerOf(env),
-      async () => {
-        await arrangeTeams(env, async () => await brainTeams(env));
-      },
-      deckMakerOf(env)
-    );
+    super(ctx, env, hooksOf);
   }
 }
