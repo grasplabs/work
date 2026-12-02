@@ -64,11 +64,6 @@ interface ResolvedGraph {
   peerNotes: PeerNote[];
 }
 
-export interface UnifyStats {
-  passes: number;
-  edgeVisits: number;
-}
-
 // By code unit, never a locale's collation: the same order everywhere.
 const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
 
@@ -369,21 +364,19 @@ const walkGraph = async (
 
 const pruneUnreachable = (
   direct: Record<string, string>,
-  packages: Map<string, LockedPackage>,
-  stats: UnifyStats
+  packages: Map<string, LockedPackage>
 ): void => {
   const reachable = new Set<string>();
   const queue = Object.entries(direct).map(([n, v]) => `${n}@${v}`);
-  stats.edgeVisits += queue.length;
   while (queue.length > 0) {
     const key = queue.pop();
     if (key === undefined || reachable.has(key) || !packages.has(key)) {
       continue;
     }
     reachable.add(key);
-    const deps = Object.entries(packages.get(key)?.dependencies ?? {});
-    stats.edgeVisits += deps.length;
-    for (const [dep, ver] of deps) {
+    for (const [dep, ver] of Object.entries(
+      packages.get(key)?.dependencies ?? {}
+    )) {
       queue.push(`${dep}@${ver}`);
     }
   }
@@ -405,8 +398,7 @@ const unifyCopies = (
   state: GraphState,
   requested: Record<string, string>,
   taggedOf: (name: string) => string | undefined,
-  matcher: RangeMatcher,
-  stats: UnifyStats
+  matcher: RangeMatcher
 ): PeerNote[] => {
   const names = [...state.copies.entries()]
     .filter(([name, named]) => named.length >= 2 && !kitPeerPackages.has(name))
@@ -436,14 +428,13 @@ const unifyCopies = (
     if (multiCopy.length === 0) {
       break;
     }
-    stats.passes += 1;
     const before = state.packages.size;
     let unified = false;
 
     for (const [name, named] of multiCopy) {
-      const linked = state.linked.get(name) ?? [];
-      stats.edgeVisits += linked.length;
-      const edges = linked.filter((e) => isAlive(e, state.packages));
+      const edges = (state.linked.get(name) ?? []).filter((e) =>
+        isAlive(e, state.packages)
+      );
       const ranges = [...new Set(edges.map((e) => e.range))];
       const tag = taggedOf(name);
       const winner = named.find((c) =>
@@ -468,7 +459,6 @@ const unifyCopies = (
           });
         }
       }
-      stats.edgeVisits += edges.length;
       for (const edge of edges) {
         if (edge.from !== undefined) {
           edge.from.dependencies[name] = winner.version;
@@ -480,7 +470,7 @@ const unifyCopies = (
     if (!unified) {
       break;
     }
-    pruneUnreachable(state.direct, state.packages, stats);
+    pruneUnreachable(state.direct, state.packages);
     if (state.packages.size >= before) {
       break;
     }
@@ -615,8 +605,7 @@ const kitPeerNotes = (state: GraphState, matcher: RangeMatcher): PeerNote[] => {
 export const resolveGraph = async (
   connect: MetadataSource,
   requested: Record<string, string>,
-  entries: string[],
-  stats?: UnifyStats
+  entries: string[]
 ): Promise<ResolvedGraph> => {
   const matcher = createRangeMatcher();
   const reader = createMetadataReader(
@@ -630,13 +619,7 @@ export const resolveGraph = async (
   } finally {
     await reader.drain();
   }
-  const lowered = unifyCopies(
-    state,
-    requested,
-    reader.tagged,
-    matcher,
-    stats ?? { passes: 0, edgeVisits: 0 }
-  );
+  const lowered = unifyCopies(state, requested, reader.tagged, matcher);
   verifyGraph(state, requested);
 
   return {
