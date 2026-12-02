@@ -418,7 +418,7 @@ export type SetToolChoice = z.input<typeof setToolChoiceSchema>;
  */
 export const blockSuiteToolSchema = z.strictObject({
   person: connectionPersonSchema,
-  provider: oauthProviderSchema,
+  provider: appProviderSchema,
   tool: permissionActionSchema,
   blocked: z.boolean(),
 });
@@ -427,7 +427,7 @@ export type BlockSuiteTool = z.input<typeof blockSuiteToolSchema>;
 /** An admin reading a native suite's tools (`ConnectApi.suiteTools`). */
 export const suiteToolsRequestSchema = z.strictObject({
   person: connectionPersonSchema,
-  provider: oauthProviderSchema,
+  provider: appProviderSchema,
 });
 export type SuiteToolsRequest = z.input<typeof suiteToolsRequestSchema>;
 

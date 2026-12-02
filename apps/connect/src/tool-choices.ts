@@ -24,7 +24,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
-import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
+import {
+  nativeConnector,
+  nativeConnectors,
+  suiteRecord,
+} from "./bundled-connectors.ts";
 import {
   auditRefusal,
   connectionEvent,
@@ -555,29 +559,36 @@ export const choicesOfTool = (ids: SQL, tool: string): SQL =>
 
 /**
  * Each tool of the suite `provider` as this release declares it, but what
- * Grasp never runs: its description and class.
+ * Grasp never runs: its description and class. None for a provider that
+ * isn't one of the release's suites (`suiteRecord`).
  */
 const suiteToolsOf = (
   provider: string
-): { name: string; description: string; class: ConnectorToolView["class"] }[] =>
-  nativeConnectors()
-    .filter(
-      ({ manifest }) =>
-        manifest.provider === provider && manifest.mcp === undefined
-    )
-    .flatMap(({ manifest }) =>
-      Object.entries(manifest.actions).flatMap(([name, declared]) =>
-        isNeverTool(name)
-          ? []
-          : [
-              {
-                name,
-                description: declared.description,
-                class: toolClassOf(declared),
-              },
-            ]
-      )
-    );
+): {
+  name: string;
+  description: string;
+  class: ConnectorToolView["class"];
+}[] =>
+  suiteRecord(provider) === undefined
+    ? []
+    : nativeConnectors()
+        .filter(
+          ({ manifest }) =>
+            manifest.provider === provider && manifest.mcp === undefined
+        )
+        .flatMap(({ manifest }) =>
+          Object.entries(manifest.actions).flatMap(([name, declared]) =>
+            isNeverTool(name)
+              ? []
+              : [
+                  {
+                    name,
+                    description: declared.description,
+                    class: toolClassOf(declared),
+                  },
+                ]
+          )
+        );
 
 /**
  * A suite's tools for an admin (`ConnectApi.suiteTools`): each its

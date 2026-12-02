@@ -1,4 +1,3 @@
-import { oauthProviderSchema } from "@grasp-os/shared/connect";
 import type { ConnectorToolView } from "@grasp-os/shared/connect";
 import { isMemberAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -166,7 +165,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <ConnectorTools
             connector={integration.id}
             signInHost={integration.signInHost}
-            suite={integration.source === "native"}
+            suite={integration.suite === true}
             tools={blockable}
           />
         </IntegrationAppPage>
@@ -249,11 +248,19 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
             async (session) =>
               await session.connections.catalogTools(parsed.source, parsed.id)
           );
-    // A connector's tools as its admin blocks them (connector-tools.tsx),
-    // not awaited either.
+    const read = await loadIntegrations(core, identity, { held: true });
+    // A suite is what the catalog marks as one (`CatalogEntry.suite`).
     const suite =
       parsed?.source === "native" &&
-      oauthProviderSchema.safeParse(parsed.id).success;
+      read.catalog.state === "ready" &&
+      read.catalog.data.entries.some(
+        (entry) =>
+          entry.source === "native" &&
+          entry.id === parsed.id &&
+          entry.suite === true
+      );
+    // A connector's tools as its admin blocks them (connector-tools.tsx),
+    // not awaited either.
     let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
     if (parsed?.source === "connector" && isMemberAdmin(identity)) {
       connectorTools = loadFromCore(
@@ -274,7 +281,6 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
         async (session) => await session.connections.suiteTools(parsed.id)
       );
     }
-    const read = await loadIntegrations(core, identity, { held: true });
     return { ...read, tools, connectorTools };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
