@@ -14,6 +14,7 @@ import type {
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import { and, desc, eq, gt, lt, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -29,7 +30,6 @@ import {
 } from "../db/core/schema.ts";
 import {
   liveSource,
-  requireSourceAdmin,
   sourceEntry,
   sourceUnavailable,
 } from "../event-sources.ts";
@@ -96,7 +96,7 @@ import { triggersOnSource } from "../trigger-resources.ts";
 //   on the clock (`sweepSourceDeliveries`). The payload is company data
 //   from an outside system, never one person's own content, so it lives in
 //   core's database, not a person's.
-// - Who reads a payload. Only an admin (`requireSourceAdmin`), as for
+// - Who reads a payload. Only an admin (`requireAdmin`), as for
 //   every change to a source: a builder
 //   picks a source by name and reads nothing of its deliveries. A list
 //   never holds a payload; reading one is its own call, audited once
@@ -333,7 +333,7 @@ const adminSource = async (
   by: Acting,
   id: unknown
 ): Promise<string> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
     throw sourceUnavailable();

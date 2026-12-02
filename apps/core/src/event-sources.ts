@@ -205,11 +205,6 @@ export const liveSource = async (
     .get();
 };
 
-/** Refuses anyone but an admin. */
-export const requireSourceAdmin = (by: Acting): void => {
-  requireAdmin(by);
-};
-
 /** The live sources, oldest first, for an admin or a builder (`EventSourcesApi.list`). */
 export const listEventSources = async (
   env: Env,
@@ -235,7 +230,7 @@ export const createEventSource = async (
   by: Acting,
   input: unknown
 ): Promise<EventSourceWithSecret> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const { name } = eventSourceErrors.parse(
     "webhook.source_invalid",
     eventSourceCreateSchema,
@@ -273,7 +268,7 @@ export const rotateSourceSecret = async (
   by: Acting,
   id: unknown
 ): Promise<EventSourceWithSecret> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
     throw sourceUnavailable();
@@ -313,7 +308,7 @@ export const revokeSourceSecret = async (
   by: Acting,
   id: unknown
 ): Promise<EventSource> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
     throw sourceUnavailable();
@@ -354,7 +349,7 @@ export const deleteEventSource = async (
   by: Acting,
   id: unknown
 ): Promise<void> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
     throw sourceUnavailable();

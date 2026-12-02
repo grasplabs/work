@@ -7,7 +7,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { changeableAgent, firstAgentId, readableAgent } from "./agents.ts";
+import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { readChatFile } from "./chat-files.ts";
 import { agentDocuments, agents } from "./db/core/schema.ts";
@@ -74,7 +74,7 @@ export const listAgentDocuments = async (
   identity: Identity,
   agentId: unknown
 ): Promise<AgentDocument[]> => {
-  const { id } = await readableAgent(env, identity, agentId);
+  const { id } = await changeableAgent(env, identity, agentId);
   const rows = await drizzle(env.DB)
     .select(card)
     .from(agentDocuments)

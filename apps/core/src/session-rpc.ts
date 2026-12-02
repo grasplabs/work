@@ -1,3 +1,4 @@
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 
 import { AiProvidersRpc } from "./ai-providers.ts";
@@ -347,6 +348,11 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
 
   async setName(name: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
+      // Grasp's staff go by the name Grasp's Workspace gives them, so the
+      // company always knows who of Grasp it was.
+      if (person.staff) {
+        throw roleErrors.create("role.forbidden");
+      }
       await setOwnName(this.#env, person, name);
     });
     // The connection's reading of who they are holds their old name: the
@@ -355,8 +361,8 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
   }
 
   async dictationSetUp(): Promise<boolean> {
-    // Every member, whatever their role, as every member may dictate. Not
-    // Grasp's staff or a guest: no chat is theirs to dictate into.
+    // Everyone signed in, whatever their role, as everyone may dictate.
+    // Not a guest: no chat is theirs to dictate into.
     return await withPerson(
       this.#check,
       async () => await dictationSetUp(this.#env)

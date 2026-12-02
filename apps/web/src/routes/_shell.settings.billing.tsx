@@ -67,7 +67,7 @@ const BillingPage = () => {
   }
   return (
     <>
-      <BillingCard billing={billing} canChange save={save} />
+      <BillingCard billing={billing} save={save} />
       <Plan />
       <SettingsGroup flush title={t`Billing emails`}>
         <FieldGroup controls="fit">

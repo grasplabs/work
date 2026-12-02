@@ -168,6 +168,3 @@ export const changeableAgent = async (
   }
   return agent;
 };
-
-/** The agent `agentId`, for `identity` to read: whoever may change it, as {@link changeableAgent} says. */
-export const readableAgent = changeableAgent;
