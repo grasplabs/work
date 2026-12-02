@@ -2612,6 +2612,64 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect(failed).toStrictEqual([]);
   });
 
+  it("builds again at the next call once nothing is kept and the last build ended unchecked, and a live query of an open frame shows it once kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { lease } = await builder.api.apps.preview.open(app);
+    if (lease === undefined) {
+      throw new Error("The preview opened with no lease.");
+    }
+    // Nothing kept, as after a deploy, and the build of the draft's next
+    // change stopped at the compiler's limit: unchecked, not the draft's
+    // own failure, and nobody building it again.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    await evictDurableObject(previewOf(app));
+    await withPageCompilesStopped(
+      async () =>
+        await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Stopped"),
+        })
+    );
+    // The next call: still being prepared, and it starts the build, which
+    // nothing else asks for.
+    const called = await answer(previewOf(app).run());
+    await vi.waitFor(async () => {
+      await expect(
+        runInDurableObject(previewOf(app), (_instance, state) => ({
+          kept: state.storage.kv.get("built") !== undefined,
+        }))
+      ).resolves.toStrictEqual({ kept: true });
+    }, previewLanding);
+    const client = new GraspClient(
+      pageTransport(
+        { app, lease, cookie: builder.session, userId: builder.userId },
+        builder.api.pages
+      )
+    );
+    const titles = reading(
+      client,
+      referenceTo<Record<string, never>, string[], "query">(
+        await loadRelease(env, app, 1),
+        "notes.titles"
+      ),
+      {}
+    );
+    onTestFinished(() => {
+      titles.stop();
+    });
+
+    await vi.waitFor(() => {
+      const { value, error } = titles.now();
+      expect({ value, error: error?.code }).toStrictEqual({
+        value: [],
+        error: undefined,
+      });
+    }, previewLanding);
+    expect(called).toBe("page.build_slow");
+  });
+
   it("opens nothing of a build kept in an older format: built again once", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

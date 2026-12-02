@@ -583,8 +583,12 @@ export class AppPreview extends DurableObject<Env> {
     }
     const shown = this.#results.kept();
     if (shown === undefined) {
+      // The draft's own failure, the same at every try, ends the call's
+      // retries; any other (a build that ended unchecked) is built again,
+      // joining a build under way rather than starting a second one
+      // (preview-results.ts `prepare`).
       const failed = this.#results.failure(revision);
-      if (failed !== undefined) {
+      if (failed?.own === true) {
         throw failed.error;
       }
       this.ctx.waitUntil(this.prepare());
