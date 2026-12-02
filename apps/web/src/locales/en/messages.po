@@ -2996,10 +2996,6 @@ msgid "An admin declined or withdrew this trigger's access to these events, so i
 msgstr "An admin declined or withdrew this trigger's access to these events, so it doesn't react to them."
 
 #: src/error-words.ts
-msgid "An admin has blocked this action, so it wasn't done."
-msgstr "An admin has blocked this action, so it wasn't done."
-
-#: src/error-words.ts
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 
@@ -4051,13 +4047,21 @@ msgstr "Bindings"
 msgid "Bindings of version {version}"
 msgstr "Bindings of version {version}"
 
+#: src/connections/app/words.ts
+msgid "Block {name}"
+msgstr "Block {name}"
+
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
 msgstr "Block tools"
 
 #: src/connections/app/words.ts
-msgid "Blocked by an admin"
-msgstr "Blocked by an admin"
+msgid "Blocked"
+msgstr "Blocked"
+
+#: src/connections/app/words.ts
+msgid "Blocked for your company"
+msgstr "Blocked for your company"
 
 #: src/brain/brain.ts
 msgid "Blocker"
@@ -10568,10 +10572,6 @@ msgstr "Let an App's data go to a webhook"
 msgid "Let an erased member's old address in again"
 msgstr "Let an erased member's old address in again"
 
-#: src/connections/app/words.ts
-msgid "Let Grasp use {name}"
-msgstr "Let Grasp use {name}"
-
 #: src/settings/erasures.tsx
 msgid "Let it in"
 msgstr "Let it in"
@@ -12533,6 +12533,10 @@ msgstr "Not available yet"
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
 msgstr "Not available: it came from something that has since been removed, so later runs start without it."
 
+#: src/connections/app/words.ts
+msgid "Not blocked"
+msgstr "Not blocked"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not bound"
 msgstr "Not bound"
@@ -14181,10 +14185,6 @@ msgstr "People in {name}"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
-
-#: src/connections/connection-tools.tsx
-msgid "People sign in at {host}."
-msgstr "People sign in at {host}."
 
 #: src/connections/add-connector.tsx
 msgid "People sign in at the server"
@@ -19503,6 +19503,10 @@ msgid "This action expired at the end of the day, so nothing was done. Ask for i
 msgstr "This action expired at the end of the day, so nothing was done. Ask for it again."
 
 #: src/error-words.ts
+msgid "This action is blocked for your company, so it wasn't done."
+msgstr "This action is blocked for your company, so it wasn't done."
+
+#: src/error-words.ts
 msgid "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
 msgstr "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
 
@@ -20467,8 +20471,8 @@ msgid "This took too long to reach Grasp. Check your internet connection and try
 msgstr "This took too long to reach Grasp. Check your internet connection and try again."
 
 #: src/error-words.ts
-msgid "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
-msgstr "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
+msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
+msgstr "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 
 #: src/error-words.ts
 msgid "This tool only reads, so on your own connection it can be set to Read or Never."

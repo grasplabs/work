@@ -2996,10 +2996,6 @@ msgid "An admin declined or withdrew this trigger's access to these events, so i
 msgstr "Un administrador rechazó o retiró el acceso de este disparador a estos eventos, así que no reacciona a ellos."
 
 #: src/error-words.ts
-msgid "An admin has blocked this action, so it wasn't done."
-msgstr "Un administrador ha bloqueado esta acción, así que no se ha hecho."
-
-#: src/error-words.ts
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "Un administrador ha limitado quién puede usar este servicio a través de Grasp, y no te incluye, así que no se ha leído nada. Un administrador puede añadirte en su página, en Conectores."
 
@@ -4051,13 +4047,21 @@ msgstr "Vínculos"
 msgid "Bindings of version {version}"
 msgstr "Vínculos de la versión {version}"
 
+#: src/connections/app/words.ts
+msgid "Block {name}"
+msgstr "Bloquear {name}"
+
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
 msgstr "Bloquear herramientas"
 
 #: src/connections/app/words.ts
-msgid "Blocked by an admin"
-msgstr "Bloqueada por un administrador"
+msgid "Blocked"
+msgstr "Bloqueada"
+
+#: src/connections/app/words.ts
+msgid "Blocked for your company"
+msgstr "Bloqueada para tu empresa"
 
 #: src/brain/brain.ts
 msgid "Blocker"
@@ -10568,10 +10572,6 @@ msgstr "Permitió que los datos de una aplicación vayan a un webhook"
 msgid "Let an erased member's old address in again"
 msgstr "Volvió a admitir la dirección antigua de un miembro borrado"
 
-#: src/connections/app/words.ts
-msgid "Let Grasp use {name}"
-msgstr "Dejar que Grasp use {name}"
-
 #: src/settings/erasures.tsx
 msgid "Let it in"
 msgstr "Admitir"
@@ -12533,6 +12533,10 @@ msgstr "Aún no disponible"
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
 msgstr "No disponible: venía de algo que ya se ha eliminado, así que las ejecuciones posteriores se inician sin ello."
 
+#: src/connections/app/words.ts
+msgid "Not blocked"
+msgstr "No bloqueada"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not bound"
 msgstr "Sin vincular"
@@ -14181,10 +14185,6 @@ msgstr "Personas en {name}"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "Personas de fuera de tu organización, invitadas a lo que se comparte con ellas. No llegan a nada más."
-
-#: src/connections/connection-tools.tsx
-msgid "People sign in at {host}."
-msgstr "La gente inicia sesión en {host}."
 
 #: src/connections/add-connector.tsx
 msgid "People sign in at the server"
@@ -19503,6 +19503,10 @@ msgid "This action expired at the end of the day, so nothing was done. Ask for i
 msgstr "Esta acción caducó al final del día, así que no se ha hecho nada. Vuelve a pedirla."
 
 #: src/error-words.ts
+msgid "This action is blocked for your company, so it wasn't done."
+msgstr "Esta acción está bloqueada para tu empresa, así que no se ha realizado."
+
+#: src/error-words.ts
 msgid "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
 msgstr "Esta acción está en Lectura, pero puede cambiar algo, así que no se ha hecho. Quien gestiona la conexión puede ponerla en Escritura en su página, en Conectores."
 
@@ -20467,8 +20471,8 @@ msgid "This took too long to reach Grasp. Check your internet connection and try
 msgstr "Esto tardó demasiado en llegar a Grasp. Revisa tu conexión a internet y vuelve a intentarlo."
 
 #: src/error-words.ts
-msgid "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
-msgstr "Esta herramienta puede cambiar algo, así que no se puede poner en Lectura. Ponla en Escritura, que pregunta antes de cada uso, o en Nunca."
+msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
+msgstr "Esta herramienta puede cambiar algo, así que no puede ponerse en Lectura. Ponla en Escritura, donde la persona del chat confirma cada uso, o en Nunca."
 
 #: src/error-words.ts
 msgid "This tool only reads, so on your own connection it can be set to Read or Never."

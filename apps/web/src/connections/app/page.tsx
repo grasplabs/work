@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { Switch } from "@grasp-os/ui/components/switch";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   ChevronRightIcon,
   EyeIcon,
@@ -148,6 +149,8 @@ const styles = stylex.create({
     display: "block",
     width: { default: "14rem", "@container (width < 28rem)": "100cqi" },
   },
+  // A block switch and the word of its state, before it.
+  state: { display: "inline-flex", alignItems: "center", gap: space["3"] },
   // A control at the row's edge.
   edge: {
     display: "flex",
@@ -360,8 +363,8 @@ export interface AppPageProps extends AppActions {
   toolsNotes?: ReactNode;
   /**
    * Blocks a tool over every connection, or lets it through again: with it, the card is the admin's
-   * block view, a switch on each tool (on while `AppTool.unavailable` isn't `blocked`) and none on
-   * a group. The host keeps it.
+   * block view, a switch on each tool (on while `AppTool.unavailable` is `blocked`, and changed
+   * only while `editable`) and none on a group. The host keeps it.
    */
   onBlock?: (id: string, blocked: boolean) => void;
   /** A change of who may use an account: the host keeps it. Without it, who may use it is shown as words. */
@@ -384,7 +387,6 @@ export interface AppPageProps extends AppActions {
   onOfferedChange?: (offered: boolean) => void;
 }
 
-/** One tool's control: its switch in the block view, its choice, or why it has none. */
 /** Why a tool, or every tool of a group, can't be chosen: blocked, or its kind of access off. */
 const Unavailable = ({
   blocked,
@@ -398,6 +400,7 @@ const Unavailable = ({
   </span>
 );
 
+/** One tool's control: its switch in the block view, its choice, or why it has none. */
 const ToolControl = ({
   tool,
   editable,
@@ -414,14 +417,21 @@ const ToolControl = ({
   onBlock: ((blocked: boolean) => void) | undefined;
 }) => {
   if (onBlock !== undefined) {
+    // On while it is blocked, and said in words beside it, as Stephen's
+    // "Outside Grasp" says its state: the view is for blocking.
+    const blocked = tool.unavailable === "blocked";
     return (
-      <Switch
-        aria-label={words.letUse(tool.name)}
-        checked={tool.unavailable !== "blocked"}
-        onCheckedChange={(on) => {
-          onBlock(!on);
-        }}
-      />
+      <span {...stylex.props(styles.state)}>
+        <Text as="span" size="sm" color="muted">
+          {blocked ? words.blockedState : words.notBlockedState}
+        </Text>
+        <Switch
+          aria-label={words.blockTool(tool.name)}
+          checked={blocked}
+          disabled={!editable}
+          onCheckedChange={onBlock}
+        />
+      </span>
     );
   }
   if (!connected) {

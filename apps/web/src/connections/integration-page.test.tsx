@@ -104,7 +104,9 @@ const linear: OfferedCatalog["entries"][number] = {
 const toolAsks: {
   blocks: { connector: string; tool: string; blocked: boolean }[];
   reads: number;
-} = { blocks: [], reads: 0 };
+  /** What a read of the tools waits for before it answers: nothing unless a test holds it. */
+  held: Promise<unknown>;
+} = { blocks: [], reads: 0, held: Promise.resolve() };
 
 /** Linear's tools as connect lists them, blocked as last asked: one no list holds now, blocked already. */
 const linearTools = (): ConnectorToolView[] => {
@@ -315,7 +317,8 @@ const coreOf = (
       audiences: async () => await Promise.resolve(choiceAsks.audiences),
       connectorTools: async (): Promise<ConnectorToolView[]> => {
         toolAsks.reads += 1;
-        return await Promise.resolve(linearTools());
+        await toolAsks.held;
+        return linearTools();
       },
       blockConnectorTool: async (request: {
         connector: string;
@@ -481,6 +484,7 @@ const unmounted = (): void => {
   document.body.innerHTML = "";
   toolAsks.blocks = [];
   toolAsks.reads = 0;
+  toolAsks.held = Promise.resolve();
   choiceAsks.sets = [];
   choiceAsks.allows = [];
   choiceAsks.reads = [];
@@ -564,13 +568,15 @@ const toolLines = (): string[] =>
     wordsOf(each)
   );
 
-/** Each switch in the card's block view, by the tool it names, and whether it lets it through. */
-const switches = (): Record<string, string | null> =>
+/** Each switch in the card's block view, by the tool it names: whether it blocks it, and whether it can be pressed now. */
+const switches = (): Record<string, string> =>
   Object.fromEntries(
     [...(card()?.querySelectorAll('[role="switch"]') ?? [])].map(
-      (each): [string, string | null] => [
+      (each): [string, string] => [
         each.getAttribute("aria-label") ?? "",
-        each.getAttribute("aria-checked"),
+        `${each.getAttribute("aria-checked") === "true" ? "on" : "off"}${
+          each.hasAttribute("disabled") ? ", still" : ""
+        }`,
       ]
     )
   );
@@ -896,13 +902,13 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({
       groups: [
         "Issues2 read · 1 changeNever",
-        "Other1 read · 0 changeBlocked by an admin",
+        "Other1 read · 0 changeBlocked for your company",
       ],
       lines: [
         "Create issueNever",
         "List issuesNever",
         "Get issueNot available yet",
-        "List teamsBlocked by an admin",
+        "List teamsBlocked for your company",
       ],
       admin:
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.",
@@ -1020,35 +1026,49 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({ nobody: true, team: false });
   });
 
-  it("gives an admin a block view set apart in the card's head, blocking a tool over every connection by its switch, read again from core", async () => {
+  it("gives an admin a block view set apart in the card's head, a switch on for each tool it blocks over every connection, its state in words, read again from core", async () => {
     await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
     const picker = await optionsOf("Connection shown");
     await pick("Connection shown", "Block tools");
     await openGroup("Issues");
     await openGroup("Other");
-    const before = switches();
-    await press(control("Let Grasp use Create issue"));
+    const before = { switches: switches(), lines: toolLines() };
+    await press(control("Block Create issue"));
 
     expect({
       picker,
       before,
       blocks: toolAsks.blocks,
-      after: switches(),
+      after: { switches: switches(), lines: toolLines() },
     }).toStrictEqual({
       picker: [
         "acme · For the company",
         "Block toolsFor every connection, a person's own too",
       ],
       before: {
-        "Let Grasp use Create issue": "true",
-        "Let Grasp use List issues": "true",
-        "Let Grasp use Delete team": "false",
+        switches: {
+          "Block Create issue": "off",
+          "Block List issues": "off",
+          "Block Delete team": "on",
+        },
+        lines: [
+          "Create issueNot blocked",
+          "List issuesNot blocked",
+          "Delete teamBlocked",
+        ],
       },
       blocks: [{ connector: linear.id, tool: "create_issue", blocked: true }],
       after: {
-        "Let Grasp use Create issue": "false",
-        "Let Grasp use List issues": "true",
-        "Let Grasp use Delete team": "false",
+        switches: {
+          "Block Create issue": "on",
+          "Block List issues": "off",
+          "Block Delete team": "on",
+        },
+        lines: [
+          "Create issueBlocked",
+          "List issuesNot blocked",
+          "Delete teamBlocked",
+        ],
       },
     });
   });
@@ -1056,11 +1076,37 @@ describe("the Connectors pages, back from a sign-in", () => {
   it("keeps an admin with no connection on the block view, its groups as they were opened, while its tools are read again after a switch", async () => {
     await shown(`/connectors/connector:${linear.id}`, []);
     await openGroup("Issues");
-    await press(control("Let Grasp use List issues"));
+    await press(control("Block List issues"));
 
     expect(switches()).toStrictEqual({
-      "Let Grasp use Create issue": "true",
-      "Let Grasp use List issues": "false",
+      "Block Create issue": "off",
+      "Block List issues": "on",
+    });
+  });
+
+  it("shows a block on its switch from the press until its tools are read again, every switch still meanwhile, so none snaps back and no press goes unanswered", async () => {
+    await shown(`/connectors/connector:${linear.id}`, []);
+    await openGroup("Issues");
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<null>();
+    toolAsks.held = answered;
+    await press(control("Block List issues"));
+    const meanwhile = switches();
+    await act(async () => {
+      answer(null);
+      await answered;
+    });
+    await settled();
+
+    expect({ meanwhile, after: switches() }).toStrictEqual({
+      meanwhile: {
+        "Block Create issue": "off, still",
+        "Block List issues": "on, still",
+      },
+      after: {
+        "Block Create issue": "off",
+        "Block List issues": "on",
+      },
     });
   });
 

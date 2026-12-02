@@ -73,8 +73,11 @@ export interface AppIntegrationWords {
   /** In place of a tool's control: blocked over every connection, or its kind of access off. */
   blockedWord: string;
   unavailableWord: string;
-  /** A tool's switch in the block view, named. */
-  letUse: (name: string) => string;
+  /** A tool's switch in the block view, named: on while it is blocked. */
+  blockTool: (name: string) => string;
+  /** Beside that switch: whether the tool is blocked. */
+  blockedState: string;
+  notBlockedState: string;
   /** A group's or a tool's control, named. */
   choiceOf: (name: string) => string;
   other: string;
@@ -202,9 +205,11 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     toolReadNote: t`Runs without asking, except when a chat would visit a web address`,
     toolWriteNote: t`The person in the chat confirms each use`,
     staleNote: t`Set to Read, but it now changes something: choose Write or Never.`,
-    blockedWord: t`Blocked by an admin`,
+    blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
-    letUse: (name) => t`Let Grasp use ${name}`,
+    blockTool: (name) => t`Block ${name}`,
+    blockedState: t`Blocked`,
+    notBlockedState: t`Not blocked`,
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),

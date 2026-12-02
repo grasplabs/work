@@ -111,13 +111,19 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await adminPage.goto(page);
   await adminPage.getByRole("button", { name: /^Issues/u }).click();
   const listIssues = adminPage.getByRole("switch", {
-    name: "Let Grasp use List issues",
+    name: "Block List issues",
   });
-  await listIssues.click();
   await expect(listIssues).not.toBeChecked();
+  await listIssues.click();
+  await expect(listIssues).toBeChecked();
+  await expect(
+    adminPage
+      .locator('[data-slot="app-tool"]')
+      .filter({ hasText: "List issues" })
+  ).toContainText("Blocked");
   await person.goto(page);
   await person.getByRole("button", { name: /^Issues/u }).click();
   await expect(
     person.locator('[data-slot="app-tool"]').filter({ hasText: "List issues" })
-  ).toContainText("Blocked by an admin");
+  ).toContainText("Blocked for your company");
 });

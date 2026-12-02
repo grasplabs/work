@@ -159,21 +159,12 @@ const ConnectionPicker = ({
 };
 
 /** Above the block view: what a block does, and why it may be empty. */
-const BlockNotes = ({
-  host,
-  empty,
-}: {
-  host: string | undefined;
-  empty: boolean;
-}) => {
+const BlockNotes = ({ empty }: { empty: boolean }) => {
   const { t } = useLingui();
-  const blocking = t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`;
   return (
     <>
       <RowAlert>
-        {host === undefined
-          ? blocking
-          : `${t`People sign in at ${host}.`} ${blocking}`}
+        {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
       </RowAlert>
       {empty ? (
         <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
@@ -318,6 +309,46 @@ const useHeldBlocks = (
 };
 
 /**
+ * A block asked for, shown on its switch from the click until the list
+ * read again after it comes (`blocks` is another list then), whatever
+ * core made of it: nothing snaps back meanwhile, and `waiting` keeps the
+ * switches still, so no click goes unanswered.
+ */
+const useAskedBlock = (
+  blocks: ConnectorToolView[] | undefined
+): {
+  shown: ConnectorToolView[] | undefined;
+  waiting: boolean;
+  ask: (tool: string, blocked: boolean) => void;
+} => {
+  const [asked, setAsked] = useState<{
+    against: ConnectorToolView[];
+    tool: string;
+    blocked: boolean;
+  }>();
+  if (asked === undefined || asked.against !== blocks) {
+    return {
+      shown: blocks,
+      waiting: false,
+      ask: (tool, blocked) => {
+        if (blocks !== undefined) {
+          setAsked({ against: blocks, tool, blocked });
+        }
+      },
+    };
+  }
+  return {
+    shown: asked.against.map((each) =>
+      each.name === asked.tool ? { ...each, blocked: asked.blocked } : each
+    ),
+    waiting: true,
+    ask: () => {
+      // One block at a time: the switches are still until it is read.
+    },
+  };
+};
+
+/**
  * What the card shows: what was picked while it can still be shown, else
  * the first connection, else the block view.
  */
@@ -364,6 +395,7 @@ export const useConnectionTools = ({
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
   const blocks = useHeldBlocks(blockable, integration.id);
+  const asking = useAskedBlock(blocks);
   const current = shownOf(picked, choosable, blocks !== undefined);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
@@ -422,14 +454,17 @@ export const useConnectionTools = ({
     onToolsChange: undefined,
     onBlock: undefined,
   };
-  if (current === BLOCKS && blocks !== undefined) {
+  if (current === BLOCKS && asking.shown !== undefined) {
     return {
       ...shown,
-      tools: blockToolsOf(blocks, integration.id, t`No longer offered`),
-      notes: (
-        <BlockNotes empty={blocks.length === 0} host={integration.signInHost} />
-      ),
+      tools: blockToolsOf(asking.shown, integration.id, t`No longer offered`),
+      editable: !busy && !asking.waiting,
+      notes: <BlockNotes empty={asking.shown.length === 0} />,
       onBlock: (tool, blocked) => {
+        if (busy || asking.waiting) {
+          return;
+        }
+        asking.ask(tool, blocked);
         changed(async (session) => {
           await (integration.suite === true
             ? session.connections.blockSuiteTool({

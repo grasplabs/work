@@ -3332,7 +3332,7 @@ export const connectionErrors = defineErrorFamily({
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":
-    "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never.",
+    "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.",
   /** A read-only tool of a person's own connection set to Write. */
   "connection.tool_only_reads":
     "This tool only reads, so on your own connection it can be set to Read or Never.",
@@ -3659,7 +3659,7 @@ export const connectErrors = defineErrorFamily({
   "connect.class_changed":
     "This action changed since Grasp checked it, so it wasn't done. Try again.",
   "connect.tool_blocked":
-    "An admin has blocked this action, so it wasn't done.",
+    "This action is blocked for your company, so it wasn't done.",
   /**
    * The chat's agent called a tool of a connection to a connector or a
    * native suite whose choice is Never, or that nobody chose yet
