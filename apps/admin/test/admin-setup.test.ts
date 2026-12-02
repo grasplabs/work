@@ -82,11 +82,6 @@ describe("an organization's Setup", () => {
       html: (await setupPage(acme.clientId, "settings")) ?? "",
     };
     const header = textOf(sectionOf(status.html, "stands"));
-    console.log(
-      "HDR",
-      header.includes("Healthy"),
-      header.includes("Loading the value")
-    );
     const workers = textOf(sectionOf(status.html, "workers"));
     const kept = textOf(sectionOf(status.html, "kept"));
 
