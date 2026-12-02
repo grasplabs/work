@@ -865,7 +865,6 @@ const takesPoll = (
   return true;
 };
 
-
 /**
  * The longest a source waits to be primed again after a failure that
  * isn't a refusal: the provider can't replay what arrives before its

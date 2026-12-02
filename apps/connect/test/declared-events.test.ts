@@ -15,12 +15,21 @@ import {
 import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
-import { failedLimit, maxRepolls, pollIntervalMs } from "../src/events.ts";
-import { auditEvents, someone } from "./connect.ts";
+import {
+  declaredPollsPerConnection,
+  failedLimit,
+  maxRepolls,
+  pollIntervalMs,
+  syncTimeMs,
+} from "../src/events.ts";
+import { auditEvents, connectAccount, ownAccount, someone } from "./connect.ts";
+import { invoiceMail } from "./fixtures/graph-events.ts";
 import {
   sampleDealsHeader,
   sampleDealsHost,
 } from "./fixtures/sample-deals/connector.ts";
+import { graphEventsFake } from "./graph-events-fake.ts";
+import type { GraphEventsFake } from "./graph-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
@@ -58,6 +67,12 @@ let instead: (() => Response) | undefined;
 let relayAnswers: unknown[] = [];
 /** The params of each poll the relay was sent, in order. */
 let relayPolls: Record<string, unknown>[] = [];
+/** How long each poll of the relay takes, by the clock. */
+let relayTakesMs = 0;
+/** What happens while the relay's next poll is out, when set. */
+let whilePolled: (() => Promise<void>) | undefined;
+/** Microsoft Graph, for a mailbox's events beside a connector's. */
+let graph: GraphEventsFake = graphEventsFake();
 
 /** A whole second, as the app writes times. */
 const iso = (ms = Date.now()): string =>
@@ -105,8 +120,11 @@ const nothingNew = {
 const pipelinePath = /^\/api\/v2\/pipelines\/(?<pipeline>[^/]+)\/deals$/u;
 
 // Registered first: the internet hands sign-in's own requests on to them.
-fakeProviders();
-const internet = fakeInternet((_request, url) => {
+const providers = fakeProviders();
+const internet = fakeInternet(async (request, url) => {
+  if (url.hostname === "graph.microsoft.com") {
+    return graph.answer(request, url);
+  }
   if (url.hostname !== sampleDealsHost) {
     return new Response("Taken");
   }
@@ -122,6 +140,10 @@ const internet = fakeInternet((_request, url) => {
   const poll = url.searchParams.get("poll");
   if (poll !== null) {
     relayPolls.push(z.record(z.string(), z.unknown()).parse(JSON.parse(poll)));
+    vi.setSystemTime(Date.now() + relayTakesMs);
+    const during = whilePolled;
+    whilePolled = undefined;
+    await during?.();
     return Response.json(relayAnswers.shift() ?? nothingNew);
   }
   if (url.pathname === "/api/v2/deals") {
@@ -290,6 +312,9 @@ describe("events a connector declares", () => {
     instead = undefined;
     relayAnswers = [];
     relayPolls = [];
+    relayTakesMs = 0;
+    whilePolled = undefined;
+    graph = graphEventsFake();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
     await env.DB.batch([
@@ -469,6 +494,14 @@ describe("events a connector declares", () => {
       }),
     ],
     ["that is no answer", { result: "complete" }],
+    [
+      "with an event ID longer than an event is delivered under",
+      answered({ events: [occurrence(`1@${"v".repeat(200)}`)] }),
+    ],
+    [
+      "with an event ID that looks hashed",
+      answered({ events: [occurrence(`sha256:${"0".repeat(64)}`)] }),
+    ],
   ])(
     "keep nothing of an answer %s, nor move on, and count it a failure",
     async (_case, answer) => {
@@ -506,7 +539,7 @@ describe("events a connector declares", () => {
     }
   );
 
-  it("keep the fresh cursor of a truncated answer, and the events after its gap, as a poll that succeeded, recording the gap", async () => {
+  it("keep the fresh cursor of a truncated answer, and the events after its gap, as a poll that succeeded, recording each run of gaps once", async () => {
     const { listeners } = await primedRelay();
     relayAnswers = [
       answered({ truncated: true, cursor: "relay-fresh" }),
@@ -515,12 +548,17 @@ describe("events a connector declares", () => {
         cursor: "relay-fresher",
         events: [occurrence("2@b")],
       }),
+      answered({ cursor: "relay-on" }),
+      answered({ truncated: true, cursor: "relay-again" }),
     ];
     await sync(listeners);
     const gap = await theSource();
     const gapAt = Date.now();
-    later();
-    await sync(listeners);
+    for (let poll = 1; poll < 4; poll += 1) {
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- polls in turn
+      await sync(listeners);
+    }
     const after = await theSource();
     const recorded = await listening(
       "connection.events.truncated",
@@ -534,12 +572,13 @@ describe("events a connector declares", () => {
       recorded: recorded.map(({ action, detail }) => [action, detail]),
     }).toStrictEqual({
       gap: ["relay-fresh", 0, pollIntervalMs],
-      after: ["relay-fresher", 0],
+      after: ["relay-again", 0],
       outbox: ["2@b"],
+      // As a run of truncated polls begins, not at each of them.
       recorded: [
         ["connection.events.truncated", { type: relayWon }],
-        ["connection.events.truncated", { type: relayWon }],
         ["connection.events.read", { type: relayWon, count: 1 }],
+        ["connection.events.truncated", { type: relayWon }],
       ],
     });
   });
@@ -581,7 +620,7 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("wait out the app's rate limit as long as it asks, counting no failure", async () => {
+  it("wait out the app's rate limit as long as it asks, then read on", async () => {
     const crm = await connected();
     await sync([listener(crm)]);
     later();
@@ -605,7 +644,7 @@ describe("events a connector declares", () => {
       waiting,
       after: await outboxedIds(),
     }).toStrictEqual({
-      throttled: [120_000, 0],
+      throttled: [120_000, 1],
       waiting: [],
       after: [`4@${encodeURIComponent("2026-12-02T09:02:00Z")}`],
     });
@@ -633,10 +672,32 @@ describe("events a connector declares", () => {
 
       expect([source.poll_at - Date.now(), source.failures]).toStrictEqual([
         wait,
-        0,
+        1,
       ]);
     }
   );
+
+  it("record a source whose connector rate limits it so often in a row as failing", async () => {
+    const { listeners } = await primedRelay();
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      relayAnswers = [{ error: { code: -32_025, message: "Rate limited" } }];
+      // oxlint-disable-next-line no-await-in-loop -- each after the last one's wait
+      const due = await theSource();
+      vi.setSystemTime(Math.max(Date.now(), due.poll_at));
+      // oxlint-disable-next-line no-await-in-loop -- polls in turn
+      await sync(listeners);
+    }
+    const throttled = await theSource();
+    const recorded = await listening("connection.events.failed");
+
+    expect({
+      throttled: [throttled.failures, throttled.poll_at - Date.now()],
+      recorded: recorded.map(({ detail }) => detail),
+    }).toStrictEqual({
+      throttled: [failedLimit, pollIntervalMs],
+      recorded: [{ type: relayWon, status: 429, failures: failedLimit }],
+    });
+  });
 
   it("take the app's refusal of the connection's access as a failed read, keeping the source and its cursor", async () => {
     const crm = await connected();
@@ -807,5 +868,98 @@ describe("events a connector declares", () => {
     await sync([listener(crm, `${id}/deal.won`), listener(crm, dealWon)]);
 
     await expect(sources()).resolves.toStrictEqual([]);
+  });
+
+  it("listen for no event carried by a tool Grasp never runs, however read-only its connector says it is", async () => {
+    // Connected as the relay, and then made a connection to `sample-never`
+    // (test/global-setup.ts), whose `deal.won` rides `payments.list`.
+    const relay = await connected("sample-relay");
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ server: "sample-never", provider: "sample-never" })
+      .where(eq(connections.id, relay.id));
+    await sync([
+      listener(relay, "sample-never/deal.won", { action: "payments.list" }),
+    ]);
+
+    await expect(sources()).resolves.toStrictEqual([]);
+    expect(relayPolls).toStrictEqual([]);
+  });
+
+  it("keep nothing a poll found for a source stopped while it was out, nor record it", async () => {
+    const { listeners } = await primedRelay();
+    relayAnswers = [answered({ events: [occurrence("1@a")] })];
+    // Another sync stops listening there meanwhile.
+    whilePolled = async () => {
+      await env.DB.prepare("DELETE FROM event_sources").run();
+    };
+    await sync(listeners);
+
+    expect({
+      outbox: await outboxed(),
+      reads: await listening("connection.events.read"),
+    }).toStrictEqual({ outbox: [], reads: [] });
+  });
+
+  it("read a mailbox in the sync a slow connector's poll takes all the time of, and the source that poll kept from its turn first in the next", async () => {
+    const person = someone();
+    const account = ownAccount(person);
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, account)
+    );
+    const relay = await connected("sample-relay");
+    const listeners = [
+      listener(relay, relayWon),
+      listener(relay, relayPipelineWon, { resource: "7" }),
+      {
+        type: "m365.mail.received",
+        connection: outlook,
+        resource: null,
+        owner: person.userId,
+      },
+    ];
+    await sync(listeners);
+    later();
+    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
+    graph.receive(account.subject, mail);
+    relayPolls = [];
+    relayTakesMs = syncTimeMs;
+    await sync(listeners);
+    const slow = relayPolls.map(({ name }) => name);
+    const outbox = await outboxedIds();
+    relayTakesMs = 0;
+    await sync(listeners);
+    const [, next, ...more] = relayPolls.map(({ name }) => name);
+
+    expect({
+      outbox,
+      slow: slow.length,
+      next: next !== undefined && next !== slow[0],
+      more,
+    }).toStrictEqual({ outbox: [mail.id], slow: 1, next: true, more: [] });
+  });
+
+  it("poll so many of one connection's sources in a sync at most, priming and reading together, the rest in the next", async () => {
+    const relay = await connected("sample-relay");
+    const listeners = Array.from(
+      { length: declaredPollsPerConnection + 1 },
+      (_, at) => listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    await sync(listeners);
+    const first = await sources();
+    const firstPolls = relayPolls.length;
+    await sync(listeners);
+    const second = await sources();
+
+    expect({
+      first: [first.filter(({ cursor }) => cursor === null).length, firstPolls],
+      second: [
+        second.filter(({ cursor }) => cursor === null).length,
+        relayPolls.length - firstPolls,
+      ],
+    }).toStrictEqual({
+      first: [1, declaredPollsPerConnection],
+      second: [0, declaredPollsPerConnection],
+    });
   });
 });
