@@ -1394,6 +1394,11 @@ export class ChatSession extends ConversationObject {
       },
       start: async () => {
         const person = await identity();
+        // Never listed with what an erasure took, as held App writes
+        // aren't: checked first while any waits, which withdraws them.
+        if ((await heldStartsWaiting(env, person, ref)) > 0) {
+          await conversation.erasureChecked(userId);
+        }
         // A page, as of held App writes.
         const starts = await heldStartsOf(env, person, ref, heldAppCallsPage);
         more.start =
@@ -1630,6 +1635,16 @@ export class ChatSession extends ConversationObject {
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {
     await this.conversation.erase(...args);
+  }
+
+  async erasureChecked(
+    ...args: Parameters<AgentConversation["erasureChecked"]>
+  ) {
+    await this.conversation.erasureChecked(...args);
+  }
+
+  async holdChecked(...args: Parameters<AgentConversation["holdChecked"]>) {
+    return await this.conversation.holdChecked(...args);
   }
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {

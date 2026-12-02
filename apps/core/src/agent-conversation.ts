@@ -113,7 +113,7 @@ import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { DeliveryMarks } from "./delivery-marks.ts";
 import { workspace } from "./durable-objects.ts";
-import { dropHeldStarts } from "./held-starts.ts";
+import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import {
   erasedSources,
   readableSources,
@@ -706,10 +706,8 @@ export class AgentConversation {
     held: HeldAppCallInput,
     now: number
   ): Promise<HeldAppCallRow> {
-    await this.ownedBy(personId);
+    const counted = await this.holdChecked(personId);
     await this.#lapseHeld(now);
-    const counted = this.#erasedCounted().length;
-    await this.#erasedUnseen();
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
       if (this.#erasedCounted().length !== counted) {
@@ -721,6 +719,22 @@ export class AgentConversation {
     this.#bump("held");
     await this.armChores();
     return kept;
+  }
+
+  /**
+   * Refuses holding anything for `personId` (`agent.erasure_unchecked`),
+   * whose chat it must be, while its model may still have what an erasure
+   * took (`#erasedUnseen`); else how many erasures the chat found so far,
+   * which must be the same once the hold is kept: one found meanwhile
+   * withdrew what waited, this too. Asked before a held App write is kept
+   * (`holdAppCall`), and before and after a workflow start is held
+   * (agent-workflows.ts `start`).
+   */
+  async holdChecked(personId: string): Promise<number> {
+    await this.ownedBy(personId);
+    const counted = this.#erasedCounted().length;
+    await this.#erasedUnseen();
+    return counted;
   }
 
   /**
@@ -1716,10 +1730,30 @@ export class AgentConversation {
         freshRuns.length === 0
           ? []
           : await this.transcript.resultsOf(freshRuns);
+      // Withdrawn before the erasure is counted, in one batch: one that
+      // fails leaves it uncounted, its runs shown withheld as unchecked,
+      // as when the Brain can't say, so the next check withdraws them.
+      // Only for an erasure still uncounted now, after the read above: a
+      // check that counted it meanwhile withdrew what was held then, and a
+      // start held since was held with its model kept from it.
+      const countedNow = this.#erasedCounted();
+      const uncounted = [...erased].some((id) => !countedNow.includes(id));
+      let startsWithdrawn: string[] = [];
+      try {
+        startsWithdrawn = uncounted
+          ? await withdrawHeldStarts(this.#env, this.ref())
+          : [];
+      } catch (error) {
+        log.warn("agent.held_starts_unwithdrawn", {
+          chatSession: this.#ctx.id.name,
+          ...errorFields(error),
+        });
+        return new Set(rows.map(({ runId }) => runId));
+      }
       if (this.erased()) {
         return new Set();
       }
-      this.#dropErasedCopies([...erased]);
+      this.#dropErasedCopies([...erased], startsWithdrawn);
       // What its answers rest on changed: its followers read it again, and
       // are sent each result now withheld, which a page keeps in place of
       // the one it had (`ChatUpdate.replaced`).
@@ -1743,6 +1777,17 @@ export class AgentConversation {
     if (unchecked.size > 0) {
       throw agentErrors.create("agent.erasure_unchecked");
     }
+  }
+
+  /**
+   * `#erasureChecked` for `personId`'s chat: before one of its held
+   * workflow starts is listed or started (held-starts.ts
+   * `confirmHeldStart`), which the check withdraws if anything it read
+   * is gone, as it withdraws its held App writes.
+   */
+  async erasureChecked(personId: string): Promise<void> {
+    await this.ownedBy(personId);
+    await this.#erasureChecked();
   }
 
   /**
@@ -1818,9 +1863,15 @@ export class AgentConversation {
    *   request and function's name emptied and its end recorded
    *   (`chat.app_call.withdrawn`) in the same write, then its agent told
    *   to ask afresh: no rule finds what of a request quotes what was
-   *   erased, and a request blanked is not the one they were shown.
+   *   erased, and a request blanked is not the one they were shown. Its
+   *   held workflow starts were withdrawn just before (`startsWithdrawn`,
+   *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
+   *   those too.
    */
-  #dropErasedCopies(erased: readonly string[]): void {
+  #dropErasedCopies(
+    erased: readonly string[],
+    startsWithdrawn: readonly string[]
+  ): void {
     const withdrawn = this.#ctx.storage.transactionSync(() => {
       const kept = this.#erasedCounted();
       const fresh = erased.filter((source) => !kept.includes(source));
@@ -1833,27 +1884,35 @@ export class AgentConversation {
         this.#outboxEntry(entry);
       });
     });
-    if (withdrawn.length === 0) {
+    if (withdrawn.length === 0 && startsWithdrawn.length === 0) {
       return;
     }
     this.deliverAudit();
     this.#bump("held");
     // Told after: a check before a turn's model request comes here too,
     // and the turn waits on it then.
-    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn));
+    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn, startsWithdrawn));
   }
 
   /**
-   * Tells the chat's agent each held App write `withdrawn` names was
-   * withdrawn, by its ID alone: nothing it named may quote what was
-   * erased. Each once, by its ID, however often it is told.
+   * Tells the chat's agent each held App write `withdrawn` and held
+   * workflow start `startsWithdrawn` names was withdrawn, by its ID alone:
+   * nothing it named may quote what was erased. Each once, by its ID,
+   * however often it is told.
    */
-  async #noteWithdrawn(withdrawn: readonly string[]): Promise<void> {
-    for (const id of withdrawn) {
+  async #noteWithdrawn(
+    withdrawn: readonly string[],
+    startsWithdrawn: readonly string[]
+  ): Promise<void> {
+    const held = [
+      ...withdrawn.map((id) => ({ id, what: "write to an App" })),
+      ...startsWithdrawn.map((id) => ({ id, what: "workflow start" })),
+    ];
+    for (const { id, what } of held) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- one note each, in order
         await this.note(
-          `The write to an App you asked for (held ID ${id}) was withdrawn before the person decided it: this chat can no longer read something it may have come from, so it was not carried out. Tell them, and if they still want it, ask for it afresh.`,
+          `The ${what} you asked for (held ID ${id}) was withdrawn before the person decided it: this chat can no longer read something it may have come from, so it was not carried out. Tell them, and if they still want it, ask for it afresh.`,
           `withdrawn:${id}`
         );
       } catch (error) {
