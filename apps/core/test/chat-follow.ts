@@ -243,6 +243,13 @@ export const heldCallsOf = async (
   chatId: string
 ): Promise<HeldAppCall[]> => await foundOf(chats, chatId, "appWrite");
 
+/** The workflow starts held for chat `chatId`'s person, as its page is sent them. */
+export const heldStartsIn = async (
+  chats: Watching,
+  chatId: string
+): Promise<ChatWaitingKinds["start"][]> =>
+  await foundOf(chats, chatId, "start");
+
 /** The step that waits in `waits`, if one does and could be read. */
 export const stepIn = (waits: ChatWaits): ChatHeldStep | null => {
   const read = waitingOf(waits, "step");

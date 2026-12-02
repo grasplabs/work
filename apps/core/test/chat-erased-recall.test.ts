@@ -1,7 +1,7 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
@@ -10,6 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
+import { memberOf } from "../src/auth/identity.ts";
 import {
   addSource,
   eraseSource,
@@ -29,6 +30,7 @@ import {
   workspace,
 } from "../src/durable-objects.ts";
 import { personOfWorkspace } from "../src/personal-workspace.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,
@@ -51,9 +53,10 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
-import { followedChat, heldCallsOf } from "./chat-follow.ts";
+import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
+import { greetingOf } from "./json-workflow-apps.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
@@ -70,6 +73,7 @@ import {
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat keeps showing of what it read from the Brain (GRA-1807),
 // through a person's own chats as they ask and open them: the Workspace,
@@ -1283,6 +1287,123 @@ describe("what a chat shows of what it read from the Brain", () => {
         unchecked: false,
         withheld: true,
         back: true,
+      });
+    }
+  );
+
+  it(
+    "withdraws a workflow start held for its person once a source its input came from is erased: never started, listed or kept, and its agent told to ask afresh",
+    slow,
+    async () => {
+      const quoted = word();
+      const marker = word();
+      const person = await signedInApi(idp, "builder");
+      const by = await memberOf(env.DB, person.userId);
+      if (by === undefined) {
+        throw new Error("Expected the builder to be a member");
+      }
+      const workflow = await createWorkflowResource(
+        env,
+        by,
+        `greet-${unique()}`
+      );
+      await publishDefinition(env, by, workflow.id, greetingOf());
+      const asked = { question: quoted, budget: { tokens: 800 } };
+      // The code starts it with what it recalled: the input quotes the
+      // source, the code doesn't.
+      const chats = await personalChatsOf(
+        person.userId,
+        codeStep(
+          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const who = pack.items.map(({ text }) => text).join(" ").slice(0, 100); const asked = await env.workflows.start(${JSON.stringify(workflow.id)}, { who }, "greet"); return asked.status; };`
+        ),
+        says("It waits for you.")
+      );
+      await requestGranted(idp, person, {
+        subject: chats.agent,
+        object: {
+          type: "workflow",
+          workflowId: workflowResourceIdSchema.parse(workflow.id),
+        },
+        actions: ["start"],
+        binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
+      });
+      const { chat, ask } = await chats.newChat();
+      const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
+      await ask(`Greet whoever ${quoted} names.`);
+      const [held] = await person.api.heldStarts.list();
+      const ref = {
+        workspaceId: personalWorkspaceId(person.userId),
+        chatId: chatIdSchema.parse(chat.id),
+      };
+      const confirm = async () =>
+        await outcome(
+          person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
+        );
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      // The Brain away: nothing started unchecked.
+      const restore = await setObjectEnv(chats.stub, {
+        BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
+      });
+      let away: string;
+      try {
+        away = await confirm();
+      } finally {
+        await restore();
+      }
+      // What waits in the chat, read first: the check withdraws it.
+      const shown = await heldStartsIn(person.api.chats, chat.id);
+      const confirmed = await confirm();
+      const kept = await env.DB.prepare(
+        "SELECT count(*) AS held FROM agent_held_starts WHERE chat_id = ?"
+      )
+        .bind(chat.id)
+        .first<{ held: number }>();
+      const runs = await env.DB.prepare(
+        "SELECT count(*) AS runs FROM workflow_resource_runs WHERE workflow_resource_id = ?"
+      )
+        .bind(workflow.id)
+        .first<{ runs: number }>();
+      const events = await allEvents();
+      // Told in the chat's own object, which the next turn reads: pi's.
+      await vi.waitFor(
+        async () => {
+          await expect(
+            objectHolds(
+              chatSession(env, ref),
+              `The workflow start you asked for (held ID ${held?.id}) was withdrawn`,
+              true
+            )
+          ).resolves.toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+
+      expect({
+        before: JSON.stringify(held?.args).includes(marker),
+        away,
+        shown,
+        confirmed,
+        listed: await person.api.heldStarts.list(),
+        kept: kept?.held,
+        runs: runs?.runs,
+        withdrawn: events.filter(
+          (event) =>
+            event.action === "workflow.start.withdrawn" &&
+            event.detail.chat === chat.id
+        ).length,
+      }).toStrictEqual({
+        before: true,
+        away: "agent.erasure_unchecked",
+        shown: [],
+        confirmed: "workflow.start_held_gone",
+        listed: [],
+        kept: 0,
+        runs: 0,
+        withdrawn: 1,
       });
     }
   );
