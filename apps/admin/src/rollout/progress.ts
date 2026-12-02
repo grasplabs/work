@@ -12,6 +12,8 @@
  * their place in line, then the rest.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -19,8 +21,6 @@ import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
 import { operationErrorWords } from "../hosting/words.ts";
 import { listDeployableReleases } from "../releases/queries.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import type { PromotionEvent } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";

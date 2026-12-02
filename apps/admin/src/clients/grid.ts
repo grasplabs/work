@@ -13,6 +13,7 @@
  * nothing unknown in it is kept. Nothing live fails the grid.
  */
 import "@tanstack/react-start/server-only";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { log } from "@grasp-os/shared/log";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { deriveRouterSecret, routerTargetOf } from "@grasp-os/shared/router";
@@ -47,7 +48,6 @@ import {
 } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
 import { notStartedOf } from "../provision/queries.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
 import { driftOf } from "../rollout/drift.ts";

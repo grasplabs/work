@@ -7,13 +7,13 @@
  * backing off, rather than given up after a few runs (`noticeDueAt`).
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { alertChannelIds, alerts } from "../db/schema.ts";
 import type { AlertChannel } from "../db/schema.ts";
-import { channelIds } from "../rollout/channel-ids.ts";
 
 /** A change to what Stable's organizations run, by `by` (a staff member, or `system`). */
 export const stableChangeSchema = z.object({

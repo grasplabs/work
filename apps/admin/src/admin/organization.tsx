@@ -20,6 +20,7 @@
  */
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   AppShellHeader,
   AppShellPage,
@@ -63,7 +64,6 @@ import type { ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
 import type { GridRow } from "../clients/grid.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";

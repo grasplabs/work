@@ -1,6 +1,6 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import type { ChannelReleases } from "../src/rollout/desired.ts";
 import { planPass, rolloutLimits } from "../src/rollout/plan.ts";
 import type {

@@ -11,7 +11,7 @@
  * halts it.
  */
 import "@tanstack/react-start/server-only";
-import type { Channel } from "./channel-ids.ts";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 
 /** The release each channel points at; null before one was promoted to it. */
 export type ChannelReleases = Readonly<Record<Channel, string | null>>;

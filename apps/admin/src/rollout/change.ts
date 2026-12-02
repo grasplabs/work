@@ -1,3 +1,4 @@
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * A change to what Stable's organizations run, as staff choose it: Stable
  * moved to a release, an organization on Stable pinned or unpinned, or an
@@ -9,8 +10,6 @@
  */
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { z } from "zod";
-
-import { channelIds } from "./channel-ids.ts";
 
 export const changeSchema = z.discriminatedUnion("action", [
   z.object({

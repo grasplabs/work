@@ -11,6 +11,7 @@
  * so it shows whether or not the company's core answers.
  */
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -55,10 +56,6 @@ import type { ClientSetup } from "../clients/setup.ts";
 import { overBars } from "../clients/watch-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
-import {
-  ProvisioningProgressView,
-  ReadySteps,
-} from "../hosting/progress-view.tsx";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
 import {
   notStartedWords,
@@ -66,8 +63,6 @@ import {
   placeRefusals,
 } from "../hosting/words.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
-import { formatTime } from "../releases/format.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
 import { fetchDrift, retryClientFn } from "../rollout/functions.ts";
 import type { DriftCheck } from "../rollout/functions.ts";
@@ -75,7 +70,9 @@ import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { UnreadSection } from "./failure.tsx";
+import { formatTime } from "./format.ts";
 import { attentionWords } from "./platform-parts.tsx";
+import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";

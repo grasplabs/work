@@ -1,3 +1,4 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * The release pages' server functions: read-only, behind the Access check
  * every request passes (src/access.ts). Each release comes with the
@@ -11,7 +12,6 @@ import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
 import { clients, clientWorkers } from "../db/schema.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "../rollout/channels.ts";
 import { getRelease, importFailures, listReleases } from "./queries.ts";
 

@@ -1,5 +1,6 @@
 /** Reading clients and their provisioning, as the client pages show them. */
 import "@tanstack/react-start/server-only";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { eq } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -12,7 +13,6 @@ import { provisionOf } from "../hosting/operation.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
 import type { NotStarted } from "../hosting/placement.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, isReplaceable } from "../runners.ts";
 

@@ -14,30 +14,30 @@ import { rootRouteId, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
-  Actions,
-  ErrorCode,
-  Facts,
-  Failure,
-  FormStack,
-} from "../admin/setup-parts.tsx";
-import type { Fact } from "../admin/setup-parts.tsx";
-import { formatTime } from "../releases/format.ts";
-import { thenRefresh, useAction } from "../use-action.ts";
-import {
   discardClientFn,
   offboardPlacedClientFn,
   retryProvisioningFn,
-} from "./functions.ts";
-import type { OffboardResult } from "./functions.ts";
-import { hostingWords } from "./hosting-words.ts";
-import type { ClientHostingView } from "./placement.ts";
+} from "../hosting/functions.ts";
+import type { OffboardResult } from "../hosting/functions.ts";
+import { hostingWords } from "../hosting/hosting-words.ts";
+import type { ClientHostingView } from "../hosting/placement.ts";
 import {
   discardRefusals,
   notStartedWords,
   offboardRefusals,
   operationErrorWords,
   placeRefusals,
-} from "./words.ts";
+} from "../hosting/words.ts";
+import { thenRefresh, useAction } from "../use-action.ts";
+import { formatTime } from "./format.ts";
+import {
+  Actions,
+  ErrorCode,
+  Facts,
+  Failure,
+  FormStack,
+} from "./setup-parts.tsx";
+import type { Fact } from "./setup-parts.tsx";
 
 const statusWords: Readonly<
   Record<NonNullable<ClientHostingView["operation"]>["status"], string>

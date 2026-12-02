@@ -15,8 +15,8 @@ import { useEffect, useState } from "react";
 import { formatList } from "../format.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { RowAlert, SettingRow } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
+import { RowAlert, SettingRow } from "./section.tsx";
 import { controlStyles } from "./styles.ts";
 
 // Settings › Workspace › Sign-in, for admins: how the organization's

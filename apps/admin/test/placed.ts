@@ -1,3 +1,4 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * Placed clients as the admin's tests start from them: a release a placed
  * client runs, imported, and a client provisioned on it in the stage's
@@ -22,7 +23,6 @@ import {
   ensureStageDestination,
   stageDestinationId,
 } from "../src/hosting/placement.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import { claimRun } from "../src/runners.ts";
 import type { AccountState, CoreState } from "./cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";
