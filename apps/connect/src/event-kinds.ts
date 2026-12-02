@@ -5,8 +5,18 @@ import type { Connection } from "./connections.ts";
 import type { eventSources } from "./db/schema.ts";
 
 // What an event type is to connect (events.ts), and how its sources are
-// read from a provider: the types each provider's events module
-// (graph-events.ts, google-events.ts) implements.
+// polled: the types each provider's events module (graph-events.ts,
+// google-events.ts) implements.
+//
+// Every type is read through one poll, shaped like MCP's `events/poll`
+// (SEP-3415, the events extension): it is asked with where the last poll
+// left off (`cursor`, opaque to connect, `null` when the source has none)
+// and answers the events since, where the next poll goes on from, whether
+// more is waiting (`hasMore`), and whether the cursor could no longer be
+// read on from (`truncated`). The request and the answer are plain data,
+// so a poll can later run somewhere else than in connect's own code; what
+// it reaches the provider with is separate (`PollContext`). Where a source
+// stands is kept by events.ts, which alone decides when to poll.
 
 /** A source's row. */
 export type EventSource = typeof eventSources.$inferSelect;
@@ -36,17 +46,93 @@ export type ProviderAccess =
   | { token: string; budget: RequestBudget }
   | { credential: { header: string; value: string }; budget: RequestBudget };
 
-/** What one read of a source has to go on. */
-export interface SourceRead {
-  source: EventSource;
+/**
+ * One poll of a source, as `events/poll` asks it: what to read from, and
+ * which items still count as new.
+ */
+export interface PollRequest {
+  /**
+   * Where the last poll left off, as its answer said; `null` when the
+   * source has none: it is new, or it lost its cursor.
+   *
+   * A type that can only read on from a position (`EventKind.primed`)
+   * answers a `null` poll as the SEP does: no events, and where the
+   * provider stands as it is asked, as the cursor. A type that can read
+   * from a time (`m365.mail.received`) doesn't: it reads from
+   * `caughtUpAt`, or `startedAt` before any poll caught up, and answers the
+   * events since. That differs from the SEP's `null` poll, which reads
+   * nothing from before it, because connect's request carries those
+   * times, which the SEP's doesn't: so a new source whose first poll comes
+   * late misses nothing, nor does one whose cursor the provider dropped
+   * (a 410) miss what arrived in between. What it reads again is the same
+   * events, under the same IDs.
+   */
+  cursor: string | null;
+  /** The resource the source is held to (a mailbox, a drive); `""` for the account's own. */
+  resource: string;
+  /** When the source started. */
+  startedAt: Date;
+  /**
+   * When a poll last reached the end of what the provider had (`hasMore`
+   * false); `null` before the first did.
+   */
+  caughtUpAt: Date | null;
+}
+
+/**
+ * What a poll found, as `events/poll` answers it: the events since the
+ * cursor, the cursor to poll on from, and whether more is waiting
+ * already (`hasMore`: the next poll is due at once).
+ *
+ * Or `truncated`: the cursor can no longer be read on from, so events
+ * since it may be lost. The SEP's answer then carries a fresh cursor, a
+ * position the poll can serve from, which the client keeps; it is never
+ * an error. None of connect's own types has a position to give at that
+ * point, so each answers with a `null` cursor, and events.ts takes that as
+ * a failed poll whose cursor is gone (`SourceError.resync`): the source
+ * loses its cursor, waits as after a failure, and is then polled without
+ * one (`PollRequest.cursor`). `reason`, connect's own and not the SEP's,
+ * says why, for that failure's log.
+ *
+ * A truncated answer that carries a cursor comes only from a poll that
+ * follows the SEP, run in a connector's isolate, which step 3 of GRA-2310
+ * adds. Until then events.ts takes it as one without, dropping the
+ * cursor. Step 3 takes it as the SEP says: it keeps the fresh cursor as
+ * a poll that succeeded (no failure counted, no wait beyond the usual,
+ * at once with `hasMore`), and records the possible gap in the audit log.
+ *
+ * Connect's own types answer in typed code, so their answers aren't
+ * checked. An answer from an isolate is outside input: when step 3 adds
+ * that poll, its shape must be validated before events.ts reads it, and
+ * its cursor held to about 4 KiB, as it is stored and sent back with
+ * every poll. Its `reason` must be dropped or held short too, as it is
+ * logged.
+ */
+export type PollAnswer =
+  | {
+      events: ReadEvent[];
+      cursor: string;
+      hasMore: boolean;
+      truncated?: false;
+    }
+  | {
+      events: [];
+      cursor: string | null;
+      hasMore: boolean;
+      truncated: true;
+      reason?: string;
+    };
+
+/** What a poll that runs in connect reaches its provider with. */
+export interface PollContext {
   connection: Connection;
   access: ProviderAccess;
   /**
    * Goes through a provider's pages from `start`, each fetched with the
    * connection's token by `page`, until the provider says it's at the end
    * (`end`, a link to read on from next time) or it has `readMaxItems`
-   * (`next`, a link to the rest), at most a page more. The items read, and
-   * where to go on.
+   * (`next`, a link to the rest), at most a page more. The items read,
+   * where to go on, and whether there's more.
    */
   pages: <Item>(
     page: (
@@ -54,7 +140,7 @@ export interface SourceRead {
       url: string
     ) => Promise<{ items: Item[]; next?: string; end?: string }>,
     start: string
-  ) => Promise<{ items: Item[]; cursor: string; more: boolean }>;
+  ) => Promise<{ items: Item[]; cursor: string; hasMore: boolean }>;
 }
 
 /**
@@ -82,15 +168,7 @@ export const stampOf = (
     .find((value) => stampPattern.test(value));
 };
 
-/** What one read of a source found, and where the next goes on from. */
-export interface ReadEvents {
-  events: ReadEvent[];
-  cursor: string;
-  /** Whether there is more to read already: the next read is due at once. */
-  more: boolean;
-}
-
-/** One type of event, and how its sources are read. */
+/** One type of event, and how its sources are polled. */
 export interface EventKind {
   /** The provider and native connector whose connections report it. */
   provider: string;
@@ -104,22 +182,29 @@ export interface EventKind {
    */
   wholeConnection: boolean;
   /**
-   * For a provider that can only read on from a position, not from a
-   * time: where it stands now, as the source's first cursor, taken as
-   * soon as the source starts (events.ts), so a first read that comes
-   * late still reads everything since. Until it has one, the source reads
-   * nothing. Without `prime`, a source's first read starts from when it
-   * started.
+   * Whether the provider can only read on from a position, not from a
+   * time: a poll with a `null` cursor takes where it stands as it is
+   * asked. events.ts primes such a source, polling it with `null`, as
+   * soon as it starts, so a first poll that comes late still reads
+   * everything since; and again once it has lost its cursor, after the
+   * wait of the failed poll that lost it (`failRead`: a minute at least).
+   * It is polled on only once it has a cursor. Otherwise a poll with a
+   * `null` cursor reads from when the source last caught up, or started.
    */
-  prime?: (read: SourceRead) => Promise<string>;
-  read: (read: SourceRead) => Promise<ReadEvents>;
+  primed: boolean;
+  poll: (request: PollRequest, context: PollContext) => Promise<PollAnswer>;
 }
 
-/** Why a source's read failed, and what to do about it. */
+/** Why a source's poll failed, and what to do about it. */
 export class SourceError extends Error {
   /** The provider asked to wait this long. */
   readonly retryAfterMs: number | undefined;
-  /** The cursor can't be read on from: the next read starts over. */
+  /**
+   * The cursor can't be read on from, as the provider showed in the
+   * middle of a poll (a 410, Google's 404, a link to another host), or as
+   * a `truncated` answer says: the source loses its
+   * cursor, and its next poll, after the failure's wait, has none.
+   */
   readonly resync: boolean;
   /** The provider's HTTP status, when it answered with an error. */
   readonly status: number | undefined;
@@ -183,15 +268,19 @@ export const maxWaitMs = 60 * 60_000;
 const lateItemMs = 10 * 60_000;
 
 /**
- * The earliest an item may be dated and still be new to `source`: after
- * it started, and not long before its last read, so an item shown again
- * only because it changed (read, flagged, edited) isn't reported again.
+ * The earliest an item may be dated and still be new to a poll: after its
+ * source started, and not long before it last caught up, so an item shown
+ * again only because it changed (read, flagged, edited) isn't reported
+ * again.
  */
-export const newSince = ({ createdAt, readAt }: EventSource): Date =>
+export const newSince = ({
+  startedAt,
+  caughtUpAt,
+}: Pick<PollRequest, "startedAt" | "caughtUpAt">): Date =>
   new Date(
     Math.max(
-      createdAt.getTime(),
-      readAt === null ? 0 : readAt.getTime() - lateItemMs
+      startedAt.getTime(),
+      caughtUpAt === null ? 0 : caughtUpAt.getTime() - lateItemMs
     )
   );
 
