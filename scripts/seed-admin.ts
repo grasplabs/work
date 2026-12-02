@@ -154,20 +154,13 @@ const statements = [
   `DELETE FROM client_placements WHERE client_id IN (${companyIds})`,
   // The companies, releases and workers in place, as anything else a local
   // admin made of them (another rollout's targets, say) may name them.
-  `INSERT INTO releases (id, commit_sha, manifest, manifest_sha256, built_at, imported_at) VALUES ${releases
+  `INSERT INTO releases (id, commit_sha, notes, manifest_sha256, built_at, imported_at) VALUES ${releases
     .map(({ id, commit, day, notes }) =>
-      row([
-        id,
-        commit,
-        JSON.stringify({ notes }),
-        "0".repeat(64),
-        releaseAt(day),
-        releaseAt(day),
-      ])
+      row([id, commit, notes, "0".repeat(64), releaseAt(day), releaseAt(day)])
     )
     .join(
       ", "
-    )} ON CONFLICT(id) DO UPDATE SET commit_sha = excluded.commit_sha, manifest = excluded.manifest, manifest_sha256 = excluded.manifest_sha256, built_at = excluded.built_at, imported_at = excluded.imported_at`,
+    )} ON CONFLICT(id) DO UPDATE SET commit_sha = excluded.commit_sha, notes = excluded.notes, manifest_sha256 = excluded.manifest_sha256, built_at = excluded.built_at, imported_at = excluded.imported_at`,
   `INSERT INTO hosting_destinations (id, account_id, namespace, created_at, updated_at) VALUES ${row(
     [destinationId, "seed-account", "seed-clients", at(1), at(1)]
   )} ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, namespace = excluded.namespace, updated_at = excluded.updated_at`,

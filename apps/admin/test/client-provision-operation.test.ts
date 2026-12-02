@@ -1,5 +1,5 @@
 import { platformAccountId, platformWorkerName } from "@grasp-os/shared/names";
-import { assetKey } from "@grasp-os/shared/release";
+import { assetKey, manifestKey } from "@grasp-os/shared/release";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -381,7 +381,7 @@ describe("provisioning a placed client", () => {
         body: text,
       });
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: manifest.releaseId,
     });
 
@@ -407,7 +407,7 @@ describe("provisioning a placed client", () => {
         .filter(([name]) => name.endsWith("-core"))
         .map(([, script]) => script.migrationTag),
       rollback: await codeOf(
-        startClientRelease(db, staff, await attempt(clientId), {
+        startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
           rollback: true,
         })
       ),
@@ -421,6 +421,25 @@ describe("provisioning a placed client", () => {
     // Up to the module's last chunk, and never whole.
     expect(sent[0]).toContain(`${first}${second}`);
     expect(sent[0]).not.toContain(`${first}${second}${last}`);
+  });
+
+  it("stops before any Cloudflare call when the release's manifest changed in the bucket since its import", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    await env.RELEASES.put(
+      manifestKey(manifest.releaseId),
+      JSON.stringify({ ...manifest, notes: "feat(core): rewritten" })
+    );
+    const before = cloudflare.calls.length;
+
+    await failing(held);
+
+    expect(cloudflare.calls).toHaveLength(before);
+    await expect(operationOf(clientId)).resolves.toMatchObject({
+      status: "failed",
+      step: null,
+      error: "release_blob_mismatch",
+    });
   });
 
   it("does nothing once done", async () => {
@@ -441,14 +460,14 @@ describe("provisioning a placed client", () => {
     const manifest = await importRelease();
     const { clientId, operationId, held } = await setUp(manifest);
     await expect(
-      startClientProvision(db, staff, held, manifest.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, manifest.releaseId)
     ).resolves.toBe(operationId);
     await expect(
-      startClientProvision(db, staff, held, older.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, older.releaseId)
     ).resolves.toBe(operationId);
     const newer = await importRelease();
     await expect(
-      startClientProvision(db, staff, held, newer.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, newer.releaseId)
     ).resolves.toBe(operationId);
     await expect(
       db
@@ -468,7 +487,7 @@ describe("provisioning a placed client", () => {
     const newer = await importRelease();
 
     await expect(
-      startClientProvision(db, staff, held, newer.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, newer.releaseId)
     ).rejects.toMatchObject({ code: "operation_release_changed" });
     await expect(operationOf(clientId)).resolves.toMatchObject({
       releaseId: manifest.releaseId,
@@ -637,7 +656,7 @@ describe("provisioning a placed client", () => {
     // Published once, a core from before it changes nothing: its gate is kept.
     cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
     const later = await importRelease({ notes: "feat(core): later" });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));

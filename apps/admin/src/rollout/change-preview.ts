@@ -14,6 +14,7 @@ import { and, count, desc, eq, isNull } from "drizzle-orm";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents, clients, rollouts } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import type { ReleaseChanges } from "../releases/queries.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
@@ -75,11 +76,12 @@ export interface ChangePreview {
  */
 const changesOfMove = async (
   db: AdminDatabase,
+  store: ManifestStore,
   { to, from }: { to: string; from: string | null }
 ): Promise<ReleaseChanges> => {
   const [target, current] = await Promise.all([
-    importedManifest(db, to),
-    from === null ? null : importedManifest(db, from),
+    importedManifest(db, store, to),
+    from === null ? null : importedManifest(db, store, from),
   ]);
   const targetCommits = target?.commits ?? [];
   if (current === null) {
@@ -256,6 +258,7 @@ const reachOf = async (
  */
 export const previewChange = async (
   db: AdminDatabase,
+  store: ManifestStore,
   change: Change,
   now = new Date()
 ): Promise<ChangePreview> => {
@@ -264,7 +267,7 @@ export const previewChange = async (
   const changes =
     releaseId === null
       ? null
-      : await changesOfMove(db, { to: releaseId, from: fromReleaseId });
+      : await changesOfMove(db, store, { to: releaseId, from: fromReleaseId });
   return {
     change,
     ...reached,

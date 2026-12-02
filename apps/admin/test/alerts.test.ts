@@ -118,7 +118,7 @@ const releaseRecord = async (id: string) => {
     .values({
       id,
       commitSha: "0".repeat(40),
-      manifest: "{}",
+      notes: "",
       manifestSha256: "0".repeat(64),
       builtAt: new Date(),
       importedAt: new Date(),

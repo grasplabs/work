@@ -16,7 +16,7 @@ import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { deriveRouterSecret, routerTargetOf } from "@grasp-os/shared/router";
-import { and, asc, count, eq, gt, inArray, lte, min } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
@@ -192,10 +192,11 @@ const allKnown = (live: LiveStatus): boolean =>
   live.onboarding !== null;
 
 /**
- * Every client, as the admin recorded it, by id: two queries, whatever
- * their number, with no list of ids to bind (D1 binds at most 100).
+ * Every client, as the admin recorded it, by id, or client `only` alone:
+ * two queries, whatever their number, with no list of ids to bind (D1
+ * binds at most 100).
  */
-const recordedClients = async (db: AdminDatabase) => {
+const recordedClients = async (db: AdminDatabase, only?: string) => {
   const rows = await db
     .select({
       id: clients.id,
@@ -212,6 +213,7 @@ const recordedClients = async (db: AdminDatabase) => {
     .from(clients)
     // Its one operation, unique by client.
     .leftJoin(clientProvisions, eq(clientProvisions.clientId, clients.id))
+    .where(only === undefined ? undefined : eq(clients.id, only))
     .orderBy(asc(clients.id));
   // Two rows a client, core's and connect's: as many as the clients.
   const workers = await db
@@ -219,7 +221,8 @@ const recordedClients = async (db: AdminDatabase) => {
       clientId: clientWorkers.clientId,
       releaseId: clientWorkers.releaseId,
     })
-    .from(clientWorkers);
+    .from(clientWorkers)
+    .where(only === undefined ? undefined : eq(clientWorkers.clientId, only));
   const releasesOf = new Map<string, Set<string | null>>();
   for (const { clientId, releaseId } of workers) {
     const runs = releasesOf.get(clientId) ?? new Set();
@@ -228,41 +231,55 @@ const recordedClients = async (db: AdminDatabase) => {
   }
   return rows.map((row) => {
     const runs = releasesOf.get(row.id) ?? new Set();
-    const [only = null] = runs.size === 1 ? runs : [];
+    const [one = null] = runs.size === 1 ? runs : [];
     return {
       ...row,
-      release: only,
+      release: one,
       running: [...runs].filter((id) => id !== null),
     };
   });
 };
 
 /**
- * How many imported releases a client running `running` is behind
- * `target`: those built after the oldest it runs, up to the target. None
- * when it runs nothing yet or has no target.
+ * When each imported release was built, in ms, by id: one read of every
+ * release's record, a few hundred bytes each, for the whole grid.
  */
-const releasesBehind = async (
-  db: AdminDatabase,
+const buildTimes = async (
+  db: AdminDatabase
+): Promise<ReadonlyMap<string, number>> => {
+  const rows = await db
+    .select({ id: releases.id, builtAt: releases.builtAt })
+    .from(releases);
+  return new Map(rows.map(({ id, builtAt }) => [id, builtAt.getTime()]));
+};
+
+/**
+ * How many imported releases (`built`, their build times) a client
+ * running `running` is behind `target`: those built after the oldest it
+ * runs, up to the target. None when it runs nothing imported yet or has
+ * no target.
+ */
+export const releasesBehind = (
+  built: ReadonlyMap<string, number>,
   running: readonly string[],
   target: string | null
-): Promise<number> => {
-  if (running.length === 0 || target === null) {
+): number => {
+  const times = running.flatMap((id) => {
+    const at = built.get(id);
+    return at === undefined ? [] : [at];
+  });
+  const targeted = target === null ? undefined : built.get(target);
+  if (times.length === 0 || targeted === undefined) {
     return 0;
   }
-  const oldest = db
-    .select({ at: min(releases.builtAt) })
-    .from(releases)
-    .where(inArray(releases.id, [...running]));
-  const targeted = db
-    .select({ at: releases.builtAt })
-    .from(releases)
-    .where(eq(releases.id, target));
-  const [row] = await db
-    .select({ behind: count() })
-    .from(releases)
-    .where(and(gt(releases.builtAt, oldest), lte(releases.builtAt, targeted)));
-  return row?.behind ?? 0;
+  const oldest = Math.min(...times);
+  let behind = 0;
+  for (const at of built.values()) {
+    if (at > oldest && at <= targeted) {
+      behind += 1;
+    }
+  }
+  return behind;
 };
 
 /** A client's last deploy that failed, as the pass reads it. */
@@ -346,8 +363,7 @@ const stoppedChannels = async (
 };
 
 /** Where client `row`'s rollout stands (`GridRow["rollout"]`). */
-const rolloutOf = async (
-  db: AdminDatabase,
+const rolloutOf = (
   row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId" | "release"> & {
     running: readonly string[];
   },
@@ -356,15 +372,17 @@ const rolloutOf = async (
     targets,
     current,
     stopped,
+    built,
   }: {
     failed: ReadonlyMap<string, FailedDeploy>;
     targets: ChannelReleases;
     current: ReadonlyMap<Channel, Rollout>;
     stopped: ReadonlyMap<Channel, string>;
+    built: ReadonlyMap<string, number>;
   }
-): Promise<GridRow["rollout"]> => ({
+): GridRow["rollout"] => ({
   ...failedOf(row, row.release, failed.get(row.id), targets, current),
-  behind: await releasesBehind(db, row.running, targetOf(row, targets)),
+  behind: releasesBehind(built, row.running, targetOf(row, targets)),
   channelStopped: stopped.get(row.channel) ?? null,
 });
 
@@ -624,28 +642,38 @@ const setupOf = async (
     : { state: "needs_attention", reason: attention.reason };
 };
 
-/** Every client, as the admin recorded it, for the grid to show at once. */
-export const clientGrid = async (env: Env): Promise<GridRow[]> => {
+/**
+ * Every client, as the admin recorded it, for the grid to show at once;
+ * with `only`, that one client's row alone, for its own page. A handful
+ * of queries whatever the number of clients, and a run read only for one
+ * being provisioned (`setupOf`).
+ */
+export const clientGrid = async (
+  env: Env,
+  only?: string
+): Promise<GridRow[]> => {
   const domain = clientDomain(env);
   const db = adminDatabase(env.DB);
-  const [recorded, failed, targets, stopped] = await Promise.all([
-    recordedClients(db),
+  const [recorded, failed, targets, stopped, built] = await Promise.all([
+    recordedClients(db, only),
     failedDeploys(db),
     channelReleases(db),
     stoppedChannels(db),
+    buildTimes(db),
   ]);
   const context = {
     failed,
     targets,
     current: await currentRollouts(db, targets),
     stopped,
+    built,
   };
   return await Promise.all(
     recorded.map(async ({ running, ...row }) => ({
       ...row,
       hostname: domain === null ? null : `${row.id}.${domain}`,
       setup: await setupOf(env, db, row),
-      rollout: await rolloutOf(db, { ...row, running }, context),
+      rollout: rolloutOf({ ...row, running }, context),
     }))
   );
 };
@@ -663,11 +691,8 @@ export const gridLive = async (
   only?: string
 ): Promise<Record<string, LiveStatus>> => {
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const active = grid.filter(
-    ({ id, status }) =>
-      status === "active" && (only === undefined || id === only)
-  );
+  const grid = await clientGrid(env, only);
+  const active = grid.filter(({ status }) => status === "active");
   const answers = new Map<string, LiveStatus>();
   if (options.cache) {
     const kept = await Promise.all(
@@ -692,7 +717,8 @@ export const gridLive = async (
       secrets,
       store: secrets === null ? null : await storeCheck(secrets),
       manifestOf: async (id) => {
-        const known = manifests.get(id) ?? importedManifest(db, id);
+        const known =
+          manifests.get(id) ?? importedManifest(db, env.RELEASES, id);
         manifests.set(id, known);
         return await known;
       },

@@ -84,7 +84,7 @@ const provisioned = async (jurisdiction: Jurisdiction) => {
   );
   const held = { clientId, runId: runId ?? "" };
   const calls = cloudflare.calls.length;
-  await startClientProvision(db, staff, held, manifest.releaseId);
+  await startClientProvision(db, env.RELEASES, staff, held, manifest.releaseId);
   await runClientProvision(
     {
       api: cloudflareApi({ token, retryDelayMs: 0 }),

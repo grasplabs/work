@@ -169,6 +169,7 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
           // As the client's runner, which claimed it before this run began.
           await startClientRelease(
             db,
+            env.RELEASES,
             startedBy,
             { clientId, runId: event.instanceId },
             {

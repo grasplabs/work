@@ -399,7 +399,7 @@ describe("a client's changes, counted", () => {
     const internal = await live(before);
     const core = await coreScriptOf(internal.clientId);
     const held = await heldForApply(internal.clientId);
-    await startClientRelease(db, staff, held, {
+    await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: before,
       again: true,
       what: "settings",
@@ -416,7 +416,9 @@ describe("a client's changes, counted", () => {
       .update(clients)
       .set({ configChangedAt: new Date() })
       .where(eq(clients.id, internal.clientId));
-    await startClientRelease(db, staff, held, { releaseId: before });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: before,
+    });
     await runClientProvision(await deployContext(env), held);
 
     const client = await db
@@ -440,7 +442,7 @@ describe("a client's changes, counted", () => {
     const before = await placedRelease("feat(core): before");
     const internal = await live(before);
     const held = await heldForApply(internal.clientId);
-    await startClientRelease(db, staff, held, {
+    await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: before,
       again: true,
       what: "settings",
