@@ -141,6 +141,12 @@ interface IsolateBounds {
   maxBytes: number;
 }
 
+/** A tool call's, or a sync page's, bounds. */
+const callBounds: IsolateBounds = {
+  timeoutMs: callTimeoutMs,
+  maxBytes: nativeResponseBytes,
+};
+
 /**
  * A native connector's server in a fresh isolate, its egress held to
  * `routes`, both closing after `bounds.timeoutMs`, reading answers of
@@ -151,10 +157,7 @@ const isolateServer = async (
   connection: Connection,
   { manifest, code }: NativeConnector,
   egress: Pick<EgressProps, "callId" | "routes" | "values">,
-  { timeoutMs, maxBytes }: IsolateBounds = {
-    timeoutMs: callTimeoutMs,
-    maxBytes: nativeResponseBytes,
-  }
+  { timeoutMs, maxBytes }: IsolateBounds = callBounds
 ): Promise<NativeMcpServer> => {
   const props: EgressProps = {
     connector: manifest.name,
