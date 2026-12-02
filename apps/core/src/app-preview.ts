@@ -34,7 +34,7 @@ import {
 } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
-import { releaseOfRun, testSchemaOf } from "./draft-runs.ts";
+import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
 import type { BuildRun } from "./draft-runs.ts";
 import { DraftSeals, holdSeal } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
@@ -547,10 +547,12 @@ export class AppPreview extends DurableObject<Env> {
    * What a call of the preview runs on now (draft-runs.ts): the build it
    * shows now (its revision, whether it is the draft's own, and what its
    * calls run on), the one an open hands out (`opened`), and the seed its
-   * test store is named by. A call never waits for a build: with none
-   * kept, it is refused at once, with why the draft's build failed, or
-   * else as still being prepared (`page.build_slow`) while the build it
-   * starts runs, for the frame's update or the next open to hand out.
+   * test store is named by. The draft's gate passed with no page to
+   * show (an App of server code alone, `#pagelessRun`): the draft itself.
+   * A call never waits for a build: with none kept, it is refused at once,
+   * with why the draft's build failed, or else as still being prepared
+   * (`page.build_slow`) while the build it starts runs, for the frame's
+   * update or the next open to hand out.
    */
   async run(): Promise<{
     shown: {
@@ -562,7 +564,22 @@ export class AppPreview extends DurableObject<Env> {
     seed: string;
   }> {
     this.#reports.opened();
-    const { revision } = this.#stored();
+    const stored = this.#stored();
+    const { revision } = stored;
+    const pageless = await this.#pagelessRun(revision);
+    if (pageless !== undefined) {
+      const { seed } = this.#testStoreNow();
+      this.#emptyOld();
+      return {
+        shown: {
+          revision,
+          own: changesAnything(stored),
+          current: true,
+          run: pageless.run,
+        },
+        seed,
+      };
+    }
     const shown = this.#results.kept();
     if (shown === undefined) {
       const failed = this.#results.failure(revision);
@@ -585,6 +602,36 @@ export class AppPreview extends DurableObject<Env> {
       },
       seed,
     };
+  }
+
+  /**
+   * What the calls of the draft at `revision` run on while its gate passed
+   * it with no page to show (`page.not_found`, `#gateNow`), so no frame
+   * was kept of it: its server code, sealed as the gate sealed it (read
+   * back, or sealed again once swept). An App of server code alone is
+   * called all the same, by the agent and the test data; undefined
+   * otherwise, or once the draft moved past `revision`.
+   */
+  async #pagelessRun(
+    revision: number
+  ): Promise<{ run: BuildRun | undefined } | undefined> {
+    const failed = this.#results.failure(revision);
+    const draft = this.#stored();
+    if (
+      draft.revision !== revision ||
+      failed?.own !== true ||
+      !isExpectedError(failed.error) ||
+      failed.error.code !== "page.not_found"
+    ) {
+      return undefined;
+    }
+    const built = await draftBuildRun(
+      this.env,
+      this.#app,
+      await this.#shownOf(draft),
+      this.#sealer
+    );
+    return { run: built?.run };
   }
 
   /**
@@ -668,7 +715,9 @@ export class AppPreview extends DurableObject<Env> {
         return storeId;
       }
       const shown = this.#results.kept();
-      const run = shown?.revision === revision ? shown.run : undefined;
+      const pageless = await this.#pagelessRun(revision);
+      const kept = shown?.revision === revision ? shown.run : undefined;
+      const run = pageless === undefined ? kept : pageless.run;
       const release =
         run === undefined
           ? undefined

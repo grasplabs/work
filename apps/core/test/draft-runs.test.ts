@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { keepThrowawayStore } from "../src/data-stores.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
@@ -24,6 +25,7 @@ import {
   requestFor,
   storeEmptied,
 } from "./previews.ts";
+import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // An App's preview of its one shared draft (draft-runs.ts), from the
 // page's side: the draft run through the normal runner on the path every
@@ -1011,3 +1013,24 @@ describe(
     });
   }
 );
+
+describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
+  it("runs its calls on the draft as its gate passed it, with no frame kept to show", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    // What the agent's write waits for: the gate of the draft as it is.
+    await previewOf(app).prepare();
+
+    const answer = await callDraftOn(
+      env,
+      owner,
+      app,
+      JSON.stringify({
+        reference: { name: "notes.titles", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000 }
+    );
+
+    expect(outcome(answer)).toStrictEqual([]);
+  });
+});
