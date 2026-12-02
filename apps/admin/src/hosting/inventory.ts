@@ -17,6 +17,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type { ConnectGatewayProps } from "@grasp-os/shared/connect-gateway";
+import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import {
   clientResourceName,
   deploymentIdAlphabet,
@@ -37,46 +38,6 @@ import {
 import { holdsClient, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { clientHostingOf, resourceJurisdictionOf } from "./organization.ts";
-
-export const inventoryErrorCodes = [
-  /** No destination by that id. */
-  "destination_unknown",
-  /**
-   * The client is placed elsewhere: moving it is a
-   * migration onto new resources, never a relabel.
-   */
-  "placement_changed",
-  /** The client has no placement yet. */
-  "not_placed",
-  /** A release's bucket binding names no bucket. */
-  "bucket_jurisdiction",
-  /** A Durable Object migration the inventory can't follow without a decision (rename, transfer). */
-  "unsupported_durable_object_migration",
-  /** A recorded resource differs from what the release needs of that role. */
-  "resource_conflict",
-  /** A binding names a resource the client's inventory doesn't have (or hasn't observed). */
-  "resource_missing",
-  /** A resource that belongs to another client, deployment or destination. */
-  "foreign_resource",
-  /** A binding of a kind rendering doesn't map. */
-  "unsupported_binding",
-  /** A release resource the client naming scheme doesn't name (@grasp-os/shared/names). */
-  "resource_unnamed",
-  /** A binding that would take the Workers' Durable Objects out of the EU-restricted namespace. */
-  "durable_object_jurisdiction",
-  /** A binding names a placeholder rendering doesn't fill. */
-  "unknown_placeholder",
-  /** The destination has no Cloudflare account and namespace recorded. */
-  "destination_unsupported",
-  /** A resource exists under a recorded name, but no run of this client asked for it. */
-  "unowned_resource",
-  /** The provider reports a resource outside the jurisdiction the inventory records. */
-  "resource_outside_jurisdiction",
-  /** Another runner took the client over: this one changes nothing more. */
-  "runner_replaced",
-] as const;
-
-export type InventoryErrorCode = (typeof inventoryErrorCodes)[number];
 
 /** Why placing, allocating or rendering stopped: a fixed code and identifiers only. */
 export class InventoryError extends Error {

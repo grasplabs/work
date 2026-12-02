@@ -3,7 +3,7 @@
  * plain words, checked with the same rule the server applies
  * (`newClientIdSchema`), so the form says so as it is typed.
  */
-import { newClientIdSchema, reservedClientIds } from "@grasp-os/shared/router";
+import { newClientIdSchema, reservedClientIds } from "../router.ts";
 
 /** The longest an organization's web address may be. */
 export const maxClientIdLength = 50;

@@ -20,9 +20,11 @@
  * a rollout (src/rollout/plan.ts, `isPlatformFault`).
  */
 import "@tanstack/react-start/server-only";
-import type { DeployErrorCode } from "./deploy/errors.ts";
-import type { InventoryErrorCode } from "./hosting/inventory.ts";
-import type { ProvisionOperationErrorCode } from "./hosting/operation.ts";
+import type {
+  DeployErrorCode,
+  InventoryErrorCode,
+  ProvisionOperationErrorCode,
+} from "@grasp-os/shared/deployer/stop-codes";
 
 export type FailureKind = "platform" | "transient" | "release" | "person";
 

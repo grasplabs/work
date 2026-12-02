@@ -41,6 +41,8 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { allInOrder } from "./in-order.ts";
 import { latestApproval } from "./packages/approvals.ts";
+import { packageTypesNow } from "./packages/build.ts";
+import type { PackageTypesNow } from "./packages/build.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
@@ -592,7 +594,8 @@ const gatePages = async (
   store: GateStore,
   source: { app: AppId; version: number; files: Record<string, string> },
   release: () => Promise<Release>,
-  staging: Staging
+  staging: Staging,
+  packageTypes: PackageTypesNow | undefined
 ): Promise<{ pages: SavedBuild; frame?: Omit<GateFrame, "run"> }> => {
   const { app } = source;
   let frame: Omit<GateFrame, "run"> | undefined;
@@ -623,7 +626,8 @@ const gatePages = async (
       app,
       withReferences,
       store.previewRecords("module"),
-      store.previewRecords("check")
+      store.previewRecords("check"),
+      packageTypes
     );
     const { built } = compiled;
     // Stopped at a bound: unfinished (`savedBuild`), built again next time.
@@ -714,6 +718,9 @@ export const gate = async (
   sealer: Sealer,
   staging: Staging
 ): Promise<GateRun> => {
+  // Read once as it starts, for every check of it: whether the App's
+  // package types are ready decides whether its verdict may be kept.
+  const packageTypes = await packageTypesNow(env, app);
   const files = Object.fromEntries(
     await timedStage(
       "draftMs",
@@ -779,10 +786,10 @@ export const gate = async (
     }
   };
   const [{ pages, frame }, server, lint] = await Promise.all([
-    gatePages(env, store, source, release, staging),
+    gatePages(env, store, source, release, staging, packageTypes),
     timedStage(
       "serverMs",
-      async () => await draftServerBuild(env, source, inspection)
+      async () => await draftServerBuild(env, source, inspection, packageTypes)
     ),
     timedStage("lintMs", async () => await draftLint(env, store, changed)),
   ]);
@@ -811,6 +818,11 @@ export const gate = async (
     outcome: verdictOf(builds),
     builds,
     ...(kept === undefined ? {} : { frame: kept }),
-    lasting: concluded(builds, registered),
+    // Nor one whose checks were handed none of the App's pinned package
+    // types, which it has: not kept as it started, or their blob unread.
+    lasting:
+      concluded(builds, registered) &&
+      (packageTypes === undefined ||
+        (packageTypes.entry !== undefined && !packageTypes.missed())),
   };
 };
