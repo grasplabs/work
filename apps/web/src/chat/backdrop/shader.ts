@@ -922,7 +922,7 @@ const withProgram = (
     then(kept);
     return;
   }
-  const program = linking(gl, kind);
+  const program = linking(gl, KINDS[kind].source);
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   whenDone(
     () =>
