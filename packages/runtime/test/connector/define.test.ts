@@ -1678,6 +1678,9 @@ const countMail = tool({
   handler: async () => await Promise.resolve({ count: 0 }),
 });
 
+/** The tools of a connector that reaches a mailbox. */
+const mailTools = { "messages.count": countMail };
+
 /**
  * A connector on `hosts` with `tools`, a mail tool unless it says, whose
  * sign-in, its token going to `credential`, reads the account's addresses
@@ -1687,7 +1690,7 @@ const reading = (
   route: `GET ${string}`,
   hosts = [host],
   credential = [host],
-  tools: Record<string, ConnectorTool> = { "messages.count": countMail }
+  tools: Readonly<Record<string, ConnectorTool>> = mailTools
 ) =>
   defineConnector({
     name: "stock",
