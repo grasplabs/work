@@ -11,19 +11,24 @@ import {
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
 import {
+  Icon,
+  ArchiveIcon,
+  BuildingIcon,
   CalendarIcon,
   CircleCheckIcon,
+  CircleUserIcon,
   ClockIcon,
   FileIcon,
   FileInvoiceIcon,
   GlobeIcon,
   HourglassIcon,
-  Icon,
   InboxIcon,
   LinkIcon,
+  MailIcon,
   PlayIcon,
   RepeatIcon,
   SearchIcon,
+  SendIcon,
   ShieldAlertIcon,
   SparklesIcon,
   SplitIcon,
@@ -59,14 +64,14 @@ import {
   HubSpotLogo,
   MicrosoftLogo,
 } from "../../connections/brand-logos.ts";
-import { AppMark, apps } from "./app-mark.tsx";
+import { apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
 import type { PaletteProps, StageStep } from "./canvas-stage.tsx";
 
 // The steps to add (concept/workflow-canvas only): one compact panel after
 // the Nodes panel the person pointed to. A search on top, then the groups,
-// each a quiet label with its count and a hairline to the row's end, and a row per step: its line icon or
-// its app's own mark, and its name, one line. Only steps the workflow format
+// each a quiet label with its count and a hairline to the row's end, and a row per step: a plain line icon,
+// never an app's coloured logo (those stay on the canvas's cards), and its name, one line. Only steps the workflow format
 // and core have today (.concept-shots/24-palettes/inventory.md); what would
 // need a change is left out. Grasp never pays, so no payment step. A press adds a step at the end; a drag carries its compact
 // card onto a line. Arrow keys move between the rows.
@@ -75,14 +80,16 @@ import type { PaletteProps, StageStep } from "./canvas-stage.tsx";
 // xl − space-2.
 
 /** One step to offer. */
-interface Offer {
+export interface Offer {
   step: StageStep;
   /** One line on what it does, under the pointer. */
   line: string;
+  /** The list's own mark when the card's is an app's logo: a plain line icon, as every row has. */
+  icon?: IconData;
 }
 
 /** A group of offers. */
-interface Group {
+export interface Group {
   id: string;
   name: string;
   offers: Offer[];
@@ -216,7 +223,7 @@ const cardOf = (
 ): StageStep => ({ id, title, subtitle, ...mark });
 
 /** The steps the platform has, in the groups a person thinks in. */
-const useGroups = (): Group[] => {
+export const useStepGroups = (): Group[] => {
   const { t } = useLingui();
   const gmail: App = { name: "Gmail", logo: GmailLogo };
   const hubspot: App = { name: "HubSpot", logo: HubSpotLogo };
@@ -249,6 +256,7 @@ const useGroups = (): Group[] => {
             { logo: microsoft }
           ),
           line: t`Starts when a new message or file arrives in a connected account.`,
+          icon: MailIcon,
         },
         {
           step: cardOf("webhook", t`From a webhook`, t`Start · Webhook`, {
@@ -345,6 +353,7 @@ const useGroups = (): Group[] => {
             logo: gmail,
           }),
           line: t`Sends an email from your account, and replies come back to the run.`,
+          icon: SendIcon,
         },
         {
           step: cardOf(
@@ -354,12 +363,14 @@ const useGroups = (): Group[] => {
             { logo: apps.exact }
           ),
           line: t`Finds a supplier by name or VAT number.`,
+          icon: BuildingIcon,
         },
         {
           step: cardOf("hubspot", t`Find a contact`, t`HubSpot · Action`, {
             logo: hubspot,
           }),
           line: t`Looks a person up by name or email.`,
+          icon: CircleUserIcon,
         },
         {
           step: cardOf(
@@ -369,6 +380,7 @@ const useGroups = (): Group[] => {
             { logo: apps.sendcloud }
           ),
           line: t`Makes a label for an order in Sendcloud.`,
+          icon: ArchiveIcon,
         },
         {
           step: cardOf("files", t`Save a file`, t`Files · Action`, {
@@ -451,11 +463,7 @@ const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
           {...stylex.props(styles.row)}
         >
           <span {...stylex.props(styles.mark)}>
-            {step.logo === undefined ? (
-              <Icon icon={step.icon ?? SparklesIcon} />
-            ) : (
-              <AppMark app={step.logo} size="xs" />
-            )}
+            <Icon icon={offer.icon ?? step.icon ?? SparklesIcon} />
           </span>
           <span {...stylex.props(styles.name)}>{step.title}</span>
         </button>
@@ -471,7 +479,7 @@ export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
   const { t, i18n } = useLingui();
   const [query, setQuery] = useState("");
   const words = query.trim().toLocaleLowerCase();
-  const groups = useGroups()
+  const groups = useStepGroups()
     .map((group) => ({
       ...group,
       offers: group.offers.filter((offer) =>

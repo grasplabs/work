@@ -15,6 +15,11 @@ import {
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   ArrowLeftRightIcon,
   FloorPlanIcon,
   Icon,
@@ -81,6 +86,8 @@ export interface StageStep {
   logo?: App;
   orb?: OrbId;
   icon?: IconData;
+  /** What the step does, in one line: the kind's mark says it under the pointer. */
+  hint?: string;
 }
 
 /** What the palette hands the stage when a drag starts. */
@@ -485,7 +492,7 @@ const Mark = ({ step }: { step: StageStep }) => {
   if (step.orb !== undefined) {
     return <Orb orb={step.orb} size="md" />;
   }
-  return (
+  const tile = (
     <span {...stylex.props(styles.tile)}>
       {step.logo === undefined ? (
         <Icon icon={step.icon ?? PlusIcon} />
@@ -493,6 +500,15 @@ const Mark = ({ step }: { step: StageStep }) => {
         <AppMark app={step.logo} size="md" />
       )}
     </span>
+  );
+  if (step.hint === undefined) {
+    return tile;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{tile}</TooltipTrigger>
+      <TooltipContent side="top">{step.hint}</TooltipContent>
+    </Tooltip>
   );
 };
 
@@ -534,10 +550,10 @@ const gapUnder = (
 };
 
 /** How a run stands: not running, at step `at`, or done. */
-type Run = { at: number } | "done" | null;
+export type Run = { at: number } | "done" | null;
 
 /** The step a run is at, or null when none runs. */
-const liveOf = (run: Run): number | null =>
+export const liveOf = (run: Run): number | null =>
   run === null || run === "done" ? null : run.at;
 
 /** The run's simulation: one step lit after another. */
@@ -560,7 +576,7 @@ const useRun = (count: number, start: boolean) => {
 };
 
 /** What every toolbar is handed: the stage's state and its acts. */
-interface Tools {
+export interface Tools {
   mode: string;
   setMode: (mode: string) => void;
   zoom: number;
@@ -817,7 +833,7 @@ const Composer = ({
 };
 
 /** The stage's keys: V, H, C, Shift+1, ⌘+ and ⌘−, ⌘↵, / and +. */
-const useKeys = (active: boolean, tools: Tools) => {
+export const useKeys = (active: boolean, tools: Tools) => {
   useEffect(() => {
     if (!active) {
       return () => {
@@ -912,7 +928,7 @@ const pathsOf = (steps: StageStep[], over: number | null): string[] =>
   });
 
 /** The carried step, as its compact card: under the pointer, or locked to the axis over a line. */
-const Ghost = ({ carry }: { carry: Carry }) => (
+export const Ghost = ({ carry }: { carry: Carry }) => (
   <div
     data-stage-ghost=""
     {...stylex.props(
@@ -1035,7 +1051,7 @@ const ChatPanel = ({
 };
 
 /** The stage's chrome: the toolbar docked on the composer, or, with the chat open, floating. */
-const Chrome = ({
+export const Chrome = ({
   tools,
   beside,
   onComposer,
@@ -1093,7 +1109,7 @@ const Chrome = ({
  * (FLIP), with the spring, over Damsko's ui time; with reduced motion it is simply there. The bar
  * is a new element in its new place, so the move runs when the element changes, from where the
  * last one stood. */
-const useFlip = (element: HTMLElement | null) => {
+export const useFlip = (element: HTMLElement | null) => {
   const last = useRef<{ node: HTMLElement; box: DOMRect } | null>(null);
   useLayoutEffect(() => {
     if (element === null) {
@@ -1128,7 +1144,7 @@ const useFlip = (element: HTMLElement | null) => {
 };
 
 /** The comments' button at the stage's corner, its count of open ones, and their list under it. */
-const CommentsCorner = ({
+export const CommentsCorner = ({
   threads,
   onOpen,
 }: {
