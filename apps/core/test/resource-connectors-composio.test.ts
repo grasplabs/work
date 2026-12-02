@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { commitApp } from "./apps.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -123,7 +124,7 @@ describe("Composio connector resource bindings", { timeout: 120_000 }, () => {
     const app = await contactsApp();
     const input = { email: "grace@acme.test" };
     await call(app, "crm.create", input, "create-2");
-    const [held] = await app.builder.api.pendingActions.list();
+    const [held] = await inboxHeld(app.builder);
     if (held === undefined) {
       throw new Error("Expected a held action");
     }
@@ -132,7 +133,7 @@ describe("Composio connector resource bindings", { timeout: 120_000 }, () => {
       async () =>
         await app.builder.api.pendingActions.confirm(held.id, held.inputHash)
     );
-    const stillWaiting = await app.builder.api.pendingActions.list();
+    const stillWaiting = await inboxHeld(app.builder);
     await app.builder.api.pendingActions.confirm(held.id, held.inputHash);
     const answered = await call(app, "crm.create", input, "create-2");
     expect({

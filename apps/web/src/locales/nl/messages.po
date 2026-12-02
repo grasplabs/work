@@ -8261,10 +8261,6 @@ msgstr "Uit wat je team zei, versie {version}"
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Uit jullie {suite}, jullie documenten en wat mensen aanvroegen."
 
-#: src/frame/app-sidebar.tsx
-msgid "From your Apps"
-msgstr "Uit je apps"
-
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
 msgstr "Uit jullie documenten en wat mensen aanvroegen."
@@ -13719,11 +13715,6 @@ msgstr "Optioneel"
 msgid "Options"
 msgstr "Opties"
 
-#: src/apps/settings-sections.ts
-msgctxt "the settings an app offers itself"
-msgid "Options"
-msgstr "Opties"
-
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "of"
@@ -17495,6 +17486,7 @@ msgstr "Stakeholder aangewezen: de {role}"
 msgid "Starry night"
 msgstr "Sterrennacht"
 
+#: src/chat/approvals.tsx
 #: src/inbox/items.ts
 msgid "Start {name}?"
 msgstr "{name} starten?"
@@ -19624,10 +19616,6 @@ msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."
 msgstr "Deze app bestaat niet meer, of is niet met je gedeeld."
-
-#: src/apps/app-settings.tsx
-msgid "This App offers no options."
-msgstr "Deze App biedt geen opties."
 
 #: src/error-words.ts
 msgid "This App or workflow no longer exists, or you can't open it."

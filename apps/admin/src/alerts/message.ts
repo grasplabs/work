@@ -272,6 +272,10 @@ const deployWhy = (code: string): string =>
 /** What happens next, when nobody needs to act. */
 const nothingToDo = "Nobody needs to do anything.";
 
+/** What a deploy that failed for a reason in it needs. */
+const retryOnSetup =
+  "Someone needs to retry it on its Setup page once what stopped it is fixed.";
+
 /**
  * What to do about a change to Stable nobody meant, one sentence for every
  * kind of it, so changes told together share it once, however many.
@@ -458,16 +462,30 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     };
   }
   if (event.kind === "restore_failed") {
+    // Urgent only while it may serve nothing; otherwise it still runs the
+    // release before, which nobody needs to rescue. Its card is a failure's
+    // either way, as every failed deploy's is.
     return {
-      what: [
-        "Urgent: deploy and restore failed",
-        "Urgent: deploys and restores failed",
-      ],
       about: name,
-      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
-      next: [
-        "It may serve nothing. Someone needs to look at its Setup page now.",
-      ],
+      ...(event.runs === undefined
+        ? {
+            what: [
+              "Urgent: deploy and restore failed",
+              "Urgent: deploys and restores failed",
+            ],
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
+            next: [
+              "It may serve nothing. Someone needs to look at its Setup page now.",
+            ],
+          }
+        : {
+            what: [
+              "Deploy failed, previous release kept",
+              "Deploys failed, previous releases kept",
+            ],
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back was refused too. ${name} still runs ${event.runs}. ${deployWhy(event.code)}`,
+            next: [retryOnSetup],
+          }),
       fields: fields(event.code),
     };
   }
@@ -480,7 +498,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       next: [
         isPlatformFault(event.code)
           ? "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
-          : "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+          : retryOnSetup,
       ],
       fields: fields(event.code),
     };

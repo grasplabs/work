@@ -113,11 +113,11 @@ export interface AgentApi {
  * isolate reaches it only through the one capability its run is handed
  * (code-mode.ts `apiBridge`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
- * object, in process (`withOwnChat` in durable-objects.ts), never through
+ * object, in process (`withOwnObject` in durable-objects.ts), never through
  * a call back into it. Its public methods are what the code may call.
  */
 export abstract class RunApi<S extends AgentScope = AgentScope> {
-  /** The chat's object's env (`withOwnChat`). */
+  /** The chat's object's env (`withOwnObject`). */
   protected readonly env: Env;
   /** Whom and where the run acts for, as core set it. */
   protected readonly scope: S;

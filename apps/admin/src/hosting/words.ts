@@ -117,6 +117,8 @@ const startWords: Readonly<Record<string, string>> = {
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",
+  run_stale:
+    "Its attempt made no progress for half an hour, so it was ended and started again.",
   run_gone:
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
@@ -160,6 +162,10 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
     "The router's map has an entry for this hostname that the router can't read: fix or remove it, then retry.",
   assets_upload_timed_out:
     "Its web pages' files took more than 8 minutes to upload to Cloudflare, so the upload was stopped. The next try sends only the files Cloudflare doesn't have yet.",
+  startup_cpu_exceeded:
+    "Cloudflare refused the new version because it took too long to start. This usually passes on a retry.",
+  startup_memory_exceeded:
+    "Cloudflare refused the new version because it used too much memory to start. This usually passes on a retry.",
 };
 
 /** What an error the deploy didn't expect (`unexpected`) is said as. */
@@ -302,6 +308,8 @@ const failureCauses = {
   generation_behind: "retry",
   router_entry_invalid: "staff",
   assets_upload_timed_out: "retry",
+  startup_cpu_exceeded: "retry",
+  startup_memory_exceeded: "retry",
 } as const satisfies Record<
   ProvisionOperationErrorCode | InventoryErrorCode | DeployErrorCode,
   FailureCause

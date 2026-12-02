@@ -1,4 +1,3 @@
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import type {
   DirectorySuite,
   OnboardingDirectory,
@@ -54,8 +53,8 @@ export interface SetupData {
   review: OnboardingReview;
   /** What the admin chose about what Grasp may connect. */
   choices: SetupChoices;
-  /** The suites the company signs in with. */
-  signIn: OAuthProvider[];
+  /** The IdPs the company's people sign in with, by provider id: a suite's is its provider's. */
+  signIn: string[];
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
   identity: Identity;

@@ -11,10 +11,10 @@ import type {
   StoredRecord,
 } from "@grasp-os/shared/stores";
 import { dataErrors } from "@grasp-os/shared/stores";
-import { DurableObject } from "cloudflare:workers";
 
 import migrations from "./db/data-store/migrations/migrations.js";
 import { migrateOnWake } from "./db/migrate.ts";
+import { CoreObject } from "./durable-objects.ts";
 import type {
   ChunkRecord,
   FileContent,
@@ -56,7 +56,7 @@ const watchSweepMs = 5 * 60 * 1000;
 /** The key a discarded fixture store keeps, alone (`discardFixture`). */
 const discardedKey = "grasp_fixture_discarded";
 
-export class DataStore extends DurableObject<Env> {
+export class DataStore extends CoreObject {
   readonly #host: StoreHost;
   readonly #watches = new StoreWatches();
   /** The fixture store this object was found to be (`#admitScope`). */
@@ -64,7 +64,7 @@ export class DataStore extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.#host = new StoreHost(ctx, env);
+    this.#host = new StoreHost(ctx, this.env);
     this.#host.onTablesMoved = (moved) => {
       this.#watches.changed(moved);
     };

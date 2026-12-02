@@ -1245,7 +1245,7 @@ describe("what a chat writes for others once it used something only its person m
         once: new Set(ids).size,
         oldestFirst: ids[0] === held.id,
         lastSent: listed.at(-1)?.request,
-        more: waits.appWritesMore,
+        more: waits.more.appWrite,
       }).toStrictEqual({
         listed: heldAppCallsPage,
         once: heldAppCallsPage,

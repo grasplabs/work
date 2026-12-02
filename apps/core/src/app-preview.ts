@@ -15,7 +15,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
-import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
@@ -56,7 +55,8 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
+import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import {
@@ -260,7 +260,7 @@ export interface WrittenStages {
   startedAt: number;
 }
 
-export class AppPreview extends DurableObject<Env> {
+export class AppPreview extends CoreObject {
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1241,7 +1241,7 @@ export class AppPreview extends DurableObject<Env> {
       frame !== undefined &&
       (outcome === "passed" || !changesAnything(draft))
     ) {
-      this.#keepFrame(frame, shown, revision, generation, line);
+      this.#keepFrame(frame, shown, revision, generation, line, outcome);
     } else if (outcome === "unchecked") {
       this.#results.fail(
         revision,
@@ -1294,12 +1294,19 @@ export class AppPreview extends DurableObject<Env> {
         changes: {},
         definition: null,
       });
-      const { frame } = await withStages(
+      const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
         async () => await this.#gateOf(version)
       );
       if (frame !== undefined) {
-        this.#keepFrame(frame, version, draft.revision, generation, line);
+        this.#keepFrame(
+          frame,
+          version,
+          draft.revision,
+          generation,
+          line,
+          outcome
+        );
       }
     } catch (error) {
       // Never the draft's outcome: that stands, said to its frames.
@@ -1330,15 +1337,17 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Keeps `frame`, the pages of `shown` that stand for the draft at
-   * `revision`, as the build its frames open on, unless what decides it
-   * changed since generation `generation` began (preview-results.ts).
+   * `revision`, whose gate found `outcome`, as the build its frames open
+   * on, unless what decides it changed since generation `generation`
+   * began (preview-results.ts).
    */
   #keepFrame(
     frame: GateFrame,
     shown: DraftState,
     revision: number,
     generation: number,
-    line: StageFields
+    line: StageFields,
+    outcome: GateRun["outcome"]
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
@@ -1349,6 +1358,14 @@ export class AppPreview extends DurableObject<Env> {
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
         ...(frame.run === undefined ? {} : { run: frame.run }),
+        // The changelog as the last build that passed saw it: a refused
+        // build kept in its place (the App's version, or a draft that
+        // changes nothing) carries that forward, so the refusal still
+        // names what a release changed since; none known, every entry.
+        kitEntries:
+          outcome === "passed"
+            ? kitEntries
+            : (this.#results.kept()?.kitEntries ?? 0),
       },
       generation
     );
@@ -1364,14 +1381,29 @@ export class AppPreview extends DurableObject<Env> {
    * a newer one was written before it built, never with that one's
    * findings; `pending` once the build wait passed (pages.ts
    * `buildWaitMs`): the build runs on, and the next to ask finds its
-   * verdict. `draft.conflict` for a revision the draft never reached.
+   * verdict. `draft.conflict` for a revision the draft never reached. A
+   * refusal names what changed in the kit since the last good build was
+   * built (`kitChanges`), when a release changed it since: what the agent
+   * fixing it reads beside the findings.
    */
   async checked(revision: number): Promise<GateAnswer> {
     const answered = await withinBuildWait(
       this.env,
       async () => await this.#checked(revision)
     );
-    return answered === "late" ? { revision, outcome: "pending" } : answered;
+    if (answered === "late") {
+      return { revision, outcome: "pending" };
+    }
+    const kept = this.#results.kept();
+    if (
+      !("builds" in answered) ||
+      answered.outcome !== "refused" ||
+      kept === undefined
+    ) {
+      return answered;
+    }
+    const kitChanges = kitChangesSince(kept.kitEntries);
+    return kitChanges === undefined ? answered : { ...answered, kitChanges };
   }
 
   /**

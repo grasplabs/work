@@ -22,6 +22,7 @@ import {
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { followedChat, heldStepOf, stepIn, waitsOf } from "./chat-follow.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
@@ -207,7 +208,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       decided: [["decided"], ["decided"], ["decided"]],
       asked: 0,
@@ -268,7 +269,7 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       held: [
         { id: one.id, action: "mail.send", output: answered },
@@ -454,7 +455,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
       steered: sentToModel.includes("No, show me the draft first."),
     }).toStrictEqual({
       answer: "Here is the draft instead.",
@@ -502,7 +503,7 @@ describe("a step that held calls", setUpTime, () => {
       results: results.length,
       held: await heldAnswers(chat),
       searched: await mail.searched(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       visits: [visited],
       before: [],
@@ -543,7 +544,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       searched: await mail.searched(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       visits: [visited],
       answer: "I won't open it.",
@@ -578,7 +579,7 @@ describe("a step that held calls", setUpTime, () => {
       // Its step ended where it stood, as pi ends a call it stopped.
       results: await codeResults(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
       stopped: { dropped: [] },
@@ -745,7 +746,7 @@ describe("a step that held calls", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
-    const heldMeanwhile = await person.api.pendingActions.list();
+    const heldMeanwhile = await inboxHeld(person);
     await runInDurableObject(sessionOf(chat), (_instance, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
@@ -761,7 +762,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       results: await codeResults(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       heldMeanwhile: ["mail.send"],
       answer: "It was cut off.",
@@ -900,7 +901,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       calls: did.calls,
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       answer: "Sent.",
       held: [
@@ -1003,7 +1004,7 @@ describe("a step that held calls", setUpTime, () => {
       asked,
       held: await heldAnswers({ ...chat, stub: workspace(env, chat.id) }),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       opened: true,
       told: { until: true, last: false },
@@ -1041,7 +1042,7 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       held: [
         {

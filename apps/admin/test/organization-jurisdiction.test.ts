@@ -26,7 +26,7 @@ import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, destination, placedClient, staff } from "./hosting.ts";
+import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { callServerFn } from "./pages.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -95,7 +95,7 @@ const provisioned = async (jurisdiction: Jurisdiction) => {
       router: {
         hosts: env.ROUTER_HOSTS,
         domain: "grasp.test",
-        smoke: { retryDelayMs: 0 },
+        smoke,
         namespace,
         dispatcher: cloudflare.dispatcher(account.id, namespace),
       },

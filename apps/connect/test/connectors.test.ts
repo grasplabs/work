@@ -1,17 +1,13 @@
-import { v } from "@grasp-os/runtime/connector";
+import { isSuite, v } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
-import {
-  companyToolClasses,
-  oauthProviderSchema,
-  toolClassOf,
-} from "@grasp-os/shared/connect";
+import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { appRecords, nativeConnector } from "../src/bundled-connectors.ts";
 import { connectionTokens } from "../src/db/schema.ts";
 import { rightKey, rightsFor, rightsHeld } from "../src/provider-rights.ts";
 import { providerFor } from "../src/providers.ts";
@@ -47,9 +43,12 @@ import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 // The sample connector's `probe.*` tools make each attempt from inside the
 // isolate, as connector code gone wrong would.
 
-/** The suites' sign-ins, as their connectors declare them. */
-const suiteConfigs = oauthProviderSchema.options.flatMap((id) => {
-  const config = providerFor(id);
+/**
+ * The suites' sign-ins, as their connectors declare them: the release's
+ * suites are its connectors whose sign-in pins the organization's tenant.
+ */
+const suiteConfigs = appRecords().flatMap((record) => {
+  const config = isSuite(record) ? providerFor(record.provider) : undefined;
   return config?.kind === "oauth" ? [config] : [];
 });
 
@@ -576,9 +575,13 @@ describe("a native connector", () => {
   });
 
   it("is what each provider's connections run, with the scopes connect asks for when every class is on and a shared mailbox pointed at", () => {
-    expect(suiteConfigs.map(({ id }) => id)).toStrictEqual(
-      oauthProviderSchema.options
-    );
+    // The release's two suites, and the sample app whose sign-in pins a
+    // tenant as theirs do.
+    expect(suiteConfigs.map(({ id }) => id).toSorted()).toStrictEqual([
+      "google",
+      "microsoft",
+      "sample-tenant",
+    ]);
     for (const config of suiteConfigs) {
       const connector = nativeConnector(config.server);
       expect(connector?.manifest.provider).toBe(config.id);

@@ -582,16 +582,21 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("lets a declared tool's file import the SDK, its own files and Microsoft 365's parser readers, never a file of the old kit's or a parser of its own", () => {
+    it("lets a declared tool's file import the SDK, its readers of formats and its own files, never a file of the old kit's or a parser of its own", () => {
       const oldKitOnly =
         "only the old kit's own files import it, so a declared tool brings none of the runtime.";
       const sdkOnly =
-        "a connector imports @grasp-os/sdk/connector and its own files, nothing else.";
+        "a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.";
       expect({
         sdk: mayImport(
           "google-workspace",
           "sheets.ts",
           "@grasp-os/sdk/connector"
+        ),
+        formats: mayImport(
+          "microsoft-365",
+          "word.ts",
+          "@grasp-os/sdk/connector/formats"
         ),
         own: mayImport("google-workspace", "sheets.ts", "./drive.ts"),
         googleSyncs: mayImport(
@@ -612,7 +617,7 @@ describe(
           "sheets.ts",
           "cloudflare:sockets"
         ),
-        parsersOfTools: mayImport("microsoft-365", "mail.ts", "parse5"),
+        toolParser: mayImport("microsoft-365", "mail.ts", "parse5"),
         textReader: mayImport("microsoft-365", "onenote.ts", "./text.ts"),
         wordReader: mayImport("microsoft-365", "files.ts", "./word.ts"),
         textParser: mayImport("microsoft-365", "text.ts", "parse5"),
@@ -620,7 +625,11 @@ describe(
           mayImport("microsoft-365", "word.ts", "fflate"),
           mayImport("microsoft-365", "word.ts", "saxes"),
         ],
-        anotherParser: mayImport("microsoft-365", "word.ts", "parse5"),
+        runtimeFormats: mayImport(
+          "microsoft-365",
+          "text.ts",
+          "@grasp-os/runtime/connector/formats"
+        ),
         readerZod: mayImport("microsoft-365", "text.ts", "zod"),
         readerSyncs: mayImport("microsoft-365", "word.ts", "./graph-sync.ts"),
         syncsEachOther: mayImport(
@@ -635,6 +644,7 @@ describe(
         ),
       }).toStrictEqual({
         sdk: true,
+        formats: true,
         own: true,
         googleSyncs: oldKitOnly,
         googleEntry: oldKitOnly,
@@ -642,12 +652,12 @@ describe(
         upAndBack: oldKitOnly,
         runtime: sdkOnly,
         socket: sdkOnly,
-        parsersOfTools: sdkOnly,
+        toolParser: sdkOnly,
         textReader: true,
         wordReader: true,
-        textParser: true,
-        wordParsers: [true, true],
-        anotherParser: sdkOnly,
+        textParser: sdkOnly,
+        wordParsers: [sdkOnly, sdkOnly],
+        runtimeFormats: sdkOnly,
         readerZod: sdkOnly,
         readerSyncs: oldKitOnly,
         syncsEachOther: true,
@@ -679,6 +689,100 @@ describe(
         computedDeclared: true,
         computedKit: "built",
       });
+    });
+  }
+);
+
+/** A suite's connector: its sign-in pins the organization's tenant, for the provider `suite`. */
+const suiteApp = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "suite-app",
+  provider: "suite",
+  title: "Suite",
+  hosts: ["api.suite.test"],
+  auth: auth.oauth2({
+    authorizeUrl: "https://login.suite.test/{tenant}/oauth2/authorize",
+    tokenUrl: "https://login.suite.test/{tenant}/oauth2/token",
+    scopes: { openid: "Sign you in", "Items.Read": "Read your items" },
+    tenant: "guid",
+    idToken: {
+      issuer: "https://login.suite.test/{tenant}/v2.0",
+      subject: "oid",
+      email: ["email"],
+      claims: { tid: "{tenant}" },
+    },
+  }),
+  tools: {
+    "items.get": tool({
+      description: "Gets an item",
+      readOnly: true,
+      reach: "own",
+      scopes: ["Items.Read"],
+      routes: ["GET /v1/items/{id}"],
+      args: { id: v.string().segment() },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ id }) => ({ id }),
+    }),
+  },
+});
+`;
+
+/** Builds the connectors at `entries` and `sources`, each written to a file of its own, as one release. */
+const buildRelease = async (
+  entries: readonly string[],
+  sources: readonly string[]
+): Promise<void> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "release-"));
+  folders.push(folder);
+  const written = sources.map((source, at) => {
+    const own = path.join(folder, `connector-${at}`);
+    mkdirSync(own);
+    writeFileSync(path.join(own, "connector.ts"), source);
+    return path.join(own, "connector.ts");
+  });
+  await buildConnectors(
+    [...entries, ...written],
+    path.join(folder, "connectors.js")
+  );
+};
+
+describe(
+  "connect's build, of a release as a whole",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("refuses a connector without a provider record that no suite's record signs in for", async () => {
+      // Connect's sample connector of the old kit runs on Microsoft 365's
+      // connections: a release without that suite has nothing it signs in with.
+      await expect(
+        buildRelease(
+          [path.join(import.meta.dirname, "test/fixtures/sample-connector.ts")],
+          [suiteApp]
+        )
+      ).rejects.toThrow(
+        "sample carries no provider record, and no suite's signs in for it"
+      );
+    });
+
+    it("refuses a connector serving an MCP server under a suite's name, beside the suite's connector", async () => {
+      await expect(buildRelease([], [suiteApp])).resolves.toBeUndefined();
+      await expect(
+        buildRelease(
+          [],
+          [
+            suiteApp,
+            served(
+              "suite",
+              '{ url: "https://mcp.suite.test/mcp", registration: "dcr" }'
+            ),
+          ]
+        )
+      ).rejects.toThrow(
+        "suite serves an MCP server under another connector's provider"
+      );
     });
   }
 );

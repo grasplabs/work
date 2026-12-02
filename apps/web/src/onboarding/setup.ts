@@ -1,5 +1,5 @@
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
-import type { CatalogSource, OAuthProvider } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connect";
 import type {
   OnboardingProgress,
   Plan,
@@ -40,8 +40,8 @@ export const stepIndex = (step: SetupStep, path: SetupPath = steps): number =>
 export interface DocumentSource {
   id: DocumentSourceId;
   name: string;
-  /** A suite's own places come with its sign-in; the others connect on their own. */
-  suite: OAuthProvider | null;
+  /** A suite's own places come with its sign-in, by its provider; the others connect on their own. */
+  suite: string | null;
   integration: { source: CatalogSource; id: string };
 }
 
@@ -96,7 +96,7 @@ const namedNothing: Named = { suites: [], sources: [] };
  * company that works in Google isn't offered Microsoft): those it named,
  * when it named any of them; all of them otherwise.
  */
-export const suitesFor = <Suite extends OAuthProvider>(
+export const suitesFor = <Suite extends string>(
   offered: readonly Suite[],
   named: Named = namedNothing
 ): Suite[] => {
@@ -111,7 +111,7 @@ export const suitesFor = <Suite extends OAuthProvider>(
  * offered, unless already `noted`.
  */
 export const sourcesFor = (
-  signIn: readonly OAuthProvider[],
+  signIn: readonly string[],
   named: Named = namedNothing,
   noted: readonly DocumentSourceId[] = []
 ): DocumentSource[] => {

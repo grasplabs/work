@@ -1,7 +1,6 @@
 import {
   composioConsentText,
   composioKeyConsentText,
-  oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Permission } from "@grasp-os/shared/permissions";
@@ -624,8 +623,7 @@ export const ConnectionsAccess = ({
                 {ranOutText(
                   connection.source === "connector" ||
                     (connection.source === "native" &&
-                      oauthProviderSchema.safeParse(connection.provider)
-                        .success),
+                      connection.suite === true),
                   integration.offered,
                   identity.staff
                 )}

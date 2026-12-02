@@ -508,6 +508,59 @@ describe("connector events", () => {
     ]);
   });
 
+  it("report none of the files a drive held as they started, even ones dated that very moment, only what came after", async () => {
+    const outlook = await connected();
+    const files = listener(outlook, {
+      type: "m365.file.created",
+      resource: financeDrive,
+    });
+    // Created the moment they start, so new by their date: only the
+    // position the drive was polled from as they started keeps them out.
+    for (let n = 1; n <= 3; n += 1) {
+      graph.change(financeDrive, createdFile(financeDrive, n, now()));
+    }
+    await sync([files]);
+    const fresh = createdFile(financeDrive, 4, now());
+    graph.change(financeDrive, fresh);
+    later();
+    await sync([files]);
+    const events = await outboxed();
+
+    expect(events.map(({ id }) => id)).toStrictEqual([fresh.id]);
+  });
+
+  it("poll a drive again at once while it has more, and a minute later once it has caught up", async () => {
+    const outlook = await connected();
+    const files = listener(outlook, {
+      type: "m365.file.created",
+      resource: financeDrive,
+    });
+    await sync([files]);
+    for (let n = 1; n <= 120; n += 1) {
+      graph.change(financeDrive, createdFile(financeDrive, n, now()));
+    }
+    later();
+    await sync([files]);
+    const [more] = await sources();
+    const first = await outboxed();
+    const moreAt = Date.now();
+    await sync([files]);
+    const [caughtUp] = await sources();
+    const all = await outboxed();
+
+    expect({
+      first: first.length,
+      more: more?.poll_at,
+      all: all.length,
+      caughtUp: caughtUp?.poll_at,
+    }).toStrictEqual({
+      first: 100,
+      more: moreAt,
+      all: 120,
+      caughtUp: moreAt + pollIntervalMs,
+    });
+  });
+
   it("read a flood of mail that built up over an unread hour a hundred at a time, the rest at once, each once", async () => {
     const outlook = await connected();
     await sync([listener(outlook)]);

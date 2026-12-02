@@ -8261,10 +8261,6 @@ msgstr "De lo que dijo tu equipo, versión {version}"
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Según tu {suite}, tus documentos y lo que pidió la gente."
 
-#: src/frame/app-sidebar.tsx
-msgid "From your Apps"
-msgstr "De tus aplicaciones"
-
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
 msgstr "Según tus documentos y lo que pidió la gente."
@@ -13719,11 +13715,6 @@ msgstr "Opcional"
 msgid "Options"
 msgstr "Opciones"
 
-#: src/apps/settings-sections.ts
-msgctxt "the settings an app offers itself"
-msgid "Options"
-msgstr "Opciones"
-
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "o"
@@ -17495,6 +17486,7 @@ msgstr "Parte interesada designada: {role}"
 msgid "Starry night"
 msgstr "Noche estrellada"
 
+#: src/chat/approvals.tsx
 #: src/inbox/items.ts
 msgid "Start {name}?"
 msgstr "¿Iniciar {name}?"
@@ -19624,10 +19616,6 @@ msgstr "Esta aplicación necesitó demasiada capacidad de cálculo y se detuvo. 
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."
 msgstr "Esta aplicación ya no existe o no se ha compartido contigo."
-
-#: src/apps/app-settings.tsx
-msgid "This App offers no options."
-msgstr "Esta App no ofrece opciones."
 
 #: src/error-words.ts
 msgid "This App or workflow no longer exists, or you can't open it."

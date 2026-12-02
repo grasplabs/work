@@ -37,6 +37,7 @@ import { allEvents } from "./audit-events.ts";
 import { followedChat, heldStepOf } from "./chat-follow.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
@@ -634,7 +635,7 @@ describe("a chat's ChatSession", () => {
       results: results.length,
       held: readResult(results[0]?.text).held,
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
       meanwhile: {

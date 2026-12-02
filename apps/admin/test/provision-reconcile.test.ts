@@ -11,7 +11,12 @@ import {
 import { z } from "zod";
 
 import { clientGrid } from "../src/clients/grid.ts";
-import { auditEvents, clientProvisions, releases } from "../src/db/schema.ts";
+import {
+  auditEvents,
+  clientProvisions,
+  clients,
+  releases,
+} from "../src/db/schema.ts";
 import {
   autoResumeAction,
   episodeOf,
@@ -32,7 +37,8 @@ import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { db, onChannel, release, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
-import { ended, startsOf } from "./runs.ts";
+import { ended, holdSecretReadsOf, startsOf } from "./runs.ts";
+import type { HeldReads } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 import { setupPage } from "./setup-page.ts";
 
@@ -57,8 +63,11 @@ mockAccess();
 
 const hour = 60 * 60 * 1000;
 
-/** Far enough ahead that any backoff has passed. */
+/** Far enough ahead that any backoff, and its half hour, have passed. */
 const later = (): Date => new Date(Date.now() + 5 * hour);
+
+/** A minute ahead: well inside its half hour. */
+const soon = (): Date => new Date(Date.now() + 60_000);
 
 /** A release imported to provision with, built now: newer than any before it. */
 const importedRelease = async (): Promise<string> => {
@@ -249,16 +258,18 @@ describe("provisioning that heals itself", () => {
     }
   });
 
-  it("asks a person to look once its automatic resumes haven't got it through, keeps resuming, and a staff retry clears it", async () => {
+  it("asks a person to look once it isn't set up half an hour after staff last acted, keeps resuming, and a staff retry clears it", async () => {
     const clientId = await added();
     let runId = await startedByStaff(clientId);
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
     const outcomes: string[] = [];
-    for (let tick = 0; tick < 5; tick += 1) {
+    // A minute in, then hours on.
+    const ticks = [soon(), later(), later(), later(), later()];
+    for (const at of ticks) {
       // oxlint-disable-next-line no-await-in-loop -- one tick after another
       await stopped(clientId, runId, "probe_clock_unarmed");
       // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      outcomes.push(await reconcileClient(env, clientId, later()));
+      outcomes.push(await reconcileClient(env, clientId, at));
       runId = runs.started.at(-1) ?? runId;
     }
     await stopped(clientId, runId, "probe_clock_unarmed");
@@ -279,8 +290,8 @@ describe("provisioning that heals itself", () => {
       resumesSinceRetry: resumes.at(-1)?.attempt,
     }).toStrictEqual({
       outcomes: ["resumed", "resumed", "resumed", "resumed", "resumed"],
-      // Once, as its third automatic resume didn't get through.
-      recorded: [{ attempts: 3, code: "probe_clock_unarmed" }],
+      // Once, past its half hour, after its first automatic resume.
+      recorded: [{ attempts: 1, code: "probe_clock_unarmed" }],
       needing: {
         setup: "stuck",
         grid: { state: "needs_attention", reason: "stuck" },
@@ -290,6 +301,172 @@ describe("provisioning that heals itself", () => {
       afterRetry: { setup: null, grid: { state: "stopped" }, shown: false },
       resumedAfterRetry: "resumed",
       resumesSinceRetry: 1,
+    });
+    await terminated(runs.started.at(-1) ?? "");
+  });
+
+  it.each([
+    { recorded: "running", error: null },
+    // An earlier try failed for something passing, and the run retries it.
+    { recorded: "failed", error: "probe_unanswered" },
+  ] as const)(
+    "ends an attempt that made no progress for half an hour, its operation $recorded, and resumes the client",
+    async ({ recorded, error }) => {
+      const clientId = await added();
+      // Each attempt hangs where it reads its client key: stuck where
+      // nothing of it moves, as one whose isolate died there.
+      const held: HeldReads[] = [];
+      using runs = startsOf(
+        adminWorkflows.provisionPlacedClient,
+        async (stub) => {
+          held.push(await holdSecretReadsOf(stub, "CLIENT_KEY"));
+        }
+      );
+      const runId = await startedByStaff(clientId);
+      await held[0]?.reached(1);
+      await db
+        .update(clientProvisions)
+        .set({ status: recorded, error })
+        .where(eq(clientProvisions.clientId, clientId));
+
+      try {
+        const moving = await reconcileClient(env, clientId);
+        const stale = await reconcileClient(
+          env,
+          clientId,
+          new Date(Date.now() + 31 * 60_000)
+        );
+        const first = await adminWorkflow(
+          env,
+          adminWorkflows.provisionPlacedClient
+        )
+          .get(runId)
+          .then(async (run) => await run.status());
+        const resumes = await detailsOf(clientId, autoResumeAction);
+        const view = await getProvisioning(env, clientId);
+
+        expect({
+          // Its run still goes: another run has it.
+          moving:
+            recorded === "running"
+              ? moving === "progressing"
+              : moving === "refused",
+          stale,
+          first: first.status,
+          starts: runs.started.length,
+          after: resumes.map(({ after }) => after),
+          // Its resume runs, as its own: shown working.
+          phase: view?.phase,
+        }).toStrictEqual({
+          moving: true,
+          stale: "resumed",
+          first: "terminated",
+          starts: 2,
+          after: ["run_stale"],
+          phase: "provisioning",
+        });
+      } finally {
+        for (const reads of held) {
+          reads.release();
+        }
+      }
+      await terminated(runs.started.at(-1) ?? "");
+    }
+  );
+
+  it("ends a retry that hangs before its first step, its operation an earlier run's, and resumes the client", async () => {
+    const clientId = await added();
+    // An earlier run stopped, recorded on the operation.
+    await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
+    // Staff's retry hangs where it reads its client key, before it records
+    // anything of its own.
+    const held: HeldReads[] = [];
+    using runs = startsOf(
+      adminWorkflows.provisionPlacedClient,
+      async (stub) => {
+        held.push(await holdSecretReadsOf(stub, "CLIENT_KEY"));
+      }
+    );
+    const retry = await startedByStaff(clientId);
+    await held[0]?.reached(1);
+
+    try {
+      const stale = await reconcileClient(
+        env,
+        clientId,
+        new Date(Date.now() + 31 * 60_000)
+      );
+      const retried = await adminWorkflow(
+        env,
+        adminWorkflows.provisionPlacedClient
+      )
+        .get(retry)
+        .then(async (run) => await run.status());
+      const resumes = await detailsOf(clientId, autoResumeAction);
+
+      expect({
+        stale,
+        ended: retried.status,
+        starts: runs.started.length,
+        after: resumes.map(({ after }) => after),
+      }).toStrictEqual({
+        stale: "resumed",
+        ended: "terminated",
+        starts: 2,
+        after: ["run_stale"],
+      });
+    } finally {
+      for (const reads of held) {
+        reads.release();
+      }
+    }
+    await terminated(runs.started.at(-1) ?? "");
+  });
+
+  it("waits on a channel with no release yet, starts by itself once one is promoted, and counts its time from then, not from when it was added", async () => {
+    // Added hours ago, on a channel nothing was promoted to yet.
+    const clientId = await added();
+    await db
+      .update(clients)
+      .set({ channel: "beta" })
+      .where(eq(clients.id, clientId));
+    await db
+      .update(auditEvents)
+      .set({ at: new Date(Date.now() - 2 * hour) })
+      .where(
+        and(
+          eq(auditEvents.clientId, clientId),
+          eq(auditEvents.action, "client.create")
+        )
+      );
+    using runs = startsOf(adminWorkflows.provisionPlacedClient);
+
+    const waiting = await reconcileClient(env, clientId, later());
+    const view = await getProvisioning(env, clientId);
+    await onChannel(await importedRelease(), "beta");
+    const started = await reconcileClient(env, clientId, later());
+    // Minutes since it started: nobody is asked to look at it yet.
+    await stopped(clientId, runs.started.at(-1) ?? "", "probe_unanswered");
+    const afterStart = await reconcileClient(
+      env,
+      clientId,
+      new Date(Date.now() + 6 * 60_000)
+    );
+
+    expect({
+      waiting,
+      notStarted: view?.notStarted,
+      started,
+      afterStart,
+      starts: runs.started.length,
+      asked: await detailsOf(clientId, needsAttentionAction),
+    }).toStrictEqual({
+      waiting: "waiting",
+      notStarted: "no_release",
+      started: "resumed",
+      afterStart: "resumed",
+      starts: 2,
+      asked: [],
     });
     await terminated(runs.started.at(-1) ?? "");
   });

@@ -6,7 +6,6 @@ import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
 import { chatPlatformSchema } from "./chat.ts";
-import { oauthProviderSchema } from "./connect-names.ts";
 import type { CatalogGroup } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
@@ -33,8 +32,8 @@ import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema } from "./workflows.ts";
 
-export { catalogGroups, oauthProviderSchema } from "./connect-names.ts";
-export type { CatalogGroup, OAuthProvider } from "./connect-names.ts";
+export { catalogGroups } from "./connect-names.ts";
+export type { CatalogGroup } from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -141,14 +140,12 @@ export interface PendingReference {
 // never leave it (threat model R1).
 
 /**
- * Names no app may take: the suites above, whose sign-in connect handles
- * itself; the directory's, the documents' and the HR platform's admin
- * connections (`./directory.ts`, `./document-places.ts`, `./hr.ts`),
- * which no connector's calls may use;
- * and Composio, whose connections are another kind.
+ * Names no app may take: the directory's, the documents' and the HR
+ * platform's admin connections (`./directory.ts`, `./document-places.ts`,
+ * `./hr.ts`), which no connector's calls may use; and Composio, whose
+ * connections are another kind.
  */
 const reservedProviderIds: ReadonlySet<string> = new Set([
-  ...oauthProviderSchema.options,
   ...directoryProviderSchema.options,
   ...placesProviderSchema.options,
   ...hrProviderSchema.options,
@@ -156,22 +153,18 @@ const reservedProviderIds: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Any other app a person signs in to, with OAuth 2.0 or an API key, as its
- * native connector's provider record describes it (runtime/connector's
- * `signInSchema`): `hubspot`, `sample-crm`. Never one of the suites' names.
+ * An app a person signs in to, with OAuth 2.0, an API key or a login, as
+ * its native connector's provider record describes it (runtime/connector's
+ * `signInSchema`): `hubspot`, `sample-crm`. A suite is one too, whose
+ * record pins its sign-in to the organization's tenant (runtime/connector's
+ * `isSuite`): which names are suites is the release's to say. Whose token
+ * a native connector's calls get.
  */
 export const appProviderSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{1,62}$/u)
   .refine((id) => !reservedProviderIds.has(id), "A reserved provider name");
 export type AppProvider = z.infer<typeof appProviderSchema>;
-
-/** Whose token a native connector's calls get: a suite's or an app's. */
-export const connectorProviderSchema = z.union([
-  oauthProviderSchema,
-  appProviderSchema,
-]);
-export type ConnectorProvider = z.infer<typeof connectorProviderSchema>;
 
 /**
  * Personal: the person's own account, used only for them. Shared: an
@@ -203,7 +196,7 @@ export const connectionPersonSchema = z.strictObject({
   accounts: z
     .array(
       z.strictObject({
-        provider: oauthProviderSchema,
+        provider: appProviderSchema,
         subject: identifierSchema,
       })
     )
@@ -235,8 +228,9 @@ export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 /**
  * A connector served through its vendor's MCP server: one made from a
  * URL (`urlConnectorIdSchema`), or a built-in of the release by its name
- * (`tracker`). Which names are built-ins is connect's to say; a suite's
- * name never is one.
+ * (`tracker`). Which names are built-ins is connect's to say; a native
+ * connector's provider never is one (runtime/connector's
+ * `shadowingConnectors`).
  */
 export const connectorIdSchema = z.union([
   urlConnectorIdSchema,
@@ -506,12 +500,11 @@ export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 export const startConnectionSchema = z.strictObject({
   person: connectionPersonSchema,
   /**
-   * A connector's provider, or a read-only admin connection of a suite
-   * (the directory's, the documents'), which no
-   * connector's calls use.
+   * A connector's provider (an app's, a suite's among them, or a URL-made
+   * connector's ID), or a read-only admin connection of a suite (the
+   * directory's, the documents'), which no connector's calls use.
    */
   provider: z.union([
-    connectorProviderSchema,
     directoryProviderSchema,
     placesProviderSchema,
     connectorIdSchema,
@@ -798,6 +791,12 @@ export interface RevocationByHand {
   accountName: string | null;
   /** A personal connection's owner, by ID (core adds their name). */
   ownerUserId: string | null;
+  /**
+   * Where the account's owner removes Grasp's access by hand, as the
+   * provider's sign-in declares it; absent where that is in the app's own
+   * settings (and from a connect from before it was sent).
+   */
+  revokeByHand?: string;
 }
 
 /** As people see it: a personal connection's owner by name too. */
@@ -810,18 +809,6 @@ export interface RevocationToDo extends RevocationByHand {
   ownerIsMember: boolean;
 }
 
-/**
- * Where an account's owner removes Grasp's access by hand at a provider
- * whose grants Grasp revokes, where the provider has one place for it;
- * undefined where it is in the app's own settings.
- */
-export const revokeByHandAt = (provider: string): string | undefined =>
-  provider === "google" ||
-  provider === "google-directory" ||
-  provider === "google-documents"
-    ? "https://myaccount.google.com/connections"
-    : undefined;
-
 /** One connection, as people see it: never its tokens. */
 export interface ConnectionSummary {
   id: string;
@@ -832,6 +819,13 @@ export interface ConnectionSummary {
   source: ConnectionSource;
   /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
   provider: string;
+  /**
+   * Set on a native connection to one of the release's suites, a provider
+   * whose connector pins its sign-in to the organization's tenant
+   * (runtime/connector's `isSuite`): a person signs in to it again here.
+   * Absent on any other, such as a suite's read-only admin connection.
+   */
+  suite?: true;
   /**
    * What it reaches, as people know it (connect's `reachedName`): its
    * connector's name, a native suite's catalog name, an HTTP connection's
@@ -938,16 +932,15 @@ export interface ListedConnection extends ConnectionSummary {
 /**
  * Whether a person can sign in again to `connection`: whoever may
  * disconnect it (its owner, or an admin for a shared one), never Grasp
- * staff, only a native suite's or a connector's made from a URL, and only
- * while its catalog entry is offered.
+ * staff, only a native suite's (`suite`) or a connector's made from a URL,
+ * and only while its catalog entry is offered.
  */
 export const canSignInAgain = (
-  connection: Pick<ListedConnection, "source" | "provider" | "scope">,
+  connection: Pick<ListedConnection, "source" | "scope" | "suite">,
   offered: boolean,
   person: { role: string; staff: boolean }
 ): boolean =>
-  ((connection.source === "native" &&
-    oauthProviderSchema.safeParse(connection.provider).success) ||
+  ((connection.source === "native" && connection.suite === true) ||
     connection.source === "connector") &&
   offered &&
   (connection.scope === "personal" || isAdmin(person.role)) &&
@@ -1094,7 +1087,7 @@ export const revocationsListed = 200;
  */
 export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
-   * Starts signing in to a native suite (`OAuthProvider`), or to a
+   * Starts signing in to a native suite, by its provider, or to a
    * connector made from a URL whose server signs in with OAuth, by its ID:
    * the provider's URL to send the browser to.
    */
@@ -1433,7 +1426,7 @@ export const composioToolkitSchema = z
  * answering, say).
  */
 export const catalogEntryRefSchema = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("native"), id: connectorProviderSchema }),
+  z.strictObject({ source: z.literal("native"), id: appProviderSchema }),
   z.strictObject({ source: z.literal("composio"), id: composioToolkitSchema }),
   z.strictObject({ source: z.literal("connector"), id: connectorIdSchema }),
 ]);
@@ -1444,6 +1437,12 @@ export interface CatalogEntry {
   source: CatalogSource;
   /** A native provider (`microsoft`), or a Composio toolkit's slug. */
   id: string;
+  /**
+   * Set on a native entry of one of the release's suites (runtime/connector's
+   * `isSuite`), which anyone may connect as their own: connect sets it from
+   * the suite's connector, never from the entry's source.
+   */
+  suite?: true;
   name: string;
   categories: string[];
   /**
@@ -1484,8 +1483,8 @@ export interface CatalogEntry {
   companyNetwork?: string;
 
   /**
-   * For a connector made from a URL whose server signs in with OAuth, the
-   * host its sign-in page is on (its authorization endpoint's), shown
+   * For a native one, or a connector whose server signs in with OAuth,
+   * the host its sign-in page is on (its authorization endpoint's), shown
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;
@@ -2444,7 +2443,6 @@ export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
  * their own. Grasp staff have none, and decide none.
  */
 export interface PendingActionsApi {
-  list: () => Promise<PendingAction[]>;
   /**
    * Runs the held action `id`, with the input whose hash is `inputHash`,
    * once: its answer, as the call would have had it. A chat's agent is

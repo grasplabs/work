@@ -1,4 +1,3 @@
-import type { OAuthProvider } from "./connect.ts";
 import type { DocumentSourceId } from "./onboarding-choices.ts";
 import type { InterviewLocale } from "./onboarding.ts";
 
@@ -37,8 +36,8 @@ export const contextDocumentsMax = 4;
 
 /** What the onboarding knows of the company from its kickoff. */
 export interface OnboardingContext {
-  /** The suites the kickoff says the company works in; empty when it named none. */
-  suites: OAuthProvider[];
+  /** The suites the kickoff says the company works in, by their providers; empty when it named none. */
+  suites: string[];
   /** The places for documents the kickoff named; empty when it named none. */
   sources: DocumentSourceId[];
   /** The HR platform the kickoff named, by its product name ("Personio"); null when it named none. */

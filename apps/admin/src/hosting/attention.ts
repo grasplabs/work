@@ -4,10 +4,11 @@
  * automatic resumes in it, and whether the admin gave up and a person
  * needs to look (`provision.needs_attention`). No table of its own, so
  * nothing to drift: a staff member starting, resuming or switching the
- * client starts a new episode, which clears it.
+ * client starts a new episode, which clears it, as does the reconciler
+ * starting it from nothing.
  */
 import "@tanstack/react-start/server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
@@ -57,24 +58,38 @@ export interface Episode {
   lastAttemptAt: Date | null;
 }
 
-/** When client `clientId`'s current episode started. */
+/**
+ * When client `clientId`'s current episode started: when staff last acted
+ * on its provisioning, or the reconciler last started it from nothing (an
+ * automatic resume after no stop: once what kept it from starting was
+ * fixed), whichever is later. A client that waited to start counts its
+ * time from when it started.
+ */
 const episodeStart = async (
   db: AdminDatabase,
   clientId: string
 ): Promise<Date> => {
-  const [byHand] = await db
+  const [started] = await db
     .select({ at: auditEvents.at })
     .from(auditEvents)
     .where(
       and(
         eq(auditEvents.clientId, clientId),
-        inArray(auditEvents.action, byHandActions),
-        sql`${auditEvents.actor} <> 'system'`
+        or(
+          and(
+            inArray(auditEvents.action, byHandActions),
+            sql`${auditEvents.actor} <> 'system'`
+          ),
+          and(
+            eq(auditEvents.action, autoResumeAction),
+            sql`json_extract(${auditEvents.detail}, '$.after') IS NULL`
+          )
+        )
       )
     )
     .orderBy(desc(auditEvents.at))
     .limit(1);
-  return byHand?.at ?? new Date(0);
+  return started?.at ?? new Date(0);
 };
 
 /** Client `clientId`'s episode, from its audit events. */

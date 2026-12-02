@@ -37,7 +37,7 @@ import { notFound } from "./cloudflare-api-kit.ts";
 import type { AccountState, ApiCall, CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { clientScripts, graspAccount } from "./grasp-account.ts";
-import { db, destination, placedClient, staff } from "./hosting.ts";
+import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
 import { buildRelease, putBlobs } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 import { ended } from "./runs.ts";
@@ -76,7 +76,7 @@ export const context = {
   router: {
     hosts: env.ROUTER_HOSTS,
     domain,
-    smoke: { retryDelayMs: 0 },
+    smoke,
     // The stage these tests' admin serves (deploy/context.ts sets it).
     namespace: clientsNamespace("production"),
     dispatcher: cloudflare.dispatcher(
@@ -638,8 +638,8 @@ export const stops: Stop[] = [
     stopped: "core",
     code: "smoke_check_failed",
     plan: (_account, clientId) => {
-      // As many failed health checks as the smoke check tries.
-      cloudflare.coreOf(clientId).unhealthy = 5;
+      // More failed health checks than the smoke check tries.
+      cloudflare.coreOf(clientId).unhealthy = 1000;
     },
   },
 ];

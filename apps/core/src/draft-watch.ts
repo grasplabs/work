@@ -1,5 +1,4 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
-import { DurableObject } from "cloudflare:workers";
 
 import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -16,6 +15,7 @@ import type {
   Who,
   Writer,
 } from "./draft-store.ts";
+import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 import { workflowKind } from "./workflow-resources.ts";
 
@@ -26,7 +26,7 @@ import { workflowKind } from "./workflow-resources.ts";
 // App's draft and its followers are the App's own object's
 // (app-preview.ts).
 
-export class DraftWatch extends DurableObject<Env> {
+export class DraftWatch extends CoreObject {
   #draft: DraftStore | undefined;
   readonly #followers = new DraftFollowers(this.ctx);
 

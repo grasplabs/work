@@ -3,7 +3,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
-  ChatMade,
   ChatMessage,
   ChatPictureType,
   ChatPlan,
@@ -39,6 +38,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
+import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
@@ -65,6 +65,7 @@ import { memberOf } from "./connections.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
+import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
@@ -165,9 +166,7 @@ type Frame = Awaited<ReturnType<ChatTranscript["frameAfter"]>>;
  * A window of the chat (`ChatTranscript.window`), which a follow takes in
  * place of the messages it had, with what its first update says once.
  */
-type Window = Awaited<ReturnType<ChatTranscript["window"]>> & {
-  answeredBuilds: ChatMade[];
-};
+type Window = Awaited<ReturnType<ChatTranscript["window"]>>;
 
 /**
  * What one follower is sent next, as pi's log has it (`#followerRead`):
@@ -184,8 +183,7 @@ type FollowerRead = { replacedThrough: number | undefined } & (
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but
  * a new start for a window, which sends what the chat shows whole and says
- * once what goes with it (`first`, and `older`, `answeredBuilds`,
- * `unreadBefore`).
+ * once what goes with it (`first`, and `older`, `unreadBefore`).
  */
 const updatesFor = (
   read: FollowerRead,
@@ -197,9 +195,9 @@ const updatesFor = (
     updates.replacedThrough = read.replacedThrough;
     return updates;
   }
-  const { older, answeredBuilds, unreadBefore } = read.window;
+  const { older, unreadBefore } = read.window;
   return new ChatUpdates(
-    { ...first, older, answeredBuilds, unreadBefore },
+    { ...first, older, unreadBefore },
     read.replacedThrough
   );
 };
@@ -1149,6 +1147,8 @@ export class ChatSession extends ConversationObject {
     }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
+    // A turn under way goes on as its chat opens, beside the reads below.
+    this.conversation.resumeUnderWay();
     // Read from pi's log, with awaits: whatever the chat shows meanwhile
     // goes in a flush after the accept below (`#changes`).
     const changes = this.#changes;
@@ -1222,15 +1222,10 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The window a follow takes in place of what it had (`ChatTranscript.window`,
-   * opening at what its person hadn't read by `seen` when that fits), with
-   * what the chat's answered Builds made, read from the whole chat.
+   * opening at what its person hadn't read by `seen` when that fits).
    */
   async #windowRead(seen: number | null): Promise<Window> {
-    const { transcript } = this.conversation;
-    return {
-      ...(await transcript.window(seen)),
-      answeredBuilds: await transcript.answeredBuilds(),
-    };
+    return await this.conversation.transcript.window(seen);
   }
 
   /**
@@ -1365,8 +1360,8 @@ export class ChatSession extends ConversationObject {
       return member.identity;
     };
     const held = conversation.heldStep(userId);
-    // Held App writes have no bound: only their first page is sent.
-    let appWritesMore = 0;
+    // Of a kind with no bound, its first page is sent, and how many more wait.
+    const more: ChatWaits["more"] = {};
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
       step: async () => {
         const step = await held;
@@ -1385,7 +1380,7 @@ export class ChatSession extends ConversationObject {
       },
       appWrite: async () => {
         const rows = await conversation.heldAppCalls(userId, "web", Date.now());
-        appWritesMore = conversation.heldAppCallsCount(userId) - rows.length;
+        more.appWrite = conversation.heldAppCallsCount(userId) - rows.length;
         const calls = await shownAppCalls(env, rows);
         return calls.map((item) => ({ kind: "appWrite", item }));
       },
@@ -1397,6 +1392,19 @@ export class ChatSession extends ConversationObject {
         const requests = await chatPackageRequests(env, ref);
         return requests.map((item) => ({ kind: "packages", item }));
       },
+      start: async () => {
+        const person = await identity();
+        // Never listed with what an erasure took, as held App writes
+        // aren't: checked first while any waits, which withdraws them.
+        if ((await heldStartsWaiting(env, person, ref)) > 0) {
+          await conversation.erasureChecked(userId);
+        }
+        // A page, as of held App writes.
+        const starts = await heldStartsOf(env, person, ref, heldAppCallsPage);
+        more.start =
+          (await heldStartsWaiting(env, person, ref)) - starts.length;
+        return starts.map((item) => ({ kind: "start", item }));
+      },
     };
     const kinds: readonly ChatWaitingKind[] = [
       "step",
@@ -1404,6 +1412,7 @@ export class ChatSession extends ConversationObject {
       "appWrite",
       "connection",
       "packages",
+      "start",
     ];
     const waits = this.#waits;
     const read = await Promise.all(
@@ -1422,7 +1431,7 @@ export class ChatSession extends ConversationObject {
     );
     return {
       waiting: read.flatMap(({ waiting }) => waiting),
-      appWritesMore,
+      more,
       refused: read.flatMap(({ refused }) => refused),
     };
   }
@@ -1626,6 +1635,16 @@ export class ChatSession extends ConversationObject {
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {
     await this.conversation.erase(...args);
+  }
+
+  async erasureChecked(
+    ...args: Parameters<AgentConversation["erasureChecked"]>
+  ) {
+    await this.conversation.erasureChecked(...args);
+  }
+
+  async holdChecked(...args: Parameters<AgentConversation["holdChecked"]>) {
+    return await this.conversation.holdChecked(...args);
   }
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {

@@ -8,6 +8,7 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
+import { objectEnv } from "../durable-objects.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -309,6 +310,10 @@ const unfinished = (mark: CancelMark | undefined): mark is CancelMark =>
 // core alone.
 
 export class WorkflowRuns extends WorkflowRun<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, objectEnv(env, ctx));
+  }
+
   /**
    * The run's AI calls, kept in memory across its activations (host.ts,
    * `AiCalls`): an activation that starts after another gave up on an

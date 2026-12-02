@@ -1,4 +1,3 @@
-import { oauthProviderSchema } from "@grasp-os/shared/connect-names";
 import { directorySuiteSchema } from "@grasp-os/shared/directory";
 import type {
   OnboardingDirectory,
@@ -441,11 +440,11 @@ export const Route = createFileRoute("/setup")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/", replace: true });
     }
-    // The suites the company signs in with: their places where documents live come first.
-    const signIn = signInOptions.flatMap(({ providerId }) => {
-      const suite = oauthProviderSchema.safeParse(providerId);
-      return suite.success ? [suite.data] : [];
-    });
+    // The IdPs the company's people sign in with, never Grasp's staff's:
+    // the places where documents live of a suite by the same id come first.
+    const signIn = signInOptions.flatMap(({ providerId, staff }) =>
+      staff ? [] : [providerId]
+    );
     // The suites people sign in with here: their directories, and where their documents live, can be connected.
     const suites = directorySuites.filter((suite) =>
       signInOptions.some(({ providerId }) => providerId === suite)

@@ -11,7 +11,8 @@
     "./react": "./src/react.ts",
     "./workflow": "./src/workflow.ts",
     "./testing": "./src/testing.ts",
-    "./connector": "./src/connector.ts"
+    "./connector": "./src/connector.ts",
+    "./connector/formats": "./src/connector-formats.ts"
   },
   "dependencies": {
     "@grasp-os/runtime": "workspace:*"

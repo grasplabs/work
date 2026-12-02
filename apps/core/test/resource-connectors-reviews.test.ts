@@ -10,6 +10,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { reviewResourceBindings } from "../src/resource-bindings.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -100,7 +101,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       async () =>
         await confirmPendingAction(env, mailer.by, held.id, held.inputHash)
     );
-    const waiting = await mailer.builder.api.pendingActions.list();
+    const waiting = await inboxHeld(mailer.builder);
     expect({
       refused,
       sent: await sentCount("Wider"),

@@ -95,7 +95,7 @@ export type Viewer = Pick<Identity, "role" | "staff" | "userId">;
 
 /** One App: its card. */
 export const OneApp = ({
-  overview: { app, contents },
+  overview: { app, contents, picture },
   viewer,
 }: {
   overview: AppOverview;
@@ -182,6 +182,7 @@ export const OneApp = ({
           )
         }
         meta={metaOf[status]}
+        picture={picture}
         scene={scene}
         title={name}
       />

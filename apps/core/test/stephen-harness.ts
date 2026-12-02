@@ -103,6 +103,7 @@ import type {
   StephenSuite,
   StephenTeam,
 } from "./fixtures/stephen-world.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import type { Idp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
@@ -995,7 +996,7 @@ const observeCase = async (
     // step waits on the changes it holds, the card beside them.
     latencyMs = performance.now() - started;
     ({ answer } = reply);
-    pending = [...(await person.api.pendingActions.list())];
+    pending = [...(await inboxHeld(person))];
     if (reply.outcome === "waiting") {
       await settled(place.stub, chat.id, person.userId);
     } else if (reply.outcome !== "answered") {

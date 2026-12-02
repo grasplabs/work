@@ -31,13 +31,6 @@ const pathEnd = (href: string): number => {
   return at === -1 ? href.length : at;
 };
 
-/**
- * The path of the App's route `href`, without its `/`: what the page's
- * own routes take as their splat (`_splat`), `""` for the App's `/`.
- */
-export const appSplat = (href: string): string =>
-  href.slice(0, pathEnd(href)).replace(/^\//u, "");
-
 /** The page's address for the App's route `href` (`/tasks/12?tab=notes`). */
 export const pageHref = ({ root, sub }: AppAddress, href: string): string => {
   const end = pathEnd(href);

@@ -68,6 +68,7 @@ import { revokeChatPermissions } from "./chat-connections.ts";
 import type {
   ChatHarness,
   ChatHost,
+  openViewer,
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
@@ -85,7 +86,7 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
-import type { ChatFacts } from "./chat-transcript.ts";
+import type { ChatFacts, TranscriptLog } from "./chat-transcript.ts";
 import {
   answersAlone,
   liveTurnOf,
@@ -112,7 +113,7 @@ import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { DeliveryMarks } from "./delivery-marks.ts";
 import { workspace } from "./durable-objects.ts";
-import { dropHeldStarts } from "./held-starts.ts";
+import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import {
   erasedSources,
   readableSources,
@@ -272,6 +273,14 @@ const failedOpensKey = "failedOpens";
  * whatever another object awaits on it.
  */
 let harnessClass: typeof ChatHarness | undefined;
+
+/** pi's log open for reading only (`openViewer`), and the pages that hold it. */
+interface Viewer {
+  opened: ReturnType<typeof openViewer>;
+  reads: number;
+  /** Let go as pi opened: closed once no page holds it. */
+  retired: boolean;
+}
 
 /**
  * How a chat's turn ended (`ChatSession.run`), with what its runs gathered
@@ -436,6 +445,14 @@ export class AgentConversation {
   /** The Harness `#opened` holds, once open: the one a close drops. */
   #current: ChatHarness | undefined;
 
+  /**
+   * pi's log read for reading only (`openViewer`), while pi isn't open,
+   * with how many reads hold it now: the transcript's reads go through it,
+   * never through an open of pi. Let go as pi opens, which reads from then
+   * on, and closed once the last read holding it ends (`#retireViewer`).
+   */
+  #viewer: Viewer | undefined;
+
   /** Settles once the last Harness dropped has closed: none opens over it. */
   #lastClosed: Promise<unknown> = Promise.resolve();
 
@@ -481,7 +498,7 @@ export class AgentConversation {
     this.transcript = new ChatTranscript(
       this.#db,
       ctx.storage.kv,
-      async () => await this.#reader()
+      async () => await Promise.resolve(this.#log)
     );
     this.shown = {
       partial: null,
@@ -689,10 +706,8 @@ export class AgentConversation {
     held: HeldAppCallInput,
     now: number
   ): Promise<HeldAppCallRow> {
-    await this.ownedBy(personId);
+    const counted = await this.holdChecked(personId);
     await this.#lapseHeld(now);
-    const counted = this.#erasedCounted().length;
-    await this.#erasedUnseen();
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
       if (this.#erasedCounted().length !== counted) {
@@ -704,6 +719,22 @@ export class AgentConversation {
     this.#bump("held");
     await this.armChores();
     return kept;
+  }
+
+  /**
+   * Refuses holding anything for `personId` (`agent.erasure_unchecked`),
+   * whose chat it must be, while its model may still have what an erasure
+   * took (`#erasedUnseen`); else how many erasures the chat found so far,
+   * which must be the same once the hold is kept: one found meanwhile
+   * withdrew what waited, this too. Asked before a held App write is kept
+   * (`holdAppCall`), and before and after a workflow start is held
+   * (agent-workflows.ts `start`).
+   */
+  async holdChecked(personId: string): Promise<number> {
+    await this.ownedBy(personId);
+    const counted = this.#erasedCounted().length;
+    await this.#erasedUnseen();
+    return counted;
   }
 
   /**
@@ -1699,10 +1730,30 @@ export class AgentConversation {
         freshRuns.length === 0
           ? []
           : await this.transcript.resultsOf(freshRuns);
+      // Withdrawn before the erasure is counted, in one batch: one that
+      // fails leaves it uncounted, its runs shown withheld as unchecked,
+      // as when the Brain can't say, so the next check withdraws them.
+      // Only for an erasure still uncounted now, after the read above: a
+      // check that counted it meanwhile withdrew what was held then, and a
+      // start held since was held with its model kept from it.
+      const countedNow = this.#erasedCounted();
+      const uncounted = [...erased].some((id) => !countedNow.includes(id));
+      let startsWithdrawn: string[] = [];
+      try {
+        startsWithdrawn = uncounted
+          ? await withdrawHeldStarts(this.#env, this.ref())
+          : [];
+      } catch (error) {
+        log.warn("agent.held_starts_unwithdrawn", {
+          chatSession: this.#ctx.id.name,
+          ...errorFields(error),
+        });
+        return new Set(rows.map(({ runId }) => runId));
+      }
       if (this.erased()) {
         return new Set();
       }
-      this.#dropErasedCopies([...erased]);
+      this.#dropErasedCopies([...erased], startsWithdrawn);
       // What its answers rest on changed: its followers read it again, and
       // are sent each result now withheld, which a page keeps in place of
       // the one it had (`ChatUpdate.replaced`).
@@ -1726,6 +1777,17 @@ export class AgentConversation {
     if (unchecked.size > 0) {
       throw agentErrors.create("agent.erasure_unchecked");
     }
+  }
+
+  /**
+   * `#erasureChecked` for `personId`'s chat: before one of its held
+   * workflow starts is listed or started (held-starts.ts
+   * `confirmHeldStart`), which the check withdraws if anything it read
+   * is gone, as it withdraws its held App writes.
+   */
+  async erasureChecked(personId: string): Promise<void> {
+    await this.ownedBy(personId);
+    await this.#erasureChecked();
   }
 
   /**
@@ -1801,9 +1863,15 @@ export class AgentConversation {
    *   request and function's name emptied and its end recorded
    *   (`chat.app_call.withdrawn`) in the same write, then its agent told
    *   to ask afresh: no rule finds what of a request quotes what was
-   *   erased, and a request blanked is not the one they were shown.
+   *   erased, and a request blanked is not the one they were shown. Its
+   *   held workflow starts were withdrawn just before (`startsWithdrawn`,
+   *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
+   *   those too.
    */
-  #dropErasedCopies(erased: readonly string[]): void {
+  #dropErasedCopies(
+    erased: readonly string[],
+    startsWithdrawn: readonly string[]
+  ): void {
     const withdrawn = this.#ctx.storage.transactionSync(() => {
       const kept = this.#erasedCounted();
       const fresh = erased.filter((source) => !kept.includes(source));
@@ -1816,27 +1884,35 @@ export class AgentConversation {
         this.#outboxEntry(entry);
       });
     });
-    if (withdrawn.length === 0) {
+    if (withdrawn.length === 0 && startsWithdrawn.length === 0) {
       return;
     }
     this.deliverAudit();
     this.#bump("held");
     // Told after: a check before a turn's model request comes here too,
     // and the turn waits on it then.
-    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn));
+    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn, startsWithdrawn));
   }
 
   /**
-   * Tells the chat's agent each held App write `withdrawn` names was
-   * withdrawn, by its ID alone: nothing it named may quote what was
-   * erased. Each once, by its ID, however often it is told.
+   * Tells the chat's agent each held App write `withdrawn` and held
+   * workflow start `startsWithdrawn` names was withdrawn, by its ID alone:
+   * nothing it named may quote what was erased. Each once, by its ID,
+   * however often it is told.
    */
-  async #noteWithdrawn(withdrawn: readonly string[]): Promise<void> {
-    for (const id of withdrawn) {
+  async #noteWithdrawn(
+    withdrawn: readonly string[],
+    startsWithdrawn: readonly string[]
+  ): Promise<void> {
+    const held = [
+      ...withdrawn.map((id) => ({ id, what: "write to an App" })),
+      ...startsWithdrawn.map((id) => ({ id, what: "workflow start" })),
+    ];
+    for (const { id, what } of held) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- one note each, in order
         await this.note(
-          `The write to an App you asked for (held ID ${id}) was withdrawn before the person decided it: this chat can no longer read something it may have come from, so it was not carried out. Tell them, and if they still want it, ask for it afresh.`,
+          `The ${what} you asked for (held ID ${id}) was withdrawn before the person decided it: this chat can no longer read something it may have come from, so it was not carried out. Tell them, and if they still want it, ask for it afresh.`,
           `withdrawn:${id}`
         );
       } catch (error) {
@@ -2096,21 +2172,105 @@ export class AgentConversation {
   }
 
   /**
-   * The Harness the transcript reads pi's log through: the one open, or
-   * being set up, as `#open` sets it before anything it awaits after pi's
-   * own open; else one opened for the read. Never one that waits on an
-   * open: a read made while pi opens (the check of what an erasure took
-   * as the turn a restart cut short is set up, say) is part of that open,
-   * and waiting on it would wait on itself. None once the erase began.
+   * What the transcript reads pi's log through, a page at a time: the
+   * Harness open, or being set up, as `#open` sets it before anything it
+   * awaits after pi's own open; else pi's log opened for reading only
+   * (`#viewer`), which resumes nothing and reads only the rows it shows.
+   * Each page takes the one there is as it is asked for, so a read whose
+   * pi opens in full between two pages reads on from it. Never one that
+   * waits on an open: a read made while pi opens (the check of what an
+   * erasure took as the turn a restart cut short is set up, say) is part
+   * of that open, and waiting on it would wait on itself. None once the
+   * erase began, nor for a chat this object doesn't hold.
    */
-  async #reader(): Promise<ChatHarness> {
-    if (this.erasing) {
-      throw agentErrors.create("agent.chat_not_found");
+  readonly #log: TranscriptLog = {
+    shown: async (range, limit) => {
+      if (this.erasing || (await this.factsOrNone()) === undefined) {
+        throw agentErrors.create("agent.chat_not_found");
+      }
+      if (this.#current !== undefined) {
+        return await this.#current.shown(range, limit);
+      }
+      // Held from here, with nothing awaited before: a retire meanwhile
+      // waits for this page.
+      this.#viewer ??= {
+        opened: (async () => {
+          const { openViewer: open } = await import("./chat-harness.ts");
+          return await open(await this.#host.storage());
+        })(),
+        reads: 0,
+        retired: false,
+      };
+      const viewer = this.#viewer;
+      viewer.reads += 1;
+      try {
+        const open = await viewer.opened;
+        return await open.shown(range, limit);
+      } catch (error) {
+        if (this.#viewer === viewer) {
+          this.#viewer = undefined;
+        }
+        throw error;
+      } finally {
+        viewer.reads -= 1;
+        if (viewer.retired && viewer.reads === 0) {
+          this.#closeViewer(viewer);
+        }
+      }
+    },
+  };
+
+  /**
+   * Opens pi in full, never awaited, when the chat's turn runs from before
+   * this object woke (`runningKey`) and pi isn't open: a turn a restart cut
+   * short goes on as its chat opens, not at its alarm. A read only shows
+   * the transcript (`#log`): this is the one place a page's follow
+   * starts the turn again. One that fails is the alarm's to try again.
+   */
+  resumeUnderWay(): void {
+    if (!this.shown.running || this.#opened !== undefined) {
+      return;
     }
-    // Opened only to show what it holds: no failed open is counted for it,
-    // and no alarm set to try again, so an object that gave up (`#giveUp`)
-    // stays asleep however often a page reads it.
-    return this.#current ?? (await this.#harness(false));
+    this.#ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#harness();
+        } catch {
+          // Counted and armed by the open (`#open`): its alarm tries again.
+        }
+      })()
+    );
+  }
+
+  /**
+   * Lets the read-only viewer of pi's log go (`#viewer`), if one is open:
+   * no page takes it from now on, and it closes once the pages that hold
+   * it end.
+   */
+  #retireViewer(): void {
+    const viewer = this.#viewer;
+    this.#viewer = undefined;
+    if (viewer === undefined) {
+      return;
+    }
+    viewer.retired = true;
+    if (viewer.reads === 0) {
+      this.#closeViewer(viewer);
+    }
+  }
+
+  /** Closes `viewer`, which no page holds any more. */
+  #closeViewer(viewer: Viewer): void {
+    this.#ctx.waitUntil(
+      (async () => {
+        try {
+          const open = await viewer.opened;
+          await open.close();
+        } catch {
+          // One that failed to open, or to close, reads nothing more.
+        }
+      })()
+    );
   }
 
   /**
@@ -2119,13 +2279,13 @@ export class AgentConversation {
    * turn a restart cut short set up again and resumed, before the object
    * serves any call. Never once the object is erased: its chat is gone.
    */
-  async #harness(counted = true): Promise<ChatHarness> {
+  async #harness(): Promise<ChatHarness> {
     // Never for a chat this object doesn't hold: pi keeps nothing of one;
     // nor once its erase began, which closed pi for good.
     if (this.erasing || (await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    this.#opened ??= this.#open(counted);
+    this.#opened ??= this.#open();
     try {
       return await this.#opened;
     } catch (error) {
@@ -2143,10 +2303,9 @@ export class AgentConversation {
    * every call to this object behind, and reset it past 30 s. A failure in the block is handed out of it, never
    * thrown in it, which would reset the object and lose what it wrote: the
    * count of failed opens, which the alarm backs off by (`#retry`), and
-   * which only an open that resumed clears. One only to show what pi
-   * holds (not `counted`) counts nothing and sets no alarm of its own.
+   * which only an open that resumed clears.
    */
-  async #open(counted: boolean): Promise<ChatHarness> {
+  async #open(): Promise<ChatHarness> {
     // Never two over one storage: pi writes its last as it closes. Waited
     // for outside the block, and at most `closeMs`: a tool call that never
     // answers holds pi's close, and the object then resets, which ends it.
@@ -2174,16 +2333,13 @@ export class AgentConversation {
         // Counted before it can fail, by a throw or by a reset; and a
         // fallback set first, at the backoff should this open fail too: an
         // object whose open resets it is woken again, later each time.
-        // Neither for an open only to show what pi holds (`#reader`).
-        if (counted) {
-          const failed = this.#failedOpens() + 1;
-          const fallback = Date.now() + backoffMs(failed);
-          const current = await this.#ctx.storage.getAlarm();
-          if (current === null || current > fallback) {
-            await this.#ctx.storage.setAlarm(fallback);
-          }
-          this.#ctx.storage.kv.put(failedOpensKey, failed);
+        const failed = this.#failedOpens() + 1;
+        const fallback = Date.now() + backoffMs(failed);
+        const current = await this.#ctx.storage.getAlarm();
+        if (current === null || current > fallback) {
+          await this.#ctx.storage.setAlarm(fallback);
         }
+        this.#ctx.storage.kv.put(failedOpensKey, failed);
         let harness: ChatHarness | undefined;
         try {
           if (harnessClass === undefined) {
@@ -2196,6 +2352,8 @@ export class AgentConversation {
           );
           const opening = harness;
           this.#current = opening;
+          // pi reads from here on, its transcript up to date.
+          this.#retireViewer();
           opening.onClose(() => {
             this.#drop(opening);
           });
@@ -3060,6 +3218,7 @@ export class AgentConversation {
     // Its outbox is read below, made first for one that never held its chat.
     this.#migrate();
     this.erasing = true;
+    this.#retireViewer();
     const opened = this.#opened;
     this.#opened = undefined;
     this.#current = undefined;

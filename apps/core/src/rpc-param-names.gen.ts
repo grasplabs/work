@@ -405,14 +405,11 @@ export const rpcParamNames: ParamNames = {
     "open": ["app"],
     "opensApps": [],
     "report": ["app","at","problem"],
-    "sidebar": [],
-    "surfaces": ["app"],
     "watchVersion": ["app","onVersion"],
   },
   "PendingActionsRpc": {
     "confirm": ["id","inputHash"],
     "decline": ["id"],
-    "list": [],
   },
   "PermissionsRpc": {
     "decline": ["id"],

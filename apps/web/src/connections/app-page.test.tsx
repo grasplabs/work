@@ -540,6 +540,7 @@ describe("changing what Grasp may do in a connected app", () => {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "personal",
       status: "active",
@@ -554,6 +555,7 @@ describe("changing what Grasp may do in a connected app", () => {
         ...entry,
         source: "native",
         id: "microsoft",
+        suite: true,
         name: "Microsoft 365",
       },
       more: [
@@ -630,6 +632,7 @@ describe("changing what Grasp may do in a connected app", () => {
         id: "connection-1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "needs_reauth",
@@ -644,6 +647,7 @@ describe("changing what Grasp may do in a connected app", () => {
           ...entry,
           source: "native",
           id: "microsoft",
+          suite: true,
           name: "Microsoft 365",
         },
       }
@@ -674,6 +678,7 @@ describe("changing what Grasp may do in a connected app", () => {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "shared",
       status: "needs_reauth",
@@ -687,6 +692,7 @@ describe("changing what Grasp may do in a connected app", () => {
       ...entry,
       source: "native" as const,
       id: "microsoft",
+      suite: true as const,
       name: "Microsoft 365",
     };
     await shown(microsoft, { app, identity: person({ role: "user" }) });
@@ -706,6 +712,7 @@ describe("changing what Grasp may do in a connected app", () => {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "personal",
       status: "needs_reauth",
@@ -720,6 +727,7 @@ describe("changing what Grasp may do in a connected app", () => {
         ...entry,
         source: "native",
         id: "microsoft",
+        suite: true,
         name: "Microsoft 365",
       },
     });

@@ -1,5 +1,5 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
-import { auth, defineConnector } from "@grasp-os/sdk/connector";
+import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
@@ -20,6 +20,23 @@ import { sheetsTools } from "./sheets.ts";
 
 /** Where Google's OpenID userinfo endpoint is (its discovery document). */
 const userinfoHost = "openidconnect.googleapis.com";
+
+/** The addresses the signed-in account may send as. */
+const sendAsRoute = `${gmailHost}/gmail/v1/users/me/settings/sendAs`;
+
+/** Gmail's list of them, as far as the reader of addresses goes. */
+const SendAsList = v.object({
+  sendAs: v
+    .array(
+      v.object({
+        sendAsEmail: v.string(),
+        isPrimary: v.boolean().nullable().optional(),
+        verificationStatus: v.string().nullable().optional(),
+      })
+    )
+    .nullable()
+    .optional(),
+});
 
 /**
  * Google's sign-in: OpenID Connect with Grasp's Workspace app, pinned to
@@ -56,6 +73,35 @@ const googleAuth = auth.oauth2({
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
+  // Where a Google account lists the apps it gave access to.
+  revokeByHand: "https://myaccount.google.com/connections",
+  // The account's own addresses: those it may send as (`gmail.modify`),
+  // only those Google verified, so an owner can't claim an address that
+  // isn't theirs by adding it unverified. Senders only: a send-as address
+  // may receive in another mailbox (an external one), and a Workspace
+  // alias that isn't a send-as address isn't listed at all, so neither
+  // says what this mailbox receives. Workspace aliases need the Directory
+  // API (GRA-677).
+  addresses: {
+    routes: [`GET ${sendAsRoute}`],
+    handler: async (api) => {
+      const { sendAs } = await api.get(sendAsRoute, {
+        // Only the fields read: a send-as address's signature and SMTP
+        // settings could take an answer past its cap.
+        query: { fields: "sendAs(sendAsEmail,isPrimary,verificationStatus)" },
+        returns: SendAsList,
+      });
+      return {
+        receives: [],
+        sends: (sendAs ?? []).flatMap(
+          ({ sendAsEmail, isPrimary, verificationStatus }) =>
+            isPrimary === true || verificationStatus === "accepted"
+              ? [sendAsEmail]
+              : []
+        ),
+      };
+    },
+  },
   grant: "account",
   tenant: "domain",
   params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },
@@ -81,6 +127,11 @@ const googleAuth = auth.oauth2({
       "Know which calendar is yours",
     [googleScope("drive.readonly")]: "Read files and spreadsheets",
     [googleScope("drive.file")]: "Make drafts in your Drive",
+  },
+  // Google's token answer names OpenID's email and profile by its own URIs.
+  scopeAliases: {
+    email: [googleScope("userinfo.email")],
+    profile: [googleScope("userinfo.profile")],
   },
   rights: {
     signIn: [
@@ -146,6 +197,13 @@ export default withNativeSyncs(
     name: "google-workspace",
     provider: "google",
     title: "Google Workspace",
+    // First mail and calendar to the people connecting it, whatever its
+    // category would say.
+    catalog: {
+      group: "Email and calendar",
+      categories: ["Productivity"],
+      products: ["Gmail", "Google Calendar", "Google Drive"],
+    },
     auth: googleAuth,
     hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
     errors: googleErrors,

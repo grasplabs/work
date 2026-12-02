@@ -256,8 +256,9 @@ describe("which Workers a run uploads", () => {
   it("uploads every Worker whole on the run after core failed its probe, though nothing they send changed", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
-    cloudflare.coreOf(clientId).unhealthy = 5;
+    cloudflare.coreOf(clientId).unhealthy = 1000;
     const stopped = codeFrom(await failing(held));
+    cloudflare.coreOf(clientId).unhealthy = 0;
     const { core, connect } = await scriptsOf(clientId);
     const before = {
       core: uploadsOf(account, core),

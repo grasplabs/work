@@ -32,7 +32,6 @@ const frameSchema = z.looseObject({
   replaced: z.array(z.looseObject({ id: z.int() })).optional(),
   older: z.boolean().optional(),
   seenUpTo: z.int().nullable().optional(),
-  answeredBuilds: z.array(z.unknown()).optional(),
   output: z
     .strictObject({ callId: z.string(), from: z.int(), text: z.string() })
     .nullable()
@@ -243,6 +242,13 @@ export const heldCallsOf = async (
   chats: Watching,
   chatId: string
 ): Promise<HeldAppCall[]> => await foundOf(chats, chatId, "appWrite");
+
+/** The workflow starts held for chat `chatId`'s person, as its page is sent them. */
+export const heldStartsIn = async (
+  chats: Watching,
+  chatId: string
+): Promise<ChatWaitingKinds["start"][]> =>
+  await foundOf(chats, chatId, "start");
 
 /** The step that waits in `waits`, if one does and could be read. */
 export const stepIn = (waits: ChatWaits): ChatHeldStep | null => {

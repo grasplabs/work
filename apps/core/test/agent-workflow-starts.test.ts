@@ -1,8 +1,11 @@
+import { agentErrors } from "@grasp-os/shared/agent";
+import { waitingOf } from "@grasp-os/shared/chat";
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
@@ -17,6 +20,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
@@ -250,6 +254,118 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
           chat: chatId,
         },
       ],
+    });
+  });
+
+  it("sends each start its chat's agent holds to the chat's page as it waits, by the workflow's title as the Inbox lists it, and no more once it is confirmed or declined", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    // Called where people read it by its title, in the chat as in the Inbox.
+    await builder.api.workflowResources.setTitle(workflow.id, "Greet someone");
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** The starts the page was sent last, by what each starts with. */
+    const sent = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read
+        ? read.found.map(({ workflow: id, workflowName, args }) => ({
+            id,
+            workflowName,
+            args,
+          }))
+        : undefined;
+    };
+    /** Waits until the page was sent `starts`. */
+    const sentNow = async (starts: unknown) => {
+      await vi.waitFor(
+        () => {
+          expect(sent()).toStrictEqual(starts);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    };
+    await sentNow([]);
+    const ada = await workflows.start(workflow.id, { who: "Ada" }, "ada");
+    await workflows.start(workflow.id, { who: "Bo" }, "bo");
+    const named = { id: workflow.id, workflowName: "Greet someone" };
+    await sentNow([
+      { ...named, args: { who: "Ada" } },
+      { ...named, args: { who: "Bo" } },
+    ]);
+    await person.api.heldStarts.decline(ada.held);
+    await sentNow([{ ...named, args: { who: "Bo" } }]);
+    const [bo] = await person.api.heldStarts.list();
+    expect(bo?.workflowName).toBe("Greet someone");
+    await person.api.heldStarts.confirm(bo?.id ?? "", bo?.argsHash ?? "");
+    await sentNow([]);
+
+    await expect(runsOf(workflow.id)).resolves.toHaveLength(1);
+  });
+
+  it("takes a start refused just after it was held, an erasure found meanwhile, off its chat's page: its card never stays", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** How many starts the page was sent last; none before its first. */
+    const shown = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read ? read.found.length : -1;
+    };
+    // The check after it is held finds an erasure, once the page shows its
+    // card: as one found between the two checks would. Told by flags, the
+    // object runs in its own context.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its conversation below
+    const { holdChecked } = AgentConversation.prototype;
+    let checks = 0;
+    const spy = vi
+      .spyOn(AgentConversation.prototype, "holdChecked")
+      .mockImplementation(async function checked(
+        this: AgentConversation,
+        ...args: Parameters<AgentConversation["holdChecked"]>
+      ) {
+        checks += 1;
+        if (checks < 2) {
+          return await holdChecked.apply(this, args);
+        }
+        while (shown() < 1) {
+          // oxlint-disable-next-line no-await-in-loop -- until the page shows the card
+          await scheduler.wait(10);
+        }
+        throw agentErrors.create("agent.erasure_unchecked");
+      });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+
+    const refused = await outcome(
+      workflows.start(workflow.id, { who: "Ada" }, "ada")
+    );
+    await vi.waitFor(
+      () => {
+        expect(shown()).toBe(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      refused,
+      listed: await person.api.heldStarts.list(),
+    }).toStrictEqual({
+      refused: "agent.erasure_unchecked",
+      listed: [],
     });
   });
 

@@ -979,6 +979,11 @@ export type Failure =
   /** A refusal: the admin retries none. */
   | 400
   /**
+   * A script upload refused as the Worker's startup went over Cloudflare's
+   * CPU time limit, as a measure that varies from upload to upload can.
+   */
+  | "startup-cpu"
+  /**
    * A 400 with no answer Cloudflare wrote, as a proxy in front of it may
    * send: no error code to read.
    */
@@ -1023,6 +1028,9 @@ const failed = (failure: Exclude<Failure, "lost">): Response => {
   }
   if (failure === 400) {
     return refusal(400, 10_000, "Bad request");
+  }
+  if (failure === "startup-cpu") {
+    return refusal(400, 10_021, "Script startup exceeded CPU time limit.");
   }
   if (failure === "400-uncoded") {
     return new Response("<html>Bad request</html>", {

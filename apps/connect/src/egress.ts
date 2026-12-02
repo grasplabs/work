@@ -156,8 +156,12 @@ const responseHeadersDropped = new Set([
 const egressPropsSchema = z.strictObject({
   /** Which connector, for the log: its name and version. */
   connector: z.string().min(1),
-  /** The connection the call is on, which a rate limit pauses. */
-  connectionId: z.string().min(1),
+  /**
+   * The connection the call is on, which a rate limit pauses; null for a
+   * sign-in's read of its account's addresses, which is on no connection
+   * yet and pauses none, the account's connection either.
+   */
+  connectionId: z.string().min(1).nullable(),
   /** Which call, for the log: its capability's ID. */
   callId: z.string().min(1),
   /** The connector's hosts, as declared: templates unfilled. */
@@ -197,6 +201,12 @@ const egressPropsSchema = z.strictObject({
   session: z.number().int().optional(),
   /** When this call's egress closes, in ms since the epoch. */
   expiresAt: z.number().int(),
+  /**
+   * The largest answer this call reads, in bytes, where it is less than
+   * any call's (`maxEgressResponseBytes`): a sign-in's reader of the
+   * account's addresses reads one small answer.
+   */
+  answerBytes: z.number().int().min(1).max(maxEgressResponseBytes).optional(),
 });
 export type EgressProps = z.infer<typeof egressPropsSchema>;
 
@@ -362,15 +372,16 @@ const answerHeaders = (
 };
 
 /**
- * The response with its body cut off once its bytes pass the size limit:
- * the connector's read fails there, and nothing past it is held in memory.
- * The bytes are counted as they arrive (decoded), never taken from what
- * `content-length` claims. A rate limit's answer says in `retry-after`
- * how long its connection's pause has left (`pausedSeconds`).
+ * The response with its body cut off once its bytes pass the size limit
+ * (`limit`): the connector's read fails there, and nothing past it is held
+ * in memory. The bytes are counted as they arrive (decoded), never taken
+ * from what `content-length` claims. A rate limit's answer says in
+ * `retry-after` how long its connection's pause has left (`pausedSeconds`).
  */
 const capped = (
   response: Response,
   headers: Headers,
+  limit: number,
   pausedSeconds?: number
 ): Response => {
   if (pausedSeconds !== undefined) {
@@ -396,7 +407,7 @@ const capped = (
         return;
       }
       bytes += value.byteLength;
-      if (bytes > maxEgressResponseBytes) {
+      if (bytes > limit) {
         await reader.cancel();
         controller.error(new Error(egressTooLargeMessage));
         return;
@@ -462,7 +473,7 @@ const sentWithSession = async (
     session,
     companyNetwork,
     connectionHosts,
-  }: EgressProps & { session: number },
+  }: EgressProps & { session: number; connectionId: string },
   method: string,
   send: (sent: EgressProps["credential"]) => Promise<Response | undefined>,
   credentials: EgressProps["credential"][]
@@ -579,10 +590,14 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     };
     const credentials = [credential];
     let response =
-      carries && call.session !== undefined
+      carries && call.session !== undefined && call.connectionId !== null
         ? await sentWithSession(
             this.env,
-            { ...call, session: call.session },
+            {
+              ...call,
+              connectionId: call.connectionId,
+              session: call.session,
+            },
             method,
             send,
             credentials
@@ -643,15 +658,17 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       return egressAnswer(egressKind.failed);
     }
     // The provider's answer, or its storage host's for a download.
-    const pausedSeconds = await pauseAsked(
-      this.env.DB,
-      call.connectionId,
-      response,
-      { connector, callId }
-    );
+    const pausedSeconds =
+      call.connectionId === null
+        ? undefined
+        : await pauseAsked(this.env.DB, call.connectionId, response, {
+            connector,
+            callId,
+          });
     return capped(
       response,
       answerHeaders(response, credentials),
+      call.answerBytes ?? maxEgressResponseBytes,
       pausedSeconds
     );
   }

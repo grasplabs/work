@@ -16,7 +16,7 @@ import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { heldFor } from "./held-in-connect.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -329,7 +329,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       waiting: waiting.length,
       // Decided on the card: Grasp's own list, which links each to its
       // chat, shows none of a conversation no page of Grasp opens.
-      listedInGrasp: await person.api.pendingActions.list(),
+      listedInGrasp: await inboxHeld(person),
       sent: await mail.did(),
     }).toStrictEqual({
       answer: true,

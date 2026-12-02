@@ -124,7 +124,6 @@ import type {
   OpportunityDeck,
 } from "@grasp-os/shared/opportunity-deck";
 import { companyNameOf } from "@grasp-os/shared/organization";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -202,7 +201,7 @@ import {
   voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { CoreObject, objectNamed, withOwnObject } from "../durable-objects.ts";
 import {
   emailHashOf,
   erasedEmailsAmong,
@@ -409,6 +408,22 @@ const deckHeldSchema = z.strictObject({
   reasons: z.array(z.string()),
 });
 
+/**
+ * What core gives the store for what it can't import, its modules reading
+ * the store back (onboarding/object.ts): each made for the env of the
+ * object's own work (`withOwnObject`).
+ */
+export interface OnboardingHooks {
+  /** How claims and drawings that stop standing are taken out of use in the Brain (`#removeFallen`). */
+  removeFallen: SourceRemover;
+  /** How what Grasp proposes for a routine is asked (`#proposer`). */
+  proposer: Proposer;
+  /** How the Brain's teams in no region are arranged into regions (`#arrange`). */
+  arrange: () => Promise<void>;
+  /** How the opportunity deck is put together (`#makeDeck`). */
+  makeDeck: DeckMaker;
+}
+
 /** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
 export type DeckMaker = (
   email: string
@@ -493,9 +508,14 @@ const rosterErasurePrefix = "roster_erasure_owed:";
  */
 const kickoffErasurePrefix = "kickoff_erasure_owed:";
 
+/**
+ * The onboarding's object: within its own work (its hooks,
+ * `OnboardingHooks`), the object itself, in process (durable-objects.ts
+ * `objectNamed`).
+ */
 export const onboardingStore = (
   env: Pick<Env, "ONBOARDING" | "DURABLE_OBJECT_JURISDICTION">
-) => inJurisdiction(env, env.ONBOARDING).getByName(storeName);
+) => objectNamed(env, env.ONBOARDING, storeName);
 
 /** What the audit log names as acted on. */
 const target = { type: "onboarding", id: storeName } as const;
@@ -1507,7 +1527,7 @@ const goesOnFromKept = (
     page.save > link.savedPageSave &&
     link.savedVersion === link.version);
 
-export class Onboarding extends DurableObject<Env> {
+export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
   #auditRetryMs = auditRetryMs.first;
   /** Calls per link in the current minute: the store counts per link, never per address. */
@@ -1564,22 +1584,23 @@ export class Onboarding extends DurableObject<Env> {
   constructor(
     ctx: DurableObjectState,
     env: Env,
-    removeFallen?: SourceRemover,
-    proposer?: Proposer,
-    arrange?: () => Promise<void>,
-    makeDeck?: DeckMaker
+    hooksOf?: (own: Env) => OnboardingHooks
   ) {
     super(ctx, env);
-    this.#removeFallen = removeFallen;
-    this.#proposer = proposer;
-    this.#arrange = arrange;
-    this.#makeDeck = makeDeck;
+    // Made with the env of the object's own work, in which the store is
+    // the object itself (`onboardingStore`): what they read of it back is
+    // read in process, never through a stub into it.
+    const hooks = hooksOf?.(withOwnObject(this.env, ctx, this));
+    this.#removeFallen = hooks?.removeFallen;
+    this.#proposer = hooks?.proposer;
+    this.#arrange = hooks?.arrange;
+    this.#makeDeck = hooks?.makeDeck;
     migrateOnWake(ctx, migrations);
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
     // signs in; from then on the flow is only what staff set (`setFlow`).
-    const start = startingFlowOf(env.ONBOARDING_START);
+    const start = startingFlowOf(this.env.ONBOARDING_START);
     this.#db
       .insert(onboarding)
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })

@@ -40,6 +40,7 @@ import {
 } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import {
+  endedEarlier,
   guarded,
   quickStep,
   stop,
@@ -195,11 +196,9 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             attempt,
             attemptKey: idempotencyKey,
           };
-          // An earlier try finished the operation, and gave the client
-          // back, but its result was lost before the engine kept it:
-          // done already, so this try succeeds at once.
-          const operation = await provisionOf(db, clientId);
-          if (operation?.status === "done" && operation.runId === held.runId) {
+          // An earlier try ended the operation, but its result was lost
+          // before the engine kept it (`endedEarlier`).
+          if (endedEarlier(await provisionOf(db, clientId), held.runId)) {
             return;
           }
           // Taken before anything else is read: from here only this

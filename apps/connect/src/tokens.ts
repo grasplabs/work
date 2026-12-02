@@ -190,8 +190,8 @@ export const firstTokens = async (
 /**
  * Revokes tokens that were minted but won't be kept, so no usable grant is
  * left behind that nobody holds (threat model CN14). Only when no live
- * connection holds the grant: Google revokes the whole grant of the
- * account and client, whichever of its tokens is revoked. Best effort:
+ * connection holds the grant: where the grant is the account's
+ * (`accountWideGrant`), revoking any of its tokens revokes it all. Best effort:
  * logged, never thrown.
  */
 export const discardMint = async (
@@ -206,7 +206,7 @@ export const discardMint = async (
       tokens.refreshToken ?? tokens.accessToken
     );
     if (!revoked) {
-      // No endpoint to revoke at (Entra): kept nowhere, it lapses.
+      // No endpoint to revoke at: kept nowhere, it lapses.
       log.info("oauth.discard_unavailable", { provider: provider.id });
     }
   } catch (error) {
@@ -378,8 +378,8 @@ const markDead = async (
 /**
  * Marks the connection for reconnecting when its provider refused one of
  * its writes and its tokens weren't granted every scope its provider asks
- * for now: a connection made before its connector asked for a right (a
- * Microsoft 365 one from before Calendars.ReadWrite) can't get it without
+ * for now: a connection made before its connector asked for a right (one
+ * a write of its came to need) can't get it without
  * the person consenting again, and reconnecting keeps its ID and its
  * permissions (oauth.ts `reconnect`). One granted all of them was refused
  * for another reason, and stays as it is; so does one whose grant connect
@@ -602,7 +602,8 @@ const refreshUnderLease = async (
     // renews with what it was granted (`renewedAsGranted`).
     if (!renewedAsGranted(provider, minted, row.grantedScopes)) {
       // What it minted is never kept: revoked where the provider can
-      // (Entra can't, and its refresh token lapses unused).
+      // (one without a revocation endpoint can't, and its refresh token
+      // lapses unused).
       await discardMint(provider, context.client, minted);
       if (!(await markDead(env, provider.id, row, "scopes_changed"))) {
         return undefined;

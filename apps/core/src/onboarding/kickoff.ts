@@ -1,6 +1,4 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { oauthProviderSchema } from "@grasp-os/shared/connect";
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import {
   kickoffErrors,
@@ -34,6 +32,7 @@ import { z } from "zod";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { nativeTenants } from "../native-tool-classes.gen.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -316,11 +315,13 @@ export const readingOf = (
 };
 
 /**
- * How the company names each suite, apart from its places, lower case as
- * `plain` makes it. Only the suite's own products: "google" alone is no
- * sign of Google Workspace ("Google Analytics", "we google it").
+ * How the company names each suite, by its provider, apart from its
+ * places, lower case as `plain` makes it. Only the suite's own products:
+ * "google" alone is no sign of Google Workspace ("Google Analytics", "we
+ * google it"). A suite of the release with no words here is named by its
+ * places alone.
  */
-const suiteNames: Record<OAuthProvider, readonly string[]> = {
+const suiteNames: Readonly<Record<string, readonly string[]>> = {
   microsoft: [
     "microsoft",
     "office 365",
@@ -346,7 +347,7 @@ const suiteNames: Record<OAuthProvider, readonly string[]> = {
 /** How the company names each place for documents, and the suite it comes with, if any: a place named is its suite named too. */
 const sources: Record<
   DocumentSourceId,
-  { names: readonly string[]; suite: OAuthProvider | null }
+  { names: readonly string[]; suite: string | null }
 > = {
   sharepoint: { names: ["sharepoint"], suite: "microsoft" },
   onedrive: { names: ["onedrive", "one drive"], suite: "microsoft" },
@@ -399,10 +400,17 @@ export const contextOf = (
   const named = documentSourceIds.filter((source) =>
     names(sources[source].names)
   );
-  const suites = oauthProviderSchema.options.filter(
+  // The release's suites (`nativeTenants`), those with words here first,
+  // in their order.
+  const suites = [
+    ...new Set([...Object.keys(suiteNames), ...Object.keys(nativeTenants)]),
+  ].filter(
     (suite) =>
-      names(suiteNames[suite]) ||
-      named.some((source) => sources[source].suite === suite)
+      Object.hasOwn(nativeTenants, suite) &&
+      (names(
+        (Object.hasOwn(suiteNames, suite) ? suiteNames[suite] : undefined) ?? []
+      ) ||
+        named.some((source) => sources[source].suite === suite))
   );
   const spaced = ` ${systems} `;
   const hr =

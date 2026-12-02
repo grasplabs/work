@@ -631,7 +631,6 @@
   "@grasp-os/core:pages test/page-stream-access.test.ts": 40.7,
   "@grasp-os/core:pages test/page-stream-invocation.test.ts": 20.8,
   "@grasp-os/core:pages test/page-stream.test.ts": 23.5,
-  "@grasp-os/core:pages test/page-surfaces.test.ts": 9.9,
   "@grasp-os/core:pages test/page-typed-workflows-access.test.ts": 19.7,
   "@grasp-os/core:pages test/page-typed-workflows-compensation.test.ts": 11.7,
   "@grasp-os/core:pages test/page-typed-workflows-failures.test.ts": 22.4,

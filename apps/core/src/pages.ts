@@ -31,7 +31,6 @@ import type {
   KitFiles,
   TypedExpression,
   PageBuild,
-  SurfaceManifest,
   TypeCheckRequest,
   Unchecked,
 } from "@grasp-os/compiler";
@@ -83,16 +82,23 @@ const buildWaitOf = (env: Env): number => {
 /**
  * What `run` (a build) answers within the build wait, or `late`: every
  * build anything waits on goes through this. A late build runs on, and
- * caches what it builds for the next to ask.
+ * caches what it builds for the next to ask. The wait ends with the
+ * answer: no timer outlives it to keep the object that asked busy.
  */
 export const withinBuildWait = async <T>(
   env: Env,
   run: () => Promise<T>
-): Promise<T | "late"> =>
-  await Promise.race([
-    run(),
-    scheduler.wait(buildWaitOf(env)).then(() => "late" as const),
-  ]);
+): Promise<T | "late"> => {
+  const late = Promise.withResolvers<"late">();
+  const timer = setTimeout(() => {
+    late.resolve("late");
+  }, buildWaitOf(env));
+  try {
+    return await Promise.race([run(), late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** An App's files at one version, by path. */
 type AppFiles = Record<string, string>;
@@ -926,11 +932,6 @@ export interface BuiltPage {
   artifact: string;
 }
 
-/** An App's pages as a build makes them: their code, and the surfaces they declare. */
-export interface PageBuildResult extends BuiltPage {
-  surfaces: SurfaceManifest[];
-}
-
 /**
  * These of `modules`, by name. A build names only modules it has or the
  * kit has, so one that is missing means the build and the kit are not of
@@ -1023,15 +1024,14 @@ export const pageArtifact = async (
 /**
  * What a frame runs of `build`, pages that built for `profile`: the App's
  * modules and the kit's files their closure reaches, in core's words,
- * with the artifact they are approved and staged by, and the surfaces
- * they declare. A preview runs on the preview kit (spec 19.2.1), which
- * its build's closures name.
+ * with the artifact they are approved and staged by. A preview runs on
+ * the preview kit (spec 19.2.1), which its build's closures name.
  */
 export const framedPages = async (
   env: Env,
   build: PageBuild & { ok: true },
   profile: BuildProfile
-): Promise<PageBuildResult> => {
+): Promise<BuiltPage> => {
   const kit =
     profile === "preview"
       ? await kitPreviewFiles(env.ASSETS)
@@ -1051,11 +1051,7 @@ export const framedPages = async (
   // what the frame's document runs and nothing else (page-frame.ts),
   // and what the page expects the frame to say back once the pages have
   // mounted (page-host.ts).
-  return {
-    code,
-    artifact: await pageArtifact(profile, code),
-    surfaces: build.surfaces,
-  };
+  return { code, artifact: await pageArtifact(profile, code) };
 };
 
 /**
@@ -1080,7 +1076,7 @@ export const versionPages = async (
   app: string,
   /** `preview` for an App's draft. */
   profile: BuildProfile
-): Promise<PageBuildResult> => {
+): Promise<BuiltPage> => {
   if (!Object.keys(files).some((path) => isPageFile(path))) {
     throw pageErrors.create("page.not_found");
   }

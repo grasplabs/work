@@ -11,6 +11,7 @@ import type {
   ActionDescription,
   PendingAction,
 } from "@grasp-os/shared/connect";
+import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   agentIdSchema,
   chatIdSchema,
@@ -279,6 +280,7 @@ const shown = async (
     later: holdsLater = false,
     tabs = 1,
     moreApps = 0,
+    starts = [],
   }: {
     answer?: Answer;
     running?: boolean;
@@ -290,12 +292,18 @@ const shown = async (
     tabs?: number;
     /** How many more App writes wait than core sends. */
     moreApps?: number;
+    /** The starts of workflows the chat holds. */
+    starts?: HeldStart[];
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
   // The chats told to go on in a turn of their own (`onConfirmed`).
   const carriedOn: string[] = [];
   let appsHeld = apps;
+  let startsHeld = starts;
+  let appsMore = moreApps;
+  // The starts confirmed, by ID with the args' hash, and declined.
+  const started: string[] = [];
   let held = actions;
   let ended = holdsLater;
   const refusing: { actions?: string; apps?: string } = {};
@@ -332,8 +340,9 @@ const shown = async (
         ...(unread.has("appWrite")
           ? []
           : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
+        ...startsHeld.map((item) => ({ kind: "start" as const, item })),
       ],
-      appWritesMore: moreApps,
+      more: appsMore === 0 ? {} : { appWrite: appsMore },
       refused,
     };
   };
@@ -360,9 +369,6 @@ const shown = async (
     }
     return decisions.map(({ id }) => ({ id, outcome: "decided" }));
   };
-  const lists = vi.fn<() => Promise<readonly PendingAction[]>>(
-    async () => await Promise.resolve(held)
-  );
   const session = {
     chats: {
       confirmHeldCall: async (_chatId: string, id: string) => {
@@ -394,8 +400,21 @@ const shown = async (
         return { decided, at };
       },
     },
-    // What the Inbox reads: never the card.
-    pendingActions: { list: lists },
+    heldStarts: {
+      confirm: async (id: string, argsHash: string) => {
+        await Promise.resolve();
+        started.push(`${id} ${argsHash}`);
+        startsHeld = startsHeld.filter((start) => start.id !== id);
+        send();
+        return { start: "start-1", run: null };
+      },
+      decline: async (id: string) => {
+        await Promise.resolve();
+        started.push(`declined ${id}`);
+        startsHeld = startsHeld.filter((start) => start.id !== id);
+        send();
+      },
+    },
   };
   const core = { withSession: withSessionOn(session) };
   const router = createRouter({
@@ -431,14 +450,18 @@ const shown = async (
   await later(pauseMs);
   return {
     decides,
+    started,
     carriedOn,
     step,
-    lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
-    holdApps: (next: HeldAppCall[]) => {
+    holdApps: (next: HeldAppCall[], more = appsMore) => {
       appsHeld = next;
+      appsMore = more;
+    },
+    holdStarts: (next: HeldStart[]) => {
+      startsHeld = next;
     },
     refuse: (what: "actions" | "apps", why?: string) => {
       refusing[what] = why;
@@ -1123,21 +1146,96 @@ describe("a step's held calls", () => {
     ]);
   });
 
+  it("show a workflow start the agent asked for on a card, with what it starts with, and start it with exactly that, or decline it", async () => {
+    const start: HeldStart = {
+      id: "start-held-1",
+      workflow: "workflow-1",
+      workflowName: "Month-end close",
+      args: { month: "November" },
+      argsHash: "a".repeat(64),
+      chatId: "chat-1",
+      requestedAt: "2026-11-15T10:00:00.000Z",
+      expiresAt: tomorrow(),
+    };
+    const other = { ...start, id: "start-held-2", argsHash: "b".repeat(64) };
+    const page = await shown([], { starts: [start, other] });
+    const before = {
+      answers: answersOf(),
+      where: marks(),
+      what: pageText().includes("November"),
+    };
+    await press("Approve: Start Month-end close?, 1 of 2");
+    await press("Decline: Start Month-end close?, 2 of 2");
+
+    expect({ before, started: page.started, after: answersOf() }).toStrictEqual(
+      {
+        before: {
+          answers: [
+            "Decline: Start Month-end close?, 1 of 2",
+            "Approve: Start Month-end close?, 1 of 2",
+            "Decline: Start Month-end close?, 2 of 2",
+            "Approve: Start Month-end close?, 2 of 2",
+          ],
+          where: ["Month-end close", "Month-end close"],
+          what: true,
+        },
+        started: [`start-held-1 ${"a".repeat(64)}`, "declined start-held-2"],
+        after: [],
+      }
+    );
+  });
+
+  it("hold every answer a moment when only the line of how many more App writes wait goes, as the writes under it move up", async () => {
+    const writes = [{ ...note, expiresAt: tomorrow() }];
+    const page = await shown([], { apps: writes, moreApps: 1 });
+    // The last one beyond the card was decided elsewhere.
+    page.holdApps(writes, 0);
+    await page.changed();
+
+    expect({
+      line: pageText().includes("and 1 more"),
+      usable: approves().map(({ usable }) => usable),
+    }).toStrictEqual({ line: false, usable: [false] });
+  });
+
+  it("name a start core sends again by what its workflow is called now", async () => {
+    const start: HeldStart = {
+      id: "start-held-1",
+      workflow: "workflow-1",
+      workflowName: "Month-end close",
+      args: { month: "November" },
+      argsHash: "a".repeat(64),
+      chatId: "chat-1",
+      requestedAt: "2026-11-15T10:00:00.000Z",
+      expiresAt: tomorrow(),
+    };
+    const page = await shown([], { starts: [start] });
+    const before = answersOf();
+    page.holdStarts([{ ...start, workflowName: "Quarter close" }]);
+    await page.changed();
+
+    expect({ before, after: answersOf() }).toStrictEqual({
+      before: [
+        "Decline: Start Month-end close?",
+        "Approve: Start Month-end close?",
+      ],
+      after: ["Decline: Start Quarter close?", "Approve: Start Quarter close?"],
+    });
+  });
+
   it("say in one plain line how many more App writes wait than core sent", async () => {
     await shown([], { apps: [note], moreApps: 3 });
 
     expect(pageText()).toContain("and 3 more");
   });
 
-  it("read nothing of its own: it shows what core sends, never asks connect, and never reads again on a timer", async () => {
-    const { lists } = await shown([issue], { apps: [note] });
+  it("read nothing of its own: it shows what core sends, and never reads again on a timer", async () => {
+    await shown([issue], { apps: [note] });
     await later(60_000);
 
     expect({
-      lists: lists.mock.calls.length,
       shown: answersOf(),
     }).toStrictEqual({
-      lists: 0,
       shown: [
         "Decline: Create issue",
         "Approve: Create issue",

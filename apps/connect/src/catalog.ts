@@ -1,3 +1,4 @@
+import { endpointHost } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
   catalogLogoUrl,
@@ -6,14 +7,12 @@ import {
   connectErrors,
   connectionErrors,
   firstSentence,
-  oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type {
   Catalog,
   CatalogAuth,
   CatalogEntry,
   CatalogTool,
-  OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -22,7 +21,12 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import {
+  nativeConnector,
+  suiteRecord,
+  suiteRecords,
+} from "./bundled-connectors.ts";
+import type { NativeConnector } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
 import {
   builtIns,
@@ -31,7 +35,6 @@ import {
   storedManifest,
 } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
-import { providerFor } from "./providers.ts";
 
 // The catalog: what an admin can connect. The native providers come from
 // this release (src/providers.ts and their connectors' manifests); Composio's
@@ -41,36 +44,19 @@ import { providerFor } from "./providers.ts";
 // for ten minutes (`cachedIn`), and only asked for while connect has its
 // key.
 
-/**
- * How native providers are shown in the catalog. Both suites are first
- * mail and calendar to the people connecting them, so that is their group,
- * whatever their categories would say. They carry no description: the web
- * words them in each of its languages, by their ids.
- */
-const nativeShown: Record<
-  OAuthProvider,
-  Pick<CatalogEntry, "name" | "categories" | "products" | "group">
-> = {
-  microsoft: {
-    name: "Microsoft 365",
-    categories: ["Productivity"],
-    products: ["Outlook", "OneDrive", "SharePoint"],
-    group: "Email and calendar",
-  },
-  google: {
-    name: "Google Workspace",
-    categories: ["Productivity"],
-    products: ["Gmail", "Google Calendar", "Google Drive"],
-    group: "Email and calendar",
-  },
+/** The connector of this release that carries out the suite `provider`'s actions (`suiteRecord`). */
+const suiteConnector = (provider: string): NativeConnector | undefined => {
+  const server = suiteRecord(provider)?.server;
+  return server === undefined ? undefined : nativeConnector(server);
 };
 
 /**
  * What a connection reaches, as people know it: a native connection's
- * provider by the name the catalog shows, a Composio connection's toolkit
- * by its slug (its name is Composio's to list, and not asked for here). By
- * the connection's kind, never the provider alone: a toolkit slugged
- * `google` isn't shown as our Google Workspace connector.
+ * provider by the name the catalog shows, its connector's title, a
+ * Composio connection's toolkit by its slug (its name is Composio's to
+ * list, and not asked for here). By the connection's kind, never the
+ * provider alone: a toolkit slugged like a native provider isn't shown as
+ * its connector.
  */
 export const providerName = ({
   serverKind,
@@ -78,35 +64,55 @@ export const providerName = ({
 }: {
   serverKind: "native" | "composio" | "http" | "connector";
   provider: string;
-}): string => {
-  const native = oauthProviderSchema.safeParse(provider);
-  return serverKind === "native" && native.success
-    ? nativeShown[native.data].name
-    : provider;
-};
+}): string =>
+  (serverKind === "native"
+    ? suiteConnector(provider)?.manifest.title
+    : undefined) ?? provider;
 
-/** The native providers whose connector is in this release. */
+/**
+ * The release's suites (`suiteRecords`), as their connectors declare them:
+ * by title, in the group, with the categories and the products their
+ * manifests name, and the host of their sign-in's authorization endpoint.
+ * They carry no description: the web words them in each of its languages,
+ * by their ids. The suite that reaches the most comes first (the most
+ * tools, then by provider), so the order is the connectors' to say and
+ * not the release's file order.
+ */
 const nativeEntries = (): CatalogEntry[] =>
-  oauthProviderSchema.options.flatMap((id) => {
-    const server = providerFor(id)?.server;
-    const connector =
-      server === undefined ? undefined : nativeConnector(server);
-    if (connector === undefined) {
-      return [];
-    }
-    return [
-      {
+  suiteRecords()
+    .flatMap(({ provider: id }) => {
+      const manifest = suiteConnector(id)?.manifest;
+      return manifest === undefined ? [] : [{ id, manifest }];
+    })
+    .toSorted(
+      (one, other) =>
+        Object.keys(other.manifest.actions).length -
+          Object.keys(one.manifest.actions).length ||
+        one.id.localeCompare(other.id)
+    )
+    .map(({ id, manifest }): CatalogEntry => {
+      const { catalog: shown, signIn } = manifest;
+      // `{tenant}` stands only past an endpoint's host (sign-in.ts).
+      const signInHost =
+        signIn?.kind === "oauth2"
+          ? endpointHost(signIn.authorizationEndpoint)
+          : undefined;
+      return {
         source: "native",
         id,
-        ...nativeShown[id],
-        toolCount: Object.keys(connector.manifest.actions).length,
+        suite: true,
+        name: manifest.title ?? id,
+        categories: shown?.categories ?? [],
+        ...(shown === undefined ? {} : { products: shown.products }),
+        group: shown?.group ?? catalogGroupOf([]),
+        toolCount: Object.keys(manifest.actions).length,
         logo: null,
         description: null,
         // Connect holds the deployment's own app for each provider.
         auth: "managed",
-      },
-    ];
-  });
+        ...(signInHost === undefined ? {} : { signInHost }),
+      };
+    });
 
 /**
  * How much of one of Composio's lists is read for one answer: pages of
@@ -649,11 +655,7 @@ export const catalogTools = async (
     return [];
   }
   if (source === "native") {
-    const server = oauthProviderSchema.safeParse(id).success
-      ? providerFor(id)?.server
-      : undefined;
-    const connector =
-      server === undefined ? undefined : nativeConnector(server);
+    const connector = suiteConnector(id);
     if (connector === undefined) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }
