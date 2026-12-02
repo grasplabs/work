@@ -409,17 +409,14 @@ const styles = stylex.create({
   switches: { display: "flex", flexWrap: "wrap", gap: space["3"] },
   pairs: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [media.lg]: "repeat(2, minmax(0, 1fr))",
-    },
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["6"],
   },
   pair: {
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [media.md]: "repeat(2, minmax(0, 1fr))",
+      [media.md]: "repeat(2, minmax(0, 23rem))",
     },
     alignItems: "start",
     gap: space["6"],

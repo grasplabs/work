@@ -79,6 +79,8 @@ const styles = stylex.create({
     boxShadow: `${shadow.md}, inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.foreground} 6%, transparent)`,
   },
   ink: {
+    // The ink is a dark ground: Damsko's parts on it (the buttons) take their dark look.
+    colorScheme: "dark",
     color: colors.brandPaper,
     backgroundColor: colors.brandInk,
     backgroundImage: `radial-gradient(90% 55% at 0% 0%, color-mix(in oklab, ${colors.brandMint} 18%, transparent), transparent 72%)`,

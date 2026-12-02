@@ -76,9 +76,11 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // The carousel: the orbs in a row, the chosen one in the middle.
-  carousel: {
-    position: "relative",
-    height: 232,
+  carousel: { position: "relative", height: 232 },
+  // The orbs' track: they fade towards its ends; the controls stand over it, unfaded.
+  track: {
+    position: "absolute",
+    inset: 0,
     overflow: "hidden",
     maskImage:
       "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)",
@@ -104,7 +106,7 @@ const styles = stylex.create({
     insetBlockStart: `calc(16px + 88px)`,
     insetInlineStart: "50%",
     translate: "-50% -50%",
-    zIndex: 2,
+    zIndex: 5,
   },
   arrows: {
     position: "absolute",
@@ -266,36 +268,38 @@ export const AgentBuilder = () => {
     <div data-builder="" {...stylex.props(styles.board)}>
       <div {...stylex.props(styles.column)}>
         <div {...stylex.props(styles.carousel)}>
-          {orbs.map((each, index) => {
-            let offset = index - at;
-            if (offset > orbs.length / 2) {
-              offset -= orbs.length;
-            }
-            if (offset < -orbs.length / 2) {
-              offset += orbs.length;
-            }
-            return (
-              <button
-                aria-label={i18n._(each.name)}
-                aria-pressed={offset === 0}
-                key={each.id}
-                onClick={() => {
-                  setAt(index);
-                }}
-                onKeyDown={keys}
-                tabIndex={offset === 0 ? 0 : -1}
-                type="button"
-                {...stylex.props(styles.slide, slideAt.offset(offset))}
-              >
-                <Orb
-                  hue={hue}
-                  orb={each.id}
-                  running={playing && offset === 0}
-                  size="huge"
-                />
-              </button>
-            );
-          })}
+          <div {...stylex.props(styles.track)}>
+            {orbs.map((each, index) => {
+              let offset = index - at;
+              if (offset > orbs.length / 2) {
+                offset -= orbs.length;
+              }
+              if (offset < -orbs.length / 2) {
+                offset += orbs.length;
+              }
+              return (
+                <button
+                  aria-label={i18n._(each.name)}
+                  aria-pressed={offset === 0}
+                  key={each.id}
+                  onClick={() => {
+                    setAt(index);
+                  }}
+                  onKeyDown={keys}
+                  tabIndex={offset === 0 ? 0 : -1}
+                  type="button"
+                  {...stylex.props(styles.slide, slideAt.offset(offset))}
+                >
+                  <Orb
+                    hue={hue}
+                    orb={each.id}
+                    running={playing && offset === 0}
+                    size="huge"
+                  />
+                </button>
+              );
+            })}
+          </div>
           <span {...stylex.props(styles.play)}>
             <Button
               aria-label={
