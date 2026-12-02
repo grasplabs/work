@@ -239,7 +239,6 @@ const coreText = async (): Promise<string> => {
 const ofInterviews = [
   "interviews",
   "interview_states",
-  "interview_settings",
   "drawn_works",
   "brain_sent",
 ];
