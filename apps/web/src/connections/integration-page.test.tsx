@@ -1012,6 +1012,17 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("keeps an admin with no connection on the block view, its groups as they were opened, while its tools are read again after a switch", async () => {
+    await shown(`/connectors/connector:${linear.id}`, []);
+    await openGroup("Issues");
+    await press(control("Let Grasp use List issues"));
+
+    expect(switches()).toStrictEqual({
+      "Let Grasp use Create issue": "true",
+      "Let Grasp use List issues": "false",
+    });
+  });
+
   it("gives anyone but an admin no block view, and never asks core for its tools", async () => {
     await shown(
       `/connectors/connector:${linear.id}`,

@@ -281,6 +281,30 @@ const openToNobody = (
 };
 
 /**
+ * The block list as read last, kept while the page reads it again after a
+ * change (`blockable` is none until then): the card stays on it, its groups
+ * as they were opened, rather than drop out and back. None for anyone but
+ * an admin, or where it didn't load.
+ */
+const useHeldBlocks = (
+  blockable: Loaded<ConnectorToolView[]> | undefined,
+  integration: string
+): ConnectorToolView[] | undefined => {
+  const [held, setHeld] = useState<{
+    integration: string;
+    tools: ConnectorToolView[];
+  }>();
+  const settled = blockable?.state === "ready" ? blockable.data : undefined;
+  if (settled !== undefined && held?.tools !== settled) {
+    setHeld({ integration, tools: settled });
+  }
+  if (settled !== undefined || blockable !== undefined) {
+    return settled;
+  }
+  return held?.integration === integration ? held.tools : undefined;
+};
+
+/**
  * What the card shows: what was picked while it can still be shown, else
  * the first connection, else the block view.
  */
@@ -326,7 +350,7 @@ export const useConnectionTools = ({
     .toSorted(
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
-  const blocks = blockable?.state === "ready" ? blockable.data : undefined;
+  const blocks = useHeldBlocks(blockable, integration.id);
   const current = shownOf(picked, choosable, blocks !== undefined);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
