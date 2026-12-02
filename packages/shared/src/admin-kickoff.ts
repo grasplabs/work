@@ -15,7 +15,7 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 // company's first conversation with its sponsor from that organization's
 // page in the admin, and fills in the sponsor's answers to what it left
 // open. The admin asks the company's core, signed with the key both derive
-// from the client's auth secret for this purpose alone, as it asks for the
+// from the client's admin call secret for this purpose alone, as it asks for the
 // admin snapshot (`admin-snapshot.ts`), and names the staff member
 // Cloudflare Access let in, whom core's audit log records. Core reads the
 // transcript and keeps it exactly as the staff page in the company's Grasp

@@ -261,6 +261,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
   "BETTER_AUTH_SECRET",
+  // What the admin's calls are signed from (core's src/console-signed.ts).
+  "ADMIN_CALL_SECRET",
+  "ADMIN_CALL_SECRET_PREVIOUS",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).

@@ -26,7 +26,7 @@ import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import {
   agents,
   apps,
@@ -48,7 +48,7 @@ import { everyRun } from "./workflows/run-view.ts";
 //   someone with an interview link, the admin's key for another client or
 //   another purpose. It isn't behind `/rpc` or any session: only a request
 //   signed with the key derived for this purpose alone from this client's
-//   auth secret reads it (console-signed.ts), fresh, small and well formed,
+//   admin call secret reads it (console-signed.ts), fresh, small and well formed,
 //   after the router-secret check every path passes.
 // - A person, or anything anyone wrote, reaching the admin: the answer is
 //   counts and dates only, and only what the schema names leaves core.
@@ -278,7 +278,7 @@ export const adminSummaryResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: adminSummaryPurpose,
     schema: adminSummaryRequestSchema,
     maxBytes: adminSummaryMaxBytes,
