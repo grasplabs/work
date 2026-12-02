@@ -21,20 +21,11 @@ interface __BaseEnv_Env {
   /** Local dev only, from .dev.vars: who requests to this machine come from (src/access.ts). */
   DEV_ACCESS_EMAIL?: string;
   /**
-   * Grasp's own Entra tenant, whose staff a client's staff window lets in
-   * (src/deploy/context.ts, `graspStaffOf`). Unset, no window opens.
-   */
-  /**
    * Staging only, for testing: the providers whose platform features go to
    * their usual host on every client (src/deploy/context.ts,
    * `usualHostsOf`). Ignored on production.
    */
   PLATFORM_AI_USUAL_HOSTS?: string;
-  STAFF_ENTRA_TENANT_ID?: string;
-  /** The Entra object ids of the staff a window lets in, comma-separated. */
-  STAFF_ENTRA_OIDS?: string;
-  /** The email domains Grasp's staff sign in with, comma-separated; joingrasp.com unless set. */
-  STAFF_EMAIL_DOMAINS?: string;
 }
 
 // workerd's streaming digest (src/deploy/release.ts): workers-types puts it

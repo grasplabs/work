@@ -59,13 +59,15 @@ test("a builder makes an App from what they want done, shares it with their team
     name: "Here's what Grasp will make",
   });
   await expect(plan.getByText(appPlanned)).toBeVisible(agentTurn);
-  // Build it lands on the App at once, its bar naming it, while the chat
-  // beside it builds it. The calm "Setting up" between is not waited for
-  // here: the stack's model builds the App in about a second, so it can be
-  // gone between two of the assertion's looks. Its page test proves it
+  // Build it lands on the App once core made it and started the chat's
+  // turn (a read from core: on a loaded stack, past the 5 s an assertion
+  // waits by default), its bar naming it, while the chat beside it builds
+  // it. The calm "Setting up" between is not waited for here: the stack's
+  // model builds the App in about a second, so it can be gone between two
+  // of the assertion's looks. Its page test proves it
   // (app-workspace.test.tsx).
   await plan.getByRole("button", { name: "Build it" }).click();
-  await expect(page).toHaveURL(/\/apps\/[^/?]+$/u);
+  await expect(page).toHaveURL(/\/apps\/[^/?]+$/u, built);
   await expect(
     page.getByRole("heading", { level: 1, name: appPlanned })
   ).toBeAttached(built);

@@ -1152,36 +1152,6 @@ const builtTool = <
 };
 
 /**
- * A declared tool as the runtime's server serves it. Outside a connector's
- * isolate it is built here, so `defineConnector` throws for a tool that
- * breaks the contract before it checks where the connector's credential
- * goes (manifest-check.ts). In the isolate it is built when first read: an
- * isolate serves one call, and builds only the tool it calls (or every
- * description, for `tools/list`).
- */
-const toolOf = <
-  Args extends ValueShape,
-  Returns extends AnySchema,
-  Routes extends readonly RouteText[],
->(
-  connector: ApiConnector,
-  name: string,
-  declaration: ToolDeclaration<Args, Returns, Routes>
-): Tool => {
-  const build = builtOnce(() => builtTool(connector, name, declaration));
-  return {
-    name,
-    get action() {
-      return build().action;
-    },
-    get description() {
-      return build().description;
-    },
-    call: async (input, sent) => await build().call(input, sent),
-  };
-};
-
-/**
  * A tool: one route of the vendor's API. Throws if it declares more than
  * one write, both `repeatable` and `find`, or redirects for anything but
  * a GET route of its own.
@@ -1218,7 +1188,7 @@ export const tool = <
       ])
     ),
     returns: declaration.returns.descriptor,
-    serve: (name, connector) => toolOf(connector, name, declaration),
+    serve: (name, connector) => builtTool(connector, name, declaration),
   };
 };
 
@@ -1278,7 +1248,6 @@ const serveDeclared = (
       }
     }
   }
-  const scopes = new Set(Object.values(tools).flatMap((each) => each.scopes));
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
   const credentialHosts =
@@ -1295,9 +1264,32 @@ const serveDeclared = (
     base,
     errors,
   };
-  const served = Object.entries(tools).map(([toolName, each]) =>
-    each.serve(toolName, connector)
-  );
+  // Each tool by its name, read and built when first served: outside a
+  // connector's isolate that is now, so `defineConnector` throws for a tool
+  // that breaks the contract (manifest-check.ts). In the isolate it is when
+  // the call reads it: an isolate serves one call and reads only the tool
+  // it calls, or every tool's description for `tools/list`. A generated
+  // connector's tools are getters (the compiler's openapi-source.ts), so an
+  // unread one costs nothing.
+  const served = Object.keys(tools).map((toolName): Tool => {
+    const build = builtOnce(() => {
+      const each = tools[toolName];
+      if (each === undefined) {
+        throw new Error(`${toolName} isn't a tool`);
+      }
+      return each.serve(toolName, connector);
+    });
+    return {
+      name: toolName,
+      get action() {
+        return build().action;
+      },
+      get description() {
+        return build().description;
+      },
+      call: async (input, sent) => await build().call(input, sent),
+    };
+  });
   // An event reads through its read action alone, so on its own it reads
   // only what that tool's rules let it (tool-rules.ts): never a write,
   // never a path that delivers to people.
@@ -1336,7 +1328,12 @@ const serveDeclared = (
         ...(declaration.mcp === undefined
           ? { signIn: { ...declaration.auth.signIn, name: title } }
           : { mcp: declaration.mcp }),
-        scopes: [...scopes],
+        // Read when the manifest is built, which reads every tool.
+        get scopes() {
+          return [
+            ...new Set(Object.values(tools).flatMap((each) => each.scopes)),
+          ];
+        },
         hosts,
         credentialHosts,
       },

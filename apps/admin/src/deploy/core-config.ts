@@ -69,22 +69,14 @@ export const onboardingSender = (
 export interface SignInApps {
   entraClientId?: string;
   googleClientId?: string;
-  /**
-   * Grasp's own staff as core's `SIGN_IN.staff` names them: Grasp's Entra
-   * tenant, the email domains its staff sign in with and the Entra object
-   * ids of the staff who may sign in to a client's site. Unset while the
-   * admin has none: a staff window then lets the admin act, and nobody
-   * sign in as staff.
-   */
-  staff?: GraspStaff;
 }
 
-/** Grasp's own staff, as a client's staff window lets them in. */
-export interface GraspStaff {
-  tenantId: string;
-  domains: string[];
-  oids: string[];
-}
+/**
+ * Grasp's own Google Workspace, by its primary domain: its people sign in
+ * as Grasp's staff while a client's staff window is open, as core checks
+ * the `hd` of their Google ID token against it.
+ */
+const graspWorkspace = "joingrasp.com";
 
 /** The longest window staff may open, in days: core closes a longer one. */
 export const staffWindowMaxDays = Math.floor(
@@ -95,7 +87,7 @@ export const staffWindowMaxDays = Math.floor(
  * A client's staff window as its record keeps it (`clients.staffWindow`,
  * JSON): when staff opened it, until when, and what Grasp's staff reach
  * in it (`onboarding`: the onboarding alone). Every deploy makes core's
- * `SIGN_IN.staff` from it and the admin's `GraspStaff`.
+ * `SIGN_IN.staff` from it.
  */
 export const staffWindowSchema = z
   .object({
@@ -129,10 +121,9 @@ export const staffWindowOf = (value: string | null): StaffWindow | null => {
  * Core's `SIGN_IN.staff` for a client whose record keeps `staffWindow`:
  * while it is open, Grasp's admin may act in its core (its kickoff and
  * commands, signed with the client's key), as admins of what the scope
- * reaches. When the admin knows Grasp's staff (`apps.staff`) and Entra
- * app, it also names them, so the listed staff can sign in to the
- * client's site through Grasp's own tenant; without them nobody does.
- * Undefined while no window is kept.
+ * reaches. When the admin has Grasp's Google app, it also names Grasp's
+ * Workspace, so its people can sign in to the client's site as staff;
+ * without it nobody does. Undefined while no window is kept.
  */
 const staffSignInOf = (
   staffWindow: string | null,
@@ -148,14 +139,11 @@ const staffSignInOf = (
     opened: opened.opened,
     until: opened.until,
   };
-  if (apps.staff === undefined || apps.entraClientId === undefined) {
+  if (apps.googleClientId === undefined) {
     return window;
   }
   return {
-    tenantId: apps.staff.tenantId,
-    clientId: apps.entraClientId,
-    domains: apps.staff.domains,
-    oids: apps.staff.oids,
+    google: { hostedDomain: graspWorkspace, clientId: apps.googleClientId },
     ...window,
   };
 };

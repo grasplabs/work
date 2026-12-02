@@ -58,7 +58,6 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
     window: null,
     open: false,
     live: false,
-    staffSignIn: false,
   },
   sealedSecrets: [],
   watched: null,

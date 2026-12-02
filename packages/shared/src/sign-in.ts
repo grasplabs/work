@@ -8,7 +8,6 @@ const signInRefusals = [
   "guest_not_allowed",
   "email_unverified",
   "domain_not_allowed",
-  "staff_not_listed",
   "staff_window_closed",
   "method_not_allowed",
   // The deployment is onboarding: only its admins and Grasp's staff come in
