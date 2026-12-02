@@ -46,7 +46,15 @@ import { RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -778,8 +786,15 @@ const typeAndSend = async (text: string): Promise<void> => {
   await press(button("Send"));
 };
 
+/**
+ * Whether the page says `text`: never what a screen reader is still being
+ * told in the page's live regions (`announce`, one queue for the tab),
+ * which may be what an earlier test's page said.
+ */
 const says = (text: string): boolean =>
-  document.body.textContent.includes(text);
+  [...document.body.children].some(
+    (part) => !part.hasAttribute("aria-live") && part.textContent.includes(text)
+  );
 
 /**
  * Core, over the page's own connection (a WebSocket) and a real Cap'n Web
@@ -3077,6 +3092,11 @@ describe(AppWorkspace, () => {
   ] as const)(
     "shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too (%s)",
     async (state, refusal, expected) => {
+      // Each its own chat: nothing of this one carried to the next, however
+      // it ends.
+      onTestFinished(() => {
+        forgetActiveChats();
+      });
       const core = new PreviewingCore(refusal);
       socketsTo(core);
       const { sent } = await opened(
@@ -3161,14 +3181,11 @@ describe(AppWorkspace, () => {
       if (state === "failsNotBuiltHere") {
         // Not ready while it reads back, until the chat's start shows no
         // Build it of it.
-        await vi.waitFor(
-          () => {
-            if (says("Invoices isn't ready yet")) {
-              throw new Error("Not decided yet");
-            }
-          },
-          { timeout: 10_000 }
-        );
+        await vi.waitFor(() => {
+          if (says("Invoices isn't ready yet")) {
+            throw new Error("Not decided yet");
+          }
+        });
       }
       const notReady = says("Invoices isn't ready yet");
       if (notReady) {
@@ -3184,8 +3201,6 @@ describe(AppWorkspace, () => {
         asked: sent.map(({ question }) => question.text),
       };
       takenDown();
-      // Each its own chat: nothing of this one carried to the next.
-      forgetActiveChats();
 
       expect(shown).toStrictEqual(expected);
     }
