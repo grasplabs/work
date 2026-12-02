@@ -32,7 +32,7 @@ export const provenanceMetaKey = "grasp-os/provenance";
  * failed, and its answer is kept for the key.
  *
  * Connect takes this only from native connectors, whose code is ours and
- * reviewed. A Composio or other remote server setting it is ignored: its
+ * reviewed. A remote server setting it is ignored: its
  * tools are code we don't review, and a tool that acted and then claimed
  * it hadn't would get its side effect run twice. Nor does connect take a
  * remote server's HTTP 429 as "nothing done": a server of its own making
@@ -189,10 +189,10 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 
 /**
  * A path segment an action leaves open, such as `{mailbox}`, maybe inside
- * literal text: a suffix after a colon, as Google's custom methods have it
- * (`{id}:batchUpdate`), an OData function call around it, as Graph's
- * search has it (`search(q='{query}')`), or a prefix that ends in a colon,
- * as every Teams chat's ID starts (`19:{chat}`). One parameter per segment;
+ * literal text: a suffix after a colon, as a custom method has it
+ * (`{id}:batchUpdate`), a function-call literal around it
+ * (`search(q='{query}')`), or a prefix that ends in a colon, as some IDs
+ * start (`19:{chat}`). One parameter per segment;
  * the colon is the template's own, never the value's.
  */
 export const parameterSegment =
@@ -329,8 +329,8 @@ const unpairedQuote = /(?<!')(?:'')*'(?!')/u;
  * its own in a segment, the value is the segment, held to `isPathSegment`,
  * the rule `v.string().segment()` checks too; inside literal text it is
  * no dot segment or batch endpoint, so only its characters are. Inside
- * quotes (OData's `'...'`), a quote may only come doubled, as OData
- * escapes it, so the value can't end the literal early.
+ * a quoted literal (`'...'`), a quote may only come doubled, as such a
+ * literal escapes it, so the value can't end the literal early.
  */
 const isValueAllowed = (
   decoded: string,

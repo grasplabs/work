@@ -1,6 +1,6 @@
 // The addresses of a mail header (`From`, `To`), read in one pass. Here,
 // not in a connector, so connect reads the headers of the mail it watches
-// (google-events.ts) without running any connector's code outside its
+// without running any connector's code outside its
 // isolate.
 
 /** An address, as a header names it: `Name <address>`, or the address. */

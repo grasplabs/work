@@ -43,7 +43,7 @@ export interface ConnectionConfig<
   /**
    * The generated contract and its major version: one the release's
    * connectors serve, e.g. `microsoft-365.users.messages@1`, or a Composio toolkit's,
-   * e.g. `composio.hubspot@1`.
+   * e.g. `composio.crm@1`.
    */
   readonly contract: Contract;
   /** The contract's actions the App needs, each once. */

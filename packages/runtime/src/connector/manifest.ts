@@ -96,8 +96,8 @@ export const hostSchema = z.string().regex(hostPattern);
 
 /**
  * Hosts a redirect may lead to, as `*.<host>`: the `*` stands for exactly
- * one DNS label, such as a SharePoint tenant's `contoso` in
- * `contoso.sharepoint.com`.
+ * one DNS label, such as a tenant's `contoso` in
+ * `contoso.files.example`.
  */
 const redirectHostSchema = z
   .string()
@@ -129,8 +129,8 @@ export const redirectHostMatches = (
  * redirect of its answer to, itself, without the token or any of the
  * connector's headers, and never a second one. That is how a download
  * works where the provider answers with a redirect to a pre-authenticated
- * URL on its storage hosts (Graph to SharePoint). Every other redirect is
- * refused.
+ * URL on its storage hosts, another host than its API's. Every other
+ * redirect is refused.
  */
 export const routeSchema = z
   .strictObject({
@@ -304,7 +304,7 @@ export const connectorNameSchema = z.union([
   urlConnectorIdSchema,
 ]);
 
-/** A sync's name, as core asks for it: `drive`, `gmail`, `calendar`. */
+/** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
 export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
 
 /**
@@ -986,7 +986,7 @@ const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
  * The contracts `manifest` generates (spec 12): one per family of its
  * tools, `<connector>.<family>@1`, holding each tool of the family under
  * its name after the family (`users.messages.list` is `list` of
- * `microsoft-365.users.messages@1`). The family is all of the name but its last
+ * `mail.users.messages@1`). The family is all of the name but its last
  * part, as the mirror rule names a tool (`deals.followers.list` is `list`
  * of `crm.deals.followers@1`). Connect serves contracts from this, and the
  * SDK's connector catalog is typed from it, so both name the same

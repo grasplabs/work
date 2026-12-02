@@ -426,7 +426,7 @@ const neverParts: readonly string[] = [
  * What Grasp never does, as the start of a word: words too short to find
  * inside others (`acl` in `oracle`, `eras` in `cameras`) are matched
  * where a word starts, however it goes on, so `dropTable`, `getACLs`,
- * `shared`, `payee` and `sharefile` are refused, but for the few words
+ * `shared`, `payee` and `sharelink` are refused, but for the few words
  * in `otherWordStarts`.
  */
 const neverStarts: readonly string[] = [
@@ -454,7 +454,7 @@ const neverStarts: readonly string[] = [
 
 /**
  * What, after one of `neverStarts`, makes a word another one that names
- * none of it: `sharepoint`, `shareholder`, `payload`, `dropbox`,
+ * none of it: `droppoint`, `shareholder`, `payload`, `clearbox`,
  * `dropdown`, `droplet`. Anything else after it is refused.
  */
 const otherWordStarts: readonly string[] = [
@@ -1067,8 +1067,8 @@ interface Findings {
  * for them on every chat call (connect's mailboxes.ts), and an App's or a
  * workflow's to the one its permission names. And `mail` and `resource`
  * come only from the manifests of the native connectors bundled in the
- * release: an MCP server's, a URL connection's or a Composio tool has no
- * resource argument (connect's mcp-connectors.ts, http-connections.ts),
+ * release: an MCP server's, a URL connection's or a hosted toolkit's tool
+ * has no resource argument (connect's mcp-connectors.ts, http-connections.ts),
  * and is classed by `classByRules`, which reads neither. `mail` is a
  * declaration, never checked against what the tool does: a native tool
  * that called a group's members its mailbox would pass, so a review of
@@ -1128,7 +1128,7 @@ const writesConversation = (
  * to `paths`: a server's tool has none. A declared mail tool's mailbox
  * is no one a change acts on (`withoutMailbox`), and one that mails no one
  * writes no conversation: it sorts its mailbox's mail
- * (`gmail.users.messages.modify`), whatever its name's words.
+ * (`users.messages.modify`), whatever its name's words.
  */
 const findingsOf = (
   name: string,
@@ -1261,7 +1261,7 @@ export const classByRules = (
 
 /**
  * Parts of a word that say what is read is mail, found anywhere in it
- * (`email`, `mailbox`, `inboxes`, a server called `Gmail`): no vendor's
+ * (`email`, `mailbox`, `inboxes`, a server called `Webmail`): no vendor's
  * name, which is never one of the rules.
  */
 const mailParts: readonly string[] = ["inbox", "mail"];
