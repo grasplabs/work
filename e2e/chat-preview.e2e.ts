@@ -335,15 +335,21 @@ test("an App's preview takes a write that adds its page's first chart in place, 
       "src/routes/index.tsx": countingPage(false),
     });
 
-    // Each frame document the page loads, and each kit file a frame asks
-    // for, with what core answered.
+    // Each document the preview's frame loads (never the card picture's,
+    // taken unseen in a frame of its own: the web app's page-picture.ts),
+    // and each kit file a frame asks for, with what core answered.
     const page = await pageOf(builder);
     let documents = 0;
     const kitFiles: { url: string; status: number }[] = [];
     page.on("response", (response) => {
       const { pathname } = new URL(response.url());
       if (pathname === "/page-frame") {
-        documents += 1;
+        void (async () => {
+          const element = await response.frame().frameElement();
+          if ((await element.getAttribute("aria-hidden")) === null) {
+            documents += 1;
+          }
+        })();
       }
       if (pathname.startsWith("/_kit/")) {
         kitFiles.push({ url: response.url(), status: response.status() });
