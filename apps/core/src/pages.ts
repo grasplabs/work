@@ -83,16 +83,23 @@ const buildWaitOf = (env: Env): number => {
 /**
  * What `run` (a build) answers within the build wait, or `late`: every
  * build anything waits on goes through this. A late build runs on, and
- * caches what it builds for the next to ask.
+ * caches what it builds for the next to ask. The wait ends with the
+ * answer: no timer outlives it to keep the object that asked busy.
  */
 export const withinBuildWait = async <T>(
   env: Env,
   run: () => Promise<T>
-): Promise<T | "late"> =>
-  await Promise.race([
-    run(),
-    scheduler.wait(buildWaitOf(env)).then(() => "late" as const),
-  ]);
+): Promise<T | "late"> => {
+  const late = Promise.withResolvers<"late">();
+  const timer = setTimeout(() => {
+    late.resolve("late");
+  }, buildWaitOf(env));
+  try {
+    return await Promise.race([run(), late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** An App's files at one version, by path. */
 type AppFiles = Record<string, string>;
