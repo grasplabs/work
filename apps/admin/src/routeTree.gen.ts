@@ -14,6 +14,7 @@ import { Route as SplatRouteImport } from './routes/$'
 import { Route as AskRouteImport } from './routes/ask'
 import { Route as ConnectorsRouteImport } from './routes/connectors'
 import { Route as NewOrganizationRouteImport } from './routes/new-organization'
+import { Route as NewOrganizationConceptRouteImport } from './routes/new-organization-concept'
 import { Route as OrganizationsClientIdRouteImport } from './routes/organizations/$clientId'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform/maintenance'
@@ -55,6 +56,11 @@ const ConnectorsRoute = ConnectorsRouteImport.update({
 const NewOrganizationRoute = NewOrganizationRouteImport.update({
   id: '/new-organization',
   path: '/new-organization',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NewOrganizationConceptRoute = NewOrganizationConceptRouteImport.update({
+  id: '/new-organization-concept',
+  path: '/new-organization-concept',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrganizationsClientIdRoute = OrganizationsClientIdRouteImport.update({
@@ -161,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
   '/new-organization': typeof NewOrganizationRoute
+  '/new-organization-concept': typeof NewOrganizationConceptRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
@@ -185,6 +192,7 @@ export interface FileRoutesByTo {
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
   '/new-organization': typeof NewOrganizationRoute
+  '/new-organization-concept': typeof NewOrganizationConceptRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
   '/platform': typeof PlatformIndexRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
   '/new-organization': typeof NewOrganizationRoute
+  '/new-organization-concept': typeof NewOrganizationConceptRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
@@ -235,6 +244,7 @@ export interface FileRouteTypes {
     | '/ask'
     | '/connectors'
     | '/new-organization'
+    | '/new-organization-concept'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
@@ -259,6 +269,7 @@ export interface FileRouteTypes {
     | '/ask'
     | '/connectors'
     | '/new-organization'
+    | '/new-organization-concept'
     | '/platform/maintenance'
     | '/platform/offboarded'
     | '/platform'
@@ -282,6 +293,7 @@ export interface FileRouteTypes {
     | '/ask'
     | '/connectors'
     | '/new-organization'
+    | '/new-organization-concept'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
@@ -307,6 +319,7 @@ export interface RootRouteChildren {
   AskRoute: typeof AskRoute
   ConnectorsRoute: typeof ConnectorsRoute
   NewOrganizationRoute: typeof NewOrganizationRoute
+  NewOrganizationConceptRoute: typeof NewOrganizationConceptRoute
   OrganizationsClientIdRoute: typeof OrganizationsClientIdRouteWithChildren
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformOffboardedRoute: typeof PlatformOffboardedRoute
@@ -350,6 +363,13 @@ declare module '@tanstack/react-router' {
       path: '/new-organization'
       fullPath: '/new-organization'
       preLoaderRoute: typeof NewOrganizationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/new-organization-concept': {
+      id: '/new-organization-concept'
+      path: '/new-organization-concept'
+      fullPath: '/new-organization-concept'
+      preLoaderRoute: typeof NewOrganizationConceptRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/organizations/$clientId': {
@@ -513,6 +533,7 @@ const rootRouteChildren: RootRouteChildren = {
   AskRoute: AskRoute,
   ConnectorsRoute: ConnectorsRoute,
   NewOrganizationRoute: NewOrganizationRoute,
+  NewOrganizationConceptRoute: NewOrganizationConceptRoute,
   OrganizationsClientIdRoute: OrganizationsClientIdRouteWithChildren,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformOffboardedRoute: PlatformOffboardedRoute,
