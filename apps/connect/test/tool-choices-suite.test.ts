@@ -239,9 +239,21 @@ describe("a tool's choice", () => {
       })
     );
 
-    expect({ raced, stored: await stored(connection.id) }).toStrictEqual({
+    const rows = await env.DB.prepare(
+      "SELECT count(*) AS count FROM connection_tool_choices WHERE connection_id = ?"
+    )
+      .bind(connection.id)
+      .first<number>("count");
+
+    expect({
+      raced,
+      rows,
+      stored: await stored(connection.id),
+    }).toStrictEqual({
       raced: "connection.tools_changed",
-      stored: {},
+      // No choice stored: the block alone shows.
+      rows: 0,
+      stored: { "items.list": "blocked" },
     });
   });
 
