@@ -24,7 +24,8 @@ import { z } from "zod";
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
-import { coreOrigin } from "./sign-in.ts";
+import { mockIdp } from "./idp.ts";
+import { coreOrigin, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // The admin's provisioning probe (src/provision-probe.ts). The ways it
@@ -37,7 +38,8 @@ import { testBinding } from "./test-env.ts";
 // - The endpoint telling it exists: a refused request answered otherwise
 //   than one to a path core has no route for.
 // - A refused request making core do anything: its clock armed.
-// - The answer leaking a secret, a resource's id or an error's words.
+// - The answer leaking a secret, a resource's id or an error's words, or
+//   naming any of the members it counts.
 // - A binding or clock that doesn't answer passing as one that does.
 // - A database that doesn't answer passing as one on the release's last
 //   migration.
@@ -45,6 +47,8 @@ import { testBinding } from "./test-env.ts";
 //   runs passing, to fail at its first question instead (each way the
 //   bucket can fail to hold one, `holdsModelFiles`, is tried in
 //   embedder.test.ts).
+
+const idp = mockIdp();
 
 /** The client the admin deployed this core as. */
 const clientId = "acme";
@@ -190,6 +194,8 @@ describe("the console's provisioning probe", () => {
         schema: { DB: lastCoreMigration() },
         // Its deploy asked for no closed start.
         startsClosed: false,
+        // Nobody signed in yet.
+        people: 0,
         bindings: {
           DB: true,
           FILES: true,
@@ -321,8 +327,11 @@ describe("the console's provisioning probe", () => {
     const response = await probe(failing);
     warnings.mockRestore();
     const text = await response.text();
+    const answer = provisionProbeSchema.parse(JSON.parse(text));
 
-    expect(provisionProbeSchema.parse(JSON.parse(text))).toMatchObject({
+    // No count where its database didn't answer: not a 0.
+    expect("people" in answer).toBeFalsy();
+    expect(answer).toMatchObject({
       schema: { DB: null },
       bindings: {
         DB: false,
@@ -375,6 +384,26 @@ describe("the console's provisioning probe", () => {
     expect(provisionProbeSchema.parse(await response.json())).toMatchObject({
       release: "26.11.27.1",
     });
+  });
+
+  it("counts the members who may use it, not a suspended one, and names none of them", async () => {
+    const members = await Promise.all(
+      [1, 2, 3].map(async () => await signedInWithRole(idp, "user"))
+    );
+    const [suspended] = members;
+    await env.DB.prepare(
+      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+    )
+      .bind(Date.now(), suspended?.userId ?? "")
+      .run();
+
+    const response = await probe();
+    const text = await response.text();
+
+    expect({
+      people: provisionProbeSchema.parse(JSON.parse(text)).people,
+      named: members.filter(({ userId }) => text.includes(userId)),
+    }).toStrictEqual({ people: 2, named: [] });
   });
 
   it("says it starts closed where its deploy says since when", async () => {

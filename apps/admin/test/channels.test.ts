@@ -13,7 +13,6 @@ import {
   clientDeploys,
   clientRuns,
   clients,
-  clientWatch,
   clientWorkers,
   leases,
   rollouts,
@@ -147,6 +146,21 @@ const startedOf = async (clientIds: readonly string[]): Promise<number> =>
       eq(auditEvents.action, "deploy.start")
     )
   );
+
+/** The clients deploys of `releaseId` started for, in the order they started, as the audit log keeps them. */
+const startsOf = async (releaseId: string): Promise<(string | null)[]> => {
+  const rows = await db
+    .select({ clientId: auditEvents.clientId })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.action, "deploy.start"),
+        eq(auditEvents.target, releaseId)
+      )
+    )
+    .orderBy(sql`rowid`);
+  return rows.map(({ clientId }) => clientId);
+};
 
 /** Why nothing new deploys on client `clientId`'s channel, as its grid row tells staff; null while something may. */
 const channelStoppedAt = async (clientId: string): Promise<string | null> => {
@@ -854,19 +868,28 @@ describe("release channels", () => {
     });
   });
 
-  it("deploys the smallest first, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
+  it("deploys the smallest first by the count each core answered its last probe with, an unknown count as 0, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
     const before = await placedRelease("feat(core): before");
-    const failing = await Promise.all(
-      [1, 2, 3].map(async () => await live("stable", before))
+    // How many members each core counts as its deploy probes
+    // it: the failing ones fewest, one from before the count none.
+    const counting = async (people?: number) => {
+      const id = `client-${crypto.randomUUID().slice(0, 8)}`;
+      cloudflare.coreOf(id).coreProbe = people === undefined ? {} : { people };
+      return await livePlacedClient(cloudflare, before, {
+        id,
+        channel: "stable",
+      });
+    };
+    const failing = [await counting(), await counting(2), await counting(3)];
+    const largest = await counting(50);
+    const ids = [...failing, largest].map(({ clientId }) => clientId);
+    const rows = await db
+      .select({ id: clients.id, people: clients.people })
+      .from(clients)
+      .where(inArray(clients.id, ids));
+    const counted = ids.map(
+      (clientId) => rows.find((row) => row.id === clientId)?.people
     );
-    const largest = await live("stable", before);
-    // Their sizes, as the hourly watch reads them: the failing ones first.
-    const sized = [...failing, largest].map(({ clientId }, index) => ({
-      clientId,
-      readAt: new Date(),
-      signals: JSON.stringify({ people: index === 3 ? 50 : index + 1 }),
-    }));
-    await db.insert(clientWatch).values(sized);
     const release = await placedRelease("feat(core): fails on three");
     await using runs = followRuns();
     await promoteTo("beta", release);
@@ -889,6 +912,7 @@ describe("release channels", () => {
         })
       ),
       largest: await releasesOf(largest.clientId),
+      started: await startsOf(release),
       stopped: await channelStoppedAt(largest.clientId),
       halts: await eventsOf("rollout.halt", id),
       told: await haltAlertsOf(id),
@@ -898,6 +922,7 @@ describe("release channels", () => {
     const after = await rolloutOf("stable");
 
     expect({
+      counted,
       halted,
       after,
       everyone: await Promise.all(
@@ -917,6 +942,9 @@ describe("release channels", () => {
         ),
       told: await haltAlertsOf(id),
     }).toStrictEqual({
+      // As each core answered the probe after its deploy: none from the
+      // one from before the count.
+      counted: [null, 2, 3, 50],
       halted: {
         rollout: {
           id,
@@ -931,6 +959,7 @@ describe("release channels", () => {
         // One at a time while none was done, then halted: the largest
         // never started.
         largest: on(before),
+        started: failing.map(({ clientId }) => clientId),
         stopped: "failed",
         halts: 1,
         told: 1,

@@ -218,8 +218,8 @@ const connectAnswering = (
  * parses: the version answering, the `CLIENT_ID` its live version runs
  * with, the release its `PLATFORM_CHANGE` names, each of its databases'
  * last migration as the account's database has it, each of its private
- * bindings answering, and both clocks armed, unless the account says
- * otherwise (`coreProbe`). Anything else, and any request to a core from
+ * bindings answering, both clocks armed, and how many members may use it
+ * where it's given one, unless the account says otherwise (`coreProbe`). Anything else, and any request to a core from
  * before the probe, gets its frontend's page.
  */
 const answerProbe = async (
@@ -312,6 +312,8 @@ const answerProbe = async (
             ({ name }) => name === "ONBOARDING_CLOSED_FROM"
           ),
         }),
+    // Left out of the JSON where it's given none.
+    people: probe.people,
     clocks: { core: clock("core"), connect: clock("connect") },
   } satisfies ProvisionProbe);
 };
@@ -719,7 +721,13 @@ const signedPosts: ReadonlyMap<
 > = new Map([
   [onboardingSummaryPath, answerSummary],
   [adminSummaryPath, answerAdminSummary],
-  [provisionProbePath, answerProbe],
+  [
+    provisionProbePath,
+    async (host, live, request) => {
+      await host.core.probeHeld?.();
+      return await answerProbe(host, live, request);
+    },
+  ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
   [adminCommandPath, answerCommand],

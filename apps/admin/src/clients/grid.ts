@@ -329,7 +329,6 @@ const failedOf = (
       running,
       secretsBehind: false,
       deploy: { ...failed, status: "failed" },
-      group: "normal",
       size: 0,
       platformFaults: failed.platformFaults,
       window: null,
