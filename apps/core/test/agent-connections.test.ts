@@ -29,7 +29,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
-import { heldFor } from "./held-in-connect.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -221,7 +221,7 @@ describe("a chat's connections", setUpTime, () => {
       chat,
       chat.ask("Send Ben the invoice."),
       async ({ held: [held], step }) => {
-        const others = await person.api.pendingActions.list();
+        const others = await inboxHeld(person);
         before = {
           held: held?.input,
           others: others.length - 1,
@@ -244,7 +244,7 @@ describe("a chat's connections", setUpTime, () => {
     expect({
       before,
       again,
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
       sent: await mail.did(),
     }).toStrictEqual({
       before: {
@@ -1024,7 +1024,7 @@ describe("a chat's connections", setUpTime, () => {
     // still waits.
     const ended = await conversationAnswered(teams);
     const [result] = await codeResults(chat.stub, teams.chatId);
-    const after = await person.api.pendingActions.list();
+    const after = await inboxHeld(person);
     expect({
       ended,
       held: readResult(result?.text).held,
@@ -1330,7 +1330,7 @@ describe(
         sent: readResult(sent?.text),
         held,
         did,
-        waiting: await person.api.pendingActions.list(),
+        waiting: await inboxHeld(person),
         // No one person's: it marks nothing.
         marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
         audited: {
@@ -1464,7 +1464,7 @@ describe(
         held: held.connectionId,
         refused,
         did: sent,
-        waiting: await person.api.pendingActions.list(),
+        waiting: await inboxHeld(person),
       }).toStrictEqual({
         held: mail.id,
         refused: "connect.connection_not_found",
@@ -1498,7 +1498,7 @@ describe(
         held: held.connectionId,
         refused,
         did: sent,
-        waiting: await person.api.pendingActions.list(),
+        waiting: await inboxHeld(person),
       }).toStrictEqual({
         held: mail.id,
         refused: "permission.denied",
@@ -1862,7 +1862,7 @@ describe("a chat's reads", setUpTime, () => {
       chat,
       chat.ask("Look up the invoice."),
       async ({ step, held: [held] }) => {
-        const listed = await person.api.pendingActions.list();
+        const listed = await inboxHeld(person);
         before = {
           ran: await web.ran(),
           held: {
@@ -2192,7 +2192,7 @@ describe("a chat's reads", setUpTime, () => {
       held: held.connectionId,
       refused,
       ran: await web.ran(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       held: web.id,
       refused: "connect.connection_not_found",

@@ -2307,7 +2307,6 @@ export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
  * their own. Grasp staff have none, and decide none.
  */
 export interface PendingActionsApi {
-  list: () => Promise<PendingAction[]>;
   /**
    * Runs the held action `id`, with the input whose hash is `inputHash`,
    * once: its answer, as the call would have had it. A chat's agent is

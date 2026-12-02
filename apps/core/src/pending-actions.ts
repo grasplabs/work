@@ -351,7 +351,8 @@ const withWarnings = async (
 /**
  * What connect holds for `person` (none for staff), each with its warning
  * (`withWarnings`): only what was held in Grasp, as a chat app's
- * conversation is no chat here (GRA-1919).
+ * conversation is no chat here (GRA-1919). What the Inbox lists
+ * (waiting-rpc.ts); a chat's own reach it through its follow.
  */
 export const heldInGrasp = async (
   env: Env,
@@ -380,13 +381,6 @@ export class PendingActionsRpc
     super();
     this.#env = env;
     this.#check = check;
-  }
-
-  async list(): Promise<PendingAction[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await heldInGrasp(this.#env, person)
-    );
   }
 
   async confirm(id: string, inputHash: string): Promise<ConnectResult> {

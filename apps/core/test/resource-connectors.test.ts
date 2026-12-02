@@ -11,6 +11,7 @@ import { appResourceBindings } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { commitApp } from "./apps.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
@@ -127,7 +128,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
   it("refuse arguments the contract doesn't allow before connect sees them", async () => {
     const mailer = await mailerApp();
     const result = await call(mailer, "mail.careless", {});
-    const pending = await mailer.builder.api.pendingActions.list();
+    const pending = await inboxHeld(mailer.builder);
     expect({ outcome: outcomeOf(result), held: pending.length }).toStrictEqual({
       outcome: { failed: "permission.invalid_args" },
       held: 0,
@@ -256,7 +257,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       "late-1"
     );
     await mailer.admin.api.resourceBindings.revoke(mailer.binding?.id ?? "");
-    const waiting = await mailer.builder.api.pendingActions.list();
+    const waiting = await inboxHeld(mailer.builder);
     expect({
       waiting: waiting.length,
       sent: await sentCount("Late"),
@@ -287,7 +288,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       async () =>
         await mailer.builder.api.pendingActions.confirm(held.id, held.inputHash)
     );
-    const waiting = await mailer.builder.api.pendingActions.list();
+    const waiting = await inboxHeld(mailer.builder);
     expect({
       refused,
       sent: await sentCount("Stale"),
@@ -320,7 +321,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       async () =>
         await confirmPendingAction(changed, mailer.by, held.id, held.inputHash)
     );
-    const waiting = await mailer.builder.api.pendingActions.list();
+    const waiting = await inboxHeld(mailer.builder);
     expect({
       refused,
       sent: await sentCount("Drift"),

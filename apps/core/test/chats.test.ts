@@ -47,6 +47,7 @@ import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
@@ -862,8 +863,8 @@ describe("chats", () => {
 
     // The chat's two writes were rejected; Ann's other chat's and Ben's
     // still wait, and nothing was sent.
-    const waiting = await ann.api.pendingActions.list();
-    const bensWaiting = await ben.api.pendingActions.list();
+    const waiting = await inboxHeld(ann);
+    const bensWaiting = await inboxHeld(ben);
     expect({
       waiting: waiting.map(({ id }) => id),
       bensWaiting: bensWaiting.map(({ id }) => id),
@@ -1143,7 +1144,7 @@ describe("chats", () => {
         await mails.OUTCOME_BROKEN.did(),
         await mails.OUTCOME_UNKNOWN.did(),
       ],
-      waiting: await ann.api.pendingActions.list(),
+      waiting: await inboxHeld(ann),
     }).toStrictEqual({
       again: [sent, declined, failed, broken, unknown].map(({ id }) => ({
         id,
@@ -2206,7 +2207,7 @@ describe("chats", () => {
       return await asking;
     });
     expect(racing).toBe("agent.chat_not_found");
-    await expect(ann.api.pendingActions.list()).resolves.toStrictEqual([]);
+    await expect(inboxHeld(ann)).resolves.toStrictEqual([]);
     await expect(ann.chats.list()).resolves.toStrictEqual([]);
   });
 

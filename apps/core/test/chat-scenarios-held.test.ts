@@ -22,6 +22,7 @@ import {
 } from "./chat-scenarios.ts";
 import type { Chats, Person, Tab } from "./chat-scenarios.ts";
 import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -91,7 +92,7 @@ const sendHeld = async (
   const tab = await openTab(person.api.chats, chatId);
   const step = await waitingCall(person.api.chats, chatId);
   // The card shows the call as connect holds it: what it sends, hashed.
-  const [call] = await person.api.pendingActions.list();
+  const [call] = await inboxHeld(person);
   const approve = {
     id: call?.id ?? "",
     decision: "approve" as const,
@@ -144,7 +145,7 @@ describe("a call held for its person", slow, () => {
     const { mail, provider, chatId, tab, step, approve } = await sendHeld(ann, {
       last: done.reply,
     });
-    const inbox = await ann.api.pendingActions.list();
+    const inbox = await inboxHeld(ann);
     const waiting = {
       running: tab.state().running,
       inbox: inbox.map(({ id, action }) => ({ id, action })),
@@ -174,7 +175,7 @@ describe("a call held for its person", slow, () => {
         "message-1"
       ),
       told: sentText(provider.requests.slice(asked)).includes("message-1"),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
       waitingNow: await heldStepOf(chats, chatId),
     }).toStrictEqual({
       waiting: {
@@ -218,7 +219,7 @@ describe("a call held for its person", slow, () => {
       said,
       // The server got the send once, never again, however it ended.
       calls,
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
       waiting: await heldStepOf(ann.api.chats, chatId),
     }).toStrictEqual({
       said: { role: "assistant", text: "Done.", end: "done" },
@@ -245,7 +246,7 @@ describe("a call held for its person", slow, () => {
       told: sentText(provider.requests.slice(asked)).includes(
         "the person declined it"
       ),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
     }).toStrictEqual({
       said: { role: "assistant", text: "Done.", end: "done" },
       sent: { calls: 0, sent: [] },
@@ -268,7 +269,7 @@ describe("a call held for its person", slow, () => {
     );
     const after = {
       sent: await mail.did(),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
       waiting: await heldStepOf(ann.api.chats, chatId),
     };
     // The model's one reply left is for the next question.
@@ -314,7 +315,7 @@ describe("a call held for its person", slow, () => {
           ).length - 1
       ),
       sent: await mail.did(),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
       waiting: await heldStepOf(ann.api.chats, chatId),
     }).toStrictEqual({
       steps: 1,
@@ -340,7 +341,7 @@ describe("a call held for its person", slow, () => {
       steps: shown.filter(({ role }) => role === "result").length,
       asked: provider.requests.length,
       sent: await mail.did(),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
     }).toStrictEqual({
       steps: 1,
       asked: 3,
@@ -372,7 +373,7 @@ describe("a call held for its person", slow, () => {
     await ann.api.chats.continueTurn(chatId, { model });
     // The model sends it again: connect holds it again, as a new call.
     const again = await waitingCall(ann.api.chats, chatId);
-    const [held] = await ann.api.pendingActions.list();
+    const [held] = await inboxHeld(ann);
     const meanwhile = {
       sent: await mail.did(),
       newCall: held !== undefined && held.id !== approve.id,
@@ -395,7 +396,7 @@ describe("a call held for its person", slow, () => {
     expect({
       meanwhile,
       sent: await mail.did(),
-      inbox: await ann.api.pendingActions.list(),
+      inbox: await inboxHeld(ann),
     }).toStrictEqual({
       meanwhile: { sent: { calls: 0, sent: [] }, newCall: true },
       sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Invoice" }] },
@@ -526,7 +527,7 @@ describe(
       await openTab(ann.api.chats, chatId);
       await waitingCall(ann.api.chats, chatId);
 
-      const held = await ann.api.pendingActions.list();
+      const held = await inboxHeld(ann);
       expect(
         held.map(({ action, warning, description }) => ({
           action,
@@ -603,7 +604,7 @@ describe("a Microsoft 365 event held for its person", slow, () => {
     await openTab(ann.api.chats, chatId);
     await waitingCall(ann.api.chats, chatId);
 
-    const held = await ann.api.pendingActions.list();
+    const held = await inboxHeld(ann);
     expect(
       held.map(({ action, description }) => ({
         action,

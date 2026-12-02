@@ -27,6 +27,7 @@ import {
 } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -387,7 +388,7 @@ describe("chat agent code run leases", () => {
       }
     );
 
-    const waiting = await person.api.pendingActions.list();
+    const waiting = await inboxHeld(person);
     expect({
       entered,
       // Withheld as a revoked run is: nothing of it handed on.

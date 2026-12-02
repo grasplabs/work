@@ -29,7 +29,7 @@ import { setOwnName } from "./own-name.ts";
 import { SessionsRpc } from "./own-sessions.ts";
 import { DependenciesRpc } from "./packages/rpc.ts";
 import { PagesRpc } from "./pages-rpc.ts";
-import { PendingActionsRpc } from "./pending-actions.ts";
+import { heldInGrasp, PendingActionsRpc } from "./pending-actions.ts";
 import { PermissionsRpc } from "./permissions-rpc.ts";
 import { ProjectsRpc } from "./projects.ts";
 import { ResourceBindingsRpc } from "./resource-bindings-rpc.ts";
@@ -164,6 +164,7 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#notifications = new NotificationsRpc(env, full);
     // Read from and acting through the namespaces above, with their checks.
     this.#waiting = new WaitingRpc(full, {
+      held: async (person) => await heldInGrasp(env, person),
       pendingActions: this.#pendingActions,
       unknownOutcomes: this.#unknownOutcomes,
       permissions: this.#permissions,

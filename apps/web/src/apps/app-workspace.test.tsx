@@ -442,7 +442,6 @@ const opened = async (
     summary: async () => await Promise.withResolvers<never>().promise,
     history: async (_chatId: string, before: number) => await earlier(before),
   };
-  const pendingActions = { list: async () => await Promise.resolve([]) };
   const { drafts: kept, versions, ...rest } = apps;
   const withReview = { ...rest, review: changes };
   const drafts = {
@@ -470,7 +469,6 @@ const opened = async (
         drafts: typeof drafts;
         versions: typeof versions;
         chats: typeof chats;
-        pendingActions: typeof pendingActions;
       }) => Promise<T>
     ): Promise<T> =>
       await action({
@@ -478,7 +476,6 @@ const opened = async (
         drafts,
         versions,
         chats,
-        pendingActions,
       }),
     // What a frame joins (tab-link.ts), the live App's page and the
     // draft's preview alike: the tab's connection over the page's own
