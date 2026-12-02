@@ -487,8 +487,9 @@ export type OAuth2Declaration = {
  * is delivered to it at (`receives`), and those it may send as (`sends`),
  * only those the vendor vouches are the account's. Core counts mail at
  * them as the account's own. `routes` are the reads it sends, on the
- * hosts the credential goes to. Only a connector of this release reads
- * them: connect reads none of a connector added from a URL.
+ * hosts the credential goes to. Only a connector with a mail tool may
+ * declare it, and only one of this release is read: connect reads none of
+ * a connector added from a URL.
  */
 export interface AddressesDeclaration {
   routes: readonly `GET ${string}`[];

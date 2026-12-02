@@ -16,6 +16,7 @@ import {
   tool,
   v,
 } from "../../src/connector/connector.ts";
+import type { ConnectorTool } from "../../src/connector/connector.ts";
 import {
   connectorManifestSchema,
   shadowingConnectors,
@@ -1664,11 +1665,30 @@ describe("a call of a tool", () => {
   });
 });
 
+/** A mail tool: one mailbox's messages, by count. */
+const countMail = tool({
+  description: "Counts the messages in a mailbox",
+  readOnly: true,
+  reach: "own",
+  mail: true,
+  resource: "mailbox",
+  routes: [`GET ${host}/v1/mailboxes/{mailbox}/messages`],
+  args: { mailbox: v.string().segment() },
+  returns: v.object({ count: v.number() }),
+  handler: async () => await Promise.resolve({ count: 0 }),
+});
+
 /**
- * A connector on `hosts` whose sign-in, its token going to `credential`,
- * reads the account's addresses at `route`.
+ * A connector on `hosts` with `tools`, a mail tool unless it says, whose
+ * sign-in, its token going to `credential`, reads the account's addresses
+ * at `route`.
  */
-const reading = (route: `GET ${string}`, hosts = [host], credential = [host]) =>
+const reading = (
+  route: `GET ${string}`,
+  hosts = [host],
+  credential = [host],
+  tools: Record<string, ConnectorTool> = { "messages.count": countMail }
+) =>
   defineConnector({
     name: "stock",
     title: "Stock",
@@ -1692,7 +1712,7 @@ const reading = (route: `GET ${string}`, hosts = [host], credential = [host]) =>
         },
       },
     }),
-    tools: {},
+    tools,
   });
 
 /** What `connector` answers when asked for the account's addresses. */
@@ -1758,11 +1778,19 @@ describe("a sign-in's reader of the account's addresses", () => {
     }).toStrictEqual({ failed: true, told: false });
   });
 
-  it("reads only on the hosts the credential goes to, and nowhere for a connector without a reader", async () => {
+  it("reads only on the hosts the credential goes to, only beside a mail tool, and nowhere for a connector without a reader", async () => {
     const other = "files.stock.test";
     expect(() =>
       reading(`GET ${other}/v1/account/mail`, [host, other], [host])
     ).toThrow("on hosts the credential goes to");
+    // Its addresses count as a mailbox's: only a connector reaching one.
+    expect(() =>
+      reading("GET /v1/account/mail", [host], [host], {
+        "stock.get": getStock,
+      })
+    ).toThrow(
+      "Only a connector with a mail tool reads the account's addresses"
+    );
     await expect(addressesFrom(stock)).resolves.toMatchObject({
       error: { message: "No reader of addresses" },
     });

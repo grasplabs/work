@@ -481,6 +481,14 @@ export const connectorManifestSchema = z
     "An OAuth sign-in reads the account's addresses, on hosts the credential goes to"
   )
   .refine(
+    ({ addresses, actions }) =>
+      addresses === undefined ||
+      Object.values(actions).some(({ mail }) => mail !== undefined),
+    // Core counts mail at them as the account's own mailbox and senders:
+    // only a connector that reaches a mailbox says which they are.
+    "Only a connector with a mail tool reads the account's addresses"
+  )
+  .refine(
     ({ mcp, hosts }) => mcp !== undefined || hosts.length > 0,
     "A connector reaches at least one host, or serves an MCP server"
   )
