@@ -144,7 +144,7 @@ const requestOf = (operation: SpecOperation, returns: string): string => {
 };
 
 const handlerOf = (operation: SpecOperation, indent: string): string => {
-  const call = requestOf(operation, `answers[${json(operation.name)}]`);
+  const call = requestOf(operation, "schema");
   const takes =
     operation.parameters.length + operation.body.length > 0 ? "args" : "_args";
   const { page } = operation;
@@ -185,7 +185,7 @@ const toolOf = (
     [`${base}${operation.path}`]
   );
   const name = json(operation.name);
-  let returns = `answers[${name}]`;
+  let returns = "schema";
   if (operation.page !== undefined) {
     returns = `page(items[${name}])`;
   } else if (operation.answer === undefined) {
@@ -195,6 +195,10 @@ const toolOf = (
   const route = `${operation.method} ${operation.path}`;
   return [
     `  get ${name}() {`,
+    // The answer's schema, built once for the tool and its handler.
+    ...(operation.answer === undefined
+      ? []
+      : [`    const schema = answers[${name}];`]),
     `    return tool({`,
     `${indent}description: ${json(operation.description)},`,
     `${indent}readOnly: ${String(declared.readOnly)},`,

@@ -1294,7 +1294,7 @@ const serveDeclared = (
     const build = builtOnce(() => {
       const each = tools[toolName];
       if (each === undefined) {
-        throw new Error(`${toolName}: its getter answers no tool`);
+        throw new Error(`${toolName} isn't a tool`);
       }
       return each.serve(toolName, { title, hosts, base, errors });
     });

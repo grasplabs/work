@@ -3111,6 +3111,7 @@ const answers = {
 
 export const tools = {
   get "activities.list"() {
+    const schema = answers["activities.list"];
     return tool({
       description: "Get all activities",
       readOnly: true,
@@ -3135,12 +3136,13 @@ export const tools = {
       },
       returns: page(items["activities.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/activities", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, person_id: args.person_id, org_id: args.org_id, done: args.done, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["activities.list"] });
+        const answer = await api.get("/activities", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, person_id: args.person_id, org_id: args.org_id, done: args.done, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "activities.create"() {
+    const schema = answers["activities.create"];
     return tool({
       description: "Add a new activity",
       readOnly: false,
@@ -3188,11 +3190,12 @@ export const tools = {
         outcome: v.number().integer().nullable().optional(),
         note: v.string().optional(),
       },
-      returns: answers["activities.create"],
-      handler: async (args, api) => await api.post("/activities", { body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: answers["activities.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/activities", { body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
     });
   },
   get "activities.get"() {
+    const schema = answers["activities.get"];
     return tool({
       description: "Get details of an activity",
       readOnly: true,
@@ -3202,11 +3205,12 @@ export const tools = {
         id: v.number().integer(),
         include_fields: v.array(v.enum(["attendees"])).optional(),
       },
-      returns: answers["activities.get"],
-      handler: async (args, api) => await api.get("/activities/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["activities.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/activities/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "activities.update"() {
+    const schema = answers["activities.update"];
     return tool({
       description: "Update an activity",
       readOnly: false,
@@ -3255,11 +3259,12 @@ export const tools = {
         outcome: v.number().integer().nullable().optional(),
         note: v.string().optional(),
       },
-      returns: answers["activities.update"],
-      handler: async (args, api) => await api.patch("/activities/{id}", { path: { id: args.id }, body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: answers["activities.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/activities/{id}", { path: { id: args.id }, body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
     });
   },
   get "activityFields.list"() {
+    const schema = answers["activityFields.list"];
     return tool({
       description: "Get all activity fields",
       readOnly: true,
@@ -3272,12 +3277,13 @@ export const tools = {
       },
       returns: page(items["activityFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/activityFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["activityFields.list"] });
+        const answer = await api.get("/activityFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "activityFields.get"() {
+    const schema = answers["activityFields.get"];
     return tool({
       description: "Get one activity field",
       readOnly: true,
@@ -3287,11 +3293,12 @@ export const tools = {
         field_code: v.string().segment(),
         include_fields: v.array(v.enum(["ui_visibility"])).optional(),
       },
-      returns: answers["activityFields.get"],
-      handler: async (args, api) => await api.get("/activityFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["activityFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/activityFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "deals.list"() {
+    const schema = answers["deals.list"];
     return tool({
       description: "Get all deals",
       readOnly: true,
@@ -3319,12 +3326,13 @@ export const tools = {
       },
       returns: page(items["deals.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: answers["deals.list"] });
+        const answer = await api.get("/deals", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.create"() {
+    const schema = answers["deals.create"];
     return tool({
       description: "Add a new deal",
       readOnly: false,
@@ -3354,11 +3362,12 @@ export const tools = {
         channel_id: v.string().nullable().optional(),
         origin_id: v.string().nullable().optional(),
       },
-      returns: answers["deals.create"],
-      handler: async (args, api) => await api.post("/deals", { body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id, origin_id: args.origin_id }, returns: answers["deals.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals", { body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id, origin_id: args.origin_id }, returns: schema }),
     });
   },
   get "deals.archived.list"() {
+    const schema = answers["deals.archived.list"];
     return tool({
       description: "Get all archived deals",
       readOnly: true,
@@ -3384,12 +3393,13 @@ export const tools = {
       },
       returns: page(items["deals.archived.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals/archived", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["deals.archived.list"] });
+        const answer = await api.get("/deals/archived", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.get"() {
+    const schema = answers["deals.get"];
     return tool({
       description: "Get details of a deal",
       readOnly: true,
@@ -3402,11 +3412,12 @@ export const tools = {
         include_option_labels: v.boolean().optional(),
         include_labels: v.boolean().optional(),
       },
-      returns: answers["deals.get"],
-      handler: async (args, api) => await api.get("/deals/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: answers["deals.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/deals/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "deals.update"() {
+    const schema = answers["deals.update"];
     return tool({
       description: "Update a deal",
       readOnly: false,
@@ -3437,11 +3448,12 @@ export const tools = {
         channel: v.number().integer().nullable().optional(),
         channel_id: v.string().nullable().optional(),
       },
-      returns: answers["deals.update"],
-      handler: async (args, api) => await api.patch("/deals/{id}", { path: { id: args.id }, body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_deleted: args.is_deleted, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id }, returns: answers["deals.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/deals/{id}", { path: { id: args.id }, body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_deleted: args.is_deleted, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id }, returns: schema }),
     });
   },
   get "deals.followers.list"() {
+    const schema = answers["deals.followers.list"];
     return tool({
       description: "List followers of a deal",
       readOnly: true,
@@ -3454,12 +3466,13 @@ export const tools = {
       },
       returns: page(items["deals.followers.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["deals.followers.list"] });
+        const answer = await api.get("/deals/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.followers.create"() {
+    const schema = answers["deals.followers.create"];
     return tool({
       description: "Add a follower to a deal",
       readOnly: false,
@@ -3469,11 +3482,12 @@ export const tools = {
         id: v.number().integer(),
         user_id: v.number().integer(),
       },
-      returns: answers["deals.followers.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: answers["deals.followers.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "deals.followers.changelog.list"() {
+    const schema = answers["deals.followers.changelog.list"];
     return tool({
       description: "List followers changelog of a deal",
       readOnly: true,
@@ -3486,12 +3500,13 @@ export const tools = {
       },
       returns: page(items["deals.followers.changelog.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["deals.followers.changelog.list"] });
+        const answer = await api.get("/deals/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.products.getDealsProducts"() {
+    const schema = answers["deals.products.getDealsProducts"];
     return tool({
       description: "Get deal products of several deals",
       readOnly: true,
@@ -3506,12 +3521,13 @@ export const tools = {
       },
       returns: page(items["deals.products.getDealsProducts"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals/products", { query: { deal_ids: args.deal_ids?.join(","), cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: answers["deals.products.getDealsProducts"] });
+        const answer = await api.get("/deals/products", { query: { deal_ids: args.deal_ids?.join(","), cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.search.searchDeals"() {
+    const schema = answers["deals.search.searchDeals"];
     return tool({
       description: "Search deals",
       readOnly: true,
@@ -3528,11 +3544,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["deals.search.searchDeals"],
-      handler: async (args, api) => await api.get("/deals/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, status: args.status, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["deals.search.searchDeals"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/deals/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, status: args.status, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "deals.products.getDealProducts"() {
+    const schema = answers["deals.products.getDealProducts"];
     return tool({
       description: "List products attached to a deal",
       readOnly: true,
@@ -3547,12 +3564,13 @@ export const tools = {
       },
       returns: page(items["deals.products.getDealProducts"]),
       handler: async (args, api) => {
-        const answer = await api.get("/deals/{id}/products", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: answers["deals.products.getDealProducts"] });
+        const answer = await api.get("/deals/{id}/products", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "deals.products.create"() {
+    const schema = answers["deals.products.create"];
     return tool({
       description: "Add a product to a deal",
       readOnly: false,
@@ -3574,11 +3592,12 @@ export const tools = {
         billing_frequency_cycles: v.number().integer().nullable().optional(),
         billing_start_date: v.string().date().nullable().optional(),
       },
-      returns: answers["deals.products.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/products", { path: { id: args.id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: answers["deals.products.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/products", { path: { id: args.id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
     });
   },
   get "deals.products.update"() {
+    const schema = answers["deals.products.update"];
     return tool({
       description: "Update the product attached to a deal",
       readOnly: false,
@@ -3601,11 +3620,12 @@ export const tools = {
         billing_frequency_cycles: v.number().integer().nullable().optional(),
         billing_start_date: v.string().date().nullable().optional(),
       },
-      returns: answers["deals.products.update"],
-      handler: async (args, api) => await api.patch("/deals/{id}/products/{product_attachment_id}", { path: { id: args.id, product_attachment_id: args.product_attachment_id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: answers["deals.products.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/deals/{id}/products/{product_attachment_id}", { path: { id: args.id, product_attachment_id: args.product_attachment_id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
     });
   },
   get "deals.products.bulk.create"() {
+    const schema = answers["deals.products.bulk.create"];
     return tool({
       description: "Add multiple products to a deal",
       readOnly: false,
@@ -3629,11 +3649,12 @@ export const tools = {
           billing_start_date: v.string().date().nullable().optional(),
         })),
       },
-      returns: answers["deals.products.bulk.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/products/bulk", { path: { id: args.id }, body: { data: args.data }, returns: answers["deals.products.bulk.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/products/bulk", { path: { id: args.id }, body: { data: args.data }, returns: schema }),
     });
   },
   get "deals.discounts.getAdditionalDiscounts"() {
+    const schema = answers["deals.discounts.getAdditionalDiscounts"];
     return tool({
       description: "List discounts added to a deal",
       readOnly: true,
@@ -3642,11 +3663,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["deals.discounts.getAdditionalDiscounts"],
-      handler: async (args, api) => await api.get("/deals/{id}/discounts", { path: { id: args.id }, returns: answers["deals.discounts.getAdditionalDiscounts"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/deals/{id}/discounts", { path: { id: args.id }, returns: schema }),
     });
   },
   get "deals.discounts.create"() {
+    const schema = answers["deals.discounts.create"];
     return tool({
       description: "Add a discount to a deal",
       readOnly: false,
@@ -3658,11 +3680,12 @@ export const tools = {
         amount: v.number(),
         type: v.enum(["percentage","amount"]),
       },
-      returns: answers["deals.discounts.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/discounts", { path: { id: args.id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: answers["deals.discounts.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/discounts", { path: { id: args.id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
     });
   },
   get "deals.discounts.update"() {
+    const schema = answers["deals.discounts.update"];
     return tool({
       description: "Update a discount added to a deal",
       readOnly: false,
@@ -3675,11 +3698,12 @@ export const tools = {
         amount: v.number().optional(),
         type: v.enum(["percentage","amount"]).optional(),
       },
-      returns: answers["deals.discounts.update"],
-      handler: async (args, api) => await api.patch("/deals/{id}/discounts/{discount_id}", { path: { id: args.id, discount_id: args.discount_id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: answers["deals.discounts.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/deals/{id}/discounts/{discount_id}", { path: { id: args.id, discount_id: args.discount_id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
     });
   },
   get "deals.installments.getInstallments"() {
+    const schema = answers["deals.installments.getInstallments"];
     return tool({
       description: "List installments added to a list of deals",
       readOnly: true,
@@ -3692,11 +3716,12 @@ export const tools = {
         sort_by: v.enum(["id","billing_date","deal_id"]).optional(),
         sort_direction: v.enum(["asc","desc"]).optional(),
       },
-      returns: answers["deals.installments.getInstallments"],
-      handler: async (args, api) => await api.get("/deals/installments", { query: { deal_ids: args.deal_ids, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: answers["deals.installments.getInstallments"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/deals/installments", { query: { deal_ids: args.deal_ids, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema }),
     });
   },
   get "deals.installments.create"() {
+    const schema = answers["deals.installments.create"];
     return tool({
       description: "Add an installment to a deal",
       readOnly: false,
@@ -3708,11 +3733,12 @@ export const tools = {
         amount: v.number(),
         billing_date: v.string(),
       },
-      returns: answers["deals.installments.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/installments", { path: { id: args.id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: answers["deals.installments.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/installments", { path: { id: args.id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
     });
   },
   get "deals.installments.update"() {
+    const schema = answers["deals.installments.update"];
     return tool({
       description: "Update an installment added to a deal",
       readOnly: false,
@@ -3725,11 +3751,12 @@ export const tools = {
         amount: v.number().optional(),
         billing_date: v.string().optional(),
       },
-      returns: answers["deals.installments.update"],
-      handler: async (args, api) => await api.patch("/deals/{id}/installments/{installment_id}", { path: { id: args.id, installment_id: args.installment_id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: answers["deals.installments.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/deals/{id}/installments/{installment_id}", { path: { id: args.id, installment_id: args.installment_id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
     });
   },
   get "deals.convert.lead.create"() {
+    const schema = answers["deals.convert.lead.create"];
     return tool({
       description: "Convert a deal to a lead",
       readOnly: false,
@@ -3738,11 +3765,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["deals.convert.lead.create"],
-      handler: async (args, api) => await api.post("/deals/{id}/convert/lead", { path: { id: args.id }, returns: answers["deals.convert.lead.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/deals/{id}/convert/lead", { path: { id: args.id }, returns: schema }),
     });
   },
   get "dealFields.list"() {
+    const schema = answers["dealFields.list"];
     return tool({
       description: "Get all deal fields",
       readOnly: true,
@@ -3755,12 +3783,13 @@ export const tools = {
       },
       returns: page(items["dealFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/dealFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["dealFields.list"] });
+        const answer = await api.get("/dealFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "dealFields.get"() {
+    const schema = answers["dealFields.get"];
     return tool({
       description: "Get one deal field",
       readOnly: true,
@@ -3770,11 +3799,12 @@ export const tools = {
         field_code: v.string().segment(),
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
-      returns: answers["dealFields.get"],
-      handler: async (args, api) => await api.get("/dealFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["dealFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/dealFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "deals.convert.status.get"() {
+    const schema = answers["deals.convert.status.get"];
     return tool({
       description: "Get Deal conversion status",
       readOnly: false,
@@ -3784,11 +3814,12 @@ export const tools = {
         id: v.number().integer(),
         conversion_id: v.string().segment(),
       },
-      returns: answers["deals.convert.status.get"],
-      handler: async (args, api) => await api.get("/deals/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: answers["deals.convert.status.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/deals/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
     });
   },
   get "persons.list"() {
+    const schema = answers["persons.list"];
     return tool({
       description: "Get all persons",
       readOnly: true,
@@ -3813,12 +3844,13 @@ export const tools = {
       },
       returns: page(items["persons.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/persons", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, org_id: args.org_id, deal_id: args.deal_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: answers["persons.list"] });
+        const answer = await api.get("/persons", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, org_id: args.org_id, deal_id: args.deal_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "persons.create"() {
+    const schema = answers["persons.create"];
     return tool({
       description: "Add a new person",
       readOnly: false,
@@ -3865,11 +3897,12 @@ export const tools = {
         track_open: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
         track_click: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
       },
-      returns: answers["persons.create"],
-      handler: async (args, api) => await api.post("/persons", { body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, add_time: args.add_time, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: answers["persons.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/persons", { body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, add_time: args.add_time, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
     });
   },
   get "persons.get"() {
+    const schema = answers["persons.get"];
     return tool({
       description: "Get details of a person",
       readOnly: true,
@@ -3882,11 +3915,12 @@ export const tools = {
         include_option_labels: v.boolean().optional(),
         include_labels: v.boolean().optional(),
       },
-      returns: answers["persons.get"],
-      handler: async (args, api) => await api.get("/persons/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: answers["persons.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/persons/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "persons.update"() {
+    const schema = answers["persons.update"];
     return tool({
       description: "Update a person",
       readOnly: false,
@@ -3933,11 +3967,12 @@ export const tools = {
         track_open: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
         track_click: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
       },
-      returns: answers["persons.update"],
-      handler: async (args, api) => await api.patch("/persons/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: answers["persons.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/persons/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
     });
   },
   get "persons.followers.list"() {
+    const schema = answers["persons.followers.list"];
     return tool({
       description: "List followers of a person",
       readOnly: true,
@@ -3950,12 +3985,13 @@ export const tools = {
       },
       returns: page(items["persons.followers.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/persons/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["persons.followers.list"] });
+        const answer = await api.get("/persons/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "persons.followers.create"() {
+    const schema = answers["persons.followers.create"];
     return tool({
       description: "Add a follower to a person",
       readOnly: false,
@@ -3965,11 +4001,12 @@ export const tools = {
         id: v.number().integer(),
         user_id: v.number().integer(),
       },
-      returns: answers["persons.followers.create"],
-      handler: async (args, api) => await api.post("/persons/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: answers["persons.followers.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/persons/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "persons.followers.changelog.list"() {
+    const schema = answers["persons.followers.changelog.list"];
     return tool({
       description: "List followers changelog of a person",
       readOnly: true,
@@ -3982,12 +4019,13 @@ export const tools = {
       },
       returns: page(items["persons.followers.changelog.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/persons/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["persons.followers.changelog.list"] });
+        const answer = await api.get("/persons/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "persons.picture.getPersonPicture"() {
+    const schema = answers["persons.picture.getPersonPicture"];
     return tool({
       description: "Get picture of a person",
       readOnly: true,
@@ -3996,11 +4034,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["persons.picture.getPersonPicture"],
-      handler: async (args, api) => await api.get("/persons/{id}/picture", { path: { id: args.id }, returns: answers["persons.picture.getPersonPicture"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/persons/{id}/picture", { path: { id: args.id }, returns: schema }),
     });
   },
   get "personFields.list"() {
+    const schema = answers["personFields.list"];
     return tool({
       description: "Get all person fields",
       readOnly: true,
@@ -4013,12 +4052,13 @@ export const tools = {
       },
       returns: page(items["personFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/personFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["personFields.list"] });
+        const answer = await api.get("/personFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "personFields.create"() {
+    const schema = answers["personFields.create"];
     return tool({
       description: "Create one person field",
       readOnly: false,
@@ -4046,11 +4086,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["personFields.create"],
-      handler: async (args, api) => await api.post("/personFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["personFields.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/personFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "personFields.get"() {
+    const schema = answers["personFields.get"];
     return tool({
       description: "Get one person field",
       readOnly: true,
@@ -4060,11 +4101,12 @@ export const tools = {
         field_code: v.string().segment(),
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
-      returns: answers["personFields.get"],
-      handler: async (args, api) => await api.get("/personFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["personFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/personFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "personFields.update"() {
+    const schema = answers["personFields.update"];
     return tool({
       description: "Update one person field",
       readOnly: false,
@@ -4089,11 +4131,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["personFields.update"],
-      handler: async (args, api) => await api.patch("/personFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["personFields.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/personFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "organizations.list"() {
+    const schema = answers["organizations.list"];
     return tool({
       description: "Get all organizations",
       readOnly: true,
@@ -4116,12 +4159,13 @@ export const tools = {
       },
       returns: page(items["organizations.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/organizations", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: answers["organizations.list"] });
+        const answer = await api.get("/organizations", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "organizations.create"() {
+    const schema = answers["organizations.create"];
     return tool({
       description: "Add a new organization",
       readOnly: false,
@@ -4151,11 +4195,12 @@ export const tools = {
         annual_revenue: v.number().integer().nullable().optional(),
         employee_count: v.number().integer().nullable().optional(),
       },
-      returns: answers["organizations.create"],
-      handler: async (args, api) => await api.post("/organizations", { body: { name: args.name, owner_id: args.owner_id, add_time: args.add_time, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: answers["organizations.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/organizations", { body: { name: args.name, owner_id: args.owner_id, add_time: args.add_time, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
     });
   },
   get "organizations.get"() {
+    const schema = answers["organizations.get"];
     return tool({
       description: "Get details of a organization",
       readOnly: true,
@@ -4168,11 +4213,12 @@ export const tools = {
         include_option_labels: v.boolean().optional(),
         include_labels: v.boolean().optional(),
       },
-      returns: answers["organizations.get"],
-      handler: async (args, api) => await api.get("/organizations/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: answers["organizations.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/organizations/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "organizations.update"() {
+    const schema = answers["organizations.update"];
     return tool({
       description: "Update a organization",
       readOnly: false,
@@ -4202,11 +4248,12 @@ export const tools = {
         annual_revenue: v.number().integer().nullable().optional(),
         employee_count: v.number().integer().nullable().optional(),
       },
-      returns: answers["organizations.update"],
-      handler: async (args, api) => await api.patch("/organizations/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: answers["organizations.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/organizations/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
     });
   },
   get "organizations.followers.list"() {
+    const schema = answers["organizations.followers.list"];
     return tool({
       description: "List followers of an organization",
       readOnly: true,
@@ -4219,12 +4266,13 @@ export const tools = {
       },
       returns: page(items["organizations.followers.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/organizations/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["organizations.followers.list"] });
+        const answer = await api.get("/organizations/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "organizations.followers.create"() {
+    const schema = answers["organizations.followers.create"];
     return tool({
       description: "Add a follower to an organization",
       readOnly: false,
@@ -4234,11 +4282,12 @@ export const tools = {
         id: v.number().integer(),
         user_id: v.number().integer(),
       },
-      returns: answers["organizations.followers.create"],
-      handler: async (args, api) => await api.post("/organizations/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: answers["organizations.followers.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/organizations/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "organizations.followers.changelog.list"() {
+    const schema = answers["organizations.followers.changelog.list"];
     return tool({
       description: "List followers changelog of an organization",
       readOnly: true,
@@ -4251,12 +4300,13 @@ export const tools = {
       },
       returns: page(items["organizations.followers.changelog.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/organizations/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["organizations.followers.changelog.list"] });
+        const answer = await api.get("/organizations/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "organizationFields.list"() {
+    const schema = answers["organizationFields.list"];
     return tool({
       description: "Get all organization fields",
       readOnly: true,
@@ -4269,12 +4319,13 @@ export const tools = {
       },
       returns: page(items["organizationFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/organizationFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["organizationFields.list"] });
+        const answer = await api.get("/organizationFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "organizationFields.create"() {
+    const schema = answers["organizationFields.create"];
     return tool({
       description: "Create one organization field",
       readOnly: false,
@@ -4306,11 +4357,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["organizationFields.create"],
-      handler: async (args, api) => await api.post("/organizationFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["organizationFields.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/organizationFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "organizationFields.get"() {
+    const schema = answers["organizationFields.get"];
     return tool({
       description: "Get one organization field",
       readOnly: true,
@@ -4320,11 +4372,12 @@ export const tools = {
         field_code: v.string().segment(),
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
-      returns: answers["organizationFields.get"],
-      handler: async (args, api) => await api.get("/organizationFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["organizationFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/organizationFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "organizationFields.update"() {
+    const schema = answers["organizationFields.update"];
     return tool({
       description: "Update one organization field",
       readOnly: false,
@@ -4353,11 +4406,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["organizationFields.update"],
-      handler: async (args, api) => await api.patch("/organizationFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["organizationFields.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/organizationFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "products.list"() {
+    const schema = answers["products.list"];
     return tool({
       description: "Get all products",
       readOnly: true,
@@ -4376,12 +4430,13 @@ export const tools = {
       },
       returns: page(items["products.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/products", { query: { owner_id: args.owner_id, ids: args.ids?.join(","), custom_fields: args.custom_fields?.join(","), filter_id: args.filter_id, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction, updated_since: args.updated_since }, returns: answers["products.list"] });
+        const answer = await api.get("/products", { query: { owner_id: args.owner_id, ids: args.ids?.join(","), custom_fields: args.custom_fields?.join(","), filter_id: args.filter_id, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction, updated_since: args.updated_since }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "products.create"() {
+    const schema = answers["products.create"];
     return tool({
       description: "Add a product",
       readOnly: false,
@@ -4407,11 +4462,12 @@ export const tools = {
         billing_frequency: v.enum(["one-time","annually","semi-annually","quarterly","monthly","weekly"]).optional(),
         billing_frequency_cycles: v.number().integer().nullable().optional(),
       },
-      returns: answers["products.create"],
-      handler: async (args, api) => await api.post("/products", { body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: answers["products.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/products", { body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
     });
   },
   get "products.followers.list"() {
+    const schema = answers["products.followers.list"];
     return tool({
       description: "List followers of a product",
       readOnly: true,
@@ -4424,12 +4480,13 @@ export const tools = {
       },
       returns: page(items["products.followers.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/products/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["products.followers.list"] });
+        const answer = await api.get("/products/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "products.followers.create"() {
+    const schema = answers["products.followers.create"];
     return tool({
       description: "Add a follower to a product",
       readOnly: false,
@@ -4439,11 +4496,12 @@ export const tools = {
         id: v.number().integer(),
         user_id: v.number().integer(),
       },
-      returns: answers["products.followers.create"],
-      handler: async (args, api) => await api.post("/products/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: answers["products.followers.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/products/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "products.followers.changelog.list"() {
+    const schema = answers["products.followers.changelog.list"];
     return tool({
       description: "List followers changelog of a product",
       readOnly: true,
@@ -4456,12 +4514,13 @@ export const tools = {
       },
       returns: page(items["products.followers.changelog.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/products/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["products.followers.changelog.list"] });
+        const answer = await api.get("/products/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "products.search.searchProducts"() {
+    const schema = answers["products.search.searchProducts"];
     return tool({
       description: "Search products",
       readOnly: true,
@@ -4475,11 +4534,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["products.search.searchProducts"],
-      handler: async (args, api) => await api.get("/products/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["products.search.searchProducts"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/products/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "products.get"() {
+    const schema = answers["products.get"];
     return tool({
       description: "Get one product",
       readOnly: true,
@@ -4488,11 +4548,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["products.get"],
-      handler: async (args, api) => await api.get("/products/{id}", { path: { id: args.id }, returns: answers["products.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/products/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.update"() {
+    const schema = answers["products.update"];
     return tool({
       description: "Update a product",
       readOnly: false,
@@ -4519,11 +4580,12 @@ export const tools = {
         billing_frequency: v.enum(["one-time","annually","semi-annually","quarterly","monthly","weekly"]).optional(),
         billing_frequency_cycles: v.number().integer().nullable().optional(),
       },
-      returns: answers["products.update"],
-      handler: async (args, api) => await api.patch("/products/{id}", { path: { id: args.id }, body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: answers["products.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/products/{id}", { path: { id: args.id }, body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
     });
   },
   get "products.duplicate.create"() {
+    const schema = answers["products.duplicate.create"];
     return tool({
       description: "Duplicate a product",
       readOnly: false,
@@ -4532,11 +4594,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["products.duplicate.create"],
-      handler: async (args, api) => await api.post("/products/{id}/duplicate", { path: { id: args.id }, returns: answers["products.duplicate.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/products/{id}/duplicate", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.variations.list"() {
+    const schema = answers["products.variations.list"];
     return tool({
       description: "Get all product variations",
       readOnly: true,
@@ -4549,12 +4612,13 @@ export const tools = {
       },
       returns: page(items["products.variations.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/products/{id}/variations", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit }, returns: answers["products.variations.list"] });
+        const answer = await api.get("/products/{id}/variations", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "products.variations.create"() {
+    const schema = answers["products.variations.create"];
     return tool({
       description: "Add a product variation",
       readOnly: false,
@@ -4571,11 +4635,12 @@ export const tools = {
           notes: v.string().optional(),
         })).optional(),
       },
-      returns: answers["products.variations.create"],
-      handler: async (args, api) => await api.post("/products/{id}/variations", { path: { id: args.id }, body: { name: args.name, prices: args.prices }, returns: answers["products.variations.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/products/{id}/variations", { path: { id: args.id }, body: { name: args.name, prices: args.prices }, returns: schema }),
     });
   },
   get "products.variations.update"() {
+    const schema = answers["products.variations.update"];
     return tool({
       description: "Update a product variation",
       readOnly: false,
@@ -4593,11 +4658,12 @@ export const tools = {
           notes: v.string().optional(),
         })).optional(),
       },
-      returns: answers["products.variations.update"],
-      handler: async (args, api) => await api.patch("/products/{id}/variations/{product_variation_id}", { path: { id: args.id, product_variation_id: args.product_variation_id }, body: { name: args.name, prices: args.prices }, returns: answers["products.variations.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/products/{id}/variations/{product_variation_id}", { path: { id: args.id, product_variation_id: args.product_variation_id }, body: { name: args.name, prices: args.prices }, returns: schema }),
     });
   },
   get "products.images.getProductImage"() {
+    const schema = answers["products.images.getProductImage"];
     return tool({
       description: "Get image of a product",
       readOnly: true,
@@ -4606,11 +4672,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["products.images.getProductImage"],
-      handler: async (args, api) => await api.get("/products/{id}/images", { path: { id: args.id }, returns: answers["products.images.getProductImage"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/products/{id}/images", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.images.updateProductImage"() {
+    const schema = answers["products.images.updateProductImage"];
     return tool({
       description: "Update an image for a product",
       readOnly: false,
@@ -4619,11 +4686,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["products.images.updateProductImage"],
-      handler: async (args, api) => await api.put("/products/{id}/images", { path: { id: args.id }, returns: answers["products.images.updateProductImage"] }),
+      returns: schema,
+      handler: async (args, api) => await api.put("/products/{id}/images", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.images.create"() {
+    const schema = answers["products.images.create"];
     return tool({
       description: "Upload an image for a product",
       readOnly: false,
@@ -4632,11 +4700,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["products.images.create"],
-      handler: async (args, api) => await api.post("/products/{id}/images", { path: { id: args.id }, returns: answers["products.images.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/products/{id}/images", { path: { id: args.id }, returns: schema }),
     });
   },
   get "productFields.list"() {
+    const schema = answers["productFields.list"];
     return tool({
       description: "Get all product fields",
       readOnly: true,
@@ -4649,12 +4718,13 @@ export const tools = {
       },
       returns: page(items["productFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/productFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["productFields.list"] });
+        const answer = await api.get("/productFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "productFields.create"() {
+    const schema = answers["productFields.create"];
     return tool({
       description: "Create one product field",
       readOnly: false,
@@ -4671,11 +4741,12 @@ export const tools = {
           details_visible_flag: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["productFields.create"],
-      handler: async (args, api) => await api.post("/productFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility }, returns: answers["productFields.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/productFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility }, returns: schema }),
     });
   },
   get "productFields.get"() {
+    const schema = answers["productFields.get"];
     return tool({
       description: "Get one product field",
       readOnly: true,
@@ -4685,11 +4756,12 @@ export const tools = {
         field_code: v.string().segment(),
         include_fields: v.array(v.enum(["ui_visibility"])).optional(),
       },
-      returns: answers["productFields.get"],
-      handler: async (args, api) => await api.get("/productFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: answers["productFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/productFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "productFields.update"() {
+    const schema = answers["productFields.update"];
     return tool({
       description: "Update one product field",
       readOnly: false,
@@ -4703,11 +4775,12 @@ export const tools = {
           details_visible_flag: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["productFields.update"],
-      handler: async (args, api) => await api.patch("/productFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility }, returns: answers["productFields.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/productFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility }, returns: schema }),
     });
   },
   get "leads.search.searchLeads"() {
+    const schema = answers["leads.search.searchLeads"];
     return tool({
       description: "Search leads",
       readOnly: true,
@@ -4723,11 +4796,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["leads.search.searchLeads"],
-      handler: async (args, api) => await api.get("/leads/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["leads.search.searchLeads"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/leads/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "leads.convert.deal.create"() {
+    const schema = answers["leads.convert.deal.create"];
     return tool({
       description: "Convert a lead to a deal",
       readOnly: false,
@@ -4738,11 +4812,12 @@ export const tools = {
         stage_id: v.number().integer().optional(),
         pipeline_id: v.number().integer().optional(),
       },
-      returns: answers["leads.convert.deal.create"],
-      handler: async (args, api) => await api.post("/leads/{id}/convert/deal", { path: { id: args.id }, body: { stage_id: args.stage_id, pipeline_id: args.pipeline_id }, returns: answers["leads.convert.deal.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/leads/{id}/convert/deal", { path: { id: args.id }, body: { stage_id: args.stage_id, pipeline_id: args.pipeline_id }, returns: schema }),
     });
   },
   get "leads.convert.status.get"() {
+    const schema = answers["leads.convert.status.get"];
     return tool({
       description: "Get Lead conversion status",
       readOnly: false,
@@ -4752,11 +4827,12 @@ export const tools = {
         id: v.string().segment(),
         conversion_id: v.string().segment(),
       },
-      returns: answers["leads.convert.status.get"],
-      handler: async (args, api) => await api.get("/leads/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: answers["leads.convert.status.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/leads/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
     });
   },
   get "organizations.search.searchOrganization"() {
+    const schema = answers["organizations.search.searchOrganization"];
     return tool({
       description: "Search organizations",
       readOnly: true,
@@ -4769,11 +4845,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["organizations.search.searchOrganization"],
-      handler: async (args, api) => await api.get("/organizations/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, limit: args.limit, cursor: args.cursor }, returns: answers["organizations.search.searchOrganization"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/organizations/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "persons.search.searchPersons"() {
+    const schema = answers["persons.search.searchPersons"];
     return tool({
       description: "Search persons",
       readOnly: true,
@@ -4788,11 +4865,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["persons.search.searchPersons"],
-      handler: async (args, api) => await api.get("/persons/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["persons.search.searchPersons"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/persons/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "itemSearch.searchItem"() {
+    const schema = answers["itemSearch.searchItem"];
     return tool({
       description: "Perform a search from multiple item types",
       readOnly: true,
@@ -4808,11 +4886,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["itemSearch.searchItem"],
-      handler: async (args, api) => await api.get("/itemSearch", { query: { term: args.term, item_types: args.item_types?.join(","), fields: args.fields?.join(","), search_for_related_items: args.search_for_related_items, exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: answers["itemSearch.searchItem"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/itemSearch", { query: { term: args.term, item_types: args.item_types?.join(","), fields: args.fields?.join(","), search_for_related_items: args.search_for_related_items, exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "itemSearch.field.list"() {
+    const schema = answers["itemSearch.field.list"];
     return tool({
       description: "Perform a search using a specific field from an item type",
       readOnly: true,
@@ -4828,12 +4907,13 @@ export const tools = {
       },
       returns: page(items["itemSearch.field.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/itemSearch/field", { query: { term: args.term, entity_type: args.entity_type, match: args.match, field: args.field, limit: args.limit, cursor: args.cursor }, returns: answers["itemSearch.field.list"] });
+        const answer = await api.get("/itemSearch/field", { query: { term: args.term, entity_type: args.entity_type, match: args.match, field: args.field, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "stages.list"() {
+    const schema = answers["stages.list"];
     return tool({
       description: "Get all stages",
       readOnly: true,
@@ -4848,12 +4928,13 @@ export const tools = {
       },
       returns: page(items["stages.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/stages", { query: { pipeline_id: args.pipeline_id, sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: answers["stages.list"] });
+        const answer = await api.get("/stages", { query: { pipeline_id: args.pipeline_id, sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "stages.create"() {
+    const schema = answers["stages.create"];
     return tool({
       description: "Add a new stage",
       readOnly: false,
@@ -4866,11 +4947,12 @@ export const tools = {
         is_deal_rot_enabled: v.boolean().optional(),
         days_to_rotten: v.number().integer().nullable().optional(),
       },
-      returns: answers["stages.create"],
-      handler: async (args, api) => await api.post("/stages", { body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: answers["stages.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/stages", { body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
     });
   },
   get "stages.get"() {
+    const schema = answers["stages.get"];
     return tool({
       description: "Get one stage",
       readOnly: true,
@@ -4879,11 +4961,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["stages.get"],
-      handler: async (args, api) => await api.get("/stages/{id}", { path: { id: args.id }, returns: answers["stages.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/stages/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "stages.update"() {
+    const schema = answers["stages.update"];
     return tool({
       description: "Update stage details",
       readOnly: false,
@@ -4897,11 +4980,12 @@ export const tools = {
         is_deal_rot_enabled: v.boolean().optional(),
         days_to_rotten: v.number().integer().nullable().optional(),
       },
-      returns: answers["stages.update"],
-      handler: async (args, api) => await api.patch("/stages/{id}", { path: { id: args.id }, body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: answers["stages.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/stages/{id}", { path: { id: args.id }, body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
     });
   },
   get "pipelines.list"() {
+    const schema = answers["pipelines.list"];
     return tool({
       description: "Get all pipelines",
       readOnly: true,
@@ -4915,12 +4999,13 @@ export const tools = {
       },
       returns: page(items["pipelines.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/pipelines", { query: { sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: answers["pipelines.list"] });
+        const answer = await api.get("/pipelines", { query: { sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "pipelines.create"() {
+    const schema = answers["pipelines.create"];
     return tool({
       description: "Add a new pipeline",
       readOnly: false,
@@ -4930,11 +5015,12 @@ export const tools = {
         name: v.string(),
         is_deal_probability_enabled: v.boolean().optional(),
       },
-      returns: answers["pipelines.create"],
-      handler: async (args, api) => await api.post("/pipelines", { body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: answers["pipelines.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/pipelines", { body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
     });
   },
   get "pipelines.get"() {
+    const schema = answers["pipelines.get"];
     return tool({
       description: "Get one pipeline",
       readOnly: true,
@@ -4943,11 +5029,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["pipelines.get"],
-      handler: async (args, api) => await api.get("/pipelines/{id}", { path: { id: args.id }, returns: answers["pipelines.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/pipelines/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "pipelines.update"() {
+    const schema = answers["pipelines.update"];
     return tool({
       description: "Update a pipeline",
       readOnly: false,
@@ -4958,11 +5045,12 @@ export const tools = {
         name: v.string().optional(),
         is_deal_probability_enabled: v.boolean().optional(),
       },
-      returns: answers["pipelines.update"],
-      handler: async (args, api) => await api.patch("/pipelines/{id}", { path: { id: args.id }, body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: answers["pipelines.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/pipelines/{id}", { path: { id: args.id }, body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
     });
   },
   get "projectFields.list"() {
+    const schema = answers["projectFields.list"];
     return tool({
       description: "Get all project fields",
       readOnly: true,
@@ -4974,12 +5062,13 @@ export const tools = {
       },
       returns: page(items["projectFields.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/projectFields", { query: { limit: args.limit, cursor: args.cursor }, returns: answers["projectFields.list"] });
+        const answer = await api.get("/projectFields", { query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "projectFields.create"() {
+    const schema = answers["projectFields.create"];
     return tool({
       description: "Create one project field",
       readOnly: false,
@@ -5003,11 +5092,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["projectFields.create"],
-      handler: async (args, api) => await api.post("/projectFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["projectFields.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/projectFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "projectFields.get"() {
+    const schema = answers["projectFields.get"];
     return tool({
       description: "Get one project field",
       readOnly: true,
@@ -5016,11 +5106,12 @@ export const tools = {
       args: {
         field_code: v.string().segment(),
       },
-      returns: answers["projectFields.get"],
-      handler: async (args, api) => await api.get("/projectFields/{field_code}", { path: { field_code: args.field_code }, returns: answers["projectFields.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/projectFields/{field_code}", { path: { field_code: args.field_code }, returns: schema }),
     });
   },
   get "projectFields.update"() {
+    const schema = answers["projectFields.update"];
     return tool({
       description: "Update one project field",
       readOnly: false,
@@ -5041,11 +5132,12 @@ export const tools = {
           enabled: v.boolean().optional(),
         }).optional(),
       },
-      returns: answers["projectFields.update"],
-      handler: async (args, api) => await api.patch("/projectFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: answers["projectFields.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/projectFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "projects.list"() {
+    const schema = answers["projects.list"];
     return tool({
       description: "Get all projects",
       readOnly: true,
@@ -5063,12 +5155,13 @@ export const tools = {
       },
       returns: page(items["projects.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/projects", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, deal_id: args.deal_id, person_id: args.person_id, org_id: args.org_id, limit: args.limit, cursor: args.cursor }, returns: answers["projects.list"] });
+        const answer = await api.get("/projects", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, deal_id: args.deal_id, person_id: args.person_id, org_id: args.org_id, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "projects.create"() {
+    const schema = answers["projects.create"];
     return tool({
       description: "Add a project",
       readOnly: false,
@@ -5090,11 +5183,12 @@ export const tools = {
         health_status: v.number().integer().optional(),
         template_id: v.number().integer().optional(),
       },
-      returns: answers["projects.create"],
-      handler: async (args, api) => await api.post("/projects", { body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: answers["projects.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/projects", { body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
     });
   },
   get "projects.archived.list"() {
+    const schema = answers["projects.archived.list"];
     return tool({
       description: "Get all archived projects",
       readOnly: true,
@@ -5109,12 +5203,13 @@ export const tools = {
       },
       returns: page(items["projects.archived.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/projects/archived", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, limit: args.limit, cursor: args.cursor }, returns: answers["projects.archived.list"] });
+        const answer = await api.get("/projects/archived", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "projects.get"() {
+    const schema = answers["projects.get"];
     return tool({
       description: "Get details of a project",
       readOnly: true,
@@ -5123,11 +5218,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["projects.get"],
-      handler: async (args, api) => await api.get("/projects/{id}", { path: { id: args.id }, returns: answers["projects.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/projects/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "projects.update"() {
+    const schema = answers["projects.update"];
     return tool({
       description: "Update a project",
       readOnly: false,
@@ -5150,11 +5246,12 @@ export const tools = {
         health_status: v.number().integer().optional(),
         template_id: v.number().integer().optional(),
       },
-      returns: answers["projects.update"],
-      handler: async (args, api) => await api.patch("/projects/{id}", { path: { id: args.id }, body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: answers["projects.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/projects/{id}", { path: { id: args.id }, body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
     });
   },
   get "projectTemplates.list"() {
+    const schema = answers["projectTemplates.list"];
     return tool({
       description: "Get all project templates",
       readOnly: true,
@@ -5166,12 +5263,13 @@ export const tools = {
       },
       returns: page(items["projectTemplates.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/projectTemplates", { query: { cursor: args.cursor, limit: args.limit }, returns: answers["projectTemplates.list"] });
+        const answer = await api.get("/projectTemplates", { query: { cursor: args.cursor, limit: args.limit }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "projectTemplates.get"() {
+    const schema = answers["projectTemplates.get"];
     return tool({
       description: "Get details of a template",
       readOnly: true,
@@ -5180,11 +5278,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["projectTemplates.get"],
-      handler: async (args, api) => await api.get("/projectTemplates/{id}", { path: { id: args.id }, returns: answers["projectTemplates.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/projectTemplates/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "projects.search.searchProjects"() {
+    const schema = answers["projects.search.searchProjects"];
     return tool({
       description: "Search projects",
       readOnly: true,
@@ -5199,11 +5298,12 @@ export const tools = {
         limit: v.number().integer().optional(),
         cursor: v.string().optional(),
       },
-      returns: answers["projects.search.searchProjects"],
-      handler: async (args, api) => await api.get("/projects/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, limit: args.limit, cursor: args.cursor }, returns: answers["projects.search.searchProjects"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/projects/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "projects.archive.create"() {
+    const schema = answers["projects.archive.create"];
     return tool({
       description: "Archive a project",
       readOnly: false,
@@ -5212,11 +5312,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["projects.archive.create"],
-      handler: async (args, api) => await api.post("/projects/{id}/archive", { path: { id: args.id }, returns: answers["projects.archive.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/projects/{id}/archive", { path: { id: args.id }, returns: schema }),
     });
   },
   get "projects.permittedUsers.getProjectUsers"() {
+    const schema = answers["projects.permittedUsers.getProjectUsers"];
     return tool({
       description: "List permitted users",
       readOnly: true,
@@ -5225,11 +5326,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["projects.permittedUsers.getProjectUsers"],
-      handler: async (args, api) => await api.get("/projects/{id}/permittedUsers", { path: { id: args.id }, returns: answers["projects.permittedUsers.getProjectUsers"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/projects/{id}/permittedUsers", { path: { id: args.id }, returns: schema }),
     });
   },
   get "projects.changelog.list"() {
+    const schema = answers["projects.changelog.list"];
     return tool({
       description: "List updates about project field values",
       readOnly: true,
@@ -5242,12 +5344,13 @@ export const tools = {
       },
       returns: page(items["projects.changelog.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/projects/{id}/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["projects.changelog.list"] });
+        const answer = await api.get("/projects/{id}/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "tasks.list"() {
+    const schema = answers["tasks.list"];
     return tool({
       description: "Get all tasks",
       readOnly: true,
@@ -5264,12 +5367,13 @@ export const tools = {
       },
       returns: page(items["tasks.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/tasks", { query: { cursor: args.cursor, limit: args.limit, is_done: args.is_done, is_milestone: args.is_milestone, assignee_id: args.assignee_id, project_id: args.project_id, parent_task_id: args.parent_task_id }, returns: answers["tasks.list"] });
+        const answer = await api.get("/tasks", { query: { cursor: args.cursor, limit: args.limit, is_done: args.is_done, is_milestone: args.is_milestone, assignee_id: args.assignee_id, project_id: args.project_id, parent_task_id: args.parent_task_id }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });
   },
   get "tasks.create"() {
+    const schema = answers["tasks.create"];
     return tool({
       description: "Add a task",
       readOnly: false,
@@ -5288,11 +5392,12 @@ export const tools = {
         assignee_ids: v.array(v.number().integer()).optional(),
         priority: v.number().integer().nullable().optional(),
       },
-      returns: answers["tasks.create"],
-      handler: async (args, api) => await api.post("/tasks", { body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: answers["tasks.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/tasks", { body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
     });
   },
   get "tasks.get"() {
+    const schema = answers["tasks.get"];
     return tool({
       description: "Get details of a task",
       readOnly: true,
@@ -5301,11 +5406,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["tasks.get"],
-      handler: async (args, api) => await api.get("/tasks/{id}", { path: { id: args.id }, returns: answers["tasks.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/tasks/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "tasks.update"() {
+    const schema = answers["tasks.update"];
     return tool({
       description: "Update a task",
       readOnly: false,
@@ -5325,22 +5431,24 @@ export const tools = {
         assignee_ids: v.array(v.number().integer()).optional(),
         priority: v.number().integer().nullable().optional(),
       },
-      returns: answers["tasks.update"],
-      handler: async (args, api) => await api.patch("/tasks/{id}", { path: { id: args.id }, body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: answers["tasks.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/tasks/{id}", { path: { id: args.id }, body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
     });
   },
   get "boards.getProjectsBoards"() {
+    const schema = answers["boards.getProjectsBoards"];
     return tool({
       description: "Get all project boards",
       readOnly: true,
       reach: "company",
       routes: ["GET /boards"],
       args: {},
-      returns: answers["boards.getProjectsBoards"],
-      handler: async (_args, api) => await api.get("/boards", { returns: answers["boards.getProjectsBoards"] }),
+      returns: schema,
+      handler: async (_args, api) => await api.get("/boards", { returns: schema }),
     });
   },
   get "boards.create"() {
+    const schema = answers["boards.create"];
     return tool({
       description: "Add a project board",
       readOnly: false,
@@ -5350,11 +5458,12 @@ export const tools = {
         name: v.string(),
         order_nr: v.number().integer().optional(),
       },
-      returns: answers["boards.create"],
-      handler: async (args, api) => await api.post("/boards", { body: { name: args.name, order_nr: args.order_nr }, returns: answers["boards.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/boards", { body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "boards.get"() {
+    const schema = answers["boards.get"];
     return tool({
       description: "Get details of a project board",
       readOnly: true,
@@ -5363,11 +5472,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["boards.get"],
-      handler: async (args, api) => await api.get("/boards/{id}", { path: { id: args.id }, returns: answers["boards.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/boards/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "boards.update"() {
+    const schema = answers["boards.update"];
     return tool({
       description: "Update a project board",
       readOnly: false,
@@ -5378,11 +5488,12 @@ export const tools = {
         name: v.string().optional(),
         order_nr: v.number().integer().optional(),
       },
-      returns: answers["boards.update"],
-      handler: async (args, api) => await api.patch("/boards/{id}", { path: { id: args.id }, body: { name: args.name, order_nr: args.order_nr }, returns: answers["boards.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/boards/{id}", { path: { id: args.id }, body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "phases.getProjectsPhases"() {
+    const schema = answers["phases.getProjectsPhases"];
     return tool({
       description: "Get project phases",
       readOnly: true,
@@ -5391,11 +5502,12 @@ export const tools = {
       args: {
         board_id: v.number().integer(),
       },
-      returns: answers["phases.getProjectsPhases"],
-      handler: async (args, api) => await api.get("/phases", { query: { board_id: args.board_id }, returns: answers["phases.getProjectsPhases"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/phases", { query: { board_id: args.board_id }, returns: schema }),
     });
   },
   get "phases.create"() {
+    const schema = answers["phases.create"];
     return tool({
       description: "Add a project phase",
       readOnly: false,
@@ -5406,11 +5518,12 @@ export const tools = {
         board_id: v.number().integer(),
         order_nr: v.number().integer().optional(),
       },
-      returns: answers["phases.create"],
-      handler: async (args, api) => await api.post("/phases", { body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: answers["phases.create"] }),
+      returns: schema,
+      handler: async (args, api) => await api.post("/phases", { body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "phases.get"() {
+    const schema = answers["phases.get"];
     return tool({
       description: "Get details of a project phase",
       readOnly: true,
@@ -5419,11 +5532,12 @@ export const tools = {
       args: {
         id: v.number().integer(),
       },
-      returns: answers["phases.get"],
-      handler: async (args, api) => await api.get("/phases/{id}", { path: { id: args.id }, returns: answers["phases.get"] }),
+      returns: schema,
+      handler: async (args, api) => await api.get("/phases/{id}", { path: { id: args.id }, returns: schema }),
     });
   },
   get "phases.update"() {
+    const schema = answers["phases.update"];
     return tool({
       description: "Update a project phase",
       readOnly: false,
@@ -5435,11 +5549,12 @@ export const tools = {
         board_id: v.number().integer().optional(),
         order_nr: v.number().integer().optional(),
       },
-      returns: answers["phases.update"],
-      handler: async (args, api) => await api.patch("/phases/{id}", { path: { id: args.id }, body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: answers["phases.update"] }),
+      returns: schema,
+      handler: async (args, api) => await api.patch("/phases/{id}", { path: { id: args.id }, body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "users.followers.list"() {
+    const schema = answers["users.followers.list"];
     return tool({
       description: "List followers of a user",
       readOnly: true,
@@ -5452,7 +5567,7 @@ export const tools = {
       },
       returns: page(items["users.followers.list"]),
       handler: async (args, api) => {
-        const answer = await api.get("/users/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: answers["users.followers.list"] });
+        const answer = await api.get("/users/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
     });

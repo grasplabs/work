@@ -11,7 +11,7 @@ A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
 
 ## What a connector may do
 
-A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. In that isolate a tool is read from `tools` only when it is served: a call reads the tool it calls, and the list of tools reads every one. Three rules hold for all its code:
+A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. Three rules hold for all its code:
 
 - It imports only `@grasp-os/sdk/connector`, the SDK's readers of standard formats in `@grasp-os/sdk/connector/formats` (see [Standard formats](#standard-formats)), and its own files.
 - It never sees a token or a key. Connect adds the connection's credential to each request on its way out, after the connector's code is done with it, and only for the hosts the sign-in names. The answers it reads carry no cookies, and no exact copy of the credential in their headers.
@@ -93,6 +93,8 @@ A suite's connector says how the catalog shows it with `catalog`: its `group`, o
 - Each route's path is read by the same words, its parameters left out, so a mild name can't hide what a route does. A path that names what Grasp never does refuses the tool ("a route's path names what Grasp never does": `POST /messages/{id}/trash`). A write whose path delivers reaches `others` ("a route's path delivers to people, so it reaches others": `POST /me/sendMail`), but for a draft's own route: `create_reply_draft` may write to `createReply`, never to `reply`. A read-only tool whose path changes or delivers is refused ("it is read-only, but a route's path says it changes or delivers something": `GET /api/chat.postMessage`).
 
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
+
+Each call loads the connector anew, so `tools` may give a tool as a getter, `get "deals.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
 
 ## The API
 
