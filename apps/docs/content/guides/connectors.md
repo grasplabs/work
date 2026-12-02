@@ -593,6 +593,68 @@ vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 
-## Events and syncs
+## Events
 
-A connector can also declare `events` (with `event`: what a workflow could start on, read by polling) and `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
+An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect doesn't poll them yet.
+
+`event` declares one event:
+
+- `description`: what happened, for whoever picks an event.
+- `action`: one of the connector's own read-only tools, which carries the event. Only an App or a workflow whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event takes it too, as a string argument, so a permission held to one board holds the event's polls to it.
+- `payload`: what each occurrence says, an object. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
+- `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
+
+A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor for now. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
+
+```ts events.ts
+import { event, v } from "@grasp-os/sdk/connector";
+
+const limit = 100;
+
+const Items = v.object({
+  data: v.array(
+    v.object({ id: v.string(), title: v.string(), created_at: v.string() })
+  ),
+});
+
+/** An item added to a board, read through `items.list`. */
+export const added = event({
+  description: "An item is added to a board",
+  action: "items.list",
+  args: { board: v.string().segment() },
+  payload: v.object({ id: v.string(), title: v.string() }),
+  poll: async ({ cursor, args }, api) => {
+    // The cursor is the time of the last item passed on.
+    const { data } = await api.get("/v1/boards/{board}/items", {
+      path: { board: args.board },
+      query:
+        cursor === null
+          ? { sort: "-created_at", limit: 1 }
+          : { created_after: cursor, sort: "created_at", limit },
+      returns: Items,
+    });
+    if (cursor === null) {
+      // From now: the newest item's time, or the start of time on an
+      // empty board.
+      const newest = data[0]?.created_at ?? "1970-01-01T00:00:00Z";
+      return { events: [], cursor: newest, hasMore: false };
+    }
+    return {
+      events: data.map((item) => ({
+        id: item.id,
+        timestamp: item.created_at,
+        data: { id: item.id, title: item.title },
+      })),
+      cursor: data.at(-1)?.created_at ?? cursor,
+      hasMore: data.length === limit,
+    };
+  },
+});
+```
+
+It goes into the connector's `events` under its name, lowercase words such as `item.added`: `events: { "item.added": added }`.
+
+## Syncs
+
+A connector can also declare `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
