@@ -306,14 +306,16 @@ export const packageLimits = {
    * build is a group of the entries the App imports that share packages,
    * the code they share loaded once; a group past these is refused, never
    * built as copies, and an entry past them on its own refused alone.
-   * Counted by Cloudflare in the builder's Dynamic Worker (PR #3026), a
-   * group at both limits counts 90 to 92 MB alone, and 140 to 148 MB
-   * when the builder still held a graph's every package beside it. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
-   * up to 1,500 and more past it. Within them, one copy each: ag-grid with
-   * MUI and its icons, and MUI with recharts and date-fns (1,011 modules,
-   * 2.9 MB). lucide-react taken whole (1,862 modules) is refused.
+   * Counted by Cloudflare in the builder's Dynamic Worker, packages read
+   * from storage as builds load them (#3044), a group at both limits
+   * counts 103 to 105 MB at 1,500 modules and 2.9 MiB of code (peak 103
+   * to 107), 23 MB under the isolate's 128, and 90 to 92 MB at 1,250;
+   * code costs about 12 MB a MB, modules 2 to 6 MB a hundred up to 1,500
+   * and more past it. Within them, one copy each: ag-grid with MUI and
+   * its icons, and MUI with recharts and date-fns (1,011 modules, 2.9
+   * MB). lucide-react taken whole (1,862 modules) is refused.
    */
-  buildModules: 1250,
+  buildModules: 1500,
   buildBytes: 3 * 1024 * 1024,
 } as const;
 
