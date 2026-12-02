@@ -13,8 +13,10 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { toast } from "@grasp-os/ui/components/toast";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -44,6 +46,12 @@ import { useChange } from "./use-change.ts";
 // open a shared connection to someone, or the kind of access a tool needs
 // that isn't on. Core and connect decide who may and check each choice;
 // every change goes to core and the choices are read again.
+
+const styles = stylex.create({
+  // The picker's words start where the card's title does, as a lone
+  // connection's name does: past a ghost trigger's start padding.
+  pull: { marginInlineStart: `calc(-1 * ${space["2"]})` },
+});
 
 /** The picker's entry for the block view: never a connection's ID. */
 const BLOCKS = ":blocks";
@@ -137,7 +145,12 @@ const ConnectionPicker = ({
         }
       }}
     >
-      <SelectTrigger aria-label={t`Connection shown`} size="sm" variant="ghost">
+      <SelectTrigger
+        aria-label={t`Connection shown`}
+        size="sm"
+        style={styles.pull}
+        variant="ghost"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent />

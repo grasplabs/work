@@ -583,7 +583,7 @@ const GroupLine = ({
         <span
           {...stylex.props(
             styles.edge,
-            editable && choice !== null && styles.pull
+            editable && choice === control && styles.pull
           )}
         >
           {choice}
