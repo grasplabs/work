@@ -134,8 +134,8 @@ const stepRetryDelay = retryDelay(10_000);
  * back (`observed`, about 31 s); `migrate` sends each database's
  * migrations and model files; `install` uploads connect and core, each
  * whole after a failed probe; `probe` waits out a new version and its
- * static files (about 80 s each) before the signed probe; `record` also
- * runs the fleet's pass.
+ * static files (up to about 2 minutes each) before the signed probe;
+ * `record` also runs the fleet's pass.
  */
 const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
   start: "2 minutes",

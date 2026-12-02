@@ -48,9 +48,30 @@ describe("the smoke check", () => {
     expect(attempts).toBe(2);
   });
 
-  it("fails as smoke_check_failed when every try stalls", async () => {
+  it("keeps trying while the version it replaced goes on answering, as an earlier version's isolates do for a while after an upload", async () => {
+    let tries = 0;
+    // Its old version answers at once, many times over.
+    const core = acmeCore(async () => {
+      tries += 1;
+      return await Promise.resolve(
+        Response.json({
+          ok: true,
+          version: tries <= 20 ? "version-1" : "version-2",
+        })
+      );
+    });
+    const answered = await smokeAnswering(core, "secret", {
+      retryDelayMs: 0,
+      refuses: "version-1",
+    });
+
+    expect(answered).toStrictEqual({ version: "version-2", attempts: 21 });
+  });
+
+  it("fails as smoke_check_failed when every try stalls until its time is up", async () => {
     await expect(
       smokeAnswering(acmeCore(hanging), "secret", {
+        windowMs: 50,
         retryDelayMs: 0,
         attemptTimeoutMs: 5,
       })

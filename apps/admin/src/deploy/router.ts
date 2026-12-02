@@ -28,24 +28,29 @@ export interface RouterHosts {
 }
 
 /**
- * How long the smoke check waits between tries, and for each. Core itself
- * is reached only as its `CoreAddress` says: through the dispatch
- * namespace (src/clients/core-address.ts).
+ * How long the smoke check goes on trying, how long it waits between
+ * tries, and how long each may take. Core itself is reached only as its
+ * `CoreAddress` says: through the dispatch namespace
+ * (src/clients/core-address.ts).
  */
 export interface SmokeOptions {
-  /** The first retry's wait, doubling after; tests pass 0. */
+  /** How long it goes on trying; tests pass less. */
+  windowMs?: number;
+  /** The wait between tries; tests pass less. */
   retryDelayMs?: number;
   /** How long one try may take, its body included; tests pass less. */
   attemptTimeoutMs?: number;
 }
 
-/** Tries of the smoke check: a new upload can take a moment to answer. */
-const smokeAttempts = 5;
-const defaultSmokeDelayMs = 2000;
 /**
- * How long one try may take. With the waits between them, the check takes
- * at most about 80 s (5 tries of 10 s, and 30 s of waiting).
+ * How long the smoke check, and the wait for a new version's static files
+ * (`assetsReady`), go on trying: well past the 72 s an earlier version of
+ * staging's core went on answering after an upload landed (December
+ * 2026). A try that starts just before the end may take its whole
+ * `defaultAttemptTimeoutMs` after it.
  */
+const defaultWindowMs = 120_000;
+const defaultSmokeDelayMs = 5000;
 const defaultAttemptTimeoutMs = 10_000;
 
 /** What core's `/health` answers: the version answering (core's src/entry.ts). */
@@ -87,32 +92,35 @@ export const answeringVersion = async (
 };
 
 /**
- * Asks `ask` until it answers something `accepts` takes: a few tries,
- * each with its own deadline, waiting longer between them (a new
- * hostname, the old version still answering, or a new version's static
- * files still on their way, can take a moment). What it answered and how
- * many tries it took, or undefined after the last try.
+ * Asks `ask` until it answers something `accepts` takes, or until
+ * `windowMs` from the first try has passed: each try with its own
+ * deadline, `retryDelayMs` apart (a new hostname, the old version still
+ * answering, or a new version's static files still on their way, can take
+ * a while). What it answered and how many tries it took, or undefined
+ * once the time is up.
  */
 const tries = async <T>(
   ask: (timeoutMs: number) => Promise<T | undefined>,
   accepts: (answer: T) => boolean,
   {
+    windowMs = defaultWindowMs,
     retryDelayMs = defaultSmokeDelayMs,
     attemptTimeoutMs = defaultAttemptTimeoutMs,
   }: SmokeOptions
 ): Promise<{ answer: T; attempts: number } | undefined> => {
-  for (let attempt = 1; attempt <= smokeAttempts; attempt += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- tries in turn
-    const answer = await ask(attemptTimeoutMs);
-    if (answer !== undefined && accepts(answer)) {
-      return { answer, attempts: attempt };
-    }
-    if (attempt < smokeAttempts) {
-      // oxlint-disable-next-line no-await-in-loop -- waits between tries
-      await scheduler.wait(retryDelayMs * 2 ** (attempt - 1));
-    }
+  const until = Date.now() + windowMs;
+  const taken = (answer: T | undefined): answer is T =>
+    answer !== undefined && accepts(answer);
+  let attempts = 1;
+  let answer = await ask(attemptTimeoutMs);
+  // oxlint-disable no-await-in-loop -- tries in turn, waiting between
+  while (!taken(answer) && Date.now() + retryDelayMs < until) {
+    await scheduler.wait(retryDelayMs);
+    attempts += 1;
+    answer = await ask(attemptTimeoutMs);
   }
-  return undefined;
+  // oxlint-enable no-await-in-loop
+  return taken(answer) ? { answer, attempts } : undefined;
 };
 
 /**
@@ -188,7 +196,7 @@ const frontendServed = async (
  * Whether `core` serves its frontend's static files, tried as the health
  * check is (`tries`): a new version's files can reach Cloudflare's edge a
  * moment after its code does, and until then `/` answers Cloudflare's
- * stub. False once the last try still did.
+ * stub. False once it still does when the time is up.
  */
 export const assetsReady = async (
   core: CoreAddress,

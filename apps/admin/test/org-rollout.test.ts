@@ -182,19 +182,24 @@ const auditedOf = async (
   });
 };
 
-/** What client `clientId`'s alert says now, if it has one. */
+/** What client `clientId`'s alert says now, if it has one: the release it still runs too, when it names one. */
 const alertOf = async (clientId: string) => {
   const row = await db
     .select({ failing: alerts.failing, event: alerts.event })
     .from(alerts)
     .where(eq(alerts.key, `deploy:${clientId}`))
     .get();
-  return row === undefined
-    ? null
-    : {
-        failing: row.failing,
-        kind: z.object({ kind: z.string() }).parse(JSON.parse(row.event)).kind,
-      };
+  if (row === undefined) {
+    return null;
+  }
+  const { kind, runs } = z
+    .object({ kind: z.string(), runs: z.string().optional() })
+    .parse(JSON.parse(row.event));
+  return {
+    failing: row.failing,
+    kind,
+    ...(runs === undefined ? {} : { runs }),
+  };
 };
 
 /** Uploads of client `client`'s scripts, by Worker, as the fake got them. */
@@ -627,6 +632,44 @@ describe("an organization's rollout", () => {
         uploads: { connect: 2, core: 2 },
         failed: [{ error: "cloudflare_400_10000", restored: true }],
         alert: null,
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("tries core's upload again that Cloudflare refused over its startup limit, restoring nothing and counting no failure, and calls the release done once it lands", async () => {
+    const { client, to } = await clientAndRelease(connectChanged);
+    const { core } = await scriptsOf(client.clientId);
+    cloudflare.failNext(uploading(core), "startup-cpu");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      const run = await hurriedToEnd(runId);
+      const install = await attemptsAt(runId, "install");
+
+      expect({
+        status: run.status,
+        install: install.map(({ ended: how, error }) => ({
+          how,
+          startup: error?.includes("startup_cpu_exceeded") ?? false,
+        })),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail"),
+        restored: await auditedOf(client.clientId, "release.rollback"),
+      }).toStrictEqual({
+        status: "complete",
+        install: [
+          { how: "failed", startup: true },
+          { how: "succeeded", startup: false },
+        ],
+        deploy: { releaseId: to, status: "done", error: null },
+        runner: null,
+        releases: on(to),
+        failed: [],
+        restored: [],
       });
     } finally {
       errors.mockRestore();
@@ -1213,6 +1256,38 @@ describe("an organization's rollout", () => {
         runner: null,
         failed: [{ error: "restore_failed", cause: "probe_identity_mismatch" }],
         alert: { failing: true, kind: "restore_failed" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("tells staff the release before still runs when its restore's upload is refused too, as nothing took the place of what the organization ran", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { core } = await scriptsOf(client.clientId);
+    // Core's upload is refused, and so is the restore's of the release before.
+    cloudflare.failNext(uploading(core), 400);
+    cloudflare.failNext(uploading(core), 400);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "cause",
+        ]),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "restore_failed", cause: "cloudflare_400_10000" }],
+        alert: { failing: true, kind: "restore_failed", runs: from },
       });
     } finally {
       errors.mockRestore();

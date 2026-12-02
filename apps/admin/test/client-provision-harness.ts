@@ -76,7 +76,8 @@ export const context = {
   router: {
     hosts: env.ROUTER_HOSTS,
     domain,
-    smoke: { retryDelayMs: 0 },
+    // At most about 100 tries of a check that never passes.
+    smoke: { retryDelayMs: 10, windowMs: 1000 },
     // The stage these tests' admin serves (deploy/context.ts sets it).
     namespace: clientsNamespace("production"),
     dispatcher: cloudflare.dispatcher(
@@ -638,8 +639,8 @@ export const stops: Stop[] = [
     stopped: "core",
     code: "smoke_check_failed",
     plan: (_account, clientId) => {
-      // As many failed health checks as the smoke check tries.
-      cloudflare.coreOf(clientId).unhealthy = 5;
+      // More failed health checks than the smoke check tries.
+      cloudflare.coreOf(clientId).unhealthy = 1000;
     },
   },
 ];

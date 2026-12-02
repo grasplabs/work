@@ -559,6 +559,49 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
+  it("says an organization whose restore was refused still runs the release before, and that it may serve nothing only after any other restore that failed", async () => {
+    const mail = mailbox();
+    await switchChannel("mail", true);
+    const at = new Date(Date.UTC(2026, 11, 2, 1, 12));
+    const refused = await client();
+    const broken = await client();
+    await alert(
+      db,
+      {
+        kind: "restore_failed",
+        clientId: refused,
+        releaseId: "26.12.61",
+        code: "startup_cpu_exceeded",
+        runs: "26.12.60",
+      },
+      at
+    );
+    await alert(
+      db,
+      {
+        kind: "restore_failed",
+        clientId: broken,
+        releaseId: "26.12.61",
+        code: "probe_identity_mismatch",
+      },
+      at
+    );
+    await deliver(mail.env);
+
+    expect(
+      mail.sent.map(({ text }) => (text ?? "").split("\n\n").slice(0, 2))
+    ).toStrictEqual([
+      [
+        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC, and putting the release before back was refused too. ${refused} still runs 26.12.60. Cloudflare refused the new version because it took too long to start. This usually passes on a retry.`,
+        "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+      ],
+      [
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. The signed health check was answered as another organization, or by another version than the one live.`,
+        "It may serve nothing. Someone needs to look at its Setup page now.",
+      ],
+    ]);
+  });
+
   it("keeps no row once a failure recovers while both channels are off", async () => {
     await alert(db, {
       kind: "deploy_failed",

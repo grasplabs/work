@@ -603,7 +603,7 @@ describe("an operation's phases, its restore point and its probe", () => {
     await runClientProvision(context, ready.held);
     const lasting = await setUp(manifest);
     // Longer than the probe tries.
-    cloudflare.coreOf(lasting.clientId).assetsStub = 100;
+    cloudflare.coreOf(lasting.clientId).assetsStub = 1000;
     const { code } = z
       .object({ code: z.string() })
       .parse(await failing(lasting.held));

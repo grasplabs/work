@@ -134,7 +134,7 @@ import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
-import { DeployError, errorCode } from "../deploy/errors.ts";
+import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
@@ -2279,35 +2279,40 @@ const sendUpload = async (
   progress.live = withoutApps(progress.live, [app]);
   progress.startupTimes = withoutApps(progress.startupTimes, [app]);
   let startupTimeMs: number | null = null;
-  await uploadCountedAsRun(
-    db,
-    loaded,
-    progress,
-    { app, history: worker.durableObjectMigrations },
-    async (sent) => {
-      await sendHolding(
-        context,
-        loaded,
-        async (signal) => {
-          startupTimeMs = await uploadTargetScript(
-            api,
-            target,
-            { ...upload, ...(assetsJwt === undefined ? {} : { assetsJwt }) },
-            {
-              signal,
-              sent,
-              landed: async () =>
-                isUploadLive(await observedLive(), before, lastTag),
-            }
-          );
-        },
-        {
-          upload: { script: target.scriptName, fingerprint },
-          same: sameUpload,
-        }
-      );
-    }
-  );
+  try {
+    await uploadCountedAsRun(
+      db,
+      loaded,
+      progress,
+      { app, history: worker.durableObjectMigrations },
+      async (sent) => {
+        await sendHolding(
+          context,
+          loaded,
+          async (signal) => {
+            startupTimeMs = await uploadTargetScript(
+              api,
+              target,
+              { ...upload, ...(assetsJwt === undefined ? {} : { assetsJwt }) },
+              {
+                signal,
+                sent,
+                landed: async () =>
+                  isUploadLive(await observedLive(), before, lastTag),
+              }
+            );
+          },
+          {
+            upload: { script: target.scriptName, fingerprint },
+            same: sameUpload,
+          }
+        );
+      }
+    );
+  } catch (error) {
+    // Over a startup limit: retried (src/workflow-steps.ts).
+    throw startupRefusal(error) ?? error;
+  }
   // Cloudflare's own figure for the release's startup, upload by upload.
   log.info("deploy.startup_time", {
     script: target.scriptName,

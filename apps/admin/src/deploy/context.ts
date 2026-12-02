@@ -371,7 +371,7 @@ export interface DeployContext {
     hosts: RouterHosts;
     /** The domain clients are served under: a client is `<id>.<domain>`. */
     domain: string;
-    /** How long the smoke check waits between tries, and for each. */
+    /** How long the smoke check goes on trying, waits between tries, and gives each. */
     smoke?: SmokeOptions;
     /**
      * The clients' dispatch namespace, as the router binds it: how a core
