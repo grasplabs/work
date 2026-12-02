@@ -110,15 +110,9 @@ export interface TestDataEmptied {
   tables: string[];
 }
 
-/**
- * An App's published version's own build, for the picture on its card
- * (`AppPreviewApi.capture`): framed read-only, with no lease, so the frame
- * reaches nothing of core's; the page answers its reads itself, with the
- * made-up answers core writes for them (`AppPreviewApi.pictureSamples`).
- */
+/** An App's published version's own build, read-only and with no lease, for its card picture. */
 export interface PreviewCapture {
   app: AppId;
-  /** The App's current version, the build's: the picture's. */
   version: number;
   artifact: string;
   frameToken: string;
@@ -170,20 +164,16 @@ export interface AppPreviewApi {
     problem: PageProblem
   ) => Promise<void>;
   /**
-   * The App's current version's build, for its card's picture
-   * (`PreviewCapture`): only while the person builds the App, and that
-   * version is published, has no picture, and may still have its samples
-   * written (no more than six calls for it, nor any after three failed).
-   * Null otherwise.
+   * The build for the App's card picture, counted as one of the version's
+   * three tries: only for an editor, while the current version is
+   * published and has no picture. Null otherwise.
    */
   capture: (app: string) => Promise<PreviewCapture | null>;
   /**
-   * Made-up answers of `names`, the queries the picture of `version` (the
-   * App's current one) read, by name: written by the small model from what
-   * each declares it returns and valid for it, null where none was, in
-   * `language` where the App's own name and description don't say one.
-   * Never any data, and kept nowhere. Null on the same terms as
-   * `capture`, and when they couldn't be written.
+   * Made-up answers of `names`, the queries the picture of `version` read,
+   * by name, null where one didn't fit its declared shape; `language`
+   * where the App's name and description don't say one. At most two calls
+   * per capture. Null when `capture` would be, or they couldn't be written.
    */
   pictureSamples: (
     app: string,

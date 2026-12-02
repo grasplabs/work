@@ -256,9 +256,8 @@ export const pageFrameReady = "grasp:page-ready";
 export const pageFrameMessage = "grasp:page";
 
 /**
- * The moment a frame started for an App's card picture stands at, so no
- * picture shows when it was taken: as best its frame can, which leaves
- * `Intl`, `performance` and `Temporal` the real time.
+ * Where a card picture's frame stands its clock, so every picture shows
+ * the same moment (core's page-frame.ts).
  */
 export const pictureMoment = Date.UTC(2026, 2, 16, 9, 30);
 

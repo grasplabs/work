@@ -3,11 +3,8 @@ import { pageFrameMessage, pageFramePath } from "@grasp-os/shared/pages";
 import { isMounted, readyOf, stage } from "./frame-stages.ts";
 import type { ExpectedStart } from "./frame-stages.ts";
 
-// How the page starts a frame on a build core opened, the same for an App's
-// page (page-host.ts) as for its card's picture (page-picture.ts): it loads
-// the build's document with a load of its own, waits for the frame to say
-// it listens, hands it the start and its ports, and waits for the page to
-// say it mounted, each stage within its time (frame-stages.ts).
+// Starts a frame on a build core opened, for an App's page (page-host.ts)
+// and its card picture (page-picture.ts).
 
 /** The build a frame loads: core's word for it, and the token that lets it. */
 export interface FrameBuild {

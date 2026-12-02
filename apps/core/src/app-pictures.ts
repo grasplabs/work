@@ -42,54 +42,40 @@ import {
 } from "./files/image-header.ts";
 import { routeMember } from "./staff-audit.ts";
 
-// A picture of each App's published version, for the Apps overview's
-// cards: one, taken once. While a builder has the App's workspace open and
-// its current version has none, their browser takes it in the background
-// (the web app's card-picture.ts): it opens that version's own build
-// read-only, in a frame of its own that core hands no lease, answers that
-// frame's reads with records the small model made up from the version's
-// declared contracts alone (`AppPreviewApi.capture`, app-picture-samples.ts),
-// and hands core the picture's bytes (`setPicture`). Core renders nothing,
-// and can't tell such a picture from any image a builder hands it: the
-// trust it puts in builders, who write the code everyone who opens the App
-// runs. Each picture is an object of its own in the files bucket (EU),
-// under a new ID (apps.ts, `pictureKey`), with the type its bytes told; the
-// version's row names it (`app_versions.picture`), and only that one is
-// ever served. Drafts get none.
+// One picture of each App's published version, for its card, taken once.
+// While a builder has the workspace open and the current version has none,
+// their browser draws that version's own build in a hidden frame over
+// records the small model made up (the web app's card-picture.ts and
+// page-picture.ts, app-picture-samples.ts) and hands core the bytes
+// (`setPicture`). Each picture is its own object in the files bucket under
+// a new ID (`pictureKey`); the version's row names it, and only that one is
+// served.
 //
-// How it can go wrong, and what stops it:
-// - Someone who may not publish the App sets one: a builder of another
-//   App, a user of this one, a guest (whom `/rpc` answers as nobody here),
-//   Grasp staff (refused on every App call, session-check.ts). Only whoever
-//   publishing lets in (`appKind.editable`, as publish.ts asks), and the
-//   write lands only while that still holds and the App isn't archived
-//   (`stillEditableSql`). Its bytes are their own object, served only once
-//   that write named it: a set refused between the check and the write
-//   changes nothing anyone sees.
-// - A picture replaced, or two at once: it is kept only while its version
-//   has none, in the write itself; of two at once, the first to commit is
-//   kept and the other refused (`app.conflict`), its object deleted.
-// - A picture for a version that isn't the App's current one, never went
-//   out, or is another App's: the version must be the App's current one
-//   and published, when it is checked and again in the write.
-// - A file a browser would run: an SVG, HTML named .png. Only PNG, JPEG
-//   and WebP are taken, told by their header; the call takes bytes alone.
-//   It is served only as the type found then, kept with the bytes, with
-//   `nosniff` and a policy that runs and loads nothing
-//   (security-headers.ts), so a polyglot runs nowhere either.
-// - One large enough to hurt, or broken: refused past 2 MB, past 4000
-//   pixels a side, with no pixels, or cut short (`imageEnded`).
-// - Someone who may not open the App reading it: the route serves only a
-//   signed-in member who may open it (`appFor`, as `apps.get` asks: a
-//   role in it, and able to read what it read), and anyone else, or any
-//   version without one, is not found; the overview names it only to them
-//   too (apps.ts, `listAppOverviews`). Guests and staff are nobody to it
-//   (`routeMember`), staff's asking audited. The browser keeps no copy:
-//   access taken away applies at once.
-// - It outliving its App: removing the App deletes every picture under it
-//   (app-removal.ts). An older version keeps the picture it had.
-// - Going unrecorded: each set is one audit event, with the version, the
-//   picture's ID, type and size, in the batch that names it.
+// Threat model:
+// - Data in the picture: the prompt holds the sealed manifest's declared
+//   return shapes and the App's name and description, never a record, test
+//   data, the Brain or a connection. Hostile words in those shape at most
+//   the sample text on that App's own card. Each answer is kept only when
+//   it passes its query's declared shape.
+// - The page: it runs in the sandboxed frame with no lease; its writes,
+//   streams, files, links and acts are refused, and a page error means no
+//   picture.
+// - Cost: only editors trigger it, three captures per version
+//   (app-preview.ts), each with at most two model calls, never on a path a
+//   person waits on.
+// - Setting one: only who may publish the App (`appKind.editable`), and the
+//   write lands only while that holds (`stillEditableSql`), the version is
+//   the current, published one, and it has no picture: of two at once one
+//   is kept, the other refused (`app.conflict`) and its object deleted.
+// - A file a browser would run: only PNG, JPEG and WebP, told by their
+//   header, served as that type with `nosniff` and a policy that runs and
+//   loads nothing; refused past 2 MB, past 4000 pixels a side, animated or
+//   cut short.
+// - Reading it: only a signed-in member who may open the App (`appFor`);
+//   guests and staff are nobody to it (`routeMember`), staff's asking
+//   audited. Removing the App deletes its pictures (app-removal.ts).
+// - Going unrecorded: each set is one audit event in the batch that names
+//   it.
 
 /** That `version` is App `app`'s current one when the statement runs, as SQL. */
 const currentSql = (app: AppId, version: number) =>

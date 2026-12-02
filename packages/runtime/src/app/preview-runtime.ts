@@ -95,10 +95,8 @@ const pageStyle = (): HTMLStyleElement => {
 };
 
 /**
- * Answers the one ask on `picturePort` with a picture of the page
- * (page-picture.ts), or null where it draws none, then closes it: what a
- * frame started for an App's card picture is handed (the web app's
- * page-picture.ts).
+ * Answers the one ask on `picturePort` with a picture of the page, or
+ * null where it draws none, then closes it.
  */
 const answerPicture = (picturePort: MessagePort): void => {
   picturePort.addEventListener(

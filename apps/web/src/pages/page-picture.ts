@@ -5,57 +5,37 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
-import { inTime } from "./frame-stages.ts";
+import { unlessAborted, wait } from "../core.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { openFilePort } from "./page-files.ts";
 import { openLinkPort } from "./page-links.ts";
 
-// The picture on an App's card (core's app-pictures.ts), taken in a
-// builder's browser of the App's published version's own build, read-only
-// and in a frame of its own, never a page they look at. The frame reaches
-// nothing of core's (no lease): every read its page makes is answered here
-// with records core had the small model make up for exactly the queries
-// the page read, from what each declares it returns
-// (`AppPreviewApi.pictureSamples`): the reads that come as the page first
-// renders, gathered for a moment and answered with one call; any a first
-// answer leads to, with a second; any after that, with nothing. A query
-// read again (a live list pinning its page, say) keeps its answer. Its writes,
-// streams, decisions, files, links and acts are refused, and a problem it
-// reports means no picture: an App that breaks on made-up records keeps
-// its card as it was, never an error screen on it. Its clock stands still
-// (core's page-frame.ts, with five ports). It draws itself (@grasp-os/
-// runtime's page-picture.ts) and hands the bytes back over the fifth port.
+// Takes an App's card picture (threat model in core's app-pictures.ts): the
+// published version's own build in a frame of its own with no lease, its
+// reads answered with samples core has the small model write, everything
+// else refused. A problem the page reports means no picture.
 //
-// It never shows: in view (a frame out of view gets no animation frames,
-// which the drawing waits for) but see-through, behind the page, inert,
-// hidden from screen readers, out of the tab order and of the page's
-// layout. Loaded only when a picture is taken (card-picture.ts).
+// The frame sits in the viewport, see-through and behind the page: a frame
+// out of view gets no animation frames, which the drawing waits for.
 
-/** The size the frame lays its page out at: a laptop's screen. */
+/** A laptop's screen. */
 const pictureSize = { width: 1280, height: 800 };
 
-/** How long the page's reads are gathered before their answers are asked for: one call for them all. */
+/** How long the page's first reads are gathered into one call. */
 const gatherMs = 300;
 
-/** How many calls a picture's reads are answered with: the page's first, and those their answers led to. */
+/** The page's first reads, and those their answers lead to. */
 const batches = 2;
 
-/** How long the page is left to settle before it is drawn: its charts' entrances end. */
+/** Lets the page's charts finish their entrances before it is drawn. */
 const settleMs = 2000;
 
-/** How long a picture may take to draw, from asking to answer, before it is dropped. */
-const answerMs = 10_000;
+/** The whole picture, from opening the frame to its bytes: past it, no picture. */
+const pictureMs = 60_000;
 
-/** Waits `ms`. */
-const pause = async (ms: number): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<null>();
-  setTimeout(resolve, ms, null);
-  await promise;
-};
-
-/** The signatures a picture may start with: a PNG's, or a WebP's RIFF. */
+/** A PNG's signature, or a WebP's RIFF. */
 const isPicture = (bytes: Uint8Array): boolean =>
   (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) ||
   (bytes[0] === 0x52 &&
@@ -65,17 +45,16 @@ const isPicture = (bytes: Uint8Array): boolean =>
     bytes[8] === 0x57 &&
     bytes[9] === 0x45);
 
-/** Writes made-up answers of the queries `names`, by name; null when none could be. */
+/** Made-up answers of the queries `names`, by name; null when none could be written. */
 export type WriteSamples = (
   names: readonly string[]
 ) => Promise<Readonly<Record<string, unknown>> | null>;
 
 /**
  * The reads of a picture's page, answered in at most {@link batches}
- * calls of `write`: each call gathers the queries first read in the
- * {@link gatherMs} after the first of them; a query read again keeps its
- * answer, and one first read after the last call began is answered with
- * nothing. `failed` once a call wrote nothing.
+ * calls of `write`. A query read again keeps its answer (a live list
+ * re-reads its first page to pin it); one first read after the last call
+ * began gets null.
  */
 export const pictureReads = (write: WriteSamples) => {
   let gathering: { names: Set<string>; answer: Promise<unknown> } | undefined;
@@ -87,7 +66,7 @@ export const pictureReads = (write: WriteSamples) => {
     calls += 1;
     const names = new Set<string>();
     const answer = (async () => {
-      await pause(gatherMs);
+      await wait(gatherMs);
       gathering = undefined;
       try {
         const written = await write([...names]);
@@ -102,7 +81,6 @@ export const pictureReads = (write: WriteSamples) => {
     return { names, answer };
   };
   return {
-    /** The made-up answer of the query `name`: the same each read, and nothing past the last call. */
     answerOf: async (name: string): Promise<unknown> => {
       const known = answered.get(name);
       if (known !== undefined) {
@@ -125,18 +103,15 @@ export const pictureReads = (write: WriteSamples) => {
       answered.set(name, its);
       return await its;
     },
-    /** How many calls were begun. */
     calls: (): number => calls,
-    /** Waits for every call begun so far. */
     settled: async (): Promise<void> => {
       await Promise.allSettled(answers);
     },
-    /** Whether a call wrote nothing. */
     failed: (): boolean => failed,
   };
 };
 
-/** The name and kind a page's request names, or undefined for anything else. */
+/** The name and kind a page's request names. */
 const referenceOf = (
   request: string
 ): { name: string; kind: unknown } | undefined => {
@@ -158,29 +133,21 @@ const referenceOf = (
   }
 };
 
-/** What a picture's frame is told of a write, a stream or a decision: no. */
 const refused = async (): Promise<never> => {
   await Promise.resolve();
   throw functionErrors.create("function.not_found");
 };
 
-/** What a picture's frame's address, guard and links come to: nothing. */
 const ignored = (): void => {
-  // Its address is the App's first page; it moves no other.
+  // The frame stays on the App's first page.
 };
 
-/** A stub the frame passed for a query's snapshots, which only this calls. */
 const isSnapshotCallback = (
   value: unknown
 ): value is RpcStub<(snapshot: QuerySnapshotPush) => void> =>
   value instanceof RpcStub;
 
-/**
- * What a picture's frame reaches: its reads answered by `reads` alone, as
- * core answers a call (`{ ok, value }`); everything else refused, and a
- * problem it reports told to `problem`. Its address is the App's first
- * page, and nothing it does moves another's.
- */
+/** What a picture's frame reaches: its queries answered by `reads`, everything else refused. */
 export const pictureTarget = (
   reads: Pick<ReturnType<typeof pictureReads>, "answerOf">,
   problem: () => void
@@ -219,7 +186,7 @@ export const pictureTarget = (
   };
 };
 
-/** The bytes a frame's answer on the picture port holds, if it is a picture. */
+/** The bytes on the picture port, if they are a picture. */
 const pictureOf = (answer: unknown): Uint8Array | undefined => {
   if (typeof answer !== "object" || answer === null) {
     return undefined;
@@ -235,7 +202,6 @@ const pictureOf = (answer: unknown): Uint8Array | undefined => {
   return isPicture(picture) ? picture : undefined;
 };
 
-/** The frame a picture is taken in: never seen, reached or laid out. */
 const pictureFrame = (): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
   frame.sandbox.add("allow-scripts");
@@ -258,10 +224,9 @@ const pictureFrame = (): HTMLIFrameElement => {
 };
 
 /**
- * Takes the picture of `capture`'s build in a frame of its own, its reads
- * answered by `write`, and answers its bytes; undefined however it fails,
- * the page reporting a problem or a call writing nothing included. The
- * frame is gone after.
+ * The picture of `capture`'s build, its reads answered by `write`;
+ * undefined however it fails or once {@link pictureMs} pass. The frame is
+ * gone after either way.
  */
 export const takePicture = async (
   capture: PreviewCapture,
@@ -271,9 +236,12 @@ export const takePicture = async (
   let problem = false;
   const frame = pictureFrame();
   const stopped = new AbortController();
+  const timer = setTimeout(() => {
+    stopped.abort();
+  }, pictureMs);
   const cleanups: (() => void)[] = [];
   const picture = new MessageChannel();
-  try {
+  const taken = async (): Promise<Uint8Array | undefined> => {
     document.body.append(frame);
     const started = await startFrame(frame, capture, stopped.signal, {
       ports: () => {
@@ -314,14 +282,13 @@ export const takePicture = async (
     if (started !== "mounted") {
       return undefined;
     }
-    // The page's reads, then what their answers lead to, then its settling.
-    await pause(settleMs);
+    await wait(settleMs, stopped.signal);
     for (let round = 0; round < batches; round += 1) {
       const begun = reads.calls();
       // oxlint-disable-next-line no-await-in-loop -- one batch after the other
       await reads.settled();
       // oxlint-disable-next-line no-await-in-loop -- its render after its answers
-      await pause(settleMs);
+      await wait(settleMs, stopped.signal);
       if (reads.calls() === begun) {
         break;
       }
@@ -329,18 +296,21 @@ export const takePicture = async (
     if (problem || reads.failed()) {
       return undefined;
     }
-    const { promise: answered, resolve: answer } =
-      Promise.withResolvers<unknown>();
+    const answered = Promise.withResolvers<unknown>();
     picture.port1.addEventListener("message", (event) => {
-      answer(event.data);
+      answered.resolve(event.data);
     });
     picture.port1.start();
     picture.port1.postMessage("take");
-    const bytes = pictureOf(await inTime("mounted", answered, answerMs));
+    const bytes = pictureOf(await answered.promise);
     return problem ? undefined : bytes;
+  };
+  try {
+    return await unlessAborted(taken(), stopped.signal);
   } catch {
     return undefined;
   } finally {
+    clearTimeout(timer);
     stopped.abort();
     for (const cleanup of cleanups) {
       cleanup();
@@ -350,12 +320,7 @@ export const takePicture = async (
   }
 };
 
-/**
- * Takes the picture of `capture` and hands it to core as its version's
- * (`AppsApi.setPicture`), its reads answered by core
- * (`AppPreviewApi.pictureSamples`) in the page's language. Never rejects:
- * whatever fails, the card keeps what it shows.
- */
+/** Takes the picture of `capture` and hands it to core. Never rejects. */
 export const pictureCard = async (
   core: CoreConnection,
   capture: PreviewCapture

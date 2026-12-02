@@ -75,9 +75,6 @@ import type { SessionCheck } from "./session-check.ts";
 // the last build that built (app-preview.ts `opened`, `prepared`). What
 // this adds is each viewer's own: their frame token and lease.
 
-/** A picture's samples, as its App's object answers them. */
-const samplesSchema = z.record(z.string(), z.unknown());
-
 /** The queries a picture's page read: a page's handful, by their names. */
 const namesSchema = z.array(z.string().min(1).max(256)).max(32);
 
@@ -275,9 +272,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
 
   /**
    * The App `app` names, for `by`, while its card's picture may be taken:
-   * they build it, its current version is published, has no picture, and
-   * may still have its samples written (`AppPreview.picturesLeft`).
-   * Undefined otherwise.
+   * they edit it, and its current version is published and has no picture.
    */
   async #pictured(
     by: Identity,
@@ -287,22 +282,23 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     const version = found.currentVersion;
     return version !== null &&
       (await isPublished(this.#env, found.id, version)) &&
-      (await pictureOf(this.#env, found.id, version)) === null &&
-      (await this.#previewOf(found.id).picturesLeft(version))
+      (await pictureOf(this.#env, found.id, version)) === null
       ? { app: found, version }
       : undefined;
   }
 
   /**
    * The App's current version's own build, read-only, for its card's
-   * picture (`PreviewCapture`): only while it may be taken (`#pictured`);
-   * null otherwise. Asked in the background, so nothing a person waits on
-   * waits on it.
+   * picture: null when it may not be taken, or the version's tries are
+   * spent. Each capture is a try.
    */
   async capture(app: string): Promise<PreviewCapture | null> {
     return await withPerson(this.#check, async (by) => {
       const pictured = await this.#pictured(by, app);
-      if (pictured === undefined) {
+      if (
+        pictured === undefined ||
+        !(await this.#previewOf(pictured.app.id).pictureTry(pictured.version))
+      ) {
         return null;
       }
       const { id, name } = pictured.app;
@@ -314,12 +310,9 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   }
 
   /**
-   * Made-up answers of `names`, queries the picture of the App's current
-   * version `version` read, written by the small model from what each
-   * declares it returns (`AppPreview.pictureSamples`), in `language` where
-   * the App's own name and description don't say one, and kept nowhere:
-   * only while the picture may be taken (`#pictured`) of that very
-   * version; null otherwise, and when they couldn't be written.
+   * Made-up answers of `names`, the queries the picture of the App's
+   * current version `version` read (`AppPreview.pictureSamples`): null
+   * when it may not be taken, or they couldn't be written.
    */
   async pictureSamples(
     app: string,
@@ -341,9 +334,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         language: pageLanguageOf(language),
         trigger: actorOf(by),
       });
-      return samples === undefined
-        ? null
-        : samplesSchema.parse(JSON.parse(samples));
+      return samples ?? null;
     });
   }
 

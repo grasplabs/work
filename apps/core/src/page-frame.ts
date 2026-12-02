@@ -2242,11 +2242,9 @@ const reportActs = (port) => {
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
 };
-// A preview's build started for an App's card picture (five ports, the
-// fifth the picture's: the web app's page-picture.ts) draws its page at one
-// moment, never the time it is taken: as best it can, which leaves \`Intl\`,
-// \`performance\` and \`Temporal\` the real time. A published build never
-// takes five.
+// A card picture's frame (a preview build with five ports) stands its clock
+// still so the picture is the same each time: best effort, \`Intl\`,
+// \`performance\` and \`Temporal\` keep the real time.
 const standStill = () => {
   const Clock = Date;
   const at = ${pictureMoment};

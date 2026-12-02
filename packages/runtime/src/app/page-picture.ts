@@ -1,13 +1,8 @@
 import { toCanvas } from "html-to-image";
 
-// A picture of the page in its frame, for its App's card (the web app's
-// page-picture.ts): what the frame shows, drawn by the browser itself from
-// a copy of the page (an SVG `foreignObject` on a canvas), so the page's
-// own colours, fonts and layout come out as they show. Loaded only when a
-// picture is asked for. Everything the frame shows is its own (its policy
-// loads no image or font from anywhere else), so the canvas is never
-// tainted, and its fonts are handed over as the page declares them, the
-// frame fetching nothing.
+// The page drawn for its App's card (the web app's page-picture.ts). The
+// frame's policy loads nothing from elsewhere, so the canvas is never
+// tainted; fonts are handed over as the page declares them.
 
 /** The page's `@font-face` rules, which a copy drawn as an image doesn't see. */
 const fontFaces = (): string =>

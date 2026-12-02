@@ -9,7 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { picturePrompt } from "../src/app-picture-samples.ts";
+import { picturePrompt, validSamples } from "../src/app-picture-samples.ts";
 import { setPicture } from "../src/app-pictures.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
@@ -262,10 +262,16 @@ const queriesRead = [
 /** An empty last page of notes, as the model may write it: split where only core may say. */
 const lastPage = { items: [], hasMore: false, nextCursor: null };
 
-/** The model's answer for them: one that doesn't fit its query, one that does. */
+/** Twelve titles: more than a card shows. */
+const titles = Array.from(
+  { length: 12 },
+  (_, at) => `Notitie ${String(at + 1)}`
+);
+
+/** The model's answer for them: a list too long, and a page split. */
 const written = says(
   JSON.stringify({
-    "notes.titles": ["Kwartaalcijfers", 7, "Teamuitje"],
+    "notes.titles": titles,
     "notes.list": { ...lastPage, splitCursor: "Teamuitje" },
     "notes.create": "a mutation, never asked",
   })
@@ -309,9 +315,14 @@ describe("an App's card picture", slow, () => {
       return returns;
     };
     const { name, description } = await owner.api.apps.get(app);
-    const prompt = picturePrompt({ name, description }, "nl", {
+    const shapes = {
       "notes.titles": declared("notes.titles"),
       "notes.list": declared("notes.list"),
+    };
+    const prompt = picturePrompt({ name, description }, "nl", shapes);
+    const unfit = validSamples(shapes, {
+      "notes.titles": ["Kwartaalcijfers", 7],
+      "notes.list": "not a page",
     });
     const path = await owner.api.apps.setPicture(app, 1, realPng);
     const spent = await drizzle(env.DB)
@@ -323,6 +334,7 @@ describe("an App's card picture", slow, () => {
     expect({
       capture: capture === null ? null : capture.version,
       samples,
+      unfit,
       calls: provider.requests.length,
       prompted: promptsOf(provider).every((sent) =>
         sent.includes(JSON.stringify(prompt).slice(1, -1))
@@ -345,10 +357,11 @@ describe("an App's card picture", slow, () => {
       read: await served(path, user.session),
     }).toStrictEqual({
       capture: 1,
-      // The query whose answer didn't fit its shape answers nothing, and a
-      // page is never split (a list would read again); the mutation and
-      // the query the version hasn't, nothing at all.
-      samples: { "notes.titles": null, "notes.list": lastPage },
+      // Lists cut to ten, and a page never split (a list would read
+      // again); the mutation and the query the version hasn't, nothing.
+      samples: { "notes.titles": titles.slice(0, 10), "notes.list": lastPage },
+      // An answer that doesn't fit its shape answers nothing.
+      unfit: { "notes.titles": null, "notes.list": null },
       calls: 1,
       prompted: true,
       audited: [["app.picture", "app_picture", app]],
@@ -385,30 +398,43 @@ describe("an App's card picture", slow, () => {
     }).toStrictEqual({ kept: 1, refused: 1, objects: 1 });
   });
 
-  it("is given up for its version after three calls failed, and taken again for the next version", async () => {
+  it("gets three captures of its version, each with at most two model calls, then none until the next version", async () => {
     const owner = await signedInApi(idp, "builder");
     const app = await notesApp(owner);
     // A provider with no answer: each call fails.
     const provider = await fakeProvider();
-    const tries = [];
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      tries.push(
-        // oxlint-disable-next-line no-await-in-loop -- one try after the other
-        await owner.api.apps.preview.pictureSamples(app, 1, queriesRead, "en")
-      );
+    const ask = async () =>
+      await owner.api.apps.preview.pictureSamples(app, 1, queriesRead, "en");
+    const beforeCapture = await ask();
+    const captures = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one capture after the other
+      const capture = await owner.api.apps.preview.capture(app);
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other
+      const samples = [await ask(), await ask(), await ask()];
+      captures.push({ version: capture?.version, samples });
     }
     const given = {
-      tries,
+      beforeCapture,
+      captures,
       calls: provider.requests.length,
-      capture: await owner.api.apps.preview.capture(app),
+      fourth: await owner.api.apps.preview.capture(app),
+      samples: await ask(),
     };
     await commitApp(owner.api, app, { "README.md": "Two.\n" });
     await published(app);
 
     const next = await owner.api.apps.preview.capture(app);
 
+    const failed = { version: 1, samples: [null, null, null] };
     expect({ given, next: next?.version }).toStrictEqual({
-      given: { tries: [null, null, null, null], calls: 3, capture: null },
+      given: {
+        beforeCapture: null,
+        captures: [failed, failed, failed],
+        calls: 6,
+        fourth: null,
+        samples: null,
+      },
       next: 2,
     });
   });
