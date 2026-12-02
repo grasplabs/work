@@ -1,3 +1,5 @@
+import { signInProblem } from "@grasp-os/shared/deployer/sign-in";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 /**
  * A client's sign-in as a form asks for it, for adding an organization
  * and its Setup in the admin: the fields, and reading them back.
@@ -9,8 +11,6 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 
-import { signInProblem } from "../clients/sign-in-schema.ts";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
 import { InvalidFieldError } from "../use-action.ts";
 
 /** The form's text field `name`, trimmed. */

@@ -10,6 +10,11 @@
  */
 import "@tanstack/react-start/server-only";
 import {
+  adminUnreachable,
+  clientSignInSchema,
+} from "@grasp-os/shared/deployer/sign-in";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
+import {
   signInConfigSchema,
   staffWindowMaxMs,
   unreachableAdmins,
@@ -23,11 +28,6 @@ import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { z } from "zod";
 
-import {
-  adminUnreachable,
-  clientSignInSchema,
-} from "../clients/sign-in-schema.ts";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
 import { DeployError } from "./errors.ts";
 
 /**

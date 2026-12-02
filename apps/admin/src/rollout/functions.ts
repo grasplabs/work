@@ -1,3 +1,4 @@
+import { changeSchema } from "@grasp-os/shared/deployer/change";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -14,7 +15,6 @@ import type { DeploySecrets } from "../deploy/secrets.ts";
 import { MissingStoreSecretError } from "../secrets-store.ts";
 import { previewChange } from "./change-preview.ts";
 import type { ChangePreview } from "./change-preview.ts";
-import { changeSchema } from "./change.ts";
 import {
   channelSchema,
   deployOutsideWindow,

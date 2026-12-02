@@ -1,11 +1,11 @@
-import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
-import { describe, expect, it } from "vite-plus/test";
-
 import {
   adminUnreachable,
   clientSignInSchema,
   signInProblem,
-} from "../src/clients/sign-in-schema.ts";
+} from "@grasp-os/shared/deployer/sign-in";
+import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
+import { describe, expect, it } from "vite-plus/test";
+
 import {
   derivedCoreConfig,
   signInSettingProblem,

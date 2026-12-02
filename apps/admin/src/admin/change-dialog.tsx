@@ -1,3 +1,5 @@
+import { changeSchema } from "@grasp-os/shared/deployer/change";
+import type { Change } from "@grasp-os/shared/deployer/change";
 /**
  * The confirmation before a change to what Stable's organizations run
  * (src/rollout/change.ts): it reads what the change does when it opens
@@ -31,8 +33,6 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
-import { changeSchema } from "../rollout/change.ts";
-import type { Change } from "../rollout/change.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";

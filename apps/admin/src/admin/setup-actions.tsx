@@ -11,9 +11,11 @@
  * drift, shared secrets), as the admin's grid read it.
  */
 
+import type { Change } from "@grasp-os/shared/deployer/change";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import {
   AlertDialog,
@@ -57,11 +59,9 @@ import {
 } from "../clients/functions.ts";
 import type { LiveStatus, Reach } from "../clients/grid.ts";
 import type { StaffWindowSetup } from "../clients/setup.ts";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
 import type { TeamsBot } from "../clients/teams-bot.ts";
 import type { StaffWindow } from "../deploy/core-config.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import type { Change } from "../rollout/change.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
 import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
 import { thenRefresh } from "../use-action.ts";

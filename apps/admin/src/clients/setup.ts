@@ -8,6 +8,7 @@
  * where they have one; nothing here asks its account or its core.
  */
 import "@tanstack/react-start/server-only";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { eq } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -40,7 +41,6 @@ import {
 import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { clientHistory, clientSettings } from "./queries.ts";
 import type { HistoryEntry } from "./queries.ts";
-import type { ClientSignInRecord } from "./sign-in-schema.ts";
 import { daysUntil } from "./teams-bot.ts";
 import type { TeamsBot } from "./teams-bot.ts";
 

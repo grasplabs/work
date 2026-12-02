@@ -13,6 +13,10 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import {
+  adminUnreachable,
+  clientSignInSchema,
+} from "@grasp-os/shared/deployer/sign-in";
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -31,7 +35,6 @@ import { sealSecret } from "../deploy/sealed-secrets.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
 import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
-import { adminUnreachable, clientSignInSchema } from "./sign-in-schema.ts";
 import { teamsBotSchema } from "./teams-bot.ts";
 
 /** Why staff's change to a client's settings was refused, as the page words it. */

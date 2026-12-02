@@ -6,6 +6,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
+import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { newClientIdSchema } from "@grasp-os/shared/router";
 import { eq } from "drizzle-orm";
@@ -13,7 +14,6 @@ import { z } from "zod";
 
 import type { Staff } from "../access.ts";
 import { clientDomain } from "../client-domain.ts";
-import { clientSignInSchema } from "../clients/sign-in-schema.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";

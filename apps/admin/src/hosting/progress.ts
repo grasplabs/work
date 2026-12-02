@@ -12,12 +12,12 @@
  * GRA-1291: until then they wait, and say so.
  */
 import "@tanstack/react-start/server-only";
+import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { clientDomain } from "../client-domain.ts";
-import { clientSignInSchema } from "../clients/sign-in-schema.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {

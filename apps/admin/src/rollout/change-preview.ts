@@ -7,6 +7,7 @@
  * (`promoteSchema.fromReleaseId`).
  */
 import "@tanstack/react-start/server-only";
+import type { Change } from "@grasp-os/shared/deployer/change";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { commitsSince } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
@@ -17,7 +18,6 @@ import { auditEvents, clients, rollouts } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import type { ReleaseChanges } from "../releases/queries.ts";
-import type { Change } from "./change.ts";
 import { channelsOfReleases } from "./channels.ts";
 import { RolloutError } from "./errors.ts";
 import type { MoveEstimate } from "./progress.ts";
